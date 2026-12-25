@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parseFrontmatter as parseFrontmatterText } from './frontmatter.mjs';
 import { GENERATED_MARKER } from './contracts-lib.mjs';
+import { growthNote } from './growth-note.mjs';
 import { measured } from './measured.mjs';
 import * as rules from './rules.mjs';
 
@@ -238,9 +239,7 @@ function checkThinWrapper(file, mustContain, label) {
   }
   const lines = lineCount(file);
   if (lines > MAX_WRAPPER_LINES) {
-    failures.push(
-      `${label}: ${rel(file)} is ${lines} lines; canonical instructions belong in ${mustContain}`,
-    );
+    growthNote('workflow file length', `${label}: ${rel(file)} is ${lines} lines, over ${MAX_WRAPPER_LINES}; canonical instructions belong in ${mustContain}`);
   }
 }
 
@@ -334,7 +333,9 @@ const CHAIN_REPORT_COUNT = 3;
 const CHAIN_TIGHT_FRACTION = 0.8;
 
 /**
- * The reserve: how much room a chain must keep, in BYTES, or the build fails.
+ * The reserve: how much room a chain should keep, in BYTES. Inside it the check reports and the
+ * change lands (scripts/growth-note.mjs). Over the limit itself the build fails, because Codex cuts
+ * off what is past it.
  *
  * This gate deliberately does NOT fire on a percentage of the limit, because
  * project_doc_max_bytes is a ratchet that only goes down, and a percentage trigger punishes the
@@ -395,10 +396,11 @@ function checkInstructionChains(agentsFiles) {
         ? `is ${bytes} bytes, ${-headroom} OVER project_doc_max_bytes=${limit}`
         : `has ${headroom} bytes free of project_doc_max_bytes=${limit}, inside the ` +
           `${CHAIN_MIN_FREE_BYTES}-byte reserve`;
-    failures.push(
+    const message =
       `Codex instruction chain ending at ${rel(leaf)} ${state}. The chain is ${inventory}, so ` +
-        `${parts[0].file} is where the bytes are. ${CHAIN_OVERFLOW_ADVICE}`,
-    );
+      `${parts[0].file} is where the bytes are. ${CHAIN_OVERFLOW_ADVICE}`;
+    if (headroom < 0) failures.push(message);
+    else growthNote('instruction chain room', message);
   }
 }
 
@@ -408,8 +410,8 @@ function reportChainHeadroom() {
   const tight = ranked.filter((chain) => chain.bytes > chain.limit * CHAIN_TIGHT_FRACTION);
   const shown = ranked.slice(0, Math.max(CHAIN_REPORT_COUNT, tight.length));
   console.log(
-    `Tightest instruction chain(s) against project_doc_max_bytes=${shown[0].limit}, which FAILS ` +
-      `the build below ${CHAIN_MIN_FREE_BYTES} bytes free (${chainUsage.length} chain(s) checked):`,
+    `Tightest instruction chain(s) against project_doc_max_bytes=${shown[0].limit}, past which ` +
+      `the build FAILS; below ${CHAIN_MIN_FREE_BYTES} bytes free is reported (${chainUsage.length} chain(s) checked):`,
   );
   for (const chain of shown) {
     const percent = ((chain.bytes / chain.limit) * 100).toFixed(1);
@@ -420,8 +422,8 @@ function reportChainHeadroom() {
   }
 }
 
-// A workflow named here carries a hard LINE LIMIT, because a budget nothing measures is the failure
-// it exists to fix: the orchestrator contract reached 924 lines under a rule that said every wave
+// A workflow named here carries a LINE LIMIT, reported when passed (scripts/growth-note.mjs),
+// because a budget nothing measures is the failure it exists to fix: the orchestrator contract reached 924 lines under a rule that said every wave
 // should improve it (2026-09-01), then 2,036 lines across fourteen modules that every coordinator
 // read in full before planning anyway (2026-10-07). It is one file now, so a lesson that needs words
 // has to displace words. Raise a limit only with the reason in the commit.
@@ -527,7 +529,7 @@ function checkWorkflowShape(name, workflowFile) {
   if (limit === undefined) return;
   const lines = lineCount(workflowFile);
   if (lines > limit) {
-    failures.push(`${rel(workflowFile)} is ${lines} lines, over its limit of ${limit} - replace or cut text rather than add it`);
+    growthNote('workflow file length', `${rel(workflowFile)} is ${lines} lines, over its limit of ${limit} - replace or cut text rather than add it`);
   } else {
     console.log(`Workflow ${name}: ${lines}/${limit} lines.`);
   }

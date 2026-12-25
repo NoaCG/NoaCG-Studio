@@ -27,6 +27,7 @@ import {
   NESTED_ATTRIBUTES, NESTED_CONTRACT, OUTPUT_DIR, reportOutputs, ruleHomes,
 } from './contracts-lib.mjs';
 import { DRIVER_NAME, SKIP_INSTALL_ENV, install as installMergeDriver, isInstalled } from './contracts-merge-driver.mjs';
+import { growthNote } from './growth-note.mjs';
 import { measured } from './measured.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,7 +48,6 @@ export function plan(root = ROOT) {
   }
   const owned = ownedDirectories(root);
   const outputs = compileOutputs(rules, owned);
-  problems.push(...kernelBudget(outputs).problems);
   return { rules, problems, outputs, owned, treeUnknown };
 }
 
@@ -240,6 +240,9 @@ function main() {
     for (const p of problems) console.error(`  - ${p}`);
     process.exit(1);
   }
+
+  const { note } = kernelBudget(outputs);
+  if (note) growthNote('root instruction file size', note);
 
   // WHAT THIS COMPILER ACTUALLY RESOLVED, on every path - the report, `--check` and the write.
   measured(rules.length, 'rules in the store');

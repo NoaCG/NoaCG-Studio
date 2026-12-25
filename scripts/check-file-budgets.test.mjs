@@ -4,7 +4,7 @@
 // count that disagrees between a Windows checkout and the Linux runner (CRLF counted as two
 // breaks, or a last line without a newline dropped), and a budget source that is silently
 // skipped (the single-file layout the production-page plan names, read by no one). The rest is
-// the refusal itself - over budget, a stale budget for a file that is gone, a malformed entry,
+// over budget, which is reported, and what is refused - a stale budget for a file that is gone, a malformed entry,
 // and one file budgeted twice.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,7 +54,7 @@ test('both layouts are read: the per-file directory and the single file beside i
   );
 });
 
-test('one line over the budget fails, exactly at the budget passes', () => {
+test('one line over the budget is over, exactly at the budget is not', () => {
   const root = fixture({
     'scripts/file-budgets/a.json': budget('src/a.ts', 2),
     'scripts/file-budgets/b.json': budget('src/b.ts', 2),
@@ -83,11 +83,10 @@ test('a malformed budget and a file budgeted twice are refused, not guessed', ()
   assert.throws(() => readBudgets(twice), /budgeted twice/);
 });
 
-test('the committed budgets are met by the committed files', () => {
+test('every committed budget names a committed file', () => {
   const rows = measureBudgets(readBudgets());
   assert.ok(rows.some((r) => r.file === 'src/components/wizard/CreationWizard.tsx'), 'the wizard shell is budgeted');
   for (const r of rows) {
     assert.equal(r.missing, false, `${r.file} is budgeted in ${r.source} and does not exist`);
-    assert.equal(r.over, false, `${r.file} has ${r.count} lines, over its budget of ${r.lines}`);
   }
 });

@@ -6,6 +6,7 @@
 // scripts/multiview.test.mjs runs it in Node.
 
 import type { ObsScene } from '../model/obsScenes';
+import type { ReplayItem } from './outputRecovery';
 import type { ObsPosition } from './obsSceneRows';
 import type { HeldVersion, OutputReady, ReadyTone } from './readiness';
 import { sameVersion } from './payloadVersion';
@@ -285,34 +286,34 @@ export function routeItems<T extends { graphic: string }>(cards: readonly { id: 
   return out;
 }
 
-/** Hands each card's commands to its stage (`routeItems`), where the card has one, and names the
- *  graphics whose commands no stage took: those are the poses a later rebuild may not snap to. */
+/** Hands each card's commands to its stage (`routeItems`), and names the graphics whose commands no
+ *  stage took, for want of a card in view or of a stage built yet (`apply` answers false): those are the poses a later rebuild may not snap to. */
 export function deliverItems<T extends { graphic: string }>(
   cards: readonly { id: string; drawn: readonly string[] }[],
   items: readonly T[],
-  stageOf: (cardId: string) => { apply: (items: T[]) => void } | undefined,
+  stageOf: (cardId: string) => { apply: (items: T[]) => boolean } | undefined,
 ): string[] {
   const routed = new Set<string>();
   const took = new Set<string>();
   for (const [id, mine] of routeItems(cards, items)) {
     for (const item of mine) routed.add(item.graphic);
-    const stage = stageOf(id);
-    if (!stage) continue;
-    stage.apply(mine);
+    if (!stageOf(id)?.apply(mine)) continue;
     for (const item of mine) took.add(item.graphic);
   }
   return [...routed].filter((graphic) => !took.has(graphic));
 }
 
+/** What never makes the last reported pose an older one. */
+const STILL: readonly string[] = ['update', 'cue', 'snap'];
+
 /**
  * The graphics whose last reported pose PROGRAM's next stage may not snap to after these commands
  * (`poseClock`, #4124): an entrance outdates the pose from before it until the stage answers, which
  * one still loading its graphics has not when the next graphic to arrive replaces it. With no stage
- * up, so does every other command that can move the graphic.
+ * to take them (`staged` false, a stage still being built included, #4135), so does every other command that can move the graphic.
  */
 export function outdatedPoses(items: readonly { graphic: string; msg: { t: string } }[], staged: boolean): string[] {
-  const still = ['update', 'cue', 'snap'];
-  return [...new Set(items.filter(({ msg }) => (staged ? msg.t === 'play' : !still.includes(msg.t))).map((item) => item.graphic))];
+  return [...new Set(items.filter(({ msg }) => (staged ? msg.t === 'play' : !STILL.includes(msg.t))).map((item) => item.graphic))];
 }
 
 /**
@@ -323,25 +324,54 @@ export function outdatedPoses(items: readonly { graphic: string; msg: { t: strin
  * graphic's latest missed command is dropped, and the rebuild plays the graphic in from the current
  * state instead. A command a stage took needs no mark: a renderer reports only a pose that changed,
  * so after an Update that moves nothing the last report is still the current one.
+ *
+ * A missed `next` keeps the pose: the rebuild snaps to it and takes the steps after it (`steps`,
+ * #4135), or a graphic on its fourth line would come back on its first.
  */
 export interface PoseClock {
-  /** A renderer said where this graphic stands. */
-  reported: (graphic: string) => void;
-  /** Commands for these graphics reached no stage (`deliverItems`). */
-  missed: (graphics: Iterable<string>) => void;
+  /** The page asks what is on air: every command before now is in the answer, so no step waits. */
+  asked: () => void;
+  /** A renderer said where this graphic stands. `answer`: the report came with the answer to `asked`,
+   *  so a command missed since the question is newer than it and still counts. */
+  reported: (graphic: string, answer?: boolean) => void;
+  /** Commands for these graphics reached no stage (`deliverItems`): `items`, theirs among others'.
+   *  A rebuild's own are no new command and are left out. */
+  missed: (graphics: Iterable<string>, items?: readonly ReplayItem[]) => void;
   /** The poses reported since each graphic's latest missed command. */
   fresh: <T>(states: Readonly<Record<string, T>>) => Record<string, T>;
+  /** The `next`s each graphic missed since its last report or missed entrance. */
+  steps: () => ReadonlyMap<string, readonly ReplayItem[]>;
 }
 
 export function poseClock(): PoseClock {
   let tick = 0;
+  let askedAt = 0;
   const reportedAt = new Map<string, number>();
   const missedAt = new Map<string, number>();
+  const steps = new Map<string, ReplayItem[]>();
   return {
-    reported: (graphic) => void reportedAt.set(graphic, ++tick),
-    missed: (graphics) => {
-      for (const graphic of graphics) missedAt.set(graphic, ++tick);
+    asked: () => {
+      askedAt = ++tick;
+      steps.clear();
     },
+    reported: (graphic, answer = false) => {
+      if (answer && (missedAt.get(graphic) ?? 0) > askedAt) return;
+      reportedAt.set(graphic, ++tick);
+      if (!answer) steps.delete(graphic);
+    },
+    missed: (graphics, items = []) => {
+      for (const graphic of graphics) {
+        const moves = items.filter((item) => item.graphic === graphic && !STILL.includes(item.msg.t));
+        const last = moves.map((item) => item.msg.t !== 'next').lastIndexOf(true);
+        const nexts = moves.slice(last + 1);
+        if (moves.length > 0 && last < 0) steps.set(graphic, [...(steps.get(graphic) ?? []), ...nexts]);
+        else {
+          missedAt.set(graphic, ++tick);
+          if (moves.length > 0) steps.set(graphic, nexts);
+        }
+      }
+    },
+    steps: () => steps,
     fresh: (states) => {
       const out: Record<string, (typeof states)[string]> = {};
       for (const [graphic, state] of Object.entries(states)) {

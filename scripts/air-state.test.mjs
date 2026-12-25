@@ -756,6 +756,18 @@ test('a graphic updated while the boot read was out still snaps to the pose the 
   assert.deepEqual(items.find((i) => i.msg.t === 'snap')?.msg.snap, { main: 'step2' });
 });
 
+test('a rebuild takes the steps no stage took after the pose, once, and never beside a boot replay (#4135)', () => {
+  const next = { graphic: 'lt', msg: { t: 'next' } };
+  const steps = new Map([['lt', [next, next]]]);
+  const kinds = (air, states) => restoreItems(air, states, NO_CLOCKS, undefined, steps).items.map((i) => i.msg.t);
+  const air = { ...NO_AIR, liveCue: { lt: 'c1' }, aired: { lt: { f0: 'A' } } };
+  assert.deepEqual(kinds(air, { lt: { groups: { main: 'line2' } } }), ['update', 'snap', 'update', 'next', 'next']);
+  assert.deepEqual(kinds(air, {}), ['update', 'play', 'update', 'next', 'next']);
+  assert.deepEqual(kinds({ ...air, liveCue: {} }, {}), [], 'off air: nothing');
+  const booting = { ...air, reports: { lt: { data: { f0: 'A' } } }, bootReplay: [play('lt'), next] };
+  assert.deepEqual(kinds(booting, {}), ['update', 'update', 'play', 'next'], 'the rows carry their own');
+});
+
 test('a boot replay that carries the entrance needs no play of its own; off-air layers are not rebuilt', () => {
   const air = { ...NO_AIR, liveCue: { lt: 'c1' }, reports: { lt: { data: { f0: 'A' } } }, bootReplay: [play('lt')] };
   assert.deepEqual(restoreItems(air, {}, NO_CLOCKS).items.map((i) => i.msg.t), ['update', 'update', 'play']);
