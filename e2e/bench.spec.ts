@@ -52,6 +52,29 @@ test.describe('runtime bench detection fixtures', () => {
     expect(rules(misaligned.errors)).toContain('bench-overlap');
   });
 
+  // A reload snaps the graphic to where it was, and the snap clears what a script wrote on an element.
+  test('an element the script places once moves after a reload; one placed by a rule, or in update(), does not', async ({ page }) => {
+    await toApp(page);
+    const res = await page.evaluate(`(async () => { ${HELPERS}
+      const { emitAnimRegion } = await __noacgImport('/src/templates/shared/animRuntime.ts');
+      const region = emitAnimRegion({ version: 2, root: '.fx', speed: 1, steps: [
+        { name: 'In', duration: 0.3, ease: 'none', layers: { '.fx': { opacity: [{ time: 0, value: 0 }, { time: 0.3, value: 1 }] } } },
+        { name: 'Out', duration: 0.3, ease: 'none', layers: { '.fx': { opacity: [{ time: 0, value: 1 }, { time: 0.3, value: 0 }] } } } ] });
+      const placed = (rule, atLoad, inUpdate) => bench(fixture({
+        html: '<!DOCTYPE html><html><head></head><body><div class="fx"><div id="a">First name here</div></div></body></html>',
+        css: '.fx { opacity: 0; } #a { position: absolute; left: 0; top: 0; font-size: 48px; color: #fff; ' + rule + ' }',
+        js: region + '\\nfunction play() { return buildInTimeline(); } function stop() { return buildOutTimeline(); } function next() {}' +
+          '\\nfunction update() { ' + inUpdate + ' }\\nwindow.addEventListener("load", function () { ' + atLoad + ' });',
+      }), { houseContract: false });
+      const place = 'var s = document.getElementById("a").style; s.left = "400px"; s.top = "300px";';
+      return { once: await placed('', place, ''), rule: await placed('left: 400px; top: 300px;', '', ''), update: await placed('', '', place) };
+    })()`);
+    const { once, rule, update } = res as Record<string, { warnings: { rule: string; message: string }[] }>;
+    expect(once.warnings.find((w) => w.rule === 'bench-reload-moves')?.message).toContain('First name here');
+    expect(rules(rule.warnings)).not.toContain('bench-reload-moves');
+    expect(rules(update.warnings)).not.toContain('bench-reload-moves');
+  });
+
   // A PANEL OWNS NO TEXT, so it is not a leaf, so `bench-overlap` can never pair it with the
   // text it covers however completely the text disappears (docs/NOACG_PRO_PLAN.md §26.1). Each
   // fixture below covers the SAME line with the SAME box and differs only in what that box

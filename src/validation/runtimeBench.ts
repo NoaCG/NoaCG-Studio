@@ -153,6 +153,8 @@ const cutBy = (message: string) => /^.+? is (?:cut off by its mask|clipped by) \
 /** What a layout finding is about, without the state it was found in or its measurements. */
 const subject = (message: string) => message.split(/ (?:once|at) /)[0].replace(/\d+%/g, '');
 const ON_AIR_ONLY = ' It happens when the values change while the graphic is on air: a Take with the same values shows the text whole, as the stress picture does. Measure the box again in update().';
+/** How far an element may land from where it stood once a reload has restored the graphic. */
+const RELOAD_SHIFT_PX = 4;
 /** Title-safe margin (fraction of the canvas each side) - escaping it is a warning. */
 const TITLE_SAFE = 0.035;
 /** Overlap thresholds: intersection as a fraction of the SMALLER element's rect. */
@@ -173,6 +175,7 @@ interface TemplateGlobals {
 interface MachineGlobals {
   noacgDispatch?: (event: string) => void;
   noacgSnap?: (assignments: Record<string, string> | null, opts: { timers: boolean }) => void;
+  noacgCurrent?: Record<string, string>;
   noacgMachineState?: () => { groups: Record<string, string> };
 }
 
@@ -1303,6 +1306,38 @@ export async function benchTemplateRuntime(
               + 'pixels in ANY of the graphic\'s states. Either the design draws it nowhere, or a colour '
               + 'or size decision made it invisible. Expected only for a value the graphic looks '
               + 'something up by and never draws, such as a row number: press it with a real one to see.',
+          ),
+        );
+      }
+    }
+
+    // ── A reload moves nothing ───────────────────────────────────────────────────────
+    // An output that comes back after a reload is snapped to where the graphic was, and the snap
+    // first clears every style code wrote on an element. A place set that way is gone, and the
+    // element drops into the corner on air. Held to it: what stands still now stands there after.
+    const snapWin = win as unknown as MachineGlobals;
+    if (snapWin.noacgSnap && snapWin.noacgCurrent && onAir()) {
+      phase = 'reload';
+      const places = () => new Map(visibleLeaves(win, moving, canvasRect).map(({ el }) => [el, el.getBoundingClientRect()]));
+      const far = (a: DOMRect | undefined, b: DOMRect | undefined) => !a || !b || Math.hypot(a.x - b.x, a.y - b.y) > RELOAD_SHIFT_PX;
+      const earlier = places();
+      await wait(80);
+      const was = [...places()].filter(([el, rect]) => !far(earlier.get(el), rect));
+      try {
+        snapWin.noacgSnap({ ...snapWin.noacgCurrent }, { timers: false });
+      } catch {
+        // A throwing snap is the template's own exception; the runtime-error channel has it.
+      }
+      call('update', JSON.stringify(benchValues(template, 'default')));
+      let moved: Element[] = [];
+      await waitFor(() => (moved = was.filter(([el, rect]) => el.isConnected && far(rect, el.getBoundingClientRect())).map(([el]) => el)).length === 0, REPLAY_STATE_BUDGET_MS);
+      if (moved.length > 0) {
+        warnings.push(
+          issue(
+            'bench-reload-moves',
+            `After a reload on air the graphic does not come back as it was: ${moved.slice(0, 4).map(labelFor).join(', ')}`
+              + `${moved.length > 4 ? ` and ${moved.length - 4} more` : ''} moved. A reload clears the styles the script wrote on an `
+              + 'element. Give each element its place in the stylesheet, by a class or its id.',
           ),
         );
       }

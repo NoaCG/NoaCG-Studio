@@ -484,6 +484,10 @@ rules of the runtime decide its shape:
 - **A renderer that reloads starts the page from nothing.** Your variables and the machine are
   gone. NoaCG's own output then sends the last field values and snaps to the last states; another
   playout server gives back only what it sends itself.
+- **That snap clears the styles written on the elements.** Put every element's place, size and
+  resting look in the stylesheet, by a class or its id, also for a board of fifty boxes. One placed
+  by `style="left:..."` or by a script's `el.style.left` can come back in the corner, on air. A style
+  that follows the data (a bar's width) is written in `update()` on every call, changed or not.
 
 So whether the clock runs is a variable, never the group's state, and the time is counted from the
 moment it was started, not added up tick by tick. Draw every arrow from every state, because after
