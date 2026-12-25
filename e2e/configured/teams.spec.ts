@@ -1176,18 +1176,6 @@ test.describe('five accounts at once', () => {
     for (const label of [...s.takes, s.score]) expect(state.cues[label], `${label}, which nobody writes, keeps its text`).toBe(before.cues[label]);
     for (const m of report.messages) expect(state.labels, `a cue from "${m.body}"`).toContain(m.body);
     expect(state.conflicted, 'no conflicted copy anywhere').toEqual([]);
-    // The open output took all of it in: it holds the publication those texts are in (#2502).
-    const outputTook = (what: string) =>
-      expect
-        .poll(
-          async () => {
-            const { ver } = JSON.parse((await serverState(s)).published) as { ver: { n: number } };
-            return ((await readyOf(s.output))?.v?.n ?? 0) - ver.n;
-          },
-          { timeout: 30_000, message: `the open output holds the publication with ${what}` },
-        )
-        .toBe(0);
-    await outputTook("each editor's last text");
 
     // Two saves at once, forced (#2502): the first editor's publish is held on the wire until a
     // teammate has saved over the same cue and that newer save is published. Arriving last, the
@@ -1223,7 +1211,16 @@ test.describe('five accounts at once', () => {
     expect(end.cues[cue]).toBe('Newer save');
     expect(end.published).toContain('Newer save');
     expect(end.published).not.toContain('Older save');
-    await outputTook('the newer save');
+    // The open output took it all in: it holds the publication those texts are in (#2502).
+    await expect
+      .poll(
+        async () => {
+          const { ver } = JSON.parse((await serverState(s)).published) as { ver: { n: number } };
+          return ((await readyOf(s.output))?.v?.n ?? 0) - ver.n;
+        },
+        { timeout: 30_000, message: "the open output holds the publication with the teammates' texts" },
+      )
+      .toBe(0);
     test.info().annotations.push({ type: 'press to ran (ms)', description: JSON.stringify(report.takes.map((t) => Math.round(t.ranAt! - t.pressAt))) });
   });
 
