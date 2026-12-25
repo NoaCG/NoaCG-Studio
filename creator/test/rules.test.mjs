@@ -137,11 +137,12 @@ test('only the label may differ', () => {
 test('paid keys and other servers reach an agent only when the person chose that for it', () => {
   const { env, removed } = agentEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'a', openai_api_key: 'b', OPENAI_BASE_URL: 'c', CLAUDE_CODE_USE_BEDROCK: '1', GEMINI_API_KEY: 'd', NOACG_AGENT_KEY: 'f', NODE_OPTIONS: 'e', CODEX_HOME: '/c' });
   // Windows would start a program from the project's own folder first.
-  assert.deepEqual(env, { PATH: '/bin', CODEX_HOME: '/c', ...(process.platform === 'win32' && { NoDefaultCurrentDirectoryInExePath: '1' }) });
+  const always = process.platform === 'win32' ? { NoDefaultCurrentDirectoryInExePath: '1' } : {};
+  assert.deepEqual(env, { PATH: '/bin', CODEX_HOME: '/c', ...always });
   assert.deepEqual(removed, ['ANTHROPIC_API_KEY', 'openai_api_key', 'OPENAI_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'GEMINI_API_KEY']);
   const both = { ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: 'b', OPENAI_API_KEY: 'c' };
-  assert.deepEqual(agentEnv(both, AGENTS.claude).env, { ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: 'b' });
-  assert.deepEqual(agentEnv(both, AGENTS.codex).env, { OPENAI_API_KEY: 'c' });
+  assert.deepEqual(agentEnv(both, AGENTS.claude).env, { ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: 'b', ...always });
+  assert.deepEqual(agentEnv(both, AGENTS.codex).env, { OPENAI_API_KEY: 'c', ...always });
   assert.deepEqual([hasKey(AGENTS.claude, both), hasKey(AGENTS.codex, both), hasKey(AGENTS.antigravity, both), hasKey(AGENTS.claude, { ANTHROPIC_BASE_URL: 'b' })], [true, true, false, false]);
 });
 
@@ -336,6 +337,10 @@ test('settings of Git that can start a program are named, and those of an ordina
     fs.writeFileSync(config, `${plain}${line}\n`);
     assert.deepEqual(broughtForGit(inner)?.files, [config], line);
   }
+  // Git does not stop at an empty one, so neither does this.
+  fs.mkdirSync(path.join(inner, '.git'));
+  assert.deepEqual(broughtForGit(inner)?.files, [config]);
+  fs.rmdirSync(path.join(inner, '.git'));
   fs.writeFileSync(config, plain);
   const hook = path.join(top, '.git', 'hooks', 'post-index-change');
   fs.mkdirSync(path.dirname(hook), { recursive: true });

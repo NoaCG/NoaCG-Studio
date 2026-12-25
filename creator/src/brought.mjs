@@ -2,6 +2,7 @@
 // to leave them out, and settings for Git, which agents use to look around. A person decides first.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 /** Antigravity looks in each of these, from the project's folder up to the top of its repository. */
@@ -10,14 +11,17 @@ const FOLDERS = ['.agents', '.agent', '_agents', '_agent', '.gemini'];
 const STARTS = /^(hooks|mcp_config|config|settings|environment|workflow)\.json$|\.py$/i;
 const MOST = 2000;
 
+/** The project's folder and every one above it. The person's own folder is not somebody else's. */
+function upwards(project) {
+  const all = [fs.realpathSync.native(project)];
+  for (let at = path.dirname(all[0]); at !== path.dirname(at) && at !== os.homedir(); at = path.dirname(at)) all.push(at);
+  return all;
+}
+
+/** Outside a repository only the project's own folder counts. An empty ".git" ends none: Git looks further up. */
 function places(project) {
-  const all = [];
-  for (let at = fs.realpathSync.native(project); ; at = path.dirname(at)) {
-    all.push(at);
-    if (fs.existsSync(path.join(at, '.git'))) return all;
-    // Outside a repository only the project's own folder counts.
-    if (path.dirname(at) === at) return all.slice(0, 1);
-  }
+  const all = upwards(project);
+  return all.slice(0, Math.max(1, all.findLastIndex((at) => fs.existsSync(path.join(at, '.git'))) + 1));
 }
 
 /** @returns {{ files: string[], mark: string } | null} `mark` changes with every change of these files */
@@ -71,8 +75,7 @@ export function broughtForGit(project) {
   const mark = createHash('sha256');
   const add = (file, text) => { files.push(file); mark.update(`${file}\0`).update(text).update('\0'); };
   const look = (place) => {
-    const dirs = repository(place);
-    for (const dir of dirs) {
+    for (const dir of repository(place)) {
       for (const name of ['config', 'config.worktree']) {
         const text = read(path.join(dir, name));
         if (text?.split('\n').some((line) => !HARMLESS.test(line))) add(path.join(dir, name), text);
@@ -82,16 +85,15 @@ export function broughtForGit(project) {
       // Git brings examples, which never run.
       for (const name of hooks) if (!name.endsWith('.sample')) add(path.join(dir, 'hooks', name), read(path.join(dir, 'hooks', name)) ?? '');
     }
-    return dirs.length > 0;
   };
-  const real = fs.realpathSync.native(project);
-  for (let at = real; !look(at) && path.dirname(at) !== at;) at = path.dirname(at);
+  const all = upwards(project);
+  for (const at of all) look(at);
   const walk = (dir) => {
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     // A link leads out of the project, or to a folder that is looked at anyway.
     for (const entry of entries) if (entry.isDirectory() && entry.name !== '.git') { look(path.join(dir, entry.name)); walk(path.join(dir, entry.name)); }
   };
-  walk(real);
+  walk(all[0]);
   return files.length ? { files, mark: mark.digest('hex') } : null;
 }

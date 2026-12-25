@@ -31,11 +31,15 @@ test('only the graphic that is stuck is ended, and only after several tries', as
 test('a graphic whose process ended by itself is out too, and the others are still watched', async () => {
   const [gone, good] = ['http://127.0.0.1:1', 'http://127.0.0.1:2'];
   const graphics = [{ name: 'a', origin: gone, stamp: 0 }, { name: 'b', origin: good, stamp: 0 }];
-  const dead = { isDestroyed: () => false, get url() { throw new Error('Render frame was disposed'); } };
-  let frames = [page(gone, 10, async () => true)];
+  let alive = true;
+  const dies = { ...page(gone, 10, async () => true), get url() { if (!alive) throw new Error('Render frame was disposed'); return `${gone}/index.html`; } };
+  let frames = [page(good, 20, async () => true)];
   const watch = new Watch({ graphics: () => graphics, onChange: () => {}, end: () => assert.fail('it ended already'), frames: () => frames });
   await watch.look();
-  frames = [dead, page(good, 20, async () => true)];
+  // The good one was on the picture before, and is not now.
+  frames = [dies];
+  await watch.look();
+  alive = false;
   for (let i = 0; i < 4; i += 1) await watch.look();
   assert.deepEqual(graphics.map((one) => watch.stuck(one)), [true, false]);
   // One that is not on the picture has no page either, and nothing is wrong with it.

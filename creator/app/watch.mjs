@@ -23,8 +23,8 @@ export class Watch {
   #silent = new Map();
   /** By address: the state of its files when it was stuck. */
   #stuck = new Map();
-  /** The addresses that had a living page. */
-  #shown = new Set();
+  /** By page: the address of its graphic, because a dead one does not tell it any more. */
+  #pages = new WeakMap();
   #closed = false;
 
   /** @param {{ frames: () => object[], graphics: () => object[], end?: (pid: number) => void, onChange: () => void }} options */
@@ -45,14 +45,12 @@ export class Watch {
 
   async look() {
     const graphics = this.graphics();
+    const frames = this.frames();
+    for (const frame of frames) if (living(frame)) this.#pages.set(frame, URL.parse(frame.url)?.origin);
     for (const map of [this.#silent, this.#stuck]) for (const origin of map.keys()) if (!graphics.some((one) => one.origin === origin)) map.delete(origin);
     await Promise.all(graphics.filter((one) => !this.stuck(one)).map(async ({ origin, stamp }) => {
-      const frames = this.frames();
-      const alive = frames.filter(living);
-      const own = alive.filter((frame) => frame.url.startsWith(`${origin}/`));
-      if (own.length) this.#shown.add(origin);
-      // A dead one does not tell its address any more. It is the graphic that was there and is not.
-      const died = !own.length && alive.length < frames.length && this.#shown.has(origin);
+      const own = frames.filter((frame) => living(frame) && this.#pages.get(frame) === origin);
+      const died = !own.length && frames.some((frame) => !living(frame) && this.#pages.get(frame) === origin);
       const answers = own.length
         // It counts once however many of its pages are silent, and one that answers clears it: they share a process.
         ? await Promise.race([Promise.any(own.map((frame) => frame.executeJavaScript('true'))).catch(() => true), later(PATIENCE).then(() => false)])
@@ -63,7 +61,6 @@ export class Watch {
       if (times < TRIES) return;
       this.#silent.delete(origin);
       this.#stuck.set(origin, stamp);
-      this.#shown.delete(origin);
       try { if (own.length) this.end(own[0].osProcessId); } catch { /* it ended by itself */ }
       this.onChange();
     }));
