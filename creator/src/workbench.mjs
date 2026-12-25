@@ -85,7 +85,7 @@ export class Workbench {
         const autoMissing = this.#choices.auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
         const key = Boolean(this.#choices.keys[one.id]) && (one.hasKey || signedIn === 'key');
-        return { ...one, signedIn, key, autoMissing, ...rules(this.#about(one.id), this.#choices.auto && !autoMissing) };
+        return { ...one, needs: this.#about(one.id).needs, signedIn, key, autoMissing, ...rules(this.#about(one.id), this.#choices.auto && !autoMissing) };
       }),
       agent: this.#agent,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),

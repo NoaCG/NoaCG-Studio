@@ -25,6 +25,7 @@ export const AGENTS = {
     keys: /^(ANTHROPIC_|CLAUDE_CODE_USE_|AWS_BEARER_TOKEN_BEDROCK$)/i,
     adapter: '@agentclientprotocol/claude-agent-acp',
     pathVar: 'CLAUDE_CODE_EXECUTABLE',
+    needs: 'Needs a paid Claude plan',
     install: 'https://code.claude.com/docs/en/setup',
     update: 'claude update',
     signIn: 'Open a terminal, run "claude" and sign in with your subscription.',
@@ -52,6 +53,7 @@ export const AGENTS = {
     keys: /^(OPENAI_|CODEX_)/i,
     adapter: '@agentclientprotocol/codex-acp',
     pathVar: 'CODEX_PATH',
+    needs: 'Needs a ChatGPT account',
     install: 'https://learn.chatgpt.com/docs/codex/cli',
     update: 'codex update',
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
@@ -73,6 +75,7 @@ export const AGENTS = {
     // It has no setting that leaves out what a project's folder brings (src/brought.mjs).
     readsFolder: true,
     args: ['acp', '--process-per-session'],
+    needs: 'Needs a Google account',
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     update: 'agy update',
     signIn: 'Open a terminal and run "agy acp --login".',
