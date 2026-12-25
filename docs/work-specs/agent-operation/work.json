@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "bdbbc2559f17703de44ea7a02627e8feb917cb355b229326cb76957adf656f33",
+  "specSha256": "3d609c4854989e9784ab6548397821dd9795eb64d4c4744ac78dcacb1b61928c",
   "authority": {
     "status": "agreed",
-    "source": "owner, 2026-12-24: agents may operate one show at a time, approved once with the risks read and no question before each press; build it now, rehearsal of unpublished productions first; on air needs a separate yes"
+    "source": "owner, 2026-12-24: agents may operate one show at a time, approved once with the risks read and no question before each press; build it now, rehearsal of unpublished productions first; on air needs a separate yes; owner, 2026-12-25: yes, build it for published productions, one Allow per show with the risks read, the page open with Stop in view, every press listed, graphics only, live once agents have been tried on a published test show"
   },
   "review": null
 }
