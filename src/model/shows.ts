@@ -6,6 +6,7 @@
 // can adopt the kind without a second pattern.
 
 import { isApiPath } from '../control/anotherSystem.ts';
+import { serverTime } from './serverTime.ts';
 import type { SpxTemplate, ProductionSounds } from './types';
 import { firstIndexById, type SavedGraphic } from './packets';
 import type { ProjectBrand } from './brand';
@@ -3442,7 +3443,7 @@ export function connectApiFields(showId: string, entries: BindingEntry[]): { sho
     const applied = applyBindings(show, entries);
     refused = applied.refused;
     // The first connection starts the wait for its first value.
-    if (show.feedQuietMs && !before && fed()) show.feedQuietSince = Date.now();
+    if (show.feedQuietMs && !before && fed()) show.feedQuietSince = serverTime();
     return applied.changed;
   }, true);
   return { ...result, refused };
@@ -4029,7 +4030,7 @@ export function setShowOutputSlug(showId: string, slug: string | undefined, reco
     if (slug) {
       show.outputSlug = slug;
       // Nothing could write before this: a feed's silence counts from here.
-      if (show.feedQuietMs && !show.publishedAt) show.feedQuietSince = Date.parse(at);
+      if (show.feedQuietMs && !show.publishedAt) show.feedQuietSince = serverTime();
       // The SAME instant the write is stamped with, so a freshly published record reads clean.
       show.publishedAt = at;
       if (record) show.publishedRecord = record;
@@ -4249,9 +4250,8 @@ export function setShowLoudnessTarget(showId: string, target: number | null): Sh
   });
 }
 
-/** How long Another system may be quiet before the warning; null for never. `since` is the server's
- *  time now. */
-export function setFeedQuiet(showId: string, ms: number | null, since: number): { shows: Show[]; error: string | null } {
+/** How long Another system may be quiet before the warning; null for never. */
+export function setFeedQuiet(showId: string, ms: number | null): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     if ((show.feedQuietMs ?? null) === ms) return false;
     if (ms === null) {
@@ -4259,7 +4259,7 @@ export function setFeedQuiet(showId: string, ms: number | null, since: number): 
       delete show.feedQuietSince;
     } else {
       show.feedQuietMs = ms;
-      show.feedQuietSince = since;
+      show.feedQuietSince = serverTime();
     }
     return true;
   });
