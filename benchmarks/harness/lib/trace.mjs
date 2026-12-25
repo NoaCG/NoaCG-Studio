@@ -125,6 +125,9 @@ export function readsOf(steps, { back = false } = {}) {
 export function transcriptReads(text, { back = false } = {}) {
   const events = [];
   const failed = new Set();
+  // A transcript can hold a call twice: Claude Code also writes a copy of the model's message
+  // (`api-request-blob`). Counted twice, each coverage pushed the looks before it one run too far back.
+  const seen = new Set();
   for (const line of String(text ?? '').split('\n')) {
     let entry;
     try {
@@ -133,6 +136,10 @@ export function transcriptReads(text, { back = false } = {}) {
       continue;
     }
     for (const block of Array.isArray(entry?.message?.content) ? entry.message.content : []) {
+      if (block?.type === 'tool_use' && block.id) {
+        if (seen.has(block.id)) continue;
+        seen.add(block.id);
+      }
       if (block?.type === 'tool_use' && block.name === 'Read' && typeof block.input?.file_path === 'string') events.push({ id: block.id, read: block.input.file_path });
       else if (block?.type === 'tool_use' && block.name === 'Bash') events.push({ coverage: COVERAGE_RUN.test(block.input?.command ?? '') });
       else if (block?.type === 'tool_result' && block.is_error) failed.add(block.tool_use_id);
@@ -180,11 +187,17 @@ export function framesOpened(review, reads, readsBack = []) {
   // A frame coverage drew again byte for byte for `sameSince` runs was that same picture when the
   // agent read it after the run that many back (a carried verdict without the count: after any).
   const back = (readsBack ?? []).map((r) => new Set(r.map(baseName)));
+  // One picture can be the frame of several states (`standsFor`), and an earlier coverage can have
+  // listed it under another of their names (`seenAs`): the look is at the picture, not the name. That
+  // name held the picture only until the next coverage, so only a read between those two runs counts.
+  const names = (v) => [v.file, ...(v.standsFor ?? [])].map(baseName);
+  const between = (ago) => (readsBack ?? [])[ago]?.slice(0, readsBack[ago].length - readsBack[ago - 1].length).map(baseName) ?? [];
+  const sawAs = (v) => (v.seenAs ?? []).some((n) => n.ago > 0 && between(n.ago).includes(baseName(n.file)));
   const sawSame = (v) => {
     const k = Number.isInteger(v.sameSince) && v.sameSince > 0 ? v.sameSince : v.carried ? Infinity : 0;
-    return k > 0 && back.length > 0 && back[Math.min(k, back.length - 1)].has(baseName(v.file));
+    return k > 0 && back.length > 0 && names(v).some((name) => back[Math.min(k, back.length - 1)].has(name));
   };
   const files = (review.verdicts ?? []).map((v) => v.file);
-  const unopened = (review.verdicts ?? []).filter((v) => !read.has(baseName(v.file)) && !sawSame(v)).map((v) => v.file);
+  const unopened = (review.verdicts ?? []).filter((v) => !names(v).some((name) => read.has(name)) && !sawSame(v) && !sawAs(v)).map((v) => v.file);
   return { reviewed: files.length, opened: files.length - unopened.length, unopened, all: files.length > 0 && unopened.length === 0, fixed: review.fixed ?? 0 };
 }

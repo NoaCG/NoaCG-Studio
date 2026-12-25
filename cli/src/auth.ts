@@ -24,6 +24,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { cliVersion, credentialsDir, noacgUrl } from './config.js';
 import type { DeliveryReceipt } from './receipt.js';
+import type { ShowRow } from './showRows.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -142,6 +143,8 @@ export interface ApiFailure {
   status: number;
   code: string;
   message: string;
+  /** With a 429: how long to wait. */
+  retryAfterSec?: number;
 }
 
 export class ApiError extends Error {
@@ -166,7 +169,8 @@ async function failureOf(response: Response): Promise<ApiFailure> {
   } catch {
     /* not JSON */
   }
-  return { status: response.status, code, message };
+  const retryAfterSec = Number(response.headers.get('retry-after'));
+  return { status: response.status, code, message, ...(retryAfterSec > 0 ? { retryAfterSec } : {}) };
 }
 
 /** Which account a key acts for, as the deployment names it (null email: the account has none). */
@@ -259,11 +263,19 @@ export interface ProductionRequest {
   /** An existing production of the account's, by name or id - or else the new production's name. */
   name: string;
   layers?: number[];
-  cues?: Array<{ graphic: string; label: string; values?: Record<string, string>; note?: string }>;
+  cues?: Array<ShowRow & { graphic?: string; label: string; values?: Record<string, string>; note?: string; duration?: number }>;
+  /** What the OSC rows send to, only for a new production and only when given. */
+  devices?: Array<Record<string, unknown>>;
+  /** The Google Sheet tabs some bindings follow, for the same. */
+  sheets?: Array<Record<string, unknown>>;
   /** Folders and pins over those cues by label (cli/src/handover.ts), only for a new production and
    *  only when given, so every request journaled before them keeps its fingerprint. */
   folders?: Array<{ name: string; cues: string[]; mode?: 'manual' | 'together' }>;
   pins?: Array<{ cue: string } | { folder: string }>;
+  /** Shared values and what follows them: graphic name -> field id -> path in `data`. Only for a new
+   *  production, and only when given, for the same reason. */
+  data?: Record<string, unknown>;
+  bindings?: Record<string, Record<string, string>>;
   /** Added to an existing production: the new cues go at the top. Present only when true, so the
    *  fingerprint of every request journaled before it existed stays the same. */
   first?: true;
@@ -285,6 +297,76 @@ export function saveGraphicSet(
   return postAsAgent(origin, key, 'graphic-sets', { graphics: docs, ...(production ? { production } : {}), ...(brief ? { brief } : {}) }, operationId);
 }
 
+/** What is there already, or not, for one graphic of a planned save (src/model/deliveryPlan.ts). */
+export interface PlannedAction {
+  name: string;
+  action: 'add' | 'update' | 'keep' | 'ask' | 'blocked';
+  graphicId?: string;
+  url?: string;
+  same?: boolean;
+  /** Its design was changed in the studio since it was delivered. */
+  edited?: true;
+  poolName: string;
+  layer?: number;
+  /** The layer asked for, which a graphic that is there already does not take. */
+  askedLayer?: number;
+  /** The account's other productions an update changes as well. */
+  alsoIn?: string[];
+  reason?: string;
+}
+
+/** What a save with a production would do (api/_lib/me/deliveryPlan.ts). Nothing is written by asking. */
+export interface DeliveryPlan {
+  production: { id?: string; url?: string; name: string; isNew: boolean; team?: true; published?: true };
+  graphics: PlannedAction[];
+  cues: Array<{ graphic?: string; label: string; duration?: number; needs?: 'approval' | 'file' }>;
+  cuesLeftOut: number;
+  position?: { place: 'last' | 'first'; beside: string | null };
+  folders: NonNullable<ProductionRequest['folders']>;
+  pins: NonNullable<ProductionRequest['pins']>;
+  /** Asked for, but only a new production can take them: the save is refused while they are there. */
+  onlyForNew?: string[];
+  bound?: { fields: number; graphics: number };
+  /** In bytes: what the account's storage holds and may hold, and at most what this save adds. */
+  storage?: { used: number; limit: number; adds: number };
+  refused?: string;
+}
+
+/** Ask what a save with a production would do. Null from a deployment too old to say. */
+export async function planDelivery(
+  origin: string,
+  key: string,
+  graphics: Array<{ name: string; type: string; item?: string; fields?: string[]; ownReader?: true; sheetFields?: Record<string, string[]> }>,
+  production: ProductionRequest,
+  repeat?: 'update' | 'add',
+  files?: Array<{ file: string; bytes: number }>,
+): Promise<DeliveryPlan | null> {
+  try {
+    return await postAsAgent(origin, key, 'delivery-plan', { graphics, production, ...(repeat ? { repeat } : {}), ...(files ? { files } : {}) });
+  } catch (e) {
+    if (isRefusal(e) && e.failure.status === 404) return null;
+    throw e;
+  }
+}
+
+/** A file sent to the account's storage: the sha-256 of its data URL, its media type and its size. */
+export interface MediaFile {
+  file: string;
+  type: string;
+  bytes: number;
+}
+
+/** Ask which parts of these files are still to send, and what a record says in place of each
+ *  (api/_lib/me/media.ts). */
+export function askMedia(origin: string, key: string, files: MediaFile[]): Promise<{ files: Array<{ file: string; data: string; missing: number[] }>; partBytes: number }> {
+  return postAsAgent(origin, key, 'media', { files });
+}
+
+/** Send one part. `stored` is true once the file is whole. */
+export function sendMediaPart(origin: string, key: string, { file, type, bytes }: MediaFile, part: number, body: Buffer): Promise<{ stored: boolean }> {
+  return postAsAgent(origin, key, `media?${new URLSearchParams({ file, type, bytes: String(bytes), part: String(part) })}`, body);
+}
+
 /** What the replace door answers (api/_lib/me/graphicReplace.ts). */
 export interface ReplaceResult {
   operationId: string;
@@ -297,21 +379,22 @@ export interface ReplaceResult {
 
 /** POST a new version of one library graphic (`noacg save ./g --replace <id>`). A deployment without
  *  the door answers 404: never read that as leave to save a copy instead. */
-export function replaceGraphic(origin: string, key: string, graphicId: string, doc: Record<string, unknown>, operationId: string): Promise<ReplaceResult> {
-  return postAsAgent(origin, key, 'graphic-replace', { replace: graphicId, graphic: doc }, operationId);
+export function replaceGraphic(origin: string, key: string, graphicId: string, doc: Record<string, unknown>, operationId: string, unedited = false): Promise<ReplaceResult> {
+  return postAsAgent(origin, key, 'graphic-replace', { replace: graphicId, graphic: doc, ...(unedited ? { unedited } : {}) }, operationId);
 }
 
-/** POST a JSON body to one of the agent doors under /api/me as this key, naming the CLI version. */
-async function postAsAgent<T>(origin: string, key: string, door: string, body: unknown, operationId?: string): Promise<T> {
+/** POST a body (JSON, or bytes as they are) to one of the agent doors under /api/me as this key,
+ *  naming the CLI version. */
+export async function postAsAgent<T>(origin: string, key: string, door: string, body: unknown, operationId?: string): Promise<T> {
   const response = await fetch(`${origin}/api/me/${door}`, {
     method: 'POST',
     headers: {
-      'content-type': 'application/json',
+      'content-type': Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json',
       authorization: `Bearer ${key}`,
       'x-noacg-cli-version': cliVersion(),
       ...(operationId ? { 'x-noacg-operation': operationId } : {}),
     },
-    body: JSON.stringify(body),
+    body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body),
   });
   if (!response.ok) throw new ApiError(await failureOf(response));
   return (await response.json()) as T;

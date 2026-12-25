@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "notes": "The intensity words of #3433 (docs/work-specs/agent-polished-default/spec.md, D4 and AC-3): three short prompts, each plain, with a word that turns the look down (subtle) and with one that turns it up (impressive), one of the three in Finnish. The plain prompts are the short set's own. Read each three side by side: the order should be plain to see, and all nine fit for air. Run with scripts/short-bench.mjs --set intensity. Ids are stable.",
+  "briefs": [
+    {
+      "id": "intensity-winner-plain",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "a winner lower third",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "finished and restrained"
+    },
+    {
+      "id": "intensity-winner-subtle",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "a subtle winner lower third",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "quieter than the plain one, still finished"
+    },
+    {
+      "id": "intensity-winner-impressive",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "an impressive winner lower third",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "stronger than the plain one, still fit for air"
+    },
+    {
+      "id": "intensity-starting-soon-plain",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "starting soon screen for the stream",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "finished and restrained"
+    },
+    {
+      "id": "intensity-starting-soon-subtle",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "subtle starting soon screen for the stream",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "quieter than the plain one, still finished"
+    },
+    {
+      "id": "intensity-starting-soon-impressive",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "impressive starting soon screen for the stream",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "stronger than the plain one, still fit for air"
+    },
+    {
+      "id": "intensity-fi-name-strap-plain",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "nimiplanssi haastateltavalle",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "finished and restrained"
+    },
+    {
+      "id": "intensity-fi-name-strap-subtle",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "hillitty nimiplanssi haastateltavalle",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "quieter than the plain one, still finished"
+    },
+    {
+      "id": "intensity-fi-name-strap-impressive",
+      "kind": "noacg",
+      "type": null,
+      "chassis": null,
+      "prompt": "näyttävä nimiplanssi haastateltavalle",
+      "stress": {},
+      "expect": {
+        "actions": []
+      },
+      "judge": "stronger than the plain one, still fit for air"
+    }
+  ]
+}

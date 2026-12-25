@@ -1,4 +1,4 @@
-// guards: scripts/growth-controls.mjs, scripts/growth-report.mjs, scripts/growth-ceilings.json, scripts/e2e-capacity.mjs, docs/work-specs/cicd-improvement/evidence/phase-ci01.md, scripts/fixtures/growth-reports/**
+// guards: scripts/growth-controls.mjs, scripts/growth-report.mjs, scripts/growth-ceilings.json, scripts/job-tiers.json, scripts/workflow-yaml.mjs, scripts/e2e-capacity.mjs, docs/work-specs/cicd-improvement/evidence/phase-ci01.md, scripts/fixtures/growth-reports/**
 // D7 growth controls (docs/work-specs/cicd-improvement/spec.md D7, AC-9; phase ci18). Each test
 // names the acceptance line it proves: (a) tiers and envelope, (b) per-tier refusal, estimates,
 // evidence, freshness and exceptions, (c) indirect slowdown, (d) clocks and ages, (e) ownership,
@@ -12,10 +12,10 @@ import test from 'node:test';
 import { HARD_SHARE, MAIN_RUNNERS, WARN_SHARE, applyOfflineStop, assess, knownCoversOnDisk, offlineExceptionChanges, parseExceptions } from './e2e-capacity.mjs';
 import {
   TIERS, admit, ageAlarms, applySlowdown, assessTiers, carryBreaches, costBreaches, cronRunsPerDay, detectSlowdown,
-  ceilingsRevision, coverCosts, planBreaches, planStepMet, coverJobs, evidenceOf, exceptionProblems, exceptionStatus, knownCovers, landingDispatched, ledgerChanges, phasesFromLedger, phaseClock, pooledTiming, prClock, priceAdditions, queueClock, sustained,
+  callsOf, ceilingsRevision, envelopeBreach, inRepeatedHour, newExceptionProblems, tierMapMoves, coverCosts, planBreaches, planStepMet, coverJobs, evidenceOf, exceptionProblems, exceptionStatus, knownCovers, landingDispatched, ledgerChanges, phasesFromLedger, phaseClock, pooledTiming, prClock, priceAdditions, queueClock, sustained,
   quarantineLines, recordingDate, tableDateProblem, tableFreshness, tierOfCover, tierOfJob, workflowShape,
 } from './growth-controls.mjs';
-import { AGE_ISSUE, GATE_CANDIDATES, MAX_ATTEMPTS, REPORT_ISSUE, RETRY, ages, buildReport, carriedDues, carriedStarts, classifyReport, fetchLatest, findIssue, finishedPrs, gateFile, gateReport, healthAction, lowerBounds, maxBounds, previousForTry, weekOf, listRuns, makeReader, phaseIssueTitle, priceRuns, readJobs, reportAlarm, rerunStillNeeded, sampleJobs, seriesOf, spread, transient } from './growth-report.mjs';
+import { AGE_ISSUE, GATE_CANDIDATES, MAX_ATTEMPTS, REPORT_ISSUE, RETRY, ages, buildReport, carriedDues, carriedStarts, classifyReport, fetchLatest, findIssue, finishedPrs, gateFile, gateReport, healthAction, jobTimes, lowerBounds, maxBounds, previousForTry, weekOf, listRuns, makeReader, phaseIssueTitle, priceRuns, readJobs, reportAlarm, rerunStillNeeded, sampleJobs, seriesOf, spread, transient } from './growth-report.mjs';
 
 const CEILINGS_FILE = JSON.parse(readFileSync(new URL('./growth-ceilings.json', import.meta.url), 'utf8'));
 // The rule tests below judge fixed tier lines (ci01's version 1 values), so a reviewed change of
@@ -111,7 +111,7 @@ test('(b) a new case is priced conservatively, with the setup it brings', () => 
 });
 
 test('(b) a new workflow job is priced per run it joins, and a scheduled one per cron firing', () => {
-  const base = 'on:\n  pull_request:\n  merge_group:\n  push:\njobs:\n  build:\n    name: Build\n';
+  const base = 'on:\n  pull_request:\n  merge_group:\n  push:\n    branches: [main]\njobs:\n  build:\n    name: Build\n';
   const head = `${base}  lint:\n    name: Lint again\n`;
   const sched = "on:\n  schedule:\n    - cron: '0 */6 * * *'\njobs:\n  sweep:\n    name: Fit sweep extra\n";
   const items = priceAdditions({ workflows: { 'ci.yml': { base, head }, 'fit-sweep.yml': { base: '', head: sched } }, estimates: CEILINGS.estimates });
@@ -125,7 +125,7 @@ test('(b) a new workflow job is priced per run it joins, and a scheduled one per
   assert.equal(cronRunsPerDay('0 6 * * 1'), 1 / 7);
   assert.equal(cronRunsPerDay('43 5,11,17,23 * * *'), 4);
   assert.deepEqual(workflowShape(head).jobs, ['build', 'lint']);
-  const postLand = priceAdditions({ workflows: { 'post-land.yml': { base: 'on:\n  push:\njobs:\n  a:\n    name: A\n', head: 'on:\n  push:\njobs:\n  a:\n    name: A\n  b:\n    name: B\n' } }, estimates: CEILINGS.estimates });
+  const postLand = priceAdditions({ workflows: { 'post-land.yml': { base: 'on:\n  push:\n    branches: [main]\njobs:\n  a:\n    name: A\n', head: 'on:\n  push:\n    branches: [main]\njobs:\n  a:\n    name: A\n  b:\n    name: B\n' } }, estimates: CEILINGS.estimates });
   assert.equal(postLand[0].perLanding, CEILINGS.estimates.newJobMinutes, 'a push-only job runs once per landing');
 });
 
@@ -250,10 +250,18 @@ test('(c) the attributed slowdown raises the estimate, never the ceiling, and re
   assert.equal(assessTiers({ ceilings: noExceptions, measurement: before, items: item, today: TODAY }).tiers.backend.status, 'warn');
   const s = detectSlowdown([20, 20, 20, 24, 24, 24].map((v, i) => point(i, v)));
   const after = applySlowdown(before, 'backend', s);
-  assert.equal(after.tiers.backend.perLanding, 95 * 1.2);
+  // Half the week was slow already, so 95 is the average of 86.4 and 103.6: a landing now costs 103.6.
+  assert.ok(Math.abs(after.tiers.backend.perLanding - (95 * 1.2) / 1.1) < 1e-9);
   assert.equal(noExceptions.tiers.backend.perLanding, 117, 'ceilings stay fixed');
   assert.equal(assessTiers({ ceilings: noExceptions, measurement: after, items: item, today: TODAY }).tiers.backend.status, 'refuse');
   assert.equal(assessTiers({ ceilings: noExceptions, measurement: after, items: [], today: TODAY }).tiers.backend.status, 'warn', 'a change that adds nothing still lands');
+});
+
+test('#1885: a slowdown is not counted twice: the estimate is what a landing costs since then', () => {
+  const values = [100, 100, 100, 150, 150, 150, 150, 150, 150, 150];
+  const m = measurement({ backend: values.reduce((a, b) => a + b) / values.length });
+  const after = applySlowdown(m, 'backend', detectSlowdown(values.map((v, i) => point(i, v))));
+  assert.ok(Math.abs(after.tiers.backend.perLanding - 150) < 1e-9);
 });
 
 test('(c) a PR\'s own run never refuses it for an unchanged spec that ran slow there', () => {
@@ -763,13 +771,13 @@ test('(b) an overlapping second exception in a tier is invalid, so a job is neve
 });
 
 test('(c) an attributed offline slowdown refuses the next offline addition at the tier line', () => {
-  const before = measurement({ offline: 480 });
+  const before = measurement({ offline: 485 });
   const s = detectSlowdown([20, 20, 20, 22.2, 22.2, 22.2].map((v, i) => point(i, v)));
   const after = applySlowdown(before, 'offline', s);
-  assert.ok(Math.abs(after.tiers.offline.perLanding - 532.8) < 1e-9, '480 x 1.11: the ceiling stays 535');
+  assert.ok(Math.abs(after.tiers.offline.perLanding - (485 * 1.11) / 1.055) < 1e-9, '485 is half slow already: the ceiling stays 535');
   const grow = (m) => applyOfflineStop({ status: 'ok', reasons: [], stops: {}, tiers: assessTiers({ ceilings: noExceptions, measurement: m, items: [], today: TODAY }) }, { added: 1.5 });
-  assert.equal(grow(before).status, 'warn', '90% before the slowdown: warned, and the table line decides');
-  assert.equal(grow(after).status, 'refuse', '99.6% after it: the next offline spec is refused');
+  assert.equal(grow(before).status, 'warn', '91% before the slowdown: warned, and the table line decides');
+  assert.equal(grow(after).status, 'refuse', '95.7% after it: the next offline spec is refused');
   assert.equal(applyOfflineStop({ status: 'ok', reasons: [], stops: {}, tiers: assessTiers({ ceilings: noExceptions, measurement: after, items: [], today: TODAY }) }, { added: 0 }).status, 'ok', 'maintenance that adds nothing lands');
   const partial = measurement({ offline: 460 }, { evidence: 'partial' });
   assert.equal(grow(partial).status, 'refuse', '86% on partial evidence is past the 85% line');
@@ -856,7 +864,7 @@ test('(b) a rename that moves a job into another tier brings its whole cost ther
   const r0 = assessTiers({ ceilings: noExceptions, measurement: { ...measurement({}), jobs: { 'ci.yml/Catalog calibration gate': { perLanding: 17.7, perDay: 0 } } }, items: [item], today: '2026-12-05', known, exceptions: [CEILINGS.exceptions[0], refiled] });
   assert.equal(r0.tiers.overhead.addedLanding, item.perLanding, 'charged in full');
   // A new backend job with eight static shards, and one whose matrix is built at run time.
-  const job = (matrix) => `on:\n  push:\njobs:\n  big:\n    name: Big backend\n    strategy:\n      matrix:\n        shard: ${matrix}\n    steps: []\n`;
+  const job = (matrix) => `on:\n  push:\n    branches: [main]\njobs:\n  big:\n    name: Big backend\n    strategy:\n      matrix:\n        shard: ${matrix}\n    steps: []\n`;
   const [eight] = priceAdditions({ workflows: { 'configured-suite.yml': { base: '', head: job('[1, 2, 3, 4, 5, 6, 7, 8]') } }, estimates: CEILINGS.estimates });
   assert.ok(Math.abs(eight.perLanding - 8 * CEILINGS.estimates.newJobMinutesByTier.backend) < 1e-9);
   const [dyn] = priceAdditions({ workflows: { 'configured-suite.yml': { base: '', head: job('${{ fromJSON(needs.plan.outputs.shards) }}') } }, estimates: CEILINGS.estimates });
@@ -2124,4 +2132,220 @@ test('land-2b: a floor from a newer partial report can only warn, never refuse',
   const g = await gateOn({ newest: { run: 9, state: 'partial', why: 'x', attempt: 3, floor }, judged: { run: 7, generatedAt: complete.generatedAt, report: complete } }, { added: 1 });
   assert.notEqual(g.status, 'refuse', g.reasons.join('; '));
   assert.equal(g.status, 'warn');
+});
+
+// --- The follow-ups of #1885 ------------------------------------------------------------------
+
+const EST = CEILINGS.estimates;
+const onPr = (body, on = 'on:\n  pull_request:\n') => `${on}jobs:\n${body}`;
+const priceOf = (file, base, head, repo) => priceAdditions({ workflows: { [file]: { base, head } }, estimates: EST, repo });
+
+test('Rule X10: a trigger that loses its filter, and a condition that lets more runs through, are priced whole', () => {
+  const job = '  a:\n    name: A\n';
+  const filtered = onPr(job, "on:\n  pull_request:\n    paths:\n      - 'cli/**'\n");
+  const [open] = priceOf('x.yml', filtered, onPr(job));
+  assert.ok(Math.abs(open.perLanding - EST.prRunsPerLanding * EST.newJobMinutes) < 1e-9, 'every pull request run now counts');
+  assert.match(open.how, /pull_request trigger lost a filter/);
+  assert.deepEqual(priceOf('x.yml', onPr(job), filtered), [], 'gaining a filter adds nothing');
+  assert.deepEqual(priceOf('x.yml', filtered, filtered.replace('cli/**', 'cli/src/**')), [], 'an edited filter is measured weekly');
+  // A push trigger without its branch filter runs on every pull request's branch too.
+  const main = onPr(job, 'on:\n  push:\n    branches: [main]\n');
+  const [everywhere] = priceOf('x.yml', main, onPr(job, 'on:\n  push:\n'));
+  assert.ok(Math.abs(everywhere.perLanding - EST.prRunsPerLanding * EST.newJobMinutes) < 1e-9);
+  for (const b of ["main, 'noacg/**'", 'main, next']) assert.ok(Math.abs(priceOf('x.yml', main, main.replace('[main]', `[${b}]`))[0].perLanding - EST.prRunsPerLanding * EST.newJobMinutes) < 1e-9, `branches: ${b}`);
+  const callable = onPr(job, 'on:\n  pull_request:\n  workflow_call:\n    secrets:\n      T:\n        required: true\n');
+  assert.deepEqual(priceOf('x.yml', callable, onPr(job, 'on:\n  pull_request:\n  workflow_call:\n')), [], 'secrets are declared, they limit no run');
+  // The job's own condition.
+  const when = (c) => onPr(`  a:\n    name: A\n${c ? `    if: ${c}\n` : ''}`);
+  const cost = (from, to) => priceOf('x.yml', when(from), when(to)).reduce((n, i) => n + i.perLanding, 0);
+  const whole = EST.prRunsPerLanding * EST.newJobMinutes;
+  assert.ok(Math.abs(cost("needs.plan.outputs.x == 'true'", null) - whole) < 1e-9, 'dropped');
+  assert.ok(Math.abs(cost("a == 'b'", "a == 'b' || c == 'd'") - whole) < 1e-9, 'widened');
+  assert.ok(Math.abs(cost("a || b", "a || b && c") - whole) < 1e-9, 'an unbracketed || is not narrowed by what follows it');
+  for (const [from, to] of [[null, "a == 'b'"], ["a == 'b'", "${{ a == 'b' }}"], ["a == 'b'", "a == 'b' && c == 'd'"], ['a || b', '(a || b) && c']]) assert.equal(cost(from, to), 0, `${from} to ${to}`);
+});
+
+test('a workflow is read at any indentation, and one that cannot be read is never free', () => {
+  const two = 'on:\n  pull_request:\njobs:\n  a:\n    name: A\n    strategy:\n      matrix:\n        os: [x, y]\n';
+  const four = two.replace(/^( +)/gm, '$1$1');
+  assert.deepEqual(priceOf('x.yml', '', four), priceOf('x.yml', '', two));
+  assert.equal(priceOf('x.yml', '', two).length, 1);
+  assert.deepEqual([workflowShape('jobs:\n  a: &x\n    name: A\n').unreadable, workflowShape('').jobs], [true, []]);
+  const [bad] = priceOf('x.yml', two, 'on: push\njobs:\n  a: &x\n    name: A\n');
+  assert.ok(bad.perLanding >= EST.dynamicMatrixWidth * EST.newJobMinutes, 'priced as the widest job');
+});
+
+test('a matrix written inline is as wide as the same one written out', () => {
+  const inline = '    strategy: { matrix: { os: [a, b, c, d], include: [{ os: e }] } }\n';
+  assert.equal(workflowShape(onPr(`  a:\n    name: A\n${inline}`)).width.a, 5);
+  assert.equal(workflowShape(onPr('  a:\n    strategy:\n      matrix: { os: [a, b], node: [1, 2, 3] }\n')).width.a, 6);
+});
+
+test('a called workflow costs what its callers run, and a new caller is its growth', () => {
+  const called = 'on:\n  workflow_call:\njobs:\n  a:\n    name: Called\n';
+  const caller = onPr('  go:\n    uses: ./.github/workflows/called.yml\n', 'on:\n  pull_request:\n  merge_group:\n  push:\n    branches: [main]\n');
+  const quiet = onPr('  b:\n    name: B\n');
+  const repo = (before, after) => ({ base: { workflows: { 'ci.yml': quiet, ...before }, read: () => null }, head: { workflows: { 'ci.yml': quiet, ...after }, read: () => null } });
+  assert.ok(Math.abs(callsOf('called.yml', { 'caller.yml': caller }, EST).runs - EST.runsPerLanding.everyRun) < 1e-9);
+  const priced = priceAdditions({ workflows: { 'caller.yml': { base: '', head: caller } }, estimates: EST, repo: repo({ 'called.yml': called }, { 'called.yml': called, 'caller.yml': caller }) });
+  const growth = priced.find((i) => i.id === 'job:called.yml/Called');
+  assert.ok(Math.abs(growth.perLanding - EST.runsPerLanding.everyRun * EST.newJobMinutes) < 1e-9, 'the first caller pays for the whole called job');
+  // A caller nobody starts counts nothing on either side, so it never hides a new caller's run.
+  const manual = caller.replace(/^on:[^]*?(?=jobs:)/, 'on:\n  workflow_dispatch:\n');
+  const queue = caller.replace(/^on:[^]*?(?=jobs:)/, 'on:\n  merge_group:\n');
+  const [second] = priceAdditions({ workflows: { 'queue.yml': { base: '', head: queue } }, estimates: EST, repo: repo({ 'called.yml': called, 'manual.yml': manual }, { 'called.yml': called, 'manual.yml': manual, 'queue.yml': queue }) }).filter((i) => i.id === 'job:called.yml/Called');
+  assert.ok(Math.abs(second.perLanding - EST.newJobMinutes) < 1e-9);
+  assert.ok(Math.abs(priceOf('called.yml', '', called)[0].perLanding - EST.runsPerLanding.everyRun * EST.newJobMinutes) < 1e-9, 'callers unknown: every run');
+});
+
+test('a job named from its matrix is priced in the tier each entry runs in', () => {
+  const head = onPr('  a:\n    name: ${{ matrix.suite }}\n    strategy:\n      matrix:\n        suite: [Configured E2E x, Lint y, Lint z]\n');
+  const items = priceOf('ci.yml', '', head);
+  assert.deepEqual(items.map((i) => [i.tier, Math.round(i.perLanding * 100)]).sort(), [['backend', Math.round(EST.prRunsPerLanding * EST.newJobMinutesByTier.backend * 100)], ['overhead', Math.round(2 * EST.prRunsPerLanding * EST.newJobMinutesByTier.overhead * 100)]]);
+});
+
+test('a job that moves to another workflow unchanged costs what it runs more there, and nothing else is a move', () => {
+  const estimates = CEILINGS.estimates;
+  const job = (key, { cond = '', run = 'node check.mjs', name = 'Reviewed' } = {}) => `  ${key}:\n    name: ${name}\n${cond ? `    if: ${cond}\n` : ''}    runs-on: ubuntu-latest\n    steps:\n      - run: ${run}\n`;
+  const on = 'on:\n  pull_request:\n  merge_group:\n';
+  const kept = `${on}  push:\n    branches: [main]\njobs:\n${job('build', { name: 'Build' })}`;
+  const price = (moved, { before = job('reviewed'), base = kept, others = {} } = {}) => priceAdditions({ workflows: { 'ci.yml': { base: base + before, head: base }, 'reviewed.yml': { base: '', head: moved }, ...others }, estimates });
+  const whole = (items, n = 1) => { assert.equal(items.length, n); for (const i of items) assert.match(i.how, /^new job at/); };
+
+  assert.deepEqual(price(`${on}jobs:\n${job('reviewed')}`), [], 'an unchanged move costs nothing');
+  assert.deepEqual(price(`${on}jobs:\n${job('reviewed', { cond: "github.actor != 'x'" })}`, { before: job('reviewed', { cond: "github.actor != 'x'" }) }), [], 'nor with its condition kept');
+
+  const daily = price(`${on}  schedule:\n    - cron: '0 * * * *'\njobs:\n${job('reviewed')}`);
+  assert.equal(daily.length, 1);
+  assert.match(daily[0].how, /^more runs of a job/);
+  assert.equal(daily[0].perLanding, 0);
+  assert.ok(daily[0].perDay > 0, 'a new schedule is priced');
+  const everyPush = price(`${on}  push:\njobs:\n${job('reviewed')}`);
+  assert.ok(everyPush[0].perLanding > 0, 'so are pushes the old workflow did not run on');
+
+  const looser = price(`${on}jobs:\n${job('reviewed')}`, { before: job('reviewed', { cond: 'false' }) });
+  assert.match(looser[0].how, /^job with a wider condition/, 'a dropped condition is priced whole');
+  const paths = (p) => `on:\n  pull_request:\n    paths: ['${p}']\njobs:\n`;
+  const wider = price(`${paths('**')}${job('reviewed')}`, { base: `${paths('docs/**')}${job('build', { name: 'Build' })}` });
+  assert.match(wider[0].how, /^job whose pull_request trigger lost a filter/, 'a filter that changed on the way is priced whole');
+
+  const pushTo = (b) => `on:\n  push:\n    branches: ['${b}']\njobs:\n`;
+  const branches = price(`${pushTo('**')}${job('reviewed')}`, { base: `${pushTo('release/**')}${job('build', { name: 'Build' })}` });
+  assert.match(branches[0].how, /^job whose push trigger lost a filter/, 'so is a push branch filter');
+
+  whole(price(`${on}env:\n  ITERATIONS: 100\njobs:\n${job('reviewed')}`));
+  whole(price(`${on}defaults:\n  run:\n    shell: bash\njobs:\n${job('reviewed')}`));
+  whole(price(`${on}jobs:\n${job('reviewed', { run: 'node longer.mjs' })}`));
+  whole(price(`${on}jobs:\n${job('reviewed', { name: 'Other' })}`));
+  whole(price(`${on}jobs:\n${job('reviewed')}`, { others: { 'second.yml': { base: '', head: `${on}jobs:\n${job('reviewed')}` } } }));
+  // The old job still there: the arrival is a copy.
+  whole(priceAdditions({ workflows: { 'ci.yml': { base: kept + job('reviewed'), head: `${kept}${job('reviewed')}# touched\n` }, 'reviewed.yml': { base: '', head: `${on}jobs:\n${job('reviewed')}` } }, estimates }));
+  // Into a workflow of another tier it is new to that tier.
+  const [tiered] = priceAdditions({ workflows: { 'ci.yml': { base: kept + job('reviewed'), head: kept }, 'configured-suite.yml': { base: '', head: `${on}jobs:\n${job('reviewed')}` } }, estimates });
+  assert.match(tiered.how, /moved into this tier/);
+});
+
+test('Rule X11: an edited job-to-tier map moves an existing job only with a reviewed revision', () => {
+  const map = JSON.parse(readFileSync(new URL('./job-tiers.json', import.meta.url), 'utf8')).rules;
+  const workflows = { 'configured-suite.yml': onPr('  s:\n    name: Configured E2E shard ${{ matrix.i }}\n'), 'ci.yml': onPr('  l:\n    name: Lint\n') };
+  const without = map.filter((r) => r.workflow !== 'configured-suite.yml');
+  const moves = tierMapMoves({ base: map, head: without, workflows });
+  assert.equal(moves.length, 1);
+  assert.match(moves[0], /configured-suite\.yml to another tier without a reviewed revision/);
+  assert.deepEqual(tierMapMoves({ base: map, head: [...map, { workflow: 'new.yml', tier: 'backend' }], workflows }), [], 'a rule for a new workflow moves nothing');
+  const base = clone(CEILINGS);
+  assert.deepEqual(ledgerChanges({ base, head: base, tierMoves: moves }), moves);
+  const head = clone(base); head.version += 1; head.revisions.push({ version: head.version, rationale: 'r', authority: 'a', reviewed: 'https://github.com/NoaCG/NoaCG-Studio/issues/1#issuecomment-1' });
+  assert.deepEqual(ledgerChanges({ base, head, tierMoves: moves }), []);
+  // A file renamed or deleted together with its rule is no edit of the map alone.
+  assert.deepEqual(tierMapMoves({ base: map, head: without, workflows, kept: { 'ci.yml': workflows['ci.yml'] } }), []);
+  // A file renamed without a rule for its new name moves tier, and is priced there.
+  const text = workflows['configured-suite.yml'];
+  const renamed = { base: { workflows, read: (f) => (f === 'scripts/job-tiers.json' ? JSON.stringify({ rules: map }) : null) }, head: { workflows: { 'ci.yml': workflows['ci.yml'] }, read: () => null } };
+  const [item] = priceAdditions({ workflows: { 'backend-suite.yml': { base: text, head: text, baseFile: 'configured-suite.yml' } }, estimates: EST, repo: renamed });
+  assert.equal(item.tier, 'overhead');
+  assert.equal(item.moved, true);
+});
+
+test('Rule X9: a job moved in under a covered name, and room earlier landings used, waive nothing', () => {
+  const ex = { id: 'o', tier: 'overhead', covers: ['job:ci.yml/Lint'], perLanding: 40, owner: 'o', reviewed: RULE_REVIEW, from: '2026-10-25', expires: '2026-11-20' };
+  const m = { ...measurement({ overhead: 20 }), jobs: { 'ci.yml/Lint': { perLanding: 10, perDay: 0 } } };
+  const added = (item, extra = {}) => assessTiers({ ceilings: noExceptions, measurement: m, items: [{ tier: 'overhead', id: 'job:ci.yml/Lint', perLanding: 25, perDay: 0, how: 'more runs of a job', ...item }], today: TODAY, exceptions: [ex], ...extra }).tiers.overhead.addedLanding;
+  assert.equal(added({}), 0, 'inside the room of 30');
+  assert.equal(added({ moved: true, how: 'job moved into this tier' }), 25);
+  assert.equal(added({}, { landed: [{ tier: 'overhead', id: 'job:ci.yml/Lint', perLanding: 20, perDay: 0 }] }), 15, 'only 10 of the 30 is left');
+  assert.equal(added({}, { landed: null }), 25, 'what landed since could not be read');
+});
+
+test('Rule X2: a new exception starts within three days of the day it is judged', () => {
+  assert.equal(newExceptionProblems({ from: '2026-11-04' }, '2026-11-01').length, 0);
+  assert.equal(newExceptionProblems({ from: '2026-11-05' }, '2026-11-01').length, 1);
+});
+
+test('Rule E1: a tier with no per-day figure is missing, never zero', () => {
+  const m = measurement({});
+  delete m.tiers.backend.perDay;
+  assert.equal(evidenceOf(m, 'backend', TODAY, 8).state, 'missing');
+  assert.equal(evidenceOf(m, 'offline', TODAY, 8).state, 'complete');
+});
+
+test('(e) a week over the envelope is an owned, dated action until a complete week is under it', () => {
+  const run = (minutesLong) => ({ id: 1, workflow: 'ci.yml', event: 'push', branch: 'main', sha: 'a', created: '2026-10-30T00:00:00Z', conclusion: 'success', status: 'completed', jobs: [{ name: 'Build', status: 'completed', started_at: '2026-10-30T00:00:00Z', completed_at: new Date(Date.parse('2026-10-30T00:00:00Z') + minutesLong * 60_000).toISOString() }] });
+  const facts = { ceilings: CEILINGS, days: 1, windowEnd: '2026-10-30T12:00:00Z', now: '2026-10-30T18:00:00Z', tableRecordedAt: '2026-10-30', collection: 'x' };
+  const over = buildReport({ ...facts, runs: [run(CEILINGS.envelopeRunnerMinutesPerDay + 60)] }).report;
+  const breach = over.breaches.find((b) => b.key === 'envelope:aggregate');
+  assert.deepEqual([breach.state, breach.due, breach.owner], ['correcting', '2026-11-06', CEILINGS.owner]);
+  const next = { ...facts, now: '2026-11-06T18:00:00Z', windowEnd: '2026-11-06T12:00:00Z', previous: over };
+  assert.ok(buildReport({ ...next, runs: [run(5)], listComplete: false }).report.breaches.some((b) => b.key === 'envelope:aggregate'), 'a partial week clears nothing');
+  assert.ok(!buildReport({ ...next, runs: [run(5)] }).report.breaches.some((b) => b.key === 'envelope:aggregate'));
+  assert.equal(envelopeBreach({ perDay: 28800 }, CEILINGS).length, 0);
+});
+
+test('(d) a phase latency breach clears only when phase clocks were read', () => {
+  const finished = Array.from({ length: 12 }, (_, i) => ({ measure: 'phase', id: `p${i}`, category: 'phase', value: 1, finishedAt: '2026-10-29T00:00:00Z' }));
+  const previous = { generatedAt: '2026-10-24T00:00:00Z', breaches: [{ key: 'latency:phase', kind: 'latency', subject: 'phase', detail: 'x', since: '2026-10-17', due: '2026-10-24', corrections: 1, state: 'correcting' }] };
+  const kept = (clocksRead) => buildReport({ ceilings: CEILINGS, days: 7, runs: [], windowEnd: '2026-10-30T12:00:00Z', now: '2026-10-30T18:00:00Z', tableRecordedAt: '2026-10-30', previous, finished, clocksRead }).report.breaches.some((b) => b.key === 'latency:phase');
+  assert.deepEqual([kept(false), kept(true)], [true, false]);
+});
+
+test('(d) a rewritten head finds its first stamp on the heads its earlier runs tested', () => {
+  const now = '2026-10-31T12:00:00Z';
+  const fake = (runs) => (args) => {
+    const route = args.at(-1);
+    if (/\/pulls\?/.test(route)) return JSON.stringify([{ number: 9, created_at: '2026-10-31T07:00:00Z', head: { ref: 'claude/x y' }, draft: false }]);
+    if (/actions\/runs\?/.test(route)) { assert.match(route, /branch=claude%2Fx%20y&created=%3E%3D2026-10-31T07/); return JSON.stringify(runs); }
+    if (/\/commits\?/.test(route)) return JSON.stringify([{ sha: 'new' }]);
+    if (/commits\/old\/statuses/.test(route)) return JSON.stringify([{ context: 'noacg/reviewed', state: 'success', created_at: '2026-10-31T08:00:00Z' }]);
+    if (/\/statuses/.test(route)) return JSON.stringify([{ context: 'noacg/reviewed', state: 'success', created_at: '2026-10-31T11:50:00Z' }]);
+    if (/timeline/.test(route)) return JSON.stringify([{ event: 'head_ref_force_pushed', created_at: '2026-10-31T11:45:00Z' }]);
+    return '[]';
+  };
+  const body = (runs) => ages({ ceilings: CEILINGS, now, reader: makeReader(20, fake(runs)) }).body;
+  assert.match(body({ total_count: 2, workflow_runs: [{ head_sha: 'new' }, { head_sha: 'old' }] }), /#9 unfinished for 240 min/);
+  assert.equal(body({ total_count: 150, workflow_runs: [{ head_sha: 'old' }] }), null, 'more runs than were read: unknown');
+});
+
+test('calls kept for job reads are not spent on clocks, and the unmade ones are counted', () => {
+  const reader = makeReader(10, () => '{}');
+  reader.reserved = 4;
+  for (let i = 0; i < 8; i++) reader.get('x');
+  assert.deepEqual([reader.calls, reader.held, reader.exhausted], [6, 2, false]);
+  reader.reserved = 0;
+  for (let i = 0; i < 5; i++) reader.get('x');
+  assert.deepEqual([reader.calls, reader.exhausted], [10, true]);
+});
+
+test('#1939: the hour GitHub\'s clock repeats never adds an hour to a job or a sample', () => {
+  assert.deepEqual(['2026-11-01T09:01:19Z', '2027-11-07T09:30:00Z', '2026-11-01T08:59:59Z', '2026-11-08T09:30:00Z', '2026-11-02T09:30:00Z'].map(inRepeatedHour), [true, true, false, false, false]);
+  // Shaped like run 41286559823: the steps end an hour before the job says it did.
+  const steps = [{ started_at: '2026-11-01T08:04:00Z', completed_at: '2026-11-01T08:04:02Z' }];
+  assert.deepEqual(jobTimes({ started_at: '2026-11-01T07:58:00Z', completed_at: '2026-11-01T09:04:04Z', steps }), { started_at: '2026-11-01T07:58:00Z', completed_at: '2026-11-01T08:04:02Z' });
+  assert.deepEqual(jobTimes({ started_at: '2026-11-03T09:00:00Z', completed_at: null, steps: [] }), { started_at: '2026-11-03T09:00:00Z', completed_at: null });
+  const fake = (args) => {
+    const route = args.at(-1);
+    if (/pulls\?state=closed/.test(route)) return JSON.stringify([{ number: 9, created_at: '2026-11-01T07:00:00Z', merged_at: '2026-11-01T09:10:00Z', updated_at: '2026-11-01T09:10:00Z', head: { ref: 'f' } }]);
+    return '[]';
+  };
+  const r = finishedPrs(makeReader(20, fake), Date.parse('2026-10-31T00:00:00Z'), Date.parse('2026-11-02T00:00:00Z'), 5);
+  assert.deepEqual([r.samples, r.unknown], [[], ['#9']]);
 });

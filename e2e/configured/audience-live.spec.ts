@@ -16,7 +16,7 @@ import { build, preview } from 'vite';
 import { appCleanUrl } from '../../scripts/app-clean-url.mjs';
 import { qrReader } from '../_qr';
 import { publishProduction } from '../_publish';
-import { test, expect, type Browser } from '@playwright/test';
+import { test, expect, type Browser, type Locator } from '@playwright/test';
 import { openProductionWithCurrent } from '../_create';
 import { createGraphicInEditor, haveCreds, readyOf, settleSync, signIn, wipeMyGraphics, unpublishForCleanup } from './_helpers';
 import { openWorkspace } from '../_workspace';
@@ -241,6 +241,14 @@ test.describe(() => {
       }, showId);
       await expect(page.getByTestId('production-publish-changes'), 'the design edit waits for Publish changes').toBeVisible({ timeout: 20_000 });
 
+      // The write that puts it there is held, so the Take below is pressed before the outputs have it.
+      let letAddGo!: () => void;
+      const addMayGo = new Promise<void>((resolve) => (letAddGo = resolve));
+      await context.route('**/rest/v1/control_shows?*', async (route) => {
+        if (route.request().method() === 'PATCH') await addMayGo;
+        await route.continue();
+      });
+
       await join.getByTestId('join-card-add').click();
       const builtIns = join.getByTestId('join-choose-board');
       await expect(builtIns).toHaveText(['House Join Card', 'Join QR Code']);
@@ -253,24 +261,39 @@ test.describe(() => {
       expect(await joinCues()).toEqual([joinUrl]);
 
       // Nobody presses Publish: the Join card goes out by itself, alone.
-      const joinCue = await page.evaluate(async (id) => {
-        const { loadShows } = await __noacgImport('/src/model/shows.ts');
-        const show = loadShows().find((x) => x.id === id)!;
-        const joinIds = new Set(show.graphics.filter((g) => (g.template.fields ?? []).some((f) => f.title === 'Join link')).map((g) => g.id));
-        const cue = (show.cues ?? []).find((c) => joinIds.has(c.sourceId));
-        return cue ? { label: cue.label, graphic: show.graphics.find((g) => g.id === cue.sourceId)!.name } : null;
-      }, showId);
-      expect(joinCue, 'the playout page holds the Join card cue').not.toBeNull();
+      const joinCueHere = () =>
+        page.evaluate(async ({ id, link }) => {
+          const { loadShows } = await __noacgImport('/src/model/shows.ts');
+          const show = loadShows().find((x) => x.id === id)!;
+          const cue = (show.cues ?? []).find((c) => Object.values(c.values ?? {}).includes(link));
+          return cue ? { label: cue.label, graphic: show.graphics.find((g) => g.id === cue.sourceId)!.name } : null;
+        }, { id: showId, link: joinUrl });
+      // The graphic reaches this tab with its own cue first; the press then names it and fills its link.
+      await expect.poll(joinCueHere, { message: 'the playout page holds the Join card cue', timeout: 20_000 }).not.toBeNull();
+      const joinCue = await joinCueHere();
+      // A TAKE PRESSED TOO EARLY IS NOT SENT (#4120): the outputs would drop it, so nothing may read
+      // ON AIR and the page says it was not taken.
+      const joinRow = page.getByTestId('select-cue').filter({ hasText: joinCue!.label }).first();
+      const note = page.getByTestId('production-note').filter({ hasText: 'was not taken: it is not on the outputs yet' });
+      await expect(page.getByTestId('cue-off-outputs')).toHaveCount(1);
+      await joinRow.click();
+      await page.getByTestId('verb-take').click();
+      await expect(note).toBeVisible();
+      await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+      letAddGo();
       await expect.poll(async () => Object.keys((await storedStamp())?.g ?? {}).sort(), { timeout: 60_000 }).toEqual([edited, joinCue!.graphic].sort());
       const after = (await storedStamp())!;
       expect(after.g[edited], 'the pending design edit did not go out').toBe(before!.g[edited]);
       expect(after.n).toBe(before!.n + 1);
       // AC-4: the rundown's mark leaves once the outputs have it; the edit still waits.
       await expect(page.getByTestId('cue-off-outputs')).toHaveCount(0, { timeout: 30_000 });
+      await expect(note, 'the line goes with the mark').toHaveCount(0);
+      await context.unroute('**/rest/v1/control_shows?*');
+      expect(await air.locator('body').getAttribute('data-plays'), 'the early Take never airs late').toBe('0');
       await expect(page.getByTestId('production-publish-changes')).toBeVisible();
       // Take it: it plays on the output that was open before it existed, with no reload.
       await expect.poll(async () => (await readyOf(air))?.v?.n ?? 0, { timeout: 60_000 }).toBe(after.n);
-      await page.getByTestId('select-cue').filter({ hasText: joinCue!.label }).first().click();
+      await joinRow.click();
       await page.getByTestId('verb-take').click();
       await expect(air.locator(`iframe[title="${joinCue!.graphic}"]:not([data-prepared])`)).toHaveCount(1, { timeout: 30_000 });
       await expect.poll(() => air.locator('body').getAttribute('data-plays'), { timeout: 30_000 }).toBe('1');
@@ -600,6 +623,11 @@ test.describe(() => {
     expect((await answer(o1, 'Too late')).error).toContain('that question has closed');
     const listed = (await rpc(page, 'audience_list', { p_slug: slugs.control })).data as { body: string; round_id: string | null }[];
     expect(listed.map((r) => [r.body, r.round_id])).toEqual([['Filed under the open question', o1.id]]);
+    // The read of what changed (migration 0185) answers the same rows, then nothing but the count.
+    const whole = (await rpc(page, 'audience_changes', { p_slug: slugs.control })).data as { at: string; total: number; rows: object[] };
+    expect({ total: whole.total, rows: whole.rows }).toEqual({ total: 1, rows: listed });
+    const later = new Date(Date.parse(whole.at) + 60_000).toISOString();
+    expect((await rpc(page, 'audience_changes', { p_slug: slugs.control, p_since: later })).data).toMatchObject({ total: 1, rows: [] });
     // The phone names a round, never a question: a round of no open question is refused, and so is
     // an answer aimed at a vote.
     expect((await answer({ id: v1.id, revision: v1.revision }, 'Aimed at the vote')).error).toContain('that question has closed');
@@ -665,6 +693,40 @@ test.describe(() => {
     expect((await chatVotes([{ voter: 'tw:500003', option: 0, at: said(4) }])).error).toContain('that question has closed');
     expect((await tallied()).total).toBe(503);
 
+    // Questions and answers (audience-question-types AC-5, migration 0173), through the phone's and the
+    // operator's own clients: a phone reads a question only once approved, six taps from one phone at
+    // the same moment count once, the switch reaches phones, and a hidden question leaves them.
+    const asked = await page.evaluate(async ({ control, join }) => {
+      const { createSupabaseAudience } = await __noacgImport('/src/audience/audienceData.ts');
+      const { createJoinAudience } = await __noacgImport('/src/audience/joinClient.ts');
+      const operator = createSupabaseAudience({ controlSlug: control, joinSlug: join });
+      const phone = createJoinAudience(join);
+      const read = async () => (await phone.joinView('device-configured-2')).state;
+      const bodies = async () => ((await read()).questions ?? []).map((q: { body: string; upvoted: boolean }) => `${q.body}${q.upvoted ? ' (upvoted)' : ''}`);
+      const round = await operator.goLive({ id: 'q-asks', type: 'open', text: 'Ask the minister', upvotes: true });
+      const sent = await phone.submit('device-configured-1', 'Ana', 'Why are trains late?', { roundId: round.id, revision: round.revision });
+      const id = (await operator.list()).find((r: { roundId?: string | null }) => r.roundId === round.id)!.id;
+      const waiting = { sees: await bodies(), upvote: (await phone.upvote!('device-configured-2', id)).ok };
+      await operator.update(id, { status: 'approved' });
+      const approved = await bodies();
+      const taps = await Promise.all(Array.from({ length: 6 }, () => phone.upvote!('device-configured-2', id)));
+      const upvoted = { counted: taps.filter((t) => t.ok).length, sees: await bodies(), counts: Object.values(await operator.questionUpvotes(round.id)) };
+      await operator.setUpvotes(round.id, false);
+      const off = { upvotes: (await read()).round?.upvotes, upvote: (await phone.upvote!('device-configured-1', id)).ok };
+      await operator.update(id, { status: 'rejected' });
+      const hidden = await bodies();
+      await operator.stop(round.id);
+      return { sent: sent.ok, waiting, approved, upvoted, off, hidden };
+    }, slugs);
+    expect(asked).toEqual({
+      sent: true,
+      waiting: { sees: [], upvote: false },
+      approved: ['Why are trains late?'],
+      upvoted: { counted: 1, sees: ['Why are trains late? (upvoted)'], counts: [1] },
+      off: { upvotes: false, upvote: false },
+      hidden: [],
+    });
+
     // Two operators press Go live on different questions at the same moment, from two pages: one
     // round is open and the state points at it (AC-3).
     const second = await context.newPage();
@@ -715,9 +777,22 @@ test.describe(() => {
     const presenterUrl = await link('presenter-url');
     expect(presenterUrl).toContain('/join?pv=');
     await page.getByTestId('production-links-close').click();
+    const airContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await installDoor(airContext);
+    const air = await airContext.newPage();
+    const outputSlug = await page.evaluate(async (title) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      return loadShows().find((s) => s.name === title)?.outputSlug ?? '';
+    }, walkTitle);
+    await air.goto(`/output?production=${encodeURIComponent(outputSlug)}&name=Desk`);
     const nothingOnAir = () => expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
     // Program holds one frame per layer: each check reads its own graphic's frame.
     const program = (title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
+    // A card just added reaches the outputs some seconds later, and is not taken before (#4120).
+    const takeAdded = async (cue: Locator) => {
+      await expect(cue.getByTestId('cue-off-outputs')).toHaveCount(0, { timeout: 30_000 });
+      await page.getByTestId('verb-take').click();
+    };
 
     const messages = await openWorkspace(page, 'audience');
     // The link a phone camera reads, from the QR code's pixels.
@@ -746,6 +821,14 @@ test.describe(() => {
     await shot('1-open-question');
     await phone.locator('#nj-author').fill('Ana');
     await phone.locator('#nj-body').fill('Sent from a phone on the walk');
+    // A read that finds no connection leaves the question and the words where they are
+    // (audience-question-types AC-7).
+    const lost = phone.waitForEvent('requestfailed', { predicate: (r) => r.url().includes('audience_join_by_slug'), timeout: 20_000 });
+    await phoneContext.setOffline(true);
+    await lost;
+    await phoneContext.setOffline(false);
+    await expect(phone.locator('#join .nj-prompt')).toHaveText('What should we ask on the walk?');
+    await expect(phone.locator('#nj-body')).toHaveValue('Sent from a phone on the walk');
     await phone.locator('#join .nj-send').tap();
     await expect(phone.locator('#join .nj-mine')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
     await shot('2-open-sent');
@@ -783,8 +866,9 @@ test.describe(() => {
     await expect(answerCue).toHaveCount(1, { timeout: 20_000 });
     await answerCue.click();
     await nothingOnAir();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(answerCue);
     await expect(program('House Q&A').locator('body')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
+    await expect(air.frameLocator('iframe[title="House Q&A"]:not([data-prepared])').locator('body')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
     // Taken, the message reaches the host page by itself (AC-2); Clear takes the note away (AC-5).
     await expect(presenter.getByTestId('host-item')).toContainText('Sent from a phone on the walk', { timeout: 5_000 });
     await testInfo.attach('host-page', { body: await presenter.screenshot(), contentType: 'image/png' });
@@ -813,6 +897,7 @@ test.describe(() => {
       const show = loadShows().find((s) => s.name === title)!;
       const seam = (window as unknown as { __noacgChatIntake: { for(id: string): { addTest(): { push(a: string, t: string, id: string, x: { voter: string }): void } } } }).__noacgChatIntake;
       const chat = seam.for(show.id).addTest();
+      Object.assign(window, { __walkChat: chat });
       chat.push('Chat One', '1', 'walk-1', { voter: 'tw:910001' });
       chat.push('Chat Two', 'b', 'walk-2', { voter: 'tw:910002' });
       chat.push('Chat Three', 'Great walk so far', 'walk-3', { voter: 'tw:910003' });
@@ -837,12 +922,66 @@ test.describe(() => {
     const voteCue = page.locator('.pd-cue', { hasText: 'Vote —' });
     await expect(voteCue).toHaveCount(1, { timeout: 20_000 });
     await voteCue.click();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(voteCue);
     await expect(program('Result Donut Lower').locator('body')).toContainText('Who wins the walk?', { timeout: 20_000 });
     await expect(program('Result Donut Lower').locator('body')).toContainText('Away');
     // The donut's legend carries both options, under the question the room voted on.
     await expect(program('Result Donut Lower').locator('.poll-donut')).toHaveCount(1);
     await expect(program('Result Donut Lower').locator('.poll-row')).toHaveCount(2);
+    // An open output reports what it shows on the log the presses use; the counts still follow a
+    // vote sent after the Take (audience-question-types AC-7).
+    const onAir = air.frameLocator('iframe[title="Result Donut Lower"]:not([data-prepared])').locator('body');
+    await expect(onAir).toContainText('3 votes', { timeout: 30_000 });
+    await messages.evaluate(() => {
+      const { __walkChat } = window as unknown as { __walkChat: { push(a: string, t: string, id: string, x: { voter: string }): void } };
+      __walkChat.push('Chat Four', '2', 'walk-4', { voter: 'tw:910004' });
+    });
+    await expect(onAir).toContainText('4 votes', { timeout: 30_000 });
+    // Change puts the same vote on a full-screen board too; both cues follow it on air (#4093).
+    await messages.getByTestId('result-target-change').click();
+    await messages.getByTestId('result-choose-board').filter({ hasText: 'House Vote' }).click();
+    await expect(messages.getByTestId('audience-note')).toContainText('Added a result cue on “House Vote”', { timeout: 20_000 });
+    await settleDurableWrites(messages);
+    await expect(voteCue).toHaveCount(2, { timeout: 20_000 });
+    await voteCue.nth(1).click();
+    await takeAdded(voteCue.nth(1));
+    const boardOnAir = air.frameLocator('iframe[title="House Vote"]:not([data-prepared])').locator('body');
+    await expect(boardOnAir).toContainText('4 votes', { timeout: 30_000 });
+    await messages.evaluate(() => {
+      const { __walkChat } = window as unknown as { __walkChat: { push(a: string, t: string, id: string, x: { voter: string }): void } };
+      __walkChat.push('Chat Five', '2', 'walk-5', { voter: 'tw:910005' });
+    });
+    await expect(boardOnAir).toContainText('5 votes', { timeout: 30_000 });
+    await expect(onAir).toContainText('5 votes', { timeout: 30_000 });
+    // The result is shown on the board while voting is open, and the page is reloaded: it sends the
+    // counts again (the other tabs are out of view), to the donut only. The board's are the
+    // operator's (#4096).
+    const inView = async (shown: boolean) => {
+      for (const tab of [messages, host]) {
+        await tab.evaluate((shown) => {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (shown ? 'visible' : 'hidden') });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }, shown);
+      }
+    };
+    await page.getByTestId('verb-next').click();
+    await settleDurableWrites(page);
+    await inView(false);
+    await page.reload();
+    await expect(voteCue).toHaveCount(2, { timeout: 30_000 });
+    await messages.evaluate(() => {
+      const { __walkChat } = window as unknown as { __walkChat: { push(a: string, t: string, id: string, x: { voter: string }): void } };
+      __walkChat.push('Chat Six', '2', 'walk-6', { voter: 'tw:910006' });
+    });
+    await expect(onAir).toContainText('6 votes', { timeout: 30_000 });
+    // Longer than one reading of the counts, so a send to the board would have shown.
+    await page.waitForTimeout(5_000);
+    await expect(boardOnAir).toContainText('5 votes');
+    await inView(true);
+    await voteCue.nth(1).click();
+    await page.getByTestId('verb-out').first().click();
+    await voteCue.first().click();
+    await airContext.close();
     // Taken, the board shows the options without their figures, so the host still reads "Not on
     // air"; the Result step puts the figures on air and takes the mark away.
     await expect(hostVote.getByTestId('host-not-on-air')).toBeVisible();
@@ -895,7 +1034,7 @@ test.describe(() => {
     const wordCue = page.locator('.pd-cue', { hasText: 'Words:' });
     await expect(wordCue).toHaveCount(1, { timeout: 20_000 });
     await wordCue.click();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(wordCue);
     await expect(program('House Word Cloud').locator('.audience-word')).toHaveText(['Sparkling'], { timeout: 20_000 });
     await testInfo.attach('program-word-cloud', { body: await page.getByTestId('program-stage').screenshot(), contentType: 'image/png' });
     // Hidden after the press on a published production: off the cue at once, and the note says the

@@ -27,8 +27,15 @@
 // so another browser or account paired with it opens with the same channels; the copy here is what
 // every surface reads, and the only one with an older Bridge.
 
+import { pageName, practised } from '../model/practicePage';
 import { noteBridge } from './clientSeen';
+import { pretendBridge, PRETEND_ADDRESS, PRETEND_TOKEN } from './pretendBridge';
 import type { ObsSceneAnswer } from './obsTally';
+import type { OgrafPlaceRow, OgrafReading } from './ografTally';
+import type { OgrafAction } from './ografVerbs';
+import { OGRAF_NO_PLACE, wholeOgrafSlot } from './ografCues';
+import { ografAddress, ografAddresses } from './ografSetup';
+import { isOgrafItem, ografManifestRefusal, ografPlaceOf, type OgrafItemData } from '../model/ografItem';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
 import { throughPlayer } from '../model/showFolders';
@@ -58,11 +65,18 @@ import {
   type CasparSlot,
   type CasparTarget,
   type ListItem,
+  type CompanionLookWire,
+  type CompanionPageWire,
+  type CompanionPlaceWire,
+  type CompanionPressWire,
+  type MidiRequestWire,
   type OscRequestWire,
   type HttpRequestWire,
   type PlayoutAction,
+  type PlayoutRenderer,
   type RememberedServer,
   type ServerChannel,
+  type DataFileStamp,
   type SlotState,
   type StudioSetup,
   type StateReply,
@@ -78,6 +92,7 @@ import {
   type ObsSlot,
   type ObsSlotState,
   type ObsStateReply,
+  type OgrafSlot,
 } from './playoutProtocol';
 
 import { vmixPairing, vmixPlayerReadContract, type VmixPlayerReadContract } from './playoutStatus';
@@ -137,6 +152,9 @@ export interface PlayoutSettings {
    *  output goes to, and the browser source's name when it is not `NoaCG <output slug>`. Absent =
    *  OBS is not set up. Pairing saves it with OBS's program scene once OBS answers. */
   obs?: { scene: string; source?: string };
+  /** The studio's OGraf server (docs/work-specs/bridge-ograf-cues D2): the address of its Server API,
+   *  and the renderer a new graphic starts on. This browser only, never published. Absent = none. */
+  ograf?: { baseUrl: string; rendererId?: string };
 }
 
 /** One CasparCG channel as the studio names it. */
@@ -186,7 +204,10 @@ function normalized(s: PlayoutSettings): PlayoutSettings {
   const obs = s.obs && obsName(s.obs.scene)
     ? { scene: s.obs.scene, ...(obsName(s.obs.source) ? { source: s.obs.source.trim() } : {}) }
     : undefined;
-  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}) };
+  const address = typeof s.ograf?.baseUrl === 'string' ? s.ograf.baseUrl.trim() : '';
+  const renderer = typeof s.ograf?.rendererId === 'string' ? s.ograf.rendererId.trim() : '';
+  const ograf = address ? { baseUrl: address, ...(renderer ? { rendererId: renderer } : {}) } : undefined;
+  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}) };
 }
 
 /** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/server.ts). */
@@ -208,7 +229,11 @@ interface StoredSettings extends Partial<PlayoutSettings> {
  */
 export function loadPlayoutSettings(): PlayoutSettings {
   try {
-    return readPlayoutSettings(localStorage.getItem(STORE_KEY));
+    const kept = readPlayoutSettings(localStorage.getItem(STORE_KEY));
+    // A practice page works on the studio's channels with a pretend pairing. The real token goes no
+    // further than this line, and nothing waits for the real Bridge. Where no server is set up, the
+    // pretend one stands at the usual address, so clips can be practised at home.
+    return practised === null ? kept : { ...kept, host: kept.host.trim() || PLAYOUT_DEFAULTS.host, agentUrl: PRETEND_ADDRESS, agentToken: PRETEND_TOKEN, studioPending: undefined };
   } catch {
     return { ...PLAYOUT_DEFAULTS };
   }
@@ -265,6 +290,8 @@ export function watchPlayoutPairing(onChange: () => void): () => void {
 }
 
 function writeSettings(settings: PlayoutSettings, previous: PlayoutSettings): void {
+  // The studio's record, with its pairing: a practice never changes it.
+  if (practised !== null) return;
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({ ...settings, v: STORE_V }));
   } catch {
@@ -311,9 +338,11 @@ export function folderSlot(s: PlayoutSettings, folder: Pick<ShowFolder, 'id' | '
 }
 
 /** Where an item plays, as the protocol names it. */
-export function itemSlot(s: PlayoutSettings, item: Pick<PlayoutItem, 'adapter' | 'channel' | 'layer' | 'mediaKind' | 'obs'>): CasparSlot | VmixPlayerSlot | ObsSlot {
+export function itemSlot(s: PlayoutSettings, item: Pick<PlayoutItem, 'adapter' | 'channel' | 'layer' | 'mediaKind' | 'obs' | 'ograf'>): CasparSlot | VmixPlayerSlot | ObsSlot | OgrafSlot {
   if (item.adapter === 'vmix') return { adapter: 'vmix', player: item.mediaKind === 'audio' ? 'audio' : 'clips' };
   if (item.adapter === 'obs') return { adapter: 'obs', scene: item.obs?.scene ?? '', source: item.obs?.source ?? '' };
+  // One with no whole place names none, and nothing is sent to it (./ografCues.ts `wholeOgrafSlot`).
+  if (isOgrafItem(item)) return { adapter: 'ograf', ...(ografPlaceOf(item) ?? { rendererId: '', renderTarget: {} }) };
   return slotOf(s, item.layer, channelOf(s, item));
 }
 
@@ -450,6 +479,24 @@ export interface PlayoutResult {
   /** The action was sent and no answer came back, so it may still happen: look at the output
    *  before sending it again (`AgentError` code `uncertain`). */
   uncertain?: true;
+  /** What an OGraf server's answer says besides (`actOgraf`). */
+  ograf?: OgrafAnswer;
+}
+
+/** An OGraf action's own facts: where the graphic is now, or how far a failed Take came. */
+export interface OgrafAnswer {
+  /** Its step, from 0; absent when the server names none. */
+  step?: number;
+  /** It has played past its last step. */
+  ended?: true;
+  /** The failed Take had already cleared the place, and had loaded its graphic there. */
+  cleared?: true;
+  loaded?: true;
+  /** The Take failed at the clear, with no clear answer: its graphic was never sent, and what was there
+   *  may be gone. */
+  unloaded?: true;
+  /** The graphic, or its renderer, is not there. */
+  notFound?: true;
 }
 
 /** Whether the page may ask this Bridge what the server holds: the Bridge reads state, and the
@@ -494,10 +541,20 @@ interface BridgeReply {
   loadProblem?: string;
   mediaFolder?: string;
   cancelled?: true;
-  /** `/osc`: where the datagram went (and its size); `/http`: where the request went and the
+  /** `/midi/ports`: the MIDI outputs of the Bridge's computer. */
+  ports?: string[];
+  /** `/companion/look` and `/companion/page`. */
+  look?: CompanionLookWire;
+  companionPage?: CompanionPageWire;
+  /** `/companion/press`: where the press went; `/osc`: where the datagram went (and its size); `/midi`: which output took the message; `/http`: where the request went and the
    *  device's status. `repeat`: this answer repeats an earlier send. */
   sent?: { to: string; bytes?: number; status?: number };
   repeat?: true;
+  /** An OGraf server's graphic (`/graphic`), places (`/state`) and step (`/act`). */
+  manifest?: unknown;
+  places?: unknown;
+  step?: number;
+  ended?: boolean;
   check?: MediaFolderCheck;
   id?: string;
   state?: AudioJobReply['state'];
@@ -509,6 +566,9 @@ interface BridgeReply {
   problem?: { code: string; detail: string };
   copied?: string;
   listed?: boolean;
+  /** `/data-file/choose` and `/read`: the chosen file, and its bytes in base64 when they changed. */
+  file?: DataFileStamp;
+  bytes?: string;
 }
 
 // A field added to a Bridge route must be classified here. Unknown additions stay compatible.
@@ -516,11 +576,13 @@ const bridgePayloadFields = {
   adapters: true, agent: true, cancelled: true, capabilities: true, channel: true, channels: true, code: true,
   command: true, expiresIn: true, features: true, generation: true, instance: true, items: true,
   lines: true, link: true, linked: true, loadProblem: true, mediaFolder: true, observedAt: true, overlays: true, players: true,
-  png: true, raw: true, renderers: true, repeat: true, sent: true, servers: true, session: true, slots: true, status: true,
+  png: true, ports: true, raw: true, renderers: true, repeat: true, sent: true, servers: true, session: true, slots: true, status: true,
   token: true, version: true, vmix: true, warning: true,
   check: true, id: true, state: true, progress: true, fileKey: true, measure: true, waveform: true, problem: true,
-  copied: true, listed: true,
+  copied: true, listed: true, file: true, bytes: true,
   obs: true, scene: true, onProgram: true, onPreview: true,
+  manifest: true, places: true, step: true, ended: true,
+  look: true, companionPage: true,
 } satisfies Record<BridgePayloadField, true>;
 const knownPayloadFields = Object.keys(bridgePayloadFields) as BridgePayloadField[];
 
@@ -564,6 +626,11 @@ function hasUniqueJsonMembers(text: string): boolean {
   return true;
 }
 
+/** THE ONE DOOR TO THE BRIDGE, and so to equipment, chosen once as the page loads: an ordinary page's
+ *  is `fetch` itself, looked up at the call; a practice page's is the pretend Bridge
+ *  (docs/work-specs/practice-run/spec.md Q2). */
+const bridgeDoor: (url: string, init: RequestInit) => Promise<Response> = practised === null ? (url, init) => fetch(url, init) : (url, init) => pretendBridge(url, init);
+
 async function callBridge(
   bridgeUrl: string,
   path: string,
@@ -571,8 +638,12 @@ async function callBridge(
   timeoutMs: number | undefined,
   token?: string,
   replyMode?: 'vmix' | 'obs',
+  leave?: AbortSignal,
 ): Promise<Call> {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  leave?.addEventListener('abort', cancel, { once: true });
+  if (leave?.aborted) cancel();
   const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
   try {
     // A POST carries a JSON content type (and usually an Authorization header), and either
@@ -583,7 +654,7 @@ async function callBridge(
     // running for another deployment.
     const headers: Record<string, string> = body ? { 'content-type': 'application/json' } : {};
     if (token) headers.authorization = `Bearer ${token}`;
-    const response = await fetch(`${bridgeUrl.replace(/\/+$/, '')}${path}`, {
+    const response = await bridgeDoor(`${bridgeUrl.replace(/\/+$/, '')}${path}`, {
       method: body ? 'POST' : 'GET',
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -610,7 +681,7 @@ async function callBridge(
       if (path === '/health' && bodyKind === 'object') {
         const { agent, version } = parsed as BridgeReply;
         // `noacg-caspar` is the Bridge's first name; it sends no version.
-        if (agent === 'noacg-bridge' || agent === 'noacg-caspar') noteBridge(bridgeUrl, version);
+        if ((agent === 'noacg-bridge' || agent === 'noacg-caspar') && practised === null) noteBridge(bridgeUrl, version);
       }
       return { http, body: parsed as BridgeReply, bodyKind };
     } catch {
@@ -621,6 +692,7 @@ async function callBridge(
     return { networkError: e instanceof Error ? e.message : String(e) };
   } finally {
     clearTimeout(timer);
+    leave?.removeEventListener('abort', cancel);
   }
 }
 
@@ -945,6 +1017,43 @@ async function askBridge(
   return 'body' in asked ? { body: asked.body, features } : asked;
 }
 
+/** A data-file route's answer, or why the Bridge gave none, in a source line's own two parts. */
+export type DataFileAnswer = { body: Pick<BridgeReply, 'file' | 'bytes' | 'cancelled' | 'problem'> } | { refused: { error: string; fix: string } };
+
+/** Longer than the Bridge's own four seconds for a disk that does not answer. */
+const DATA_FILE_TIMEOUT_MS = 6000;
+
+/** Whether this browser's Bridge can open a file window and read what is chosen there. Asked only
+ *  of a paired one, so nobody else meets the browser's local network prompt. */
+export async function bridgeReadsFiles(): Promise<boolean> {
+  const settings = loadPlayoutSettings();
+  return bridgePaired(settings) && (await probeBridge(settings.agentUrl)).features.includes('data-file');
+}
+
+/** One of the Bridge's data-file routes (docs/BRIDGE.md, "A production's data file"). The file
+ *  window stays open for as long as the person takes; `leave` closes it. */
+export async function askDataFile(
+  route: 'choose' | 'read' | 'forget', ref: { production: string; source: string }, extra: Record<string, unknown> = {}, leave?: AbortSignal,
+): Promise<DataFileAnswer> {
+  if (practised !== null) return { refused: { error: 'practice does not read files on this computer', fix: 'The last values stay.' } };
+  const settings = loadPlayoutSettings();
+  if (!bridgePaired(settings)) return { refused: { error: 'NoaCG Bridge is not connected in this browser', fix: 'Connect it in Playout settings to go on reading the file.' } };
+  const call = await callBridge(settings.agentUrl, `/data-file/${route}`, { ...ref, ...extra }, route === 'choose' ? undefined : DATA_FILE_TIMEOUT_MS, settings.agentToken, undefined, leave);
+  if (!('http' in call)) {
+    // A Bridge that refuses this site looks to the page like none at all: its presence tells them apart.
+    const { unreachable } = await probeBridge(settings.agentUrl);
+    if (unreachable?.state === 'permission') return { refused: { error: 'the browser does not let NoaCG reach NoaCG Bridge', fix: unreachable.detail } };
+    if (unreachable) return { refused: { error: 'NoaCG Bridge is not running', fix: 'Start NoaCG Bridge to go on reading it.' } };
+    if ('timedOut' in call) return { refused: { error: 'NoaCG Bridge did not answer in time', fix: 'Reading carries on by itself.' } };
+    return { refused: { error: 'NoaCG Bridge does not allow this site', fix: `Restart NoaCG Bridge with --origin ${window.location.origin}.` } };
+  }
+  const { http, body } = call;
+  if (body.ok) return { body };
+  if (http === 401) return { refused: { error: 'NoaCG Bridge does not know this browser', fix: 'Pair it again from the link in the Bridge’s window.' } };
+  if (http === 400 || http === 404) return { refused: { error: 'this NoaCG Bridge cannot read files', fix: 'Download the current NoaCG Bridge.' } };
+  return { refused: { error: 'NoaCG Bridge refused to read the file', fix: body.error?.detail ?? 'Start NoaCG Bridge again.' } };
+}
+
 /** What a paired Bridge remembers (null when this browser is not paired): its servers (null from a
  *  Bridge older than 0.7.0, which keeps none) and whether it keeps setups, or why it did not say. */
 async function bridgeMemory(
@@ -1183,6 +1292,8 @@ export async function readMediaCopy(settings: PlayoutSettings, id: string): Prom
 export function act(settings: PlayoutSettings, action: PlayoutAction): Promise<PlayoutResult>;
 export function act(settings: PlayoutSettings, action: PlayoutAction, canSend: () => boolean, verify?: VerifyBeforeAct): Promise<PlayoutResult | null>;
 export async function act(settings: PlayoutSettings, action: PlayoutAction, canSend?: () => boolean, verify?: VerifyBeforeAct): Promise<PlayoutResult | null> {
+  // This road names the CasparCG server as its target: a graphic on an OGraf server never takes it.
+  if (action.slot.adapter === 'ograf') return { state: 'config', detail: 'This cue plays on an OGraf server.' };
   if (!canSend) return (await through(settings, '/act', { action })).result;
   return (await through(settings, '/act', () => canSend() ? { action } : null, 'act', verify))?.result ?? null;
 }
@@ -1198,14 +1309,20 @@ export type OscSendResult =
   | { state: 'sent'; to: string; repeat: boolean }
   | { state: 'refused' | 'uncertain' | 'no-bridge'; detail: string };
 
-/** Whether the paired Bridge can send OSC now, for the OSC cue editor's status line. An unpaired
+/** Why a Bridge without this kind of cue cannot send it. MIDI is also missing where a current
+ *  Bridge has no MIDI driver for its system, so it does not say "too old". */
+type CueSendKind = 'osc' | 'http' | 'midi' | 'companion';
+const sendName = (kind: CueSendKind) => (kind === 'companion' ? 'Companion' : kind.toUpperCase());
+const cannotSend = (kind: CueSendKind) =>
+  `This NoaCG Bridge ${kind === 'midi' ? 'cannot send MIDI' : `is too old to send ${sendName(kind)}`} cues. Download the current NoaCG Bridge.`;
+
+/** Whether the paired Bridge can send a control cue of this kind now, for its editor's status line. An unpaired
  *  browser asks nothing of any local address (docs/work-specs/osc-control-cues/spec.md D5). */
-export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: 'osc' | 'http' = 'osc'): Promise<{ ready: boolean; detail: string }> {
-  const what = kind === 'osc' ? 'OSC' : 'HTTP';
-  if (!bridgePaired(settings)) return { ready: false, detail: `Connect NoaCG Bridge in Playout settings to send ${what} cues.` };
+export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: CueSendKind = 'osc'): Promise<{ ready: boolean; detail: string }> {
+  if (!bridgePaired(settings)) return { ready: false, detail: `Connect NoaCG Bridge in Playout settings to send ${sendName(kind)} cues.` };
   const probed = await probeBridge(settings.agentUrl);
   if (probed.unreachable) return { ready: false, detail: probed.unreachable.detail };
-  if (!probed.features.includes(kind)) return { ready: false, detail: `This NoaCG Bridge is too old to send ${what} cues. Download the current NoaCG Bridge.` };
+  if (!probed.features.includes(kind)) return { ready: false, detail: cannotSend(kind) };
   return { ready: true, detail: 'NoaCG Bridge ready' };
 }
 
@@ -1288,6 +1405,83 @@ export async function sendHttp(settings: Pick<PlayoutSettings, 'agentUrl' | 'age
     answered();
   }
 }
+
+/** How long the page waits for `/midi`. The Bridge answers within 4 s even when it has to start its
+ *  MIDI process first (cli/src/playout/midi.ts). */
+export const MIDI_CUE_TIMEOUT_MS = 6000;
+
+/** ONE MIDI MESSAGE THROUGH THE PAIRED BRIDGE, the way `sendOsc` sends one OSC message. `sent`: the
+ *  MIDI driver took it. Nothing here ever resends. */
+export const sendMidi = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: MidiRequestWire): Promise<OscSendResult> =>
+  sendCue(settings, 'midi', '/midi', { ...request }, MIDI_CUE_TIMEOUT_MS);
+
+/** How long the page waits for `/companion/press`. The Bridge answers within about 4 s: its look at the
+ *  button, then the press. */
+export const COMPANION_PRESS_TIMEOUT_MS = 6000;
+
+/** ONE COMPANION BUTTON THROUGH THE PAIRED BRIDGE. `sent`: Companion pressed it. */
+export const pressCompanion = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: CompanionPressWire): Promise<OscSendResult> =>
+  sendCue(settings, 'companion', '/companion/press', { ...request }, COMPANION_PRESS_TIMEOUT_MS);
+
+async function sendCue(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: CueSendKind, route: string, request: Record<string, unknown>, timeoutMs: number): Promise<OscSendResult> {
+  if (!bridgePaired(settings)) return { state: 'no-bridge', detail: `Connect NoaCG Bridge in Playout settings to send ${sendName(kind)} cues.` };
+  const answered = noteSendStarted();
+  try {
+    const known = currentBridges.get(settings.agentUrl);
+    const probed = known ? { unreachable: null, features: known } : await probeBridge(settings.agentUrl);
+    if (probed.unreachable) return { state: 'no-bridge', detail: probed.unreachable.detail };
+    if (!probed.features.includes(kind)) return { state: 'no-bridge', detail: cannotSend(kind) };
+    const call = await callBridge(settings.agentUrl, route, request, timeoutMs, settings.agentToken);
+    const uncertain = { state: 'uncertain', detail: 'Send uncertain. Check the device.' } as const;
+    if ('timedOut' in call || 'networkError' in call) {
+      currentBridges.delete(settings.agentUrl);
+      return uncertain;
+    }
+    if (call.http === 401) return { state: 'no-bridge', detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const body = call.body;
+    if (call.bodyKind !== 'object') return uncertain;
+    if (body.ok === true && body.sent && typeof body.sent.to === 'string') return { state: 'sent', to: body.sent.to, repeat: body.repeat === true };
+    const detail = body.error?.detail;
+    if (body.ok === false && typeof detail === 'string' && detail) return { state: body.error?.code === 'uncertain' ? 'uncertain' : 'refused', detail };
+    return uncertain;
+  } finally {
+    answered();
+  }
+}
+
+/** The MIDI outputs of the Bridge's computer, or why they cannot be read. Asking also starts the
+ *  Bridge's MIDI process, so a later Take does not wait for it. */
+export async function readMidiPorts(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<{ ports: string[] } | { detail: string }> {
+  const bridge = await oscBridgeState(settings, 'midi');
+  if (!bridge.ready) return { detail: bridge.detail };
+  const call = await callBridge(settings.agentUrl, '/midi/ports', {}, MIDI_CUE_TIMEOUT_MS, settings.agentToken);
+  if ('http' in call) {
+    if (call.http === 401) return { detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const ports: unknown = call.body?.ports;
+    if (Array.isArray(ports)) return { ports: ports.filter((p) => typeof p === 'string') };
+    if (call.body?.error?.detail) return { detail: call.body.error.detail };
+  }
+  return { detail: 'The MIDI outputs could not be read.' };
+}
+
+/** What Companion shows, asked through the paired Bridge: one page for the picker, or what is at the
+ *  places the rundown's cues name. `detail` is why it could not be read. */
+async function askCompanion<T>(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, route: string, request: Record<string, unknown>, read: (body: BridgeReply) => T | undefined): Promise<{ found: T } | { detail: string }> {
+  const bridge = await oscBridgeState(settings, 'companion');
+  if (!bridge.ready) return { detail: bridge.detail };
+  const call = await callBridge(settings.agentUrl, route, request, COMPANION_PRESS_TIMEOUT_MS, settings.agentToken);
+  if ('http' in call) {
+    if (call.http === 401) return { detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const found = call.bodyKind === 'object' && call.body.ok === true ? read(call.body) : undefined;
+    if (found) return { found };
+    if (call.body?.error?.detail) return { detail: call.body.error.detail };
+  }
+  return { detail: 'Companion could not be read.' };
+}
+export const readCompanionPage = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, address: string, page: number) =>
+  askCompanion(settings, '/companion/page', { address, page }, (body) => body.companionPage);
+export const lookAtCompanion = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, address: string, places: CompanionPlaceWire[]) =>
+  askCompanion(settings, '/companion/look', { address, places }, (body) => body.look);
 
 /** Only an accepted All out can finish a native cut after the production closes. In that case
  *  check the original slot against live Bridge state before it can be stopped. */
@@ -1756,7 +1950,7 @@ function mediaBridgeUrl(settings: Pick<PlayoutSettings, 'agentUrl'>): string {
 export function watchVmixMediaFolder(onChange: () => void): () => void {
   mediaFolderListeners.add(onChange);
   if (!mediaFolderChannel && typeof BroadcastChannel === 'function') {
-    mediaFolderChannel = new BroadcastChannel(VMIX_MEDIA_FOLDER_CHANGED);
+    mediaFolderChannel = new BroadcastChannel(pageName(VMIX_MEDIA_FOLDER_CHANGED));
     mediaFolderChannel.onmessage = ({ data }) => {
       if (data === mediaBridgeUrl(loadPlayoutSettings())) {
         signalVmixMediaFolderChange();
@@ -1775,7 +1969,7 @@ export function watchVmixMediaFolder(onChange: () => void): () => void {
 function announceVmixMediaFolder(settings: PlayoutSettings): void {
   if (mediaBridgeUrl(settings) === mediaBridgeUrl(loadPlayoutSettings())) signalVmixMediaFolderChange();
   if (typeof BroadcastChannel !== 'function') return;
-  const channel = mediaFolderChannel ?? new BroadcastChannel(VMIX_MEDIA_FOLDER_CHANGED);
+  const channel = mediaFolderChannel ?? new BroadcastChannel(pageName(VMIX_MEDIA_FOLDER_CHANGED));
   channel.postMessage(mediaBridgeUrl(settings));
   if (channel !== mediaFolderChannel) channel.close();
 }
@@ -2128,6 +2322,198 @@ export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction
   } finally {
     answered();
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A graphic on the studio's OGraf server (docs/work-specs/bridge-ograf-cues)
+// ---------------------------------------------------------------------------------------------
+
+/** What a Bridge that plays OGraf cues lists on `/health`. */
+const OGRAF_CUES = 'ograf-cues';
+/** A reading: the Bridge gives up on each place after 1.5 s and asks several at once. */
+const OGRAF_STATE_TIMEOUT_MS = 4000;
+
+const ografTarget = (baseUrl: string) => ({ adapter: 'ograf', baseUrl }) as const;
+const ografUnclear = (detail = 'NoaCG Bridge gave no clear answer. Look at the output before trying again.'): PlayoutResult => ({ state: 'bridge', detail, uncertain: true });
+const stepOf = (value: unknown): { step?: number } => (whole(value, 0) ? { step: value } : {});
+
+/** ONE ACTION ON AN OGRAF PLACE, sent once. The Bridge's `/health` is asked first, so a Bridge that is
+ *  not there is said as that and a lost answer afterwards is never read as "not sent". Take, Update
+ *  and Next need a Bridge that knows OGraf cues; an Out or a clear goes to any. `stopped` is asked last,
+ *  right before it goes. */
+export async function actOgraf(settings: PlayoutSettings, server: string, action: OgrafAction, stopped: () => string | null = () => null): Promise<PlayoutResult> {
+  if (!bridgePaired(settings)) return { state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' };
+  if (action.slot.adapter !== 'ograf' || !wholeOgrafSlot(action.slot)) return { state: 'config', detail: OGRAF_NO_PLACE };
+  const answered = noteSendStarted();
+  try {
+    const { unreachable, features } = await probeBridge(settings.agentUrl);
+    if (unreachable) return unreachable;
+    if (action.verb !== 'out' && action.verb !== 'clear' && !(features as string[]).includes(OGRAF_CUES)) {
+      return { state: 'outdated', detail: 'Update NoaCG Bridge to play graphics on an OGraf server.' };
+    }
+    const why = stopped();
+    if (why) return { state: 'config', detail: why };
+    const call = await callBridge(settings.agentUrl, '/act', { target: ografTarget(server), action }, ACT_TIMEOUT_MS, settings.agentToken);
+    if (!('http' in call)) return ografUnclear('NoaCG Bridge did not answer in time. Look at the output before trying again.');
+    if (call.http === 401 || call.http === 403) return readReply(settings, call).result;
+    if (call.bodyKind !== 'object') return ografUnclear();
+    const { body } = call;
+    if (body.ok === true) return { ...readReply(settings, call).result, ograf: { ...stepOf(body.step), ...(body.ended === true ? { ended: true as const } : {}) } };
+    const error = body.error as (AgentError & { cleared?: unknown; loaded?: unknown }) | undefined;
+    if (body.ok !== false || !error || typeof error.detail !== 'string') return ografUnclear();
+    return {
+      ...readReply(settings, call).result,
+      ...(error.code === 'uncertain' ? { uncertain: true as const } : {}),
+      ...(typeof body.session === 'string' ? { session: body.session } : {}),
+      ...(typeof body.instance === 'string' ? { instance: body.instance } : {}),
+      ograf: {
+        ...(error.cleared === true ? { cleared: true as const } : {}),
+        ...(error.loaded === true ? { loaded: true as const } : {}),
+        // The Bridge says `cleared` of every failure after the clear, and stops at the first.
+        ...(action.verb === 'take' && error.hop === 'target' && error.code === 'uncertain' && error.cleared !== true ? { unloaded: true as const } : {}),
+        ...(error.hop === 'target' && error.code === 'not-found' ? { notFound: true as const } : {}),
+      },
+    };
+  } finally {
+    answered();
+  }
+}
+
+const isRenderTarget = (value: unknown): value is OgrafSlot['renderTarget'] => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** One row of an OGraf `/state`, or null when it is not one. */
+function readOgrafRow(value: unknown): OgrafPlaceRow | null {
+  const row = (value ?? {}) as Record<string, unknown>;
+  const slot = row.slot as OgrafSlot | undefined;
+  if (!slot || slot.adapter !== 'ograf' || !nonblank(slot.rendererId) || !isRenderTarget(slot.renderTarget) || typeof row.read !== 'boolean') return null;
+  if (row.read && row.graphics !== undefined && !Array.isArray(row.graphics)) return null;
+  return {
+    slot,
+    read: row.read,
+    // A place that could not be read still says what this Bridge took there.
+    ...(row.read ? { graphics: ((row.graphics ?? []) as unknown[]).map((g) => {
+      const { graphic, graphicInstanceId } = (g ?? {}) as { graphic?: unknown; graphicInstanceId?: unknown };
+      return { ...(nonblank(graphic) ? { graphic } : {}), ...(nonblank(graphicInstanceId) ? { graphicInstanceId } : {}) };
+    }) } : {}),
+    ...(nonblank(row.instance) ? { instance: row.instance } : {}),
+    ...(nonblank(row.graphic) ? { graphic: row.graphic } : {}),
+    ...(nonblank(row.cueId) ? { cueId: row.cueId } : {}),
+    ...stepOf(row.step),
+    ...(row.ended === true ? { ended: true } : {}),
+    ...(row.stopped === true ? { stopped: true } : {}),
+    ...(row.unconfirmed === true ? { unconfirmed: true } : {}),
+  };
+}
+
+/** What these places hold. Every way it can fail comes back as null places, and the page then keeps
+ *  what it knew. It sends nothing to a renderer. */
+export async function readOgrafPlaces(settings: PlayoutSettings, server: string, slots: readonly OgrafSlot[]): Promise<{ result: PlayoutResult; reply: OgrafReading }> {
+  const failed = (result: PlayoutResult) => ({ result, reply: { server, slots, places: null } });
+  if (!bridgePaired(settings)) return failed({ state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' });
+  const call = await callBridge(settings.agentUrl, '/state', { target: ografTarget(server), slots }, OGRAF_STATE_TIMEOUT_MS, settings.agentToken);
+  const { result, body } = readReply(settings, call, server);
+  const rows = result.state === 'ok' && nonblank(body?.session) && Array.isArray(body?.places) ? body.places.map(readOgrafRow) : null;
+  if (!rows) return failed(result.state === 'ok' ? { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OGraf reading.' } : result);
+  return { result, reply: { server, slots, session: body!.session, places: rows.filter((row): row is OgrafPlaceRow => !!row) } };
+}
+
+const OGRAF_CONNECT_FIRST: PlayoutResult = { state: 'config', detail: 'Connect an OGraf server in Settings > Playout first.' };
+
+/** Why the paired Bridge cannot be asked about an OGraf server, or null: it is not there, or it is from
+ *  before OGraf cues (`outdated`). */
+export async function ografBridgeProblem(settings: PlayoutSettings): Promise<PlayoutResult | null> {
+  if (!bridgePaired(settings)) return { state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' };
+  const { unreachable, features } = await probeBridge(settings.agentUrl);
+  if (unreachable) return unreachable;
+  return (features as string[]).includes(OGRAF_CUES) ? null : { state: 'outdated', detail: 'Update NoaCG Bridge to use this server.' };
+}
+
+/** What an OGraf server holds: its graphics, and the renderers they can play on (absent when those could
+ *  not be read). */
+export interface OgrafLibrary {
+  graphics: { id: string; name: string }[];
+  renderers?: PlayoutRenderer[];
+}
+
+/** An OGraf server that answered: where, and what it calls itself. */
+export interface OgrafServer extends OgrafLibrary {
+  baseUrl: string;
+  name: string;
+}
+
+async function readOgrafLibrary(settings: PlayoutSettings, server: string): Promise<{ result: PlayoutResult; library?: OgrafLibrary }> {
+  const call = await callBridge(settings.agentUrl, '/list', { target: ografTarget(server), kind: 'template' }, LIST_TIMEOUT_MS, settings.agentToken);
+  const { result, body } = readReply(settings, call, server);
+  if (result.state !== 'ok') return { result };
+  const renderers = (body as { renderers?: unknown } | undefined)?.renderers;
+  return {
+    result,
+    library: {
+      graphics: (body?.items ?? []).flatMap((item) => (nonblank(item?.name) ? [{ id: item.name, name: item.label?.trim() || item.name }] : [])),
+      ...(Array.isArray(renderers) ? { renderers: (renderers as PlayoutRenderer[]).filter((r) => nonblank(r?.id)) } : {}),
+    },
+  };
+}
+
+/** The graphics on the studio's OGraf server and where they can play (From OGraf server..., Plays on). */
+export async function listOgraf(settings: PlayoutSettings): Promise<{ result: PlayoutResult; library?: OgrafLibrary }> {
+  const server = settings.ograf?.baseUrl;
+  if (!server) return { result: OGRAF_CONNECT_FIRST };
+  const problem = await ografBridgeProblem(settings);
+  return problem ? { result: problem } : readOgrafLibrary(settings, server);
+}
+
+/** IS AN OGRAF SERVER THERE? Reads only, and saves nothing: the caller keeps the address that answered.
+ *  With no API at the address it is asked once more under `/api` (./ografSetup.ts). */
+export async function connectOgraf(settings: PlayoutSettings, typed: string): Promise<{ result: PlayoutResult; server?: OgrafServer }> {
+  const address = ografAddress(typed);
+  if (!address) return { result: { state: 'config', detail: 'Give the server’s address, e.g. 192.168.1.20:8080.' } };
+  const problem = await ografBridgeProblem(settings);
+  if (problem) return { result: problem };
+  for (const baseUrl of ografAddresses(address)) {
+    const call = await callBridge(settings.agentUrl, '/status', { target: ografTarget(baseUrl) }, ACT_TIMEOUT_MS, settings.agentToken);
+    const { result, body } = readReply(settings, call, baseUrl);
+    if (result.state === 'ok') {
+      const { result: read, library } = await readOgrafLibrary(settings, baseUrl);
+      return library ? { result, server: { baseUrl, name: result.version ?? baseUrl, ...library } } : { result: read };
+    }
+    // Something answered there that is not the Server API: a 404, or a reply that is not one of its own.
+    const error = body?.error;
+    const noApi = error?.hop === 'target' && (error.code === 'not-found' || (error.code === 'refused' && !error.raw));
+    if (!noApi) return { result };
+  }
+  return { result: { state: 'server', detail: `There is no OGraf server at ${address}.` } };
+}
+
+/** Why the studio's OGraf server may not change or be removed as NoaCG Bridge knows it, or null: a
+ *  graphic it took there is still up. This is what a page with no production open can ask; one that has
+ *  a production open asks what it holds too (./ografCues.ts `ografServerRefusal`). A place that could not
+ *  be read counts while its server answers: Out still reaches it. A server that does not answer holds
+ *  nothing back, or one that broke down could never be replaced. */
+export async function ografServerHeld(settings: PlayoutSettings, library?: OgrafLibrary): Promise<string | null> {
+  const server = settings.ograf?.baseUrl;
+  if (!server || !bridgePaired(settings)) return null;
+  const { reply } = await readOgrafPlaces(settings, server, []);
+  const up = reply.places?.filter((row) => row.instance && !row.stopped && !row.ended).sort((a, b) => Number(b.read) - Number(a.read))[0];
+  if (!up) return null;
+  if (!up.read) {
+    const call = await callBridge(settings.agentUrl, '/status', { target: ografTarget(server) }, ACT_TIMEOUT_MS, settings.agentToken);
+    if (readReply(settings, call, server).result.state !== 'ok') return null;
+  }
+  return `Take ${library?.graphics.find((g) => g.id === up.graphic)?.name ?? up.graphic ?? 'the graphic'} off first.`;
+}
+
+/** One graphic's manifest as the server holds it, for a new cue and for Update fields. */
+export async function readOgrafGraphic(settings: PlayoutSettings, name: string): Promise<{ result: PlayoutResult; manifest?: OgrafItemData['manifest'] }> {
+  const server = settings.ograf?.baseUrl;
+  if (!bridgePaired(settings) || !server) return { result: OGRAF_CONNECT_FIRST };
+  const problem = await ografBridgeProblem(settings);
+  if (problem) return { result: problem };
+  const call = await callBridge(settings.agentUrl, '/graphic', { target: ografTarget(server), name }, LIST_TIMEOUT_MS, settings.agentToken);
+  const { result, body } = readReply(settings, call, server);
+  if (result.state !== 'ok') return { result };
+  const refusal = ografManifestRefusal(body?.manifest);
+  return refusal ? { result: { state: 'server', detail: refusal } } : { result, manifest: body!.manifest as OgrafItemData['manifest'] };
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -202,7 +202,8 @@ question-and-options board.
   page today is the rail resizer's (`home/RailResizer.tsx:160`).
 - The hosted page stages into a cue-prefixed buffer whose values override the published cue's
   (`control/cueStaging.ts`); the data API maps declared ids and titles and ignores the rest.
-- Team productions merge per whole cue and per whole pool entry, independently
+- Team productions merge per whole cue (since #4125 a cue's text, note and settings merge apart,
+  `mergeCue`) and per whole pool entry, independently
   (`model/teamShowMerge.ts`, labels in `FIELD_LABEL`); personal productions take the remote
   record on conflict and keep the local one as a conflicted copy (`backend/sync.ts`). A read-only
   probe by the 2026-10-25 review found the two ways an operation that writes a pool entry and a

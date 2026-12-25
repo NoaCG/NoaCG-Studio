@@ -20,6 +20,7 @@
 
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import JSZip from 'jszip';
@@ -37,6 +38,7 @@ import { AGENT_KEY_PREFIX, credentialsPath, displayPrefix, forgetKey, isAgentKey
 import { bridgeVersion, cliVersion, configDir, credentialsDir, noacgUrl } from '../dist/config.js';
 import { fieldListNotes, mappingLines, scaffoldedLine, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
 import { openUrl, openUrlCommand } from '../dist/openUrl.js';
+import { withTimeout } from '../dist/browser.js';
 
 const exec = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1412,9 +1414,11 @@ test('one graphic on a deployment without the set door asks about its operation 
 // ── A production as well (docs/AGENT_SAVE.md §11) ────────────────────────────────────────────
 
 /** A deployment's set door that answers a production too - or, with `old`, one from before the
- *  production destination, which reads the graphics and ignores the rest. `refuse` answers 403. */
-function productionDeployment({ old = false, refuse = null } = {}) {
-  const seen = { bodies: [], reads: [] };
+ *  production destination, which reads the graphics and ignores the rest. `refuse` answers 403,
+ *  `replays` answers an operation sent before as one, `slowDown` turns that many replaces away first. */
+function productionDeployment({ old = false, refuse = null, plan = null, replays = false, slowDown = 0, landed = true } = {}) {
+  const known = new Set();
+  const seen = { bodies: [], reads: [], plans: [], replaced: [], replaceOps: [], unedited: [] };
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       let body = '';
@@ -1432,16 +1436,38 @@ function productionDeployment({ old = false, refuse = null } = {}) {
           version: 1, operationId: op ?? OP_A, deployment: 'https://noacg.test', account: { id: 'u1', email: 'maker@example.test' },
           destination: made ? 'production' : 'library', state: 'saved', resources, link: resources[resources.length - 1].link, nextAction: null, verified, checkedAt: '2026-10-16T00:00:00.000Z',
         });
+        // `plan(body)` answers the plan door; without it the deployment is from before that door.
+        if (req.url === '/api/me/delivery-plan') {
+          if (!plan) return answer(404, { error: { code: 'not_found', message: 'Not found' } });
+          seen.plans.push(JSON.parse(body));
+          return answer(200, plan(JSON.parse(body)));
+        }
+        if (req.url === '/api/me/graphic-replace') {
+          if (slowDown-- > 0) {
+            res.setHeader('retry-after', '1');
+            return answer(429, { error: { code: 'rate_limited', message: 'slow down' } });
+          }
+          const sent = JSON.parse(body);
+          seen.replaced.push(sent.replace);
+          seen.replaceOps.push(op);
+          seen.unedited.push(sent.unedited === true);
+          const replayed = replays && known.has(op);
+          known.add(op);
+          if (known.lost) return req.socket.destroy();
+          return answer(201, { operationId: op, replayed, graphic: { id: sent.replace, name: sent.graphic.name, url: `https://noacg.test/app#/graphic/${sent.replace}` }, productions: [{ id: 'p1', name: 'News', url: 'https://noacg.test/app#/production/p1' }, { id: 'p2', name: 'Late show', url: 'https://noacg.test/app#/production/p2' }], dropped: [] });
+        }
         if (req.method === 'POST') {
           seen.bodies.push(JSON.parse(body));
           if (refuse) return answer(403, { error: { code: 'forbidden', message: refuse } });
-          return answer(201, { operationId: op, replayed: false, graphics, ...(made ? { production: { id: 'p1', name: 'News', url: 'https://noacg.test/app#/production/p1' } } : {}), receipt: receipt(false) });
+          const replayed = replays && known.has(op);
+          known.add(op);
+          return answer(201, { operationId: op, replayed, graphics, ...(made ? { production: { id: 'p1', name: 'News', url: 'https://noacg.test/app#/production/p1' } } : {}), receipt: receipt(false) });
         }
         seen.reads.push(new URL(req.url, 'http://x').searchParams.get('id'));
-        return answer(200, { receipt: receipt(true) });
+        return landed ? answer(200, { receipt: receipt(true) }) : answer(404, { error: { code: 'not_found', message: 'Not found' } });
       });
     });
-    server.listen(0, '127.0.0.1', () => resolve({ server, seen, origin: `http://127.0.0.1:${server.address().port}` }));
+    server.listen(0, '127.0.0.1', () => resolve({ server, seen, known, origin: `http://127.0.0.1:${server.address().port}` }));
   });
 }
 
@@ -1491,11 +1517,26 @@ test('a spreadsheet rundown becomes the one graphic\'s cues, and a wrong one sen
   assert.equal(d.seen.bodies.length, 0);
 
   const said = [];
-  const read = { ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' } }], ignored: ['Phone'] };
-  await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => read }, (line) => said.push(line));
+  const read = { ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' }, duration: 8 }], ignored: ['Phone'] };
+  await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => read, timesCues: async () => true }, (line) => said.push(line));
   // The cue names the graphic as it is saved, its --name included.
-  assert.deepEqual(d.seen.bodies[0].production, { name: 'News', cues: [{ graphic: 'Guest', label: 'Anna', values: { f0: 'Anna' } }] });
-  assert.ok(said.includes('guests.csv: 1 cue. Ignored column: Phone.'));
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'News', cues: [{ graphic: 'Guest', label: 'Anna', values: { f0: 'Anna' }, duration: 8 }] });
+  assert.ok(said.includes('guests.csv: 1 cue, 1 with a Duration. Ignored column: Phone.'));
+
+  // A JSON rundown to a deployment that would drop the duration sends nothing.
+  const timed = { bench: false, production: { name: 'News', cues: [{ graphic: 'N0', label: 'Anna', duration: 8 }] } };
+  const old = await savePackages([input], timed, { ...fakeBridge, timesCues: async () => false }, () => undefined);
+  assert.deepEqual([old.ok, d.seen.bodies.length], [false, 1]);
+  assert.match(old.error, /cannot keep yet/);
+});
+
+test('a cue\'s duration is read from a JSON rundown, and one that is not seconds is refused by its place', async () => {
+  const { rundownInput, describeRundown } = await import('../dist/rundown.js');
+  const cue = (duration) => [{ graphic: 'Strap', label: 'Anna', duration }];
+  const read = rundownInput(cue(8), 'rundown');
+  assert.deepEqual(read.cues, [{ graphic: 'Strap', label: 'Anna', duration: 8 }]);
+  assert.match(describeRundown(read), /1\. Anna  \(Strap\), out after 8 s/);
+  for (const wrong of ['8', 0, 86_401, null]) assert.throws(() => rundownInput(cue(wrong), 'rundown'), /rundown cue 1: "duration" must be a number of seconds/);
 });
 
 test('save with a production sends it in the same delivery, stamped with item identities, and names the production', async (t) => {
@@ -1555,6 +1596,290 @@ test('a saved production says how to go on air: for the named player, or every r
   // `--player` reads its value loosely and refuses one it does not know.
   assert.equal(parsePlayer(' OBS '), 'obs');
   assert.throws(() => parsePlayer('tricaster'), /--player is one of obs, vmix, browser, casparcg\./);
+});
+
+/** The plan door's answer: each graphic's action by name (a new one when not listed). */
+const planOf = (actions = {}, extra = {}) => (body) => ({
+  production: { id: 'p1', url: 'https://noacg.test/app#/production/p1', name: 'News', isNew: false, published: true },
+  graphics: body.graphics.map((g, i) => ({ name: g.name, poolName: g.name, layer: 20 + i, action: 'add', ...(actions[g.name] ? { graphicId: `lib-${g.name}`, url: `https://noacg.test/app#/graphic/lib-${g.name}`, ...actions[g.name] } : {}) })),
+  cues: [{ graphic: 'N1', label: 'Score' }, { graphic: 'N1', label: 'Bye', duration: 8 }], cuesLeftOut: 0, position: { place: 'last', beside: 'Goodbye' }, folders: [], pins: [], ...extra,
+});
+
+test('save --plan says where the graphics would go and that nothing is on air, and sends no graphic', async (t) => {
+  const { savePackages, describeSave, saveArgsProblem, itemIdentity } = await import('../dist/commands/save.js');
+  const d = await productionDeployment({ plan: planOf() });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const outcome = await savePackages(inputs, { bench: false, production: NEWS, plan: true }, fakeBridge, () => undefined);
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.deepEqual([d.seen.bodies.length, d.seen.replaced.length], [0, 0], 'nothing was sent to be saved');
+  assert.deepEqual(d.seen.plans[0].production, NEWS);
+  assert.deepEqual(Object.keys(d.seen.plans[0].graphics[0]).sort(), ['item', 'name', 'type'], 'no code travels for a plan');
+  const { template } = (await fakeBridge.readPackage(null, 'N0.zip')).imported;
+  assert.equal(d.seen.plans[0].graphics[0].item, itemIdentity(template));
+  assert.deepEqual(describeSave(outcome), [
+    'The production "News", which is published -> https://noacg.test/app#/production/p1',
+    '- "N0": new on layer 20',
+    '- "N1": new on layer 21',
+    '- "N2": new on layer 22',
+    '2 new cues after the last cue "Goodbye": "Score", "Bye" (out after 8 s)',
+    'A save takes nothing and stops nothing. The outputs show it when the production is next published: Publish changes, or at once when automatic updates are on.',
+    'Nothing was saved.',
+  ]);
+  // The plain save that follows is a first delivery: planning it journaled nothing.
+  assert.equal((await savePackages(inputs, { bench: false, production: NEWS }, fakeBridge, () => undefined)).ok, true);
+  assert.equal(d.seen.bodies.length, 1);
+
+  // A deployment from before the plan says so, and is never sent a save instead.
+  const old = await productionDeployment();
+  t.after(() => old.server.close());
+  for (const opts of [{ plan: true }, { repeat: 'update' }]) {
+    const absent = await savePackages(await productionWorld(t, old.origin), { bench: false, production: NEWS, ...opts }, fakeBridge, () => undefined);
+    assert.deepEqual([absent.ok, absent.reason], [false, 'no-plan']);
+  }
+  assert.equal(old.seen.bodies.length, 0);
+  assert.match(saveArgsProblem(['a'], { plan: true }), /add --production/);
+  assert.match(saveArgsProblem(['a'], { repeat: 'update' }), /add --production.*use --replace/);
+});
+
+test('large files go to the storage in parts, a busy or silent door is asked again, and small ones stay in the record', async () => {
+  const { fitsOneRequest, MAX_SET_BYTES, sendLargeFiles } = await import('../dist/media.js');
+  const url = (bytes, type) => `data:${type};base64,${bytes.toString('base64')}`;
+  const video = Buffer.alloc(9_000_000, 'abc1');
+  const small = url(Buffer.from('logo'), 'image/png');
+  const file = createHash('sha256').update(url(video, 'video/mp4')).digest('hex');
+  const asset = { path: 'videos/a.mp4', data: url(video, 'video/mp4') };
+  const docs = [{ template: { assets: [asset, { path: 'img/l.png', data: small }] }, baseline: { assets: [{ ...asset }] } }];
+  assert.ok(!fitsOneRequest(docs, { graphics: docs }));
+
+  const parts = new Map();
+  const lines = [];
+  let asks = 0;
+  let trouble = ['429', 'lost'];
+  let door = true;
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks);
+    const answer = (status, value, headers = {}) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(value));
+    if (!door) return answer(404, { error: { code: 'not_found', message: 'Not found' } });
+    const query = new URL(req.url, 'http://x').searchParams;
+    if (!query.has('part')) {
+      asks += 1;
+      assert.deepEqual(JSON.parse(body), { files: [{ file, type: 'video/mp4', bytes: video.length }] });
+      return answer(200, { files: [{ file, data: `spx-storage:u/s256-${file}`, missing: [0, 1, 2].filter((n) => !parts.has(n)) }], partBytes: MAX_SET_BYTES });
+    }
+    const now = trouble.shift();
+    if (now === '429') return answer(429, { error: { code: 'rate_limited', message: 'slow down' } }, { 'retry-after': '1' });
+    if (now === 'lost') return req.socket.destroy();
+    if (now === 'refused') return answer(413, { error: { code: 'quota', message: 'No room. Nothing was saved.' } });
+    parts.set(Number(query.get('part')), body);
+    return answer(200, { stored: parts.size === 3 });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const sent = await sendLargeFiles(origin, 'k', docs, (l) => lines.push(l));
+    assert.ok(Buffer.concat([parts.get(0), parts.get(1), parts.get(2)]).equals(video));
+    assert.deepEqual(sent[0].template.assets.map((a) => a.data), [`spx-storage:u/s256-${file}`, small]);
+    assert.equal(sent[0].baseline.assets[0].data, `spx-storage:u/s256-${file}`);
+    assert.equal(docs[0].template.assets[0].data, asset.data, 'the caller\'s records are left as they were');
+    assert.ok(fitsOneRequest(sent, { graphics: sent }));
+    assert.match(lines.join(), /9\.0 MB in 3 parts/);
+    assert.match(lines.join(), /going on in 1 s/);
+    const said = lines.length;
+    await sendLargeFiles(origin, 'k', docs, (l) => lines.push(l));
+    assert.deepEqual([asks, lines.length, parts.size], [2, said, 3], 'a file that is there is not sent again');
+    parts.delete(1);
+    trouble = ['refused'];
+    await assert.rejects(sendLargeFiles(origin, 'k', docs, () => undefined), /No room/);
+    door = false;
+    assert.equal(await sendLargeFiles(origin, 'k', docs, () => undefined), null);
+  } finally {
+    server.close();
+  }
+});
+
+test('more large files than the door takes in one ask are asked for in batches', async () => {
+  const { sendLargeFiles } = await import('../dist/media.js');
+  const assets = Array.from({ length: 201 }, (_, i) => ({ path: `img/${i}.png`, data: `data:image/png;base64,${Buffer.alloc(64 * 1024, `n${i} `).toString('base64')}` }));
+  const asks = [];
+  const stored = new Set();
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const answer = (status, value) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    const query = new URL(req.url, 'http://x').searchParams;
+    if (query.has('part')) {
+      stored.add(query.get('file'));
+      return answer(200, { stored: true });
+    }
+    const { files } = JSON.parse(Buffer.concat(chunks));
+    asks.push([files.length, stored.size]);
+    if (files.length > 200) return answer(400, { error: { code: 'invalid', message: '`files` must list 1 to 200 files.' } });
+    return answer(200, { files: files.map(({ file }) => ({ file, data: `spx-storage:u/s256-${file}`, missing: [0] })), partBytes: 4_000_000 });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const docs = [{ template: { assets: assets.slice(0, 101) } }, { template: { assets: assets.slice(101) } }];
+    const sent = await sendLargeFiles(`http://127.0.0.1:${server.address().port}`, 'k', docs, () => undefined);
+    assert.deepEqual(asks, [[200, 0], [1, 200]], 'the first batch is stored before the second is asked for');
+    assert.deepEqual(sent.flatMap((d) => d.template.assets.map((a) => a.data)), assets.map((a) => `spx-storage:u/s256-${createHash('sha256').update(a.data).digest('hex')}`));
+  } finally {
+    server.close();
+  }
+});
+
+test('a rundown file carries shared data to save, sends the field ids it is checked against, and a package refuses it', async (t) => {
+  const { savePackages, describeSave } = await import('../dist/commands/save.js');
+  const { readRundown, refuseSaveOnly, describeRundown } = await import('../dist/rundown.js');
+  const d = await productionDeployment({ plan: planOf({}, { bound: { fields: 1, graphics: 1 }, storage: { used: 10 * 1024 ** 2, limit: 50 * 1024 ** 2, adds: 45 * 1024 ** 2 } }) });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const file = path.join(path.dirname(inputs[0]), 'show.json');
+  const shared = { data: { match: { score: 0 } }, bindings: { N1: { f0: 'match.score' } } };
+  await fs.writeFile(file, JSON.stringify({ cues: [{ graphic: 'N1', label: 'Score' }], ...shared }));
+  const rundown = await readRundown(file);
+  assert.deepEqual([rundown.data, rundown.bindings], [shared.data, shared.bindings]);
+  assert.match(describeRundown(rundown), /N1 f0 follows match\.score/);
+  assert.throws(() => refuseSaveOnly(rundown, rundown.cues, '--rundown show.json'), /a package cannot carry them/);
+  const outcome = await savePackages(inputs, { bench: false, plan: true, production: { name: 'Match', ...rundown } }, fakeBridge, () => undefined);
+  assert.deepEqual(d.seen.plans[0].graphics[0].fields, []);
+  assert.match(describeSave(outcome).join('\n'), /Shared data fills 1 field on 1 graphic\.\nStorage: 10\.0 of 50\.0 MB used, and this adds at most 45\.0 MB\. That does not fit/);
+  await fs.writeFile(file, JSON.stringify({ cues: [], data: [1] }));
+  await assert.rejects(readRundown(file), /"data" must be an object/);
+});
+
+test('a rundown file carries device cues, clips and devices to save, says what is left to do, and an older NoaCG or a package refuses them', async (t) => {
+  const { savePackages, describeSave } = await import('../dist/commands/save.js');
+  const { rundownInput, refuseSaveOnly, describeRundown, rundownProblem } = await import('../dist/rundown.js');
+  const d = await productionDeployment();
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const file = {
+    devices: [{ name: 'Desk' }],
+    sheets: [{ name: 'results', link: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMn/edit#gid=0', shape: 'values' }],
+    cues: [{ label: 'Lights', osc: { device: 'Desk', address: '/cue/go' }, note: 'on the word' }, { graphic: 'N0', label: 'Anna' }, { label: 'Film', clip: { name: 'Film' } }],
+    folders: [{ name: 'Opening', cues: ['Lights', 'Anna'] }],
+  };
+  const rundown = rundownInput(file, 'rundown');
+  assert.deepEqual(rundown, file, 'sent as it was given');
+  assert.deepEqual(rundownProblem(rundown), { problem: null, unresolved: [] });
+  assert.match(describeRundown(rundown), /1\. Lights  \(osc, locked\)\n.*\n  3\. Film  \(clip, file to choose\)\n\nDevices \(1\)\n  Desk: address to fill in/);
+  const opts = { bench: false, production: { name: 'Gala', ...rundown } };
+  const old = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['clip'] }, () => undefined);
+  assert.match(old.error, /"osc", "devices", "sheets", which this NoaCG cannot keep yet/);
+  assert.equal(d.seen.bodies.length, 0);
+  const saved = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['osc', 'clip', 'devices', 'sheets'], sheetFields: async () => ({ f0: ['values'] }) }, () => undefined);
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'Gala', ...file });
+  assert.match(describeSave(saved).join('\n'), /1 cue is locked: .*\n1 cue waits for the user to choose its file .*\nThe user fills in the address of "Desk".*\nThe production reads "results" once it is open/);
+  assert.throws(() => refuseSaveOnly(rundown, rundown.cues, 'rundown'), /device cues, clips and "devices" come with a production made by save/);
+  assert.throws(() => rundownInput({ ...file, shets: [] }, 'rundown'), /a rundown has no "shets"/);
+  for (const [cue, why] of [[{ label: 'a', clip: {}, graphic: 'N0' }, /"graphic" and "clip"/], [{ label: 'a', control: {} }, /written by the studio only/], [{ label: 'a', osc: 'x' }, /must be an object/], [{ label: 'a', clip: {}, duration: 3 }, /"duration" beside "clip"/], [{ label: 'a', clip: {}, note: 3 }, /"note" must be a text/], [{ clip: {} }, /cue 1: needs "label"/]]) {
+    assert.throws(() => rundownInput([cue], 'rundown'), why);
+  }
+});
+
+test('a graphic that is in the production already is never added again unasked; a repeat of the same save resumes instead', async (t) => {
+  const { savePackages, describeSave } = await import('../dist/commands/save.js');
+  let there = false;
+  let same = true;
+  const asking = (body) => planOf({ N0: { action: 'ask', same } }, { refused: '"N0" is in this production already from an earlier delivery, with the same design.' })(body);
+  const d = await productionDeployment({ plan: (body) => (there ? asking(body) : planOf()(body)) });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const save = (extra = {}) => savePackages([inputs[0]], { bench: false, production: { name: 'News' }, ...extra }, fakeBridge, () => undefined);
+  assert.equal((await save()).ok, true);
+  there = true;
+  // The double press: the journal knows it, so it is the first delivery's answer, not a question.
+  assert.equal((await save()).ok, true);
+  const op = (outcome) => outcome.operationId;
+  // But not once the production holds another version (an update since): "already saved" would hide that.
+  same = false;
+  assert.equal((await save()).reason, 'already-there');
+  same = true;
+
+  // Another machine, or a day later: no journal, so the plan is what stops the second copy.
+  process.env.NOACG_CREDENTIALS_DIR = path.join(path.dirname(inputs[0]), 'another');
+  const sent = d.seen.bodies.length;
+  const stopped = await save();
+  assert.deepEqual([stopped.ok, stopped.reason], [false, 'already-there']);
+  assert.match(stopped.error, /Run the save again with --update or --again\./);
+  assert.match(describeSave(stopped).join('\n'), /"N0": there already on layer 20, with this design/);
+  assert.equal(d.seen.bodies.length, sent, 'nothing was sent');
+  assert.equal((await save()).reason, 'already-there', 'and refusing it left nothing that a second run would resume');
+
+  // `--again` is a new delivery each time it has landed.
+  const first = await save({ repeat: 'add' });
+  const second = await save({ repeat: 'add' });
+  assert.deepEqual([first.ok, second.ok], [true, true]);
+  assert.notEqual(op(first), op(second));
+});
+
+test('save --update adds what is new, replaces what changed, leaves what is the same, and names what it did', async (t) => {
+  const { savePackages, describeSave } = await import('../dist/commands/save.js');
+  const d = await productionDeployment({ slowDown: 1, plan: planOf({ N0: { action: 'keep', same: true, edited: true, askedLayer: 30 }, N1: { action: 'update', same: false } }, { cuesLeftOut: 2 }) });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const outcome = await savePackages(inputs, { bench: false, repeat: 'update', production: { ...NEWS, layers: [30, 31, 32], cues: [...NEWS.cues, { graphic: 'N2', label: 'Clock' }] } }, fakeBridge, () => undefined);
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.equal(d.seen.plans[0].repeat, 'update');
+  assert.deepEqual(d.seen.bodies.map((b) => [b.graphics.map((g) => g.name), b.production]), [[['N2'], { name: 'News', layers: [32], cues: [{ graphic: 'N2', label: 'Clock' }] }]], 'only the new graphic, with its own layer and cues');
+  assert.deepEqual(d.seen.replaced, ['lib-N1']);
+  assert.deepEqual([outcome.updated.map((g) => g.name), outcome.kept.map((g) => g.name)], [['N1'], ['N0']]);
+  const said = describeSave(outcome).join('\n');
+  assert.match(said, /New version, every cue with its values, layer and place kept:\n- "N1" -> /);
+  assert.match(said, /Already this version, left as they were:\n- "N0" -> \S+ \(edited in the studio since\)/);
+  assert.deepEqual(outcome.leftOut.map((s) => said.includes(s)), [true, true]);
+  assert.match(outcome.leftOut.join('\n'), /2 cues of the rundown left out.*\n"N0" stays on layer 20, not 30/);
+  assert.match(said, /"N1" has the new version in "Late show" too/);
+  assert.match(said, /Nothing on air changed\. .*or at once when automatic updates are on/);
+
+  // One that may not be updated stops the whole save before anything is sent.
+  const blocked = await productionDeployment({ plan: planOf({ N0: { action: 'blocked', reason: 'edited' } }, { refused: '"N0" was edited in the studio since.' }) });
+  t.after(() => blocked.server.close());
+  const no = await savePackages(await productionWorld(t, blocked.origin), { bench: false, repeat: 'update', production: { name: 'News' } }, fakeBridge, () => undefined);
+  assert.deepEqual([no.ok, no.reason, no.error], [false, 'refused', 'Not saved: "N0" was edited in the studio since.']);
+  assert.deepEqual([blocked.seen.bodies.length, blocked.seen.replaced.length], [0, 0]);
+});
+
+test('an update answered by an earlier one to the same version is sent again, and the repeat of a save that never landed asks', async (t) => {
+  const { savePackages } = await import('../dist/commands/save.js');
+  let there = false;
+  const plan = (body) => planOf(body.repeat ? { N0: { action: 'update', same: false } } : there ? { N0: { action: 'ask', same: true } } : {}, there && !body.repeat ? { refused: 'there already.' } : {})(body);
+  const d = await productionDeployment({ plan, replays: true, refuse: 'no', landed: false });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const save = (extra = {}) => savePackages([inputs[0]], { bench: false, production: { name: 'News' }, ...extra }, fakeBridge, () => undefined);
+  assert.equal((await save()).ok, false, 'refused, and kept in the journal');
+  there = true;
+  assert.equal((await save()).reason, 'already-there', 'another delivery put it there since');
+
+  // Version 2 landed and its answer was lost; the production went on to version 3 and now goes back.
+  d.known.lost = true;
+  assert.equal((await save({ repeat: 'update' })).reason, 'unverified');
+  d.known.lost = false;
+  const back = await save({ repeat: 'update' });
+  assert.equal(back.ok, true, back.error);
+  assert.equal(new Set(d.seen.replaceOps).size, 2, 'a new operation writes it');
+  assert.ok(d.seen.unedited.every(Boolean), 'an update is never written over a hand edit');
+});
+
+test('--update puts back a graphic that was taken out of the production, though the same save was sent before', async (t) => {
+  const { savePackages } = await import('../dist/commands/save.js');
+  const d = await productionDeployment({ plan: planOf(), replays: true });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const save = (extra = {}) => savePackages([inputs[0]], { bench: false, production: { name: 'News' }, ...extra }, fakeBridge, () => undefined);
+  const first = await save();
+  const again = await save({ repeat: 'update' });
+  assert.deepEqual([again.ok, again.replayed], [true, false], 'a new delivery, not the first one answered again');
+  assert.notEqual(again.operationId, first.operationId);
+});
+
+test('a package named after --plan, --update or --again is a package', () => {
+  const a = parseArgs(['save', '--update', './a', '--again', 'no', '--plan', './b', '--json']);
+  assert.deepEqual([a._, a.flags.update, a.flags.again, a.flags.plan], [['save', './a', './b'], true, 'no', true]);
 });
 
 test('a graphics-only key is told how to get a production; an older deployment that made none is not reported done', async (t) => {
@@ -1736,6 +2061,11 @@ test('the default skill teaches fields and behaviour, with the worked patterns b
     ['a second state group', 'second state group'],
     ['a graphic ending its own timed state', "noacgDispatch('timerEnd')"],
     ['a timer arrow', '"trigger": "timer"'],
+    ['a clock that runs on off air', 'keeps counting off air'],
+    ['Out resetting every group', 'Out resets every state group'],
+    ['an event working off air', 'works off air too'],
+    ['an arrow from a state to itself', 'enters that state again'],
+    ['a reload starting from nothing', 'starts the page from nothing'],
     ['an action in every state', 'press in every state'],
   ]) assert.ok(patterns.includes(token), `§5e lost its pattern for ${name} ("${token}")`);
 });
@@ -1756,7 +2086,7 @@ test('every code block in contract §5e is code the contract-5e fixture runs', a
   const flat = (text) => text.replace(/\s+/g, ' ').trim();
 
   const blocks = [...patterns.matchAll(/```(\w+)\n([\s\S]*?)```/g)];
-  assert.equal(blocks.length, 7, '§5e changed its number of code blocks: pin the new one in fixtures/contract-5e too');
+  assert.equal(blocks.length, 10, '§5e changed its number of code blocks: pin the new one in fixtures/contract-5e too');
   for (const [, lang, body] of blocks) {
     if (lang === 'jsonc') {
       // A machine group, compared as data.
@@ -1891,7 +2221,7 @@ test('a re-derived SPX steps count is reported, in the summary and on the html i
   zip.file('grown_path/grown_path.ograf.json', JSON.stringify({ stepCount: 2 }));
   const bridge = { exportPackage: async () => zip.generateAsync({ type: 'uint8array' }) };
   const before = { 'grown_path.html': definition(1), 'css/template.css': 'body{}', 'js/template.js': 'var NOACG_ANIM = {};' };
-  const changes = await regenerateInPlace(bridge, dir, template, { before, normalized });
+  const { changes } = await regenerateInPlace(bridge, dir, template, { before, normalized });
   for (const c of changes) t.diagnostic(`changed: ${c}`);
   assert.deepEqual(changes, ['grown_path.html (SPX "steps" 1 -> 2, derived from the default path)']);
   assert.match(await fs.readFile(path.join(dir, 'grown_path.html'), 'utf8'), /"steps": "2"/);
@@ -2580,4 +2910,21 @@ test('the self-check reference keeps its limits: two repair rounds, opened pictu
   assert.match(text, /runs only when the user, or the app you work in, asks/);
   const skill = await readDoc('skill');
   assert.ok(skill.includes('`noacg docs self-check`'), 'the loop no longer points at it');
+});
+
+test('a deadline says what did not finish, not that the page it closed is gone', async () => {
+  let closed;
+  const waiting = new Promise((_, reject) => { closed = () => reject(new Error('Target page, context or browser has been closed')); });
+  await assert.rejects(withTimeout(waiting, 10, 'the runtime bench', async () => closed()), /the runtime bench did not finish within/);
+});
+
+test('a refusal from the site is its sentence alone, and a crash keeps its stack (#4240)', async () => {
+  const { plainRefusal } = await import('../dist/bridgeClient.js');
+  const stack = '\n    at scaffold (http://localhost/src/bridge/bridgeApi.ts:245:10)\n    at async eval (eval at evaluate (:303:30), <anonymous>:6:21)';
+  const said = plainRefusal(new Error(`page.evaluate: Error: No such type.\nKnown types: a, b.${stack}`));
+  assert.equal(said.message, 'No such type.\nKnown types: a, b.');
+  for (const message of [`page.evaluate: TypeError: x is undefined${stack}`, 'page.evaluate: Target page, context or browser has been closed']) {
+    const crash = new Error(message);
+    assert.equal(plainRefusal(crash), crash);
+  }
 });

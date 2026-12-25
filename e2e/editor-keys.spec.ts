@@ -7,6 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { installGraphicBody } from './_graphicBody';
 import { settleDurableWrites } from './_durable';
 import { pickDesign } from './_browse';
+import { posed } from './_editorPose';
 
 test('Quiz source-controlled animation is preserved and explains the base editing path', async ({ page }) => {
   await page.goto('/app#/new'); await page.locator('[data-entry="template"]').click(); await pickDesign(page, 'House Quiz');
@@ -21,6 +22,7 @@ async function source(page: Page) { return page.evaluate(async () => (await __no
 async function ready(page: Page) {
   await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'false');
   await expect(page.locator('.ef-stage-error')).toHaveCount(0);
+  await posed(page);
 }
 async function preview(page: Page) { return (await (await page.locator('iframe[title="Foundation graphic preview"]').elementHandle())!.contentFrame())!; }
 async function seek(page: Page, time: number) {
@@ -32,18 +34,9 @@ async function seek(page: Page, time: number) {
   const request = await page.getByTestId('foundation-canvas').getAttribute('data-request');
   await page.mouse.click(box.x + time / extent * box.width, box.y + 20);
   if (Math.abs(before - time) > .00001) await expect.poll(() => page.getByTestId('foundation-canvas').getAttribute('data-request')).not.toBe(request);
+  // The ruler click landed on the asked time; `ready` then waits for the preview to draw it.
+  await expect.poll(() => page.evaluate(async time => Math.abs((await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession().port.view().time - time) < .00001, time)).toBe(true);
   await ready(page);
-  // A preceding pose can change data-request without acknowledging this seek.
-  // Await the correlated receipt and its rendered pose before editing at the new time.
-  await expect.poll(() => page.evaluate(async time => {
-    const session = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession();
-    const controller = (await __noacgImport('/src/components/editorFoundation/Canvas.tsx')).foundationDiagnostics();
-    const view = session.port.view(), canvas = document.querySelector('[data-testid="foundation-canvas"]');
-    const poseTime = canvas?.getAttribute('data-pose-time');
-    return controller?.receipt(session.version(), view).state === 'ready' && Math.abs(view.time - time) < .00001 &&
-      poseTime !== null && poseTime !== undefined && Math.abs(Number(poseTime) - time) < .00001 &&
-      canvas?.getAttribute('data-pose-cue') === String(view.cue ?? 'arriving');
-  }, time)).toBe(true);
 }
 async function setup(page: Page, spans: boolean | 'entrance' = false) {
   await page.goto('/app?editor=foundation#/editor-foundation');

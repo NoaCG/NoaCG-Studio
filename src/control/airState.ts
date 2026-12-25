@@ -24,6 +24,7 @@
 
 import type { ClockReplay, ControlEventRow, ControlSendItem, LiveReportMap } from './hostedControl';
 import type { AppliedOnce } from './commandRoads';
+import { countState, type CountState } from '../model/countRecovery.ts';
 import type { LogEntry } from './eventLog';
 import type { AirPart, LogPart } from './playoutSession';
 import { withLiveCue, type LiveCueMap } from './liveCue.ts';
@@ -43,6 +44,8 @@ import {
 } from './matchClockWire.ts';
 import { airedAfter, heldFirst, holdAfter, reportedTypedAir, rowsPastHold, type AiredMap, type ReplayItem } from './outputRecovery.ts';
 import { appearanceEquals, lookAfter, reportedLook, type AppliedAppearance, type AppliedLooks } from './cueAdjust.ts';
+import { oidOf } from './commandRoads.ts';
+import { judgeSelfClear, markerKnown } from './selfClear.ts';
 import { typedValuesOf, type TypedValues } from '../model/ografTyped.ts';
 
 /** The clocks each graphic's published markup carries, by the name the wire uses. A graphic
@@ -54,11 +57,11 @@ export interface ClockSpecs {
 
 /** Read the clocks off each graphic's markup, keyed by the name the wire uses. Both PROGRAM
  *  monitors build their specs here, so they read the same clocks off the same markup. */
-export function clockSpecsFrom(graphics: Iterable<{ key: string; html: string }>): ClockSpecs {
+export function clockSpecsFrom(graphics: Iterable<{ key: string; html: string; js: string }>): ClockSpecs {
   const clocks = new Map<string, ClockSpec>();
   const pairs = new Map<string, SpeakingClockPair>();
   for (const g of graphics) {
-    const clock = clockSpecFromHtml(g.html);
+    const clock = clockSpecFromHtml(g.html, g.js);
     if (clock) clocks.set(g.key, clock);
     const pair = speakingClocksFromHtml(g.html);
     if (pair) pairs.set(g.key, pair);
@@ -87,12 +90,13 @@ export function heldClockData(
  *  moved, as the page's own setter always counted it (`seedFromResolve` reads the count). A Take's
  *  write names the layers it only puts a cue on (`took`) and is counted against them alone; any
  *  other write may have taken a layer off, maybe one this page did not know was on, and counts
- *  against every layer. */
+ *  against every layer. A write that comes after the graphic took itself off (a late answer) does
+ *  not put it back on (./selfClear.ts). */
 export function moveLiveCue(air: AirPart, next: LiveCueMap | ((map: LiveCueMap) => LiveCueMap), took?: readonly string[]): AirPart {
   const liveCue = typeof next === 'function' ? next(air.liveCue) : next;
   const moves = air.moves + 1;
-  if (!took) return { ...air, liveCue, moves, clearedAt: moves };
-  return { ...air, liveCue, moves, tookAt: { ...air.tookAt, ...Object.fromEntries(took.map((graphic) => [graphic, moves])) } };
+  if (!took) return judgeSelfClear({ ...air, liveCue, moves, clearedAt: moves });
+  return judgeSelfClear({ ...air, liveCue, moves, tookAt: { ...air.tookAt, ...Object.fromEntries(took.map((graphic) => [graphic, moves])) } });
 }
 
 /** A TAKE THAT CARRIED A PLACE HINT (live-publishing W1, ./cueAdjust.ts `PlaceHint`): the outputs
@@ -267,7 +271,9 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
       continue;
     }
     clocks = { ...clocks, [item.graphic]: effect.value };
-    around(staged, { graphic: item.graphic, msg: { t: 'update', data: { [clock.field]: effect.value } } }, effect.when);
+    const clockItem: ControlSendItem = { graphic: item.graphic, msg: { t: 'update', data: { [clock.field]: effect.value } } };
+    if (effect.press) out.push(staged, { graphic: item.graphic, msg: { t: 'event', event: effect.press } }, clockItem);
+    else around(staged, clockItem, effect.when);
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, out };
 }
@@ -292,7 +298,7 @@ export function claimAndApply(
   for (const item of items) {
     if (!applied.claim(item.msg)) continue;
     const msg = item.msg;
-    if (msg.t === 'cue') next = moveLiveCue(next, (m) => withLiveCue(m, item.graphic, msg.cue), msg.cue ? [item.graphic] : undefined);
+    if (msg.t === 'cue') next = moveLiveCue(markerKnown(next, item.graphic, oidOf(msg)), (m) => withLiveCue(m, item.graphic, msg.cue), msg.cue ? [item.graphic] : undefined);
     else if (msg.t !== 'staged' && msg.t !== 'live' && msg.t !== 'ping') program.push({ graphic: item.graphic, msg });
   }
   // A marker never touches what was aired, so the commands are remembered together, in order.
@@ -531,6 +537,17 @@ export function seedOffAirClocks(
 }
 
 /**
+ * THE POSES THE BOOT'S REBUILD MAY SNAP TO (#4124): what renderers reported, as the resolve read it.
+ * Never this page's own monitor, idle since before the Take: snapping to its "off" left PROGRAM
+ * black while the graphic was on air. A graphic with no reported pose plays in.
+ */
+export function reportedPoses(live: LiveReportMap): Record<string, NonNullable<NonNullable<LiveReportMap[string]>['state']>> {
+  const poses: ReturnType<typeof reportedPoses> = {};
+  for (const [graphic, report] of Object.entries(live)) if (report?.state?.groups) poses[graphic] = report.state;
+  return poses;
+}
+
+/**
  * WHAT REBUILDS A FRESH PROGRAM STAGE: each live layer replayed with the full recipe - data, snap
  * to the state, data again - never a bare play(), which left the monitor at the entrance while air
  * sat mid-sequence. At boot, air is the report plus the rows after it, rebuilt as the renderer
@@ -538,13 +555,15 @@ export function seedOffAirClocks(
  * a layer nothing reported, or a stage after this page applied a command, is rebuilt from what was
  * aired, with the clocks' wire values over the plain ones. The items go through `programItems`.
  * `only`, when given, names the layers to rebuild: the boot recovery passes the ones it seeded,
- * since a layer this page took during the read is already on the stage (`seedFromResolve`).
+ * since a layer this page took during the read is already on the stage (`seedFromResolve`). `steps`
+ * are the `next`s no stage took since that state (./multiview.ts `poseClock`), played after it.
  */
 export function restoreItems(
   air: AirPart,
-  machineStates: Readonly<Record<string, { groups?: Record<string, string>; held?: Record<string, string> } | null | undefined>>,
+  machineStates: Readonly<Record<string, { groups?: Record<string, string>; held?: Record<string, string>; count?: CountState } | null | undefined>>,
   specs: ClockSpecs,
   only?: LiveCueMap,
+  steps?: ReadonlyMap<string, readonly ReplayItem[]>,
 ): { air: AirPart; items: ReplayItem[] } {
   let clocks = air.clocks;
   let speaking = air.speaking;
@@ -559,12 +578,18 @@ export function restoreItems(
       if (graphic in speaking) speaking = without(speaking, graphic);
     }
     const data = heldClockData(replaying ? report?.data : (air.aired[graphic] ?? report?.data), graphic, { clocks, speaking }, specs);
-    const groups = replaying ? report?.state?.groups : machineStates[graphic]?.groups;
+    const poseOf = replaying ? report?.state : machineStates[graphic];
+    const groups = poseOf?.groups;
+    // A countdown goes on from its count, as the output's own rebuild does (#4174).
+    const count = countState(poseOf?.count);
+    const pose = groups ? { t: 'snap' as const, snap: groups, ...(count ? { count } : {}) } : null;
     // Its place and size go with the first data write (rule 4: what was applied, never what is
     // prepared): the report's while its rows replay, else what this page aired.
     // (`looks` was seeded from the reports, so an entry cleared since is cleared, not the report's.)
     const look = replaying ? reportedLook(report) : air.looks?.[graphic];
     const items: ReplayItem[] = [];
+    // The rows after a report carry their own steps.
+    const missed = replaying ? [] : (steps?.get(graphic) ?? []);
     // A graphic this page aired typed data on is rebuilt with that envelope, never its empty native
     // data (E1.2a). While its rows replay, its report's envelope and steps are the base (E1.2b):
     // the rows after the report carry the rest.
@@ -583,16 +608,16 @@ export function restoreItems(
     if (typed) {
       items.push({ graphic, msg: { t: 'update', data: {}, typed, ...(look ? { appearance: look } : {}) } });
       // The data again after the pose, as the native rebuild restates it (a snap clears inline styles).
-      if (groups) items.push({ graphic, msg: { t: 'snap', snap: groups } }, { graphic, msg: { t: 'update', data: {}, typed } });
+      if (pose) items.push({ graphic, msg: pose }, { graphic, msg: { t: 'update', data: {}, typed } }, ...missed);
       else {
         // No pose to snap to: the commands it took since its entrance (the report's steps, or what
         // this page aired since its envelope) carry its entrance and every step, so PROGRAM stands
         // where air does.
         // A replayed entrance starts it again, so nothing before it is needed.
-        const steps: readonly ControlSendItem['msg'][] = reported ? reported.steps : (air.typedSteps?.[graphic] ?? []);
+        const taken: readonly ControlSendItem['msg'][] = reported ? reported.steps : (air.typedSteps?.[graphic] ?? []);
         if (!rows.some((item) => item.msg.t === 'play')) {
-          if (!steps.some((msg) => msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
-          items.push(...steps.map((msg) => ({ graphic, msg })));
+          if (!taken.some((msg) => msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
+          items.push(...taken.map((msg) => ({ graphic, msg })));
         }
       }
       all.push(...items, ...(replaying ? rows : []));
@@ -604,11 +629,11 @@ export function restoreItems(
     const heldState = replaying || (!(graphic in machineStates) && air.bootReplay !== null) ? report?.state : machineStates[graphic];
     const first = data ? heldFirst(data, heldState) : data;
     if (data || look) items.push({ graphic, msg: { t: 'update', data: first ?? {}, ...(look ? { appearance: look } : {}) } });
-    if (groups) items.push({ graphic, msg: { t: 'snap', snap: groups } });
+    if (pose) items.push({ graphic, msg: pose });
     // Without a state the graphic plays in, unless the replayed rows carry its entrance.
     else if (!rows.some((item) => item.msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
     if (data) items.push({ graphic, msg: { t: 'update', data } });
-    all.push(...items, ...rows);
+    all.push(...items, ...missed, ...rows);
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, items: all };
 }

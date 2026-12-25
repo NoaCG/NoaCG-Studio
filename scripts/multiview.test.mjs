@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { multiviewMode, multiviewCards, cardWords, onWords, routeItems, deliverItems, poseClock, PROGRAM_CARD } = await import('../src/control/multiview.ts');
+const { multiviewMode, multiviewCards, cardWords, onWords, routeItems, deliverItems, outdatedPoses, poseClock, PROGRAM_CARD } = await import('../src/control/multiview.ts');
 
 const scene = (id, graphics, name = id) => ({ id, name, graphics });
 const base = {
@@ -273,4 +273,73 @@ test('a card has one row per graphic it draws, in pool order, whatever is on air
   assert.equal(outMoved('anna', 'anna', labelOf), null);
   assert.equal(outMoved('anna', null, labelOf), null, 'already off: judged by the press itself');
   assert.equal(outMoved('anna', 'ben', labelOf), 'Out was not sent: Ben went on air as you pressed.');
+});
+
+test('PROGRAM\'s next stage never snaps to a pose from before an entrance it has not answered for (#4124)', () => {
+  const item = (graphic, t) => ({ graphic, msg: { t } });
+  const take = [item('Bug', 'cue'), item('Bug', 'update'), item('Bug', 'play'), item('Score', 'next'), item('Clock', 'update')];
+  assert.deepEqual(outdatedPoses(take, true), ['Bug'], 'a step answered by the stage leaves the others standing');
+  assert.deepEqual(outdatedPoses(take, false), ['Bug', 'Score'], 'with no stage up a step is missed too, an update is not');
+  const poses = poseClock();
+  for (const g of ['Bug', 'Score', 'Clock']) poses.reported(g);
+  poses.missed(outdatedPoses(take, false));
+  assert.deepEqual(Object.keys(poses.fresh({ Bug: 'off', Score: 'on', Clock: 'on' })), ['Clock']);
+  poses.reported('Bug');
+  assert.deepEqual(Object.keys(poses.fresh({ Bug: 'on', Score: 'on', Clock: 'on' })), ['Bug', 'Clock'], 'its answer stands again');
+});
+
+test('a stage still being built takes nothing: its commands count as missed, and a missed Next is played after the pose (#4135)', () => {
+  const item = (graphic, t) => ({ graphic, msg: { t } });
+  const state = { Bug: { groups: { main: 'line3' } } };
+  const cards = [{ id: 'a', drawn: ['Bug'] }];
+  assert.deepEqual(deliverItems(cards, [item('Bug', 'next')], () => ({ apply: () => false })), ['Bug'], 'mounted, but nothing took it');
+  assert.deepEqual(deliverItems(cards, [item('Bug', 'next')], () => ({ apply: () => true })), []);
+
+  const poses = poseClock();
+  const send = (...items) => poses.missed(outdatedPoses(items, false), items);
+  const steps = () => (poses.steps().get('Bug') ?? []).map((i) => i.msg.t);
+  poses.reported('Bug');
+  send(item('Bug', 'next'), item('Bug', 'update'), item('Other', 'next'));
+  send(item('Bug', 'next'));
+  assert.deepEqual(poses.fresh(state), state, 'the pose still says where the steps start');
+  assert.deepEqual(steps(), ['next', 'next']);
+  // A rebuild's own commands are no news: they leave the steps as they are.
+  poses.missed(['Bug']);
+  assert.deepEqual(poses.fresh(state), {});
+  assert.deepEqual(steps(), ['next', 'next']);
+  poses.reported('Bug');
+  assert.deepEqual([poses.fresh(state), steps()], [state, []], 'an answer has them all');
+  // A new entrance starts over: it plays in, then takes the steps after it.
+  send(item('Bug', 'next'));
+  send(item('Bug', 'cue'), item('Bug', 'update'), item('Bug', 'play'), item('Bug', 'next'));
+  assert.deepEqual([poses.fresh(state), steps()], [{}, ['next']]);
+  send(item('Bug', 'event'));
+  assert.deepEqual([poses.fresh(state), steps()], [{}, []], 'an event is not a step: the graphic plays in');
+});
+
+test('the answer to what is on air ends the steps missed before the question, and only those (#4135)', () => {
+  const item = (graphic, t) => ({ graphic, msg: { t } });
+  const state = { Bug: { groups: { main: 'line3' } } };
+  const poses = poseClock();
+  const send = (...items) => poses.missed(outdatedPoses(items, false), items);
+  const steps = () => (poses.steps().get('Bug') ?? []).map((i) => i.msg.t);
+  // Another publication: what was missed under the last one is over, and the answer's pose stands.
+  send(item('Bug', 'play'), item('Bug', 'next'));
+  poses.asked();
+  assert.deepEqual(steps(), []);
+  poses.reported('Bug', true);
+  assert.deepEqual(poses.fresh(state), state);
+  // A Next heard while the answer was on its way comes after the pose in it.
+  poses.asked();
+  send(item('Bug', 'next'));
+  poses.reported('Bug', true);
+  assert.deepEqual([poses.fresh(state), steps()], [state, ['next']]);
+  // An entrance heard meanwhile leaves the answer's pose the older one.
+  poses.asked();
+  send(item('Bug', 'play'));
+  poses.reported('Bug', true);
+  assert.deepEqual(poses.fresh(state), {});
+  // The monitor's own word is the newest there is.
+  poses.reported('Bug');
+  assert.deepEqual(poses.fresh(state), state);
 });

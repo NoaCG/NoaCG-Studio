@@ -36,6 +36,7 @@ import { CONFIGURED_BACKEND, CONFIGURED_COVERAGE, CONFIGURED_FULL, CONFIGURED_SP
 import { COPY_PATH_FILE, copyEdit, scanScript, specsNaming } from './e2e-affected-copy.mjs';
 import { measured } from './measured.mjs';
 import { EXTRA as REGISTRY_EXTRA } from './e2e-module-registry.mjs';
+import { DEPLOYED_BRIDGE_FILES } from './deploy-affecting-paths.mjs';
 import {
   budgetMinutes,
   predictShardMinutes,
@@ -742,9 +743,12 @@ export function catalogReachOf(specs, readFile) {
   return pageImports ? reach : null;
 }
 
-/** Source text with whole-line comments dropped: what `importSpecifiers` and the reach walk read. */
+/**
+ * Source text with whole-line comments dropped: what `importSpecifiers` and the reach walk read.
+ * Code after a comment that closes on its own line (a JSX pragma, `@vite-ignore`) is kept.
+ */
 function withoutLineComments(text) {
-  return text.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n');
+  return text.split('\n').map((l) => l.replace(/^\s*(\/\*.*?\*\/\s*)+/, '')).filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n');
 }
 
 /** The file a bundler resolves `base` to, or null: as written, `.js` that is TypeScript, an added extension, or an index. */
@@ -1174,6 +1178,11 @@ export function workflowContext(base, changed, cwd = undefined) {
  * the import walk can see, and that it did not reach. Anything else - a dependency manifest, the
  * build config, app.html, a public/ asset fetched by URL, an unknown root file, or any file at all
  * when the reach is unknown - is a dependency the walk cannot resolve, and fails toward the gate.
+ *
+ * "Outside" is about the measurement, not the page. `e2e/_bench.ts` opens `/app` before every
+ * catalog spec, so app code runs in the gate's page too; the designs are measured in iframes that
+ * `composeDocument` writes, which that code cannot style. An app that no longer starts fails the
+ * offline suite, which every such change still plans.
  */
 export function outsideCatalog(file, reach) {
   return reach !== null && /^src\/.+\.(m?[jt]sx?|css)$/.test(file) && !inCatalogReach(file, reach);
@@ -1270,6 +1279,11 @@ export function checkoutSourceGraph() {
       files.add(file);
       if (/\.(m?[jt]sx?|css)$/.test(file)) sources.set(file, readCheckout(file) ?? '');
     }
+  }
+  // NoaCG Bridge's own rules, which a practice page runs too: modules with imports of their own.
+  for (const file of DEPLOYED_BRIDGE_FILES) {
+    files.add(file);
+    sources.set(file, readCheckout(file) ?? '');
   }
   // The files outside src/ and api/ a source module imports: the e2e registry's EXTRA modules
   // (scripts/e2e-module-registry.mjs), the env probe. Each is a leaf, so knowing it exists is enough.
@@ -1667,7 +1681,7 @@ export function planFor(
     tracedProblem: tracedEscalated.length > 0 ? traced.problem : null,
     tracedEscalated,
     tracedBroad,
-    catalogReachUnknown: focusApplied && reachAsked && reach === null,
+    catalogReachUnknown: reachAsked && reach === null,
   };
 }
 
@@ -2505,7 +2519,7 @@ function narratePlan(log, { mode, specs: plan, catalog: catalogAffected, configu
   // What made the plan escalate, so the line that says so names the cause the reader has to fix.
   const why = ['core/unmapped', tracedProblem && 'untraced', tracedBroad.length > 0 && BROAD_ESCALATES && 'broad'].filter(Boolean).join('/');
   if (catalogReachUnknown) {
-    log('e2e-affected: the catalog reach could not be read off e2e/catalog (an import it cannot resolve), so every escalation raises the catalog gate (checkoutCatalogReach).');
+    log('e2e-affected: the catalog reach could not be read off e2e/catalog (an import it cannot resolve), so every escalation raises the catalog gate, and any other file raises it only by its path (checkoutCatalogReach).');
   }
   if (tracedProblem) {
     log(`e2e-affected: ${tracedProblem} - so these escalate instead of trusting it (scripts/e2e-traced.mjs):`);

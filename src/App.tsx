@@ -12,6 +12,7 @@ import ExportWindow from './components/ExportWindow';
 import CreationWizard from './components/wizard/CreationWizard';
 import GraphicControlPage from './components/home/GraphicControlPage';
 import { PanelBoundary } from './components/PanelBoundary';
+import PracticePage from './components/home/PracticePage';
 import ProductionPage from './components/home/ProductionPage';
 import MultiviewPage from './components/home/MultiviewPage';
 import DockHome from './components/home/DockHome';
@@ -35,6 +36,8 @@ import { arrivingRecoveryLink, isRecoveryRequestUrl } from './backend/recoveryLi
 import { useDocKindStore } from './store/docKindStore';
 import { useTemplateStore } from './store/templateStore';
 import { parseRoute, useRouter, type Route } from './app/router';
+import { practised } from './model/practicePage';
+import { RouteTitle } from './app/pageTitle';
 import { raiseStorageAlert } from './store/storageAlert';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
 import StorageHealthNotice from './components/StorageHealthNotice';
@@ -421,7 +424,7 @@ export default function App() {
     // opening it from Home does; its Data and Audience views keep the same one.
     // A crash in the page's own body ends here, not in a blank studio (#2317): the outputs keep
     // what they hold, and Try again opens the page afresh, as opening it from Home does.
-    : route.view === 'production' ? productionPage(route.id, <ProductionPage id={route.id} sub={route.sub ?? null} />)
+    : route.view === 'production' ? productionPage(route.id, practised === null ? <ProductionPage id={route.id} sub={route.sub ?? null} /> : <PracticePage id={route.id}><ProductionPage id={route.id} sub={route.sub ?? null} /></PracticePage>)
     // THE LIVE DOCK is the same page drawn as a 300 px column (obs-scenes OS6 K1): its own key, so
     // moving between the dock and the full page mounts a fresh session, as a new production does.
     : route.view === 'dock' && route.id ? productionPage(`dock:${route.id}`, <ProductionPage id={route.id} dock />)
@@ -447,6 +450,7 @@ export default function App() {
   // live in module stores, so mounting per surface would put two modals on screen at once.
   return (
     <>
+      <RouteTitle route={route} />
       {surface}
       <AccountAuthoringGate><CreationWizard /></AccountAuthoringGate>
       {/* The save dialogs mount ONCE, here, and AFTER the wizard on purpose. They used to be

@@ -184,10 +184,13 @@ export type PlayoutAction =
    *  from before it reads the action field by field and never sees it. `playback` is for media
    *  only; a Bridge that does not list the `playback` feature must never be sent one. */
   | { verb: 'take'; item: ItemRef; slot: Slot; data?: SlotData; loop?: boolean; cueId?: string; playback?: MediaPlayback; imageFit?: 'fit' | 'stretch'; expectedOverlayInput?: string | null }
-  | { verb: 'update'; slot: Slot; data: SlotData }
-  | { verb: 'next' | 'pause' | 'resume'; slot: Slot; item?: ItemRef; expectedPlayerInstance?: string }
+  /** `expectedInstance`, on an OGraf slot: the take the page means, by its instance id. When the Bridge
+   *  holds another there, nothing is sent. Update and Next need it to be held; Out does not, because
+   *  after a Bridge restart it still has to reach the graphic. */
+  | { verb: 'update'; slot: Slot; data: SlotData; expectedInstance?: string }
+  | { verb: 'next' | 'pause' | 'resume'; slot: Slot; item?: ItemRef; expectedPlayerInstance?: string; expectedInstance?: string }
   /** `fadeOut` fades a clip to nothing. A vMix panel Out carries the displayed input key. */
-  | { verb: 'out'; slot: Slot; item?: ItemRef; fadeOut?: number; expectedOverlayInput?: string; expectedPlayerInstance?: string }
+  | { verb: 'out'; slot: Slot; item?: ItemRef; fadeOut?: number; expectedOverlayInput?: string; expectedPlayerInstance?: string; expectedInstance?: string }
   /** Remove whatever is in the slot at once, with no exit: the All out an OGraf server offers. On
    *  vMix it names the output (`item`) and removes only that from its channel. */
   | { verb: 'clear'; slot: Slot; item?: ItemRef }
@@ -251,6 +254,10 @@ export interface AgentError {
   setup?: 'not-vmix' | ObsSetupState;
   /** A failed vMix Load had already identified the new Browser input. */
   browserAdded?: true;
+  /** A failed OGraf Take had already cleared the place: what was on it is gone. */
+  cleared?: true;
+  /** ... and had loaded its graphic, which did not play, or did not say so. */
+  loaded?: true;
 }
 
 /** Why OBS on this computer could not be reached (docs/work-specs/bridge-obs-adapter, the setup
@@ -271,9 +278,16 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  `audio` is `/audio/start`, `/audio/job` and `/audio/cancel`: the waveform and loudness jobs,
  *  listed only when this Bridge carries its audio reader. `osc` is `/osc`: one OSC message sent as
  *  one UDP datagram (docs/work-specs/osc-control-cues). `http` is `/http`: one HTTP request for an
- *  HTTP cue, under the OSC cue's destination rules (issue #3151). `media-copy` is `/media/copy` and
- *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'ograf-types';
+ *  HTTP cue, under the OSC cue's destination rules (issue #3151). `midi` is `/midi` and `/midi/ports`:
+ *  one message to a MIDI output of this computer, listed only when this Bridge carries its MIDI
+ *  driver for this system. `companion` is `/companion/press`, `/companion/look` and
+ *  `/companion/page`: Bitfocus Companion's buttons (docs/work-specs/companion-cues). `media-copy` is `/media/copy` and
+ *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder.
+ *  `ograf-cues` is what an OGraf cue needs (docs/work-specs/bridge-ograf-cues): `/graphic`, `/state`
+ *  for an OGraf server's places, and a Bridge that knows its own graphic instance on each.
+ *  `data-file` is `/data-file/choose`, `/read` and `/forget`: a file on the Bridge's computer that a
+ *  production reads its data from, listed only where there is a window to choose it in. */
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues' | 'data-file';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -699,6 +713,60 @@ export interface StateReply {
   slots: SlotState[];
 }
 
+/** One graphic instance a place on an OGraf server holds. `graphic` is its graphic's id. */
+export interface OgrafLoaded {
+  graphicInstanceId: string;
+  graphic?: string;
+}
+
+/**
+ * What one place on an OGraf server holds (`POST /state`). The API reports what is LOADED there, not
+ * what shows: a graphic taken off can stay loaded. What this Bridge did with the instance it loaded
+ * is beside it, only while that instance is still there.
+ */
+export interface OgrafPlaceState {
+  slot: OgrafSlot;
+  /** False when the place could not be read: `error` says why, and `graphics` is absent. A server
+   *  that knows no such renderer or place now reads as empty, which is no proof that a graphic is off
+   *  air: a renderer page that lost its connection still shows it. */
+  read: boolean;
+  error?: AgentError;
+  graphics?: OgrafLoaded[];
+  /** The place's action counter as of this reading. Every Take, Next, Out and Clear moves it first. */
+  generation: number;
+  /** This Bridge's own take there: its id, its graphic's id, and the cue the page named. */
+  instance?: string;
+  graphic?: string;
+  cueId?: string;
+  /** The step it is on, from 0, when the graphic said. */
+  step?: number;
+  /** Next was accepted on its last step, so it has taken itself off. */
+  ended?: true;
+  /** This Bridge's Out was accepted. */
+  stopped?: true;
+  /** It is loaded, and whether it is on air is not known: its play failed, or a play or an Out got no
+   *  clear answer. */
+  unconfirmed?: true;
+}
+
+/** `POST /state` with an OGraf `{ target, slots }`: each place asked for, and every other place where
+ *  this Bridge still holds a take on that server. */
+export interface OgrafStateReply {
+  ok: true;
+  session: string;
+  observedAt: number;
+  places: OgrafPlaceState[];
+}
+
+/** The most places one OGraf `/state` names; a page with more asks again. */
+export const MAX_OGRAF_PLACES = 50;
+
+/** `POST /graphic` with an OGraf `{ target, name }`: the graphic's own manifest, as the server sent it. */
+export interface GraphicReply {
+  ok: true;
+  manifest: Record<string, unknown>;
+}
+
 /** One renderer an OGraf server offers, with the targets it reports and the schema a render
  *  target identifier must follow. */
 export interface PlayoutRenderer {
@@ -709,6 +777,8 @@ export interface PlayoutRenderer {
   renderTargetSchema?: Record<string, unknown>;
   /** The render targets it offers, idle ones included, each with its own label. */
   targets?: { renderTarget: RenderTargetId; name: string; description?: string }[];
+  /** Whether the renderer answered for itself. One that did not has neither schema nor targets here. */
+  answered?: boolean;
 }
 
 export interface ListReply {
@@ -737,11 +807,20 @@ export interface ActReply {
   /** The action happened, and a later part of it did not: a clip on air whose Clear at the end the
    *  server refused, say. One sentence for the operator. */
   warning?: string;
+  /** OGraf: the step a Take or Next left the graphic on, when it said, and whether Next took it past
+   *  its last (`OgrafPlaceState`). */
+  step?: number;
+  ended?: true;
 }
 
 export interface ErrorReply {
   ok: false;
   error: AgentError;
+  /** A failed `/act` on an OGraf place: the place's generation after it, the Bridge process that
+   *  counted it, and the instance a Take loaded and could not play. */
+  generation?: number;
+  session?: string;
+  instance?: string;
 }
 
 /** What `POST /pair` answers after exchanging a valid one-time pairing code. */
@@ -804,11 +883,151 @@ interface HttpReply {
   repeat?: true;
 }
 
+/** What `POST /midi` takes: one message for one MIDI output of the Bridge's computer, named as
+ *  `/midi/ports` names it, under the press's own send id. `show` is a MIDI Show Control message
+ *  (a SysEx); every other type is a channel message with its data bytes as numbers 0 to 127. */
+export type MidiMessageWire =
+  | { type: 'note-on' | 'note-off' | 'control'; channel: number; data1: number; data2: number }
+  | { type: 'program'; channel: number; data1: number }
+  | { type: 'show'; device: number; format: MidiShowFormat; command: MidiShowCommand; cue: string; list: string };
+/** What kind of equipment a MIDI Show Control message is for: lighting, sound, or all of them. */
+export type MidiShowFormat = 'lighting' | 'sound' | 'all';
+export type MidiShowCommand = 'go' | 'stop' | 'resume';
+export interface MidiRequestWire {
+  sendId: string;
+  port: string;
+  message: MidiMessageWire;
+}
+
+/** What `POST /midi` answers when the MIDI driver took the message. MIDI has no receipt, so this is
+ *  never proof a device acted on it. */
+interface MidiReply {
+  ok: true;
+  sent: { to: string; bytes: number };
+  repeat?: true;
+}
+
+/** `POST /midi/ports`: the MIDI outputs of the Bridge's computer now, by name. */
+interface MidiPortsReply {
+  ok: true;
+  ports: string[];
+}
+
+/** A place on one of Companion's pages: the page from 1, the row and column from 0. */
+export interface CompanionPlaceWire {
+  page: number;
+  row: number;
+  column: number;
+}
+
+/** What `POST /companion/press` takes: one button of the Companion at `address` (its HTTP address,
+ *  `192.168.1.20:8000`), pressed once under the press's own send id. The Bridge first reads what is at
+ *  that place, and presses nothing unless a button is there, on a page called `pageName`, with the text
+ *  `name`. Without `name` any text will do. */
+export interface CompanionPressWire extends CompanionPlaceWire {
+  sendId: string;
+  address: string;
+  pageName: string;
+  name?: string;
+}
+
+/** What `POST /companion/press` answers when Companion pressed the button. Companion does not say
+ *  whether a device obeyed. */
+interface CompanionPressReply {
+  ok: true;
+  sent: { to: string };
+  repeat?: true;
+}
+
+/** A button in Companion now. `text` is the text as drawn, `fault` says Companion reports that a
+ *  device this button uses is not working (Companion 5), and `image` is a data URL. */
+export interface CompanionButtonWire extends CompanionPlaceWire {
+  text: string;
+  fault?: true;
+  image?: string;
+}
+
+/** What is at the places asked about: a place or page that is missing here is not in Companion. */
+export interface CompanionLookWire {
+  buttons: CompanionButtonWire[];
+  pages: { page: number; name: string }[];
+}
+
+/** One page of Companion for a picker. `pictures` says whether the buttons carry their picture, or why
+ *  not: the setting is off, Companion is older than 4.3, or it did not answer for them. */
+export interface CompanionPageWire {
+  page: number;
+  name: string;
+  /** There is no page after this one. */
+  last: boolean;
+  rows: number;
+  columns: number;
+  buttons: CompanionButtonWire[];
+  pictures: 'shown' | 'setting' | 'old' | 'none';
+}
+
+/** `POST /companion/look`: takes `{ address, places }`. */
+interface CompanionLookReply {
+  ok: true;
+  look: CompanionLookWire;
+}
+
+/** `POST /companion/page`: takes `{ address, page }`. */
+interface CompanionPageReply {
+  ok: true;
+  companionPage: CompanionPageWire;
+}
+
+/** Which production source a file belongs to. A copied production keeps its source ids, so the
+ *  production is part of it. */
+export interface DataFileRef {
+  production: string;
+  source: string;
+}
+
+/** A chosen file as the page sees it. Its folder is never sent. `modified` is in ms. */
+export interface DataFileStamp {
+  name: string;
+  size: number;
+  modified: number;
+}
+
+/** Why the Bridge answered no file. `not-chosen`: nobody chose one for this source on this computer.
+ *  `kind`: a file the window does not offer. `other-name`: chosen for a source whose file has another
+ *  name, so the earlier choice stands. `busy`: a file window is already open, or the file is being
+ *  written or held by another program. `slow`: the disk or the network share did not answer.
+ *  `no-window`: Windows could not open the file window. */
+export type DataFileProblem = 'not-chosen' | 'missing' | 'kind' | 'other-name' | 'too-large' | 'busy' | 'slow' | 'unreadable' | 'no-window';
+
+/** `POST /data-file/choose`: `{ production, source, name?, kinds? }`. Opens the file window on the
+ *  Bridge's computer. With `name`, only a file of that name is taken. */
+interface DataFileChooseReply {
+  ok: true;
+  file?: DataFileStamp;
+  /** The person closed the window. The earlier choice stands. */
+  cancelled?: true;
+  problem?: { code: DataFileProblem; detail: string };
+}
+
+/** `POST /data-file/read`: `{ production, source, size?, modified? }`, the last two from the page's
+ *  last reading. `bytes` is base64, absent when nothing changed since. */
+interface DataFileReadReply {
+  ok: true;
+  file?: DataFileStamp;
+  bytes?: string;
+  problem?: { code: DataFileProblem; detail: string };
+}
+
+/** `POST /data-file/forget`: `{ production, source }`. */
+interface DataFileForgetReply {
+  ok: true;
+}
+
 interface BridgeRepliesByRoute {
   '/health': HealthReply;
   '/status': StatusReply;
   '/connect': ConnectReply;
-  '/state': StateReply | VmixStateReply | ObsStateReply;
+  '/state': StateReply | VmixStateReply | ObsStateReply | OgrafStateReply;
   '/act': ActReply;
   '/channels': ChannelsReply;
   '/servers': ServersReply;
@@ -817,16 +1036,25 @@ interface BridgeRepliesByRoute {
   '/pair': PairReply;
   '/pair-link': PairLinkReply;
   '/list': ListReply;
+  '/graphic': GraphicReply;
   '/thumbnail': ThumbnailReply;
   '/amcp': TerminalAmcpReply;
   '/osc': OscReply;
   '/http': HttpReply;
+  '/midi': MidiReply;
+  '/midi/ports': MidiPortsReply;
+  '/companion/press': CompanionPressReply;
+  '/companion/look': CompanionLookReply;
+  '/companion/page': CompanionPageReply;
   '/media-folder': MediaFolderReply;
   '/audio/start': AudioJobReply;
   '/audio/job': AudioJobReply;
   '/audio/cancel': AudioJobReply;
   '/media/copy': MediaCopyReply;
   '/media/copy-job': MediaCopyReply;
+  '/data-file/choose': DataFileChooseReply;
+  '/data-file/read': DataFileReadReply;
+  '/data-file/forget': DataFileForgetReply;
 }
 
 /** Every JSON envelope the current Bridge sends, before the browser validates it. */

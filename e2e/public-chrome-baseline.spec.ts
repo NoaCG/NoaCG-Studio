@@ -71,6 +71,7 @@ for (const size of SIZES) {
     const shot = `ograf-${size.label}.png`;
     skipUnrecorded(testInfo, shot);
     await open(page, '/ograf', size);
-    await expect(page).toHaveScreenshot(shot, { mask: [page.locator('.preview iframe')] });
+    // The tile, not its iframe: a mask takes the unclipped box, and a canvas-sized iframe covers the page.
+    await expect(page).toHaveScreenshot(shot, { mask: [page.locator('.preview')] });
   });
 }

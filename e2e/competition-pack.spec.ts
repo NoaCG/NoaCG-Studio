@@ -669,6 +669,144 @@ test('Focus row lights a row on its first press, and Back levels the line-up (#2
   }
 });
 
+test('a line-up with its substitutes stays in the picture, and an eleven is drawn as before (#4178)', async ({ page }) => {
+  type Read = { rows: number; inPicture: boolean; size: number; left: number };
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const out = [];
+    for (const id of ['rs01', 'rs02', 'rs03', 'rs05']) {
+      const { win, doc, frame } = await boot(id);
+      frame.style.cssText += 'width:1920px;height:1080px;border:0;';
+      await doc.fonts.ready;
+      const read = (n) => {
+        win.update(JSON.stringify({ f2: Array.from({ length: n }, (_, i) => 'Player ' + (i + 1) + ' | MF').join('\\n') }));
+        const box = doc.querySelector('.results-board-box').getBoundingClientRect();
+        const names = [...doc.querySelectorAll('.results-board-row-name')];
+        return {
+          rows: names.length,
+          inPicture: box.top >= 1080 * 0.03 && box.bottom <= 1080 * 0.97,
+          size: Math.min(...names.map((el) => parseFloat(win.getComputedStyle(el).fontSize))),
+          left: names[0].getBoundingClientRect().left,
+        };
+      };
+      out.push({ id, five: read(5), eleven: read(11), eighteen: read(18), squad: read(26), back: read(11) });
+      // Back takes every inline style with it, the fit among them.
+      const size = () => parseFloat(win.getComputedStyle(doc.querySelector('.results-board-row-name')).fontSize);
+      read(18);
+      win.play();
+      const taken = size();
+      win.noacgSnap(null);
+      out[out.length - 1].snapped = [taken, size()];
+      // Placed closer to the edge than a long line-up may come, a short one keeps its size.
+      doc.querySelector('.results-board').style.cssText += ';top:20px;bottom:auto;transform:none';
+      out[out.length - 1].nudged = read(5).size;
+    }
+    return out;
+  })()`) as ({ id: string; snapped: number[]; nudged: number } & Record<'five' | 'eleven' | 'eighteen' | 'squad' | 'back', Read>)[];
+  for (const { id, five, eleven, eighteen, squad, back, snapped, nudged } of run) {
+    expect(snapped[1], `${id}: a snap keeps the fit`).toBe(snapped[0]);
+    expect(nudged, `${id}: a short line-up by the edge keeps its size`).toBe(five.size);
+    expect(eleven, `${id}: an eleven keeps the drawn size`).toEqual({ ...five, rows: 11 });
+    expect(eighteen, id).toMatchObject({ rows: 18, inPicture: true, left: five.left });
+    expect(squad, id).toMatchObject({ rows: 26, inPicture: true, left: five.left });
+    expect(eighteen.size, id).toBeLessThan(five.size);
+    expect(squad.size, `${id}: never under the type floor`).toBeGreaterThanOrEqual(20 - 0.01);
+    expect(back, `${id}: the drawn size comes back`).toEqual(eleven);
+  }
+});
+
+test('a typed list on an infographic stays in the picture at thirteen rows, and a short one is drawn as before (#4313)', async ({ page }) => {
+  type Read = { rows: number; top: number; bottom: number; smallest: number; right: number };
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const out = [];
+    await pool(Object.values(CATALOG).flat().map((variant) => async () => {
+      const tpl = variant.create({});
+      if (tpl.type !== 'infographic' || !/id="infographic-(rows|bars)"/.test(tpl.html) || !/function rebuildInfographic/.test(tpl.js)) return;
+      const { win, doc, frame } = await mount(tpl);
+      frame.style.cssText += 'width:1920px;height:1080px;border:0;';
+      await doc.fonts.ready;
+      const lines = tpl.fields[0].value.split('\\n').filter((l) => l.trim());
+      const host = doc.querySelector('#infographic-rows, #infographic-bars');
+      const read = (n) => {
+        const rows = n ? Array.from({ length: n }, (_, i) => lines[i % lines.length]) : lines;
+        win.update(JSON.stringify({ [tpl.fields[0].field]: rows.join('\\n') }));
+        const box = doc.querySelector('.infographic-box').getBoundingClientRect();
+        const texts = [...host.querySelectorAll('*')].filter((el) => [...el.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.trim()));
+        return {
+          rows: host.children.length,
+          top: box.top,
+          bottom: box.bottom,
+          smallest: Math.min(...texts.map((el) => parseFloat(win.getComputedStyle(el).fontSize))),
+          right: Math.max(...texts.map((el) => { const r = doc.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().right - box.right; })),
+        };
+      };
+      const own = read(0);
+      const thirteen = read(13);
+      const back = read(0);                       // off air, where an Update changes at once
+      read(13);
+      win.play();
+      const size = parseFloat(win.getComputedStyle(host).getPropertyValue('--scale'));
+      win.noacgSnap(null);
+      const snapped = parseFloat(win.getComputedStyle(host).getPropertyValue('--scale'));
+      out.push({ id: variant.id, own, thirteen, back, taken: [size, snapped] });
+    }), 4);
+    return out;
+  })()`) as ({ id: string; taken: number[] } & Record<'own' | 'thirteen' | 'back', Read>)[];
+  expect(run.length, 'the designs with a typed list were found').toBeGreaterThan(20);
+  for (const { id, own, thirteen, back, taken } of run) {
+    expect(back, `${id}: the drawn size comes back`).toEqual(own);
+    expect(taken[1], `${id}: a snap keeps the fit`).toBe(taken[0]);
+    expect(thirteen.top, `${id}: the first row is in the picture`).toBeGreaterThanOrEqual(0);
+    expect(thirteen.bottom, `${id}: the last row is in the picture`).toBeLessThanOrEqual(1080);
+    expect(thirteen.smallest, `${id}: never under the type floor`).toBeGreaterThanOrEqual(20 - 0.01);
+    expect(thirteen.right, `${id}: no text runs out of the panel`).toBeLessThanOrEqual(0);
+  }
+});
+
+test('a table or a timing tower of twenty stays in the picture with its columns in line (#4197)', async ({ page }) => {
+  type Read = { rows: number; top: number; bottom: number; size: number; smallest: number; columns: number[]; off: number };
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const out = [];
+    for (const id of ['st01', 'st02', 'st03', 'st04', 'tt01', 'tt02', 'tt03', 'tt04']) {
+      const { win, doc, frame } = await boot(id);
+      frame.style.cssText += 'width:1920px;height:1080px;border:0;';
+      await doc.fonts.ready;
+      const line = (i) => 'Competitor ' + (i + 1) + (id < 'tt' ? ' | 12 | 4 | 1:24.803 | 40' : ' | +1.204 | PIT');
+      const read = (n) => {
+        win.update(JSON.stringify({ f2: Array.from({ length: n }, (_, i) => line(i)).join('\\n') }));
+        const box = doc.querySelector('.results-board-box').getBoundingClientRect();
+        const rows = [...doc.querySelectorAll('.results-board-row')];
+        const type = (el) => parseFloat(win.getComputedStyle(el).fontSize);
+        const words = rows.flatMap((row) => [...row.querySelectorAll('*')]).filter((el) => !el.children.length && el.textContent.trim());
+        return {
+          rows: rows.length, top: Math.round(box.top), bottom: Math.round(box.bottom),
+          size: type(rows[0].querySelector('.results-board-row-name')), smallest: Math.min(...words.map(type)),
+          columns: [...rows[0].querySelectorAll('.results-board-row-name, .results-board-cell, .results-board-row-tag')].map((el) => Math.round(el.getBoundingClientRect().left)),
+          // How far a figure stands from its heading, the most over every row.
+          off: Math.max(0, ...rows.flatMap((row) => [...row.querySelectorAll('.results-board-cell')].map((cell, i) =>
+            Math.round(Math.abs(cell.getBoundingClientRect().right - doc.querySelectorAll('.results-board-col')[i].getBoundingClientRect().right))))),
+        };
+      };
+      out.push({ id, five: read(5), ten: read(10), twenty: read(20), back: read(10) });
+    }
+    return out;
+  })()`) as ({ id: string } & Record<'five' | 'ten' | 'twenty' | 'back', Read>)[];
+  for (const { id, five, ten, twenty, back } of run) {
+    expect(ten, `${id}: ten rows keep the drawn size`).toMatchObject({ rows: 10, size: five.size, columns: five.columns });
+    expect(twenty, `${id}: columns stay where they were`).toMatchObject({ rows: 20, columns: five.columns, off: five.off });
+    expect(twenty.top, `${id}: inside the picture's top`).toBeGreaterThanOrEqual(1080 * 0.03);
+    expect(twenty.bottom, `${id}: inside the picture's bottom`).toBeLessThanOrEqual(1080 * 0.97);
+    expect(twenty.smallest, `${id}: never under the type floor`).toBeGreaterThanOrEqual(20 - 0.01);
+    expect(back, `${id}: the drawn size comes back`).toEqual(ten);
+  }
+});
+
 test('Focus competitor and Spotlight light a row on their first press on every tower and podium board (#2268)', async ({ page }) => {
   // The timing tower's Focus competitor and the podium board's Spotlight did nothing on air until
   // a number was typed: their fields started at 0, which names no row. They now start at 1, and a
@@ -1239,6 +1377,301 @@ test('Back to a later step lands on its own look, not the look of the step it le
   expect(run.br01, 'a settle in place keeps the round under the crowned bracket').toEqual({ state: 'crowned', crowned: true, round: 'FINAL' });
 });
 
+test('a press overtaken by a snap in the same moment does not land after it, or land twice (#2267)', async ({ page }) => {
+  // A state's calls run on the frame after its press, so a snap can come in between: « Back
+  // pressed at once, or a renderer's skipAnimation, which is the action and then a snap to the
+  // state the action reached.
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const at = (win) => win.noacgMachineState().groups;
+    const counted = (win, name) => {
+      const own = win[name];
+      const seen = { times: 0 };
+      win[name] = function () { seen.times++; return own.apply(this, arguments); };
+      return seen;
+    };
+
+    const card = await boot('wn01');
+    card.win.play();
+    await settle();
+    card.win.next();
+    await settle();
+    const result = at(card.win).main;
+    card.win.noacgDispatch('celebrate');
+    card.win.noacgSnap({ main: result });
+    await settle();
+    const back = {
+      same: at(card.win).main === result,
+      result: card.doc.querySelector('.reveal').classList.contains('reveal-result-shown'),
+      celebrating: card.doc.querySelector('.reveal').classList.contains('reveal-celebrating'),
+    };
+
+    const ticker = await boot('tk07');
+    ticker.win.play();
+    await settle();
+    const first = at(ticker.win).main;
+    const items = counted(ticker.win, 'tickerShowNext');
+    ticker.win.noacgDispatch('skip');
+    ticker.win.noacgSnap(at(ticker.win));
+    await settle();
+    const skipped = items.times;
+    // Back halfway through a change: the change is finished, and the next one is a single change.
+    ticker.win.noacgSnap({ main: first });
+    items.times = 0;
+    ticker.win.noacgDispatch('skip');
+    await new Promise((r) => setTimeout(r, 120));
+    const halfway = items.times;
+    ticker.win.noacgSnap({ main: first });
+    const finished = items.times;
+    ticker.win.noacgDispatch('skip');
+    await settle();
+    const change = { halfway, finished, next: items.times };
+
+    // A press in a group of its own, whose state the snap leaves alone, still counts.
+    const clock = await boot('gt01');
+    clock.win.play();
+    await settle();
+    const minutes = counted(clock.win, 'addClockMinute');
+    clock.win.noacgDispatch('addMinute');
+    clock.win.noacgSnap(at(clock.win));
+    await settle();
+
+    // An exit with a style, on an arrow of its own or on Stop, cut short by a snap: it still
+    // stops the clock, and the next Take stands where the first one did.
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { parseAnimData, spliceAnimData } = await __noacgImport('/src/blocks/animData.ts');
+    const drawn = variantById('gt01').create({});
+    const exits = {};
+    const skip = (style, how) => async () => {
+      const data = parseAnimData(drawn.js);
+      const main = data.machine.groups[0];
+      const off = main.defaultPath[main.defaultPath.length - 1];
+      if (how === 'arrow') main.transitions.push({ from: main.defaultPath[0], to: off, trigger: 'operator', event: 'clear', style });
+      else main.transitions.find((t) => t.trigger === 'lifecycle' && t.event === 'stop').style = style;
+      const { win, doc } = await mount({ ...drawn, js: spliceAnimData(drawn.js, data) });
+      const look = () => {
+        const root = getComputedStyle(doc.querySelector(data.root));
+        return root.opacity + ' ' + new DOMMatrix(root.transform).e;
+      };
+      win.play();
+      await settle();
+      const shown = look();
+      const stops = counted(win, 'stopClock');
+      if (how === 'arrow') win.noacgDispatch('clear');
+      else win.stop();
+      if (how === 'stop twice') win.stop();
+      win.noacgSnap(at(win));
+      const once = stops.times;
+      await settle();
+      const later = stops.times;
+      win.play();
+      await settle();
+      exits[style + ' ' + how] = { once, later, again: look() === shown };
+    };
+    await pool(['fade', 'push-left'].flatMap((style) => ['arrow', 'stop', 'stop twice'].map((how) => skip(style, how))), 4);
+    return { back, items: skipped, change, minutes: minutes.times, exits };
+  })()`) as Record<string, unknown>;
+
+  expect(run.back, 'Back shows the result without the celebration').toEqual({ same: true, result: true, celebrating: false });
+  expect(run.items, 'a skipped Skip moves the ticker one item').toBe(1);
+  expect(run.change, 'Back halfway finishes the change, and the next Skip makes one').toEqual({ halfway: 0, finished: 1, next: 2 });
+  expect(run.minutes, 'the added minute is kept').toBe(1);
+  const wrong = Object.entries(run.exits as Record<string, unknown>)
+    .filter(([, exit]) => JSON.stringify(exit) !== JSON.stringify({ once: 1, later: 1, again: true }));
+  expect(Object.keys(run.exits as object)).toHaveLength(6);
+  expect(wrong, 'a styled exit cut short stops the clock once and leaves nothing on the next Take').toEqual([]);
+});
+
+test('a change under way when a Take, a Stop or an instant update comes counts once and leaves nothing behind (#4297, #4298, #4299, #4303, #4319)', async ({ page }) => {
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { parseAnimData, spliceAnimData } = await __noacgImport('/src/blocks/animData.ts');
+    const at = (win) => win.noacgMachineState().groups;
+    const counted = (win, name) => {
+      const own = win[name];
+      const seen = { times: 0 };
+      win[name] = function () { seen.times++; return own.apply(this, arguments); };
+      return seen;
+    };
+    const out = { updates: {}, styled: {} };
+    const walks = [];
+
+    walks.push(async () => {
+      const { win, doc } = await boot('wn01');
+      const marks = () => doc.querySelector('.reveal').className;
+      win.play();
+      await settle();
+      win.next();
+      await settle();
+      win.noacgDispatch('celebrate');
+      win.play();
+      await settle();
+      out.take = marks();
+      win.next();
+      await settle();
+      const result = at(win).main;
+      win.noacgDispatch('celebrate');
+      win.stop();
+      win.noacgSnap({ main: result });
+      await settle();
+      out.stop = marks();
+    });
+
+    // A plain exit skipped by a snap still stops the clock, and one more minute before a Take counts.
+    walks.push(async () => {
+      const { win } = await boot('gt01');
+      win.play();
+      await settle();
+      const minutes = counted(win, 'addClockMinute');
+      win.noacgDispatch('addMinute');
+      win.play();
+      await settle();
+      out.minutes = minutes.times;
+      const stops = counted(win, 'stopClock');
+      win.stop();
+      win.noacgSnap(at(win));
+      await settle();
+      win.noacgSnap(null);
+      out.stops = stops.times;
+    });
+
+    // An instant update (an update, then a snap to where the graphic stands) moves no item.
+    for (const [id, event, call] of [['tk07', 'skip', 'tickerShowNext'], ['bug21', 'skip', 'sponsorCommit'], ['qq01', 'advance', 'audienceQueueStep']]) {
+      walks.push(async () => {
+        const { win } = await boot(id);
+        win.play();
+        await settle();
+        if (id === 'bug21') win.noacgDispatch('hold'); // off the rotation's own wall clock
+        await settle();
+        const moves = counted(win, call);
+        win.noacgDispatch(event);
+        win.noacgSnap(at(win));
+        await settle();
+        const press = moves.times;
+        win.update('{}');
+        win.noacgSnap(at(win));
+        out.updates[id] = { press, update: moves.times - press };
+      });
+    }
+
+    // The same press on an arrow with a style: its item moves once, and the update after it moves none.
+    for (const [id, event, call] of [['tk07', 'skip', 'tickerShowNext'], ['qq01', 'advance', 'audienceQueueStep']]) {
+      walks.push(async () => {
+        const drawn = variantById(id).create({});
+        const data = parseAnimData(drawn.js);
+        for (const group of data.machine.groups) for (const t of group.transitions) if (t.event === event) t.style = 'fade';
+        const { win } = await mount({ ...drawn, js: spliceAnimData(drawn.js, data) });
+        win.play();
+        await settle();
+        const moves = counted(win, call);
+        win.noacgDispatch(event);
+        const styled = Object.values(win.noacgGroupTl).some((tl) => tl.__noacgSwap);
+        win.noacgSnap(at(win));
+        await settle();
+        const press = moves.times;
+        win.update('{}');
+        win.noacgSnap(at(win));
+        out.updates[id + ' fade'] = { styled, press, update: moves.times - press };
+      });
+    }
+
+    // A Take soon after a status bug's mode press brings back the word of the first Take.
+    walks.push(async () => {
+      const { win, doc } = await boot('bug09');
+      const look = () => doc.querySelector('.corner-bug').className + ' ' + doc.querySelector('.corner-bug').textContent.trim();
+      win.play();
+      await settle();
+      const first = look();
+      const press = win.noacgDispatch('replay');
+      press.pause().time(press.duration() * 0.05); // begun, its call still to come
+      win.play();
+      await settle();
+      out.status = [look() === first, at(win).main];
+    });
+
+    // A call that fails keeps neither the exit nor the pointers from moving.
+    walks.push(async () => {
+      const { win } = await boot('wn01');
+      win.play();
+      await settle();
+      win.next();
+      await settle();
+      win.console.error = () => {};
+      win.markCelebration = () => { throw new Error('design'); };
+      win.noacgDispatch('celebrate');
+      win.stop();
+      out.failing = [!!win.noacgOutTimeline, at(win).main];
+    });
+
+    // An exit with a style, a Take during it and one after it: the look of the first Take.
+    for (const [id, style] of [['sb07', 'fade'], ['sb13', 'push-left'], ['sb07', 'wipe-left']]) {
+      walks.push(async () => {
+        const drawn = variantById(id).create({});
+        const data = parseAnimData(drawn.js);
+        data.machine.groups[0].transitions.find((t) => t.trigger === 'lifecycle' && t.event === 'stop').style = style;
+        const { win, doc } = await mount({ ...drawn, js: spliceAnimData(drawn.js, data) });
+        const look = () => {
+          const root = win.getComputedStyle(doc.querySelector(data.root));
+          const team = [...doc.querySelectorAll('[style*="--team-a"]')].map((el) => el.style.getPropertyValue('--team-a')).join();
+          return root.opacity + ' ' + root.transform + ' ' + root.clipPath + ' ' + team;
+        };
+        win.update('{}');
+        win.play();
+        await settle();
+        await settle();
+        const first = look();
+        // Cut short while the old look leaves, and while the new one arrives.
+        const during = [];
+        for (const at of [0.2, 0.75]) {
+          win.stop();
+          const change = win.noacgGroupTl.main;
+          change.pause().time(change.duration() * at);
+          win.play();
+          await settle();
+          await settle();
+          during.push(look());
+        }
+        win.stop();
+        await settle();
+        await settle();
+        win.play();
+        await settle();
+        await settle();
+        out.styled[id + ' ' + style] = { coloured: first.includes('#'), during: during.map((seen) => seen === first), after: look() === first };
+      });
+    }
+    // A snap before a row's turn in the entrance: the entrance does not hide that row again (#4319).
+    walks.push(async () => {
+      const { win, doc } = await boot('ig37');
+      const shown = () => [...doc.querySelectorAll('.infographic-day')].map((el) => win.getComputedStyle(el).opacity).join();
+      win.play();
+      const entrance = win.noacgLiveTimeline;
+      win.noacgSnap(at(win));
+      const landed = shown();
+      if (entrance.parent) entrance.progress(1); // what is left of it runs out
+      await settle();
+      await settle();
+      out.rows = [landed, shown()];
+    });
+    await pool(walks, 4);
+    return out;
+  })()`) as Record<string, unknown>;
+
+  expect(run.take, 'a celebration overtaken by a Take is not on the new card').toBe('reveal');
+  expect(run.stop, 'nor on the result a snap returns to after a Stop').toBe('reveal reveal-result-shown');
+  expect(run.rows, 'every day card stays').toEqual(['1,1,1', '1,1,1']);
+  expect(run.minutes, 'an added minute still runs before the Take').toBe(1);
+  expect(run.stops, 'a skipped plain exit stops the clock, once').toBe(1);
+  expect(run.updates).toEqual({ tk07: { press: 1, update: 0 }, bug21: { press: 1, update: 0 }, qq01: { press: 1, update: 0 }, 'tk07 fade': { styled: true, press: 1, update: 0 }, 'qq01 fade': { styled: true, press: 1, update: 0 } });
+  expect(run.status, 'a mode pressed just before a Take is not on the new bug').toEqual([true, 'enter']);
+  expect(run.failing, 'Stop takes a graphic off when a call of its design fails').toEqual([true, 'off']);
+  const same = { coloured: true, during: [true, true], after: true };
+  expect(run.styled).toEqual({ 'sb07 fade': same, 'sb13 push-left': same, 'sb07 wipe-left': same });
+});
+
 test('a board with no data, and an image field with no file, degrade quietly', async ({ page }) => {
   await toApp(page);
   const errors: string[] = [];
@@ -1394,4 +1827,18 @@ test('the pack is discoverable in the wizard and creates from a category card', 
     return allOperatorEvents(data.machine).sort();
   })()`) as string[];
   expect(events).toEqual(['final', 'goLive', 'nextMap', 'pause', 'resume']);
+});
+
+test('Results Rail draws a share against 100, and against the biggest figure when one is larger (#4310)', async ({ page }) => {
+  await toApp(page);
+  const widths = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { win, doc } = await mount(CATALOG.infographic.find((v) => v.id === 'ig38').create({}));
+    return ['North | 61\\nSouth | 30', 'North | 200\\nSouth | 50'].map((rows) => {
+      win.update(JSON.stringify({ f0: rows }));
+      return [...doc.querySelectorAll('#infographic-rows [data-value]')].map((el) => parseFloat(el.getAttribute('data-value')));
+    });
+  })()`);
+  expect(widths).toEqual([[61, 30], [100, 25]]);
 });

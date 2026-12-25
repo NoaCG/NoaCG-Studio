@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type Ref, type SetStateAction } from 'react';
 import { saveAs } from 'file-saver';
-import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, removeRegisteredSource, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
+import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, removeRegisteredSource, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type FileShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
-import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeFormat, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
+import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, sourcePrefix, type JsonValue, type MappingRow, type RecipeFormat, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
 import { nextRow, type CueDataRow } from '../../control/cueData';
 import { groupHeading, type CueFieldGroup } from '../../control/cueFieldGroups';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
@@ -15,7 +15,9 @@ import { CueMessageFill, isMessageBodyField } from './ProductionAudienceWorkspac
 import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
-import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, scalarTemplateCsv, starterCsv, type ListFormat } from '../../control/contentFormats';
+import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, scalarTemplateCsv, scalarTemplateRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
+import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
+import { serializeCsv } from '../../model/csv';
 import type { OwnReaderGate } from '../../control/liveData';
 import { uuid } from '../../model/id';
 import {
@@ -28,15 +30,19 @@ import {
   readSheet,
   sheetContent,
   sheetShapeFor,
+  type SheetShape,
   sourceIdOf,
   SHEET_TIMEOUT_MS,
   type SheetLink,
   type SheetRead,
+  type WorkbookSheets,
   type SourceStatusStore,
+  type Cell,
+  type NoValueCell,
 } from '../../control/sheetSource';
 import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../../control/feedSource';
-import { fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
-import { canPickFiles, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
+import { fileChoice, fileNameOf, fileRead, textFileLabel, type FileChoice, type FileFormat, type FileHandleLike } from '../../control/fileSource';
+import { canPickFiles, forgetBridgeFile, pickBridgeFile, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
 import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, plannedRead, storedList, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource, type JsonCollection } from '../../control/connectorReview';
 import { collectionReads, JSON_DEFAULT_EVERY_MS, jsonEveryMs } from '../../control/jsonSource';
@@ -50,7 +56,7 @@ import { useStorePart } from './useStorePart';
 import type { SourceListAdapter } from '../../control/externalSource';
 import { productionDataKey } from '../../control/productionDataApi';
 import { viewOf, type CueDraft, type CueText } from '../../control/cueDraft';
-import { FileAskButton, ago, sourceHasProblem, statusWords, useSourceStatus } from './SourcesLine';
+import { FileAskButton, ago, sourceHasProblem, statusWords, useBridgeFiles, useSourceStatus } from './SourcesLine';
 
 /** The edited cue's text, as the draft shows it. */
 export type CueEditorView = CueText;
@@ -68,11 +74,12 @@ export function useCueView(draft: Pick<CueDraft, 'part'>, cue: ShowCue | null): 
 }
 
 /** A file name a spreadsheet will not argue with, from the graphic's own name. */
-function csvName(graphic: string, what: string): string {
-  return `${graphic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'graphic'}-${what}.csv`;
+function rowsFileName(graphic: string, what: string, ext = 'csv'): string {
+  return `${graphic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'graphic'}-${what}.${ext}`;
 }
 
 const downloadCsv = (text: string, name: string) => saveAs(new Blob([text], { type: 'text/csv;charset=utf-8' }), name);
+const downloadXlsx = async (rows: string[][], name: string) => saveAs(new Blob([await xlsxFile(rows) as BlobPart], { type: XLSX_MIME }), name);
 
 /**
  * "Fill from… Paste rows" on a list field (data-sources C1a, AC-4): cells pasted from a
@@ -110,7 +117,7 @@ function CueRowsFill({
             {fill.rows.map((r, i) => (
               <li key={i} className={r.problem ? 'status-warn' : undefined} data-testid={r.problem ? 'cue-rows-flag' : 'cue-rows-row'}>
                 {r.text || '·'}
-                {r.problem && ` - ${r.problem}`}
+                {(r.problem ?? r.note) && ` - ${r.problem ?? r.note}`}
               </li>
             ))}
           </ol>
@@ -128,7 +135,7 @@ function CueRowsFill({
         >
           Fill this cue
         </button>
-        <button type="button" onClick={() => downloadCsv(starterCsv(format, values), csvName(graphicName, 'rows'))} data-testid="cue-rows-starter">
+        <button type="button" onClick={() => downloadCsv(starterCsv(format, values), rowsFileName(graphicName, 'rows'))} data-testid="cue-rows-starter">
           ⬇ Starter rows
         </button>
       </LibMenu>
@@ -168,7 +175,7 @@ function CueConnectedMark({ source, store }: { source: ShowSource; store: Source
   const status = useSyncExternalStore(store.subscribe, () => store.get(source.id));
   // A connector's provenance names its mapping too: the recipe its values are read through.
   const recipe = source.kind === 'external' ? (source.config as { mapping?: { v?: unknown } | null }).mapping : null;
-  const how = source.kind !== 'external' ? '' : externalReadOnly(source) ? ' · a later version, read-only' : recipe ? ` · mapping v${String(recipe.v)}` : '';
+  const how = externalReadOnly(source) ? ' · a later version, read-only' : recipe ? ` · mapping v${String(recipe.v)}` : '';
   return (
     <span className="pd-bound-mark" title={`Connected to ${sourceKindWord(source)}: ${source.label}${how}`} data-testid="cue-connected-mark" data-stale={status?.stale ? 'true' : undefined}>
       {status?.stale ? '⚠ stale · ' : '🔗 '}{sourceKindWord(source)}: {source.label}
@@ -178,7 +185,7 @@ function CueConnectedMark({ source, store }: { source: ShowSource; store: Source
 
 /** The graphic's connected state beside Connect data… (#2185): which source it follows, when that
  *  was last read, and Disconnect, which hands every field it feeds back to the cue. */
-function CueConnectedLine({ source, store, onDisconnect }: { source: ShowSource; store: SourceStatusStore; onDisconnect: () => void }) {
+function CueConnectedLine({ production, source, store, onDisconnect }: { production: string; source: ShowSource; store: SourceStatusStore; onDisconnect: () => void }) {
   const { status, now } = useSourceStatus(store, source.id);
   const fresh = !source.paused && status && (status.state === 'ok' || status.state === 'empty') && status.checkedAt !== null;
   const when = fresh ? `read ${ago(status.checkedAt!, now)}` : statusWords(source.paused, status, now, false);
@@ -187,7 +194,7 @@ function CueConnectedLine({ source, store, onDisconnect }: { source: ShowSource;
       <span className={sourceHasProblem(source.paused, status) ? 'status-warn' : undefined}>
         Connected to {source.kind === 'file' ? source.label : `${sourceKindWord(source)}: ${source.label}`} · {when}
       </span>{' '}
-      {source.kind === 'file' && <FileAskButton source={source} status={status} store={store} />}{' '}
+      {source.kind === 'file' && <FileAskButton production={production} source={source} status={status} store={store} />}{' '}
       <button type="button" className="link-inline" onClick={onDisconnect} data-testid="cue-connected-disconnect">
         Disconnect
       </button>
@@ -199,13 +206,23 @@ function CueConnectedLine({ source, store, onDisconnect }: { source: ShowSource;
  *  or Another system, which has nothing to read: its paths are offered from the fields (C5); or a
  *  connector's JSON sample (E5.2), read for the review and never applied. */
 type ConnectRead =
-  | { link: SheetLink; rows: string[][] }
+  | { link: SheetLink; rows: string[][]; noValue?: NoValueCell[]; blanks?: undefined }
   | { feed: string; rows: string[][] }
-  | { file: { name: string; format: FileFormat; handle: FileHandleLike }; rows: string[][] }
+  /** `shape`: how a text file was read, which its rows do not tell. */
+  | { file: LocalFile; shape?: SheetShape; rows: string[][]; noValue?: NoValueCell[]; blanks?: Cell[]; workbook?: WorkbookSheets }
   | { api: true }
-  | { json: string; sample: unknown; via?: 'agent' | 'hosted' }
+  /** `file`: read from a file on this computer, not from an address. */
+  | { json: string; sample: unknown; via?: 'agent' | 'hosted'; file?: LocalFile }
   /** `agent`: a new address only an agent may be able to read, offered for registration. */
-  | { error: string; fix: string; agent?: string };
+  | { error: string; fix: string; agent?: string }
+  /** A sheet that could not be read: another one of its workbook may be. */
+  | { error: string; fix: string; agent?: undefined; file: LocalFile; workbook: WorkbookSheets };
+
+/** A file on this computer as the review reads it: `sheet` as `parseXlsx` takes it. */
+type LocalFile = { name: string; format: FileFormat; handle: FileHandleLike; sheet?: string | null };
+
+/** What a new source on one sheet of several is called. */
+const sheetLabel = (file: string, sheet: string) => `${file} (${sheet})`;
 
 /** A connector sample is waited on in steps of this (control/connectorReview `readConnectorSample`). */
 const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -259,6 +276,11 @@ function CueConnectReview({
   const [read, setRead] = useState<ConnectRead | null>(null);
   const [reading, setReading] = useState(false);
   const [firstTab, setFirstTab] = useState(false);
+  /** Whether NoaCG Bridge opens the file window, and whether it has it open now. */
+  const [bridgeFiles, bridgeGone] = useBridgeFiles(true);
+  const [bridgeOpen, setBridgeOpen] = useState(false);
+  /** The workbook's sheet being read, until the review shows it. */
+  const [sheetPicked, setSheetPicked] = useState<string | null>(null);
   /** The one-button Connect (#2185): read, and link at once when the proposal needs nothing from
    *  the operator; otherwise the review stays open on what needs a look. */
   const [auto, setAuto] = useState(false);
@@ -276,19 +298,28 @@ function CueConnectReview({
 
   const kind = reuse?.kind ?? (read && 'feed' in read ? 'feed' : read && 'file' in read ? 'file' : read && 'json' in read ? 'external' : 'sheet');
   // A feed is read only on a ticker, whose shape is `lines`.
-  const shape = reuse?.kind === 'sheet' || reuse?.kind === 'file' ? reuse.config.shape : sheetShapeFor(poolGraphic);
-  const id = reuse?.id ?? sourceId;
+  const fields = descriptors.filter((d) => d.kind !== 'image');
   const rows = read && 'rows' in read ? read.rows : null;
-  const content = rows ? sheetContent(shape, rows) : null;
+  const shape = reuse?.kind === 'sheet' || reuse?.kind === 'file' ? reuse.config.shape : ((read && 'shape' in read && read.shape) || sheetShapeFor(poolGraphic, rows, fields));
+  const listFormat = graphicListFormat(poolGraphic);
+  const id = reuse?.id ?? sourceId;
+  const flaws = read && 'noValue' in read ? read : null;
+  const content = rows ? sheetContent(shape, rows, flaws?.noValue, flaws?.blanks, listFormat?.cells) : null;
+  /** A new workbook's sheets, to choose from. A linked one keeps its sheet: another is another source. */
+  const sheets = !reuse && read && 'workbook' in read && read.workbook ? { file: read.file, workbook: read.workbook } : null;
+  /** A text file with nothing in it offers its value all the same, an empty one. */
+  const emptyText = Boolean(content && read && 'rows' in read && 'file' in read && read.file.format === 'text' && Object.values(content.leaves).every((v) => v.trim() === ''));
   const api = Boolean(read && 'api' in read);
   const json = read && 'json' in read ? read : null;
-  const fields = descriptors.filter((d) => d.kind !== 'image');
   const byKey = new Map(fields.map((d) => [d.key, d]));
   const refuses = (fieldId: string) => preparedMessageField(show, poolGraphic.name, fieldId);
   const holds = (fieldId: string, text: string) => fieldValue(byKey.get(fieldId)!, text) !== null;
   // A connector's sample is evaluated by the one shared evaluator, recipe and all, exactly as the
   // route will evaluate the provider's answers once the mapping is saved; nothing is applied.
   const reusedConnector = reuse?.kind === 'external' ? reuse : null;
+  /** A source whose record holds a mapping: a connector, or a JSON file. */
+  const reusedJson = reusedConnector ?? (reuse?.kind === 'file' && reuse.config.format === 'json' ? reuse : null);
+  const jsonKind = json?.file ? 'file' : 'external';
   // Read by NoaCG (obs-scenes OS5a, R2, R12 to R14): offered for an address read the public way,
   // while the production's OBS scenes switch is on, or already set on the source; never for a source
   // a collection recipe reads. A new source starts on at 30 s; a reused one keeps what it holds.
@@ -312,11 +343,14 @@ function CueConnectReview({
   const bracketProblem = bracket ? (reviewed?.problem ?? null) : null;
   // A connector's sample: its values and its lists, a list field matched against the lists.
   // A bracket's shape is deeper and wider than a plain answer: its matches are offered in full.
-  const offers = useMemo(() => (reviewed ? jsonOffers(id, reviewed.sample, bracket ? BRACKET_OFFER_BOUNDS : {}) : null), [id, reviewed, bracket]);
+  const offers = useMemo(() => (reviewed ? jsonOffers(id, reviewed.sample, bracket ? BRACKET_OFFER_BOUNDS : {}, jsonKind) : null), [id, reviewed, bracket, jsonKind]);
   const adapters: Record<string, SourceListAdapter> = {};
   if (json) {
     for (const d of fields) {
-      const adapter = listFormatFor(poolGraphic, d.key)?.adapter;
+      const { adapter, cells } = listFormatFor(poolGraphic, d.key) ?? {};
+      // A board of names and figures also follows a text that holds all its lines, as it did before.
+      const words = [d.key, d.label].map((w) => w.toLowerCase());
+      if (cells && (!offers?.collections.length || offers.scalars.some((s) => s.path === bound[d.key] || s.sample.includes('|') || words.includes(s.label.toLowerCase())))) continue;
       if (adapter && adapter in LIST_CELLS) adapters[d.key] = adapter as SourceListAdapter;
     }
   }
@@ -329,9 +363,9 @@ function CueConnectReview({
       : [];
   // A bound leaf needs repair when the input the saved recipe reads for it is gone from the sample.
   // Only outputs this build reads: a malformed one stored past the review is not read here.
-  const savedOutputs = reuse?.kind === 'external' ? usableOutputs(reuse.config.mapping, reuse.id, reuse.config.configRevision).outputs : {};
+  const savedOutputs = reusedJson ? usableOutputs(reusedJson.config.mapping, reusedJson.id, reusedJson.config.configRevision).outputs : {};
   // A bracket's paths are made by its adapter, not found in the answer: none is "gone" from it.
-  const repairs = offers && !bracket ? needsRepair(bound, id, offers, savedOutputs) : new Set<string>();
+  const repairs = offers && !bracket ? needsRepair(bound, id, offers, savedOutputs, jsonKind) : new Set<string>();
   /** What a row may pick: a list field the sample's lists, any other its values. */
   const optionsFor = (fieldId: string) => (offers && adapters[fieldId] ? offers.collections.map((c) => ({ path: c.path, label: c.label })) : offered);
   const chosen = (row: MappingRow): string | null => chosenPath(row, choices);
@@ -356,7 +390,8 @@ function CueConnectReview({
   // leave them, every field on the path, one form for all of them (sheetSource `pathValue`).
   const proposed = { ...(show.bindings ?? {}), [poolGraphic.name]: { ...bound, ...Object.fromEntries(entries.map((e) => [e.fieldId, e.path ?? ''])) } };
   const drawn = (g: string) => (g === poolGraphic.name ? descriptors : fieldsOf(g));
-  const leafOf = (path: string) => path.slice(`external.${id}.`.length);
+  const jsonPrefix = `${sourcePrefix(id, jsonKind)}.`;
+  const leafOf = (path: string) => path.slice(jsonPrefix.length);
   /** A leaf's own output: `constructor` is a leaf, never what every object inherits. */
   const outputAt = (outputs: Record<string, RecipeValue | RecipeList>, path: string) => {
     const leaf = leafOf(path);
@@ -379,7 +414,7 @@ function CueConnectReview({
             return row.status === 'refused' || path === null || adapters[row.fieldId] || !isSourcePath(id, path) ? [] : [{ field: byKey.get(row.fieldId)!, leaf: leafOf(path), current: row.current }];
           }),
     graphic: poolGraphic.name,
-    prefix: `external.${id}.`,
+    prefix: jsonPrefix,
     before: show.bindings ?? {},
     after: proposed,
     templateOf: (graphic) => show.graphics.find((g) => g.name === graphic)?.template,
@@ -405,7 +440,10 @@ function CueConnectReview({
     ? {
         graphic: poolGraphic.name,
         bindings: show.bindings,
-        source: reusedConnector ? { ...reusedConnector, label: label.trim() || reusedConnector.label } : { id, label: label.trim() || poolGraphic.name, endpoint: json.json },
+        source: {
+          ...(reusedJson ? { ...reusedJson, label: label.trim() || reusedJson.label } : { id, label: label.trim() || (json.file ? json.json : poolGraphic.name), endpoint: json.json }),
+          ...(json.file ? { file: fileChoice(json.file.name, 'json') } : {}),
+        },
         rows: mapping,
         choices,
         collections: offers!.collections,
@@ -421,20 +459,18 @@ function CueConnectReview({
   const replaces = plan && 'error' in plan && saveError === plan.error ? plan.replaces : undefined;
   const projection =
     plan && !('error' in plan)
-      ? projectSource({ sourceId: id, payload: reviewed!.sample, bindings: plan.bindings, fieldsOf: drawn, lists: plan.source.config.lists, mapping: plan.source.config.mapping, configRevision: plan.source.config.configRevision })
+      ? projectSource({ sourceId: id, kind: jsonKind, payload: reviewed!.sample, bindings: plan.bindings, fieldsOf: drawn, lists: plan.source.config.lists, mapping: plan.source.config.mapping, configRevision: plan.source.config.configRevision })
       : null;
-  /** A field already showing this source's value whose output the review changes says when that
-   *  airs: at the next read of a source NoaCG reads, which writes what differs; else only when the
-   *  provider's answer changes (docs/DATA_API.md). */
+  /** A field already showing this source's value whose output the review changes says that it airs
+   *  at the source's next read, with no more pressed (docs/DATA_API.md). */
   const plannedOutputs = plan && !('error' in plan) ? (plan.source.config.mapping?.outputs ?? {}) : {};
   const changesOutput = (path: string) => JSON.stringify(outputAt(savedOutputs, path)) !== JSON.stringify(outputAt(plannedOutputs, path));
-  const waitsForChange = (fieldId: string, path: string | null): boolean =>
-    reusedConnector !== null &&
+  const airsAtNextRead = (fieldId: string, path: string | null): boolean =>
+    reusedJson !== null &&
     path !== null &&
     path === bound[fieldId] &&
     (values[fieldId] ?? '') !== '' &&
     changesOutput(path);
-  const airsAtNextRead = Boolean(plan && !('error' in plan) && plan.source.config.read);
   /** The other graphics showing a value whose format this review changes. */
   const alsoChanges = (fieldId: string, path: string | null): string[] =>
     path !== null && [formatted.get(leafOf(path)), ...(listed.get(fieldId)?.formats ?? [])].some((f) => f?.sets) && changesOutput(path) ? [...new Set(sourcePaths(show.bindings, id).filter((p) => p.path === path && p.graphic !== poolGraphic.name).map((p) => p.graphic))] : [];
@@ -451,6 +487,10 @@ function CueConnectReview({
   }
   /** Something was read (or Another system chosen), so the review has a mapping to show. */
   const reviewing = Boolean(content || api || json);
+  // What the cue holds now, as the rows to start a file or a Sheet from.
+  const templateRows = () => (listFormat ? starterRows(listFormat, values) : scalarTemplateRows(scalarFields(poolGraphic, descriptors), values));
+  const templateFile = listFormat ? 'rows' : 'data-template';
+  const templateWord = listFormat ? 'Starter rows' : 'Data template';
   const previewKey = reviewing ? JSON.stringify(previewValues) : null;
   useEffect(() => {
     previewRef.current(previewKey === null ? null : (JSON.parse(previewKey) as Record<string, string>));
@@ -478,30 +518,62 @@ function CueConnectReview({
     setFormats({});
     setColumnFormats({});
     setFirstTab(false);
+    setSheetPicked(null);
     setAutoHeld(false);
     return readNo.current;
   };
   const close = onClose;
   /** Read a tab, or a feed's headlines through NoaCG's feed route (control/feedSource.ts), for
    *  the review; an older read, or one arriving after the review closed, lands nowhere. */
-  const readInto = async (go: () => Promise<SheetRead>, as: (rows: string[][]) => ConnectRead) => {
+  const readInto = async (go: () => Promise<SheetRead>, as: (rows: string[][], noValue?: NoValueCell[]) => ConnectRead) => {
     const no = beginRead();
     const answer = await go();
     if (no !== readNo.current) return;
     setReading(false);
-    setRead(answer.ok ? as(answer.rows) : { error: answer.error, fix: answer.fix });
+    setRead(answer.ok ? as(answer.rows, answer.noValue) : { error: answer.error, fix: answer.fix });
   };
   const readTab = (link: SheetLink) =>
-    readInto(() => readSheet((url, init) => fetch(url, init), link, AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows) => ({ link, rows }));
+    readInto(() => readSheet((url, init) => fetch(url, init), link, AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows, noValue) => ({ link, rows, noValue }));
   const readFeed = (url: string) =>
     readInto(() => readFeedRoute((u, init) => fetch(u, init), url, AbortSignal.timeout(FEED_ROUTE_TIMEOUT_MS)), (rows) => ({ feed: url, rows }));
   /** Read a local file through its handle (control/fileSource.ts), for the review: the reader's own
    *  read, so the review shows exactly what the reader will write. */
-  const readFile = (file: { name: string; format: FileFormat; handle: FileHandleLike }) =>
-    readInto(() => fileRead({ handle: async () => file.handle, format: file.format }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows) => ({ file, rows }));
+  const readFile = async (file: LocalFile, no = beginRead(), as = shape) => {
+    const readAs = (shape: SheetShape) => fileRead({ ...file, handle: async () => file.handle, shape, once: true }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS));
+    let answer = await readAs(as);
+    // A new text file on a board of names and figures: its rows when it holds any, unless it is
+    // named after a field.
+    if (as === 'values' && listFormat?.cells && !reuse && file.format === 'text' && answer.ok && 'rows' in answer && /[\t|]/.test(answer.rows[1][1])) {
+      const table = sheetShapeFor(poolGraphic, [[textFileLabel(file.name)]], fields);
+      if (table !== as) answer = await readAs((as = table));
+    }
+    if (no !== readNo.current) return;
+    setReading(false);
+    setSheetPicked(null);
+    // A field picked while another sheet was being read names what the last one held.
+    setChoices({});
+    const workbook = 'workbook' in answer ? answer.workbook : undefined;
+    if (answer.ok && 'payload' in answer) setRead({ json: file.name, sample: answer.payload, file });
+    else if (answer.ok) setRead({ file, ...(file.format === 'text' ? { shape: as } : {}), rows: answer.rows, noValue: answer.noValue, blanks: answer.blanks, workbook });
+    else setRead({ error: answer.error, fix: answer.fix, ...(workbook ? { file, workbook } : {}) });
+    // Two sheets of one workbook are two sources: each is named after its own.
+    if (file.sheet === null && workbook && workbook.sheets.length > 1) setLabel((l) => (l === file.name ? sheetLabel(file.name, workbook.sheet) : l));
+  };
+  /** Another sheet of the workbook under review: what it shows stays until the new one is read. */
+  const chooseSheet = ({ file, workbook }: { file: LocalFile; workbook: WorkbookSheets }, sheet: string) => {
+    cancelRead();
+    setReading(true);
+    setSheetPicked(sheet);
+    setLabel((l) => (l === sheetLabel(file.name, workbook.sheet) ? sheetLabel(file.name, sheet) : l));
+    setSaveError(null);
+    setChoices({});
+    void readFile({ ...file, sheet }, readNo.current);
+  };
   /** A linked file picked again from Use existing content: this browser's handle, with Chrome's
    *  permission asked on this click when a reload took it away. */
-  const reuseFile = async (source: { id: string; config: { name: string; format: FileFormat } }) => {
+  const reuseFile = async (source: FileShowSource) => {
+    const name = fileNameOf(source.config);
+    const file = { production: show.id, id: source.id, config: source.config };
     // Any read still in flight lands nowhere: this pick's answer, or its refusal, is the one shown.
     cancelRead();
     // The last review goes now, so nothing read from another source is offered under this file
@@ -514,36 +586,65 @@ function CueConnectReview({
     setReading(true);
     // Another choice made while Chrome asks (a newer read) makes this one land nowhere.
     const no = readNo.current;
-    const handle = await loadFileHandle(source.id);
+    const handle = await loadFileHandle(file);
     if (no !== readNo.current) return;
     setReading(false);
     if (!handle) {
       return setRead({
-        error: `This computer has not chosen ${source.config.name}`,
+        error: `This computer has not chosen ${name}`,
         // The connected line's Choose the file… keeps this source and its connections; Local file… would make another.
-        fix: canPickFiles() ? 'Use Choose the file… on the cue’s connected line, which keeps its connections.' : 'Open this production in Chrome or Edge on the computer that has it.',
+        fix: bridgeFiles || canPickFiles() ? 'Use Choose the file… on the cue’s connected line, which keeps its connections.' : 'Open this production in Chrome or Edge, or start NoaCG Bridge, on the computer that has it.',
       });
     }
     setReading(true);
-    const allowed = await allowFile(source.id);
+    const allowed = await allowFile(file);
     if (no !== readNo.current) return;
     setReading(false);
-    if (!allowed) return setRead({ error: `Chrome did not allow reading ${source.config.name}`, fix: 'Choose it again and press Allow.' });
-    void readFile({ name: source.config.name, format: source.config.format, handle });
+    if (!allowed) return setRead({ error: `Chrome did not allow reading ${name}`, fix: 'Choose it again and press Allow.' });
+    void readFile({ name, format: source.config.format, handle, sheet: source.config.sheet }, undefined, source.config.shape);
   };
-  /** Local file…: Chrome's picker, then the one-button Connect on what it read (#2184). */
+  /** The file window NoaCG Bridge has open, and its choice until the source is connected: leaving the
+   *  review closes the one and has the Bridge forget the other. */
+  const bridgeWindow = useRef<AbortController | null>(null);
+  const bridgeChoice = useRef<string | null>(null);
+  const dropBridgeFile = () => {
+    bridgeWindow.current?.abort();
+    bridgeWindow.current = null;
+    if (bridgeChoice.current) void forgetBridgeFile(show.id, bridgeChoice.current, true);
+    bridgeChoice.current = null;
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => dropBridgeFile, []);
+  /** Local file…: the file window (NoaCG Bridge's when it can, else Chrome's), then the one-button Connect on what it read (#2184). */
   const chooseFile = async () => {
     cancelRead();
     setReading(false);
+    dropBridgeFile();
     const no = readNo.current;
-    const picked = await pickFile();
-    if (!picked || no !== readNo.current) return;
-    if ('error' in picked) return setRead({ error: picked.error, fix: 'Choose a .csv or .xlsx file.' });
+    const newId = `s${uuid().replace(/-/g, '').slice(0, 10)}`;
+    let picked: Awaited<ReturnType<typeof pickBridgeFile>>;
+    if (bridgeFiles) {
+      const leave = (bridgeWindow.current = new AbortController());
+      setBridgeOpen(true);
+      picked = await pickBridgeFile(show.id, newId, { leave: leave.signal });
+      if (leave.signal.aborted) return;
+      setBridgeOpen(false);
+      if (picked && 'handle' in picked) bridgeChoice.current = newId;
+      if (picked && 'error' in picked && picked.bridge === false) {
+        bridgeGone();
+        if (no !== readNo.current) return;
+        return setRead({ error: picked.error, fix: canPickFiles() ? 'Press Local file… again to choose it in the browser.' : 'Start NoaCG Bridge, then try again.' });
+      }
+    } else picked = await pickFile();
+    if (no !== readNo.current) return dropBridgeFile();
+    if (!picked) return;
+    if ('error' in picked) return setRead({ error: picked.error, fix: 'Choose a .xlsx, .csv, .tsv, .txt or .json file.' });
     setReuse(null);
     setLinkText('');
     setLabel(picked.handle.name);
-    setSourceId(`s${uuid().replace(/-/g, '').slice(0, 10)}`);
-    void readFile({ name: picked.handle.name, format: picked.format, handle: picked.handle });
+    setSourceId(newId);
+    const as = listFormat?.cells ? 'values' : sheetShapeFor(poolGraphic);
+    void readFile({ name: picked.handle.name, format: picked.format, handle: picked.handle, sheet: null }, undefined, as);
     setAuto(true);
   };
   /** A connector's sample: through its agent when one holds the registered source of this
@@ -578,32 +679,46 @@ function CueConnectReview({
     if ('api' in read) return finish(() => connectApiFields(show.id, entries), null);
     if ('json' in read) return connectJson(plan);
     if (id === '') return;
-    // A new file's handle is kept in this browser first, so the reader finds it at its first read.
-    if (!reuse && 'file' in read) await saveFileHandle(id, read.file.handle);
+    const picked = 'file' in read ? fileChoice(read.file.name, read.file.format, read.workbook?.sheet) : null;
+    const undo = picked && 'file' in read ? await linkFile(picked, read.file.handle) : null;
     const source: ShowSource =
       reuse ??
       ('feed' in read
         ? { id, kind: 'feed', label: label.trim() || poolGraphic.name, config: { url: read.feed } }
         : 'file' in read
-          ? { id, kind: 'file', label: label.trim() || read.file.name, config: { name: read.file.name, format: read.file.format, shape } }
+          ? { id, kind: 'file', label: label.trim() || read.file.name, config: { ...picked!, shape } }
           : {
             id,
             kind: 'sheet',
             label: label.trim() || poolGraphic.name,
             config: { sheetId: read.link.sheetId, gid: read.link.gid, ...(read.link.published ? { published: true } : {}), shape },
           });
-    await finish(() => {
+    const connected = await finish(() => {
       const result = connectShowSource(show.id, source, entries);
       const renamed = !result.error && reuse && label.trim() && label.trim() !== reuse.label;
       return renamed ? { ...result, shows: renameShowSource(show.id, reuse.id, label) } : result;
     }, source.id);
+    if (!connected) undo?.();
   };
-  /** A connector's one write. Replace the saved mapping passes the replacing plan (#2916). */
-  const connectJson = (made: ReturnType<typeof connectorPlan> | null) => {
+  /** A new file's handle is kept in this browser before its source is written, so the reader finds it at
+   *  its first read. From here on closing the review leaves the file linked: the write may already have
+   *  landed. What it answers is for a write that did not. */
+  const linkFile = async (config: FileChoice, handle: FileHandleLike): Promise<() => void> => {
+    const choice = bridgeChoice.current === id ? id : null;
+    if (choice) bridgeChoice.current = null;
+    if (!reuse) await saveFileHandle({ production: show.id, id, config }, handle);
+    return () => {
+      if (choice) bridgeChoice.current = choice;
+    };
+  };
+  /** The one write of a connector, or of a JSON file. Replace the saved mapping passes the replacing plan (#2916). */
+  const connectJson = async (made: ReturnType<typeof connectorPlan> | null) => {
     if (!made || 'error' in made) return setSaveError(made?.error ?? 'Nothing to connect.');
     if (needsAsSent.size > 0) return setSaveError(`${[...needsAsSent].map((f) => byKey.get(f)!.label).join(', ')} needs the value as sent, and it has a format other fields use. Pick another value.`);
     if (bracketProblem) return setSaveError(`The bracket cannot be read: ${bracketProblem}.`);
-    return finish(() => connectConnectorSource(show.id, made.source, made.entries, made.fence), null);
+    const { source } = made;
+    const undo = source.kind === 'file' && json?.file ? await linkFile(source.config, json.file.handle) : null;
+    if (!(await finish(() => connectConnectorSource(show.id, source, made.entries, made.fence), undo ? id : null))) undo?.();
   };
   /** One write, and its result once storage has agreed to it; a refusal is said in the review. */
   const land = async <T extends { shows: Show[]; error: string | null }>(write: () => T): Promise<T | null> => {
@@ -620,9 +735,9 @@ function CueConnectReview({
     return failure ? null : result;
   };
   /** The one write's outcome: the review closes only once storage has agreed to it. */
-  const finish = async (write: () => { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null) => {
+  const finish = async (write: () => { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null): Promise<boolean> => {
     const result = await land(write);
-    if (!result) return;
+    if (!result) return false;
     const fields = result.refused.map((r) => r.fieldId.toUpperCase()).join(', ');
     onRefused(
       result.refused.length === 0
@@ -635,18 +750,19 @@ function CueConnectReview({
     );
     if (sourceToRead) store.poke(sourceToRead);
     close();
+    return true;
   };
   // The one-button Connect lands here once its read is in: a Sheet or a feed that matched at least
   // one field, with no field torn between two matches or already following something else and no
   // row it could not use, is linked at once. A field the read has nothing for stays the cue's own,
   // as in the review (a link naming no tab reads its first tab). Anything else stays open on the
-  // review, as Check matches first leaves it.
+  // review, as Check matches first leaves it. So does a workbook with several sheets: which one is asked.
   const torn = mapping.filter((r) => (r.status === 'ambiguous' && chosen(r) === null) || (r.current !== null && r.current !== r.path && r.path !== null)).length;
   // A field already following something else counts as matched; the link needs a match to THIS read.
   const matchesRead = id !== '' && mapping.some((r) => r.status !== 'refused' && isSourcePath(id, chosen(r) ?? ''));
   // A list's warnings sit on its preview rows (a missing header row, a short row), a values tab's in
   // `problems`: either holds the review open.
-  const clean = Boolean(content) && matchesRead && torn === 0 && content!.problems.length === 0 && content!.preview.every((r) => !r.problem);
+  const clean = Boolean(content) && matchesRead && !emptyText && !(sheets && sheets.workbook.sheets.length > 1) && torn === 0 && content!.problems.length === 0 && content!.preview.every((r) => !r.problem);
   useEffect(() => {
     if (!auto || reading || !read) return;
     setAuto(false);
@@ -761,20 +877,21 @@ function CueConnectReview({
           ))}
         </select>
       )}
-      {/* A CSV or Excel file on this computer (#2184): Chrome reads it while the page is open.
+      {/* A file on this computer (#2184): Chrome reads it while the page is open.
           Firefox and Safari have no way to keep a file linked, so they say what does. */}
-      {!read && !reading && !reuse && linkText.trim() === '' && (
+      {!read && !reading && !reuse && linkText.trim() === '' && (bridgeFiles !== null || canPickFiles()) && (
         <div className="pd-connect-other" data-testid="cue-connect-file">
-          {canPickFiles() ? (
+          {bridgeFiles || canPickFiles() ? (
             <>
-              <p className="hint">Or link a CSV or Excel file on this computer. It is read again whenever it changes.</p>
-              <button type="button" disabled={saving} onClick={() => void chooseFile()} data-testid="cue-connect-file-pick">
+              <p className="hint">Or link a file on this computer: Excel, CSV, text or JSON. It is read again whenever it changes.</p>
+              <button type="button" disabled={saving || bridgeOpen} onClick={() => void chooseFile()} data-testid="cue-connect-file-pick">
                 Local file…
               </button>
+              {bridgeOpen && <p className="hint" data-testid="cue-connect-bridge-window">Choose the file in the window NoaCG Bridge opened.</p>}
             </>
           ) : (
             <p className="hint" data-testid="cue-connect-file-unsupported">
-              To link a CSV or Excel file on this computer, open NoaCG in Chrome or Edge.
+              To link an Excel, CSV, text or JSON file on this computer, open NoaCG in Chrome or Edge, or connect NoaCG Bridge.
             </p>
           )}
         </div>
@@ -800,6 +917,19 @@ function CueConnectReview({
             Another system…
           </button>
         </div>
+      )}
+      {sheets && sheets.workbook.sheets.length > 1 && (
+        <label className="pd-field">
+          <span>Sheet</span>
+          <select value={sheetPicked ?? sheets.workbook.sheet} disabled={saving} onChange={(e) => chooseSheet(sheets, e.target.value)} data-testid="cue-connect-sheet">
+            {sheets.workbook.sheets.map((s) => (
+              // The value is given: the text alone would lose a name's extra spaces.
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       {read && 'error' in read && (
         <p className="status-warn" data-testid="cue-connect-error">
@@ -848,7 +978,7 @@ function CueConnectReview({
       )}
       {autoHeld && reviewing && !api && (
         <p className="hint" data-testid="cue-connect-held">
-          Check the matches below, then Connect.
+          {sheets && sheets.workbook.sheets.length > 1 ? 'Choose the sheet and check the matches, then Connect.' : 'Check the matches below, then Connect.'}
         </p>
       )}
       {api && (
@@ -932,12 +1062,12 @@ function CueConnectReview({
               {content.preview.slice(0, 12).map((r, i) => (
                 <li key={i} className={r.problem ? 'status-warn' : undefined}>
                   {r.text || '·'}
-                  {r.problem && ` - ${r.problem}`}
+                  {(r.problem ?? r.note) && ` - ${r.problem ?? r.note}`}
                 </li>
               ))}
             </ol>
           )}
-          {content?.empty && (
+          {(content?.empty || emptyText) && (
             <p className="hint" data-testid="cue-connect-empty">
               {kind === 'feed' ? 'The feed has no headlines' : kind === 'file' ? 'The file is empty' : 'The tab is empty'}: connected, it clears the field.
             </p>
@@ -1005,8 +1135,8 @@ function CueConnectReview({
                       {also.length > 0 && (
                         <span className="status-warn" data-testid={`cue-connect-also-${row.fieldId}`}> · also changes {also.join(', ')}</span>
                       )}
-                      {(also.length > 0 || waitsForChange(row.fieldId, path)) && (
-                        <span className="status-warn" data-testid={`cue-connect-next-change-${row.fieldId}`}> · on air at the {airsAtNextRead ? 'next read' : 'provider’s next change'}</span>
+                      {(also.length > 0 || airsAtNextRead(row.fieldId, path)) && (
+                        <span className="status-warn" data-testid={`cue-connect-next-change-${row.fieldId}`}> · on air at the next read</span>
                       )}
                     </span>
                     {path !== null && written?.offered && (
@@ -1053,7 +1183,7 @@ function CueConnectReview({
           {saveError && (
             <p className="status-warn" data-testid="cue-connect-save-error">
               {saveError}
-              {replaces && replaces.length > 0 && <> Replacing it changes how {replaces.length === 1 ? `${replaces[0]} reads` : `${replaces.slice(0, -1).join(', ')} and ${replaces[replaces.length - 1]} read`} this connector.</>}
+              {replaces && replaces.length > 0 && <> Replacing it changes how {replaces.length === 1 ? `${replaces[0]} reads` : `${replaces.slice(0, -1).join(', ')} and ${replaces[replaces.length - 1]} read`} this {json?.file ? 'file' : 'connector'}.</>}
             </p>
           )}
           {replaces && planInput && (
@@ -1062,7 +1192,7 @@ function CueConnectReview({
             </button>
           )}
           <div className="row">
-            <button type="button" className="primary" disabled={(noTab && !firstTab) || saving} onClick={() => void confirm()} data-testid="cue-connect-confirm">
+            <button type="button" className="primary" disabled={(noTab && !firstTab) || saving || reading} onClick={() => void confirm()} data-testid="cue-connect-confirm">
               {api ? 'Connect to another system' : 'Connect'}
             </button>
             {/* Fill copies what the read gives into this cue and connects nothing: the cue keeps
@@ -1070,7 +1200,7 @@ function CueConnectReview({
             {!api && (
               <button
                 type="button"
-                disabled={Object.keys(previewValues).length === 0}
+                disabled={Object.keys(previewValues).length === 0 || reading}
                 onClick={() => {
                   onFill(previewValues);
                   close();
@@ -1089,17 +1219,21 @@ function CueConnectReview({
         </>
       )}
       {!reviewing && (
-        <button
-          type="button"
-          onClick={() => {
-            const format = graphicListFormat(poolGraphic);
-            if (format) downloadCsv(starterCsv(format, values), csvName(poolGraphic.name, 'rows'));
-            else downloadCsv(scalarTemplateCsv(scalarFields(poolGraphic, descriptors), values), csvName(poolGraphic.name, 'data-template'));
-          }}
-          data-testid="cue-connect-template"
-        >
-          ⬇ {shape === 'values' ? 'Data template' : 'Starter rows'}
-        </button>
+        <div className="row">
+          <button type="button" onClick={() => void downloadXlsx(templateRows(), rowsFileName(poolGraphic.name, templateFile, 'xlsx'))} data-testid="cue-connect-template-xlsx">
+            ⬇ {templateWord} (Excel)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const [head, ...rows] = templateRows();
+              downloadCsv(head ? serializeCsv(head, rows) : '', rowsFileName(poolGraphic.name, templateFile));
+            }}
+            data-testid="cue-connect-template"
+          >
+            ⬇ {templateWord} (CSV)
+          </button>
+        </div>
       )}
     </>
   );
@@ -1230,7 +1364,7 @@ function CueConnectData({ ownReader, fed, onDisconnect, ...props }: Omit<Paramet
     <span className="lib-menu-host pd-connect-host">
       {/* The head's compact button, as the switch beside it: the head keeps its height. */}
       {fed.map((source) => (
-        <CueConnectedLine key={source.id} source={source} store={props.store} onDisconnect={() => {
+        <CueConnectedLine key={source.id} production={props.show.id} source={source} store={props.store} onDisconnect={() => {
             // The review, if open, was made for the bindings this changes.
             close();
             onDisconnect(source);
@@ -1285,7 +1419,7 @@ export interface CueTypedForm {
   /** One per declared action that takes arguments. */
   actions: { id: string; name: string; node: TypedNode; value: JsonValue | undefined; errors: ReadonlyMap<string, string[]>; onChange: (update: (current: JsonValue | undefined) => JsonValue | undefined) => void }[];
   /** Puts a form's settling edit under the page's verb wait; answers its removal. */
-  register: (flush: () => void) => () => void;
+  register: (flush: () => void, typing: () => boolean) => () => void;
   /** This cue is the one on air on its graphic's layer, so a ⚡ press sends these arguments; else
    *  they are staged and go once it is taken (E2.2). */
   onAir: boolean;
@@ -1490,6 +1624,7 @@ export default function CueEditor({
   onConnectPreview,
   ownReader,
   candidate,
+  unread,
   picker,
   typed = null,
   typedForm = null,
@@ -1574,6 +1709,8 @@ export default function CueEditor({
   ownReader: OwnReader;
   /** The edited cue's live candidate (E7.1), null when it has none. */
   candidate: CueCandidate | null;
+  /** Why this cue's Take would air the graphic's sample in a connected field (#4119), or null. */
+  unread: string | null;
   /** Which person the cue shows (E7.2a), null when no collection serves its graphic. */
   picker: CandidatePicker | null;
   /** The typed data switch (E1.2a), null when the cue's graphic declares no OGraf schema. */
@@ -1659,9 +1796,9 @@ export default function CueEditor({
             connector's field fills at its source's next read, never from the
             review's sample: until then it says so. */}
         {format ? (
-          <textarea value={resolved[selectedGraphic ?? '']?.[d.key] ?? ''} placeholder={unset} rows={3} readOnly tabIndex={-1} />
+          <textarea aria-label={label} value={resolved[selectedGraphic ?? '']?.[d.key] ?? ''} placeholder={unset} rows={3} readOnly tabIndex={-1} />
         ) : (
-          <input value={resolved[selectedGraphic ?? '']?.[d.key] ?? ''} placeholder={unset} readOnly tabIndex={-1} />
+          <input aria-label={label} value={resolved[selectedGraphic ?? '']?.[d.key] ?? ''} placeholder={unset} readOnly tabIndex={-1} />
         )}
         {/* The operator wins for values (±, a typed value on Data); a connected
             list is read-only here and says where to edit it (sheet spec). */}
@@ -1733,6 +1870,7 @@ export default function CueEditor({
             {candidate.readOnly ?? (candidate.notReady ? (picker ? candidate.notReady : `${candidate.label}. ${candidate.notReady}`) : candidate.label)}
           </span>
         )}
+        {unread && <span className="pd-unsent-note" data-testid="cue-unread">{unread}</span>}
         {typed && (
           <label className="pd-typed-switch" data-testid="cue-typed">
             <input type="checkbox" checked={typed.on} onChange={(e) => typed.toggle(e.target.checked)} data-testid="cue-typed-toggle" />
@@ -1932,9 +2070,9 @@ export default function CueEditor({
                         </div>
                         {/* A list keeps its lines: an <input> would join them into one. */}
                         {format || d.kind === 'lines' ? (
-                          <textarea value={shown} placeholder={candidate.notReady ? 'not ready' : ''} rows={3} readOnly tabIndex={-1} />
+                          <textarea aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} rows={3} readOnly tabIndex={-1} />
                         ) : (
-                          <input value={shown} placeholder={candidate.notReady ? 'not ready' : ''} readOnly tabIndex={-1} />
+                          <input aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} readOnly tabIndex={-1} />
                         )}
                       </div>
                     );
@@ -2096,7 +2234,7 @@ export default function CueEditor({
             <div className="row" style={{ marginTop: 8 }}>
               <button
                 type="button"
-                onClick={() => downloadCsv(scalarTemplateCsv(scalarFields(poolGraphic, descriptors), currentValues), csvName(poolGraphic.name, 'data-template'))}
+                onClick={() => downloadCsv(scalarTemplateCsv(scalarFields(poolGraphic, descriptors), currentValues), rowsFileName(poolGraphic.name, 'data-template'))}
                 data-testid="cue-data-template"
               >
                 ⬇ Data template

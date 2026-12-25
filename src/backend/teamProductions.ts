@@ -19,7 +19,7 @@
 // controller is only started by components/teams/TeamSync.tsx behind `useTeamsAvailable()`.
 
 import { getSupabase, hasSession, NO_SESSION } from './supabase';
-import { listMyTeamMembers, listMyTeams, type Team, type TeamMember } from './teams';
+import { listMyTeamMembers, listMyTeams, toMember, toTeam, type MemberRow, type Team, type TeamMember, type TeamRow } from './teams';
 import { deleteShow, readablePersonalShowIds, separateMergedScenes, type Show } from '../model/shows';
 import {
   applyServerTeamShow,
@@ -36,7 +36,7 @@ import { canAuthorAccount, commitDurableKey, isDurableStoreActive, libraryInUse 
 import { libraryHasArrived } from './sync';
 import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
-import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
+import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets, StoredKeys } from './assets';
 import { backoffDelay } from './pacing';
 import { applyPatch, applyToMap, diff, PatchRefused, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
@@ -194,6 +194,8 @@ const ASSET_BUCKET = 'user-assets';
 /** What this session already holds in Storage, by key. A save re-walks every asset; only a new one
  *  goes up the wire, and a document a teammate changed downloads only what is new to this tab. */
 const knownAssets = new Map<string, string>();
+/** Which of them Storage was seen to hold lately. An older one is checked or sent again. */
+let storedAssets = new StoredKeys();
 /** Keys Storage refused for a reason retrying will not fix. They stay inline this session. */
 const refusedAssets = new Set<string>();
 
@@ -203,14 +205,15 @@ type Backend = NonNullable<Awaited<ReturnType<typeof getSupabase>>>;
  *  lost one. */
 function withoutAssets(sb: Backend, doc: unknown, teamId: string, strongKeys = false): Promise<unknown> {
   return externalizeSharedAssets(doc, `team/${teamId}`, async (key, dataUrl) => {
-    if (knownAssets.has(key)) return true;
+    if (storedAssets.has(key)) return true;
     if (refusedAssets.has(key)) return false;
     try {
       // EACH IMAGE ONCE (live-publishing G4 section 3, R7): bytes Storage holds are not sent again.
-      if (key.includes('/s256-')) {
+      if (key.includes('/s256-') || storedAssets.seen(key)) {
         const held = await sb.storage.from(ASSET_BUCKET).exists(key).catch(() => ({ data: false }));
         if (held.data === true) {
           knownAssets.set(key, dataUrl);
+          storedAssets.add(key);
           return true;
         }
       }
@@ -222,6 +225,7 @@ function withoutAssets(sb: Backend, doc: unknown, teamId: string, strongKeys = f
         return false;
       }
       knownAssets.set(key, dataUrl);
+      storedAssets.add(key);
       return true;
     } catch {
       return false;
@@ -242,6 +246,7 @@ async function withAssets(sb: Backend, doc: Show, teamId: string): Promise<Show>
     if (data) {
       const dataUrl = await blobToDataUrl(data);
       knownAssets.set(key, dataUrl);
+      storedAssets.add(key);
       return dataUrl;
     }
     const { statusCode, message } = (error ?? {}) as { statusCode?: unknown; message?: unknown };
@@ -334,8 +339,42 @@ export async function listTeamProductionHeads(): Promise<{ heads: TeamProduction
     .from('team_productions')
     .select('id, team_id, updated_at, updated_by')
     .order('created_at', { ascending: true });
-  if (error) return { heads: [], error: error.message };
+  if (error) return { heads: [], error: error.message || 'The team productions could not be loaded.' };
   return { heads: ((data ?? []) as HeadRow[]).map(toHead), error: null };
+}
+
+interface TeamOverview {
+  teams: Team[];
+  members: TeamMember[];
+  heads: TeamProductionHead[];
+  error: string | null;
+}
+
+/** False once the server has said it has no `team_overview`: an instance behind on migrations. */
+let overviewInstalled = true;
+
+/** Everything a pass reads of the account's teams, in one request (0192). The three lists answer the
+ *  same rows, but without a filter: each costs the server more with every team that exists (#4318). */
+async function readTeamOverview(): Promise<TeamOverview> {
+  const failed = (error: string | null): TeamOverview => ({ teams: [], members: [], heads: [], error });
+  const unread = 'Your teams could not be loaded.';
+  const sb = await getSupabase();
+  if (!sb) return failed(null);
+  if (overviewInstalled) {
+    if (!(await hasSession(sb))) return failed(NO_SESSION);
+    const { data, error } = await sb.rpc('team_overview', {}, { get: true }); // a GET, so the library asks again after a network blip
+    if (!error) {
+      const held = data as { teams: TeamRow[]; members: MemberRow[]; productions: HeadRow[] } | null;
+      if (!Array.isArray(held?.teams) || !Array.isArray(held.members) || !Array.isArray(held.productions)) return failed(unread);
+      return { teams: held.teams.map(toTeam), members: held.members.map(toMember), heads: held.productions.map(toHead), error: null };
+    }
+    // An answer from in front of the database may carry no message, and no message reads as no error.
+    if (error.code !== 'PGRST202') return failed(error.message || unread);
+    overviewInstalled = false;
+  }
+  const [teams, members, heads] = await Promise.all([listMyTeams(), listMyTeamMembers(), listTeamProductionHeads()]);
+  const errors = [teams.error, members.error, heads.error].filter((e) => e !== null);
+  return { teams: teams.teams, members: members.members, heads: heads.heads, error: errors.find((e) => e !== NO_SESSION) ?? errors[0] ?? null };
 }
 
 /** How many productions one question names: they travel in the URL, and the next read asks the rest. */
@@ -478,7 +517,7 @@ async function saveTeamProduction(
         return { answer: { saved: true, updatedAt: a.updated_at, updatedBy: a.updated_by ?? null }, error: null };
       }
       // Another save came first: its document, from the answer or read (#2615), merged as before.
-      if (!a.replaced) return refusedAnswer(sb, id, teamId, a as RefusalRow);
+      if (!a.replaced) return refusedAnswer(sb, id, teamId, a as RefusalRow, inParts);
       // The stored document could not take the patch: the whole document, below.
     }
   }
@@ -493,7 +532,7 @@ async function saveTeamProduction(
     void Promise.resolve(sb.rpc('team_production_units_set', { p_id: id, p_rev: a.rev, p_units: { m: map } })).catch(() => {});
   }
   if (a.saved) return { answer: { saved: true, updatedAt: a.updated_at, updatedBy: a.updated_by ?? null }, error: null };
-  return refusedAnswer(sb, id, teamId, a as RefusalRow);
+  return refusedAnswer(sb, id, teamId, a as RefusalRow, inParts);
 }
 
 // ── A refusal without the document (#2615, evidence/fix-2615.md) ───────────────────────────────
@@ -524,11 +563,15 @@ async function saveRpc(sb: Backend, name: 'team_production_save' | 'team_product
 
 /** A refusal as the save pump takes it: the teammate's document with its files, and its token. An
  *  older function's refusal carries the document (R2); a v2 refusal is read (R3 to R6). */
-async function refusedAnswer(sb: Backend, id: string, teamId: string, a: RefusalRow): Promise<{ answer: SaveAnswer | null; error: string | null }> {
+async function refusedAnswer(sb: Backend, id: string, teamId: string, a: RefusalRow, inParts: boolean): Promise<{ answer: SaveAnswer | null; error: string | null }> {
   // Either way the record is made whole before the merge sees it (G5 section 3).
   if ('doc' in a) return { answer: { saved: false, updatedAt: a.updated_at, updatedBy: a.updated_by ?? null, doc: await receivedRecord(sb, id, a.doc as Show, a.doc_form, teamId) }, error: null };
-  const read = await readTeamChanges(sb, id);
+  // A retry in parts needs the stored map of the version just read. Read with it rather than after
+  // it (#4087): each request between that version and the retry is time for a teammate to save again.
+  // One of another version than the retry starts from is not used (its token is checked there).
+  const [read, base] = await Promise.all([readTeamChanges(sb, id), inParts ? readTeamBase(sb, id, null) : null]);
   if ('error' in read) return { answer: null, error: read.error };
+  if (base) teamBases.set(id, base);
   return { answer: { saved: false, updatedAt: read.token, updatedBy: read.updatedBy, doc: await receivedRecord(sb, id, read.doc as unknown as Show, read.form, teamId) }, error: null };
 }
 
@@ -577,7 +620,7 @@ async function saveSplit(sb: Backend, id: string, expected: string, doc: Show, t
   // Designs always name their images by content (G5 Terms), whatever `partial_writes` says.
   const stored = (await withoutAssets(sb, doc, teamId, true)) as Record<string, unknown>;
   // A refusal carries the token only (#2615): the record is read and made whole (refusedAnswer).
-  const refused = (a: NonNullable<StoreAnswer>): Promise<SaveResult> => refusedAnswer(sb, id, teamId, a as RefusalRow);
+  const refused = (a: NonNullable<StoreAnswer>): Promise<SaveResult> => refusedAnswer(sb, id, teamId, a as RefusalRow, inParts);
   for (let round = 0; round < 2; round++) {
     const split = await splitRecord(id, stored, server);
     if (!split) return null;
@@ -630,7 +673,9 @@ function settled(sb: Backend, id: string, a: NonNullable<StoreAnswer>, map: Unit
 
 // ── The controller ──────────────────────────────────────────────────────────────────────────────
 
-type TeamNote = string | { teamId: string; updatedBy: string | null; at: string; detail: string };
+type TeamLine = string | { teamId: string; updatedBy: string | null; at: string; detail: string };
+/** Several when a failed save's line covered some: they are read together. */
+type TeamNote = TeamLine | TeamLine[];
 
 /** What the team surfaces render from: the teams, their members, each production's head, and the
  *  per-production save state. */
@@ -756,6 +801,11 @@ const MAX_READ_BACKOFF_MS = 120_000;
 /** While saves fail, the next one waits from this up to the ceiling. An explicit flush goes at once. */
 const SAVE_BACKOFF_MS = 2_000;
 const MAX_SAVE_BACKOFF_MS = 30_000;
+/** A save teammates only overtook goes again after a shorter wait with its own ceiling (#4087), so a
+ *  crowd that keeps overtaking one another still eases off. */
+const MAX_OVERTAKEN_WAIT_MS = 4_000;
+/** Saves overtaken this many times running are still simply being saved; one more reads as failed. */
+const QUIET_OVERTAKEN = 3;
 
 let readFailures = 0;
 let readsResumeAt = 0;
@@ -763,7 +813,7 @@ let saveFailures = 0;
 let savesResumeAt = 0;
 /** Each production's own failed saves in a row and when it may go again (#2618). A landed save of
  *  another production resets the tab's count above, never this one. */
-const saveRetries = new Map<string, { failures: number; resumeAt: number }>();
+const saveRetries = new Map<string, { failures: number; overtaken: number; resumeAt: number }>();
 
 function noteRead(failed: boolean): void {
   readFailures = failed ? readFailures + 1 : 0;
@@ -805,6 +855,8 @@ const localCueDrafts = new Map<string, LocalCueDraft[]>();
 const inflight = new Set<string>();
 /** The line a failed save left in `notes`, to take back when a later save lands. */
 const failureNotes = new Map<string, string>();
+/** The unread lines failed saves' lines covered ("replaced by theirs"), shown again once a save lands (#4097). */
+const coveredNotes = new Map<string, TeamLine[]>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let running: { userId: string; stop: () => void } | null = null;
 /** Productions this tab is deleting or has deleted (#2568). Ids are never reused, so no read, save
@@ -825,6 +877,7 @@ export function teamMemberName(teamId: string, userId: string | null, members: T
 /** Use the live page's username read. A join name must not show while that read is pending or unavailable. */
 export function teamNoteText(note: TeamNote | undefined, namedMembers: TeamMember[] = []): string | undefined {
   if (note === undefined || typeof note === 'string') return note;
+  if (Array.isArray(note)) return note.map((line) => teamNoteText(line, namedMembers)).join(' ');
   const member = namedMembers.find((m) => m.teamId === note.teamId && m.userId === note.updatedBy);
   const author = note.updatedBy && note.updatedBy === running?.userId
     ? 'Your other window'
@@ -906,7 +959,9 @@ export function stopTeamSync(): void {
   sendingShows.clear();
   localCueDrafts.clear();
   failureNotes.clear();
+  coveredNotes.clear();
   knownAssets.clear();
+  storedAssets = new StoredKeys();
   refusedAssets.clear();
   teamReads.clear();
   deletedHere.clear();
@@ -998,14 +1053,9 @@ async function refreshOnce(): Promise<void> {
   const owner = running;
   // What this tab held when the pass began; see #2565 below.
   const before = new Map(server);
-  const [teamsAnswer, membersAnswer, headsAnswer] = await Promise.all([
-    listMyTeams(),
-    listMyTeamMembers(),
-    listTeamProductionHeads(),
-  ]);
+  const overview = await readTeamOverview();
   if (running !== owner || !owner) return; // Signed out or switched account meanwhile.
-  const errors = [teamsAnswer.error, membersAnswer.error, headsAnswer.error].filter((e) => e !== null);
-  const loadError = errors.find((e) => e !== NO_SESSION) ?? errors[0] ?? null;
+  const loadError = overview.error;
   if (loadError) {
     // Keep what is on screen: a failed tick must not empty Home. Say so, once it matters. A missing
     // session asked the server nothing, so it is no reason to wait longer for it.
@@ -1014,7 +1064,7 @@ async function refreshOnce(): Promise<void> {
     if (!state.loaded) setTeamShowsStatus('ready');
     return;
   }
-  const heads = headsAnswer.heads;
+  const heads = overview.heads;
   // Restore only after fresh RLS-filtered membership and heads. Revoked/deleted drafts are
   // retained for recovery, never uploaded into a different team.
   const open = await openTabs();
@@ -1063,7 +1113,7 @@ async function refreshOnce(): Promise<void> {
       }
       if (!heads.some(h => h.id === id && h.teamId === edit.teamId)) {
         setSaving(id, 'failed');
-        setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });
+        noteFailure(id, 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.');
         continue;
       }
       if (edit.tab === outboxTab()) restore(id, edit);
@@ -1136,11 +1186,11 @@ async function refreshOnce(): Promise<void> {
   setState({
     loaded: true,
     loadError: null,
-    teams: teamsAnswer.teams,
-    members: membersAnswer.members,
+    teams: overview.teams,
+    members: overview.members,
     heads: shown,
   });
-  announcePresent(owner.userId, heads, teamsAnswer.teams);
+  announcePresent(owner.userId, heads, overview.teams);
   // A save stopped before it was sent goes on the next good read; a sent save that failed has its
   // own retry timer (scheduleRetry), which this skips.
   for (const id of dirty) if (!timers.has(id) && !inflight.has(id)) scheduleSave(id);
@@ -1245,10 +1295,14 @@ function scheduleSave(id: string, draft?: TeamCueDraftText, previous?: Show | nu
 }
 
 /** A failed save goes again by itself after its wait, as a good read would start it (#2618). It
- *  replaces any timer an edit set while the save was out, so that edit cannot jump the wait. */
-function scheduleRetry(id: string): void {
-  const failures = (saveRetries.get(id)?.failures ?? 0) + 1;
-  saveRetries.set(id, { failures, resumeAt: Date.now() + backoffDelay(failures, SAVE_BACKOFF_MS, MAX_SAVE_BACKOFF_MS) });
+ *  replaces any timer an edit set while the save was out, so that edit cannot jump the wait. A save
+ *  teammates only overtook is counted apart (#4087): the long wait is for a server in trouble, and it
+ *  kept a cue from the record for over a minute while teammates typed. */
+function scheduleRetry(id: string, wasOvertaken: boolean): void {
+  let { failures, overtaken } = saveRetries.get(id) ?? { failures: 0, overtaken: 0 };
+  const wait = wasOvertaken ? backoffDelay(++overtaken, SAVE_DEBOUNCE_MS, MAX_OVERTAKEN_WAIT_MS)
+    : backoffDelay(++failures, SAVE_BACKOFF_MS, MAX_SAVE_BACKOFF_MS);
+  saveRetries.set(id, { failures, overtaken, resumeAt: Date.now() + wait });
   const existing = timers.get(id);
   if (existing) clearTimeout(existing);
   timers.set(
@@ -1304,7 +1358,7 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
       }
       return remoteText === proof.before ? [proof] : [];
     });
-    const again = mergeTeamShow(doc, current, merged.doc, new Date().toISOString(), newerDrafts, applied);
+    const again = mergeTeamShow(doc, current, merged.doc, new Date().toISOString(), newerDrafts, applied, merged.textLost, merged.connections);
     next = again.doc;
     applied = again.appliedDrafts ?? [];
     lost = [...new Set([...lost, ...again.lost])];
@@ -1383,6 +1437,8 @@ async function pushSave(id: string): Promise<void> {
   // (browser storage full) must leave the edit dirty and the save no longer in flight.
   let doc = teamDoc(sent);
   let failure: string | null = null;
+  // Every attempt was refused because a teammate had saved first: the server is well.
+  let overtaken = false;
   try {
     let cueDrafts = rememberCueDrafts(id, doc, localCueDrafts.get(id) ?? []);
     let normalizedNoops: LocalCueDraft[] = [];
@@ -1436,6 +1492,7 @@ async function pushSave(id: string): Promise<void> {
         { base, doc, sent, cueDrafts, normalizedNoops }, loadTeamShows().find((s) => s.id === id)));
       if (attempt === MAX_SAVE_ATTEMPTS - 1) {
         failure = 'Teammates keep saving this production - your edit is on screen but not saved yet.';
+        overtaken = true;
         dirty.add(id);
       }
     }
@@ -1453,21 +1510,28 @@ async function pushSave(id: string): Promise<void> {
   // A missing session stopped the save before it was sent (#3130): the server was not asked, so no
   // wait grows, and the next good read sends it (the end of refreshOnce).
   const unsent = failure === NO_SESSION;
-  if (!unsent) noteSave(failure !== null);
-  setSaving(id, failure ? 'failed' : dirty.has(id) ? 'pending' : null);
+  if (!unsent && !overtaken) noteSave(failure !== null);
+  const quiet = overtaken && (saveRetries.get(id)?.overtaken ?? 0) < QUIET_OVERTAKEN;
+  setSaving(id, failure && !quiet ? 'failed' : dirty.has(id) ? 'pending' : null);
   if (failure) {
     noteFailure(id, failure);
-    if (dirty.has(id) && !unsent) scheduleRetry(id);
+    if (dirty.has(id) && !unsent) scheduleRetry(id, overtaken);
   } else {
     saveRetries.delete(id);
     // A failure's line goes with the failure, or it reads as a problem after the retry has saved.
+    // The lines it covered come back, before one written since, also when the failure's was read.
     if (state.notes[id] === failureNotes.get(id)) dismissTeamNote(id);
+    const covered = coveredNotes.get(id);
+    if (covered) setState({ notes: { ...state.notes, [id]: covered.concat(state.notes[id] ?? []) } });
     failureNotes.delete(id);
+    coveredNotes.delete(id);
     if (dirty.has(id)) scheduleSave(id);
   }
 }
 
 function noteFailure(id: string, message: string): void {
+  const shown = state.notes[id];
+  if (shown !== undefined && shown !== failureNotes.get(id)) coveredNotes.set(id, (coveredNotes.get(id) ?? []).concat(shown));
   failureNotes.set(id, message);
   setState({ notes: { ...state.notes, [id]: message } });
 }
@@ -1575,6 +1639,7 @@ function forgetHeldEdit(owner: NonNullable<typeof running>, id: string): void {
   localCueDrafts.delete(id);
   saveRetries.delete(id);
   failureNotes.delete(id);
+  coveredNotes.delete(id);
   const saving = { ...state.saving }, notes = { ...state.notes };
   delete saving[id];
   delete notes[id];

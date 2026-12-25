@@ -61,13 +61,17 @@ export interface VerbInputs {
   selectedVmix?: boolean;
   /** The Bridge has answered, and not with ok. */
   bridgeDown: boolean;
-  /** Every server cue of the selection plays on OBS (control/obsCues.ts `obsOnly`): the CasparCG or
-   *  vMix server's status does not hold its Take, since OBS answers for itself when it is sent. */
-  obsOnly?: boolean;
+  /** Every server cue of the selection plays on OBS or an OGraf server (control/ografCues.ts
+   *  `allAnswerForThemselves`): the CasparCG or vMix server's status does not hold its Take, since the
+   *  send answers for itself. */
+  answersItself?: boolean;
   /** Why the selected cue's Take would not go, or null. */
   takeBlocked: string | null;
   /** A graphic is selected and its machine can advance from where it reports. */
   advances: boolean;
+  /** Whether Next can move the selected OGraf cue (control/ografCues.ts `ografNextMoves`). Absent for
+   *  every other cue. */
+  ografNext?: boolean;
   folder: HeldFolder | null;
   clearing: boolean;
   /** Something this page has up or is sending: a graphic layer, a server cue, a folder's Take. */
@@ -135,9 +139,9 @@ export function verbView(input: VerbInputs): VerbView {
   const spaceNext = spaceAction(input.spaceMode, { live: selectedCueIsLive, previewed: selectedCueStaged });
   /** A server cue cannot be taken while the server is off or the Bridge says it is not there. */
   const serverCueOn = input.serverCueOn ?? (selectedCue ? !serverCueOffRefusal(selectedCue, input.casparOn) : true);
-  const serverDown = input.bridgeDown && !input.obsOnly;
+  const serverDown = input.bridgeDown && !input.answersItself;
   const canTake = !!selectedCue && serverCueOn && !(isServerCue(selectedCue) && serverDown);
-  const nextMoves = input.advances || (selectedPlayoutLive && input.selectedItemKind === 'template');
+  const nextMoves = input.advances || (selectedPlayoutLive && (input.ografNext ?? input.selectedItemKind === 'template'));
 
   const folderUp = !!folder && folder.up;
   const step = folder?.step ?? null;

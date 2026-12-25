@@ -28,15 +28,15 @@ import { cliVersion, noacgUrl } from './config.js';
 import { describeInspection } from './commands/inspect.js';
 import { docTopics, readDoc } from './commands/docs.js';
 import { fieldListNotes, scaffoldRequestFrom } from './commands/scaffold.js';
-import { describePack, makePack, shareProblem } from './commands/pack.js';
-import { rundownInput } from './rundown.js';
+import { describePack, isPackFile, makePack, shareProblem } from './commands/pack.js';
+import { refuseSaveOnly, rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
-import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } from './commands/validate.js';
+import { describeNormalize, describeValidation, mustBePackageFolder, notRegenerated, regenerateInPlace, sourcesOf } from './commands/validate.js';
 import { insideRoot, stayInside } from './folderGuard.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, flagBool, parseArgs, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
-import { describePresses, describeSequence, describeShotFailure, describeUnpressed, describeUnreached, isImageFile, mimeTypeOf, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootPresses, shootValidateFrames, type ArgNames, type PressedShots, type Thumbnail, type ValidateFrames } from './screenshot.js';
+import { describePresses, describeSequence, describeShotFailure, describeUnpressed, describeUnreached, isImageFile, mimeTypeOf, missingPictures, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootPresses, shootValidateFrames, stillData, type ArgNames, type PressedShots, type Thumbnail, type ValidateFrames } from './screenshot.js';
 import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspace.js';
 
 /** The verbs the tool speaks - the authoring verbs of the terminal, in the order the loop uses
@@ -52,7 +52,7 @@ const arg = <S extends z.ZodTypeAny>(schema: S, about = '') => ({ schema, about 
 const ARGUMENTS = {
   path: arg(z.string(), 'package dir or .zip'),
   paths: arg(z.array(z.string()), 'package dirs or .zips, in order'),
-  out: arg(z.string(), 'new dir, or .noacgpack.json (pack)'),
+  out: arg(z.string(), 'new dir; pack: OBS dir, or .json'),
   type: arg(z.string(), 'type id'),
   design: arg(z.string(), 'design id, or "neutral"'),
   fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select: Label:select=a|b|c; comma in a value: \\,'),
@@ -61,24 +61,26 @@ const ARGUMENTS = {
   palette: arg(z.string()),
   font: arg(z.string()),
   zone: arg(z.string()),
-  bench: arg(z.boolean(), 'runtime bench (default true)'),
-  houseContract: arg(z.boolean(), 'editability errors (default true)'),
+  bench: arg(z.boolean(), 'default true'),
+  houseContract: arg(z.boolean(), 'editability'),
   screenshots: arg(z.boolean(), 'designs | off/onair/stress + states | per event'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
   data: arg(z.record(z.string(), z.string()), 'field values'),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
-  at: arg(z.string(), 'time since last op, e.g. 4s'),
+  at: arg(z.string(), 'since last op, as 4s'),
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
-  topic: arg(z.string(), 'skill, or a topic it names'),
+  topic: arg(z.string(), 'skill, or its topic'),
   folder: arg(z.string(), 'library folder'),
   // A list of cues, or { cues, folders?, pins? } as the --rundown file takes (show-control-surfaces
   // AC-6): typed as a list or an object, and checked in full by `rundownInput`.
   rundown: arg(z.array(z.unknown()).or(z.looseObject({})), '[{graphic,label,values}] | {cues,…}'),
-  production: arg(z.string(), 'production name or id'),
-  replace: arg(z.string(), 'graphic id: save as its new version'),
+  production: arg(z.string(), 'name or id'),
+  // Graphics an earlier delivery already put in the production: `noacg save --plan`, --update, --again.
+  repeat: arg(z.enum(['plan', 'update', 'again']), 'if already in it'),
+  replace: arg(z.string(), 'graphic id to update'),
   // Sharing to Community packs is opt-in and never offered (docs/AGENT_SAVE.md §8): the schema
   // says only where the instructions live, so a session that never shares pays one line for it.
-  share: arg(z.object({ license: z.string(), shownAs: z.string(), description: z.string() }), "see the skill's references/share.md"),
+  share: arg(z.object({ license: z.string(), shownAs: z.string(), description: z.string() }), 'see references/share.md'),
 };
 type ArgName = keyof typeof ARGUMENTS;
 
@@ -90,7 +92,7 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
   inspect: ['path'],
   screenshot: ['path', 'state', 'data', 'events', 'screenshots', 'at', 'background'],
   docs: ['topic'],
-  save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract', 'replace'],
+  save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract', 'replace', 'repeat'],
   pack: ['paths', 'name', 'rundown', 'out', 'bench', 'houseContract', 'share'],
 };
 
@@ -117,7 +119,7 @@ const offerOf = (saves: boolean): Offer =>
     : {
         verbs: MCP_COMMANDS.filter((v) => v !== 'save'),
         reads: { ...READS, pack: READS.pack.filter((a) => a !== 'share') },
-        about: { ...VERB_ABOUT, pack: 'graphics + rundown as one file, "out"' },
+        about: { ...VERB_ABOUT, pack: 'graphics + rundown to "out"' },
       };
 
 const commandSchema = ({ verbs, about }: Offer) =>
@@ -209,7 +211,7 @@ export function pressesContent(shot: PressedShots, limits = MCP_LIMITS): Result 
 }
 
 /** The save arguments as this tool names them, for a refusal about one. */
-const MCP_SAVE_ARGS = { name: '"name"', production: '"production"', layer: '"layer"', replace: '"replace"', folder: '"folder"', brief: 'a brief (the terminal only)' };
+const MCP_SAVE_ARGS = { name: '"name"', production: '"production"', layer: '"layer"', replace: '"replace"', folder: '"folder"', brief: 'a brief (the terminal only)', plan: '"repeat": "plan"', update: '"repeat": "update"', again: '"repeat": "again"' };
 
 /** Some clients save an answer's pictures and give the model a file name for each (Antigravity 1.6
  *  writes "[Resource offloaded to file:///...]"). The model has then seen nothing until it opens
@@ -285,6 +287,7 @@ async function validate(input: Input): Promise<Result> {
     return { content, isError: errors.length > 0 };
   }
   const dir = isDirectory ? path.resolve(target) : null;
+  if (dir) await mustBePackageFolder(dir);
   const before = dir ? await sourcesOf(dir, pkg.imported.template) : {};
   const normalized = await b.normalize(pkg.imported.template);
   const template = normalized.template;
@@ -304,8 +307,10 @@ async function validate(input: Input): Promise<Result> {
     thumbnail = shot.thumbnail;
     shotFailure = shot.failure;
   }
-  if (dir) {
-    const changes = await regenerateInPlace(b, dir, template, { thumbnail, before, normalized });
+  const kept = dir ? notRegenerated(validation, template) : null;
+  if (kept) content.push({ type: 'text', text: kept });
+  else if (dir) {
+    const { changes } = await regenerateInPlace(b, dir, template, { thumbnail, before, normalized });
     content.push({ type: 'text', text: `Regenerated the package in ${dir}.${changes.map((c) => `\n  changed: ${c}`).join('')}` });
   }
   return { content, isError: !validation.ok || Boolean(shotFailure) };
@@ -338,17 +343,20 @@ async function screenshot(input: Input): Promise<Result> {
   const frame = { background, backgroundArg: MCP_ARGS.background, compact: true };
   // Explicit values win over a state only when there are some; an empty `data` is no request.
   const data = input.data && Object.keys(input.data).length ? input.data : null;
+  const pictures = missingPictures(t, data ?? {}, events);
+  const said: Content = pictures.length ? text(pictures.join('\n')) : [];
   if (!sequence) {
-    const still = await shoot(b.bench, b.origin, await b.compose(t, data ?? input.state ?? 'onair'), undefined, { ...frame, width: t.resolution.width, height: t.resolution.height });
-    return { content: [image(still)] };
+    const still = await shoot(b.bench, b.origin, await b.compose(t, await stillData(b, t, input.state ?? 'onair', data)), undefined, { ...frame, width: t.resolution.width, height: t.resolution.height });
+    return { content: [...said, image(still)] };
   }
   if (input.screenshots) {
     const shot = await shootPresses(b, t, { ...frame, state: input.state === 'stress' ? 'stress' : 'onair', values: data, events, args: MCP_ARGS, until: Date.now() + MCP_LIMITS.walkMs });
-    return pressesContent(shot);
+    const pressed = pressesContent(shot);
+    return { ...pressed, content: [...said, ...pressed.content] };
   }
   // A sequence: Take with the state's data (and `data` over it), then the events, as an operator.
   const shot = await shootEvents(b, t, { ...frame, state: input.state === 'stress' ? 'stress' : 'onair', values: data, events, atMs, args: MCP_ARGS });
-  const lines = [`${shot.ran.join(' > ')}, then ${shot.atMs} ms.`, ...describeSequence(shot)];
+  const lines = [...pictures, `${shot.ran.join(' > ')}, then ${shot.atMs} ms.`, ...describeSequence(shot)];
   return { content: [...text(lines.join('\n')), image(shot.image)] };
 }
 
@@ -368,13 +376,14 @@ export async function save(input: Input, connect: () => Promise<BridgeClient> = 
   const production = input.production !== undefined
     ? { name: input.production, ...(input.rundown !== undefined ? rundownInput(input.rundown, 'rundown') : {}) }
     : undefined;
-  const problem = saveArgsProblem(inputs, { name: input.name, folder: input.folder, production, replace: input.replace }, MCP_SAVE_ARGS);
+  const repeat = input.repeat === 'plan' ? { plan: true } : input.repeat ? { repeat: input.repeat === 'again' ? 'add' as const : 'update' as const } : {};
+  const problem = saveArgsProblem(inputs, { name: input.name, folder: input.folder, production, replace: input.replace, ...repeat }, MCP_SAVE_ARGS);
   if (problem) throw new UsageError(problem);
   // The cheapest refusal first: no key means no save, and that answer needs no browser.
   const origin = noacgUrl();
   if (!(await resolveKey(origin))) return refuse(notLoggedIn(origin));
   const b = await connect();
-  const outcome = await savePackages(inputs, { name: input.name, folder: input.folder, bench: input.bench ?? true, houseContract: input.houseContract ?? true, ...(production ? { production } : {}), ...(input.replace !== undefined ? { replace: input.replace } : {}) }, b, () => undefined);
+  const outcome = await savePackages(inputs, { name: input.name, folder: input.folder, bench: input.bench ?? true, houseContract: input.houseContract ?? true, ...repeat, ...(production ? { production } : {}), ...(input.replace !== undefined ? { replace: input.replace } : {}) }, b, () => undefined);
   const lines = [...describeReports(outcome), describeSave(outcome).join('\n')];
   return { content: text(lines.join('\n\n')), isError: !outcome.ok };
 }
@@ -388,10 +397,12 @@ export async function pack(input: Input, connect: () => Promise<BridgeClient> = 
   if (!paths.length) throw new UsageError('noacg pack needs "paths".');
   if (typeof input.name !== 'string' || !input.name.trim()) throw new UsageError('noacg pack needs "name".');
   const origin = noacgUrl();
-  if (!saves && !input.out) throw new UsageError('noacg pack needs "out": this server writes the package to a file and does not send it.');
-  const save = saves && Boolean(await resolveKey(origin));
+  if (!saves && !input.out) throw new UsageError('noacg pack needs "out": this server writes the package to disk and does not send it.');
+  // A package file is only ever unpacked to a folder here, so it is not sent again.
+  const save = saves && !paths.some(isPackFile) && Boolean(await resolveKey(origin));
   if (!save && !input.out) return refuse(notLoggedIn(origin));
   const { cues: rundown, ...handover } = input.rundown !== undefined ? rundownInput(input.rundown, 'rundown') : { cues: undefined };
+  refuseSaveOnly(handover, rundown, 'rundown');
   const problem = input.share
     ? shareProblem(input.share, save, input.name, {
         save: 'this machine logged in to NoaCG (`noacg login`)',

@@ -7,13 +7,16 @@
 // alongside the control ones the covers line beside it selects.
 // covers: src/control/cueData.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
-// covers: src/control/contentFormats.ts
+// covers: src/control/contentFormats.ts, src/control/xlsxFile.ts
 // covers: src/control/sheetSource.ts
 // covers: src/control/feedSource.ts
-// covers: src/control/{fileSource,fileHandles}.ts
-// covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers,cueDraft}.ts
+// covers: src/control/{fileSource,fileHandles,bridgeFile}.ts
+// covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers,cueDraft,unreadFields}.ts
 
+import { readFileSync } from 'node:fs';
+import JSZip from 'jszip';
 import { test, expect, type Page } from '@playwright/test';
+import { BRIDGE, seedSettings } from './_fakeBridge';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { openDataPanel, openWorkspace } from './_workspace';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
@@ -1546,6 +1549,8 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
   await expect(page.getByTestId('cue-bound-f0')).toContainText('Sheet: News desk');
   await expect(page.getByTestId('cue-bound-f0').locator('input')).toHaveValue('Ann Lee');
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('Chief Editor');
+  // Its rundown row reads what a Take would air, never the cue's own old text (#4123).
+  await expect(cues.nth(0).locator('.pd-cue-sum')).toHaveText('Ann Lee · Chief Editor');
   await openDataPanel(page);
   await expect(page.getByTestId(`source-line-${sourceId}`)).toContainText(/Sheet: News desk · checked \d+ s ago/);
 
@@ -1561,6 +1566,11 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
   await expect(program.locator('#f0')).toHaveText('Ann Lee');
   tab.csv = 'Name,Value\nName,Bo Chen\nRole,Chief Editor\n';
   await expect(program.locator('#f0')).toHaveText('Bo Chen', { timeout: 15_000 });
+  // The row follows it, and the find knows the guest by the name on air.
+  await expect(cues.nth(0).locator('.pd-cue-sum')).toHaveText('Bo Chen · Chief Editor');
+  await page.getByTestId('rundown-find').fill('bo chen');
+  await expect(page.getByTestId('rundown-find-match')).toHaveCount(1);
+  await page.getByTestId('rundown-find').fill('');
 
   // ── A display rename keeps the connection. ──
   review = await reuseSource(page);
@@ -1774,6 +1784,45 @@ test('Sheet tabs fill a schedule, standings and credits on air, and each follows
   expect(await stage.getAttribute('data-plays')).toBe(plays);
 });
 
+test('a table of parties and seats feeds Seat Board, and one of figures Key Figures, straight from a Sheet (#4314)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const tabs: Record<string, string> = {
+    '1': 'Party,Seats\nCentre,28\nGreens,19\nLeft,\n',
+    '2': 'Revenue,€4.21bn\nStaff,"18,400"\n',
+  };
+  await page.context().route(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[^/]+\/export/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/csv',
+      headers: { 'access-control-allow-origin': '*' },
+      body: tabs[new URL(route.request().url()).searchParams.get('gid') ?? ''] ?? '',
+    }),
+  );
+  await bootstrapGraphic(page, { name: 'Seat Board' });
+  const showId = await productionFor(page, 'Election Boards');
+  await addCatalogGraphic(page, showId, 'Key Figures');
+  const cues = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(cues).toHaveCount(2);
+  for (const [i, gid] of ['1', '2'].entries()) {
+    await cues.nth(i).locator('.pd-cue-label').click();
+    const review = await readSheetTab(page, SHEET_LINK.replace('gid=0', `gid=${gid}`));
+    // The heading is no party, and the party without seats is flagged as on a schedule board.
+    if (gid === '1') await expect(review).toContainText('Needs a name and a figure');
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review).toBeHidden();
+    await page.getByTestId('verb-take').click();
+  }
+  const program = (title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
+  const parties = program('Seat Board').locator('.infographic-party');
+  const figures = program('Key Figures').locator('.infographic-stat-figure');
+  await expect(parties).toHaveText(['Centre', 'Greens'], { timeout: 12_000 });
+  await expect(figures).toHaveText(['€4.21bn', '18,400'], { timeout: 12_000 });
+
+  tabs['1'] = 'Party,Seats\nCentre,28\nGreens,31\nLeft,4\n';
+  await expect(parties).toHaveText(['Centre', 'Greens', 'Left'], { timeout: 12_000 });
+  await expect(program('Seat Board').locator('.infographic-row.is-leading .infographic-party')).toHaveText(/Greens/, { timeout: 12_000 });
+});
+
 test('a first Sheet connection is one button: the template rows connect live, the cue says so, and Another system cannot be picked on the way (#2185)', async ({ page }) => {
   test.setTimeout(120_000);
   await bootstrapGraphic(page, { name: 'League Table' });
@@ -1890,10 +1939,10 @@ test('a Sheet that needs a look stays open on its review, and Another system sta
  *  be used: Playwright's off-the-record context closes the page when one is read back from
  *  IndexedDB (a persistent Chrome profile reads it fine), and this one cannot be stored there at
  *  all, so a reload finds no handle, as another computer would. */
-async function stubFilePicker(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+async function stubFilePicker(page: Page, name = 'results.csv'): Promise<void> {
+  await page.addInitScript((name) => {
     const handle = {
-      name: 'results.csv',
+      name,
       kind: 'file',
       queryPermission: async () => localStorage.getItem('e2e-file-permission') ?? 'granted',
       requestPermission: async () => {
@@ -1902,11 +1951,15 @@ async function stubFilePicker(page: Page): Promise<void> {
         localStorage.removeItem('e2e-file-permission');
         return 'granted';
       },
-      getFile: async () =>
-        new File([localStorage.getItem('e2e-file') ?? ''], 'results.csv', { lastModified: Number(localStorage.getItem('e2e-file-at') ?? 1) }),
+      getFile: async () => {
+        const body = localStorage.getItem('e2e-file') ?? '';
+        // A workbook is kept as base64.
+        const bytes = name.endsWith('.xlsx') ? Uint8Array.from(atob(body), (c) => c.charCodeAt(0)) : body;
+        return new File([bytes], name, { lastModified: Number(localStorage.getItem('e2e-file-at') ?? 1) });
+      },
     };
     (window as unknown as Record<string, unknown>).showOpenFilePicker = async () => [handle];
-  });
+  }, name);
 }
 
 /** Save the picked file with new text, as an operator saving it in Excel would. */
@@ -1917,13 +1970,56 @@ async function saveLocalFile(page: Page, text: string): Promise<void> {
   }, text);
 }
 
+// A TEAMMATE'S BROWSER (#4119): the link travels with the production, the file and its values do not.
+// The graphic's own sample must not air in their place.
+test('a linked file this browser never read: the cue is not taken with the sample, and goes once the file is read', async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubFilePicker(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'Not My File');
+  await saveLocalFile(page, 'Name;Value\nName;Ann Lee\nRole;Editor\n');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  const preview = page.frameLocator('iframe[title="Cue preview"]');
+  const sample = (await preview.locator('#f0').textContent())?.trim();
+  expect(sample, 'the design ships a sample name').toBeTruthy();
+  await page.getByTestId('cue-connect').click();
+  await page.getByTestId('cue-connect-menu').getByTestId('cue-connect-file-pick').click();
+  await expect(preview.locator('#f0')).toHaveText('Ann Lee', { timeout: 12_000 });
+  await settleDurableWrites(page);
+
+  // The other computer: the same production, no handle (the stub's never outlives a reload), and
+  // none of the values this browser had read, nor its record of having written them.
+  await page.addInitScript((id) => {
+    if (sessionStorage.getItem('e2e-other-computer')) return;
+    sessionStorage.setItem('e2e-other-computer', '1');
+    const trees = JSON.parse(localStorage.getItem('spx-gfx-production-data') ?? '{}');
+    delete trees[id];
+    localStorage.setItem('spx-gfx-production-data', JSON.stringify(trees));
+    for (const key of Object.keys(localStorage)) if (key.startsWith('spx-gfx-sheet-reader:')) localStorage.removeItem(key);
+  }, showId);
+  await page.reload();
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await expect(page.getByTestId('cue-unread')).toHaveText('Not ready: “Name” has nothing from results.csv yet.');
+  await expect(preview.locator('#f0')).toHaveText('');
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+
+  // The file chosen here: its values arrive, and the same cue goes with them.
+  await page.getByTestId('cue-connected-line').getByTestId('source-file-ask').click();
+  await expect(preview.locator('#f0')).toHaveText('Ann Lee', { timeout: 12_000 });
+  await expect(page.getByTestId('cue-unread')).toHaveCount(0);
+  await page.getByTestId('verb-take').click();
+  await expect(page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]').locator('#f0')).toHaveText('Ann Lee');
+});
+
 test('a local file connects with one pick, a saved change reaches PROGRAM with no press, and Allow or Choose is one click (#2184)', async ({ page }) => {
   test.setTimeout(120_000);
   await stubFilePicker(page);
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'File Show');
   // European Excel's CSV: a BOM and semicolons.
-  await saveLocalFile(page, '\uFEFFName;Value\nName;Ann Lee\nRole;Editor\n');
+  await saveLocalFile(page, '\uFEFFName;Value\nName;Ann Lee\nTitle;Editor\n');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
 
   // One pick: read, matched and linked, as the Sheet's one button does.
@@ -1944,15 +2040,21 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   await expect(card.locator('body')).toContainText('Ann Lee', { timeout: 12_000 });
   const stage = page.locator('[data-testid="program-stage"] [data-plays], [data-testid="program-stage"][data-plays]').first();
   const plays = await stage.getAttribute('data-plays');
-  await saveLocalFile(page, 'Name;Value\nName;Cy Dale\nRole;Editor\n');
+  await saveLocalFile(page, 'Name;Value\nName;Cy Dale\nTitle;Editor\n');
   await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
   expect(await stage.getAttribute('data-plays')).toBe(plays);
+  // A formula that failed never airs and marks the cue (#4121). Its field holds, and so does the one
+  // below that it had filled and left empty (#4316).
+  await saveLocalFile(page, 'Name;Value\nName;#DIV/0!\nTitle;\n');
+  await expect(page.getByTestId('cue-data-mark')).toHaveAttribute('aria-label', 'Data problem: results.csv', { timeout: 12_000 });
+  await expect(card.locator('body')).toContainText('Cy Dale');
+  await expect(card.locator('body')).toContainText('Editor');
 
   // Chrome asks again: the line says so with one click, the value holds, and Allow reads on.
   await page.evaluate(() => localStorage.setItem('e2e-file-permission', 'prompt'));
   const ask = line.getByTestId('source-file-ask');
   await expect(ask).toHaveText('Allow reading results.csv', { timeout: 12_000 });
-  await saveLocalFile(page, 'Name;Value\nName;Di Fox\nRole;Editor\n');
+  await saveLocalFile(page, 'Name;Value\nName;Di Fox\nTitle;Editor\n');
   await expect(card.locator('body')).toContainText('Cy Dale');
   await ask.click();
   await expect(card.locator('body')).toContainText('Di Fox', { timeout: 12_000 });
@@ -1986,14 +2088,289 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   // Without the browser's file access (Firefox, Safari), Connect data says what to use instead.
   await page.evaluate(() => delete (window as unknown as Record<string, unknown>).showOpenFilePicker);
   await page.getByTestId('cue-connect').click();
-  await expect(review.getByTestId('cue-connect-file-unsupported')).toHaveText('To link a CSV or Excel file on this computer, open NoaCG in Chrome or Edge.');
+  await expect(review.getByTestId('cue-connect-file-unsupported')).toHaveText('To link an Excel, CSV, text or JSON file on this computer, open NoaCG in Chrome or Edge, or connect NoaCG Bridge.');
   await expect(review.getByTestId('cue-connect-file-pick')).toHaveCount(0);
   // Its connected line offers no button it cannot honour, only where the file can be read.
   await page.keyboard.press('Escape');
   await page.evaluate(() => localStorage.setItem('e2e-file-permission', 'prompt'));
   const unsupported = page.getByTestId('cue-connected-line').getByTestId('source-file-unsupported');
-  await expect(unsupported).toHaveText(/Open this production in Chrome or Edge on the computer that has results\.csv\./, { timeout: 12_000 });
+  await expect(unsupported).toHaveText(/Open this production in Chrome or Edge, or start NoaCG Bridge, on the computer that has results\.csv\./, { timeout: 12_000 });
   await expect(page.getByTestId('cue-connected-line').getByTestId('source-file-ask')).toHaveCount(0);
+});
+
+/** An .xlsx as base64, each sheet's rows of text under its name; a name starting `.` is hidden. */
+async function workbookFile(sheets: Record<string, string[][]>): Promise<string> {
+  const zip = new JSZip();
+  const names = Object.keys(sheets);
+  zip.file('xl/workbook.xml', `<workbook><sheets>${names.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}"${n.startsWith('.') ? ' state="hidden"' : ''} r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
+  zip.file('xl/_rels/workbook.xml.rels', `<Relationships>${names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`);
+  names.forEach((n, i) => {
+    const rows = sheets[n].map((cells, r) => `<row r="${r + 1}">${cells.map((c) => `<c t="inlineStr"><is><t>${c}</t></is></c>`).join('')}</row>`);
+    zip.file(`xl/worksheets/sheet${i + 1}.xml`, `<worksheet><sheetData>${rows.join('')}</sheetData></worksheet>`);
+  });
+  return zip.generateAsync({ type: 'base64' });
+}
+
+test('the Excel starter file links as it was downloaded, and its rows feed the table (#2184)', async ({ page }) => {
+  test.setTimeout(60_000);
+  await stubFilePicker(page, 'league.xlsx');
+  await bootstrapGraphic(page, { name: 'League Table' });
+  const showId = await productionFor(page, 'Excel League');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  const [download] = await Promise.all([page.waitForEvent('download'), review.getByTestId('cue-connect-template-xlsx').click()]);
+  expect(download.suggestedFilename()).toBe('league-table-rows.xlsx');
+  await saveLocalFile(page, readFileSync((await download.path())!).toString('base64'));
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review).toBeHidden();
+  const stored = await storedBindings(page, showId);
+  const { id } = stored.sources[0];
+  expect(Object.values(stored.bindings['League Table'] ?? {}).sort()).toEqual([`file.${id}.headers`, `file.${id}.rows`]);
+});
+
+test('a workbook with several sheets asks which one, and a text file fills the field it is named after (#1507)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubFilePicker(page, 'show.xlsx');
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'Workbook Show');
+  const people = (name: string) => [['Name', 'Value'], ['Name', name], ['Role', 'Editor']];
+  await saveLocalFile(page, await workbookFile({ '.Raw': people('Raw'), Friday: people('Ann Lee'), 'Late  show ': people('Eve'), Saturday: people('Bo Ek') }));
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+
+  // Everything matches, and still nothing links until the sheet is confirmed.
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  await review.getByTestId('cue-connect-file-pick').click();
+  const sheet = review.getByTestId('cue-connect-sheet');
+  await expect(sheet).toHaveValue('Friday');
+  await expect(sheet.locator('option')).toHaveText(['Friday', 'Late show', 'Saturday']);
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Ann Lee');
+  // Spaces in a sheet's name are part of it.
+  await sheet.selectOption({ index: 1 });
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Eve');
+  await sheet.selectOption('Saturday');
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Bo Ek');
+  await expect(review.getByTestId('cue-connect-label')).toHaveValue('show.xlsx (Saturday)');
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(review).toBeHidden();
+  const { sources } = await storedBindings(page, showId);
+  expect(sources).toEqual([expect.objectContaining({ kind: 'file', label: 'show.xlsx (Saturday)', config: { name: 'show.xlsx > Saturday', file: 'show.xlsx', format: 'xlsx', sheet: 'Saturday', shape: 'values' } })]);
+
+  // The chosen sheet airs, and goes on doing so from a workbook written anew in another order.
+  await page.getByTestId('verb-take').click();
+  const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
+  await expect(card.locator('body')).toContainText('Bo Ek', { timeout: 12_000 });
+  await saveLocalFile(page, await workbookFile({ Saturday: people('Cy Dale'), Friday: people('Ann Lee') }));
+  await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
+  // Without that sheet the value holds and the line says what to do.
+  await saveLocalFile(page, await workbookFile({ Friday: people('Ann Lee') }));
+  const line = page.getByTestId('cue-connected-line');
+  await expect(line).toContainText('can’t find the sheet “Saturday”', { timeout: 12_000 });
+  await expect(card.locator('body')).toContainText('Cy Dale');
+
+  // A reload with no handle: Choose the file… takes the workbook by its own name.
+  await saveLocalFile(page, await workbookFile({ Friday: people('Ann Lee'), Saturday: people('Di Fox') }));
+  await settleDurableWrites(page);
+  await page.reload();
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await line.getByTestId('source-file-ask').click({ timeout: 12_000 });
+  await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
+
+  // A text file named after a field is offered for that field alone, and connects it at once.
+  await line.getByTestId('cue-connected-disconnect').click();
+  await expect(line).toHaveCount(0);
+  await stubFilePicker(page, 'name.txt');
+  await settleDurableWrites(page);
+  await page.reload();
+  await saveLocalFile(page, '');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('cue-connect').click();
+  await review.getByTestId('cue-connect-file-pick').click();
+  // An empty one would clear the field, so it says so first.
+  await expect(review.getByTestId('cue-connect-empty')).toBeVisible();
+  await review.getByTestId('cue-connect-cancel').click();
+  await saveLocalFile(page, 'Eva Holm\r\n');
+  await page.getByTestId('cue-connect').click();
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review).toBeHidden();
+  const text = await storedBindings(page, showId);
+  expect(text.sources).toEqual([expect.objectContaining({ kind: 'file', config: { name: 'name.txt', format: 'text', shape: 'values' } })]);
+  expect(text.bindings.Hairline).toEqual({ f0: `file.${text.sources[0].id}.values.name` });
+});
+
+test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on after it is started again (#1507)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const disk = { running: true, windowOpen: false, name: 'results.csv', text: 'Name;Value\nName;Ann Lee\nRole;Editor\n', at: 1, chosen: new Set<string>(), sent: 0 };
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' };
+  await page.route(`${BRIDGE}/**`, async (route) => {
+    if (!disk.running) return route.abort('connectionrefused');
+    const req = route.request();
+    const say = (body: object) => route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ ok: true, v: 2, ...body }) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const path = new URL(req.url()).pathname;
+    if (path === '/health') return say({ agent: 'noacg-bridge', version: '0.18.0', adapters: [], features: ['data-file'] });
+    if (!path.startsWith('/data-file/')) return say({});
+    const { production, source, size, modified } = req.postDataJSON() as { production: string; source: string; size?: number; modified?: number };
+    const file = { name: disk.name, size: Buffer.byteLength(disk.text), modified: disk.at };
+    if (path === '/data-file/choose' && disk.windowOpen) return;
+    if (path === '/data-file/choose') disk.chosen.add(`${production} ${source}`);
+    if (path === '/data-file/forget') disk.chosen.delete(`${production} ${source}`);
+    if (path !== '/data-file/read') return say({ file });
+    if (!disk.chosen.has(`${production} ${source}`)) return say({ problem: { code: 'not-chosen', detail: 'No file.' } });
+    if (size === file.size && modified === file.modified) return say({ file });
+    disk.sent += 1;
+    return say({ file, bytes: Buffer.from(disk.text).toString('base64') });
+  });
+  await seedSettings(page);
+  await page.addInitScript(() => delete (window as unknown as Record<string, unknown>).showOpenFilePicker);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'Bridge File Show');
+  await addCatalogGraphic(page, showId, 'Underline');
+  const openCue = () => page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await openCue();
+
+  // The same one button, one pick and one link.
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review).toBeHidden();
+  const { sources } = await storedBindings(page, showId);
+  expect(sources).toEqual([expect.objectContaining({ kind: 'file', label: 'results.csv', config: { name: 'results.csv', format: 'csv', shape: 'values' } })]);
+  expect([...disk.chosen]).toEqual([`${showId} ${sources[0].id}`]);
+  const line = page.getByTestId('cue-connected-line');
+  await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
+
+  await page.getByTestId('verb-take').click();
+  const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
+  await expect(card.locator('body')).toContainText('Ann Lee', { timeout: 12_000 });
+  Object.assign(disk, { text: 'Name;Value\nName;Cy Dale\nRole;Editor\n', at: 2 });
+  await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
+
+  // Stopped, the value holds; started again, reading goes on with no click, also after a reload.
+  disk.running = false;
+  await expect(line).toContainText('NoaCG Bridge is not running', { timeout: 12_000 });
+  await expect(line.getByTestId('source-file-ask')).toHaveCount(0);
+  Object.assign(disk, { text: 'Name;Value\nName;Di Fox\nRole;Editor\n', at: 3 });
+  await expect(card.locator('body')).toContainText('Cy Dale');
+  disk.running = true;
+  await expect(card.locator('body')).toContainText('Di Fox', { timeout: 12_000 });
+  await settleDurableWrites(page);
+  await page.reload();
+  await openCue();
+  await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
+
+  // The Bridge has lost its choice, and the page meets it stopped: started, one click opens its window
+  // again, and leaving the cue meanwhile closes that window.
+  disk.chosen.clear();
+  await expect(line.getByTestId('source-file-ask')).toBeVisible({ timeout: 12_000 });
+  disk.running = false;
+  await line.getByTestId('source-file-ask').click();
+  await expect(line.getByTestId('source-file-unsupported')).toContainText('start NoaCG Bridge');
+  disk.running = true;
+  disk.windowOpen = true;
+  await line.getByTestId('source-file-ask').click({ timeout: 12_000 });
+  await expect(line).toContainText('in the window NoaCG Bridge opened');
+  const closed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/data-file/choose'));
+  await page.getByTestId('cue-list').locator('.pd-cue').nth(1).locator('.pd-cue-label').click();
+  await closed;
+  disk.windowOpen = false;
+  await openCue();
+  await line.getByTestId('source-file-ask').click({ timeout: 12_000 });
+  await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
+
+  // A file chosen and not connected is forgotten.
+  await page.getByTestId('cue-connect').click();
+  Object.assign(disk, { text: 'Other;Value\nNothing;1\n', at: 4 });
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review.getByTestId('cue-connect-held')).toBeVisible();
+  expect(disk.chosen.size).toBe(2);
+  await review.getByTestId('cue-connect-cancel').click();
+  await expect.poll(() => [...disk.chosen]).toEqual([`${showId} ${sources[0].id}`]);
+  // So is a disconnected one.
+  await line.getByTestId('cue-connected-disconnect').click();
+  await expect.poll(() => disk.chosen.size).toBe(0);
+
+  // A JSON file goes the same way, is read again after a reload, and is forgotten.
+  Object.assign(disk, { name: 'guest.json', text: JSON.stringify({ name: 'Eva Holm' }), at: 5 });
+  await page.getByTestId('cue-connect').click();
+  await review.getByTestId('cue-connect-file-pick').click();
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(line).toContainText(/Connected to guest\.json · read \d+ s ago/, { timeout: 12_000 });
+  // Noted where a page from before JSON files does not look: it would read the file as a CSV.
+  const noted = await page.evaluate(() => new Promise<string[]>((resolve) => {
+    const open = indexedDB.open('spx-gfx-file-handles');
+    open.onsuccess = () => {
+      const [store] = open.result.objectStoreNames;
+      const keys = open.result.transaction(store).objectStore(store).getAllKeys();
+      keys.onsuccess = () => resolve(keys.result.map(String));
+    };
+  }));
+  expect(noted.filter((key) => key.startsWith('bridge'))).toEqual([expect.stringMatching(new RegExp(`^bridge-json:${showId}:`))]);
+  await settleDurableWrites(page);
+  await page.reload();
+  await openCue();
+  await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
+  await line.getByTestId('cue-connected-disconnect').click();
+  await expect.poll(() => disk.chosen.size).toBe(0);
+});
+
+test('a JSON file is reviewed like a JSON address, feeds two graphics and airs a saved change (#1507)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubFilePicker(page, 'match.json');
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'JSON File Show');
+  await addCatalogGraphic(page, showId, 'Underline');
+  const saveMatch = (name: string, role = 'Editor') => saveLocalFile(page, JSON.stringify({ guest: { name, role } }));
+  await saveMatch('Ann Lee');
+  const cues = page.getByTestId('cue-list').locator('.pd-cue');
+  await cues.nth(0).locator('.pd-cue-label').click();
+
+  // Its values are offered for a look, then connected.
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review.getByTestId('cue-connect-held')).toBeVisible();
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Ann Lee');
+  await expect(review.getByTestId('cue-connect-label')).toHaveValue('match.json');
+  await expect(review.getByTestId('cue-connect-read-by-noacg')).toHaveCount(0);
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(review).toBeHidden();
+  const line = page.getByTestId('cue-connected-line');
+  await expect(line).toContainText(/Connected to match\.json · read \d+ s ago/, { timeout: 12_000 });
+
+  // The second graphic reads the same file: one source, with what both need.
+  await cues.nth(1).locator('.pd-cue-label').click();
+  await page.getByTestId('cue-connect').click();
+  await review.getByTestId('cue-connect-reuse').selectOption({ index: 1 });
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Ann Lee');
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(review).toBeHidden();
+  const { bindings, sources } = await storedBindings(page, showId);
+  expect(sources).toHaveLength(1);
+  expect(sources[0]).toEqual(expect.objectContaining({ kind: 'file', label: 'match.json', config: expect.objectContaining({ name: 'match.json > JSON', file: 'match.json', format: 'json', v: 1 }) }));
+  expect(bindings.Hairline?.f0).toBe(`file.${sources[0].id}.guest.name`);
+  expect(bindings.Underline?.f0).toBe(bindings.Hairline?.f0);
+
+  // A saved change airs; a file cut in half holds the value and says so.
+  await cues.nth(0).locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
+  await expect(card.locator('body')).toContainText('Ann Lee', { timeout: 12_000 });
+  await saveMatch('Cy Dale');
+  await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
+  await saveLocalFile(page, '{"guest":{"name":"Di F');
+  await expect(line).toContainText('can’t read it as JSON', { timeout: 12_000 });
+  await expect(card.locator('body')).toContainText('Cy Dale');
+
+  // With no handle here, Choose the file… takes it by its own name.
+  await saveMatch('Di Fox');
+  await settleDurableWrites(page);
+  await page.reload();
+  await cues.nth(0).locator('.pd-cue-label').click();
+  await line.getByTestId('source-file-ask').click({ timeout: 12_000 });
+  await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
+  await expect(page.frameLocator('iframe[title="Cue preview"]').locator('#f0')).toHaveText('Di Fox', { timeout: 12_000 });
 });
 
 test('one Sheet score on two boards updates both; a ± press moves the shared value until its cell changes', async ({ page }) => {

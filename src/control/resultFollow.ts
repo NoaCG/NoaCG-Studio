@@ -1,5 +1,6 @@
 // A VOTE'S COUNTS FOLLOW IT (issue #3423): while a question's vote is open, its result cue shows the
-// counts as they are, on the production page and on air, with no press.
+// counts as they are, on the production page and on air, with no press. A vote prepared on several
+// graphics has a cue on each, and every one of them follows (#4093).
 //
 // The counts are LIVE DATA, like a bound field's value: they are laid over the cue wherever it is
 // read (the editor, PREVIEW, Take, ✎ Update, a board press), and never written into the saved cue
@@ -21,7 +22,8 @@
 // browsers, the one `followSends` picks from the production's Presence. A send that did not land is
 // tried again on the next reading. Each send carries its round and total (./voteMark.ts): a reading
 // with fewer votes than this page has shown, or than any page has sent to the layer as far as this
-// page has heard, is not sent, so the counts on air do not step back to an older reading.
+// page has heard, is not sent, so the counts on air do not step back to an older reading. A count
+// another operator's Take or Update replaced on air goes again (#4281).
 //
 // Pure and Node-importable: the provider, the record and the sender come in through `io`.
 
@@ -31,7 +33,7 @@ import { behindMark, type VoteMark } from './voteMark.ts';
 import { storePart } from './storePart.ts';
 import { handOffLead } from './webLockLead.ts';
 import type { Lead } from './bridgeWatch';
-import { closedCueOptions, pollFieldMap, quizBoardMap, quizBoardValues, resultCueSaysClosed, tallyValues } from './resultStaging.ts';
+import { closedCueOptions, pollFieldMap, quizBoardMap, quizBoardValues, resultCueIds, resultCueSaysClosed, tallyValues } from './resultStaging.ts';
 import { graphicLanguage } from './voteCountWords.ts';
 
 /** How often the counts are read while a vote is open, and how often a production with none asks
@@ -65,13 +67,15 @@ export interface ResultFollowIo {
   rounds: () => Promise<readonly FollowRound[]>;
   tally: (roundId: string) => Promise<FollowTally>;
   /** The production as this page has it now. */
-  show: () => Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'pollLiveFigures'> | null;
+  show: () => Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues' | 'questions' | 'pollLiveFigures'> | null;
   /** The graphic whose layer this page holds the cue on, or null when it is not on air here. */
   onAir: (cueId: string) => string | null;
+  /** What the cue's graphic was last sent, by field, from any page (playoutSession.ts `aired`). */
+  airing: (cueId: string) => Readonly<Record<string, string>> | null;
   /** Whether this page is the one in this browser that sends the counts to air. */
   airs: () => boolean;
   /** Send `values` to the cue on air as a fields-only update, with the round and its vote total;
-   *  true once it reached the output. */
+   *  true once it reached the output and nothing heard meanwhile replaced it. */
   air: (cueId: string, values: Record<string, string>, mark: VoteMark) => Promise<boolean>;
   /** After each reading, its send included (`createFollowLead` `look`). */
   read?: () => void;
@@ -112,20 +116,28 @@ export function followValues(
   return out;
 }
 
-/** The open vote whose result cue this production has, with the cue, its graphic's fields and the
- *  Options an earlier Stop left in it (`closedCueOptions`). */
-export function followTarget(
-  show: Pick<Show, 'graphics' | 'cues' | 'resultCues'> | null,
-  rounds: readonly FollowRound[],
-): { round: FollowRound; cueId: string; fields: readonly { field: string; title?: string }[]; lang: string; earlier: string | null } | null {
+/** A result cue the open vote's counts go to, with its graphic's fields and the Options an earlier
+ *  Stop left in it (`closedCueOptions`). */
+interface FollowCue {
+  cueId: string;
+  fields: readonly { field: string; title?: string }[];
+  lang: string;
+  earlier: string | null;
+}
+
+/** The open vote that has result cues in this production, with each of them, or null. */
+export function followTarget(show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues' | 'questions'> | null, rounds: readonly FollowRound[]): { round: FollowRound; cues: FollowCue[] } | null {
   const round = rounds.find((r) => !r.closedAt && r.kind === 'poll' && r.questionId);
-  const cueId = show && round ? show.resultCues?.[round.questionId!] : undefined;
-  const cue = cueId ? (show!.cues ?? []).find((c) => c.id === cueId) : undefined;
-  const template = cue ? show!.graphics.find((g) => g.id === cue.sourceId)?.template : undefined;
-  // Whatever the cue's graphic has that follows (a vote board's counts, an answer board's shares).
-  const fields = template?.fields ?? [];
-  if (!round || !cue || !followValues(round, { counts: [], total: 0 }, fields)) return null;
-  return { round, cueId: cue.id, fields, lang: graphicLanguage(template?.html), earlier: closedCueOptions(show, cue.id) };
+  if (!show || !round) return null;
+  const cues = resultCueIds(show, round.questionId!, round.options).flatMap((cueId): FollowCue[] => {
+    const cue = show.cues!.find((c) => c.id === cueId)!;
+    const template = show.graphics.find((g) => g.id === cue.sourceId)?.template;
+    // Whatever the cue's graphic has that follows (a vote board's counts, an answer board's shares).
+    const fields = template?.fields ?? [];
+    if (!followValues(round, { counts: [], total: 0 }, fields)) return [];
+    return [{ cueId, fields, lang: graphicLanguage(template?.html), earlier: closedCueOptions(show, cueId) }];
+  });
+  return cues.length ? { round, cues } : null;
 }
 
 /** A page on the production's live topic as the sender choice reads its Presence entry. */
@@ -200,18 +212,39 @@ export function createFollowLead(io: FollowLeadIo): { sends: () => boolean; look
 
 const same = (a: Record<string, string> | undefined, b: Record<string, string>) =>
   !!a && Object.keys(b).length === Object.keys(a).length && Object.entries(b).every(([k, v]) => a[k] === v);
+/** Whether `sent` carries every one of `values`. */
+const holds = (sent: Readonly<Record<string, string>> | null, values: Record<string, string>) => !!sent && Object.entries(values).every(([k, v]) => sent[k] === v);
+/** `next`, or `prev` itself when it says the same, so an unchanged reading redraws nothing. */
+const kept = (prev: FollowFigures, next: FollowFigures): FollowFigures =>
+  Object.keys(prev).length === Object.keys(next).length && Object.entries(next).every(([id, values]) => same(prev[id], values)) ? prev : next;
 
 export function createResultFollow(io: ResultFollowIo, figures: StorePart<FollowFigures> = storePart<FollowFigures>({})): ResultFollow {
-  /** What this page last put on air for each cue, so an unchanged reading sends nothing. */
+  /** What each cue on air here holds of the vote, so an unchanged reading sends nothing. */
   const aired = new Map<string, Record<string, string>>();
-  /** The newest reading this page has laid over the cue it follows: an older reading a slower read
+  /** The fields air's record held of it then: not a bound one, which the send leaves out. */
+  const onRecord = new Map<string, string[]>();
+  const settled = (cueId: string, values: Record<string, string>) => {
+    const record = io.airing(cueId);
+    aired.set(cueId, values);
+    onRecord.set(cueId, Object.keys(values).filter((k) => record?.[k] === values[k]));
+  };
+  /** One of those fields has moved on the record since: another operator's Take or Update carried an
+   *  older count (#4281). A field bound to other data never held the count, so it says nothing. */
+  const replaced = (cueId: string) => {
+    const values = aired.get(cueId);
+    const record = io.airing(cueId);
+    return !!values && !!onRecord.get(cueId)?.some((k) => record?.[k] !== values[k]);
+  };
+  /** The cues whose send is not answered yet: each gets its next counts after it. */
+  const out = new Set<string>();
+  /** The newest reading this page has laid over the cues it follows: an older reading a slower read
    *  brings back after it is not shown or sent. */
-  let newest: (VoteMark & { cueId: string }) | null = null;
+  let newest: VoteMark | null = null;
   let alive = true;
   let running = false;
   let again = false;
   let timer: unknown = null;
-  /** The vote this follow last followed, so its close is seen through to the saved cue. */
+  /** The vote this follow last followed, so its close is seen through to the saved cues. */
   let last: ReturnType<typeof followTarget> = null;
 
   const schedule = (ms: number) => {
@@ -234,18 +267,21 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
       aired.clear();
       newest = null;
       // The vote just followed has closed, and the closing sweep's write has not reached this page:
-      // its final counts, worded closed, stay over the cue meanwhile, so a board press or an Update
+      // its final counts, worded closed, stay over each cue meanwhile, so a board press or an Update
       // never airs the zeros of a cue prepared before the vote, an older press's counts, an earlier
       // Stop's result (#3805), or "open".
       const closed = last && rounds.find((r) => r.id === last!.round.id && r.closedAt);
-      if (last && closed && !resultCueSaysClosed(show, last.cueId, closed.options.length, null, last.earlier)) {
-        const { cueId, fields, lang, earlier } = last;
+      const waiting = (last && closed ? last.cues : []).filter((c) => !resultCueSaysClosed(show, c.cueId, closed!.options.length, null, c.earlier));
+      if (closed && waiting.length) {
         const tally = await io.tally(closed.id).catch(() => null);
-        const values = alive && tally ? followValues(closed, tally, fields, true, lang) : null;
-        if (!values) return true;
+        if (!alive || !tally) return true;
         // An answer board's cue has no word for closed: its final shares are the sign.
-        if (!resultCueSaysClosed(io.show(), cueId, closed.options.length, values, earlier)) {
-          figures.set((prev) => (same(prev[cueId], values) && Object.keys(prev).length === 1 ? prev : { [cueId]: values }));
+        const finals = waiting.flatMap((c) => {
+          const values = followValues(closed, tally, c.fields, true, c.lang);
+          return values && !resultCueSaysClosed(io.show(), c.cueId, closed.options.length, values, c.earlier) ? [[c.cueId, values] as const] : [];
+        });
+        if (finals.length) {
+          figures.set((prev) => kept(prev, Object.fromEntries(finals)));
           return true;
         }
       }
@@ -259,22 +295,36 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     if (!alive || !tally) return true;
     // By revision too: Clear results keeps the round's id and starts its count again.
     const mark = { round: `${target.round.id}@${target.round.revision ?? 0}`, total: tally.total };
-    if (newest?.cueId === target.cueId && behindMark(newest, mark)) return true;
-    const values = followValues(target.round, tally, target.fields, false, target.lang);
-    if (!values) return true;
-    figures.set((prev) => (same(prev[target.cueId], values) && Object.keys(prev).length === 1 ? prev : { [target.cueId]: values }));
-    for (const id of [...aired.keys()]) if (id !== target.cueId) aired.delete(id);
-    newest = { cueId: target.cueId, ...mark };
-    if (!io.onAir(target.cueId)) {
-      // A Take airs the cue with this reading laid over it, so a Take before the next reading
-      // has already sent it.
-      aired.set(target.cueId, values);
-      return true;
+    if (behindMark(newest, mark)) return true;
+    const readings = target.cues.map((c) => ({ cueId: c.cueId, values: followValues(target.round, tally, c.fields, false, c.lang)! }));
+    figures.set((prev) => kept(prev, Object.fromEntries(readings.map((r) => [r.cueId, r.values]))));
+    for (const id of [...aired.keys()]) if (!readings.some((r) => r.cueId === id)) aired.delete(id);
+    newest = mark;
+    // Off air here says nothing about what the next Take carries: it may have been built from an
+    // older reading, be another page's, or be on air already on a page still learning that. So the
+    // first reading on air compares with what the graphic was sent, and goes out only if it differs.
+    for (const { cueId, values } of readings) {
+      if (!io.onAir(cueId) || replaced(cueId)) aired.delete(cueId);
+      if (io.onAir(cueId) && !aired.has(cueId) && holds(io.airing(cueId), values)) settled(cueId, values);
     }
-    if (io.airs() && !same(aired.get(target.cueId), values)) {
-      const landed = await io.air(target.cueId, values, mark).catch(() => false);
-      if (landed && alive) aired.set(target.cueId, values);
-    }
+    const due = readings.filter((r) => !out.has(r.cueId) && io.onAir(r.cueId) && !same(aired.get(r.cueId), r.values));
+    if (due.length === 0 || !io.airs()) return true;
+    // Each layer's send on its own. The reading ends with the first answer, so a slow layer keeps
+    // only its own next counts waiting.
+    await Promise.race(
+      due.map(async ({ cueId, values }) => {
+        out.add(cueId);
+        // The page records a send at its press, landed or not: from here only this map says.
+        aired.set(cueId, {});
+        onRecord.delete(cueId);
+        const landed = await io.air(cueId, values, mark).catch(() => false);
+        out.delete(cueId);
+        if (!landed || !alive) return;
+        // Off air by its answer, the next Take is another page's to have built.
+        if (io.onAir(cueId)) settled(cueId, values);
+        else aired.delete(cueId);
+      }),
+    );
     return true;
   };
 
@@ -293,7 +343,8 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
   const finish = (live: boolean) => {
     running = false;
     if (!alive) return;
-    io.read?.();
+    // The lock is handed on only once every send is answered (#3532).
+    if (out.size === 0) io.read?.();
     if (again) {
       again = false;
       poke();

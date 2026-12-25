@@ -147,6 +147,7 @@ function sponsorSlots() {
 
 var sponsorIndex = 0;              // which slot is on screen
 var sponsorCycle = null;           // the wall-clock cycle the live rotation is in
+var sponsorPending = false;        // a crossfade has started and not reached its midpoint
 var sponsorBeatFor = null;         // the cycle a crossfade the runtime started is bringing in
 
 // Select one slot. During a blend the timeline briefly draws both partners.
@@ -189,19 +190,38 @@ function sponsorNextIndex() {
     : Math.max(sponsorBeatFor, Math.floor(Date.now() / sponsorTiming().period));
 }
 
+// A change of partner is under way: the rotation's own, or Next sponsor pressed while held.
+function sponsorChanging() {
+  var state = noacgCurrent[noacgMachine.groups[0].id];
+  return state === 'advance' || state === 'held-next';
+}
+
+// The calls that move the rotation. A snap onto the state it already stands in does not repeat them.
+var noacgDataCalls = ['sponsorBlend', 'sponsorShowNext'];
 function sponsorShowNext() {
   // Out can cancel the logo tweens just before the midpoint call falls due.
-  if (noacgCurrent[noacgMachine.groups[0].id] !== 'advance') return;
+  if (sponsorChanging()) sponsorCommit();
+}
+
+function sponsorCommit() {
+  sponsorPending = false;
   sponsorShow(sponsorNextIndex());
   sponsorBeatFor = null;
 }
 
+// A press or Hold can interrupt a crossfade before its midpoint, and an interrupted one never
+// reaches its sponsorShowNext(). Whatever interrupts it finishes it first: two quick presses move
+// two partners, and Hold keeps the partner that was coming in.
+function sponsorFinishChange() { if (sponsorPending) sponsorCommit(); }
+
 // The beat has a fixed length. Put both fades on its clock so Hold settles them together.
 // An instant snap has no running beat and only needs the selection at the midpoint.
 function sponsorBlend() {
+  sponsorFinishChange();
+  sponsorPending = true;
   var group = noacgMachine.groups[0].id;
   var beat = noacgGroupTl[group];
-  if (!beat || noacgCurrent[group] !== 'advance') return;
+  if (!beat || !sponsorChanging()) return;
   var stage = document.querySelector('.corner-bug-stage');
   if (!stage || getComputedStyle(stage).getPropertyValue('--sponsor-change').trim() === 'cut') return;
   var slots = sponsorSlots();
@@ -222,6 +242,7 @@ function sponsorBlend() {
   var take = buildInTimeline;
   buildInTimeline = function () {
     sponsorBeatFor = null;
+    sponsorPending = false;
     gsap.set('.corner-bug-stage .corner-bug-media', { clearProps: 'display,opacity' });
     var selected = sponsorSlots().indexOf(document.querySelector('.corner-bug-media.is-showing'));
     sponsorShow(Math.max(0, selected));

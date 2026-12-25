@@ -29,14 +29,14 @@ import { toApp } from './_bench';
 /** Boot one catalog variant into a hidden frame and hand back its window. */
 const HARNESS = `
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function boot(id) {
+  async function boot(id, options = {}) {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     let variant = null;
     for (const list of Object.values(CATALOG)) {
       const hit = (list || []).find((v) => v.id === id);
       if (hit) variant = hit;
     }
-    return mount(variant.create({}));
+    return mount(variant.create(options));
   }
   /** Boot any template into a hidden frame. */
   async function mount(tpl) {
@@ -335,7 +335,7 @@ test('the match state groups move independently and refuse illegal moves', async
     w.noacgDispatch('final');
     const settled = groups();
 
-    // The result group is one-way: a match does not un-finish, so the repeat is dropped.
+    // A second press of Full time is dropped.
     w.noacgDispatch('final');
     const repeatDropped = groups().result === 'final';
     return { dataMovedNothing, score: d.getElementById('f1').textContent, settled, repeatDropped };
@@ -381,12 +381,29 @@ test('Interval and Full time leave Start clock offered, and a goal press raises 
     const scores = [d.getElementById('f1').textContent, d.getElementById('f3').textContent];
     press('final');
     const afterFinal = { clock: state().groups.clock, startOffered: startOffered() };
-    // A match does not un-finish: a goal after Full time is refused, score and all.
+    // A goal after Full time is refused, score and all.
     press('goalA');
     await sleep(200);
+    const afterFinalScore = d.getElementById('f1').textContent;
+    // Extra time (#4177): Resume play leads back to live, look and goals too, and moves no clock.
+    const look = () => ['final', 'break'].filter((name) => d.querySelector('.scoreboard-' + name)).join();
+    const looks = [look()];
+    press('interval');
+    await sleep(200);
+    looks.push(look());                       // still over, on every output
+    const resumeOffered = cm.isEventLegal(legality, 'resumePlay', state());
+    press('resumePlay');
+    await sleep(200);
+    looks.push(look());
+    const extraTime = { ...state().groups };
+    press('goalA');
+    press('interval');
+    press('goalA');
+    await sleep(200);
+    looks.push(look());                       // a goal in the interval leaves its look alone
     return {
-      afterInterval, restarted, scores, afterFinal,
-      afterFinalScore: d.getElementById('f1').textContent,
+      afterInterval, restarted, scores, afterFinal, looks, resumeOffered, extraTime, afterFinalScore,
+      extraTimeScore: d.getElementById('f1').textContent,
       goalSections: buttons.filter((b) => b.event.startsWith('goal')).map((b) => b.section + ':' + JSON.stringify(b.adjust)),
     };
   })()`);
@@ -395,7 +412,11 @@ test('Interval and Full time leave Start clock offered, and a goal press raises 
     restarted: 'running',
     scores: ['2', '1'],
     afterFinal: { clock: 'stopped', startOffered: true },
+    looks: ['final', 'final', '', 'break'],
+    resumeOffered: true,
+    extraTime: { main: 'enter', clock: 'stopped', play: 'inPlay', result: 'live' },
     afterFinalScore: '2',
+    extraTimeScore: '4',
     goalSections: ['Goal:{"f1":1}', 'Goal:{"f3":1}'],
   });
 });
@@ -500,11 +521,11 @@ test('the neutral scorebug scaffold airs no colour codes and ticks the clock it 
   expect(r['match-board'].ticked).not.toBe('0:00');
 });
 
-test('the status card walks live to the interval to full time, and refuses to walk back', async ({ page }) => {
+test('the status card walks live to the interval to full time, and Back to live leads out of full time', async ({ page }) => {
   test.setTimeout(60_000);
   await toApp(page);
   // The three states are mutually exclusive here (unlike the boards' parallel groups): a card
-  // cannot be at half time and finished at once, and a finished match cannot go back to live.
+  // cannot be at half time and finished at once. A finished match can go to extra time.
   const result = await page.evaluate(`(async () => {
     ${HARNESS}
     const { w } = await boot('sb13');
@@ -516,10 +537,22 @@ test('the status card walks live to the interval to full time, and refuses to wa
     const interval = at();
     w.noacgDispatch('final');
     const final = at();
+    await sleep(600);
+    const look = () => ['final', 'break'].filter((name) => w.document.querySelector('.scoreboard-' + name)).join();
+    const finalLook = look();
+    w.noacgDispatch('interval');
+    const afterIllegalInterval = at();
     w.noacgDispatch('resumePlay');
-    return { live, interval, final, afterIllegalResume: at() };
+    const resumed = at();
+    await sleep(600);
+    const resumedLook = look();
+    w.noacgDispatch('interval');
+    return { live, interval, final, finalLook, afterIllegalInterval, resumed, resumedLook, extraTimeInterval: at() };
   })()`);
-  expect(result).toMatchObject({ live: 'live', interval: 'interval', final: 'final', afterIllegalResume: 'final' });
+  expect(result).toMatchObject({
+    live: 'live', interval: 'interval', final: 'final', finalLook: 'final', afterIllegalInterval: 'final',
+    resumed: 'live', resumedLook: '', extraTimeInterval: 'interval',
+  });
 });
 
 test('the event card can be held on air, and cleared', async ({ page }) => {
@@ -587,7 +620,7 @@ test('long club names never change a fixed strip’s height, and never leave the
   await toApp(page);
   // The amateur half of the pack ships full club names by default, and a viewer's club may be
   // "Borussia Mönchengladbach Reserves". A scorebug that grows taller mid-match moves
-  // everything the director framed around it, so the fixed strips clip rather than wrap.
+  // everything the director framed around it, so a name wraps inside the strip's own height.
   const report = await page.evaluate(`(async () => {
     ${HARNESS}
     const LONG = 'Borussia Mönchengladbach Reserves II';
@@ -598,10 +631,29 @@ test('long club names never change a fixed strip’s height, and never leave the
     const BIG_SCORE = '188';
     const FIXED_STRIPS = ['sb05', 'sb06', 'sb07'];
     const out = [];
-    for (const id of ${JSON.stringify(SCOREBOARD_IDS)}) {
-      const { tpl, w, d, frame } = await boot(id);
+    // The strips at the other text sizes too: with less air to give, a name may be trimmed there.
+    const boards = ${JSON.stringify([...SCOREBOARD_IDS, 'sb24'])}.map((id) => [id, 1])
+      .concat(FIXED_STRIPS.flatMap((id) => [[id, 0.85], [id, 1.2]]));
+    for (const [id, typeScale] of boards) {
+      const { tpl, w, d, frame } = await boot(id, { typeScale });
+      await d.fonts.ready;
       const box = d.querySelector('.scoreboard-box');
       const before = box.getBoundingClientRect();
+      w.update(JSON.stringify({ f0: 'Borussia Mönchengladbach', f2: 'Wolverhampton Wanderers' }));
+      await sleep(150);
+      // A name that wrapped has to show every row it took: a line pinned to the one row it was
+      // drawn for sliced the second through its letters (#4176).
+      const cut = [];
+      for (const el of d.querySelectorAll('.scoreboard-team')) {
+        const cs = w.getComputedStyle(el);
+        if (typeScale === 1 && el.style.webkitLineClamp) cut.push(el.id + ' trimmed by its strip');
+        if (cs.webkitLineClamp !== 'none') continue;      // trims itself, and marks the trim
+        const range = d.createRange();
+        range.selectNodeContents(el);
+        const tops = new Set([...range.getClientRects()].filter((r) => r.width).map((r) => Math.round(r.top)));
+        const needs = tops.size * parseFloat(cs.lineHeight);
+        if (needs > el.clientHeight + 1) cut.push(el.id + ': ' + Math.round(needs) + ' px of rows in ' + el.clientHeight);
+      }
       const payload = {};
       for (const f of tpl.fields) {
         if (f.ftype === 'textfield') payload[f.field] = LONG;
@@ -610,8 +662,13 @@ test('long club names never change a fixed strip’s height, and never leave the
       w.update(JSON.stringify(payload));
       await sleep(150);
       const after = box.getBoundingClientRect();
+      // The next update carries the same names (a goal does), and must draw the same board.
+      w.update(JSON.stringify(payload));
+      await sleep(150);
       out.push({
         id,
+        cut,
+        moved: Math.round(box.getBoundingClientRect().height - after.height),
         grew: Math.round(after.height) - Math.round(before.height),
         inFrame: after.right <= 1920 && after.bottom <= 1080 && after.left >= -1 && after.top >= -1,
         fixed: FIXED_STRIPS.includes(id),
@@ -620,7 +677,9 @@ test('long club names never change a fixed strip’s height, and never leave the
     }
     return out;
   })()`);
-  const rows = report as Array<{ id: string; grew: number; inFrame: boolean; fixed: boolean }>;
+  const rows = report as Array<{ id: string; cut: string[]; moved: number; grew: number; inFrame: boolean; fixed: boolean }>;
+  expect(rows.filter((r) => r.cut.length).map((r) => `${r.id} ${r.cut.join(', ')}`)).toEqual([]);
+  expect(rows.filter((r) => r.moved !== 0).map((r) => `${r.id} moved ${r.moved}px`)).toEqual([]);
   expect(rows.filter((r) => !r.inFrame).map((r) => r.id)).toEqual([]);
   // The three fixed strips must not move at all; the growing cards may, but only a little.
   expect(rows.filter((r) => r.fixed && r.grew !== 0).map((r) => `${r.id} grew ${r.grew}px`)).toEqual([]);

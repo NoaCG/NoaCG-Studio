@@ -20,6 +20,7 @@ export function oscBlocker(cue: Pick<ShowCue, 'label' | 'source' | 'control'>, d
   if (control?.kind !== 'osc') return `${cue.label} has no OSC message.`;
   const dest = (destinations ?? []).find((d) => d.id === control.destinationId);
   if (!dest) return control.destinationId ? `${cue.label} sends to a device this production no longer has. Choose a destination.` : `${cue.label} has no destination. Choose one.`;
+  if (!dest.host.trim()) return `${dest.name} has no address yet.`;
   if (!control.address.trim()) return `${cue.label} has no OSC address.`;
   const problem = oscMessageProblem(control);
   if (problem) return `${cue.label}: ${problem}`;
@@ -77,8 +78,8 @@ export type OscOutcome =
   | { state: 'refused' | 'uncertain' | 'no-bridge'; detail: string };
 
 /** The note line after a send. "Sent" says only that it left; the cue's help says the rest. */
-export function oscNote(label: string, destination: string, outcome: OscOutcome, which: 'take' | 'out' = 'take'): string {
-  if (outcome.state === 'sent') return `✓ ${label}: ${which === 'out' ? 'On Out ' : ''}OSC sent to ${destination}`;
+export function oscNote(label: string, destination: string, outcome: OscOutcome, which: 'take' | 'out' = 'take', kind: 'OSC' | 'MIDI' = 'OSC'): string {
+  if (outcome.state === 'sent') return `✓ ${label}: ${which === 'out' ? 'On Out ' : ''}${kind} sent to ${destination}`;
   const what = which === 'out' ? `${label}, On Out` : label;
   if (outcome.state === 'uncertain') return `${what}: ${outcome.detail}`;
   return `${what} was not sent: ${outcome.detail}`;

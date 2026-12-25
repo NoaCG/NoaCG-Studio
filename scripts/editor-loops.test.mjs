@@ -379,6 +379,74 @@ test('styled entry keeps the other group running and an authored edge into Out r
   near(g.stage.opacity, 0, 'Next-to-Out finishes');
 });
 
+test('a snap in the state it stands in keeps its endless loop, and runs its call at the end once', () => {
+  for (const at of [0, .35, 5]) {
+    const data = authoredMachine(addLoop(baseline(), { repeat: -1, yoyo: true }));
+    data.machine.groups.pop(); // its loop has a range of its own, which is the other interpreter
+    data.steps[0].calls = [{ time: data.steps[0].duration, call: 'ended' }];
+    const g = graphic(data, true);
+    let ended = 0;
+    g.w.ended = () => { ended++; };
+    let now = 0;
+    const until = (time) => { while (now < time) g.w.gsap.updateRoot(now = Math.min(time, now + .02)); };
+    g.w.gsap.updateRoot(0);
+    g.w.play();
+    until(at);
+    g.w.noacgSnap(g.w.noacgMachineState().groups);
+    const landed = ended;
+    until(at + .5);
+    const seen = [g.box.x];
+    until(at + .7);
+    seen.push(g.box.x);
+    assert.ok(Math.abs(seen[1] - seen[0]) > 1, 'the loop goes on after a snap at ' + at);
+    until(at + 4);
+    assert.equal(ended, landed, 'the call does not run again after a snap at ' + at);
+    g.w.stop();
+    until(at + 8);
+    near(g.stage.opacity, 0, 'Stop takes it off');
+  }
+});
+
+test('a snap around the moment of a call that moves the data runs it once', () => {
+  for (const at of [.1, .4995, .5, .5005, .8]) {
+    const data = authoredMachine(baseline());
+    const state = data.machine.groups[1].states.find((entry) => entry.timeline);
+    state.timeline.calls = [{ time: .5, call: 'moved' }];
+    const g = graphic(data, true);
+    let moved = 0;
+    g.w.noacgDataCalls = ['moved'];
+    g.w.moved = () => { moved++; };
+    g.w.gsap.updateRoot(0);
+    g.w.play();
+    g.w.gsap.updateRoot(3);
+    const pulse = g.w.noacgDispatch('pulse');
+    g.w.gsap.updateRoot(3.01);
+    pulse.pause().time(at);
+    g.w.noacgSnap(g.w.noacgMachineState().groups);
+    g.w.gsap.updateRoot(9);
+    assert.equal(moved, 1, 'at ' + at);
+  }
+});
+
+test('Stop retires a parallel group loop, so a new Take is not driven by it', () => {
+  const g = graphic(authoredMachine(baseline()), true);
+  g.w.gsap.updateRoot(0);
+  g.w.play();
+  g.w.gsap.updateRoot(g.w.noacgGroupTl.main.startTime() + 3);
+  const pulse = g.w.noacgDispatch('pulse');
+  g.w.gsap.updateRoot(pulse.startTime() + 1.45);
+  g.w.stop();
+  g.w.gsap.updateRoot(g.w.noacgOutTimeline.startTime() + 2);
+  g.w.play();
+  const start = g.w.noacgGroupTl.main.startTime();
+  g.w.gsap.updateRoot(start + .1);
+  const held = g.score.x;
+  for (const at of [.5, 1.4, 2.2]) {
+    g.w.gsap.updateRoot(start + at);
+    near(g.score.x, held, 'the old loop is gone at ' + at);
+  }
+});
+
 test('Out follows the last painted channel across overlapping parallel groups', () => {
   const first = authoredMachine(addLoop(baseline(), { repeat: 1, yoyo: true, range: [.2, 1] }));
   const mark = first.machine.groups[1].states[1].timeline;
@@ -689,7 +757,7 @@ test('a shared operator event stops processing groups after the main Out', () =>
 
 test('known runtime upgrades preserve source, compose with E1 capabilities and keep unrelated legacy bytes', () => {
   assert.equal(createHash('sha256').update(runtime.ANIM_INTERPRETER_JS.replace(/\r\n/g, '\n')).digest('hex'),
-    '4421b68d68e03aa770c7a23b2babff74adb7ba0c14e79aa9b3c1d21fe95454fc');
+    '072a135e9261c34366b40c74130e6bba38e0d9da5e80dbfba6ea14cddac99161');
   const legacy = '/* user before */\n' + runtime.emitAnimRegion(addLoop(baseline(), { repeat: -1, yoyo: true })) + '\n/* user after */';
   assert.equal(migration.prepareOutRuntime(legacy), legacy);
   const withPivot = runtime.withAnchorRuntime(runtime.withSvgGroupRuntime(legacy));

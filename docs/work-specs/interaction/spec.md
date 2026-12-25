@@ -150,7 +150,7 @@ live: the waiting text.
   new question. A small allowance for clock difference is measured in the fixtures, not guessed.
 - **Intake**: a new operator function `audience_operator_votes(slug, round, items)`, at most 500
   items a call, with its own limits, separate from the message throttle (20 per 10 seconds per
-  production in 0035) and from viewer votes. Vote rows gain `source` (`phone` or `chat`) so the
+  production in 0035, 100 since 0179) and from viewer votes. Vote rows gain `source` (`phone` or `chat`) so the
   panel shows both counts. Read in the operator's browser like chat today, so it counts only
   while a production page is open; the panel says so.
 
@@ -658,7 +658,7 @@ build ignores them and the reverted app runs on records that carry them.
 
 **Rules** (state rules written before code; each is observable):
 
-- S1. A question has at most one result cue. `Show.resultCues` maps the question's id to that
+- S1. A question has at most one result cue (one per graphic for a vote, S16 as amended). `Show.resultCues` maps the question's id to that
   cue's id and is saved and synced with the production, so a reload, another tab and another
   operator read the same mapping.
 - S2. Add results to rundown, when the question's mapped cue still exists and its graphic still
@@ -708,6 +708,13 @@ Added after the rules review (a fresh read-only `/so`, AGREE WITH CORRECTIONS), 
 - S16. Change, then picking a graphic, when the selected question already has a result cue on
   another graphic, adds a new result cue on the picked graphic and links it; the old cue stays in
   the rundown as an ordinary cue and the note says so (coordinator decision, 2026-11-09).
+  Amended by #4093 (2026-12-24): a vote, rating or quiz keeps one result cue per graphic. The old
+  cue stays the question's too: its counts follow the vote, and every write of the result (Add
+  results, Stop's final counts, a quiz's reveal) goes to all of them at once, but for a Question the
+  operator shortened on one of the others. They are kept in `Show.voteCues` (additive optional);
+  `Show.resultCues` still names the one the next press goes to. Change back to a
+  graphic that has one updates it and adds none. A Word question, an answer and a message list keep
+  one cue, and the one Change leaves is an ordinary cue as before.
 - S6, amended: a catalog board picked under S5 is added first, with its one cue; if the result
   write after it is refused, the board and its cue stay as an ordinary graphic and the note says
   the result was not written.
@@ -870,7 +877,7 @@ fresh read-only review challenged them before the final assessment:
   A source's "votes" figure is what the server counted; a vote that changed nothing (older than one
   it holds) shows as dropped.
 - C8. Each source has its own limits. A chat vote never passes the message throttle (the intake's
-  10 in 10 seconds, the server's 20 per 10 seconds on messages). Phones keep 0035's 300 votes per
+  10 in 10 seconds, the server's 100 per 10 seconds on messages, 20 before 0179). Phones keep 0035's 300 votes per
   10 seconds a round, now counted over phone votes only, so a chat burst cannot crowd phones out;
   chat has its own ceiling of 5,000 per round in 10 seconds.
 - C9. The tally gives phone and chat apart and their sum; a result cue carries the sum. Clear
@@ -1010,7 +1017,8 @@ challenged them before the final assessment:
   locale's `[:space:]` (added after the first `/so`).
 - W3. One word per phone per question. A second send from the same phone is refused with "You have
   already sent your word."; a word cannot be changed once sent.
-- W4. Words never count against the message throttle (20 per 10 seconds per production), and the
+- W4. Words never count against the message throttle (100 per 10 seconds per production, 20 before
+  0179), and the
   message throttle no longer counts words. A Word round has its own cap, 300 words in 10 seconds,
   as phone votes have.
 - W5. A phone that sent its word shows the word instead of the box, also after a reload: the join
@@ -1104,6 +1112,6 @@ never holds words.
 
 - PostgREST caps a set-returning RPC at `max_rows` (1000 in `supabase/config.toml`, the same
   hosted), with no error: anything that must count every row of a big room counts on the server
-  and returns one value, as `audience_word_counts` does. The message list itself has this cap.
+  and returns one value, as `audience_word_counts` does. The message list is one value too, and only what changed is read (`src/audience/inboxReader.ts`).
 
 **Walk** (AC-15, phase 6): `evidence/phase-6.md`.

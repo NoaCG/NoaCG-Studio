@@ -1,8 +1,10 @@
+// runs on: dev server - the sharing walk swaps src/backend/config.ts over the network, to stand in a cloud
 // covers: src/backend/**
 //
 // Which account's library the page shows: the key naming (model/accountScope.ts) and every
 // module that stores a per-account record under it.
 // covers: src/model/{accountScope,brand}.ts
+// covers: src/components/home/{ShareWithNoacgDialog,GraphicRow}.tsx
 //
 // Restricted-network resilience (docs/GOALS.md "the SVG road"): the boot watchdog and the
 // inline connection check live in app.html, the hydration timeout in the durable store, and
@@ -21,6 +23,7 @@
 // focus
 
 import { test, expect, type Page } from '@playwright/test';
+import { conditionalUpdate } from './_cloudDocuments';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 
 // GRAPHICS ARE ACCOUNT-BOUND (src/backend/accountLibrary.ts, src/model/accountScope.ts).
@@ -115,4 +118,117 @@ test('each account sees only its own library on a shared browser', async ({ page
       return loadSpecDraft()?.styleNotes ?? null;
     }),
   ).toBe('A private style note');
+});
+
+// SHARE ONE GRAPHIC WITH NOACG (#3436 AC-6). The cloud here is a mock that keeps what is sent; the
+// database's own half (whose graphic, one copy, withdrawal) is walked in configured/account.spec.ts.
+test('one graphic is shared with NoaCG on purpose, after saying what is copied, and withdrawn', async ({ page }) => {
+  const owner = '00000000-0000-4000-8000-000000000001';
+  const user = { id: owner, aud: 'authenticated', role: 'authenticated', email: 'share@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
+  const expires = Math.floor(Date.now() / 1000) + 3600;
+  const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
+  type Row = { id: string; kind: string; body: { updatedAt?: string }; deleted: boolean };
+  const rows = new Map<string, Row>();
+  const shares = new Map<string, { note: string }>();
+  let refuse = false;
+  let refuseSaves = false;
+  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
+  await page.addInitScript(({ user, token, expires }) => {
+    if (window.top !== window) return;
+    localStorage.setItem('spx-gfx-account', user.id);
+    localStorage.setItem('sb-cloudmock-auth-token', JSON.stringify({ access_token: token, refresh_token: 'test-refresh', expires_in: 3600, expires_at: expires, token_type: 'bearer', user }));
+  }, { user, token, expires });
+  await page.route('https://cloudmock.invalid/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const respond = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }).catch(() => {});
+    if (url.pathname === '/auth/v1/user') return respond(user);
+    if (url.pathname.startsWith('/storage/v1/object/')) return respond({ Key: 'stored' });
+    if (url.pathname.startsWith('/rest/v1/rpc/review_')) {
+      if (refuse) return respond({ code: 'XX000', message: 'internal detail' }, 500);
+      const { p_graphic: id, p_version: version, p_note: note } = request.postDataJSON();
+      if (url.pathname.endsWith('/review_share') && rows.get(id)?.body.updatedAt === version) shares.set(id, { note });
+      if (url.pathname.endsWith('/review_unshare')) shares.delete(id);
+      return respond(shares.has(id) ? '2026-12-24T10:00:00+00:00' : null);
+    }
+    if (url.pathname === '/rest/v1/documents') {
+      if (request.method() === 'GET') {
+        const found = [...rows.values()].filter((row) => row.kind === url.searchParams.get('kind')?.replace('eq.', ''));
+        return respond(url.searchParams.get('select')?.includes('body,') ? found : found.map((row) => ({ id: row.id, deleted: row.deleted, updatedAt: row.body.updatedAt })));
+      }
+      if (refuseSaves) return respond({ code: 'XX000', message: 'internal detail' }, 500);
+      if (request.method() === 'POST') {
+        const row = request.postDataJSON() as Row;
+        rows.set(row.id, row);
+        return respond({ body: row.body });
+      }
+      return respond(conditionalUpdate(url, rows, request.postDataJSON()));
+    }
+    if (url.pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
+    return respond([]);
+  });
+
+  await page.goto('/app#/home/graphics');
+  await awaitDurableReady(page);
+  // An account's library refuses every write until the page has read its session.
+  await expect(page.getByRole('button', { name: 'Sync: Synced' })).toBeVisible();
+  const id = await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { doc, error } = createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Match strap', packageId: null });
+    if (error) throw new Error(error);
+    return doc.id;
+  });
+  await settleDurableWrites(page);
+  await page.reload();
+
+  const open = async () => {
+    const row = page.getByTestId(`graphic-row-${id}`);
+    await row.getByTestId('row-menu').click();
+    await page.getByTestId('share-graphic-noacg').click();
+  };
+  const dialog = page.getByTestId('share-noacg');
+
+  // It says what is copied, who sees it and for how long, and sends nothing until Share is pressed.
+  await open();
+  await expect(dialog).toContainText('NoaCG gets a copy of “Match strap” with its texts and images.');
+  await expect(dialog).toContainText('Only people at NoaCG who review graphics see it.');
+  await expect(dialog).toContainText('deleted after 12 months, or when you stop sharing or delete the graphic');
+  await expect(page.getByTestId('share-noacg-send')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(shares.size).toBe(0);
+
+  // A refusal is said in plain words and nothing claims to be shared.
+  await open();
+  await expect(page.getByTestId('share-noacg-send')).toBeEnabled();
+  await page.getByTestId('share-noacg-note').fill('the clock is hard to read');
+  refuse = true;
+  await page.getByTestId('share-noacg-send').click();
+  await expect(page.getByTestId('share-noacg-error')).toHaveText('The graphic could not be shared. Try again later.');
+  await expect(page.getByTestId('share-noacg-state')).toHaveCount(0);
+  refuse = false;
+
+  // An edit the cloud would not take is never shared as the version before it.
+  refuseSaves = true;
+  await page.evaluate(async (graphicId) => {
+    const { updateGraphic } = await __noacgImport('/src/model/library.ts');
+    updateGraphic(graphicId, { name: 'Match strap' });
+  }, id);
+  await page.getByTestId('share-noacg-send').click();
+  await expect(page.getByTestId('share-noacg-error')).toContainText('not saved to your account yet');
+  expect(shares.size).toBe(0);
+  refuseSaves = false;
+  await page.getByTestId('share-noacg-send').click();
+  await expect(page.getByTestId('share-noacg-state')).toContainText('“Match strap” has been shared since');
+  expect(shares.get(id)).toEqual({ note: 'the clock is hard to read' });
+
+  // The same place says so later, and stops it.
+  await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await open();
+  await page.getByTestId('share-noacg-stop').click();
+  await expect(page.getByTestId('share-noacg-send')).toBeVisible();
+  expect(shares.size).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog, 'Escape still closes it after the pressed button is gone').toHaveCount(0);
 });

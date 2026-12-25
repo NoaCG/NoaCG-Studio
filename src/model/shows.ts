@@ -9,6 +9,7 @@ import type { SpxTemplate, ProductionSounds } from './types';
 import { firstIndexById, type SavedGraphic } from './packets';
 import type { ProjectBrand } from './brand';
 import {
+  collected,
   collectionFields,
   externalReadOnly,
   recipeEnvelopeError,
@@ -18,6 +19,7 @@ import {
   selectionKeep,
   selectionReadOnly,
   type SelectionWrite,
+  sourceInUse,
   sourcePaths,
   withBindings,
   type BindingEntry,
@@ -39,11 +41,12 @@ import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
-import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
+import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, renamePoolGraphic, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
+import { dropRows, rewordRow } from './questionRows';
 import { scrubAudienceCues } from './quizCues';
-import { planResultCue, readResultCues, type ResultPlan, type ResultTargetKey } from './resultCues';
+import { mappedCueIds, mapResultCue, planResultCue, readResultCues, writeOtherVoteCues, type ResultPlan, type ResultTargetKey } from './resultCues';
 import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
 import { hasLiveData } from './liveDataMark';
 import { ownReaderHolds } from './ownReaderHolds';
@@ -77,7 +80,10 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
+import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
+import { practised } from './practicePage.ts';
+import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
  * One prepared, orderable data row of a production — "what airs next", not a graphic.
@@ -102,11 +108,11 @@ export interface ShowCue {
    *  `control` = a one-shot control cue (docs/work-specs/osc-control-cues/spec.md D2): its message
    *  is `control`, its `sourceId` is '', and it never goes on air. Read the kind only through
    *  ./controlCue.ts `cueKind`. */
-  source?: 'playout' | 'control';
+  source?: 'playout' | 'ograf' | 'control';
   /** ADDITIVE OPTIONAL, its own `v` (docs/work-specs/osc-control-cues/spec.md D2). A control cue's
    *  message, read only through ./controlCue.ts `readControl`; one this build cannot read makes the
    *  cue read-only (`controlReadOnly`). Every other write keeps it byte for byte. */
-  control?: ControlRecord | { v?: unknown; [later: string]: unknown };
+  control?: ControlRecord | HeldControlV1 | WantedFileV1 | { v?: unknown; [later: string]: unknown };
   /** ADDITIVE OPTIONAL. How long after an All together folder's Take this cue goes, in ms (0 to
    *  10000), so a lighting cue can land with a graphic's animation. Read only through
    *  ./showFolders.ts `togetherDelayMs`; a graphic or OSC cue in an All together folder honours it,
@@ -186,6 +192,11 @@ export interface MessageReceipt {
   /** An answer wall only: the answer each card line was written from and the card its words made
    *  then, in line order, so a rewrite can tell a card the operator retyped (control/answerStaging.ts). */
   cards?: { id: string; card: string }[];
+  /** A Questions and answers' top list only: the message each row was written from and its words then,
+   *  in row order. `fields` is then each row's question and upvotes in turn (model/questionRows.ts). */
+  rows?: { id: string; text: string }[];
+  /** A question's lower third only: which of `fields` holds its upvotes. */
+  upvotes?: string;
 }
 
 /** What a timed cue does when its time is up: play its layer off, take the next graphic cue in the
@@ -299,11 +310,14 @@ export type PlayoutMediaKind = 'movie' | 'still' | 'audio';
 export interface PlayoutItem {
   id: string;
   /** The system whose library owns the item. Absent on older CasparCG records. */
-  adapter?: 'casparcg' | 'vmix' | 'obs';
+  adapter?: 'casparcg' | 'vmix' | 'obs' | 'ograf';
   /** ADDITIVE OPTIONAL, only on an `obs` item: the browser source in OBS that shows the graphic
    *  (`name` is the graphic's own name, which the take sends), and the scene it is driven in. Set
    *  when the item is picked From OBS... (docs/work-specs/bridge-obs-adapter/spec.md, Setup step 5). */
   obs?: { scene: string; source: string };
+  /** ADDITIVE OPTIONAL, only on an `ograf` item: where the graphic (`name` is its id on the server)
+   *  plays, and its manifest as the server gave it (./ografItem.ts). Its cues are `source: 'ograf'`. */
+  ograf?: OgrafItemData;
   kind: 'template' | 'media';
   /** The server's own name: a template id as it lists templates, a clip name as it lists media. */
   name: string;
@@ -409,10 +423,10 @@ export interface FeedShowSource {
 }
 
 /**
- * A LOCAL FILE source (issue #2184): a CSV or .xlsx file on the operator's computer, linked in
+ * A LOCAL FILE source (issue #2184): a CSV, .xlsx, .txt or .json file on the operator's computer, linked in
  * Chrome's file picker and re-read while the production page is open (control/fileSource.ts). The
  * record holds only the file's name, format and shape; the handle that reads it is this browser's,
- * kept in its IndexedDB under the source's id (control/fileHandles.ts), so another computer asks
+ * kept in its IndexedDB (control/fileHandles.ts), so another computer asks
  * for the file again. Its paths are `file.<id>.…`. The server tick never reads it.
  */
 export interface FileShowSource {
@@ -420,9 +434,22 @@ export interface FileShowSource {
   kind: 'file';
   label: string;
   config: {
+    /** The file's name; for a chosen sheet or a JSON file something more, which no page may take for a
+     *  file's name (control/fileSource.ts `fileChoice`). */
     name: string;
-    format: 'csv' | 'xlsx';
+    /** The file's own name, when `name` is not it. */
+    file?: string;
+    format: 'csv' | 'xlsx' | 'text' | 'json';
+    /** The workbook's sheet, by name. Absent on a source saved before one could be chosen: the first. */
+    sheet?: string;
+    /** A JSON file's is `values`: its lists are named below. */
     shape: SheetShowSource['config']['shape'];
+    /** A JSON file's settings, as a connector's registration holds them (control/externalSource.ts
+     *  `readFileSettings`): a later `v` or recipe `v` is held read-only. */
+    v?: number;
+    configRevision?: number;
+    lists?: Record<string, 'lines' | 'schedule' | 'credits'>;
+    mapping?: SourceRecipe | { v: number; [later: string]: unknown };
   };
   paused?: boolean;
   /** A file never feeds Messages. */
@@ -565,6 +592,9 @@ export interface Show {
    *  (docs/AUDIO_TIMELINE_LOUDNESS_PLAN.md §3.5). Absent = -23 (EBU R128). Changing it changes no
    *  level already set; Normalize all applies it. */
   loudnessTarget?: number;
+  /** ADDITIVE OPTIONAL (#974). Warn once Another system has sent nothing for this long, in ms
+   *  (control/feedQuiet.ts). Absent = never. It decides a warning alone, never what is on air. */
+  feedQuietMs?: number;
   /** THE OBS SCENES SWITCH (docs/work-specs/obs-scenes/spec.md D1, OS1a R2): folders may be OBS
    *  scenes, and a publish carries them (control/hostedControl.ts `OutputPayload.scenes`).
    *  ADDITIVE OPTIONAL: absent = off, and nothing about scenes shows or publishes. */
@@ -656,6 +686,15 @@ export interface Show {
    *  rundown", remembered like `wordTarget` (control/answerStaging.ts, issue #3425). ADDITIVE
    *  OPTIONAL; absent = not chosen yet. */
   wallTarget?: string;
+  /** Where a Questions and answers' chosen question goes, and its top list (control/questionStaging.ts,
+   *  audience-question-types AC-6): apart from `messageTarget`, so a question never lands on a card
+   *  with no upvotes nor a message on the questions' own. ADDITIVE optional, kept off the published
+   *  record like `wallTarget`. */
+  questionTarget?: string;
+  questionBoardTarget?: string;
+  /** The rounds of deleted Questions and answers. Their messages stay under Earlier questions, and one
+   *  rejected there still has to leave its cues. ADDITIVE optional, kept off the published record. */
+  pastQaRounds?: string[];
   /** Which Join card "Add Join card to rundown" fills: the pool graphic id the operator chose when
    *  the production had several, or picked from the Join picker (control/audiencePickers.ts
    *  `planJoinCue`). ADDITIVE OPTIONAL; absent = not chosen, and a production with one Join card
@@ -665,6 +704,10 @@ export interface Show {
    *  the production so a reload, another tab and another operator update the same cue. ADDITIVE
    *  OPTIONAL; absent = no result staged. */
   resultCues?: Record<string, string>;
+  /** Every cue a vote, rating or quiz has had its result put on, one per graphic: `voteCueKey` to
+   *  the Question last written there (model/resultCues.ts, #4093). All of them follow the vote.
+   *  ADDITIVE OPTIONAL. */
+  voteCues?: Record<string, string>;
   /** The production's QUESTION LIST (model/questions.ts; docs/work-specs/interaction/spec.md): the
    *  questions the operator prepares and puts live on phones, in the operator's order. ADDITIVE
    *  OPTIONAL; absent = none written. Read through `showQuestions`, which drops damaged entries and
@@ -935,14 +978,12 @@ export function createShowNamedChecked(name: string): { show: Show; error: strin
   return { show, error: saveAll(all) };
 }
 
-/** Personal rehearsal copy. Internal identifiers are production-scoped, so retaining them
- * keeps every folder, source and profile reference intact, as existing conflict copies do. */
-export function duplicateShowChecked(sourceId: string): { show: Show | null; error: string | null } {
-  const source = loadShows().find(s => s.id === sourceId);
-  if (!source) return { show: null, error: 'That production no longer exists.' };
+/** A copy of a production as a record of its own: a new id, unpublished and in no team. Internal
+ *  identifiers are production-scoped, so retaining them keeps every folder, source and profile
+ *  reference intact, as existing conflict copies do. */
+function unpublishedCopy(source: Show): Show {
   const copy = structuredClone(source);
   copy.id = uuid();
-  copy.name = `${source.name} copy`;
   copy.updatedAt = nowIso();
   delete copy.teamId;
   delete copy.hostedSlug;
@@ -954,6 +995,31 @@ export function duplicateShowChecked(sourceId: string): { show: Show | null; err
   delete copy.outputOpenedAt;
   delete copy.ownReaderStops;
   delete copy.deleted;
+  return copy;
+}
+
+/** Personal rehearsal copy. */
+export function duplicateShowChecked(sourceId: string): { show: Show | null; error: string | null } {
+  const source = loadShows().find(s => s.id === sourceId);
+  if (!source) return { show: null, error: 'That production no longer exists.' };
+  const copy = unpublishedCopy(source);
+  copy.name = `${source.name} copy`;
+  const all = loadAllShows();
+  all.push(copy);
+  return { show: copy, error: saveAll(all) };
+}
+
+/** A whole production from another library of this browser (the sign-in move,
+ *  components/home/bringProduction.ts) as a record of this one, in one write. `graphicIds` names each
+ *  pool graphic's record in THIS library by pool id; a graphic it leaves out keeps no link, because
+ *  the old one names a record this library does not hold. */
+export function adoptShowChecked(source: Show, graphicIds: ReadonlyMap<string, string>): { show: Show; error: string | null } {
+  const copy = unpublishedCopy(source);
+  for (const graphic of copy.graphics) {
+    const id = graphicIds.get(graphic.id);
+    if (id) graphic.graphicId = id;
+    else delete graphic.graphicId;
+  }
   const all = loadAllShows();
   all.push(copy);
   return { show: copy, error: saveAll(all) };
@@ -1001,6 +1067,9 @@ export function addGraphicToShow(
 ): { shows: Show[]; error: string | null } {
   if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), error: 'That show no longer exists.' };
   const entries = opts?.graphicId && !opts.pick && !opts.defaultCue ? (graphicById(opts.graphicId)?.entries ?? []) : [];
+  // The one selection change an add may make: the recipes of a picture graphic that moves aside name
+  // it by its new name. Each pass sets it to exactly what the rename made of the record it reads.
+  const allowed: SelectionWrite = { cues: new Map() };
   // One write through the checked envelope, so an add obeys what every rundown write does (OBS scene
   // separation among them) and its stamps share one time.
   return patchShowChecked(showId, (show, at) => {
@@ -1019,9 +1088,10 @@ export function addGraphicToShow(
     // With a folder held, the cues go in it (#3394), or the add is refused as a drop there would be.
     const refused = seeds.length && opts?.into !== undefined ? newCueIntoRefusal(show, seeds[0], opts.into) : null;
     if (refused) return refused;
+    delete allowed.collections;
     if (place.rename) {
-      const moved = show.graphics[place.rename.index];
-      show.graphics[place.rename.index] = { ...moved, name: place.rename.name, template: { ...moved.template, name: place.rename.name } };
+      renamePoolGraphic(show, place.rename.index, place.rename.name);
+      if (show.collections) allowed.collections = JSON.stringify(show.collections);
     }
     // Adding again replaces the copy's design as it always has (an explicit act; the wizard's re-import
     // review names what a new version does not carry over). It is a copy-truth design write, so it
@@ -1060,7 +1130,7 @@ export function addGraphicToShow(
       if (opts?.into !== undefined) landCuesOfGraphicInto(show, seeds, opts.into);
     }
     return true;
-  });
+  }, false, allowed);
 }
 
 /** Several cues of one graphic into the folder held. An All together folder takes one cue of a graphic
@@ -1406,7 +1476,7 @@ export function setSceneAirCues(showId: string, read: (() => ReadonlySet<string>
 function separationDeps(show: Show): { freeLayer: (graphics: Show['graphics']) => number; guard: SceneCopyGuard } {
   let air: ReadonlySet<string> | null = null;
   return {
-    freeLayer: (graphics) => nextFreeLayer([...graphics, ...(show.playoutItems ?? []).filter((i) => i.kind === 'template' && i.adapter !== 'obs')]),
+    freeLayer: (graphics) => nextFreeLayer([...graphics, ...(show.playoutItems ?? []).filter((i) => i.kind === 'template' && casparRouted(i))]),
     guard: (cue) => {
       air ??= sceneAirCues.get(show.id)?.() ?? new Set();
       return sceneCopyRefusal(cue, air.has(cue.id));
@@ -1568,7 +1638,8 @@ export function seedValues(fields: SpxTemplate['fields']): Record<string, string
 /** The playout item a cue drives, when it is that kind of cue. */
 export function playoutItemOf(show: Pick<Show, 'playoutItems'>, cue: Pick<ShowCue, 'sourceId' | 'source'>): PlayoutItem | null {
   if (!isServerCue(cue)) return null;
-  return show.playoutItems?.find((i) => i.id === cue.sourceId) ?? null;
+  const item = show.playoutItems?.find((i) => i.id === cue.sourceId);
+  return item && sourceMatches(cue, item) ? item : null;
 }
 
 export function productionPlayoutSystem(
@@ -1581,8 +1652,9 @@ export function productionPlayoutSystem(
   for (const cue of show.cues ?? []) {
     if (!isServerCue(cue)) continue;
     const adapter = playoutItemOf(show, cue)?.adapter;
-    // An OBS cue plays beside either server and says nothing about which one this production uses.
-    if (adapter === 'obs') continue;
+    // An OBS or OGraf cue plays beside either server and says nothing about which one this
+    // production uses; nor does an OGraf cue whose item is gone.
+    if (adapter === 'obs' || adapter === 'ograf' || isOgrafCue(cue)) continue;
     if (adapter === 'vmix') vmixCues = true;
     else {
       serverCues = true;
@@ -1624,7 +1696,7 @@ export function addShowCue(
     const cue: ShowCue = {
       id,
       sourceId,
-      ...(item ? { source: 'playout' as const } : {}),
+      ...(item ? { source: cueSourceOf(item) } : {}),
       label: seed?.label?.trim() || (source ? source.name : item!.name),
       values: { ...(source ? seedValues(source.template.fields) : seedPlayoutValues(item!)), ...(seed?.values ?? {}) },
       ...(seed?.note ? { note: seed.note } : {}),
@@ -1674,8 +1746,39 @@ export function addHttpCue(showId: string, after?: string, into?: string): { sho
   return addControlCue(showId, 'HTTP cue', emptyHttpControl(), after, into);
 }
 
-/** Replace a control cue's message (OSC or HTTP) with `control`, as the editor holds it. Refused for
- *  a cue this build cannot read, and for anything that is not a control record it reads. */
+/** Append a MIDI cue (issue #3151): one message through NoaCG Bridge. */
+export function addMidiCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  return addControlCue(showId, 'MIDI cue', emptyMidiControl(), after, into);
+}
+
+/** Append a Companion cue (docs/work-specs/companion-cues/spec.md D2), for the Companion the
+ *  production's last such cue presses. */
+export function addCompanionCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  const addresses = (loadShows().find((s) => s.id === showId)?.cues ?? []).flatMap((c) => {
+    const control = shownControl(c.control);
+    return control?.kind === 'companion' ? [control.address] : [];
+  });
+  return addControlCue(showId, 'Companion cue', emptyCompanionControl(addresses[addresses.length - 1]), after, into);
+}
+
+/** Move Companion: every cue of the production that presses a button of the Companion at `from` presses
+ *  the same button at `to`, in one write. A locked one stays locked. */
+export function setCompanionAddress(showId: string, from: string, to: string): { shows: Show[]; error: string | null } {
+  const moved = new Map<string, ControlRecord | HeldControlV1>();
+  for (const cue of loadShows().find((s) => s.id === showId)?.cues ?? []) {
+    const control = shownControl(cue.control);
+    if (control?.kind !== 'companion' || control.address !== from) continue;
+    const next = { ...control, address: to };
+    moved.set(cue.id, readLocked(cue.control) ? holdControl(next) : next);
+  }
+  return patchShowChecked(showId, (show) => {
+    for (const cue of show.cues ?? []) if (moved.has(cue.id)) cue.control = structuredClone(moved.get(cue.id)!);
+    return moved.size > 0;
+  }, false, undefined, undefined, undefined, undefined, undefined, new Map([...moved].map(([id, control]) => [id, JSON.stringify(control)])));
+}
+
+/** Replace a control cue's message (OSC, HTTP, MIDI or Companion) with `control`, as the editor holds it. A locked
+ *  cue stays locked, its tests forgotten. Refused for a cue this build cannot read, and for anything that is not a control record it reads. */
 export function setCueControl<C extends ControlRecord>(
   showId: string,
   cueId: string,
@@ -1686,22 +1789,75 @@ export function setCueControl<C extends ControlRecord>(
   kind?: C['kind'],
 ): { shows: Show[]; error: string | null } {
   let control: ControlRecord;
+  const stored = loadShows().find((s) => s.id === showId)?.cues?.find((c) => c.id === cueId)?.control;
+  const locked = !!readLocked(stored);
   if (typeof change === 'function') {
-    const current = readControl(loadShows().find((s) => s.id === showId)?.cues?.find((c) => c.id === cueId)?.control);
+    const current = shownControl(stored);
     if (!current) return { shows: loadShows(), error: 'This cue is no longer in the production.' };
     if (kind && current.kind !== kind) return { shows: loadShows(), error: 'This cue changed kind, so the edit was not saved.' };
     control = change(current as C);
   } else control = change;
   const read = readControl(control);
   if (!read) return { shows: loadShows(), error: 'This cue’s message could not be read.' };
-  const bytes = JSON.stringify(read);
+  const bytes = JSON.stringify(locked ? holdControl(read) : read);
   return patchShowChecked(showId, (show) => {
     const cue = show.cues?.find((c) => c.id === cueId);
     if (!cue || !isControlCue(cue)) return 'This cue is no longer in the production.';
-    if (controlReadOnly(cue)) return CONTROL_KEPT;
+    if (controlReadOnly(cue) && !readLocked(cue.control)) return CONTROL_KEPT;
+    if (!!readLocked(cue.control) !== locked) return 'This cue was just tested or changed elsewhere, so the edit was not saved.';
     cue.control = JSON.parse(bytes) as ControlRecord;
     return true;
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, bytes]]));
+}
+
+/** A locked cue's `which` message was sent by its Send test: note it, and unlock the cue when that was
+ *  the last test it needed (./heldCue.ts). `test` is what left, so a cue changed since stays locked.
+ *  This and `allowLockedCues` are the only writes that unlock. */
+export function recordCueTest(showId: string, cueId: string, which: ControlVerb, test: HeldTestSent): { shows: Show[]; error: string | null } {
+  if (practised !== null) return { shows: loadShows(), error: NOT_IN_PRACTICE };
+  const after = (show: Show | undefined) => {
+    const held = readLocked(show?.cues?.find((c) => c.id === cueId)?.control);
+    return held && unlockedBy(held, which, test, show?.oscDestinations);
+  };
+  const next = after(loadShows().find((s) => s.id === showId));
+  const changed = 'The cue changed while it was being tested, so it stays locked. Test it again.';
+  if (!next) return { shows: loadShows(), error: changed };
+  const bytes = JSON.stringify(next);
+  return patchShowChecked(showId, (show) => {
+    const cue = show.cues?.find((c) => c.id === cueId);
+    if (!cue || JSON.stringify(after(show)) !== bytes) return changed;
+    cue.control = JSON.parse(bytes) as ControlRecord;
+    return true;
+  }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, bytes]]));
+}
+
+/** A pretend answer proves nothing about the real equipment, so a practice page opens no lock and fills no
+ *  file (docs/work-specs/practice-run/spec.md Q7). */
+const NOT_IN_PRACTICE = 'This cannot be done in practice.';
+
+/** THE LOCKED CUES A PERSON ALLOWED (docs/work-specs/agent-whole-show/spec.md L8), as one write: each
+ *  becomes an ordinary cue. `seen` is what the list showed; one that is no longer that, or goes somewhere
+ *  else by now, refuses the whole press, so nobody allows a message they did not read. */
+export function allowLockedCues(showId: string, seen: readonly SeenCue[]): { shows: Show[]; error: string | null } {
+  const changed = 'A locked cue changed while you were reading, so none was allowed.';
+  const shows = loadShows();
+  if (practised !== null) return { shows, error: NOT_IN_PRACTICE };
+  const now = shows.find((s) => s.id === showId);
+  const bytes = new Map<string, string>();
+  for (const s of seen) {
+    const message = allowedBy(now?.cues?.find((c) => c.id === s.cueId)?.control, s, now?.oscDestinations);
+    if (!message) return { shows, error: changed };
+    bytes.set(s.cueId, JSON.stringify(message));
+  }
+  return patchShowChecked(showId, (show) => {
+    for (const s of seen) {
+      const cue = show.cues?.find((c) => c.id === s.cueId);
+      const message = allowedBy(cue?.control, s, show.oscDestinations);
+      if (!cue || !message || JSON.stringify(message) !== bytes.get(s.cueId)) return changed;
+      cue.control = message;
+    }
+    return seen.length > 0;
+  }, false, undefined, undefined, undefined, undefined, undefined, bytes);
 }
 
 /** Add or change one of the production's OSC destinations, by id. */
@@ -1780,6 +1936,50 @@ export function addPlayoutItem(
   return { shows: result.shows, cueId: result.cueIds[0] ?? null };
 }
 
+/** The production's entry for this item of the server's library: the one that is there, or a new one. */
+function playoutItemEntry(show: Show, item: Omit<PlayoutItem, 'id' | 'layer'> & { layer?: number }, output: { channel: number; layer: number } | undefined): PlayoutItem {
+  const items = show.playoutItems ?? [];
+  let entry = items.find((i) => (i.adapter ?? 'casparcg') === (item.adapter ?? 'casparcg') && i.kind === item.kind && i.name === item.name &&
+    // One graphic can sit in OBS as two sources: each is its own item.
+    i.obs?.scene === item.obs?.scene && i.obs?.source === item.obs?.source);
+  if (!entry) {
+    // The output's layer is taken only on the output's own channel; no channel means that one.
+    const avoid = output && (item.channel ?? output.channel) === output.channel ? output.layer : undefined;
+    const caspar = casparRouted(item);
+    entry = { ...item, id: uuid(), layer: caspar ? item.layer ?? defaultItemLayer(item, show, items, avoid) : 0 };
+    if (!caspar) delete entry.channel;
+    show.playoutItems = [...items, entry];
+  } else {
+    if (item.fields && !entry.fields?.length) entry.fields = item.fields;
+    // An item saved before the server's kind was kept learns it the next time it is picked.
+    if (item.mediaKind && !entry.mediaKind) entry.mediaKind = item.mediaKind;
+  }
+  return entry;
+}
+
+/** THE FILE FOR A WANTED CLIP OR SOUND (docs/work-specs/agent-whole-show/spec.md C2): the row that asked for
+ *  it becomes an ordinary cue on `item`, in the same place, with its label, note and folder. */
+export function fillWantedFile(
+  showId: string,
+  cueId: string,
+  item: Omit<PlayoutItem, 'id' | 'layer'> & { layer?: number },
+  { output }: { output?: { channel: number; layer: number } } = {},
+): { shows: Show[]; error: string | null } {
+  if (practised !== null) return { shows: loadShows(), error: NOT_IN_PRACTICE };
+  return patchShowChecked(showId, (show) => {
+    const cue = show.cues?.find((c) => c.id === cueId);
+    if (!cue || !readWanted(cue.control)) return 'This cue no longer waits for a file.';
+    const entry = playoutItemEntry(show, item, output);
+    cue.sourceId = entry.id;
+    cue.source = cueSourceOf(entry);
+    cue.values = seedPlayoutValues(entry);
+    delete cue.control;
+    delete cue.delayMs;
+    const folder = show.folders?.find((f) => f.id === cue.folderId);
+    return (folder && folderMode(folder) === 'through' && throughRefusal(cue, show.playoutItems ?? [], show.cues?.filter((c) => c !== cue && c.folderId === folder.id))) || true;
+  }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, 'null']]));
+}
+
 /** Append a picker batch in one production edit, reusing each file's stable pool entry. `into` puts
  *  the batch's cues last in that folder, the one held, in the batch's order (#3398); a batch any of
  *  whose cues a drop there would refuse is refused whole, with that drop's sentence. */
@@ -1792,26 +1992,11 @@ export function addPlayoutItems(
   const { shows, error } = patchShowChecked(showId, (show) => {
     if (!batch.length) return false;
     for (const item of batch) {
-      const items = show.playoutItems ?? [];
-      let entry = items.find((i) => (i.adapter ?? 'casparcg') === (item.adapter ?? 'casparcg') && i.kind === item.kind && i.name === item.name &&
-        // One graphic can sit in OBS as two sources: each is its own item.
-        i.obs?.scene === item.obs?.scene && i.obs?.source === item.obs?.source);
-      if (!entry) {
-        // The output's layer is taken only on the output's own channel; no channel means that one.
-        const avoid = output && (item.channel ?? output.channel) === output.channel ? output.layer : undefined;
-        const caspar = casparRouted(item);
-        entry = { ...item, id: uuid(), layer: caspar ? item.layer ?? defaultItemLayer(item, show, items, avoid) : 0 };
-        if (!caspar) delete entry.channel;
-        show.playoutItems = [...items, entry];
-      } else {
-        if (item.fields && !entry.fields?.length) entry.fields = item.fields;
-        // An item saved before the server's kind was kept learns it the next time it is picked.
-        if (item.mediaKind && !entry.mediaKind) entry.mediaKind = item.mediaKind;
-      }
+      const entry = playoutItemEntry(show, item, output);
       const cue: ShowCue = {
         id: uuid(),
         sourceId: entry.id,
-        source: 'playout',
+        source: cueSourceOf(entry),
         label: entry.name.split('/').pop() || entry.name,
         values: seedPlayoutValues(entry),
       };
@@ -1829,6 +2014,88 @@ export function addPlayoutItems(
     return true;
   });
   return { shows: error ? loadShows() : shows, cueIds: error ? [] : cueIds, error };
+}
+
+/** What a write on an OGraf item changes: the item, and the typed values it carries on its cues. */
+type OgrafEdit = { item: PlayoutItem; typed: Map<string, TypedValues | null> };
+
+/** One write on an OGraf server's graphic and its cues' typed values, in the typed writer's door
+ *  (`typedFrozen`): allowed for exactly the bytes planned on this read, or refused. */
+function patchOgraf(showId: string, plan: (show: Show) => OgrafEdit | string | null, land: (show: Show, edit: OgrafEdit) => string | null): { shows: Show[]; error: string | null } {
+  const first = readEditable().find((s) => s.id === showId && !s.deleted);
+  const planned = first ? plan(first) : null;
+  if (!planned) return { shows: loadShows(), error: null };
+  if (typeof planned === 'string') return { shows: loadShows(), error: planned };
+  const bytes = new Map([...planned.typed].map(([id, typed]) => [id, typed && JSON.stringify(typed)] as const));
+  const { shows, error } = patchShowChecked(showId, (show) => land(show, planned) ?? true, false, undefined, bytes);
+  return { shows: error ? loadShows() : shows, error };
+}
+
+/**
+ * A GRAPHIC ON THE STUDIO'S OGRAF SERVER, put in the rundown with one cue on it
+ * (docs/work-specs/bridge-ograf-cues/spec.md, "Adding a graphic"). The same graphic again is one more
+ * cue on the item that is there: its place stays and its definition is refreshed, each cue keeping the
+ * values whose field still exists. `into` as in `addPlayoutItems`.
+ */
+export function addOgrafGraphic(
+  showId: string,
+  graphic: { id: string; name?: string; manifest: OgrafItemData['manifest']; place?: OgrafPlace },
+  { into }: { into?: string } = {},
+): { shows: Show[]; cueId: string | null; error: string | null } {
+  const refusal = ografManifestRefusal(graphic.manifest);
+  if (refusal) return { shows: loadShows(), cueId: null, error: refusal };
+  const itemId = uuid();
+  const cueId = uuid();
+  const done = patchOgraf(showId, (show) => {
+    const there = show.playoutItems?.find((i) => isOgrafItem(i) && i.name === graphic.id);
+    const item: PlayoutItem = there
+      ? { ...there, ograf: { ...there.ograf, manifest: graphic.manifest } }
+      : { id: itemId, adapter: 'ograf', kind: 'template', name: graphic.id, layer: OGRAF_NO_LAYER, ograf: { ...graphic.place, manifest: graphic.manifest } };
+    const typed = there ? carriedCues(show, item, there) : new Map<string, TypedValues | null>();
+    return { item, typed: typed.set(cueId, ografStartValues(item)) };
+  }, (show, { item, typed }) => {
+    const items = show.playoutItems ?? [];
+    show.playoutItems = items.some((i) => i.id === item.id) ? items.map((i) => (i.id === item.id ? item : i)) : [...items, item];
+    show.cues = [...(show.cues ?? []), { id: cueId, sourceId: item.id, source: 'ograf', label: graphic.name?.trim() || graphic.id, values: {} }];
+    landTyped(show, typed);
+    if (into === undefined) return null;
+    const refused = placeRefusal(show, { cueIds: [cueId] }, { into });
+    if (refused) return refused === PLACE_GONE ? FOLDER_GONE : refused;
+    landNewCueInto(show, [cueId], into);
+    return null;
+  });
+  return { ...done, cueId: done.error ? null : cueId };
+}
+
+/** Take the server's newer definition of an OGraf graphic (Update fields): every value whose field
+ *  still exists is kept, and a new field takes its default. */
+export function setOgrafManifest(showId: string, itemId: string, manifest: OgrafItemData['manifest']): { shows: Show[]; error: string | null } {
+  const refusal = ografManifestRefusal(manifest);
+  if (refusal) return { shows: loadShows(), error: refusal };
+  return patchOgraf(showId, (show) => {
+    const there = show.playoutItems?.find((i) => i.id === itemId);
+    if (!isOgrafItem(there)) return 'This graphic was removed.';
+    const item = { ...there, ograf: { ...there.ograf, manifest } };
+    return { item, typed: carriedCues(show, item, there) };
+  }, (show, { item, typed }) => {
+    show.playoutItems = (show.playoutItems ?? []).map((i) => (i.id === item.id ? item : i));
+    landTyped(show, typed);
+    return null;
+  });
+}
+
+/** Choose where an OGraf graphic plays. `held` is why it may not move now, or null: a cue of it is
+ *  up, or may be (control/ografCues.ts `ografMoveRefusal`), and Out would then look elsewhere. */
+export function setOgrafPlace(showId: string, itemId: string, place: OgrafPlace, held: string | null): { shows: Show[]; error: string | null } {
+  if (held) return { shows: loadShows(), error: held };
+  if (!completePlace(place)) return { shows: loadShows(), error: 'Choose where this plays.' };
+  return patchShowChecked(showId, (show) => {
+    const item = show.playoutItems?.find((i) => i.id === itemId);
+    if (!isOgrafItem(item) || !item.ograf) return 'This graphic was removed.';
+    const { rendererId, renderTarget, rendererName, targetName } = place;
+    item.ograf = { rendererId, renderTarget: { ...renderTarget }, rendererName, targetName, manifest: item.ograf.manifest };
+    return true;
+  });
 }
 
 /** The range a CasparCG channel number lives in, here and in Settings -> Playout. A studio with
@@ -1888,25 +2155,28 @@ export function setCueImageFit(showId: string, cueId: string, imageFit: 'fit' | 
  *  overwritten. */
 export function fillPlayoutItemFacts(
   showId: string,
-  facts: ReadonlyMap<string, { mediaKind?: PlayoutMediaKind; frames?: number; fps?: number }>,
+  facts: ReadonlyMap<string, ItemFacts>,
 ): Show[] {
   return patchShow(showId, (show) => {
     let changed = false;
-    for (const item of show.playoutItems ?? []) {
-      const f = facts.get(item.id);
-      if (!f || item.kind !== 'media') continue;
-      if (f.mediaKind && !item.mediaKind) {
-        item.mediaKind = f.mediaKind;
-        changed = true;
-      }
-      if (f.frames && f.fps && !(item.frames && item.fps)) {
-        item.frames = f.frames;
-        item.fps = f.fps;
-        changed = true;
-      }
-    }
+    show.playoutItems = show.playoutItems?.map((item) => {
+      const next = withItemFacts(item, facts.get(item.id));
+      changed ||= next !== item;
+      return next;
+    });
     return changed;
   });
+}
+
+/** What a playout server tells of a file. */
+export interface ItemFacts { mediaKind?: PlayoutMediaKind; frames?: number; fps?: number }
+
+/** A pool item with what was learnt of its file, where the item does not say already. */
+export function withItemFacts(item: PlayoutItem, f: ItemFacts | undefined): PlayoutItem {
+  if (!f || item.kind !== 'media') return item;
+  const kind = f.mediaKind && !item.mediaKind ? { mediaKind: f.mediaKind } : null;
+  const length = f.frames && f.fps && !(item.frames && item.fps) ? { frames: f.frames, fps: f.fps } : null;
+  return kind || length ? { ...item, ...kind, ...length } : item;
 }
 
 /**
@@ -2144,6 +2414,13 @@ export function setCueSelection(
   }, true, { cues: new Map([[cueId, bytes]]) });
 }
 
+/** What a cue's typed data is declared by: its pool graphic's package, or the manifest an OGraf
+ *  server's graphic was added with. */
+function cueDeclaration(show: Show, cue: ShowCue): unknown {
+  if (isGraphicCue(cue)) return show.graphics.find((g) => g.id === cue.sourceId)?.template.ograf;
+  return ografDeclaration(playoutItemOf(show, cue));
+}
+
 /**
  * THE TYPED WRITER (docs/work-specs/playout-ograf-contract/spec.md, E1.2a): the one write that turns
  * a cue's typed data on or off. On, the cue's native strings are read through its graphic's declared
@@ -2171,15 +2448,13 @@ export function setCueTyped(
       if (!envelope) return { error: 'This cue’s typed data cannot be read.' };
       // A declared value the typed form removed stays removed (E2.1): its old string is not brought
       // back from before On, so Off then On never resurrects it.
-      const graphic = isGraphicCue(cue) ? show.graphics.find((g) => g.id === cue.sourceId) : undefined;
-      const declared = readOgrafDeclared(ograf ?? graphic?.template.ograf);
+      const declared = readOgrafDeclared(ograf ?? cueDeclaration(show, cue));
       const removed = new Set(declared.status === 'ok' && declared.fields ? (declared.fields.properties ?? []).map((p) => p.key).filter((k) => !Object.prototype.hasOwnProperty.call(envelope.values, k)) : []);
       const kept = Object.fromEntries(Object.entries(cue.values).filter(([k]) => !removed.has(k)));
       return { typed: null, values: { ...kept, ...nativeOf(envelope) }, receipt: null };
     }
     if (cue.typed !== undefined) return null;
-    const graphic = isGraphicCue(cue) ? show.graphics.find((g) => g.id === cue.sourceId) : undefined;
-    const declared = readOgrafDeclared(ograf ?? graphic?.template.ograf);
+    const declared = readOgrafDeclared(ograf ?? cueDeclaration(show, cue));
     if (declared.status !== 'ok' || !declared.fields) return { error: 'This cue’s graphic declares no typed data.' };
     // The schema's declared defaults fill what the strings did not say, once, here (E2.1): never
     // again when the form reopens, so a value the operator removes stays removed. What still does
@@ -2336,25 +2611,29 @@ export function setCueShortcut(showId: string, cueId: string, value: string | nu
  */
 export function setShowCues(
   showId: string,
-  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string }>,
+  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number; hotkey?: string; typed?: TypedValues; typedArgs?: TypedArgs }>,
 ): { shows: Show[]; error: string | null } {
-  let error: string | null = null;
-  const shows = patchShow(showId, (show) => {
+  // Named before the write, so the typed gate allows these cues these bytes and nothing else.
+  const ids = cues.map(() => uuid());
+  const typedWrite = new Map(cues.flatMap((c, i) => (c.typed ? [[ids[i], JSON.stringify(c.typed)] as const] : [])));
+  return patchShowChecked(showId, (show) => {
     const bySource = new Map(show.graphics.map((g) => [g.id, g]));
     const missing = cues.find((c) => !bySource.has(c.sourceId));
-    if (missing) {
-      error = `The cue "${missing.label}" points at a graphic that is not in the pool.`;
-      return false;
-    }
-    show.cues = cues.map((c) => {
+    if (missing) return `The cue "${missing.label}" points at a graphic that is not in the pool.`;
+    show.cues = cues.map((c, i) => {
       const source = bySource.get(c.sourceId)!;
       return {
-        id: uuid(),
+        id: ids[i],
         sourceId: c.sourceId,
         label: c.label.trim() || source.name,
         values: { ...seedValues(source.template.fields), ...(c.values ?? {}) },
         ...(c.note ? { note: c.note } : {}),
         ...(accentColor(c.accentColor) ? { accentColor: accentColor(c.accentColor) } : {}),
+        ...(c.auto ? { auto: { ...c.auto } } : {}),
+        ...(c.delayMs ? { delayMs: c.delayMs } : {}),
+        ...(c.hotkey ? { hotkey: c.hotkey } : {}),
+        ...(c.typed ? { typed: structuredClone(c.typed) } : {}),
+        ...(c.typedArgs ? { typedArgs: structuredClone(c.typedArgs) } : {}),
       };
     });
     // A pack carries no folders, so the new rundown is in none, and a folder left naming no cue goes,
@@ -2362,8 +2641,7 @@ export function setShowCues(
     if (show.folders) show.folders = show.folders.filter((f) => f.empty !== true);
     pruneShowFolders(show);
     return true;
-  });
-  return { shows, error };
+  }, false, undefined, typedWrite);
 }
 
 /** Move a cue one slot up or down the rundown. One step never splits a folder (./showFolders.ts
@@ -3029,14 +3307,10 @@ export function setOwnReaderStops(showId: string, edit: { add?: readonly string[
   });
 }
 
-/** Whether a collection recipe reads a source (E7.2b): a use though no field binds it. */
-const collected = (show: Pick<Show, 'collections'>, sourceId: string): boolean =>
-  (show.collections ?? []).some((c) => c && typeof c === 'object' && c.sourceId === sourceId);
-
 /** Drop the sources nothing reads, except one registered for its agent. */
 function pruneSources(show: Show): void {
   if (!show.sources) return;
-  const sources = show.sources.filter((s) => (s.kind === 'external' && s.registered) || s.inbox || collected(show, s.id) || sourcePaths(show.bindings, s.id).length > 0);
+  const sources = show.sources.filter((s) => sourceInUse(show, s));
   if (sources.length > 0) show.sources = sources;
   else delete show.sources;
 }
@@ -3088,7 +3362,8 @@ export function connectShowSource(
 }
 
 /**
- * CONNECT DATA's one confirmation for a CONNECTOR (docs/work-specs/playout-api-mapping/spec.md,
+ * CONNECT DATA's one confirmation for a CONNECTOR, or for a JSON file, which holds the same
+ * settings (docs/work-specs/playout-api-mapping/spec.md,
  * E5.2): the registration, new or reused with its new configuration (the recipe), and the reviewed
  * mapping, in one write. Called by control/connectorReview.ts `connectConnector` only, which builds
  * the configuration and lets through only a recipe `readSourceRecipe` reads (no other key can sit
@@ -3102,7 +3377,7 @@ export function connectShowSource(
  */
 export function connectConnectorSource(
   showId: string,
-  source: Extract<ShowSource, { kind: 'external' }>,
+  source: ExternalShowSource | FileShowSource,
   entries: BindingEntry[],
   fence: string | null,
 ): { shows: Show[]; error: string | null; refused: BindingEntry[] } {
@@ -3110,18 +3385,19 @@ export function connectConnectorSource(
   const result = patchShowChecked(showId, (show) => {
     const at = show.sources?.findIndex((s) => s.id === source.id) ?? -1;
     const existing = at < 0 ? null : show.sources![at];
-    if (existing && (existing.kind !== 'external' || externalReadOnly(existing))) return 'This connector was set up by a later version, so it is read-only here.';
-    if ((existing ? JSON.stringify(existing.config) : null) !== fence) return 'This connector changed while the review was open. Read it again.';
+    const noun = source.kind === 'file' ? 'file' : 'connector';
+    if (existing && (existing.kind !== source.kind || externalReadOnly(existing))) return `This ${noun} was set up by a later version, so it is read-only here.`;
+    if ((existing ? JSON.stringify(existing.config) : null) !== fence) return `This ${noun} changed while the review was open. Read it again.`;
     // This build writes only a registration and recipe of its own versions, made for this source
     // and its config revision (the outputs' own grammar is connectorReview's `readSourceRecipe`).
-    if (externalReadOnly(source)) return 'This build cannot save a connector of a later version.';
+    if (externalReadOnly(source)) return `This build cannot save a ${noun} of a later version.`;
     const { v, configRevision, mapping } = (source.config ?? {}) as { v?: unknown; configRevision?: unknown; mapping?: unknown };
-    if (v !== 1 || typeof configRevision !== 'number' || !Number.isInteger(configRevision) || configRevision < 1) return 'This connector has no configuration this build reads.';
+    if (v !== 1 || typeof configRevision !== 'number' || !Number.isInteger(configRevision) || configRevision < 1) return `This ${noun} has no configuration this build reads.`;
     const problem = mapping === undefined || mapping === null ? null : recipeEnvelopeError(mapping, source.id, configRevision);
     if (problem) return `This mapping cannot be saved: ${problem}.`;
     const before = JSON.stringify([show.bindings, show.sources]);
     // A reused source keeps its Pause and id; its name and configuration are the review's.
-    const next = existing ? { ...existing, label: source.label.trim() || existing.label, config: source.config } : source;
+    const next = existing ? { ...existing, label: source.label.trim() || existing.label, config: source.config } as ShowSource : source;
     show.sources = existing ? show.sources!.map((s, i) => (i === at ? next : s)) : [...(show.sources ?? []), next];
     refused = applyBindings(show, entries).refused;
     pruneSources(show);
@@ -3274,11 +3550,14 @@ export function showQuestions(show: Pick<Show, 'questions'>): ShowQuestion[] {
 export function setShowQuestions(
   showId: string,
   edit: (list: ShowQuestion[]) => ShowQuestion[] | string,
+  /** The round of a Questions and answers this edit deletes, kept in `pastQaRounds`. */
+  pastQaRound?: string,
 ): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     const next = edit(readQuestions(show.questions));
     if (typeof next === 'string') return next;
     if (JSON.stringify(next) === JSON.stringify(readQuestions(show.questions))) return false;
+    if (pastQaRound) show.pastQaRounds = [...new Set([...(show.pastQaRounds ?? []), pastQaRound])];
     if (next.length > 0) show.questions = next;
     else delete show.questions;
     return true;
@@ -3300,6 +3579,36 @@ export function setShowWordHidden(showId: string, questionId: string, key: strin
     // W6, W11: off every cue that carries the question's words, on the record this write lands on.
     const scrubbed = scrubAudienceCues(show);
     return listed || scrubbed;
+  }, true);
+}
+
+/**
+ * Take these audience messages off every cue filled from one, in ONE rebased write: the fields the
+ * message filled are emptied, its upvotes with them, and the cue no longer names it; a top list loses
+ * the row and closes up. What hiding a Questions and answers' question does (audience-question-types
+ * AC-5, AC-6). A cue on air keeps what it showed until Update.
+ */
+export function emptyMessageCues(showId: string, messageIds: ReadonlySet<string>): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    let changed = false;
+    for (const cue of show.cues ?? []) {
+      if (dropRows(cue, messageIds)) changed = true;
+      if (!cue.stagedFrom || !messageIds.has(cue.stagedFrom.candidateId)) continue;
+      cue.values = { ...cue.values, ...Object.fromEntries(cue.stagedFrom.fields.map((f) => [f, ''])) };
+      delete cue.stagedFrom;
+      changed = true;
+    }
+    return changed;
+  }, true);
+}
+
+/** Write these messages' new words (by id) on every top list row still holding the old ones, in ONE
+ *  rebased write (model/questionRows.ts). A record write; nothing airs. */
+export function rewordQuestionRows(showId: string, bodies: ReadonlyMap<string, string>): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    let changed = false;
+    for (const cue of show.cues ?? []) for (const [id, body] of bodies) if (rewordRow(cue, id, body)) changed = true;
+    return changed;
   }, true);
 }
 
@@ -3345,7 +3654,7 @@ export function setShowJoinPage(showId: string, patch: { title?: string; waiting
  * card's cues (model/joinCues.ts `planJoinCue`) still applies after that.
  */
 function sampleCue(show: Show, adopt: string | null | undefined): ShowCue | undefined {
-  if (!adopt || Object.values(readResultCues(show.resultCues)).includes(adopt)) return undefined;
+  if (!adopt || mappedCueIds(show).has(adopt)) return undefined;
   const cue = show.cues?.find((c) => c.id === adopt);
   const graphic = cue && show.graphics.find((g) => g.id === cue.sourceId);
   return graphic && untouchedSeed(cue as ShowCue & Record<string, unknown>, graphic.name, seedValues(graphic.template.fields)) ? cue : undefined;
@@ -3359,7 +3668,8 @@ function sampleCue(show: Show, adopt: string | null | undefined): ShowCue | unde
  * it cannot take them. `chosen` is a graphic the operator just picked, remembered in the same
  * write; `adopt` is a cue already on that graphic (a catalog board's seeded cue) to use as the
  * result cue instead of adding one. `closeOnly` (Stop, S7) writes only into an existing result cue
- * and never adds. Only result values are written (S9). Nothing airs: this writes the record.
+ * and never adds. Only result values are written (S9). A vote's cues on other graphics get the same
+ * result in the same write (#4093). Nothing airs: this writes the record.
  */
 export function stageShowResult(
   showId: string,
@@ -3451,7 +3761,8 @@ export function stageShowResult(
       if (receipt) held.stagedFrom = { ...receipt, fields: [...receipt.fields] };
       else delete held.stagedFrom;
     }
-    show.resultCues = { ...readResultCues(show.resultCues), [questionId]: cue.id };
+    mapResultCue(show, questionId, cue.id, opts.target);
+    writeOtherVoteCues(show, questionId, cue.id, (fields, html) => opts.valuesFor(fields, html, show), opts.target);
     // An explicit pick is remembered, whether it added a cue or landed on the one already there (S5).
     if (opts.chosen && opts.remember !== false && takes(show.graphics.find((g) => g.id === opts.chosen)?.template.fields ?? [])) show[opts.target ?? 'resultTarget'] = opts.chosen;
     return true;
@@ -3908,6 +4219,9 @@ export function deleteShow(showId: string): Show[] {
 /** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). Answers
  *  the tombstones it dropped, so what was kept for them can go too (audience/localAudience.ts). */
 export function purgeOldShowTombstones(beforeIso: string): Array<{ id: string; updatedAt: string }> {
+  // An ordinary page does it: the purge is announced once, and what this browser keeps for those
+  // productions' audience goes with it, which a practice page has only a copy of.
+  if (practised !== null) return [];
   const all = loadAllShows();
   const kept = all.filter((s) => !s.deleted || s.updatedAt >= beforeIso);
   if (kept.length === all.length) return [];
@@ -3921,6 +4235,16 @@ export function setShowLoudnessTarget(showId: string, target: number | null): Sh
     if ((show.loudnessTarget ?? null) === target) return false;
     if (target === null) delete show.loudnessTarget;
     else show.loudnessTarget = target;
+    return true;
+  });
+}
+
+/** How long Another system may be quiet before the warning; null for never. */
+export function setFeedQuiet(showId: string, ms: number | null): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if ((show.feedQuietMs ?? null) === ms) return false;
+    if (ms === null) delete show.feedQuietMs;
+    else show.feedQuietMs = ms;
     return true;
   });
 }

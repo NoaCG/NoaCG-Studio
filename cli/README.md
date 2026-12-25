@@ -22,7 +22,7 @@ agent uses -
 Whichever you pick, the `noacg-graphic` skill is the same text: what a NoaCG graphic must expose,
 and the loop to get there. It is the contract, not design guidance.
 
-Connecting NoaCG Playout to a CasparCG server is a different tool, **NoaCG Bridge**, downloaded
+Connecting NoaCG Playout to CasparCG, vMix or OBS is a different tool, **NoaCG Bridge**, downloaded
 from [noacg.studio/tools](https://noacg.studio/tools#bridge) (the newest Bridge release
 on the repository's [Releases page](https://github.com/NoaCG/NoaCG-Studio/releases/latest)).
 It is not about authoring, has its own version number, and needs nothing from this package.
@@ -98,7 +98,7 @@ npx @noacg/cli scaffold --type scoreboard --design neutral --name "Football scor
 #  (the html is named after the GRAPHIC, not the folder: the name's spaces become underscores)
 npx @noacg/cli validate ./football-scoreboard --screenshots ./shots
 npx @noacg/cli inspect ./football-scoreboard
-npx @noacg/cli login                  # once per machine: a scoped key that can only create graphics in your library
+npx @noacg/cli login                  # once per machine: a key for this machine; the page you allow it on lists what it can do
 npx @noacg/cli save ./football-scoreboard
 ```
 
@@ -119,10 +119,13 @@ npx @noacg/cli save ./football-scoreboard
 | `pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...` | Several graphics as ONE package - layers plus an optional rundown of cues. With one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`) makes a cue per row. `--save` validates them and sends the package to your NoaCG Home, where it waits on Home → Productions with an Install button that creates the production; `--out` writes it as a file for the Import a package card. With `--save`, `--share --license cc-by-4.0 --shown-as S --description D` also sends it for review to Community packs, without cues, when you want it shared. |
 | `docs [topic]` | The skill's reference texts. |
 | `mcp [--root <dir>] [--no-save]` | The same verbs as an MCP server over stdio, held to one folder and without `save` if you ask for it ([MCP](#mcp)). |
-| `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The key can only create graphics in your library; revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
+| `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The consent page lists what the key can do: save graphics and productions, and read your profile and your productions. It can never publish or put anything on air by itself: playing a rehearsal needs your Allow on the production page (`operate`). Revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
 | `logout [--local]` / `whoami` | Revoke + forget this machine's key / show which key is held and whether it is still valid. |
+| `productions [<name\|id>]` | Your productions and your teams', with what is on air in each; with a name, one production's graphics, its rundown with every cue's texts, and what is on air. It only reads: it cannot play, stop or publish. A key from before this command needs `login` once more. |
+| `operate ask "<production>"`, then `operate take\|retake\|update\|next\|out "<cue>"`, `operate action "<graphic>" "<control>" [value]`, `operate all-out`, `operate`, `operate stop` | Your agent plays a REHEARSAL of a production you have open and have not published. You press Allow once on that page; then it works until you press Stop agent there. The page's Setup menu, Agents, lists every press. Nothing goes on air. |
 | `save <dir\|zip>... [--name N] [--folder F] [--no-bench]` | Validate (gate + bench), refuse on errors, then put the graphics in your NoaCG library in one delivery and print each `#/graphic/<id>` link. All of them arrive or none; running the same command again after an interruption resumes it and never saves a second copy. Save = the library, never a production. |
 | `bridge [--port 8899] [--origin URL]… [--no-open] [--quiet]` | NoaCG Bridge: hold the AMCP socket a browser cannot, on a loopback-only HTTP surface the NoaCG page speaks the playout protocol to. It opens a link that pairs your browser with one click; binds `127.0.0.1` and refuses anything else; refuses origins that are not your NoaCG. Leave it running. `caspar agent` is its old name and still runs it. |
+| `companion [--address 127.0.0.1:8000] [--page N]` | The buttons of a Bitfocus Companion on your network: each one's page, row, column, text and page name, as a Companion cue names them. `--json` for an agent to pick from. It reads and never presses. |
 | `caspar status\|send\|play\|stop [--server HOST] [--amcp-port 5250]` | The same AMCP with no browser at all: check a server, send one command, or put a production's output URL on a channel (`play --url <output URL> --channel 1 --layer 20`). |
 
 Add `--json` to any command for one JSON object on stdout. Exit codes: 0 clean, 1 findings or
@@ -173,7 +176,8 @@ graphics. This shape is about 590 tokens against about 1,160 for the seven-tool 
 The teaching is in the skill, which loads only when a graphic is being made.
 
 `bridge` and `caspar` are deliberately not MCP tools: they drive live playout hardware, which is
-an operator's decision rather than an authoring agent's.
+an operator's decision rather than an authoring agent's. `companion` reads the network around your
+computer, so it is a terminal command too.
 
 ## Develop
 

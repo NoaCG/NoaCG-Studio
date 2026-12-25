@@ -1,8 +1,13 @@
 {
   "note": "Advisor findings seen and accepted. Regenerate with `node scripts/supabase-advisors.mjs --update-baseline`. Each entry is accepted because of its lint CLASS - the reasons live in ACCEPTED_CLASSES in that script. Re-recording accepts everything currently reported, so read the diff before committing one.",
   "recordedAt": "2026-12-08",
-  "count": 285,
+  "count": 309,
   "entries": {
+    "anon_security_definer_function_executable_public_audience_changes_p_slug text, p_since timestamp with time zone": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.audience_changes(p_slug text, p_since timestamp with time zone)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_changes`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "anon_security_definer_function_executable_public_audience_clear_results_p_slug text, p_question text": {
       "name": "anon_security_definer_function_executable",
       "level": "WARN",
@@ -308,6 +313,11 @@
       "level": "WARN",
       "detail": "Function `public.host_view_by_slug(p_presenter_slug text)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/host_view_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "anon_security_definer_function_executable_public_pack_request_state_": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.pack_request_state()` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/pack_request_state`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "anon_security_definer_function_executable_public_panel_claim_p_slug text, p_page text, p_where text, p_label text": {
       "name": "anon_security_definer_function_executable",
       "level": "WARN",
@@ -382,6 +392,36 @@
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
       "detail": "Function `public.admin_user_suspended(p_user uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/admin_user_suspended`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_agent_pass_allow_p_pass uuid, p_page text": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.agent_pass_allow(p_pass uuid, p_page text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_pass_allow`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_agent_pass_beat_p_pass uuid, p_page text, p_had integer, p_state jsonb, p_result jsonb": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.agent_pass_beat(p_pass uuid, p_page text, p_had integer, p_state jsonb, p_result jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_pass_beat`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_agent_pass_end_p_pass uuid, p_reason text": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.agent_pass_end(p_pass uuid, p_reason text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_pass_end`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_agent_pass_look_p_production uuid": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.agent_pass_look(p_production uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_pass_look`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_agent_pass_record_p_production uuid, p_after uuid, p_press integer": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.agent_pass_record(p_production uuid, p_after uuid, p_press integer)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_pass_record`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_audience_changes_p_slug text, p_since timestamp with time zone": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.audience_changes(p_slug text, p_since timestamp with time zone)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/audience_changes`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "authenticated_security_definer_function_executable_public_audience_clear_results_p_slug text, p_question text": {
       "name": "authenticated_security_definer_function_executable",
@@ -803,6 +843,36 @@
       "level": "WARN",
       "detail": "Function `public.is_team_member(p_team uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/is_team_member`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "authenticated_security_definer_function_executable_public_pack_request_cancel_p_id uuid": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.pack_request_cancel(p_id uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/pack_request_cancel`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_pack_request_decide_p_id uuid, p_state text, p_reason text, p_pack uuid": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.pack_request_decide(p_id uuid, p_state text, p_reason text, p_pack uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/pack_request_decide`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_pack_request_list_": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.pack_request_list()` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/pack_request_list`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_pack_request_open_p_open boolean": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.pack_request_open(p_open boolean)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/pack_request_open`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_pack_request_send_p_show text, p_kinds text[], p_content text, p_look text": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.pack_request_send(p_show text, p_kinds text[], p_content text, p_look text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/pack_request_send`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_pack_request_state_": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.pack_request_state()` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/pack_request_state`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "authenticated_security_definer_function_executable_public_panel_claim_p_slug text, p_page text, p_where text, p_label text": {
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
@@ -872,6 +942,21 @@
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
       "detail": "Function `public.public_system_notice()` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/public_system_notice`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_review_share_p_graphic uuid, p_version text, p_note text": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.review_share(p_graphic uuid, p_version text, p_note text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/review_share`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_review_share_state_p_graphic uuid": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.review_share_state(p_graphic uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/review_share_state`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_review_unshare_p_graphic uuid": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.review_unshare(p_graphic uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/review_unshare`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "authenticated_security_definer_function_executable_public_show_accepts_p_show uuid": {
       "name": "authenticated_security_definer_function_executable",
@@ -982,6 +1067,21 @@
       "name": "rls_enabled_no_policy",
       "level": "INFO",
       "detail": "Table \\`public.agent_operations\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_agent_passes": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.agent_passes\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_agent_presses": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.agent_presses\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_agent_review_feedback": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.agent_review_feedback\\` has RLS enabled, but no policies exist"
     },
     "rls_enabled_no_policy_public_agent_review_items": {
       "name": "rls_enabled_no_policy",
@@ -1118,6 +1218,16 @@
       "level": "INFO",
       "detail": "Table \\`public.moderators\\` has RLS enabled, but no policies exist"
     },
+    "rls_enabled_no_policy_public_pack_request_settings": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.pack_request_settings\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_pack_requests": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.pack_requests\\` has RLS enabled, but no policies exist"
+    },
     "rls_enabled_no_policy_public_panel_codes": {
       "name": "rls_enabled_no_policy",
       "level": "INFO",
@@ -1177,6 +1287,16 @@
       "name": "rls_enabled_no_policy",
       "level": "INFO",
       "detail": "Table \\`public.template_admin\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_unused_files": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.unused_files\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_unused_files_check": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.unused_files_check\\` has RLS enabled, but no policies exist"
     },
     "rls_enabled_no_policy_public_usage_daily": {
       "name": "rls_enabled_no_policy",

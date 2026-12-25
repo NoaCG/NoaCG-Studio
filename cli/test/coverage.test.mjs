@@ -29,7 +29,8 @@ import { canonicalJson, sourceDigest } from '../dist/digest.js';
 import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MAX_UPDATES, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS, tickerLabelProblem } from '../dist/coverage.js';
 import { zipPathFor } from '../dist/commands/record.js';
 import { standingsProblem } from '../dist/standings.js';
-import { earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
+import { LOST_SHARE, pictureTextProblems, settledTexts } from '../dist/pictureText.js';
+import { copies, earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
 
 const exec = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -77,11 +78,12 @@ test('the digest is the sources, not their key order, line endings or asset orde
   assert.equal(sourceDigest(withThumbnail), a, 'a thumbnail is never a new version');
 });
 
-test('a long value is about 1.7 times its sample and ends on a whole word', () => {
+test('a long value is about 1.7 times its sample and ends on the sample\'s own last word', () => {
   const v = longer('Senior Correspondent');
   assert.ok(v.length >= Math.ceil('Senior Correspondent'.length * 1.7), v);
   assert.ok(v.startsWith('Senior Correspondent '), v);
-  assert.ok(/(Senior|Correspondent)$/.test(v), v);
+  assert.equal(longer('Got a question for the panel?'), 'Got a question for the panel? Got a question panel?', 'a sentence that just stops reads as one the graphic cut');
+  for (const one of ['Senior Correspondent', 'Weekend for two in Lapland', 'News']) assert.ok(longer(one).endsWith(` ${one.split(' ').at(-1)}`), longer(one));
   assert.equal(longer('one\ntwo').split('\n').length, 2, 'each line of a list grows, the line count stays');
   assert.ok(longer('').length > 10, 'an empty sample still gets a long value');
   // #1246: a `Label | value` line grows its label, to at least LONG_LABEL_MIN characters, and
@@ -96,6 +98,12 @@ test('a long value is about 1.7 times its sample and ends on a whole word', () =
   assert.match(longer('Home | 2 | 1'), /^Home( Home)+ \| 2 \| 1$/, 'every cell after the label is kept as it is');
   assert.ok(longer('| 15').startsWith('| 15 '), 'a line with no label grows as plain text');
   assert.equal(longer('Senior Correspondent'), longer('Senior Correspondent', 1.7, 0), 'a plain text has no floor');
+  // A later name or title grows as well, and a time in front stays a time (#769).
+  const [time, talk, room] = longer('10:30 | Opening words | A2').split(' | ');
+  assert.deepEqual([time, room], ['10:30', 'A2']);
+  assert.ok(talk.length >= 32 && talk.startsWith('Opening words '), talk);
+  assert.match(longer('Speaker | Maya Berg | FIN'), /^Speaker .{24,} \| Maya Berg .*Berg \| FIN$/);
+  assert.match(longer('12 | Yes'), /^12 \| Yes .*Yes$/, 'the only word grows');
 });
 
 test('stress keys map by id first, then by field order, and say what they could not place', () => {
@@ -257,6 +265,22 @@ test('ticker coverage grows the stories but keeps the category once, including a
   assert.equal(reversed.valueSets.empty.f0, fields[0].value);
 });
 
+test('values for the presses reach every press, step and Out, and leave the sample alone (#769)', () => {
+  const fields = [
+    { field: 'f0', ftype: 'textfield', title: 'Prize', value: 'Best film' },
+    { field: 'f1', ftype: 'textfield', title: 'Winner', value: '' },
+  ];
+  const input = { type: 'other', html: '', fields, defaults: defaultsOf(fields), buttons: [{ event: 'reveal', label: 'Reveal' }], stepCount: 2 };
+  const { valueSets, renders, worked } = coveragePlan({ ...input, pressed: { f1: 'Anna' } });
+  assert.deepEqual([worked, valueSets.sample.f1, valueSets.pressed.f0, valueSets.pressed.f1], ['pressed', '', 'Best film', 'Anna']);
+  for (const name of ['event-reveal', 'next-2', 'update', 'out', 'out-end', 'take-2']) assert.equal(renders.find((r) => r.name === name).values, 'pressed', name);
+  assert.equal(renders.find((r) => r.name === 'take').values, 'sample');
+  const given = coveragePlan({ ...input, pressed: { f0: 'Best song' } }).renders.find((r) => r.name === 'update');
+  assert.equal(given.ops[0].value, longer('Best song'), 'an update grows the value the graphic holds');
+  const plain = coveragePlan(input);
+  assert.deepEqual([plain.worked, plain.valueSets.pressed, plain.renders.find((r) => r.name === 'event-reveal').values], ['sample', undefined, 'sample']);
+});
+
 test('the plan covers every value set on both grounds, every event, step, update and Out', () => {
   const buttons = [{ event: 'goalHome', label: 'Goal home' }, { event: 'final', label: 'Final' }];
   const plan = coveragePlan({
@@ -355,7 +379,8 @@ test('an image field with no picture of its own shows the test picture in the lo
   // A guest lower third's photo field starts empty, and coverage showed it empty in every frame.
   const fields = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Sam Reyes' }, { field: 'f1', ftype: 'filelist', title: 'Photo', value: '' }];
   const plan = coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1 });
-  assert.equal(plan.valueSets.long.f1, fixturePhoto());
+  assert.equal(plan.valueSets.long.f1, fixturePhoto('f1'));
+  assert.match(plan.notes.join(' '), /photo in Photo is coverage's own test picture/, 'and says whose picture that is');
   assert.equal(plan.valueSets.sample.f1, '', 'the sample is the package as authored');
   assert.equal(plan.valueSets.empty.f1, '', 'and the empty set shows the look without a picture');
   // A filelist for video stays empty, and so does a field the brief left empty on purpose.
@@ -368,7 +393,7 @@ test('an image field with no picture of its own shows the test picture in the lo
   const many = [{ ...fields[1], extension: `png${'\tgif'.repeat(40)}\tmp4` }, { field: 'f2', ftype: 'filelist', title: 'Logo', value: '', extension: `png${'\tgif'.repeat(40)}, .JPG` }];
   const long = coveragePlan({ fields: many, defaults: defaultsOf(many), buttons: [], stepCount: 1 });
   assert.equal(long.valueSets.long.f1, '', 'a list holding mp4 is not a picture field');
-  assert.equal(long.valueSets.long.f2, fixturePhoto(), 'a list of picture extensions is');
+  assert.equal(long.valueSets.long.f2, fixturePhoto('f2'), 'a list of picture extensions is');
 });
 
 test('a list is shot at its most items too, a decimal leader first (#1251)', () => {
@@ -514,7 +539,7 @@ test('a frame the last review closed and that looks the same keeps its verdict, 
   const [ha, hb] = ['a', 'b'].map((x) => x.repeat(64));
   const fix = 'fixed: the score no longer overlaps the crest';
   const last = { ...reviewed([]), frames: [{ file: a, verdict: 'ok', sha256: ha }, { file: b, verdict: ` ${fix} `, sha256: hb, sameSince: 2 }, { file: c, verdict: 'the title clips', sha256: 'not a hash' }] };
-  assert.deepEqual(earlierFrames(last), [{ file: a, sha256: ha, verdict: 'ok', sameSince: 0 }, { file: b, sha256: hb, verdict: fix, sameSince: 2 }, { file: c, sha256: null, verdict: '', sameSince: 0 }], 'an open verdict closes nothing, and only a real hash is a picture');
+  assert.deepEqual(earlierFrames(last), [{ file: a, sha256: ha, verdict: 'ok', sameSince: 0, seenAs: [{ file: a, ago: 1 }] }, { file: b, sha256: hb, verdict: fix, sameSince: 2, seenAs: [{ file: b, ago: 1 }] }, { file: c, sha256: null, verdict: '', sameSince: 0, seenAs: [{ file: c, ago: 1 }] }], 'an open verdict closes nothing, and only a real hash is a picture');
   assert.deepEqual(earlierFrames({ format: 'other', frames: [] }), []);
   assert.deepEqual(earlierFrames(null), []);
   // b is drawn as before and was closed then: carried, with the verdict that closed it, so a fix
@@ -526,6 +551,70 @@ test('a frame the last review closed and that looks the same keeps its verdict, 
   assert.deepEqual(reviewProblems({ review: handed, coverage: COVERAGE, digest: DIGEST }), [], 'a carried verdict closes its frame');
   assert.equal(reviewSummary(handed).fixed, 1, 'a carried fix is still counted as a fix');
   assert.deepEqual(reviewSummary(handed).verdicts.map((v) => [v.carried ?? false, v.sameSince ?? 0]), [[false, 0], [true, 3], [false, 1]], 'the record says which verdicts were carried and how long each picture had been the same');
+});
+
+// One picture drawn for several states (a press that leaves the frame as it was) cost a look for
+// each of them, and agents stopped before the end (#4053).
+test('a picture drawn twice byte for byte is listed once, with every state it stands for', () => {
+  const [ha, hb] = ['a', 'b'].map((x) => x.repeat(64));
+  const drawn = (hashes) => Object.entries(hashes).map(([file, sha256]) => ({ file, sha256, shows: `state of ${file}` }));
+  const frames = drawn({ 'sample.jpg': ha, 'goal.jpg': hb, 'pause.jpg': ha });
+  assert.deepEqual([...copies(frames)], [['pause.jpg', 'sample.jpg']]);
+  assert.deepEqual([...copies([{ file: 'x' }, { file: 'y' }])], [], 'a frame with no hash is never a copy');
+  const review = reviewFor(DIGEST, frames);
+  assert.deepEqual(review.frames, [
+    { file: 'sample.jpg', sha256: ha, standsFor: [{ file: 'sample.jpg', shows: 'state of sample.jpg' }, { file: 'pause.jpg', shows: 'state of pause.jpg' }], verdict: '' },
+    { file: 'goal.jpg', sha256: hb, verdict: '' },
+  ]);
+  const coverage = { digest: DIGEST, frames: [{ file: 'sample.jpg' }, { file: 'goal.jpg' }, { file: 'pause.jpg', sameAs: 'sample.jpg' }] };
+  const closed = (r) => ({ ...r, frames: r.frames.map((f) => ({ ...f, verdict: 'ok' })) });
+  assert.deepEqual(reviewProblems({ review: closed(review), coverage, digest: DIGEST }), [], 'one verdict closes both states');
+  assert.match(reviewProblems({ review, coverage }).join(), /2 frame\(s\) left open: sample\.jpg, goal\.jpg/);
+  // Only coverage says what is a copy: a frame the review drops by itself is still missing, and so
+  // is a copy of a frame that is no listed one.
+  assert.match(reviewProblems({ review: closed(review), coverage: { ...coverage, frames: coverage.frames.map(({ file }) => ({ file })) } }).join(), /no verdict for 1 frame\(s\): pause\.jpg/);
+  assert.match(reviewProblems({ review: closed(review), coverage: { ...coverage, frames: [...coverage.frames, { file: 'late.jpg', sameAs: 'gone.jpg' }, { file: 'loop.jpg', sameAs: 'loop.jpg' }] } }).join(), /no verdict for 2 frame\(s\): late\.jpg, loop\.jpg/);
+  assert.deepEqual(reviewSummary(closed(review)).verdicts[0], { file: 'sample.jpg', verdict: 'ok', standsFor: ['sample.jpg', 'pause.jpg'] });
+
+  // The next coverage. Every state drawn as it was closed: carried, also under another name.
+  const same = (hashes, last) => new Map(earlierFrames(last).filter((e) => hashes[e.file] === e.sha256).map((e) => [e.file, { verdict: e.verdict, sameSince: e.sameSince + 1, seenAs: e.seenAs }]));
+  const apart = { 'sample.jpg': 'c'.repeat(64), 'goal.jpg': hb, 'pause.jpg': ha };
+  const next = reviewFor(DIGEST, drawn(apart), same(apart, closed(review))).frames;
+  assert.deepEqual(next.map((f) => [f.file, f.verdict, f.seenAs]), [['sample.jpg', '', undefined], ['goal.jpg', 'ok', undefined], ['pause.jpg', 'ok', [{ file: 'sample.jpg', ago: 1 }]]]);
+  // A goal that stopped drawing now looks like the sample. Nobody judged that, so it is open.
+  const dead = { 'sample.jpg': ha, 'goal.jpg': ha, 'pause.jpg': ha };
+  const [only, ...rest] = reviewFor(DIGEST, drawn(dead), same(dead, closed(review))).frames;
+  assert.equal(rest.length, 0);
+  assert.equal(only.verdict, '', 'a state that only now looks like this has no verdict to keep');
+  assert.equal(only.carried, undefined);
+});
+
+test('a stand-in picture that covers a text or pushes it out of the frame is a problem (#4054)', () => {
+  const read = (text, more = {}) => ({ text, outside: 0, covered: {}, hidden: 0, slots: [], x: 10, y: 10, opacity: 1, ...more });
+  const title = 'Best Nordic Short';
+  const values = [title, 'Salt Road | Ida\nLow Tide | Emil'];
+  const judge = (reads, ...without) => pictureTextProblems(reads, without, values);
+  const covered = read(title, { covered: { f4: 0.62, f5: 0.2 }, hidden: 0.62 });
+  assert.deepEqual(judge([covered], [read(title)]), [{ text: title, key: 'f4', share: 0.62 }]);
+  assert.deepEqual(judge([read(title, { covered: { f4: LOST_SHARE / 2 } })], [read(title)]), [], 'a graze is not a loss');
+  // What the slot shows until its picture comes is replaced on purpose; the operator's words are not.
+  const inSlot = (text) => read(text, { covered: { f4: 1 }, hidden: 1, slots: ['f4'] });
+  assert.deepEqual(judge([inSlot('PHOTO'), inSlot('SR')], [read('PHOTO'), read('SR')]), []);
+  assert.deepEqual(judge([inSlot('SALT ROAD')], [read('SALT ROAD')]).map((p) => p.text), ['SALT ROAD'], 'a caption the picture lies over');
+  // A photo that fills the box of the whole layout: the operator's title lies above it, the label under it.
+  assert.deepEqual(judge([inSlot('LIVE'), read(title, { slots: ['f4'] })], [read('LIVE'), read(title)]).map((p) => p.text), ['LIVE']);
+  assert.deepEqual(judge([read('2', { covered: { f4: 1 } })], [read('2')]).length, 1, 'a score is short and still a loss');
+  // A card laid over the title hides it with or without a photo in it.
+  assert.deepEqual(judge([covered], [read(title, { hidden: 1 })]), []);
+  assert.equal(judge([covered], [read(title)], [read(title, { hidden: 1 })]).length, 1, 'but not if it was readable at some moment without');
+  const out = read(title, { outside: 0.5 });
+  assert.deepEqual(judge([out], [read(title)]), [{ text: title, share: 0.5 }]);
+  assert.deepEqual(judge([out], [out]), [], 'a text that is outside without a picture too is not the picture\'s doing');
+  assert.deepEqual(judge([read(title), out], [read(title), out]), [], 'the same words twice are told apart');
+  const names = (before, after) => settledTexts(before, after).map((t) => t.text);
+  assert.deepEqual(names([read('News'), read(title)], [read('News', { x: 4 }), read(title)]), [title], 'a crawl passes behind a logo by design');
+  assert.deepEqual(names([read('LIVE'), read(title)], [read(title)]), [title], 'a text that blinks off does not take the others with it');
+  assert.deepEqual(names([read(title)], [read(title, { opacity: 0.6 })]), [], 'a line on its way out is not settled');
 });
 
 test('record --review accepts a complete review of the current digest and refuses a missing, open, stale or foreign one', () => {

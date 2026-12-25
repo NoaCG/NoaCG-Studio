@@ -8,6 +8,9 @@
 // break neither page sees alone.
 // covers: {docs.html,public/docs/**}
 //
+// "Use NoaCG with your agent" (agents.html): the docs stylesheet, copy buttons and agent routes.
+// covers: agents.html
+//
 // The public Tools page (tools.html + src/downloads/): NoaCG Bridge, the Companion module
 // and the NoaCG CLI.
 // It borrows the docs stylesheet and copy buttons, and the landing links it from its nav, a band
@@ -25,6 +28,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { AGENT_PROMPT } from '../scripts/agent-prompt.mjs';
+import { AGENT_ROUTES } from '../src/docs/agentRoutes';
 
 // The public docs home lives at /docs (docs.html - static, indexed, no React; the tenth MPA
 // entry). Dev/preview serve the clean URL through the app-clean-url Vite plugin, production
@@ -255,6 +259,17 @@ test('the OSC guide names what it needs, every field, and how it fires with a gr
   await expect(guide).toContainText('put both in an All together folder');
   await expect(guide).toContainText('give the OSC cue a Delay');
   await expect(guide).toContainText('--allow-public-osc');
+});
+
+test('the OGraf server guide names what it needs, how to open the renderer page, and what the rows mean', async ({ page }) => {
+  await page.goto('/docs#ograf-server');
+  const guide = page.locator('#ograf-server');
+  await expect(guide.getByRole('heading', { name: 'Run graphics on an OGraf server' })).toBeVisible();
+  await expect(guide).toContainText('NoaCG Bridge 0.16.0 or later');
+  await expect(guide).toContainText('/renderer/default/?id=studio-a');
+  await expect(guide).toContainText('From OGraf server');
+  await expect(guide).toContainText('Loaded, may be on air');
+  await expect(guide).toContainText('no sign-in');
 });
 
 test('every docs screenshot reserves its height before it loads', async ({ page }) => {
@@ -774,6 +789,39 @@ test('the agent guide offers both install routes, and they are the real ones', a
     return Boolean(routes && ref && routes.compareDocumentPosition(ref) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
   expect(routesFirst).toBe(true);
+});
+
+test('the page for agents sets up each agent, copies, and leads on to the guides', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/tools');
+  await page.locator('main a[href="/agents"], .doc-body a[href="/agents"]').first().click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await expect(page.locator('h1')).toHaveText('Use NoaCG with your agent');
+
+  // Each choice shows its own steps, and only those.
+  const picker = page.locator('#coding-agent');
+  for (const route of AGENT_ROUTES) {
+    await picker.getByText(route.label, { exact: true }).click();
+    for (const other of AGENT_ROUTES) {
+      await expect(picker.getByTestId(`agent-steps-${other.id}`)).toBeVisible({ visible: other === route });
+    }
+  }
+
+  // The connector's address copies exactly.
+  const connector = page.locator('#chat-app');
+  await connector.locator('.cmd-copy').click();
+  await expect(connector.locator('.cmd-copy')).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://noacg.studio/mcp');
+
+  // What needs a person's yes, in the words that matter.
+  await expect(page.locator('#you-decide')).toContainText('cannot publish a production or put a graphic on air');
+
+  // Both guides open at their own section.
+  for (const guide of ['claude-code', 'chat-connector']) {
+    await page.goto('/agents');
+    await page.locator(`.doc-body a[href="/docs#${guide}"]`).click();
+    await expect(page.locator(`section[id="${guide}"]`)).toBeVisible();
+  }
 });
 
 test('Getting started points a coding-agent owner at the CLI', async ({ page }) => {

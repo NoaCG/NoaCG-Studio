@@ -23,12 +23,13 @@ import { emitCatalog, hash } from './catalog-emit.mjs';
  *  (#2854): only its two `unload` listener lines left the js; with them put back, they hash as before. Re-taken
  *  for the back-forward cache restore (#3554): with main's sound runtime put back, they hash as before.
  *  Re-taken for a one-cue graphic entered again (#2377): only the interpreter's test for the exit moved.
- *  Re-taken for the schedule's 12-hour time (#4008): only the shared parser's time rule and its comment moved. */
+ *  Re-taken for the schedule's 12-hour time (#4008): only the shared parser's time rule and its comment moved.
+ *  Re-taken for a press waiting at a snap (#2267, #4209): only the shared interpreter moved. */
 const RENAMED = [
-  { id: 'cr01', before: 'Classic Roll', now: 'Classic Roll Credits', html: '7b9255c5f53ae8ac', css: '644040b80b29b801', js: 'ebf5cb79353e2364' },
-  { id: 'cr02', before: 'Column Roll', now: 'Column Roll Credits', html: 'e7df2f94b7974f6a', css: '31f1dea41cfd3cd7', js: '6a1b917c7233fe36' },
-  { id: 'cr11', before: 'Roll of Remembrance', now: 'Remembrance Credits', html: '962a139c96f0be76', css: 'c79dd13e54bc0776', js: '6c9f6f114a090d80' },
-  { id: 'cr13', before: 'Programme Roll', now: 'Programme Roll Credits', html: '8bfa4fa004415e65', css: 'd34a1b7c934dcf11', js: '1df908a7cc5fd6b4' },
+  { id: 'cr01', before: 'Classic Roll', now: 'Classic Roll Credits', html: '7b9255c5f53ae8ac', css: '644040b80b29b801', js: 'b1587357effd1d14' },
+  { id: 'cr02', before: 'Column Roll', now: 'Column Roll Credits', html: 'e7df2f94b7974f6a', css: '31f1dea41cfd3cd7', js: '1bd379da0c492342' },
+  { id: 'cr11', before: 'Roll of Remembrance', now: 'Remembrance Credits', html: '962a139c96f0be76', css: 'c79dd13e54bc0776', js: '17e1852d2921023c' },
+  { id: 'cr13', before: 'Programme Roll', now: 'Programme Roll Credits', html: '8bfa4fa004415e65', css: 'd34a1b7c934dcf11', js: 'c29b809b0abd2406' },
 ];
 
 const emitted = await emitCatalog({ only: RENAMED.map((r) => r.id) });

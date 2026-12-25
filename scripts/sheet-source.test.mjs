@@ -34,7 +34,9 @@ const {
   sheetCsvUrl,
   sheetShapeFor,
   sheetWrites,
+  withoutErrors,
 } = await import('../src/control/sheetSource.ts');
+const { parseDelimited } = await import('../src/model/csv.ts');
 
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
 
@@ -231,6 +233,7 @@ function fakeClock() {
 function browser() {
   const clock = fakeClock();
   const leases = new Map();
+  const errors = [];
   const sheet = { status: 200, csv: 'one\ntwo\n', fetches: 0, hold: null };
   const fetcher = async () => {
     sheet.fetches += 1;
@@ -245,8 +248,9 @@ function browser() {
     fetch: fetcher,
     readLease: (key) => (leases.has(key) ? structuredClone(leases.get(key)) : null),
     writeLease: (key, lease) => leases.set(key, structuredClone(lease)),
+    reportError: (error) => errors.push(error.message),
   };
-  return { clock, leases, sheet, io };
+  return { clock, leases, sheet, io, errors };
 }
 
 /** A tab's reader of source s1, connected to `paths`, recording what it writes and says. */
@@ -352,6 +356,108 @@ test('a read that never answers is cut at 10 s and counts as missed', async () =
   assert.match(a.status().error, /10 seconds/);
   release();
   a.reader.stop();
+});
+
+test('an exception inside a read is a missed read: the values hold, the line says so, three are stale, and the next good read writes (#4068)', async () => {
+  for (const where of ['read', 'project', 'connected', 'write']) {
+    const b = browser();
+    const source = { value: 'one' };
+    /** A page of this browser whose reads throw at `where` while `broken`. */
+    const page = (name) => {
+      const p = { broken: false, writes: [], statuses: [] };
+      const at = (step) => {
+        if (p.broken && step === where) throw new Error(`${step} broke`);
+      };
+      p.reader = createSheetReader({
+        key: 'prod-1:s1',
+        sourceId: 's1',
+        shape: 'values',
+        tab: name,
+        world: 'local',
+        io: b.io,
+        read: async () => {
+          at('read');
+          return { ok: true, payload: source.value };
+        },
+        project: (payload) => {
+          at('project');
+          return { writes: { 'sheet.s1.values.f0': payload }, problems: [], fingerprint: payload };
+        },
+        connected: () => {
+          at('connected');
+          return new Set(['sheet.s1.values.f0']);
+        },
+        paused: () => false,
+        write: async (patch) => {
+          at('write');
+          p.writes.push(patch);
+          return true;
+        },
+        onStatus: (s) => p.statuses.push(s),
+      });
+      p.status = () => p.statuses.at(-1);
+      return p;
+    };
+    const a = page('A');
+    await b.clock.advance(0);
+    a.broken = true;
+    source.value = 'two';
+    await b.clock.advance(SHEET_READ_MS);
+    assert.equal(a.status().state, 'failing', where);
+    assert.match(a.status().error, /unexpected error/);
+    assert.equal(a.status().missed, 1);
+    assert.deepEqual(b.errors, [`${where} broke`], 'and it reaches the error reporting');
+    await b.clock.advance(2 * SHEET_READ_MS);
+    assert.equal(a.status().missed, 3);
+    assert.equal(a.status().stale, true, `${where}: three misses are stale`);
+    assert.equal(a.writes.length, 1, `${where}: a broken read writes nothing`);
+    a.broken = false;
+    await b.clock.advance(SHEET_READ_MS);
+    assert.deepEqual(a.writes.at(-1), { sheet: { s1: { values: { f0: 'two' } } } }, where);
+    assert.equal(a.status().state, 'ok');
+    assert.equal(a.status().missed, 0);
+
+    // A page that goes on throwing never keeps the source from one that can read it.
+    a.broken = true;
+    await b.clock.advance(SHEET_READ_MS);
+    const other = page('B');
+    source.value = 'three';
+    await b.clock.advance(2 * SHEET_READ_MS);
+    assert.deepEqual(other.writes, [{ sheet: { s1: { values: { f0: 'three' } } } }], where);
+    assert.equal(other.status().state, 'ok');
+    assert.equal(a.status().state, 'ok', `${where}: the broken page shows the reading page’s status`);
+    assert.equal(a.status().reader, 'other');
+    a.reader.stop();
+    other.reader.stop();
+  }
+});
+
+test('an exception after the write (the message inbox) neither ends the reading nor keeps it from another page (#4068)', async () => {
+  const b = browser();
+  let broken = true;
+  const a = tab(b, 'A', {
+    inbox: () => {
+      if (broken) throw new Error('inbox broke');
+    },
+  });
+  await b.clock.advance(0);
+  assert.equal(a.status().state, 'failing');
+  assert.deepEqual(b.errors, ['inbox broke']);
+  broken = false;
+  b.sheet.csv = 'three\n';
+  await b.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(a.writes.at(-1), { sheet: { s1: { lines: 'three' } } });
+  assert.equal(a.status().state, 'ok');
+
+  broken = true;
+  await b.clock.advance(SHEET_READ_MS);
+  const fed = [];
+  const other = tab(b, 'B', { inbox: (rows) => fed.push(rows) });
+  await b.clock.advance(0);
+  assert.equal(other.reader.holds(), true);
+  assert.equal(fed.length, 1);
+  a.reader.stop();
+  other.reader.stop();
 });
 
 test('a missing keyed row holds its value and is reported; an explicit empty Value clears', async () => {
@@ -600,6 +706,13 @@ test('a cell its field cannot hold writes nothing and is reported; what is writt
   assert.equal(fieldValue({ kind: 'select', options: [{ value: 'A' }] }, ' A '), 'A', 'a padded option is the option');
   assert.equal(fieldValue({ kind: 'toggle' }, 'TRUE'), '1', 'TRUE is on, in the form the toggle reads');
   assert.equal(fieldValue({ kind: 'number' }, ''), '', 'empty clears');
+  for (const [cell, held] of [
+    ['39,4', '39.4'], ['0,125', '0.125'], ['-0,5', '-0.5'], ['\u22120,5', '-0.5'], ['+1,2', '1.2'],
+    ['40.0%', '40.0'], ['39,4 %', '39.4'], ['39,4\u00a0%', '39.4'],
+    ['1 234', '1234'], ['1\u00a0234,5', '1234.5'], ['1\u202f234\u202f567', '1234567'], ['1,234.5', '1234.5'],
+    ['1.234,5', '1234.5'], ['1,234,567', '1234567'], ['1.234.567', '1234567'], ['1.234', '1.234'],
+    ['1,234', null], ['-1,234 %', null], ['1 23', null], ['040 123 456', null], ['12:30', null], ['1,2,3', null], ['%', null], ['5 pts', null],
+  ]) assert.equal(fieldValue({ kind: 'number' }, cell), held, `a number field reads “${cell}”`);
   const b = browser();
   b.sheet.csv = 'Field ID,Label,Value\nf1,Score,3\nf2,Live,TRUE\n';
   const t = { writes: [], statuses: [] };
@@ -622,6 +735,106 @@ test('a cell its field cannot hold writes nothing and is reported; what is writt
   await b.clock.advance(SHEET_READ_MS);
   assert.deepEqual(t.writes.at(-1), { sheet: { s1: { values: { f1: '4' } } } });
   reader.stop();
+});
+
+test('a failed formula in a Sheet is no value: its field keeps what it shows and is named, and a list leaves its row out', async () => {
+  const b = browser();
+  b.sheet.csv = 'Field ID,Label,Value\nf1,Party,SDP\nf2,Count,12\n';
+  const t = tab(b, 'A', { shape: 'values', paths: ['sheet.s1.values.f1', 'sheet.s1.values.f2'] });
+  await b.clock.advance(0);
+  assert.deepEqual(t.writes, [{ sheet: { s1: { values: { f1: 'SDP', f2: '12' } } } }]);
+  b.sheet.csv = 'Field ID,Label,Value\nf1,Party,#REF!\nf2,Count,13\n';
+  await b.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(t.writes.at(-1), { sheet: { s1: { values: { f2: '13' } } } }, 'the error is never written, the good cell is');
+  assert.match(t.status().problems.join(' '), /No value in C2 \(#REF!\), so its field keeps what it has/);
+  t.reader.stop();
+
+  const list = await readSheet(async () => ({ ok: true, status: 200, text: async () => 'One\n#NAME?\n#yle\n' }), { sheetId: ID, gid: '0' }, AbortSignal.timeout(1000));
+  assert.deepEqual(list.noValue, [{ row: 1, col: 0, why: '#NAME?' }]);
+  assert.equal(sheetContent('lines', list.rows, list.noValue).leaves.lines, 'One\n#yle', 'a hashtag is text');
+});
+
+test('a failed formula takes the empty cells it had filled with it: their fields keep what they show (#4316)', async () => {
+  const b = browser();
+  const paths = ['SDP', 'KOK', 'KESK', 'PS'].map((k) => `sheet.s1.values.${k}`);
+  b.sheet.csv = 'SDP,39.1\nKOK,31.2\nKESK,29.4\nPS,18\n';
+  const t = tab(b, 'A', { shape: 'values', paths });
+  const next = async (csv) => {
+    const before = t.writes.length;
+    b.sheet.csv = csv;
+    await b.clock.advance(SHEET_READ_MS);
+    return t.writes.slice(before).map((w) => w.sheet.s1.values);
+  };
+  await b.clock.advance(0);
+  assert.equal(t.writes.length, 1);
+  // One import fills B1 to B4 and fails.
+  assert.deepEqual(await next('SDP,#N/A\nKOK,\nKESK,\nPS,\n'), []);
+  assert.match(t.status().problems.join(' '), /No value in B1:B4 \(#N\/A\), so their fields keep what they have/);
+  // Still fetching is the same.
+  assert.deepEqual(await next('SDP,Loading...\nKOK,\nKESK,\nPS,\n'), []);
+  // A figure typed over inside the range stops the whole import: the typed one airs, the rest hold.
+  assert.deepEqual(await next('SDP,#REF!\nKOK,\nKESK,30\nPS,\n'), [{ KESK: '30' }]);
+  assert.match(t.status().problems.join(' '), /B1:B4 \(#REF!\)/);
+  // An empty cell past the failed one's own still clears, and so does every one once it is mended.
+  assert.deepEqual(await next('SDP,#N/A\nKOK,32\nKESK,30\nPS,\n'), [{ KOK: '32', PS: '' }]);
+  assert.deepEqual(await next('SDP,40\nKOK,\nKESK,30\nPS,18\n'), [{ SDP: '40', KOK: '', PS: '18' }]);
+  t.reader.stop();
+});
+
+test('a list keeps what it has when a failed formula emptied the rows below it (#4316)', () => {
+  const read = (shape, csv) => {
+    const { rows, noValue } = withoutErrors(parseDelimited(csv, ','));
+    return sheetContent(shape, rows, noValue);
+  };
+  const points = read('standings', 'Team,P,Pts\nAjax,1,#N/A\nPSV,1,\nAZ,1,\n');
+  assert.deepEqual([points.leaves, points.held], [{}, ['rows', 'headers']]);
+  assert.deepEqual(points.problems, ['No value in C2:C4 (#N/A), so the list keeps what it has']);
+  assert.deepEqual(read('lines', 'NEWS,#N/A\nSPORT,\n').leaves, {}, 'no bare labels');
+  assert.deepEqual(read('lines', 'One\n#N/A\n\n\nTyped by hand\n').leaves, {});
+  assert.deepEqual(read('credits', 'Director,#N/A\nCamera,\n,\nMusic,Cy\n').leaves, {});
+  // One bad cell alone changes nothing below or beside it.
+  assert.deepEqual(read('standings', 'Team,P,Pts\nAjax,#N/A,\nPSV,1,3\n').leaves, { headers: 'P | Pts', rows: 'Ajax\nPSV | 1 | 3' });
+  // A blank row between credits, and names under one role, are how credits are written.
+  assert.deepEqual(read('credits', 'Director,Ann\nCamera,#N/A\n,\nMusic,Cy\n').leaves, { lines: 'Director | Ann\nCamera:\n\nMusic | Cy' });
+  // So are a role or a heading on a row of its own, and a note beside the table is nothing to it.
+  assert.deepEqual(read('credits', 'Director,\n,#N/A\nCamera,\n,Bob\n# Crew,\nMusic,Cy\n').leaves, { lines: 'Director:\nCamera:\nBob\n# Crew\nMusic | Cy' });
+  assert.deepEqual(read('lines', 'NEWS,a,\nSPORT,#N/A,\n,,call Bob\n').leaves, { lines: 'NEWS\ta\nSPORT\n' });
+  // An import of both columns that failed between other credits would cut the list short.
+  assert.deepEqual(read('credits', 'Director,Ann\n#REF!,\n,\n,\nMusic,Cy\n').leaves, {});
+});
+
+test('a failed heading or a value typed over an import never puts a wrong or empty text on air (#4316)', () => {
+  const read = (csv) => {
+    const { rows, noValue } = withoutErrors(parseDelimited(csv, ','), 'sheet');
+    return sheetContent('values', rows, noValue);
+  };
+  for (const head of ['Field ID,Label,#REF!', '#REF!,Label,Value']) {
+    const lost = read(`${head}\nf0,Headline,\nf1,Name,\n`);
+    assert.deepEqual([lost.leaves, lost.held], [{}, ['values.f0', 'values.f1']], head);
+    assert.match(lost.problems[0], /^No value in [AC]1 \(#REF!\), a column heading/);
+  }
+  // A failed cell in a first row that is no such heading holds nothing else.
+  assert.equal(read('Label,#REF!\nHome score,4\n').leaves['values.Home score'], '4');
+  assert.deepEqual(read('Name,Value,#REF!\nHome score,4,\n').leaves, { 'values.Home score': '4' });
+  assert.deepEqual(read('Field ID,Label,Value,#REF!\nf0,Headline,Now,\n').leaves, { 'values.f0': 'Now' });
+  // The import fills Label and Value; its own first Value is typed over.
+  assert.deepEqual(read('Field ID,Label,Value\nf0,#REF!,typed\nf1,,\nf2,,\n').leaves, { 'values.f0': 'typed' });
+  // In a file #REF! is a deleted reference, never a stopped import: a cell emptied further down clears.
+  const file = withoutErrors([['Venue', '#REF!'], ['Home', 'Ajax'], ['Breaking', '']]);
+  assert.deepEqual(sheetContent('values', file.rows, file.noValue).leaves, { 'values.Home': 'Ajax', 'values.Breaking': '' });
+});
+
+test('a tab full of failed cells is read at once (#4316)', () => {
+  const tall = Array.from({ length: 50_000 }, (_, i) => [`k${i}`, i % 2 ? '#REF!' : '']);
+  const wide = Array.from({ length: 700 }, (_, r) => Array.from({ length: 700 }, (_, c) => (r === c ? '#REF!' : '')));
+  for (const all of [tall, wide]) {
+    for (const shape of ['values', 'standings', 'credits', 'lines']) {
+      const { rows, noValue } = withoutErrors(all, 'sheet');
+      const from = Date.now();
+      sheetContent(shape, rows, noValue);
+      assert.ok(Date.now() - from < 5_000, `${shape}: ${Date.now() - from} ms`);
+    }
+  }
 });
 
 test('storage that refuses the lease does not silence the only open page: it keeps its lease in memory and reads', async () => {
@@ -1247,5 +1460,35 @@ test('probe: a controlled public Sheet, read as the page reads it, edit to expor
     console.log(`probe: temporary tab deleted ${removed.status === 200 && !titles.includes(title) ? 'and confirmed gone' : 'FAILED: remove it by hand'}`);
     assert.equal(removed.status, 200);
     assert.ok(!titles.includes(title), 'the temporary tab is gone');
+  }
+});
+
+test('a board of names and figures reads a table, and still the keyed values it took before (#4314)', () => {
+  const seat = { type: 'infographic', template: { js: `document.getElementById('f0'); '<span class="infographic-party">'` } };
+  const fields = [{ key: 'f0', label: 'Parties' }, { key: 'f1', label: 'Chamber' }, { key: 'f2', label: 'Status' }];
+  const shape = (csv) => sheetShapeFor(seat, parseDelimited(csv, ','), fields);
+  assert.equal(shape('Party,Seats\nCentre,28\nGreens,19\n'), 'schedule');
+  assert.equal(shape('Field ID,Label,Value\nf0,Parties,x\n'), 'values');
+  assert.equal(shape('Name,Value\nChamber,PARLIAMENT\nStatus,94%\n'), 'values');
+  assert.equal(shape('Name,Value\nCentre,28\nGreens,19\n'), 'schedule');
+  // A tab shared by several graphics, of which this one takes a few names.
+  assert.equal(shape('Name,Value\nHost,Ann Lee\nClock,20:00\nVenue,Hall\nStatus,94%\n'), 'values');
+  assert.equal(shape('Centre,28\nGreens,19\nStatus,3\n'), 'schedule', 'one name in common is chance');
+  // The preview flags by the board's rule; what the reader writes needs only the saved shape.
+  const rows = parseDelimited('Party,Seats\nCentre,28\nGreens,tbc\n', ',');
+  assert.deepEqual(sheetContent('schedule', rows, [], [], 'numbers').preview.map((r) => Boolean(r.problem)), [false, false, true]);
+  assert.deepEqual(sheetContent('schedule', rows).leaves, { lines: 'Party | Seats\nCentre | 28\nGreens | tbc' });
+  // A fact alone in its row stays one text.
+  assert.deepEqual(sheetContent('schedule', [['Founded', '1921'], ['A fact alone', '']]).leaves, { lines: 'Founded | 1921\nA fact alone' });
+  // Every figure lost: the headings alone would empty the board.
+  for (const csv of ['Party,Seats\nCentre,#N/A\nGreens,#N/A\n', 'Party,Seats\n#REF!,\n,\n', 'Party,Seats\n#REF!,\n']) {
+    const failed = withoutErrors(parseDelimited(csv, ','), 'sheet');
+    const read = sheetContent('schedule', failed.rows, failed.noValue);
+    assert.deepEqual([read.leaves, read.held], [{}, ['lines']], csv);
+  }
+  // A first row that is no heading is still shown when the one after it failed.
+  for (const [csv, lines] of [['20:00,News\n21:00,#N/A\n', '20:00 | News'], ['Centre,31\nGreens,#N/A\n', 'Centre | 31']]) {
+    const failed = withoutErrors(parseDelimited(csv, ','), 'sheet');
+    assert.deepEqual(sheetContent('schedule', failed.rows, failed.noValue).leaves, { lines }, csv);
   }
 });

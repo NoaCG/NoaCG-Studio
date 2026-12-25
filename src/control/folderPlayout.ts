@@ -39,9 +39,10 @@ import { cueOnAir } from './folderAir.ts';
 import { folderStep, type StepMember } from './folderStep.ts';
 import { leftAlone, pressOuts, withLiveCue } from './liveCue.ts';
 import { clockRank, runTogether, togetherNote, togetherPlan } from './serverPlayout.ts';
-import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
+import { controlReadOnly, isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { hasOscOut } from './oscSend.ts';
 import { storePart, type StorePart } from './storePart.ts';
+import { notTakenNote } from './offOutputs.ts';
 
 /** Why a run stopped: Out on its folder, All out (what lands after is cut), or the session's end
  *  (nothing more is sent at all). */
@@ -73,6 +74,9 @@ export interface FolderPage {
   takeBlocker: (target: ShowCue | ShowFolder) => string | null;
   /** Why a step's next cue would not go, or null. */
   stepBlocker: (cue: ShowCue) => string | null;
+  /** Why the outputs cannot play a cue's graphic yet, asked of the server when this page believes so,
+   *  or null (./offOutputs.ts, #4120). Absent: never asked. */
+  offOutputs?: (cue: ShowCue) => Promise<string | null> | null;
   /** The rundown as an All-together plan reads it. */
   together: FolderRundown;
   /** The store's ownership part as it stands now. */
@@ -88,6 +92,8 @@ export interface FolderPage {
   takeGraphic: (cue: ShowCue, label: string) => Promise<MemberTake | null>;
   /** An OSC cue's one send (docs/work-specs/osc-control-cues D8); absent, OSC members are refused. */
   controlTake?: (cue: ShowCue) => Promise<MemberTake>;
+  /** The cue as its Take sends it (./practiceCues.ts); absent, as it is. */
+  asSent?: (cue: ShowCue) => ShowCue;
   /** An OSC cue's On Out message, sent once; absent, nothing is sent on Out. */
   controlOut?: (cue: ShowCue) => Promise<MemberTake>;
   /** A cue's own Take, as its TAKE button runs it; 'uncertain' when a server cue's may still air. */
@@ -205,8 +211,9 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     io.oscSent?.save(Object.fromEntries(Object.entries(owed).filter(([, ids]) => ids.length)));
     owedOuts.set(owedNow());
   };
+  const hasOut = (cue: ShowCue) => hasOscOut(page().asSent?.(cue) ?? cue);
   const owe = (key: string, cue: ShowCue) => {
-    if (!hasOscOut(cue)) return;
+    if (!hasOut(cue)) return;
     const own = ownKey(cue.id);
     if (key === own && Object.entries(owed).some(([k, ids]) => k !== own && ids.includes(cue.id))) return;
     if (key !== own) delete owed[own];
@@ -224,7 +231,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const failed: string[] = [];
     for (const id of ids) {
       const cue = p.cues.find((c) => c.id === id);
-      if (!cue || !hasOscOut(cue) || !p.controlOut || !session.alive()) continue;
+      // A cue locked again since (a teammate's undo of its test) is asked too: its refusal is the note.
+      if (!cue || !(hasOut(cue) || controlReadOnly(cue)) || !p.controlOut || !session.alive()) continue;
       const r = await p.controlOut(cue);
       said?.push(r.note);
       if (!r.ok) failed.push(r.note);
@@ -262,7 +270,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     if (since === undefined || since === stops) return owe(ownKey(cue.id), cue);
     // All out came while this Take was on its way and found nothing owed: its On Out goes now.
     const p = page();
-    if (!hasOscOut(cue) || !p.controlOut || !session.alive()) return;
+    if (!hasOut(cue) || !p.controlOut || !session.alive()) return;
     void p.controlOut(cue).then((r) => {
       if (!r.ok) p.note(r.note);
     });
@@ -367,7 +375,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
             // Out came while this message was on its way: the folder already sent what it owed, so
             // this cue's On Out goes now. After the session's end nothing more is sent.
             if (run.stop === 'out' || run.stop === 'all-out') {
-              if (hasOscOut(c.cue) && p.controlOut && session.alive()) {
+              if (hasOut(c.cue) && p.controlOut && session.alive()) {
                 const back = await p.controlOut(c.cue);
                 if (!back.ok) p.note(back.note);
               }
@@ -455,6 +463,12 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       return;
     }
     await savedAfter(p, runFolder(folder.id, async (run) => {
+      const missing = cue ? await p.offOutputs?.(cue) : null;
+      if (cue && missing) {
+        p.note(notTakenNote(cue.label, missing));
+        return;
+      }
+      if (run.stop) return;
       const off = next.off.map((id) => p.cues.find((c) => c.id === id)).filter((c): c is ShowCue => !!c);
       if (!(await offWith(p, off))) return;
       if (!cue) {

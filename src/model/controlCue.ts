@@ -2,7 +2,9 @@
 //
 // A rundown cue is one of three kinds. A GRAPHIC cue drives a pool graphic (`source` absent,
 // `sourceId` = SavedGraphic.id). A SERVER cue drives an item in the playout server's own library
-// (`source: 'playout'`, `sourceId` = PlayoutItem.id). A CONTROL cue sends one message to an external
+// (`source: 'playout'`, `sourceId` = PlayoutItem.id), or a graphic on an OGraf server (`source:
+// 'ograf'`, ./ografItem.ts): its own value, because a build that does not know it would send the
+// graphic to CasparCG as a template under 'playout'. A CONTROL cue sends one message to an external
 // device (`source: 'control'`, `sourceId` = '', the message in `control`); it never goes on air.
 //
 // Read the kind only through `cueKind`. Most of the code once read "not a server cue" as "a
@@ -15,11 +17,11 @@
 
 export type CueKind = 'graphic' | 'server' | 'control';
 
-/** What a cue is. Absent `source` = graphic, `playout` = server, anything else = control. */
+/** What a cue is. Absent `source` = graphic, `playout` or `ograf` = server, anything else = control. */
 export function cueKind(cue: { source?: unknown }): CueKind {
   const source = cue.source;
   if (source === undefined) return 'graphic';
-  return source === 'playout' ? 'server' : 'control';
+  return source === 'playout' || source === 'ograf' ? 'server' : 'control';
 }
 
 /** The argument types an OSC message carries in this version: string, int32, float32. */
@@ -65,7 +67,77 @@ export interface HttpControlV1 {
   body?: string;
 }
 
-export type ControlRecord = OscControlV1 | HttpControlV1;
+/** What a MIDI cue sends: a channel message, or a MIDI Show Control command (`show`). */
+export const MIDI_TYPES = ['note-on', 'note-off', 'control', 'program', 'show'] as const;
+export type MidiType = (typeof MIDI_TYPES)[number];
+export const MIDI_SHOW_COMMANDS = ['go', 'stop', 'resume'] as const;
+export const MIDI_SHOW_FORMATS = ['lighting', 'sound', 'all'] as const;
+
+/** A MIDI Show Control command: which device ID (127 is all), and the cue and cue list it names;
+ *  without a cue number, Go is the desk's next cue. */
+export interface MidiShow {
+  device: string;
+  format: (typeof MIDI_SHOW_FORMATS)[number];
+  command: (typeof MIDI_SHOW_COMMANDS)[number];
+  cue: string;
+  list: string;
+}
+
+/** Version 1 of a MIDI cue's control record (issue #3151): one message to one MIDI output of the
+ *  Bridge's computer, sent by its `/midi`. Numbers are kept as typed and checked before a Take. A
+ *  build older than this one reads `kind: 'midi'` as a cue it cannot read, and keeps it unchanged. */
+export interface MidiControlV1 {
+  v: 1;
+  kind: 'midi';
+  /** The output's name on the Bridge's computer; '' while none is chosen. */
+  port: string;
+  type: MidiType;
+  /** 1 to 16. */
+  channel: string;
+  /** The message's data bytes: the note, controller or program, then the velocity or value. */
+  data1: string;
+  data2: string;
+  /** Read when `type` is `show`. */
+  show?: MidiShow;
+}
+
+/** Version 1 of a Companion cue's control record (docs/work-specs/companion-cues/spec.md D1): one
+ *  button of a Bitfocus Companion, pressed by NoaCG Bridge's `/companion/press` after a look that it is
+ *  still the button picked. A build older than this one keeps it unchanged. */
+export interface CompanionControlV1 {
+  v: 1;
+  kind: 'companion';
+  /** Companion's HTTP address as the Bridge's computer reaches it: `127.0.0.1:8000`. */
+  address: string;
+  /** Companion's own numbers: the page from 1 (0 while no button is picked), row and column from 0. */
+  page: number;
+  row: number;
+  column: number;
+  /** The button's text and its page's name when it was picked. */
+  name: string;
+  pageName: string;
+  /** The button's text changes by itself, so it is not compared before a press. */
+  anyName?: true;
+}
+
+export type ControlRecord = OscControlV1 | HttpControlV1 | MidiControlV1 | CompanionControlV1;
+
+/** One test of a locked cue that was sent: the whole message as it was then, and for an OSC cue the
+ *  address its destination had. */
+export interface HeldTest {
+  message: ControlRecord;
+  to?: string;
+}
+
+/** A LOCKED cue's record (docs/work-specs/agent-whole-show/spec.md L1): the message of a cue that came
+ *  with a delivery and that no person has tested. `readControl` never reads it, so nothing sends it, in
+ *  this build or an older one; ./heldCue.ts says how a test unlocks it. */
+export interface HeldControlV1 {
+  v: 1;
+  kind: 'held';
+  message: ControlRecord;
+  sent?: { take?: HeldTest; out?: HeldTest };
+}
 
 /** One device an OSC cue can send to, saved with the production and shared by its team. */
 export interface OscDestination {
@@ -92,11 +164,57 @@ export function readControl(raw: unknown): ControlRecord | null {
     if (c.body !== undefined && typeof c.body !== 'string') return null;
     return c as unknown as HttpControlV1;
   }
+  if (c.v === 1 && c.kind === 'midi') {
+    if (!MIDI_TYPES.includes(c.type as MidiType)) return null;
+    if (![c.port, c.channel, c.data1, c.data2].every((t) => typeof t === 'string')) return null;
+    if (c.show === undefined ? c.type === 'show' : !isMidiShow(c.show)) return null;
+    return c as unknown as MidiControlV1;
+  }
+  if (c.v === 1 && c.kind === 'companion') {
+    if (![c.address, c.name, c.pageName].every((t) => typeof t === 'string')) return null;
+    if (![c.page, c.row, c.column].every((n) => Number.isInteger(n) && (n as number) >= 0)) return null;
+    if (c.anyName !== undefined && c.anyName !== true) return null;
+    return c as unknown as CompanionControlV1;
+  }
   if (c.v !== 1 || c.kind !== 'osc') return null;
   if (typeof c.destinationId !== 'string' || typeof c.address !== 'string') return null;
   if (!Array.isArray(c.args) || !c.args.every(isArg)) return null;
   if (c.out !== undefined && !isMessage(c.out)) return null;
   return c as unknown as OscControlV1;
+}
+
+/** The locked record, or null when it is not one this build reads. For the write gate, the editor, the
+ *  row and the test. A SENDER NEVER READS THIS (scripts/held-cue.test.mjs). */
+export function readLocked(raw: unknown): HeldControlV1 | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Record<string, unknown>;
+  if (c.v !== 1 || c.kind !== 'held' || !readControl(c.message)) return null;
+  const sent = c.sent as HeldControlV1['sent'];
+  if (sent !== undefined && (!sent || typeof sent !== 'object' || [sent.take, sent.out].some((t) => t !== undefined && !readControl(t?.message)))) return null;
+  return c as unknown as HeldControlV1;
+}
+
+/** A WANTED FILE's record (docs/work-specs/agent-whole-show/spec.md C1): a delivered show names the clip or
+ *  sound it needs, and a person chooses which file of the playout server that is. It sends nothing;
+ *  `readControl` never reads it. */
+export interface WantedFileV1 {
+  v: 1;
+  kind: 'wanted';
+  file: 'clip' | 'sound';
+  /** What the file is, in the words of whoever prepared the show. */
+  name: string;
+}
+
+export function readWanted(raw: unknown): WantedFileV1 | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Record<string, unknown>;
+  return c.v === 1 && c.kind === 'wanted' && (c.file === 'clip' || c.file === 'sound') && typeof c.name === 'string' ? (c as unknown as WantedFileV1) : null;
+}
+
+function isMidiShow(raw: unknown): raw is MidiShow {
+  if (!raw || typeof raw !== 'object') return false;
+  const s = raw as MidiShow;
+  return MIDI_SHOW_COMMANDS.includes(s.command) && MIDI_SHOW_FORMATS.includes(s.format) && [s.device, s.cue, s.list].every((t) => typeof t === 'string');
 }
 
 function isMessage(raw: unknown): raw is OscMessage {
@@ -105,8 +223,8 @@ function isMessage(raw: unknown): raw is OscMessage {
   return typeof m.address === 'string' && Array.isArray(m.args) && m.args.every(isArg);
 }
 
-/** The message this OSC cue sends when its folder goes out, or null when it has none. An HTTP cue
- *  has no On Out request. */
+/** The message this OSC cue sends when its folder goes out, or null when it has none. The other
+ *  kinds have none. */
 export function oscOutMessage(control: ControlRecord): OscMessage | null {
   return control.kind === 'osc' && control.out && control.out.address.trim() ? control.out : null;
 }
@@ -122,14 +240,14 @@ export function isGraphicCue<T extends { source?: unknown }>(cue: T | null | und
   return !!cue && cueKind(cue) === 'graphic';
 }
 
-/** A server item CasparCG plays, on a channel and layer: not a vMix player's or an OBS source's,
- *  which name their own slot. An item saved before `adapter` existed is CasparCG's. */
+/** A server item CasparCG plays, on a channel and layer. Every other system names its own place. An
+ *  item saved before `adapter` existed is CasparCG's. */
 export function casparRouted(item: { adapter?: string }): boolean {
-  return item.adapter !== 'vmix' && item.adapter !== 'obs';
+  return item.adapter === undefined || item.adapter === 'casparcg';
 }
 
 /** A server cue (and not missing). Use where the code means "a cue over a playout server item". */
-export function isServerCue<T extends { source?: unknown }>(cue: T | null | undefined): cue is T & { source: 'playout' } {
+export function isServerCue<T extends { source?: unknown }>(cue: T | null | undefined): cue is T & { source: 'playout' | 'ograf' } {
   return !!cue && cueKind(cue) === 'server';
 }
 
@@ -144,29 +262,33 @@ export const OSC_NOT_YET = (label: string): string => `${label} is a device cue,
 
 // ── The write gate ───────────────────────────────────────────────────────────────────────────
 
-/** What a write must not change, by cue id: a readable control cue's message, or the whole of a
- *  control cue this build cannot read. */
+/** What a write must not change, by cue id: a readable control cue's message, locked ones included, or
+ *  the whole of a control cue this build cannot read. `opens`: the bytes a locked cue may unlock to. */
 export interface ControlKept {
-  cues: Map<string, { bytes: string; whole: boolean }>;
+  cues: Map<string, { bytes: string; whole: boolean; opens?: string }>;
   held: Set<string>;
   ids: Set<string>;
 }
 
 type ControlRecordLike = { cues?: readonly ({ id: string; source?: unknown; control?: unknown })[] };
 
+/** A control cue of a later version: neither a message, a locked one nor a wanted file this build reads. */
+const unreadable = (cue: { source?: unknown; control?: unknown }): boolean => controlReadOnly(cue) && !readLocked(cue.control) && !readWanted(cue.control);
+
 export function controlKeep(show: ControlRecordLike): ControlKept | null {
-  const cues = new Map<string, { bytes: string; whole: boolean }>();
+  const cues: ControlKept['cues'] = new Map();
   const held = new Set<string>();
   for (const cue of show.cues ?? []) {
     if (cue.control === undefined && !isControlCue(cue)) continue;
-    const whole = controlReadOnly(cue);
-    cues.set(cue.id, { bytes: JSON.stringify(whole ? cue : (cue.control ?? null)), whole });
+    const locked = readLocked(cue.control);
+    const whole = unreadable(cue);
+    cues.set(cue.id, { bytes: JSON.stringify(whole ? cue : (cue.control ?? null)), whole, ...(locked ? { opens: JSON.stringify(locked.message) } : {}) });
     if (!whole) held.add(JSON.stringify(cue.control ?? null));
   }
   return cues.size ? { cues, held, ids: new Set((show.cues ?? []).map((c) => c.id)) } : null;
 }
 
-export const CONTROL_KEPT = 'This production has OSC cues this version cannot change, so the edit was not saved.';
+export const CONTROL_KEPT = 'This production has device cues this version cannot change, so the edit was not saved.';
 
 /**
  * THE CONTROL GATE AT THE WRITE DOORS (docs/work-specs/osc-control-cues/spec.md D2, D4; the pattern
@@ -175,7 +297,8 @@ export const CONTROL_KEPT = 'This production has OSC cues this version cannot ch
  * of a control cue this build cannot read, or remove one; change a readable control cue's message
  * other than through its writer (`write`, cue id to the exact bytes it writes) or an undo or redo
  * (`restored`); or give a cue a control record it did not have, unless an undo brings it back or it
- * is a copy of a message this record already holds.
+ * is a copy of a message this record already holds. A write may turn a locked cue into an ordinary one
+ * only with the very message it held (./heldCue.ts `unlockedBy` and `allowedBy`).
  */
 export function controlFrozen(
   before: ControlKept | null,
@@ -186,7 +309,9 @@ export function controlFrozen(
   const now = new Map((after.cues ?? []).map((c) => [c.id, c] as const));
   for (const [id, bytes] of write) {
     const cue = now.get(id);
-    if (!cue || before?.cues.get(id)?.whole || JSON.stringify(cue.control ?? null) !== bytes) return CONTROL_KEPT;
+    const was = before?.cues.get(id);
+    if (!cue || was?.whole || JSON.stringify(cue.control ?? null) !== bytes) return CONTROL_KEPT;
+    if (was?.opens !== undefined && !readLocked(cue.control) && bytes !== was.opens) return CONTROL_KEPT;
   }
   for (const [id, kept] of before?.cues ?? []) {
     if (write.has(id)) continue;
@@ -203,7 +328,9 @@ export function controlFrozen(
   for (const cue of after.cues ?? []) {
     if (cue.control === undefined && !isControlCue(cue)) continue;
     if (before?.cues.has(cue.id) || restored.has(cue.id) || write.has(cue.id)) continue;
-    if (before?.ids.has(cue.id) || controlReadOnly(cue) || !before?.held.has(JSON.stringify(cue.control ?? null))) return CONTROL_KEPT;
+    // A pasted row that waits for its file, its original filled since: it holds no message.
+    if (!before?.ids.has(cue.id) && readWanted(cue.control)) continue;
+    if (before?.ids.has(cue.id) || unreadable(cue) || !before?.held.has(JSON.stringify(cue.control ?? null))) return CONTROL_KEPT;
   }
   return null;
 }
@@ -253,6 +380,69 @@ export function httpControlProblem(control: Pick<HttpControlV1, 'method' | 'url'
 /** The body a request sends: none for GET or an empty body. */
 export function httpBody(control: Pick<HttpControlV1, 'method' | 'body'>): string | undefined {
   return control.method !== 'GET' && control.body ? control.body : undefined;
+}
+
+/** A new MIDI cue's message: a full-velocity Note on for channel 1, no output chosen yet. */
+export function emptyMidiControl(): MidiControlV1 {
+  return { v: 1, kind: 'midi', port: '', type: 'note-on', channel: '1', data1: '60', data2: '127' };
+}
+
+/** A new Show Control command: Go, to every lighting device. */
+export function emptyMidiShow(): MidiShow {
+  return { device: '127', format: 'lighting', command: 'go', cue: '', list: '' };
+}
+
+/** What the two data bytes of a channel message are called; null for one it does not have. */
+export function midiDataNames(type: MidiType): [string, string | null] {
+  if (type === 'control') return ['Controller', 'Value'];
+  return type === 'program' ? ['Program', null] : ['Note', 'Velocity'];
+}
+
+/** The message this MIDI cue sends, as numbers, or why NoaCG Bridge would refuse it - checked before
+ *  a Take so a folder never sends its graphics and then fails on its MIDI cue. The same rules as
+ *  cli/src/playout/midiMessage.ts `encodeMidiMessage`. */
+export function midiMessage(control: MidiControlV1) {
+  let problem: string | null = null;
+  const whole = (text: string, from: number, to: number, what: string): number => {
+    const n = /^\d+$/.test(text.trim()) ? Number(text) : NaN;
+    if (!(n >= from && n <= to)) problem ??= `${what} is a whole number from ${from} to ${to}.`;
+    return n;
+  };
+  const cueNumber = (text: string, what: string): string => {
+    const t = text.trim();
+    if (t.length > 16 || !/^(\d+(\.\d+)*)?$/.test(t)) problem ??= `${what} is digits and points, for example 12.5.`;
+    return t;
+  };
+  const { type } = control;
+  if (type === 'show') {
+    const show = control.show ?? emptyMidiShow();
+    const message = { type, device: whole(show.device, 0, 127, 'The device ID'), format: show.format, command: show.command, cue: cueNumber(show.cue, 'The cue'), list: cueNumber(show.list, 'The cue list') };
+    if (message.list && !message.cue) problem ??= 'A cue list needs a cue number.';
+    return { problem, message };
+  }
+  const [first, second] = midiDataNames(type);
+  const channel = whole(control.channel, 1, 16, 'The channel');
+  const data1 = whole(control.data1, 0, 127, `The ${first.toLowerCase()}`);
+  if (type === 'program') return { problem, message: { type, channel, data1 } };
+  // A Note on with velocity 0 is a Note off by the MIDI standard.
+  const data2 = whole(control.data2, type === 'note-on' ? 1 : 0, 127, `The ${second!.toLowerCase()}`);
+  return { problem, message: { type, channel, data1, data2 } };
+}
+
+/** Where Companion listens on its own computer unless it was set up otherwise. */
+export const COMPANION_ADDRESS = '127.0.0.1:8000';
+
+/** A new Companion cue: no button picked yet. */
+export function emptyCompanionControl(address = COMPANION_ADDRESS): CompanionControlV1 {
+  return { v: 1, kind: 'companion', address, page: 0, row: 0, column: 0, name: '', pageName: '' };
+}
+
+/** Why NoaCG Bridge would refuse this Companion address, or null. The same rule as
+ *  cli/src/playout/companionRequest.ts `readAddress`. */
+export function companionAddressProblem(address: string): string | null {
+  const match = /^[a-z0-9.-]{1,253}(?::(\d{1,5}))?$/i.exec(address.trim());
+  if (match && Number(match[1] ?? 0) <= 65535) return null;
+  return 'Companion’s address is an IP address or name with its port, for example 192.168.1.20:8000.';
 }
 
 /** A new OSC cue's message: to `destinationId`, no address yet, no arguments. */

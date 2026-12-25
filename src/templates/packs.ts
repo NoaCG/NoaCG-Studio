@@ -264,8 +264,8 @@ export const PACKS: TemplatePack[] = [
     // Results night reads in one hard red, set apart from the newsroom's Ivory desk.
     paletteId: 'signal',
     starter: [
-      'poll', 'title-card', 'lower-third', 'live-poll', 'ticker', 'headline-card', 'key-facts',
-      'countdown', 'live-bug', 'sign-off',
+      'poll', 'title-card', 'lower-third', 'extra:ig43', 'extra:ig45', 'live-poll', 'ticker',
+      'headline-card', 'key-facts', 'countdown', 'live-bug', 'sign-off',
     ],
     types: [
       'poll', 'lower-third', 'ticker', 'title-card', 'agenda', 'countdown',
@@ -281,6 +281,9 @@ export const PACKS: TemplatePack[] = [
       'sign-off',
     ],
     extras: [
+      // The count itself: the seat board, the majority meter, the turnout dial, the side column
+      // that stays up while the desk talks, and the three-candidate board.
+      'ig43', 'ig44', 'ig45', 'ig46', 'ig07',
       // Civic coverage reads the party colour first: the result bar, the symmetric podium
       // strap a debate places twice, and the everyday affiliation strap. The analysis
       // kicker rides along because results night runs on interpretation.

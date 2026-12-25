@@ -2,11 +2,12 @@
 // THE SHORT-PROMPT BENCH (docs/work-specs/agent-polished-default/spec.md, D2 and AC-1 to AC-3).
 //
 //   node scripts/short-bench.mjs --run S<n> --stage <name> --model <id> --effort <level>
-//        [--set short|tuning|recipe-timer] [--plugin <dir>] [--briefs id,..] [--lanes 1-3] [--out <dir>]
+//        [--set short|intensity|tuning|recipe-<id>] [--plugin <dir>] [--briefs id,..] [--lanes 1-3] [--out <dir>]
 //        [--codex <binary or codex.js>] Use one fresh Codex CLI session on a ChatGPT subscription.
 //                         SUBSCRIPTION. By default one `claude -p` per brief of the set (`short`, benchmarks/
-//                         harness/short/briefs.json; `tuning`, the harness's 15 long library briefs;
-//                         `recipe-timer`, the timer recipe's round, benchmarks/agent/recipes/)
+//                         harness/short/briefs.json; `intensity`, three of those prompts plain,
+//                         subtle and impressive, intensity.json beside it; `tuning`, the harness's 15 long library briefs;
+//                         `recipe-<id>`, a recipe's round, benchmarks/agent/recipes/)
 //                         with this checkout's CLI (cli/dist) and the plugin `--plugin` names
 //                         (default cli/plugin, this checkout's skill), the ladder's prompt and 20
 //                         minutes, the forced look required. Each cell's arm is the stage, so two
@@ -53,10 +54,16 @@ import { checkSubscriptionAuth, claudeExecutable, sessionProxyEnv, subscriptionE
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SHORT_BRIEFS = path.join(ROOT, 'benchmarks', 'harness', 'short', 'briefs.json');
 export const TUNING_BRIEFS = path.join(ROOT, 'benchmarks', 'harness', 'tuning', 'briefs.json');
-/** The sets a run can take: the short prompts, the harness's long tuning briefs (library
+/** The sets a run can take: the short prompts, three of them at three strengths (AC-3), the harness's long tuning briefs (library
  *  graphics only: the hand-written OGraf brief stays out, as in the harness, 4.2), and a recipe's
  *  own short briefs (docs/work-specs/agent-graphic-recipes/spec.md, D6). */
-export const SETS = { short: SHORT_BRIEFS, tuning: TUNING_BRIEFS, 'recipe-timer': path.join(ROOT, 'benchmarks', 'agent', 'recipes', 'timer', 'briefs.json') };
+const RECIPE_ROUNDS = path.join(ROOT, 'benchmarks', 'agent', 'recipes');
+export const SETS = {
+  short: SHORT_BRIEFS,
+  intensity: path.join(ROOT, 'benchmarks', 'harness', 'short', 'intensity.json'),
+  tuning: TUNING_BRIEFS,
+  ...Object.fromEntries(['timer', 'scoreboard', 'poll', 'winner', 'question-qr'].map((id) => [`recipe-${id}`, path.join(RECIPE_ROUNDS, id, 'briefs.json')])),
+};
 /** The plugin a stage runs unless `--plugin` names another: this checkout's skill. */
 const DEFAULT_PLUGIN = 'cli/plugin';
 

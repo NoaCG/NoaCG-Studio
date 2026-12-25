@@ -60,7 +60,7 @@ async function drive(art, rules, steps, { lines = [], smallest } = {}) {
     const shapes = [...document.querySelectorAll('svg [id]')];
     const read = () => Object.fromEntries(shapes.map((el) => {
       const r = el.getBoundingClientRect();
-      return [el.id, { left: r.left, right: r.right, width: r.width, top: r.top, size: parseFloat(getComputedStyle(el).fontSize), text: el.textContent }];
+      return [el.id, { left: r.left, right: r.right, width: r.width, top: r.top, height: r.height, size: parseFloat(getComputedStyle(el).fontSize), text: el.textContent }];
     }));
     const drawn = read();
     window.svgRestAndMeasure();
@@ -69,8 +69,13 @@ async function drive(art, rules, steps, { lines = [], smallest } = {}) {
       for (const id in values) document.getElementById(id).textContent = values[id];
       window.fitSvgText();
       const first = read();
+      const own = Object.fromEntries(shapes.filter((el) => el.getBBox && el.parentNode.getScreenCTM).map((el) => {
+        const b = el.getBBox();
+        const m = el.parentNode.getScreenCTM().inverse().multiply(el.getScreenCTM());
+        return [el.id, { top: b.y + m.f, height: b.height }];
+      }));
       window.refitSvgText();
-      return { ...first, again: JSON.stringify(read()) === JSON.stringify(first), over: window.noacgTextOverflow() };
+      return { ...first, own, again: JSON.stringify(read()) === JSON.stringify(first), over: window.noacgTextOverflow() };
     });
     window.svgLayoutRest();
     return { drawn, seen, rested: read() };
@@ -277,4 +282,56 @@ test('a value over its character limit is reported and shown whole', async () =>
   const seen = (await drive(NAME, [row('g0')], [{ f0: 'Anna' }, { f0: 'Annabella' }, { f0: 'An😀na' }], { lines: [{ el: 'f0', max: 5 }] })).seen;
   assert.deepEqual(seen.map((s) => s.over), [[], ['f0'], []]);
   assert.equal(seen[1].f0.text, 'Annabella');
+});
+
+test('a panel drawn in a turned or mirrored group grows as the same panel drawn level', async () => {
+  // A plate near the bottom of the picture, its text centred on its height. The plate on top of it
+  // is left out of the groups on their side, where nothing travels (svgCollectFollowers).
+  const art = (open, close, kicker) => `<g transform="translate(960,900) ${open}">
+    ${kicker ? `<rect id="kicker" transform="${close}" x="-600" y="-180" width="300" height="60" fill="#c33"/>` : ''}
+    <rect id="plate" data-noacg-el="g0" transform="${close}" x="-600" y="-110" width="1200" height="180" fill="#123"/>
+    <text id="f0" transform="${close}" x="-560" y="-6" font-size="44">Which hill is the highest?</text></g>`;
+  const long = [{ f0: 'Which of these five hills in the north is the highest one of all, and by how many metres does it stand over the next, measured from the sea? '.repeat(2) }];
+  for (const [open, close, kicker] of [
+    ['rotate(-90)', 'rotate(90)', false], ['rotate(90)', 'rotate(-90)', false],
+    ['rotate(180)', 'rotate(180)', true], ['scale(1,-1)', 'scale(1,-1)', true],
+  ]) {
+    const level = await drive(art('', '', kicker), [row('g0', 'y')], long);
+    const turned = await drive(art(open, close, kicker), [row('g0', 'y')], long);
+    const grown = level.drawn.plate.top - level.seen[0].plate.top;
+    assert.ok(grown > 40, `the level plate grows upwards (${grown.toFixed(1)})`);
+    for (const id of Object.keys(level.drawn)) {
+      for (const side of ['left', 'top']) near(turned.seen[0][id][side], level.seen[0][id][side], `${open}: ${id} ${side}`);
+    }
+    assert.deepEqual(turned.rested.plate, turned.drawn.plate, 'and the design comes back');
+  }
+});
+
+test('a tilted panel grows around its lines as the same panel drawn level does', async () => {
+  const headline = 'Parliament votes tonight on the new energy bill after a long debate in the chamber';
+  const seenAt = (y, turn) => drive(`<g transform="translate(560,${y}) rotate(${turn})">
+    <rect id="plate" data-noacg-el="g0" width="900" height="130" fill="#123"/>
+    <text id="f0" x="40" y="34" font-size="24">BREAKING NEWS</text>
+    <text id="f1" x="40" y="102" font-size="64">Vote tonight</text></g>`, [row('g0', 'y')], [{ f1: headline }]);
+  // Growing down, then up, each read in the drawing's own coordinates.
+  for (const y of [200, 850]) {
+    const level = (await seenAt(y, 0)).seen[0].own;
+    assert.ok(level.plate.height > 250, `the level panel grew (${level.plate.height})`);
+    for (const turn of [-4, 4, -12, 12]) {
+      const own = (await seenAt(y, turn)).seen[0].own;
+      for (const id of ['plate', 'f0', 'f1']) for (const key of ['top', 'height']) {
+        near(own[id][key], level[id][key], `at ${turn} degrees from ${y}, ${id} ${key}`);
+      }
+    }
+  }
+});
+
+test('a stretched and tilted group is not read as one on its side', async () => {
+  const { seen } = await drive(`<g transform="translate(960,640) rotate(-30) scale(.5,1)">
+    <rect id="plate" data-noacg-el="g0" x="-150" y="-60" width="300" height="100" fill="#123"/>
+    <text id="f0" x="0" y="0" font-size="30" text-anchor="middle">Mika</text></g>`,
+  [row('g0', 'y')], [{ f0: 'Which hill is the highest of the five hills in the north of the country' }]);
+  const { plate, f0 } = seen[0];
+  near((f0.left + f0.right) / 2, (plate.left + plate.right) / 2, 'the text stays on the middle of its plate, across', 6);
+  near(f0.top + f0.height / 2, plate.top + plate.height / 2, 'and down', 6);
 });

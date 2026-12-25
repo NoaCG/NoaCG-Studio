@@ -54,6 +54,13 @@ export function inspectedFiles(work, calls, pictures) {
   if (!record?.digest || record.digest !== coverage.at(-1)?.digest) return [];
   const end = Date.parse(record.at);
   const seen = new Set();
+  const outputs = path.join(work, 'outputs', 'coverage');
+  const holds = (dir, file, hash) => {
+    const image = path.join(dir, file);
+    return existsSync(image) && createHash('sha256').update(readFileSync(image)).digest('hex') === hash;
+  };
+  // A picture the last coverage lists under another name than the one it was viewed by (`seenAs`).
+  const last = existsSync(path.join(outputs, 'review.json')) ? JSON.parse(readFileSync(path.join(outputs, 'review.json'), 'utf8')).frames ?? [] : [];
   for (const [i, pass] of coverage.entries()) {
     const start = Date.parse(pass.at);
     const stop = i + 1 < coverage.length ? Date.parse(coverage[i + 1].at) : end;
@@ -63,12 +70,11 @@ export function inspectedFiles(work, calls, pictures) {
     if (review.digest !== pass.digest) continue;
     for (const { file, at, returned } of pictures) {
       if (!(at >= start && at < stop && at < end)) continue;
-      const hash = review.frames.find((f) => f.file === file)?.sha256;
+      const hash = review.frames.find((f) => f.file === file || f.standsFor?.some((c) => c.file === file))?.sha256;
       if (!hash || (at < start + pass.ms && returned !== hash)) continue;
-      if ([folder, path.join(work, 'outputs', 'coverage')].every((dir) => {
-        const image = path.join(dir, file);
-        return existsSync(image) && createHash('sha256').update(readFileSync(image)).digest('hex') === hash;
-      })) seen.add(file);
+      if (!holds(folder, file, hash)) continue;
+      const now = holds(outputs, file, hash) ? file : last.find((f) => f.sha256 === hash && f.seenAs?.some((n) => n.file === file))?.file;
+      if (now && holds(outputs, now, hash)) seen.add(now);
     }
   }
   return [...seen];

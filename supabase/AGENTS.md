@@ -275,7 +275,8 @@ kind does not fit what it does (`liveKindNeeds` and `liveKindProblems` in `scrip
 - **cleanup**: removes or narrows: a drop, a revoke, a restrictive policy, any changed policy (the
   check cannot tell a tighter predicate; widen with a new permissive policy instead), any new or
   changed policy on an existing Realtime topic, and a form the check does not know. Its header
-  ends with `; unused since <commit>`.
+  ends with `; unused since <commit>`, a commit on `main` from after the last use. It applies only
+  once its dependency proof passes ("A cleanup proves nothing uses what it removes").
 
 A change and a cleanup need different proofs, so they go in separate files; an add fits either.
 A rename, or a move to another schema, is refused in every kind: add the new name, clean up the
@@ -287,9 +288,46 @@ re-create, or a revoke the file grants back as it was (0134's shape), counts as 
 L4: a pull request adding a live-path file runs `scripts/surface-legs.mjs` on a local stack, which
 compares the real catalog diff with the kind and proves production's build and the released
 Companion module still work against it); privileges per overload (they are kept per function name); grants on objects no migration
-created, other than what earlier migrations granted. Today the kind is declared and checked only:
-every live-path file still waits for the quiet window ("Live-path migrations wait for a quiet
-window").
+created, other than what earlier migrations granted. Every live-path file also waits for the quiet
+window ("Live-path migrations wait for a quiet window").
+
+## A cleanup proves nothing uses what it removes
+
+A page stays open for days, so a function no source calls any more can still be called on air.
+`db:push` therefore holds a cleanup until four checks pass (`scripts/cleanup-proof.mjs`; L5 of the
+live-safe spec), and names each check that holds it:
+
+- **build, now**: no shipped source (`src`, `api`, `cli/src`, `companion-module/src`) names what the
+  file removes, and no database function or scheduled job that stays does. For a
+  revoke or another narrowing, only database code that runs with the caller's rights counts: a policy,
+  or a function that is not `security definer`.
+- **build, history**: the `unused since` commit is on `main`, and neither it nor any commit built on it
+  since, inside merged branches too, names it.
+- **runtime, registry**: every client `control_running_clients` lists for the last 14 days runs that
+  commit or a later one on `main`, and so does the build the site serves now. NoaCG Bridge and the
+  Companion module are judged by their source at their release tag. An unknown build holds. The commit
+  has been on `main` for 14 days too, since the audience's page and an open editor report nothing.
+- **registry health**: the record is 14 days old, every production that was sent commands has page
+  reports to match, and every build stamped on those commands passes the check above.
+
+Whatever cannot be read holds, a drop with `cascade` or in dynamic SQL included. Land the code that
+stops the use first, then the cleanup in a pull request at least 14 days later: the build refuses it
+sooner, and refuses a cleanup whose source still names what it drops. A narrowed object (a policy, a revoke, a trigger, an overload)
+stays, so the build lets it through, but the proof still holds it while any code names it. A column
+passes only when its name is in no shipped file at all, so one with an ordinary name (`title`) needs
+a person's `--live`. Three functions always hold, because graphics exported in summer 2026 call them
+from playout machines (`EXPORTED`).
+
+A held cleanup holds only the files that touch it, and `held-retry.yml` asks again every half hour.
+Its alarm is 21 days rather than one, since a client seen just before it landed counts for 14. The destructive-statement guard
+is unchanged: a `drop` also needs `--allow <version>`, and a landing reports it as held until then.
+`--live <version>` skips the proof, after printing what it found. Once a cleanup has applied,
+`db:push` and the drift check print the oldest commit production may be rolled back to.
+
+**What it does not see**: a page opened before the record began that never sends, a page on a
+production that was never published, and a page left open for more than 14 days that reports nothing.
+Every publish deletes that production's commands older than 7 days (`pruneControlEvents`), so for a
+production published in the last week the health check compares a week, not two.
 
 ## A concurrent statement runs on its own
 
@@ -355,7 +393,7 @@ changed signature fails every send from an open page, and 0066 revoked a read re
 later build deletes stays live while old pages may still make it. The build fails when a live
 client calls a name the record lacks: run `npm run check:live-surface -- --write` and commit the
 file. It also fails when the record lost a name `origin/main` records. A name leaves only through
-a cleanup migration's dependency proof (L5), which is not built yet, so for now none leaves.
+a cleanup migration, and the build does not read that yet, so for now none leaves.
 
 A `create`, `alter`, `drop`, `grant`, `revoke`, `insert`, `update`, `delete` or `truncate` that
 names one of these makes the migration live-path. That includes a foreign key to `control_shows`,

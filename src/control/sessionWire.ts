@@ -50,6 +50,7 @@ import { writeArms } from './cueArmEngine.ts';
 import { handoverPingId } from './prepareLive.ts';
 import { holdFastRoad, oidOf, resolveOut } from './commandRoads.ts';
 import { withLiveCue } from './liveCue.ts';
+import { rowSeen, seedSelfClear, selfClearEpochReset, selfClearStopped, type SelfClearSpecs } from './selfClear.ts';
 import { CONTROL_TAIL_PAGE, MAX_TAIL_PAGES } from './logFollow.ts';
 import { SEQ_TAIL_PAGE } from './seqFollow.ts';
 
@@ -226,12 +227,16 @@ export interface SessionWirePage {
   cues: () => readonly { id: string; values: Record<string, string> }[];
   /** The clocks the production's graphics carry. */
   clocks: () => ClockSpecs;
+  /** The graphics that can take themselves off (./controlModel.ts `selfClearing`). */
+  selfClearing: () => SelfClearSpecs;
   /** The timed cues' arm wire, while there is one. */
   armWire: (wire: CueArmWire | null) => void;
   /** Whether the server keeps this production's arms ('pending' again at the stop). */
   armsServer: (state: 'pending' | 'on' | 'missing') => void;
   /** The server said `ok` to this page's fire. */
   fire: (graphic: string, arm: LaneArm) => void | Promise<void>;
+  /** This page cannot judge that arm's next cue yet (./cueArmEngine.ts `unready`). */
+  fireUnready?: (arm: LaneArm) => boolean;
   note: (text: string) => void;
   follow: (status: ControlFollowStatus) => void;
   commandStatus: (status: string) => void;
@@ -371,7 +376,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     const sinceReports = await io.bootMonitorReplay(slug, resolved);
     if (!live()) return;
     const p = page();
-    session.apply((parts) => ({ ...parts, air: seedFromResolve(parts.air, resolved, sinceReports, at, p.cues(), p.clocks()) }));
+    session.apply((parts) => ({ ...parts, air: seedSelfClear(seedFromResolve(parts.air, resolved, sinceReports, at, p.cues(), p.clocks()), resolved, sinceReports, p.selfClearing()) }));
     boot.end();
     // …then, read apart so the seed above never waits for it, each off-air clock's report and the
     // rows after it: the monitor keeps a clock through an Out, as every output does (#1906).
@@ -392,6 +397,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         get: session.arms.get,
         set: (arms) => writeArms(session, arms),
         fire: (graphic, a) => page().fire(graphic, a),
+        unready: (a) => page().fireUnready?.(a) ?? false,
         note: (text) => page().note(text),
         rpc: io.armRpc,
       });
@@ -496,7 +502,9 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       onEpochReset: () => {
         handed.clear();
         arm?.reset();
-        if (live()) page().epochReset?.();
+        if (!live()) return;
+        session.apply((parts) => ({ ...parts, air: selfClearEpochReset(parts.air) }));
+        page().epochReset?.();
       },
       onReplay: (now) => (replaying = now),
       onStatus: (s) => {
@@ -544,9 +552,16 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         if (!live()) return;
         const msg = row.msg;
         if (msg.t === 'ping' && msg.id === awaiting && !replaying) awaiting = null;
+        // What says a graphic took itself off (./selfClear.ts): on both sides of the door, which may
+        // move the marker by this very row.
+        const seen = () => session.apply((parts) => ({ ...parts, air: rowSeen(parts.air, row, page().selfClearing()) }));
+        seen();
         // The same door the broadcast comes through; the second copy is dropped there. A row the
         // boot's catch-up already handed over is not handed again.
-        if (!handed.delete(row.id)) page().hear([{ graphic: row.graphic, msg, id: row.id }]);
+        if (!handed.delete(row.id)) {
+          page().hear([{ graphic: row.graphic, msg, id: row.id }]);
+          if (msg.t === 'cue') seen();
+        }
         arm?.row(row);
         const t = msg.t;
         // A command PRESSED is owed (E1): a data road's row (`src`, a feed or the data API) is not a
@@ -596,6 +611,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     caughtUp();
     unregister();
     page().resolveWaiting(false);
+    session.apply((parts) => ({ ...parts, air: selfClearStopped(parts.air) }));
     unsubscribe?.();
     unsubscribe = null;
     io.clearInterval(seen);

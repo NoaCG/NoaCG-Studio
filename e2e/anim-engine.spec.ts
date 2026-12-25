@@ -417,7 +417,7 @@ test('serializer: canonical fixed point, lossless splice, hand-edit round-trip',
     const spliced = spliceAnimData(js, parsed);
     // A HAND edit in the code round-trips: change one value in the text (only the first
     // of several 110s — the others must survive), the parse sees it.
-    const handEdited = js.replace('"value": 110', '"value": 90');
+    const handEdited = js.replace('"value": 135', '"value": 90');
     const reparsed = parseAnimData(handEdited);
     const values = [];
     for (const s of reparsed.steps) for (const l of Object.values(s.layers))
@@ -435,7 +435,7 @@ test('serializer: canonical fixed point, lossless splice, hand-edit round-trip',
       fixedPoint: once === twice,
       spliceKeepsInterpreter: spliced.includes('function buildStepTimeline') && spliced.includes('"duration": 1.5'),
       spliceKeepsOutsideCode: spliced.split('== ANIMATION')[0] === js.split('== ANIMATION')[0],
-      handEditSeen: values.includes(90) && values.includes(110),
+      handEditSeen: values.includes(90) && values.includes(135),
       loopFixedPoint: loopOnce === loopTwice,
       loopSurvives: !!roundPulse && roundPulse.repeat === -1 && roundPulse.yoyo === true,
     };

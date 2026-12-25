@@ -1,7 +1,8 @@
 # Add a playout system to NoaCG
 
-This guide is for a developer who wants NoaCG to drive one more playout system: a video mixer, a
-graphics server or a show controller. It takes about ten minutes to read. The full Bridge reference
+This guide is for a developer who wants NoaCG to drive one more playout system, such as a graphics
+server or a show controller. Video mixers go through Bitfocus Companion instead: see
+[section 7](#7-what-is-wanted). It takes about ten minutes to read. The full Bridge reference
 is `docs/BRIDGE.md`; this page is the short path through it.
 
 ## 1. How NoaCG reaches a playout system
@@ -89,6 +90,8 @@ Rules every adapter keeps:
 | OGraf server | `cli/src/playout/adapters/ograf.ts` (`createOgrafAdapter`) | the EBU OGraf HTTP API | the smallest adapter; `loadRequest` and `clearRequest` are plain request builders, easy to test |
 | Lighting desk, show controller (OSC cue out) | not an adapter: `cli/src/playout/osc.ts` and the `/osc` route in `cli/src/playout/server.ts` | one OSC message per UDP datagram | `encodeOscMessage` and `destinationRefusal`. The page side is `src/control/oscSend.ts` and the cue model `src/model/controlCue.ts` (`OscControlV1`) |
 | Media server, show controller, any web API (HTTP cue out) | not an adapter: `cli/src/playout/httpCue.ts` and the `/http` route in `cli/src/playout/server.ts` | one HTTP request per press, to the checked IPv4 address | `httpRequestProblem` and `HttpCueSender` (the OSC destination rule and rate limit). The page side is `src/control/httpSend.ts`, the editor `src/components/home/HttpCueEditor.tsx` and the cue model `src/model/controlCue.ts` (`HttpControlV1`) |
+| Mixer, camera, router, anything Bitfocus Companion controls (Companion cue out) | not an adapter: `cli/src/playout/companion.ts` and the `/companion/` routes in `cli/src/playout/server.ts` | one press of a Companion button, after a look that it is still that button | `readCompanionPress` and `Companion`; the same address, send id and rate rules |
+| Lighting desk, sound desk, any MIDI device (MIDI cue out) | not an adapter: `cli/src/playout/midi.ts`, `cli/src/playout/midiWorker.ts` and the `/midi` route in `cli/src/playout/server.ts` | one MIDI message to a MIDI output of the Bridge's computer | `encodeMidiMessage` (`cli/src/playout/midiMessage.ts`), and why the native driver runs in a process of its own. The page side is `src/control/midiSend.ts`, the editor `src/components/home/MidiCueEditor.tsx` and the cue model `src/model/controlCue.ts` (`MidiControlV1`) |
 | Bitfocus Companion, Stream Deck | not an adapter: `companion-module/` | the NoaCG cloud, not the Bridge | `companion-module/src/protocol.ts` (`PANEL_VERBS`). A key press runs through the operator page exactly like a click there |
 
 The adapters are registered in `cli/src/commands/bridge.ts`, in the `adapters: [...]` list passed
@@ -99,8 +102,8 @@ to the Bridge), `obsOutput.ts` and `vmixSetup.ts` (the per-system setup), and `s
 Pick the closest existing adapter and copy its shape. A system that loads a web page into a
 layer or input (most video mixers) is closest to vMix or OBS. A system with its own template
 library and an HTTP API is closest to OGraf. A fire-and-forget cue to a device is closest to OSC,
-which is a cue kind (`CueKind` is `'control'`), not an adapter. The HTTP cue is the second control
-cue: a new kind of control cue adds a record type to `ControlRecord`, a Bridge route behind a new
+which is a cue kind (`CueKind` is `'control'`), not an adapter. The HTTP, MIDI and Companion cues are the other
+control cues: a new kind of control cue adds a record type to `ControlRecord`, a Bridge route behind a new
 `BridgeFeature` word, and a branch in `src/control/controlSend.ts` `controlBlocker` and
 `controlRowSummary` and in the page's `controlTake`.
 
@@ -118,6 +121,7 @@ fakes that answer the way the real system did on a recorded date:
 | OGraf server | `e2e/fixtures/ograf-server/server.mjs` | `cli/test/ograf.test.mjs`, `e2e/bridge-ograf.spec.ts` |
 | OSC receiver | a UDP socket in the test | `cli/test/osc.test.mjs` |
 | HTTP receiver | a local HTTP server in the test that records each request | `cli/test/http-cue.test.mjs` |
+| MIDI driver | `cli/test/_fakeMidiWorker.mjs` | `cli/test/midi.test.mjs` |
 | The whole Bridge, seen from the page | `e2e/_fakeBridge.ts` (`fakeBridge`) | `e2e/playout-cues.spec.ts`, `e2e/bridge-connect.spec.ts` |
 | A Companion relay | `companion-module/src/__tests__/fakes.ts` | `companion-module/src/__tests__/*.test.ts` |
 
@@ -165,19 +169,25 @@ A first pull request for a new system is done when:
 A Bridge release is a maintainer's step: it moves `bridgeVersion` in `cli/package.json` and
 turns the Unreleased notes into a version (`cli/BRIDGE_RELEASE.md`).
 
-## 7. Wanted
+## 7. What is wanted
 
-Each of these has an issue with what exists, the interface, how to test without the device and
-what done looks like.
+**Mixers go through Bitfocus Companion.** Companion already has modules for most mixers, and their
+authors keep up with new firmware. So NoaCG presses Companion buttons instead of talking to each
+mixer itself: today with an HTTP cue, and later with a cue of its own
+([#4218](https://github.com/NoaCG/NoaCG-Studio/issues/4218)). CasparCG, OBS and vMix stay direct,
+because they put NoaCG's graphics on air and the operator must see their real state. Please ask on
+an issue before you build a direct adapter for another mixer.
 
+- **Test your mixer through Companion.** No code needed.
+  [#4220](https://github.com/NoaCG/NoaCG-Studio/issues/4220)
+- **Share the setup for your equipment**, so that others can start from it:
+  [SHARE_A_SETUP.md](SHARE_A_SETUP.md).
 - **vMix: finish what can be tested without vMix** (trim, fades, clip endings, level).
   [#3150](https://github.com/NoaCG/NoaCG-Studio/issues/3150)
-- **A MIDI cue out**, beside the OSC and HTTP cues that exist.
-  [#3151](https://github.com/NoaCG/NoaCG-Studio/issues/3151)
-- **Blackmagic ATEM**: put the NoaCG output on air through an ATEM.
-  [#3152](https://github.com/NoaCG/NoaCG-Studio/issues/3152)
-- **TriCaster, Ross and Vizrt**: an adapter for any of them.
-  [#3153](https://github.com/NoaCG/NoaCG-Studio/issues/3153)
+
+On hold for the reason above: a direct adapter for Blackmagic ATEM
+([#3152](https://github.com/NoaCG/NoaCG-Studio/issues/3152)) and for TriCaster, Ross and Vizrt
+([#3153](https://github.com/NoaCG/NoaCG-Studio/issues/3153)).
 
 Questions go on the issue. Open a draft pull request early; a maintainer will say what a real
 device check needs.

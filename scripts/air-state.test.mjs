@@ -18,6 +18,7 @@ import {
   moveLiveCue,
   programItems,
   rememberAired,
+  reportedPoses,
   restoreItems,
   seedFromResolve,
   seedOffAirClocks,
@@ -375,6 +376,18 @@ test('a whole match through the monitor: the start stamps BEFORE, a plain resend
   assert.equal(air.clocks.score, '10:00@/10:00/4:30', 'off air keeps the clock, as the renderer does (#1889)');
 });
 
+test('Interval on the monitor stops the graphic itself before it banks the time (#4114)', () => {
+  const specs = { clocks: new Map([['score', { ...MATCH, holds: ['final', 'interval'] }]]), pairs: new Map() };
+  const start = programItems(NO_AIR, [{ graphic: 'score', msg: { t: 'event', event: 'clockStart' }, created_at: at(0) }], specs, T);
+  const half = programItems(start.air, [{ graphic: 'score', msg: { t: 'event', event: 'interval' }, created_at: at(4) }], specs, T);
+  assert.deepEqual(half.out.map((i) => i.msg), [
+    { t: 'event', event: 'interval' },
+    { t: 'event', event: 'clockStop' },
+    { t: 'update', data: { f5: '6:00@/10:00/10:00' } },
+  ]);
+  assert.equal(half.air.clocks.score, '6:00@/10:00/10:00');
+});
+
 /** An imported duration (jev-svg-import row 9): its own verbs, started by the Take. */
 const DURATION = {
   field: 'f2', countsDown: true, seed: '12:08', resetTo: '12:08',
@@ -712,6 +725,47 @@ test('after this page applied a command, a stage is rebuilt from what was aired 
   assert.deepEqual(score[0].msg.data, { f5: `10:00@${T}`, f1: '2' });
   const lt = items.filter((i) => i.graphic === 'lt');
   assert.deepEqual(lt.map((i) => i.msg.t), ['update', 'snap', 'update'], 'a known state is snapped to');
+  const count = { s: 'run', d: 5, l: 0, a: 0, h: false, f: '4' };
+  const counting = restoreItems(air, { lt: { groups: { main: 'in' }, count } }, CLOCKS).items.find((i) => i.msg.t === 'snap');
+  assert.deepEqual(counting.msg, { t: 'snap', snap: { main: 'in' }, count }, 'its countdown goes on (#4174)');
+});
+
+test('at boot, a graphic no output has reported plays in, never snapping to the idle monitor (#4124)', () => {
+  const on = { groups: { main: 'on' } };
+  // `lt` is on air by the log alone; `bug` was reported before it had a pose.
+  const air = {
+    ...NO_AIR,
+    liveCue: { lt: 'c1', score: 'c2', bug: 'c3' },
+    aired: { lt: { f0: 'ANNA' }, score: { f1: '2' }, bug: { f0: 'LIVE' } },
+    reports: { score: { data: { f1: '2' }, state: on }, bug: { data: { f0: 'LIVE' } } },
+    bootReplay: [],
+  };
+  const { items } = restoreItems(air, reportedPoses(air.reports), NO_CLOCKS);
+  const kinds = (graphic) => items.filter((i) => i.graphic === graphic).map((i) => i.msg.t);
+  assert.deepEqual(kinds('lt'), ['update', 'play', 'update']);
+  assert.deepEqual(kinds('score'), ['update', 'snap', 'update'], 'a reported graphic snaps to where it stands');
+  assert.deepEqual(kinds('bug'), ['update', 'play', 'update'], 'a report with no pose is no pose');
+});
+
+test('a graphic updated while the boot read was out still snaps to the pose the read answered with', () => {
+  const at = airAtRequest(NO_AIR);
+  const updated = claimAndApply(NO_AIR, [update('lt', { f0: 'NEW' })], createAppliedOnce(), NO_CLOCKS, T).air;
+  const answer = { liveCue: { lt: 'c1' }, live: { lt: { data: { f0: 'OLD' }, state: { groups: { main: 'step2' } } } } };
+  const seeded = seedFromResolve(withReports(updated, answer.live), answer, [], at, [], NO_CLOCKS);
+  const { items } = restoreItems(seeded, reportedPoses(answer.live), NO_CLOCKS, seeded.bootLive);
+  assert.deepEqual(items.find((i) => i.msg.t === 'snap')?.msg.snap, { main: 'step2' });
+});
+
+test('a rebuild takes the steps no stage took after the pose, once, and never beside a boot replay (#4135)', () => {
+  const next = { graphic: 'lt', msg: { t: 'next' } };
+  const steps = new Map([['lt', [next, next]]]);
+  const kinds = (air, states) => restoreItems(air, states, NO_CLOCKS, undefined, steps).items.map((i) => i.msg.t);
+  const air = { ...NO_AIR, liveCue: { lt: 'c1' }, aired: { lt: { f0: 'A' } } };
+  assert.deepEqual(kinds(air, { lt: { groups: { main: 'line2' } } }), ['update', 'snap', 'update', 'next', 'next']);
+  assert.deepEqual(kinds(air, {}), ['update', 'play', 'update', 'next', 'next']);
+  assert.deepEqual(kinds({ ...air, liveCue: {} }, {}), [], 'off air: nothing');
+  const booting = { ...air, reports: { lt: { data: { f0: 'A' } } }, bootReplay: [play('lt'), next] };
+  assert.deepEqual(kinds(booting, {}), ['update', 'update', 'play', 'next'], 'the rows carry their own');
 });
 
 test('a boot replay that carries the entrance needs no play of its own; off-air layers are not rebuilt', () => {

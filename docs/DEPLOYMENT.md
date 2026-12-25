@@ -297,6 +297,8 @@ that property, and pins that every script named by the `build:vercel` line is on
 list - add a check there without naming it here and changing that check stops triggering the
 build that runs it. `docs/` is denied with named exceptions (`DEPLOYED_DOCS`): the Template Library's folder,
 which the build turns into the SVG downloads and zips, and the coverage matrix its page reads.
+A dated What's new note builds too, so it is live once its own landing is green, and so does
+`ROADMAP.md`, which changes exactly when the public roadmap does (`npm run check:roadmap`).
 
 **The drift alarm reads the same list.** `deploy-verify.yml`'s drift check asks
 `--last-affecting` for the newest deploy-affecting commit at or before matured `main`, and
@@ -326,6 +328,9 @@ suites 13 s. The remaining large phase is Vercel's own per-function TypeScript c
 **If you add a check that must run at deploy time, add it to `build:vercel` too** - putting
 it only in `build` means Vercel never runs it. The test for "must" is narrow: it either
 inspects the built output, or it catches a failure that is invisible on the dashboard.
+
+**`cli/` is not part of the site, but for the files a practice page runs too** (docs/BRIDGE.md, "The
+files a practice page runs"). `scripts/deploy-affecting-paths.mjs` names them, so a change to one builds the site.
 
 ## Auth email: confirmations, SMTP, and one trap
 

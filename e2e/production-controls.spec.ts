@@ -6,7 +6,7 @@
 // covers: src/components/{editorFoundation/EditorFoundation,save/{SaveControls,SaveDialogs}}.tsx
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
-// covers: src/control/cueDraft.ts
+// covers: src/control/cueDraft.ts, src/control/selfClear.ts
 // covers: src/control/liveControls.ts, src/components/home/LiveControls.tsx, src/model/profile.ts
 // covers: src/components/home/CueAdjust.tsx, src/control/cueAdjust.ts, src/control/adjustGeometry.ts, src/model/adjust.ts
 // covers: src/components/home/ProductionLook.tsx, src/control/productionLook.ts
@@ -90,6 +90,28 @@ test('a Take pressed a moment after the page opens still airs - and stays aired'
   await page.waitForTimeout(3_000);
   await expect(page.getByTestId('machine-state-chip')).toHaveText('Question');
   await expect(page.getByTestId('cue-pick-select-B')).toBeEnabled();
+});
+
+test('an event card that clears itself reads off air, and one Take shows the next (#4163)', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Event Card' });
+  await productionFor(page, 'Match Day');
+  const onAir = page.getByTestId('live-cue-chip');
+  const stage = page.getByTestId('program-stage');
+  await page.getByTestId('verb-take').click();
+  await expect(onAir).toContainText('House Event Card');
+  // Its seven seconds, less a margin: still up, never off early.
+  await page.waitForTimeout(5_000);
+  await expect(onAir).toContainText('House Event Card');
+  await expect(onAir).toContainText('nothing on air', { timeout: 10_000 });
+  await page.getByTestId('verb-take').click();
+  await expect(stage).toHaveAttribute('data-plays', '2');
+  await expect(onAir).toContainText('House Event Card');
+  // A card held on air has no timer: it stays until it is taken off.
+  await page.getByRole('button', { name: /Hold on air/ }).click();
+  await page.waitForTimeout(9_000);
+  await expect(onAir).toContainText('House Event Card');
+  await page.getByRole('button', { name: /Clear card/ }).click();
+  await expect(onAir).toContainText('nothing on air', { timeout: 10_000 });
 });
 
 test('a double-click on Take airs the cue once and leaves it up; a click a moment later takes it off', async ({ page }) => {
@@ -264,6 +286,20 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
   return { sendsSeq: () => seq, sendsById: () => byId, numbered };
 }
 
+const OWNER = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: 'fixture@example.test', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
+
+/** Open every page signed in, as this browser's own account: what only an account may read is not
+ *  asked signed out (#2800). */
+async function signedIn(page: Page): Promise<void> {
+  const expires = Math.floor(Date.now() / 1000) + 36_000;
+  const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: OWNER.id, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
+  await page.addInitScript(({ user, token, expires }) => {
+    if (window.top !== window) return;
+    localStorage.setItem('spx-gfx-account', user.id);
+    localStorage.setItem('sb-status-auth-token', JSON.stringify({ access_token: token, refresh_token: 'test-refresh', expires_in: 36_000, expires_at: expires, token_type: 'bearer', user }));
+  }, { user: OWNER, token, expires });
+}
+
 /** An answer the test holds back until it calls `release`. */
 function held(): { until: Promise<void>; release: () => void } {
   let release!: () => void;
@@ -400,6 +436,195 @@ test('a refused resolve is asked again, so the page keeps its order: no mark, an
   await page.getByTestId('verb-take').click();
   await expect(page.getByTestId('program-air')).toHaveAttribute('data-state', 'logged');
   expect(sendsSeq(), 'the Take went on the numbered road').toBeGreaterThan(0);
+});
+
+test('unpublished and published again on an open page: PROGRAM shows what a teammate took before this page read air (#4135)', async ({ page }) => {
+  test.setTimeout(90_000);
+  let liveCue = {};
+  let answered = 0;
+  await publishedPage(page, (rpc, fixture) => {
+    if (rpc !== 'control_show_resolve') return null;
+    answered += 1;
+    return { status: 200, body: { ...(fixture as object), live_cue: liveCue } };
+  });
+  // The first publication's boot found nothing on air.
+  const plays = page.getByTestId('program-stage');
+  await expect(plays).toHaveAttribute('data-plays', '0');
+  const cue = await page.evaluate(async () => {
+    const { loadShows, setShowHostedSlug } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.hostedSlug)!;
+    setShowHostedSlug(show.id, undefined);
+    return { showId: show.id, cueId: show.cues![0].id };
+  });
+  await expect(page.getByTestId('program-monitor-name')).toHaveText('PROGRAM · NOT PUBLISHED');
+  liveCue = { v: 2, layers: { 'Guest Strap': { cue: cue.cueId } } };
+  const before = answered;
+  await page.evaluate(async (id) => {
+    const { setShowHostedSlug } = await __noacgImport('/src/model/shows.ts');
+    setShowHostedSlug(id, 'status-slug');
+  }, cue.showId);
+  await expect.poll(() => answered).toBeGreaterThan(before);
+  // Rebuilt from the second answer: one entrance.
+  await expect(plays).toHaveAttribute('data-plays', '1');
+});
+
+test('published again, a scene card is rebuilt once, from the new answer, never first from what it held before (#4135)', async ({ page }) => {
+  test.setTimeout(90_000);
+  let answer: Record<string, unknown> = {};
+  let answered = 0;
+  await publishedPage(page, (rpc, fixture) => {
+    if (rpc !== 'control_show_resolve') return null;
+    answered += 1;
+    return { status: 200, body: { ...(fixture as object), ...answer } };
+  });
+  const publish = (slug: string | undefined) =>
+    page.evaluate(async (to) => {
+      const { loadShows, setShowHostedSlug } = await __noacgImport('/src/model/shows.ts');
+      setShowHostedSlug(loadShows()[0].id, to);
+    }, slug);
+  // The rundown's one graphic becomes an OBS scene of its own, and the published output carries it.
+  const seeded = await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
+    const { stampPayload } = await __noacgImport('/src/control/payloadVersion.ts');
+    const show = m.loadShows()[0];
+    const cue = show.cues![0].id;
+    const { folderId, error } = m.addFolderFromSelection(show.id, [cue], 'Desk');
+    if (!folderId) throw new Error(error ?? 'no folder');
+    m.setFolderObsScene(show.id, folderId, true);
+    m.setShowObsScenes(show.id, true);
+    const output = await buildOutputPayload(m.loadShows()[0]);
+    output.ver = await stampPayload(output, null);
+    return { cue, output };
+  });
+  answer = { output: seeded.output };
+  await publish(undefined);
+  let before = answered;
+  await publish('status-slug');
+  await expect.poll(() => answered).toBeGreaterThan(before);
+  const stage = page.getByTestId('mv-card').first().getByTestId('mv-stage');
+  await expect(stage).toHaveAttribute('data-plays', '0');
+
+  // Unpublished the card has no stage, so a Take reaches none.
+  await publish(undefined);
+  await expect(stage).toHaveCount(0);
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+
+  answer = { ...answer, live_cue: { v: 2, layers: { 'Guest Strap': { cue: seeded.cue } } } };
+  before = answered;
+  await publish('status-slug');
+  await expect.poll(() => answered).toBeGreaterThan(before);
+  await expect(stage).toHaveAttribute('data-plays', '1');
+  // The page's paced reads of its session have passed: no second rebuild was waiting.
+  await page.waitForTimeout(1_000);
+  await expect(stage).toHaveAttribute('data-plays', '1');
+});
+
+test('a data feed that goes quiet warns in the header, an operator edit does not clear it, and the next write does (#974)', async ({ page }) => {
+  test.setTimeout(90_000);
+  // The server's clock is an hour off this computer's.
+  const HOUR = 3_600_000;
+  let receivedAt: string | null = null;
+  let down = false;
+  const clock = () => page.evaluate(() => Date.now());
+  let serverNow = 0;
+  let reads = 0;
+  await signedIn(page);
+  const { numbered } = await publishedPage(page, (rpc) => {
+    if (rpc === 'control_cue_arms_for') return { status: 200, body: { arms: {}, rev: 0, epoch: null, at: serverNow } };
+    if (rpc === 'user') return { status: 200, body: OWNER };
+    if (rpc !== 'control_shows') return null;
+    reads += 1;
+    return down ? { status: 503, body: { message: 'down' } } : { status: 200, body: [{ data_paused: false, data_received_at: receivedAt }] };
+  });
+  const indicator = page.getByTestId('data-indicator');
+  await expect(indicator, 'a production no feed writes to says nothing').toHaveCount(0);
+
+  const write = async () => {
+    serverNow = (await clock()) + HOUR;
+    receivedAt = new Date(serverNow).toISOString();
+  };
+  await write();
+  await page.evaluate(async () => {
+    const { loadShows, setFeedQuiet } = await __noacgImport('/src/model/shows.ts');
+    setFeedQuiet(loadShows()[0].id, 60_000);
+  });
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+  await indicator.click();
+  const line = page.getByTestId('feed-line');
+  await expect(line).toHaveText(/^Another system · Received \d+ s ago$/);
+
+  // Quiet for longer than the choice.
+  await page.clock.fastForward(75_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'warn');
+  await expect(line).toHaveText(/^Another system · No data for 1 min$/);
+  // The operator's own press is not the feed, and the warning sent nothing.
+  expect(numbered).toEqual([]);
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => numbered.length).toBeGreaterThan(0);
+  const before = reads;
+  await page.clock.fastForward(11_000);
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(indicator).toHaveAttribute('data-tone', 'warn');
+
+  // The feed writes again.
+  await write();
+  await page.clock.fastForward(11_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+
+  // A page that cannot read says so and does not call the feed quiet.
+  down = true;
+  for (let i = 0; i < 3; i += 1) {
+    const at = reads;
+    await page.clock.fastForward(30_000);
+    await expect.poll(() => reads).toBeGreaterThan(at);
+  }
+  // The press on the rundown closed the panel.
+  await indicator.click();
+  await expect(line).toHaveText(/^Another system · Not checked · Received/);
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+});
+
+test('the list of what went to air is saved as a table, in the order the log numbers it (#975)', async ({ page }) => {
+  const press = { i: 'page', b: 'x', p: 2, at: 1 };
+  const created_at = '2026-12-24T20:00:00Z';
+  const row = (seq: number, msg: object) => ({ id: 100 - seq, seq, graphic: 'Lower third', created_at, msg });
+  const log = [row(1, { t: 'update', data: { f0: '=Änna' }, snd: press }), row(2, { t: 'play', snd: press }), row(3, { t: 'cue', cue: 'gone', snd: press }), row(4, { t: 'stop' }), row(5, { t: 'cue', cue: null })];
+  let down = true;
+  const asked: string[] = [];
+  await signedIn(page);
+  const { numbered } = await publishedPage(page, (rpc) => (rpc === 'user' ? { status: 200, body: OWNER } : rpc === 'control_events' && down ? { status: 400, body: { message: 'down' } } : null));
+  await page.route('**/rest/v1/control_events?**', (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.search);
+    if (down) return route.fallback();
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const after = Number(url.searchParams.getAll('seq').find((v) => v.startsWith('gt.'))?.slice(3) ?? NaN);
+    // An instance that answers three rows at a time.
+    const rows = Number.isNaN(after) ? [{ seq: 5 }] : log.filter((r) => r.seq > after).slice(0, 3);
+    return route.fulfill({ status: 200, headers, body: JSON.stringify(rows) });
+  });
+  const panel = page.getByTestId('action-log');
+  await panel.locator('summary').click();
+  const save = page.getByTestId('as-run-save');
+  await save.click();
+  await expect(panel.getByRole('status')).toHaveText('The list did not load. Try again.');
+
+  down = false;
+  const [file] = await Promise.all([page.waitForEvent('download'), save.click()]);
+  expect(file.suggestedFilename()).toMatch(/ on air \d{4}-\d\d-\d\d\.csv$/);
+  const lines = readFileSync(await file.path(), 'utf8').trimEnd().split('\r\n');
+  expect(lines).toHaveLength(3);
+  expect(lines[0]).toBe('\ufeffTime,Action,Graphic,Layer,Cue,Values,Source');
+  expect(lines[1]).toContain(',Take,Lower third,');
+  expect(lines[1]).toContain('=Änna');
+  expect(lines[2]).toContain(',Out,Lower third,');
+  expect(asked.some((q) => q.includes('msg-%3E%3Et=not.in.'))).toBe(true);
+  // Reading it sent nothing.
+  expect(numbered).toEqual([]);
 });
 
 test('a press made before the resolve answers is not sent by row id (#1697)', async ({ page }) => {
@@ -928,6 +1153,11 @@ test('a match board reaches every one of its controls from the cockpit: both clo
   await start.click();
   await expect(chip).toContainText('Clock running');
   await expect(reset).toBeEnabled();
+  // Taken off for a replay and back on, the clock has run on, and Stop is still offered (#4164).
+  await page.getByTestId('verb-out').click();
+  await expect(chip).not.toContainText('Clock running');
+  await page.getByTestId('verb-take').click();
+  await expect(chip).toContainText('Clock running');
   await stop.click();
   await expect(chip).toContainText('Clock stopped');
   await reset.click();
@@ -1114,6 +1344,15 @@ test('a scoreboard GOAL raises the flag AND moves that side\'s score on the same
   await expect(program.locator('#f0')).toHaveText('HOM');
   await expect(program.locator('#f1')).toHaveText('2');
   await expect(program.locator('#f3')).toHaveText('1');
+
+  // A half point is kept, by the goal and by the stepper alike (#4151).
+  await page.getByTestId('cue-field-f1').fill('2.5');
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('#f1')).toHaveText('2.5');
+  await goalA.click();
+  await expect(program.locator('#f1')).toHaveText('3.5');
+  await page.getByTestId('live-number-f1-down').click();
+  await expect(program.locator('#f1')).toHaveText('2.5');
 });
 
 test('± LIVE NUMBERS on the EXPORTED controller: the bump is a partial, carrying that field alone', async ({ page, context }) => {
@@ -1268,11 +1507,15 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
     const shows = await __noacgImport('/src/model/shows.ts');
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
     const tpl = variantById('sb03')!.create({});
+    // The graphic says how low this score goes (#4083).
+    tpl.js = tpl.js.replace('"adjust": { "f1": 1 }', '"adjust": { "f1": 1 }, "min": { "f1": 0 }');
     const { doc } = createGraphic(tpl, { name: 'House Score' });
     const show = shows.createShowNamed('Derby');
     shows.addGraphicToShow(show.id, tpl, { graphicId: doc!.id });
     const fresh0 = shows.loadShows().find((s) => s.id === show.id)!;
     shows.updateShowCue(show.id, fresh0.cues![0].id, { label: 'Kick-off' });
+    const card = variantById('sb17')!.create({});
+    shows.addGraphicToShow(show.id, card, { graphicId: createGraphic(card, { name: 'Event Card' }).doc!.id });
     const fresh = shows.loadShows().find((s) => s.id === show.id)!;
     return (await buildShowZipFor(fresh, 'html-overlay')).generateAsync({ type: 'base64' });
   });
@@ -1301,7 +1544,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   const goalA = ctl.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' });
   await goalA.click();
   await expect.poll(() => programEvents().length).toBe(1);
-  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' } });
+  const cue = (rows.findLast((r) => (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
+  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue });
   await expect(air.locator('#f1')).toHaveText('1', { timeout: 10_000 });
   // The box moved with the press, and the second goal counts from it.
   await expect(ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]')).toHaveValue('1');
@@ -1313,6 +1557,49 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(air.locator('#f3')).toHaveText('0');
   await ctl.locator('#v-update').click();
   await expect(air.locator('#f1')).toHaveText('2', { timeout: 10_000 });
+  // A half point is kept (#4151).
+  await ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]').fill('2.5');
+  await ctl.locator('#v-update').click();
+  await expect(air.locator('#f1')).toHaveText('2.5', { timeout: 10_000 });
+  await goalA.click();
+  await expect(air.locator('#f1')).toHaveText('3.5', { timeout: 10_000 });
+  // The − stops at the graphic's lowest figure.
+  const less = ctl.locator('.field', { hasText: /^F1 · / }).getByRole('button', { name: '−' });
+  const sent = () =>
+    rows.filter((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'update')
+      .map((r) => (r.msg as { data: Record<string, string> }).data)
+      .filter((d) => Object.keys(d).join() === 'f1').map((d) => d.f1);
+  for (let press = 1; press <= 5; press++) {
+    await less.click();
+    await expect.poll(() => sent().length).toBe(press);
+  }
+  expect(sent()).toEqual(['2.5', '1.5', '0.5', '0', '0']);
+  await expect(air.locator('#f1')).toHaveText('0', { timeout: 10_000 });
+
+  // An event card takes itself off after seven seconds and the relay's log holds no row for it: the
+  // controller reads it from its own PROGRAM, and one Take shows the next (#4163).
+  const card = ctl.locator('.cue').nth(1);
+  const plays = () => rows.filter((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'play').length;
+  const before = plays();
+  await card.click();
+  await ctl.locator('#v-take').click();
+  await expect(card).toHaveClass(/on-air/);
+  await ctl.waitForTimeout(5_000);
+  await expect(card).toHaveClass(/on-air/);
+  await expect(card).not.toHaveClass(/on-air/, { timeout: 15_000 });
+  await ctl.locator('#v-take').click();
+  await expect.poll(plays).toBe(before + 2);
+  await expect(card).toHaveClass(/on-air/);
+
+  // A reload reads the card back from the log, which never says it left: PROGRAM does again.
+  await expect(card).not.toHaveClass(/on-air/, { timeout: 15_000 });
+  await ctl.reload({ waitUntil: 'load' });
+  await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
+  await expect(card).toHaveClass(/on-air/);
+  await expect(card).not.toHaveClass(/on-air/, { timeout: 20_000 });
+  await card.click();
+  await ctl.locator('#v-take').click();
+  await expect.poll(plays).toBe(before + 3);
 
   await ctl.close();
   await air.close();
@@ -1367,11 +1654,12 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   let before = rows.length;
   await goalA.click();
   await expect.poll(() => program(before).length).toBe(1);
-  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' } });
+  const cue = (rows.findLast((r) => (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue });
   await expect(f1).toHaveValue('1');
   await f3Row.locator('button.step', { hasText: '+' }).click();
   await expect.poll(() => program(before).length).toBe(2);
-  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' } });
+  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' }, cue });
   await expect(f3Row.locator('input[type="number"]')).toHaveValue('1');
 
   // A press whose send fails writes nothing into the cue: its box keeps the aired figure,
@@ -1414,7 +1702,7 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   expect(program(before), 'the second press waits for the first').toEqual([]);
   await letPass(ctl, 7_000);
   await expect.poll(() => program(before).length).toBe(1);
-  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' } });
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' }, cue });
   await expect(f1).toHaveValue('4');
   await ctl.locator('#v-update').click();
   await expect.poll(() => program(before).length).toBe(2);
@@ -1764,6 +2052,15 @@ test('the EXPORTED CONTROLLER stamps the clock too: the origin rides the wire be
   expect(update.data.f5).toBe(stamped);
   // The operator still reads a plain time — the stamp is wire syntax, never something to type past.
   await expect(ctl.locator('.field', { hasText: /^F5 · / }).locator('input[type="text"]')).toHaveValue('10:00');
+
+  // Interval holds the clock too (#4114): the graphic's own Stop, then the banked time.
+  const beforeInterval = rows.length;
+  await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Interval' }).click();
+  await expect.poll(() => rows.length).toBeGreaterThan(beforeInterval + 2);
+  const held = rows.slice(beforeInterval).map((r) => r.msg as { t: string; event?: string; data?: Record<string, string> });
+  expect(held[0]).toMatchObject({ t: 'event', event: 'interval' });
+  expect(held[1]).toMatchObject({ t: 'event', event: 'clockStop' });
+  expect(held[2].data!.f5, 'the time at the press, held').toMatch(/^(10:00|9:\d\d)@(p\d{1,3})?\/10:00\/10:00$/);
 
   await ctl.close();
   await air.close();
@@ -2202,7 +2499,7 @@ test.describe('the cue editor groups fields by what they belong to', () => {
     // directly, with the shape that gets PAST the threshold: a poll whose options each carry a
     // colour. Without the lettered-list rule it groups A against B and hides C in "Both".
     const decided = await page.evaluate(async () => {
-      const { groupCueFields } = await __noacgImport('/src/control/cueFieldGroups.ts');
+      const { groupCueFields, groupHeading } = await __noacgImport('/src/control/cueFieldGroups.ts');
       const lettered = ['Option A', 'Option A colour', 'Option B', 'Option B colour', 'Option C', 'Option C colour']
         .map((label, i) => ({ key: `f${i}`, label }));
       const sided = ['Team A', 'Score A', 'Team B', 'Score B', 'Period'].map((label, i) => ({ key: `f${i}`, label }));
@@ -2210,16 +2507,23 @@ test.describe('the cue editor groups fields by what they belong to', () => {
       // thing. The sides of a real board are described by the SAME words.
       const unmirrored = ['Camera A', 'Camera A note', 'Sponsor B', 'Sponsor B url', 'Title']
         .map((label, i) => ({ key: `f${i}`, label }));
+      const rows = ['Name 1', 'Share 1', 'Name 2', 'Share 2', 'Name 3', 'Share 3', 'Status']
+        .map((label, i) => ({ key: `f${i}`, label }));
       return {
         lettered: groupCueFields(lettered).length,
         sided: groupCueFields(sided).length,
         unmirrored: groupCueFields(unmirrored).length,
+        shared: groupHeading(groupCueFields(sided).at(-1)!, {}),
+        rows: groupHeading(groupCueFields(rows).at(-1)!, {}),
       };
     });
     expect(decided.lettered, 'a lettered list must not be split into two sides').toBe(1);
     expect(decided.unmirrored, 'an unrelated A and B must not be drawn as two sides').toBe(1);
     // …and the same call still groups a real board, so this is a rule and not a switched-off one.
     expect(decided.sided).toBe(3);
+    // What the sides share is "Both"; three numbered rows are not two of anything (#4315).
+    expect(decided.shared).toBe('Both');
+    expect(decided.rows).toBe('All rows');
   });
 });
 
@@ -2871,9 +3175,10 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await held[0].abort();
   await expect.poll(() => held.length).toBe(2);
   // The figures the two sends carry: the first failed, so each counts from air.
+  const cue = (program().findLast((r) => r.graphic === 'House Score' && (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
   expect(held.map((r) => (r.request().postDataJSON() as { items: { msg: unknown }[] }).items[0].msg)).toEqual([
-    { t: 'update', data: { f3: '2' } },
-    { t: 'update', data: { f3: '2' } },
+    { t: 'update', data: { f3: '2' }, cue },
+    { t: 'update', data: { f3: '2' }, cue },
   ]);
   await held[1].abort();
   await expect.poll(() => failures).toBe(2);
@@ -3003,25 +3308,21 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
   await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
   await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
 
-  // Another cue of the graphic selected while this one holds its layer: a press there would be
-  // refused, so every control is greyed and says so; the pick still reads the option on air.
+  // Another cue of the graphic selected while this one holds its layer: the controls read and press
+  // the one on air, as on the production page.
   await ctl.locator('.cue', { hasText: 'Question 2' }).click();
-  const other = 'Another cue of this graphic is on air. Take this cue first.';
-  await expect.poll(drawn).toEqual([
-    ...pinnedOff,
-    `A | true | ${other} | false`,
-    `B | true | ${other} | true`,
-    ...['⚡ Lock it in', '⚡ Reveal choice', '⚡ Reveal correct', '⚡ Audience result'].map((t) => `${t} | true | ${other} | `),
-  ]);
+  await expect(ctl.locator('#ed-name')).toHaveText('Question 2');
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
 
   // Locked: what the graphic now takes reads pressable, the rest grey. A grey button still sends,
   // since the output may stand somewhere this page cannot see (NoaCG Bridge moves it off the log).
-  await ctl.locator('.cue', { hasText: 'Question 1' }).click();
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Lock it in' }).click();
   await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in', 'Reveal choice', 'Audience result'])]);
   const greyPress = rows.length;
+  const question1 = (rows.findLast((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Audience result' }).click({ force: true });
-  await expect.poll(() => rows.slice(greyPress).map((r) => r.msg)).toMatchObject([{ t: 'event', event: 'audience' }]);
+  await expect.poll(() => rows.slice(greyPress).map((r) => r.msg)).toMatchObject([{ t: 'event', event: 'audience', cue: question1 }]);
+  await ctl.locator('.cue', { hasText: 'Question 1' }).click();
   // A group a timer moves is not judged: the log holds no timer, so the monitor's may run late.
   await ctl.evaluate(() => {
     const frames = (window as unknown as { stageFrames: { program: Record<string, HTMLIFrameElement> } }).stageFrames;

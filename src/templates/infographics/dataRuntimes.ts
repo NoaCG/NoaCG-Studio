@@ -172,7 +172,7 @@ export function goalRuntimeJs(shape: 'bar' | 'ring'): string {
 
   return `// rebuildInfographic(): read the raised total (#f0) and the hidden goal (#f1), then derive
 // everything the panel shows — the grouped figure, the share of the goal, the "of <goal>"
-// caption, and the percent readout. Read from data-target where it exists: update() keeps it
+// caption (#f4), and the percent readout. Read from data-target where it exists: update() keeps it
 // current, while the count-up preset rewrites the live textContent mid-count ("0", "43,207"…).
 function rebuildInfographic() {
   var raisedEl = document.getElementById('f0');
@@ -197,7 +197,7 @@ ${writeShare}
 
   // The caption under the meter: what the target is, in the operator's own unit.
   var goalLine = document.getElementById('infographic-goal-line');
-  if (goalLine) goalLine.textContent = 'of ' + unit + formatThousands(goal);
+  if (goalLine) goalLine.textContent = igWordWith('f4', unit + formatThousands(goal));
 
   // The percent readout — rounded, because a goal meter showing 43.7% reads as noise.
   var readout = document.getElementById('infographic-percent');
@@ -388,8 +388,11 @@ if (document.readyState === 'loading') {
  * party against party, is exactly what those stubs stop showing. The scale is a DRAWING choice
  * and nothing else: the figure at each bar's tip is the seat count the operator typed, never a
  * share, so the picture compares and the number states.
+ *
+ * `full` is for a board whose figures already ARE shares of a known whole: pass 100 for
+ * percentages and a bar at 61 stands at 61% of its track instead of looking finished.
  */
-export function seatBarsRuntimeJs(): string {
+export function seatBarsRuntimeJs(full?: number): string {
   return `// escapeHtml(): the rows below are built with innerHTML - operator text is escaped first so a
 // party name like "Left & Green <2026>" reads as text and never runs as markup.
 function escapeHtml(s) {
@@ -417,16 +420,21 @@ function rebuildInfographic() {
     parties.push({ name: name, seats: seats });
   });
 
-  // The drawing scale: the biggest party's bar runs the full track and every other bar is drawn
+${full === undefined
+    ? `  // The drawing scale: the biggest party's bar runs the full track and every other bar is drawn
   // against it. See this function's comment for why it is not the chamber's size.
-  var largest = 0;
+`
+    : ''}  var largest = 0;
   for (var i = 0; i < parties.length; i++) {
     if (parties[i].seats > largest) largest = parties[i].seats;
   }
-
+${full === undefined ? '' : `  var full = Math.max(${full}, largest);          // a bar is full at ${full}, or at a bigger figure
+`}
   var html = '';
   for (var j = 0; j < parties.length; j++) {
-    var width = largest > 0 ? (parties[j].seats / largest) * 100 : 0;
+    ${full === undefined
+      ? 'var width = largest > 0 ? (parties[j].seats / largest) * 100 : 0;'
+      : 'var width = (parties[j].seats / full) * 100;'}
     var shown = igNumberText(parties[j].seats);    // the seat figure in the board's number style
     // The leading party is DERIVED, never typed - it changes several times on a count night,
     // and the accent following it by itself is the whole point of drawing the board live.
@@ -478,7 +486,7 @@ export function majorityMeterRuntimeJs(): string {
 // a majority needs (#f1) and the size of the chamber (#f2) - then derive the whole panel: the
 // fill's share, where the majority line sits, the distance to it, and the caption. Read from
 // data-target where it exists: update() keeps it current, while the count-up preset rewrites the
-// live textContent mid-count ("0", "84"…).
+// live textContent mid-count ("0", "84"…). The words are fields f4 to f8 (boardWords.ts).
 function rebuildInfographic() {
   var seatsEl = document.getElementById('f0');
   var majorityEl = document.getElementById('f1');
@@ -505,16 +513,18 @@ function rebuildInfographic() {
   var marker = document.getElementById('infographic-majority');
   if (marker) marker.style.left = line.toFixed(2) + '%';
   var markerLabel = document.getElementById('infographic-majority-label');
-  if (markerLabel) markerLabel.textContent = 'MAJORITY ' + Math.round(majority);
+  if (markerLabel) markerLabel.textContent = igWordWith('f4', Math.round(majority));
 
   // The distance to the line, in the words a results desk uses. A majority of zero is not a
   // majority, so a cleared field reads as "not there yet" rather than as an instant win.
   var reached = majority > 0 && seats >= majority;
   var margin = document.getElementById('infographic-margin');
   if (margin) {
+    // Exactly on the line is a majority, and says so: "+0 OVER" would bury the night's headline.
+    var over = Math.round(seats - majority);
     margin.textContent = reached
-      ? '+' + Math.round(seats - majority) + ' OVER'
-      : Math.round(Math.max(0, majority - seats)) + ' SHORT';
+      ? (over ? igWordWith('f5', over) : igWord('f8'))
+      : igWordWith('f6', Math.round(Math.max(0, majority - seats)));
   }
   // The panel says which of the two it is by CLASS, so the stylesheet owns the look - a runtime
   // that wrote colours would be a second style system the Style panel could not retint.
@@ -526,7 +536,7 @@ function rebuildInfographic() {
 
   // The caption under the track: what the meter is measured against.
   var caption = document.getElementById('infographic-seat-line');
-  if (caption) caption.textContent = 'of ' + Math.round(total) + ' seats';
+  if (caption) caption.textContent = igWordWith('f7', Math.round(total));
 }
 
 // Render once on load so the preview shows the meter before the first update().
@@ -551,7 +561,7 @@ if (document.readyState === 'loading') {
 export function turnoutRuntimeJs(): string {
   return `// rebuildInfographic(): compare this turnout (#f0) with the hidden previous one (#f2) and write
 // the swing. Read from data-target where it exists: update() keeps it current, while the
-// ring-fill preset rewrites the live textContent mid-count ("0", "43"…).
+// ring-fill preset rewrites the live textContent mid-count ("0", "43"…). #f4 words the change.
 function rebuildInfographic() {
   var turnoutEl = document.getElementById('f0');
   var previousEl = document.getElementById('f2');
@@ -572,7 +582,7 @@ function rebuildInfographic() {
   // report "0" for a real change on a night when the change IS the story.
   var change = Math.round((turnout - previous) * 10) / 10;
 
-  swing.textContent = (change < 0 ? '-' : '+') + igNumberText(Math.abs(change).toFixed(1)) + ' pts';
+  swing.textContent = igWordWith('f4', (change < 0 ? '-' : '+') + igNumberText(Math.abs(change).toFixed(1)));
   // Direction is a CLASS, not a second colour written from JS: the stylesheet decides how a fall
   // reads, and the graphic keeps its single accent.
   if (change < 0) swing.classList.add('is-down');

@@ -22,7 +22,7 @@ See [the retirement decision](work-specs/retire-hosted-control/spec.md).
 |---|---|---|---|---|
 | **Build 1** | A cue can end by itself: a duration, then Out, Next or Out and next. A countdown on the live row, the next cue marked armed, **H** to hold, one click to go manual. The deadline lives in the command log, so a reload, a phone and a second operator see the same second, and the end action fires exactly once. (§2) | large, three landable phases | both | **Decided 2026-10-02: build now, as planned**, with the countdown starting when the cue airs (picks below). It is the gap felt in every show. |
 | **Build 2** | Clip and audio playback: a clip's ending, fades, level and trim, audio on its own layer, folders, the clip clock and a resizable rundown. (§3, and `CLIP_PLAYBACK_PLAN.md`) | large, five phases | both | **Decided 2026-09-27: build first**, then build 1. **Built 2026-09-28.** |
-| 6 | Cues from a spreadsheet: one cue per row, with an optional duration column. | small | your productions | **Next after build 1** (owner, 2026-10-02). **Built**, `Duration` included: quiz graphics 2026-12-22 (`src/control/quizSheet.ts`), every other graphic 2026-12-23 (`src/control/cueSheet.ts`), and both from the command line with `noacg save` or `pack --rundown <sheet>`, without `Duration` (`docs/AGENT_SAVE.md` §11). |
+| 6 | Cues from a spreadsheet: one cue per row, with an optional duration column. | small | your productions | **Next after build 1** (owner, 2026-10-02). **Built**, `Duration` included: quiz graphics 2026-12-22 (`src/control/quizSheet.ts`), every other graphic 2026-12-23 (`src/control/cueSheet.ts`), and both from the command line with `noacg save` or `pack --rundown <sheet>` (`docs/AGENT_SAVE.md` §11). |
 | 10 | Linked cues: one press takes a graphic and a clip. | small | your productions | **Next after build 1, beside 6** (owner, 2026-10-02), through a folder's All together reaching server cues, not as a new concept (Combined controls were removed 2026-10-02). **Built 2026-09-28** with build 2 (`togetherPlan`, `src/control/serverPlayout.ts`). |
 | 9 | As-run log export. | small | TV station, sponsors | **After 6 and 10**, as a CSV of the last seven days. |
 | 7 | A Bitfocus Companion module for a Stream Deck. | weeks | both | **Under way; continues whenever it fits** (owner, 2026-10-02), not held back for the items above. |
@@ -659,8 +659,9 @@ has every fact, and publishing prunes rows older than seven days
 (`supabase/migrations/0029_cloud_playout.sql:181`). After build 1 and its server cue markers, the
 cue rows alone give on and off times for graphics and clips. *Size:* small: fold the cue rows into
 intervals and download them as CSV from the Activity panel, with no change to retention. *For:* a TV
-station or a sponsored production, rarely a school show. **Recommendation: later**, as that CSV;
-keeping the log longer is a separate cost decision.
+station or a sponsored production, rarely a school show. **Built as a list of presses** (#975,
+`docs/CLOUD_PLAYOUT.md` §4b), without the on and off intervals; keeping the log longer is a separate
+cost decision.
 
 **10. Linked cues.** *What:* one Take fires a graphic and a clip together, a sting and a lower third.
 *Who:* Pixla, Cuez, CasparCG Client groups. *Today:* a folder's **All together** airs several cues

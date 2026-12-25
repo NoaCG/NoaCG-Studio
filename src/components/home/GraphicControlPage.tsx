@@ -3,6 +3,7 @@ import SoundsControls from '../SoundsControls';
 import { applySound } from '../../blocks/soundEdit';
 import { saveAs } from 'file-saver';
 import { useRouter } from '../../app/router';
+import { usePageTitle } from '../../app/pageTitle';
 import { graphicById, newEntry, updateGraphic, type ControlEntry, type GraphicDoc } from '../../model/library';
 import { keptWrite } from '../../model/keptWrite';
 import {
@@ -10,6 +11,7 @@ import {
   controlName,
   labelCarriesDelta,
   fieldDescriptors,
+  withPressMins,
   eventButtons,
   eventLegality,
   eventPayload,
@@ -97,6 +99,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   const navigate = useRouter((s) => s.navigate);
   const requestSwitch = useSaveUi((s) => s.requestSwitch);
   const [doc, setDoc] = useState<GraphicDoc | null>(() => graphicById(id));
+  usePageTitle(doc?.name || 'Graphic');
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -171,7 +174,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   }, [doc?.id]);
 
   const descriptors = useMemo(
-    () => (doc ? fieldDescriptors(doc.template.fields, { includeHidden: false }) : []),
+    () => (doc ? withPressMins(fieldDescriptors(doc.template.fields, { includeHidden: false }), eventButtons(doc.template.js)) : []),
     [doc],
   );
   const buttons = useMemo(() => (doc ? eventButtons(doc.template.js) : []), [doc]);

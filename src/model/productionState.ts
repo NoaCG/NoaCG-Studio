@@ -13,6 +13,7 @@
 // commit path would be churn with nothing to show for it. It survives a reload, which is the
 // one durability property runtime state actually needs.
 
+import { pageLocal } from './practicePage.ts';
 import type { JsonObject } from './productionData';
 
 const KEY = 'spx-gfx-production-data';
@@ -26,7 +27,7 @@ type Store = Record<string, JsonObject>;
 
 function readStore<T = Store>(key = KEY): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = pageLocal().getItem(key);
     if (!raw) return {} as T;
     const parsed: unknown = JSON.parse(raw);
     return (parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}) as T;
@@ -39,17 +40,19 @@ function readStore<T = Store>(key = KEY): T {
 
 function writeStore(store: object, key = KEY): void {
   try {
-    localStorage.setItem(key, JSON.stringify(store));
+    pageLocal().setItem(key, JSON.stringify(store));
   } catch {
     // Quota or a private-mode refusal. The in-memory tree keeps working for this session; the
     // alternative - throwing into the operator's edit - would be worse on air.
   }
 }
 
-/** This production's live tree. Absent = it has not been started, which reads as `{}`. */
-export function loadLiveData(showId: string): JsonObject {
+/** This production's live tree. Absent = this browser has not started it, which reads as `seed`: the
+ *  tree the production starts from (`Show.data`), where the caller has one to start from. A tree that
+ *  was cleared is stored as `{}` and stays clear. */
+export function loadLiveData(showId: string, seed: JsonObject = {}): JsonObject {
   const value = readStore()[showId];
-  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : seed;
 }
 
 /** Replace this production's live tree. */

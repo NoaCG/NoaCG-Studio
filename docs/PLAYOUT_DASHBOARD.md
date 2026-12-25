@@ -322,6 +322,10 @@ between the two columns is a handle: the rundown is as wide as the operator drag
   Update `U`, Next `N`, Out `0`, and `↑`/`↓` walk the rundown; a server clip's Pause carries `P`
   (§2h), which toggles it. `■ All out` lives in the header,
   away from the others, because it is the panic control.
+- **Undo (Ctrl+Z) takes back a New game too** (#4201): rundown edits made since come first, then the
+  scores go back on air and into the cue, or into the production data a score is bound to. A score
+  changed since is left alone, and the note line says so. It holds for five minutes after the press,
+  and no other live press is undone.
 - **A cue can have its own shortcut** (the row's ⋯ › Shortcut; playout-workflow-simplification
   D13). The key pressed in the dialog is the assignment, saved and working at once. It binds by the key's position with Ctrl, Alt and Shift, so Å, Ä, Ö, Shift+1,
   Ctrl+K or F2 work, and the rundown shows the layout's own label. Refused, each in one line: the
@@ -873,10 +877,11 @@ so both explain themselves ON the surface — a control that needs a document re
 is a control that will not be used.
 
 - **The ⚡ buttons fire the graphic's own beats on the layer that is on air, immediately.** They
-  are not cue verbs: nothing here waits for a Take. Where a beat needs data it carries values
-  from the selected cue, so the field is typed above first — and each button's tooltip names
+  are not cue verbs: nothing here waits for a Take, and with another cue of the graphic selected
+  they act on the one on air, in the exported controller's editor too (#1727). Where a beat needs data it carries values
+  from the cue on air, so the field is typed there first — and each button's tooltip names
   that field by its OPERATOR TITLE, never as `f7`. That is what makes an action like the quiz's
-  **Show audience result** legible: it airs the "Audience results" field you typed above (a
+  **Show audience result** legible: it airs the "Audience results" field you typed (a
   hidden holder like "34 | 52 | 9 | 5"), painted as a chip on each answer row. The percentages
   are DATA the whole time; the state is only what shows them.
 - **« Back and ⟲ Reset are the snaps** (#2181, replacing the "Snap to state…" recovery list,

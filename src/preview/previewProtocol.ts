@@ -12,6 +12,7 @@
  */
 
 import type { JsonValue } from '../model/productionData';
+import type { CountState } from '../model/countRecovery';
 
 export const PREVIEW_CMD_TYPE = 'spx-preview-cmd';
 export const PREVIEW_BOX_TYPE = 'spx-preview-box';
@@ -141,7 +142,7 @@ export type PreviewCmd =
    *  simulatorRuntime.ts) while the liveControl script recovers (timers arm,
    *  composeDocument.ts) — so a sender should always state `timers` explicitly: `false` for a
    *  design-view park, `true` for renderer recovery (the output stage does). */
-  | { cmd: 'snap'; assignments: Record<string, string> | null; timers?: boolean; awards?: Record<string, string> }
+  | { cmd: 'snap'; assignments: Record<string, string> | null; timers?: boolean; awards?: Record<string, string>; count?: CountState }
   /**
    * TYPE AND COLOUR (playout adjustments, phase 2): replace the style this document holds with
    * `vars` (`:root` variables by name without dashes, set on `document.documentElement`, which no
@@ -176,8 +177,8 @@ export function postPreviewCmd(win: Window | null | undefined, msg: PreviewCmd):
 /** A snap row as a renderer's frame takes it: recovery semantics stated explicitly (the wire field
  *  means opposite things to the editor simulator, parked with timers off, and to a renderer, where
  *  timers arm), and a score board's latched scoring rows passed on when the row has them (#1908). */
-export function snapCommand(msg: { snap: Record<string, string> | null; awards?: Record<string, string> }): PreviewCmd {
-  return { cmd: 'snap', assignments: msg.snap, timers: true, ...(msg.awards ? { awards: msg.awards } : {}) };
+export function snapCommand(msg: { snap: Record<string, string> | null; awards?: Record<string, string>; count?: CountState }): PreviewCmd {
+  return { cmd: 'snap', assignments: msg.snap, timers: true, ...(msg.awards ? { awards: msg.awards } : {}), ...(msg.count ? { count: msg.count } : {}) };
 }
 
 /** The graphic's machine pointers — what a state chip names and what greys an event button.
@@ -195,6 +196,9 @@ export interface PreviewMachineState {
    *  template's own answer, but the stage's fold of `PreviewStateMessage.held`, so the output's
    *  report banks it and a rebuild takes it again before restating the newest (#2075). */
   held?: Record<string, string>;
+  /** A countdown's count while one is under way: the stage's fold of `PreviewStateMessage.count`,
+   *  like `held`, so a rebuild goes on from it instead of the full length (#4174). */
+  count?: CountState;
 }
 
 export interface PreviewBoxMessage {
@@ -232,6 +236,8 @@ export interface PreviewStateMessage {
    * already. A rebuild that writes the field's newest value alone would take the newest (#2075).
    */
   held?: Record<string, string> | null;
+  /** A COUNTDOWN UNDER WAY (model/countRecovery.ts): null when none is, or none is there. */
+  count?: CountState | null;
   /**
    * HOW FAR THE DOCUMENT'S ANIMATIONS HAVE RUN — the summed playhead of every animation GSAP
    * holds plus every web animation the document is running, in milliseconds. It is a reading, not a verdict: two consecutive replies with the

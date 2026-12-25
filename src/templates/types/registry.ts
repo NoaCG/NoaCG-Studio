@@ -27,6 +27,7 @@ import { resultBoardType } from './resultBoard';
 import { ratingBoardType } from './ratingBoard';
 import { quizResultBoardType } from './quizResultBoard';
 import { leaderboardFullType, leaderboardLowerType } from './leaderboard';
+import { topQuestionsType, upvotedQuestionType } from './topQuestions';
 import {
   chatHighlightType,
   communityRequestType,
@@ -151,6 +152,8 @@ export const TYPES: GraphicType[] = [
   wordCloudType,      // a Word question's words, sized by how many sent each
   leaderboardLowerType, // a quiz's points: the top five as a lower third…
   leaderboardFullType,  // …and the top ten on a full board
+  upvotedQuestionType,  // a Questions and answers: one question with its upvotes…
+  topQuestionsType,     // …and the five most upvoted on a full board
   // The PUBLIC-SERVICE pair (docs/PUBLIC_SERVICE_PACK.md). Neither is in the 60-format
   // reference sheet's frequency ranking — that sheet counts show FORMATS, and an emergency
   // broadcast is a moment inside one rather than a format of its own. They earn their place

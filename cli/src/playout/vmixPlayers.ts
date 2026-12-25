@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { VmixAction } from './action.js';
 import type { ActResult, AdapterResult } from './adapters/casparcg.js';
 import type { AgentError, MediaPlayback, PlayoutAction, SequenceEntry, SlotState, VmixInput, VmixPlayer } from './protocol.js';
 import { sameVmixPath, VMIX_PLAYERS, VMIX_PLAYER_TITLE, vmixMediaKind, vmixMediaName, VmixDeadline, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia } from './vmixMedia.js';
@@ -9,8 +10,6 @@ import { alphaAt, clipSegment, lengthNeeded, lengthProblem, vmixClock, vmixLevel
 type Failure = { ok: false; error: AgentError };
 type PlayerMatch = PlayerInput | (Failure & { foreign?: true }) | undefined;
 export type VmixActResult = ActResult & { generation?: number; instance?: string };
-/** The HTTP parser sets this only for the current guarded player verbs. */
-export type VmixAction = PlayoutAction & { requireMeasuredPlayer?: true };
 type Setup = Awaited<ReturnType<VmixMedia['setup']>>;
 
 interface Mixer {
@@ -345,7 +344,8 @@ export function createVmixPlayers(media: VmixMedia, options: {
     });
   }
 
-  /** Read the setup after any level note: a read during its save is refused as uncertain. */
+  /** Read the setup after any level note, so the read does not get in the way of its save. A disk
+   *  slower than the wait holds nothing back: the note leaves the player's keys as they were. */
   async function readSetup<T>(until: number, read: () => Promise<T>): Promise<T> {
     if (noting) await Promise.race([noting, poll(LEVEL_NOTE_WAIT_MS)]);
     return withinVmixDeadline(until, read);

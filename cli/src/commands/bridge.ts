@@ -21,10 +21,12 @@ import { EXIT_OK, flagBool, flagList, flagNumber, flagString, refuseBareFlags, r
 import { casparcgAdapter } from '../playout/adapters/casparcg.js';
 import { ografAdapter } from '../playout/adapters/ograf.js';
 import { createObsAdapter } from '../playout/adapters/obs.js';
+import { createDataFiles } from '../playout/dataFile.js';
 import { fileVmixOutputStore } from '../playout/vmixOutputs.js';
 import { allowedOrigins, createBridgeServer, DEFAULT_BRIDGE_PORT } from '../playout/server.js';
 import { isLoopbackHost } from '../playout/loopback.js';
 import { PLAYOUT_V } from '../playout/protocol.js';
+import { STOP_GRACE_MS, stopper } from '../playout/stopServer.js';
 import { PairingCodes, resolveToken } from '../playout/token.js';
 
 /** The page that pairs a browser with this Bridge: a query route the studio renders instead of
@@ -66,12 +68,16 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   const keyboard = Boolean(process.stdin.isTTY);
   const pairings = new PairingCodes();
   const first = pairings.mint();
+  // Data files are chosen in Windows' own file window, so only Windows offers them.
+  const dataFiles = process.platform === 'win32' ? createDataFiles({ file: path.join(configDir(), 'data-files.json') }) : undefined;
   const server = createBridgeServer(
-    { token, origins, adapters: [casparcgAdapter, ografAdapter, vmix, obs], version: bridgeVersion(), pairings, keyboard, allowPublicOsc },
+    { dataFiles, token, origins, adapters: [casparcgAdapter, ografAdapter, vmix, obs], version: bridgeVersion(), pairings, keyboard, allowPublicOsc },
     (line) => {
       if (!quiet) out.log(`[bridge] ${line}`);
     },
   );
+
+  const stopServer = stopper(server);
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -90,7 +96,8 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   out.say('  1. Pair your browser with this link. It works once, within two minutes.');
   out.say(`       ${pairUrl}`);
   out.say(`     To pair another browser, copy the link into it${keyboard ? ', or press Enter here for a new one' : ''}.`);
-  out.say('  2. On that page, enter the IP address of your CasparCG server.');
+  out.say('  2. vMix and OBS on this computer connect by themselves. For CasparCG, enter');
+  out.say('     the IP address of your server on that page.');
   out.say('');
   out.say(`  Bridge address    ${address}`);
   out.say(`  Allowed origins   ${origins.join(', ')} (plus any localhost port)`);
@@ -113,13 +120,31 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
     process.stdin.unref();
   }
 
+  // An ordinary exit waits for every file read, and one on a network share that has gone can take minutes.
+  const end = () => (dataFiles?.waiting() ? process.kill(process.pid, 'SIGKILL') : process.exit(EXIT_OK));
+
   // Run until killed. The Bridge is a foreground service, like a dev server.
   await new Promise<void>((resolve) => {
+    let since = 0;
     const stop = () => {
+      // Pressed again: the person does not want to wait for the answer being worked on. One press can
+      // arrive twice under npx, so a second one right after the first is the same press.
+      if (since) {
+        if (performance.now() - since > 250) end();
+        return;
+      }
+      since = performance.now();
       if (keyboard) process.stdin.off('data', onLine).pause();
-      vmix.close();
-      obs.close();
-      server.close(() => resolve());
+      // An open file window would hold its request, and so the stop.
+      dataFiles?.close();
+      // vMix and OBS last, so an action in progress there can still finish.
+      stopServer(() => {
+        vmix.close();
+        obs.close();
+        // An action whose page has gone still finishes; a request to a server that never answers ends too.
+        setTimeout(end, STOP_GRACE_MS).unref();
+        resolve();
+      });
     };
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);

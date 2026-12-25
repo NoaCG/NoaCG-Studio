@@ -30,8 +30,8 @@ interface Props {
   /** Unpublished: graphics play on this page only, while OSC reaches the device for real. */
   rehearsing: boolean;
   playoutSettings: PlayoutSettings;
-  /** Send the cue's Take or On Out message once (the page's `controlSend`). */
-  onSendTest: (cue: ShowCue, which: 'take' | 'out') => void;
+  /** Send the cue's Take or On Out message once (the page's `controlSend`). Absent in a practice page, where a pretend answer would prove nothing. */
+  onSendTest?: (cue: ShowCue, which: 'take' | 'out') => void;
   setNote: (note: string) => void;
   /** The page's undoable rundown write (useRundownAuthoring `writeRundown`): every edit of this cue
    *  goes through it, so it is one undo step and never clears the history. */
@@ -252,16 +252,17 @@ export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, 
         <div className="pd-osc-out" data-testid="osc-out">{messageFields(out, 'out-', setOutArgs)}</div>
       </div>
 
-      <div className="pd-osc-tests">
-        <button type="button" data-testid="osc-send-test" disabled={!!takeBlocked} onClick={() => { edits.flush(); onSendTest(cue, 'take'); }}>
+      {/* Not while a destination is open: a test would go to the one saved before it. */}
+      {onSendTest && <div className="pd-osc-tests">
+        <button type="button" data-testid="osc-send-test" disabled={!!takeBlocked || !!destDraft} onClick={() => { edits.flush(); onSendTest(cue, 'take'); }}>
           Send test
         </button>
         {out.address.trim() && (
-          <button type="button" data-testid="osc-send-out-test" disabled={!!takeBlocked} onClick={() => { edits.flush(); onSendTest(cue, 'out'); }}>
+          <button type="button" data-testid="osc-send-out-test" disabled={!!takeBlocked || !!destDraft} onClick={() => { edits.flush(); onSendTest(cue, 'out'); }}>
             Send On Out test
           </button>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

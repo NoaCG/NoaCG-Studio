@@ -1,4 +1,4 @@
-// guards: src/model/productionHandover.ts, src/model/productionDelivery.ts, src/packs/graphicsPack.ts, cli/src/handover.ts
+// guards: src/model/productionHandover.ts, src/model/productionDelivery.ts, src/packs/graphicsPack.ts, src/model/cueShortcuts.ts, cli/src/handover.ts
 // Folders and pins handed over with a rundown (docs/work-specs/show-control-surfaces/spec.md AC-6):
 // the shape, the label and folder-name resolution with its refusals, where folders put their cues,
 // the production a delivery builds with them, and the CLI's copy giving the same answers.
@@ -17,6 +17,7 @@ const { gatheredOrder, handoverProblem, handoverRows, readHandover, resolveHando
 const { foldSelection } = await import('../src/model/showFolders.ts');
 const { addedToProduction, deliveredProduction } = await import('../src/model/productionDelivery.ts');
 const cli = await import('../cli/src/handover.ts');
+const { OGRAF_STANDARD, describeOgraf, readOgrafDeclared, typedForSend } = await import('../src/model/ografTyped.ts');
 
 const RUNDOWN = [
   { graphic: 'Strap', label: 'Host' },
@@ -46,7 +47,7 @@ test('the shape is checked and normalized: trimmed, a repeated label or pin kept
   assert.match(readHandover({ folders: 'x' }), /`folders` must be a list/);
   assert.match(readHandover({ folders: [{ name: '', cues: ['Host'] }] }), /Folder 1 needs a name/);
   assert.match(readHandover({ folders: [{ name: 'A', cues: [] }] }), /Folder "A" names no cues/);
-  assert.match(readHandover({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] }), /Play through \("through"\) takes clips and audio/);
+  assert.match(readHandover({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] }), /Play through \("through"\) is set in the studio/);
   assert.match(readHandover({ folders: [{ name: 'A', cues: ['Host'], mode: 'loud' }] }), /`mode` is "manual" \(One by one\) or "together"/);
   assert.match(readHandover({ pins: [{ cue: 'Host', folder: 'A' }] }), /`pins` must be a list/);
   assert.match(readHandover({ pins: [{ cue: '' }] }), /`pins` must be a list/);
@@ -196,6 +197,12 @@ test('a pack file with folders and pins reads with them; one naming a missing or
 
   assert.equal(parsePack(packFile({ pins: [{ cue: 'Weather' }] })).error, 'A pin names the cue "Weather", and no cue is labelled that.');
   assert.match(parsePack(packFile({ cues: [{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Bug', label: 'Sponsor' }], pins: [{ cue: 'Sponsor' }] })).error, /which 2 cues share: row 1 \(Strap\) and row 2 \(Bug\)/);
+  // A cue's length is read in either form, and one that cannot be read refuses the file.
+  const cues = (duration) => [{ label: 'Host', duration }];
+  assert.equal(parsePack(packFile({ cues: [{ graphic: 'Strap', label: 'Host', duration: 8 }] })).pack.rundown[0].duration, 8);
+  assert.equal(parsePack(packFile({ cues: undefined, graphics: [{ ...packGraphic('Strap'), cues: cues(2.5) }] })).pack.graphics[0].cues[0].duration, 2.5);
+  assert.match(parsePack(packFile({ cues: [{ graphic: 'Strap', label: 'Host', duration: '0:30' }] })).error, /“Host”: `duration` must be/);
+  assert.match(parsePack(packFile({ cues: undefined, graphics: [{ ...packGraphic('Strap'), cues: cues(0) }] })).error, /“Host”: `duration` must be/);
   assert.match(parsePack(packFile({ cues: undefined, pins: [{ cue: 'Strap' }] })).error, /need the rundown \(`cues`\)/);
   assert.match(parsePack(packFile({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] })).error, /Play through/);
 });
@@ -284,6 +291,162 @@ test('folders and pins naming a shared label are left out and named, so the expo
   assert.equal(store.packLeftOutNote(left), 'Left out: folder “Hosts” (shared cue label) and pin “Host” (shared cue label).');
   assert.equal(store.packLeftOutNote(['a', 'b', 'c', 'd']), 'Left out: a, b and 2 more.');
   assert.equal(store.packLeftOutNote([]), '');
+});
+
+test('an exported cue keeps its timed end and its folder delay, and the import reads them back', async () => {
+  const store = await packStore();
+  const show = production(store, 'Timed', ['Out', 'Next', 'Both', 'Manual']);
+  Object.assign(show.cues[0], { auto: { after: 8, then: 'out' } });
+  Object.assign(show.cues[1], { auto: { after: 2.5, then: 'next' }, delayMs: 300 });
+  Object.assign(show.cues[2], { auto: { after: 90, then: 'out-next' } });
+  const left = [];
+  const file = await store.buildPack(show, (lines) => left.push(...lines));
+  assert.deepEqual(left, []);
+  const extras = ({ duration, ends, delayMs }) => JSON.parse(JSON.stringify({ duration, ends, delayMs }));
+  const want = [
+    { duration: 8 },
+    { ends: { after: 2.5, then: 'next' }, delayMs: 300 },
+    { ends: { after: 90, then: 'out-next' } },
+    {},
+  ];
+  assert.deepEqual(file.cues.map(extras), want);
+  assert.equal(file.version, 1, 'additive: an older build still opens the file');
+  const { pack, error } = store.parsePack(JSON.stringify(file));
+  assert.equal(error, null);
+  assert.deepEqual(pack.rundown.map(extras), want);
+});
+
+test('a pack cue whose timing cannot be read refuses the file, naming the cue', async () => {
+  const store = await packStore();
+  const file = await store.buildPack(production(store, 'Bad', ['Open', 'Host']));
+  const refusal = (extra) => store.parsePack(JSON.stringify({ ...file, cues: [{ ...file.cues[0], ...extra }] })).error;
+  assert.match(refusal({ ends: { after: 0, then: 'next' } }), /“Open”: `ends` must be/);
+  assert.match(refusal({ ends: { after: 5, then: 'later' } }), /“Open”: `ends` must be/);
+  assert.match(refusal({ ends: null }), /“Open”: `ends` must be/);
+  assert.match(refusal({ duration: 5, ends: { after: 5, then: 'next' } }), /both `duration` and `ends`/);
+  assert.match(refusal({ delayMs: 10_001 }), /`delayMs` must be from 0 to 10000/);
+  assert.equal(refusal({ ends: { after: 5, then: 'out' }, delayMs: 0 }), null);
+  // The install puts Bug's row after the last cue, and a graphic's own cues apart from each other.
+  const next = { after: 5, then: 'next' };
+  assert.match(refusal({ ends: next }), /“Open” takes the next cue. The pack lists no cue after it, but installed it would be “Bug”/);
+  // A folder gathers its cues, so another cue can come after the timed one than the file lists.
+  const [open] = file.cues;
+  const foldered = (cues, folders) => store.parsePack(JSON.stringify({ ...file, cues, folders })).error;
+  const close = { ...open, label: 'Close' };
+  assert.match(foldered([{ ...open, ends: next }, close], [{ name: 'F', cues: ['Open', 'Bug'] }]), /lists “Close” after it, but installed it would be “Bug”/);
+  assert.equal(foldered([{ ...open, ends: next }, close], [{ name: 'F', cues: ['Open', 'Close'] }]), null);
+  const own = (cue) => store.parsePack(JSON.stringify({ ...file, cues: undefined, graphics: [{ ...file.graphics[0], cues: [{ label: 'Own', ...cue }] }] })).error;
+  assert.match(own({ ends: next }), /“Own”: `ends` needs the top-level rundown/);
+  assert.match(own({ delayMs: 300 }), /“Own”: `delayMs` needs the top-level rundown/);
+});
+
+test('an ending never takes a cue after the import that it would not take before it', async () => {
+  const store = await packStore();
+  const build = async (show) => {
+    const left = [];
+    const file = await store.buildPack(show, (lines) => left.push(...lines));
+    return { timing: file.cues.map(({ duration, ends }) => duration ?? ends?.then ?? null), left };
+  };
+  // A timed end never takes a cue with typed data; an older build would import it as a plain one.
+  const typed = production(store, 'Typed', ['A', 'B', 'C']);
+  typed.cues[0].auto = { after: 5, then: 'out-next' };
+  typed.cues[1].auto = { after: 6, then: 'next' };
+  declare(typed);
+  typed.cues[1].typed = typedValues({ score: 1 });
+  assert.deepEqual(await build(typed), { timing: [5, 'next', null], left: ['Next cue after “A”'] });
+  // The import adds a row for a graphic with no cue, after a last cue that took nothing.
+  const uncued = production(store, 'Uncued', ['A']);
+  uncued.cues[0].auto = { after: 5, then: 'next' };
+  assert.deepEqual(await build(uncued), { timing: [null], left: ['Next cue after “A”'] });
+  // With every graphic in the rundown the last cue keeps its ending as it is.
+  const last = production(store, 'Last', ['A', 'B']);
+  last.cues[1].auto = { after: 5, then: 'next' };
+  assert.deepEqual(await build(last), { timing: [null, 'next'], left: [] });
+  // A timing a later version wrote is named, not dropped.
+  last.cues[1].auto = { after: 5, then: 'later' };
+  assert.deepEqual(await build(last), { timing: [null, null], left: ['timing of “B”'] });
+});
+
+test('the export names what a pack never carries: cues that are not graphics', async () => {
+  const store = await packStore();
+  const show = production(store, 'Others', ['Open', 'Host']);
+  show.cues.push({ id: 'clip', sourceId: 'gone', source: 'playout', label: 'Clip', values: {} });
+  const left = [];
+  await store.buildPack(show, (lines) => left.push(...lines));
+  show.cues.push({ id: 'osc', sourceId: '', source: 'control', label: 'Lights', values: {} });
+  const file = await store.buildPack(show, (lines) => left.push(...lines));
+  assert.deepEqual(left, ['1 cue that is not a graphic', '2 cues that are not graphics']);
+  assert.equal(file.cues.length, 2);
+});
+
+const MANIFEST = { id: 'g', name: 'G', main: 'g.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', properties: {
+  score: { type: 'number' }, live: { type: 'boolean' }, teams: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, score: { type: 'number' } } } },
+} } };
+const typedValues = (values) => ({ v: 1, kind: 'values', standard: OGRAF_STANDARD.commit, schema: describeOgraf(MANIFEST).schema, values });
+/** What an imported HTML graphic keeps of its OGraf package. */
+const declare = (show) => { for (const g of show.graphics) g.template.ograf = { v: 1, manifest: MANIFEST }; };
+const typedArgs = { v: 1, actions: { reveal: { schema: 'def', args: { fast: true } } } };
+
+test('a cue keeps its shortcut and its typed OGraf data through export and import (#4116)', async () => {
+  const store = await packStore();
+  const show = production(store, 'Typed trip', ['Open', 'Host', 'Close', 'Plain']);
+  declare(show);
+  const want = [
+    { hotkey: 'shift+f', typed: typedValues({ teams: [{ name: 'A', score: 3 }], live: true }), typedArgs },
+    { hotkey: 'ctrl+@KeyL:L' },
+    { typed: typedValues({ score: 0 }) },
+    {},
+  ];
+  want.forEach((extra, i) => Object.assign(show.cues[i], structuredClone(extra)));
+  const extras = ({ hotkey, typed, typedArgs: args }) => JSON.parse(JSON.stringify({ hotkey, typed, typedArgs: args }));
+  const left = [];
+  const file = await store.buildPack(show, (lines) => left.push(...lines));
+  assert.deepEqual(left, []);
+  assert.equal(file.version, 1, 'additive: an older build still opens the file');
+  const { pack, error } = store.parsePack(JSON.stringify(file));
+  assert.equal(error, null);
+  assert.deepEqual(pack.rundown.map(extras), want);
+  // What Take sends is what the original's Take sent: the declaration travels with the graphic.
+  const sent = (cue, template) => typedForSend(cue, readOgrafDeclared(template.ograf), new Map());
+  const original = sent(show.cues[0], show.graphics[0].template);
+  assert.equal(original.status, 'ok');
+  assert.deepEqual(sent(pack.rundown[0], pack.graphics[0].template), original);
+  // Installed through the same one write, past the gate that keeps typed data its writer's.
+  const made = store.createShowNamed('Installed');
+  store.addGraphicToShow(made.id, storeTemplate('Strap'));
+  const [strap] = store.loadShows().find((s) => s.id === made.id).graphics;
+  assert.equal(store.setShowCues(made.id, pack.rundown.map((c) => ({ ...c, sourceId: strap.id }))).error, null);
+  assert.deepEqual(store.loadShows().find((s) => s.id === made.id).cues.map(extras), want);
+});
+
+test('a shortcut the dialog refuses, or typed data this build cannot read, is named on export and refused on import', async () => {
+  const store = await packStore();
+  const show = production(store, 'Refused', ['Open', 'Host', 'Close']);
+  declare(show);
+  show.cues[0].hotkey = 'r';
+  show.cues[1].typed = { ...typedValues({}), v: 2 };
+  show.cues[2].typedArgs = { v: 2 };
+  const left = [];
+  const file = await store.buildPack(show, (lines) => left.push(...lines));
+  assert.deepEqual(left, ['shortcut of “Open”', 'typed data of “Host”', 'typed data of “Close”']);
+  assert.equal(store.parsePack(JSON.stringify(file)).error, null);
+  const refusal = (extra) => store.parsePack(JSON.stringify({ ...file, cues: [{ ...file.cues[0], ...extra }] })).error;
+  for (const key of ['r', 'shift+r', '0', '@KeyR:Q', '@Space:Space', '@Escape:Escape', '@Tab:Tab', '@Enter:Enter', '@Delete:Delete', '@F5:F5', 'ctrl+@KeyC:C', 'ctrl+alt+@KeyB:B', '@Numpad0:Num0', '@Slash:/', '@Digit5:9', '@F2:V', '@Numpad5:Space', 'nonsense', 5]) {
+    assert.match(refusal({ hotkey: key }) ?? `${key} was taken`, /^The cue “Open”: /);
+  }
+  for (const key of ['v', 'shift+f', '1', '@BracketLeft:Å', '@F2:F2', 'ctrl+shift+@KeyK:K']) assert.equal(refusal({ hotkey: key }), null, key);
+  assert.match(refusal({ typed: { v: 1 } }), /“Open”: its typed data cannot be read/);
+  assert.match(refusal({ typedArgs: { v: 2 } }), /“Open”: its typed data cannot be read/);
+  // Typed values on a graphic that declares no data could never be taken.
+  delete show.graphics[1].template.ograf;
+  show.cues[1].typed = typedValues({ score: 1 });
+  left.length = 0;
+  await store.buildPack(show, (lines) => left.push(...lines));
+  assert.deepEqual(left, ['shortcut of “Open”', 'typed data of “Host”', 'typed data of “Close”']);
+  const bare = file.graphics.map((g) => ({ ...g, ograf: undefined }));
+  assert.match(store.parsePack(JSON.stringify({ ...file, graphics: bare, cues: [{ ...file.cues[0], typed: typedValues({}) }] })).error, /“Open”: “Strap” takes no typed data/);
+  const own = store.parsePack(JSON.stringify({ ...file, cues: undefined, graphics: [{ ...file.graphics[0], cues: [{ label: 'Own', hotkey: 'v' }] }] })).error;
+  assert.match(own, /“Own”: `hotkey`, `typed` and `typedArgs` need the top-level rundown/);
 });
 
 test('a production without folders or pins exports exactly the file it always did', async () => {

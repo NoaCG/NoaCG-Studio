@@ -17,6 +17,9 @@ export interface ParsedArgs {
   flags: Record<string, string | boolean | string[]>;
 }
 
+/** Flags that take no value, so a package named after one stays a package. */
+const SWITCHES = new Set(['plan', 'update', 'again', 'panel']);
+
 /** A small, predictable parser: long flags only, repeatable keys, `--` ends flags. */
 export function parseArgs(argv: string[]): ParsedArgs {
   const out: ParsedArgs = { _: [], flags: {} };
@@ -39,7 +42,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
       // `--no-bench` -> bench: false
       key = key.slice(3);
       value = false;
-    } else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) value = argv[++i];
+    } else if (i + 1 < argv.length && !argv[i + 1].startsWith('--') && !(SWITCHES.has(key) && !/^(true|false|yes|no|on|off|0|1)$/i.test(argv[i + 1]))) value = argv[++i];
     else value = true;
     const prev = out.flags[key];
     if (prev === undefined) out.flags[key] = value;
@@ -87,7 +90,9 @@ export function flagNumber(args: ParsedArgs, key: string): number | undefined {
 }
 
 /** A refusal that is the user's to fix (exit 2). */
-export class UsageError extends Error {}
+import { UsageError } from './usageError.js';
+
+export { UsageError };
 
 export class Out {
   constructor(readonly json: boolean) {}

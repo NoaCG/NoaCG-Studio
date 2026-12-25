@@ -22,10 +22,12 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
+import { adjustedValue } from './adjustedValue.js';
 import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
 import type { BridgeClient, BridgeTypeSummary, ControlButton, SpxTemplate } from './bridgeClient.js';
 import { mustBeInside } from './folderGuard.js';
 import { UsageError } from './output.js';
+import { readTexts, settledTexts, type TextRead } from './pictureText.js';
 import { readStandings, standingsProblem } from './standings.js';
 
 export interface ShotOptions {
@@ -157,11 +159,12 @@ export async function paintBackground(page: Page, background: string | null | un
 
 /** Open `html` in `page` at the app origin. The page first loads a blank document the CLI serves
  *  itself (not the app's bridge, whose bundle would cost every frame a full app load). */
-async function openDocument(page: Page, appOrigin: string, html: string, opts: ShotOptions): Promise<void> {
+async function openDocument(page: Page, appOrigin: string, html: string, opts: ShotOptions, beforeContent?: () => Promise<void>): Promise<void> {
   const blank = `${appOrigin}/__noacg-frame.html`;
   await page.route(blank, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>frame</title>' }));
   await page.setViewportSize({ width: opts.width ?? 1920, height: opts.height ?? 1080 });
   await page.goto(blank, { waitUntil: 'domcontentloaded' });
+  await beforeContent?.();
   await page.setContent(html, { waitUntil: 'load' });
   await paintBackground(page, opts.background, opts.backgroundArg);
 }
@@ -285,7 +288,7 @@ function eventPayload(button: ControlButton, valueOf: (key: string) => string | 
     const value = valueOf(key);
     if (value !== undefined) payload[key] = String(value);
   }
-  for (const [key, delta] of Object.entries(button.adjust ?? {})) payload[key] = String((parseInt(String(valueOf(key) ?? ''), 10) || 0) + delta);
+  for (const [key, delta] of Object.entries(button.adjust ?? {})) payload[key] = adjustedValue(valueOf(key), delta, button.min?.[key]);
   for (const [key, value] of Object.entries(button.set ?? {})) payload[key] = value;
   for (const [key, source] of Object.entries(button.add ?? {})) {
     const line = String(valueOf(source) ?? '').trim();
@@ -313,6 +316,8 @@ export interface SequenceOptions extends ShotOptions {
   standings?: true | 'headings';
   /** Read the ticker category at the final shutter of a settled coverage render. */
   readTickerLabel?: boolean;
+  /** Read what each settled text is covered by: the stand-in pictures in `data`, by data URI. */
+  readTexts?: Record<string, string>;
   /** The data the Take airs (and every later update starts from). */
   data: Record<string, string>;
   /** The ops after the Take. A sequence that does not start with `take` gets one. */
@@ -369,6 +374,8 @@ export interface SequenceShot {
   standingsProblem?: string | null;
   /** One entry per visible label block, including a block left blank on screen. */
   tickerLabels?: string[];
+  /** The settled texts and the frame they were read from, when `readTexts` asked for them. */
+  reads?: SettledRead[];
   /** The frame: PNG, or JPEG when `compact` and over a background. */
   image: Uint8Array;
   /** The ops that ran, the Take included, as `describeOp` writes them. */
@@ -381,6 +388,8 @@ export interface SequenceShot {
   notes: string[];
   /** The events whose press left the machine where it was, with the note that says so. */
   unmoved: Array<{ event: string; note: string }>;
+  /** The events after which the machine stood where it did before, answered or not. */
+  kept: string[];
   /** Every frame shot, in time order, the last being `image` (one entry without `offsets`). */
   strip: Array<{ atMs: number; image: Uint8Array }>;
   /** The detail crops `crops` asked for, of the last frame. */
@@ -390,6 +399,10 @@ export interface SequenceShot {
 /** The longest one sequence render may take before its context is closed: a template that spins
  *  in an event handler must not hold `screenshot` or `validate` for ever (browser.ts). */
 const SEQUENCE_DEADLINE_MS = 90_000;
+
+/** Time enough for one frame, in which a dispatched event reaches the machine. */
+const FIRST_FRAME_MS = 20;
+const SLICE_MS = 100;
 
 async function machineState(page: Page): Promise<MachineState | null> {
   return page.evaluate(() => {
@@ -406,23 +419,39 @@ async function machineState(page: Page): Promise<MachineState | null> {
 /** Move the document's time on by `ms`: Playwright's clock for the template's timers, frames and
  *  GSAP, and the same amount for the CSS animations and transitions, which that clock does not
  *  drive. Those are HELD (paused by us) between advances and moved by hand, so real time spent
- *  in round trips never reaches them; one that starts during a step joins the held set at its end. */
+ *  in round trips never reaches them. One that starts during a step joins the held set at its end,
+ *  from its beginning. So a step stops first after one frame, where a press lands, and then every
+ *  100 ms for two seconds, where a timer starts the next fade: each then runs for the rest of it. */
 async function advance(page: Page, ms: number): Promise<void> {
-  if (ms <= 0) return;
+  for (let at = 0; at < ms; ) {
+    const slice = Math.min(ms - at, at === 0 ? FIRST_FRAME_MS : at < 2000 ? SLICE_MS : Infinity);
+    await step(page, slice);
+    at += slice;
+  }
+}
+
+async function step(page: Page, ms: number): Promise<void> {
   // step = 0 holds what is running now (an op may just have started it); then, after the clock
   // has run, every held animation moves by the step and any that started during it is held.
   const hold = (step: number) =>
     page.evaluate((step) => {
-      const w = window as unknown as { __noacgHeld?: WeakSet<Animation> };
+      // The document's own timeline: real time, which the paused clock does not hold.
+      const w = window as unknown as { __noacgHeld?: WeakSet<Animation>; __noacgHeldAt?: number };
+      const now = Number(document.timeline.currentTime ?? 0);
       const held = (w.__noacgHeld ??= new WeakSet<Animation>());
       const all = document.getAnimations?.() ?? [];
       for (const a of all) if (step && held.has(a) && a.playState === 'paused' && typeof a.currentTime === 'number') a.currentTime += step;
       for (const a of all) {
         if (a.playState === 'running') {
           a.pause();
+          // What real time a new one ran since the last hold is no part of the run's own time. One
+          // further along than that was put there by the graphic (a ring that resumes half way).
+          const css = a instanceof CSSTransition || a instanceof CSSAnimation;
+          if (css && !held.has(a) && typeof a.currentTime === 'number' && a.currentTime > 0 && a.currentTime <= now - (w.__noacgHeldAt ?? 0) + 1) a.currentTime = 0;
           held.add(a);
         }
       }
+      w.__noacgHeldAt = now;
     }, step);
   await hold(0);
   await page.clock.runFor(ms);
@@ -494,9 +523,17 @@ async function openPaused(own: BenchContext, appOrigin: string, html: string, op
   const page = await own.newPage();
   // The clock goes in, paused, before the document, so its timers, Date and frames are the
   // clock's and time moves only when the run moves it.
-  await page.clock.install();
-  await page.clock.pauseAt(Date.now() + 1000);
-  await openDocument(page, appOrigin, html, opts);
+  const start = Math.ceil(Date.now() / 1000 + 1) * 1000;
+  await page.clock.pauseAt(start);
+  await openDocument(page, appOrigin, html, opts, async () => {
+    // The clock can count some real time on the empty page before it holds, and it draws a frame
+    // at every 16 ms of its own count. The graphic starts on such a mark, and on a whole second:
+    // started between two, every moving frame fell a few milliseconds off, another few on each
+    // run, and a graphic nobody had changed gave new pictures to look at (#4053).
+    const past = (await page.evaluate(() => performance.now())) % 16;
+    if (past) await page.clock.runFor(16 - past);
+    await page.clock.setSystemTime(start);
+  });
   // Fonts load in real time, which the paused clock cannot cap, so the cap is real time too.
   await Promise.race([
     page.evaluate(() => document.fonts.ready.then(() => undefined, () => undefined)),
@@ -569,6 +606,62 @@ async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: R
   return { threw, carried: Boolean(payload), answered };
 }
 
+/** The pictures asked for, in `--data` and in `field=value` ops, that the render cannot show, one
+ *  line each. A frame reaches the files of its own package and nothing else, neither a path on this
+ *  computer nor the web, and all it would show is a broken picture. */
+export function missingPictures(template: SpxTemplate, values: Record<string, string>, events: string[] = []): string[] {
+  const inPackage = new Set(template.assets.map((a) => a.path));
+  const isPicture = new Set(template.fields.filter((f) => f.ftype === 'filelist').map((f) => f.field));
+  const set = events.map((op) => /^\s*([A-Za-z_][\w-]*)=([^]*)$/.exec(op)).flatMap((m) => (m ? [[m[1], m[2]]] : []));
+  return [...Object.entries(values), ...set].flatMap(([key, raw]) => {
+    const value = raw.trim();
+    if (!isPicture.has(key) || !value || /^(data|blob):/i.test(value) || inPackage.has(value.replace(/^\.\//, ''))) return [];
+    if (/^https?:/i.test(value)) return [`${key}: a frame loads nothing from the web, so ${short(value, 80)} is not drawn here. To see it, put the picture in the package's images/ folder and give images/<name>.`];
+    return [`${key}: ${short(value, 80)} is not a file in the package, so it is not drawn. Put the picture in the package's images/ folder and give images/<name>.`];
+  });
+}
+
+/** What a single frame airs. Own values go over the long ones, as they do in a sequence. They used
+ *  to replace them all, so a stress frame with one value set quietly showed the short sample text. */
+export async function stillData(bridge: BridgeClient, template: SpxTemplate, state: 'off' | 'onair' | 'stress', values: Record<string, string> | null): Promise<typeof state | Record<string, string>> {
+  if (!values) return state;
+  return state === 'stress' ? { ...(await bridge.stateData(template, 'stress')), ...values } : values;
+}
+
+/** The longest a read waits for the pictures on the page, in real time. */
+const PICTURES_CAP_MS = 3000;
+
+/** The texts that stood still at one moment, and the frame of that moment. */
+export interface SettledRead {
+  texts: TextRead[];
+  image: Uint8Array;
+}
+
+/**
+ * The texts of the settled page (`readTexts`), once its pictures have loaded. A transition that
+ * starts part way through a step is held where it is (`advance`), so at the settled frame a
+ * picture can still be fading in, too faint to cover anything: the page is read again each time
+ * what is still running has ended. Every read is kept, since an alert may have gone by the last.
+ */
+async function textsAtRest(page: Page, opts: SequenceOptions, pictures: Record<string, string>): Promise<SettledRead[]> {
+  const loaded = page.evaluate(() => Promise.all(Array.from(document.images).map((img) => img.decode().catch(() => undefined))).then(() => undefined));
+  await Promise.race([loaded.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, PICTURES_CAP_MS))]);
+  const reads: SettledRead[] = [];
+  for (let i = 0; i < 3; i++) {
+    const before = await page.evaluate(readTexts, pictures);
+    await advance(page, 400);
+    const texts = settledTexts(before, await page.evaluate(readTexts, pictures));
+    if (texts.length) {
+      await rasterPausedFrame(page);
+      reads.push({ texts, image: await capture(page, undefined, opts) });
+    }
+    const endsIn = await timelinesEndIn(page);
+    if (endsIn <= 0) break;
+    await advance(page, Math.min(Math.ceil(endsIn) + 40, SETTLE_CAP_MS));
+  }
+  return reads;
+}
+
 /** The ops with the Take they start from. */
 const fromTake = (ops: FrameOp[]): FrameOp[] => (ops[0]?.kind === 'take' ? ops : [{ kind: 'take' }, ...ops]);
 
@@ -589,7 +682,8 @@ async function runPresses(own: BenchContext, appOrigin: string, html: string, op
     if (op.kind === 'wait') await advance(page, op.ms);
     else {
       ({ threw, answered } = await runOp(page, op, data, opts.buttons));
-      await advance(page, Math.max(STEP_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
+      await advance(page, FIRST_FRAME_MS);
+      await advance(page, Math.max(STEP_MS - FIRST_FRAME_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
     }
     await rasterPausedFrame(page);
     const frame = await capture(page, undefined, opts);
@@ -613,10 +707,11 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const page = await openPaused(own, appOrigin, html, opts);
   const notes: string[] = [];
   const unmoved: SequenceShot['unmoved'] = [];
+  const kept: string[] = [];
   const data = { ...opts.data };
   const ops = fromTake(opts.ops);
   // At least a frame, even for --at 0: a dispatched event lands a frame later.
-  const shutters = (list: number[]) => [...new Set(list.map((ms) => Math.max(ms, 20)))].sort((a, b) => a - b);
+  const shutters = (list: number[]) => [...new Set(list.map((ms) => Math.max(ms, FIRST_FRAME_MS)))].sort((a, b) => a - b);
   let offsets = shutters(opts.offsets?.length ? opts.offsets : [opts.atMs ?? STEP_MS]);
   let atMs = offsets[0];
   for (let i = 0; i < ops.length; i++) {
@@ -627,17 +722,23 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       continue;
     }
     const before = op.kind === 'event' ? await machineState(page) : null;
-    const { threw, carried } = await runOp(page, op, data, opts.buttons);
+    const { threw, carried, answered } = await runOp(page, op, data, opts.buttons);
     for (const message of threw) notes.push(`${describeOp(op)}: ${message}`);
-    const endsIn = opts.settleAt === undefined ? 0 : Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
+    // What the press starts is running one frame later, not yet at the press.
+    await advance(page, FIRST_FRAME_MS);
+    const endsIn = opts.settleAt === undefined ? 0 : Math.min(FIRST_FRAME_MS + Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
     if (last && opts.settleAt !== undefined) {
       offsets = shutters(offsets.map((ms) => (ms === opts.settleAt ? Math.max(ms, endsIn) : ms)));
       atMs = offsets[0];
     }
-    await advance(page, last ? atMs : Math.max(STEP_MS, endsIn));
-    if (op.kind === 'event' && !carried) {
+    await advance(page, (last ? atMs : Math.max(STEP_MS, endsIn)) - FIRST_FRAME_MS);
+    if (op.kind === 'event') {
       const after = await machineState(page);
-      if (before && after && JSON.stringify(before.groups) === JSON.stringify(after.groups)) {
+      const same = before && after && JSON.stringify(before.groups) === JSON.stringify(after.groups);
+      if (same) kept.push(op.event);
+      // An arrow back to its own state answers the press and leaves the state as it was (+1 min in
+      // the contract's "press in every state" group): that is no refusal.
+      if (same && !carried && !answered) {
         const where = Object.entries(after.groups).map(([g, s]) => `${g}=${s}`).join(', ');
         const note = `${op.event} did not move the machine (still ${where}). If it should have, the machine does not answer ${op.event} from there.`;
         notes.push(note);
@@ -661,7 +762,8 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const crops = await cropFields(page, opts.crops ?? [], opts);
   const image = strip[strip.length - 1].image;
   const sponsorStripProblem = opts.sponsorStrip ? await checkSponsorStrip(page, opts, opts.sponsorStrip, image) : undefined;
-  const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, strip, crops, tickerLabels, sponsorStripProblem };
+  const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, kept, strip, crops, tickerLabels, sponsorStripProblem };
+  if (opts.readTexts) shot.reads = await textsAtRest(page, opts, opts.readTexts);
   if (opts.standings) {
     const hasTeam = data.f2.split('\n').some((line) => line.split('|')[0].trim());
     if (hasTeam) shot.standingsProblem = standingsProblem(data, await page.evaluate(readStandings), opts.standings === 'headings');
@@ -1166,6 +1268,21 @@ export function describeSequence(shot: SequenceShot): string[] {
   return lines;
 }
 
+/** What `validate` warns about the pressed buttons, in its own words: a press that counts a text
+ *  as a number still draws something, and a frame that shows it said nothing (#4194). */
+async function buttonWarnings(bridge: BridgeClient, template: SpxTemplate, ops: FrameOp[]): Promise<string[]> {
+  const pressed = [...new Set(ops.flatMap((op) => (op.kind === 'event' ? [op.event] : [])))];
+  if (!pressed.length) return [];
+  let merged;
+  try {
+    ({ merged } = await bridge.validate((await bridge.normalize(template)).template, { bench: false }));
+  } catch (e) {
+    // The pictures are made: they are worth more than what could be said about them.
+    return [`What validate says of these buttons could not be read (${e instanceof Error ? e.message.split('\n')[0] : String(e)}).`];
+  }
+  return merged.warnings.map((w) => w.message).filter((m) => pressed.some((event) => m.startsWith(`Machine controls: "${event}" `) || m.startsWith(`Machine controls: the "${event}" label `)));
+}
+
 /** A Take with the state's data (and `values` over it), then the caller's ops, shot `atMs` after
  *  the last of them - the operator sequence `screenshot` renders. */
 export async function shootEvents(
@@ -1177,7 +1294,7 @@ export async function shootEvents(
   const inspection = await bridge.inspect({ template });
   const ops = parseOps(opts.events, inspection.buttons, template.fields.map((f) => f.field), opts.args.event);
   const data = { ...(await bridge.stateData(template, opts.state)), ...(opts.values ?? {}) };
-  return shootSequence(bridge.origin, await bridge.compose(template, 'off'), outPath, {
+  const shot = await shootSequence(bridge.origin, await bridge.compose(template, 'off'), outPath, {
     ...opts,
     width: template.resolution.width,
     height: template.resolution.height,
@@ -1186,6 +1303,7 @@ export async function shootEvents(
     ops,
     buttons: inspection.buttons,
   });
+  return { ...shot, notes: [...await buttonWarnings(bridge, template, ops), ...shot.notes] };
 }
 
 // ── Every action, pressed ─────────────────────────────────────────────────────
@@ -1212,6 +1330,8 @@ export interface PressedShots {
   stopped?: string;
   /** The graphic's own actions that were not asked for. */
   notAsked: string[];
+  /** What `validate` warns about the pressed buttons. */
+  warnings: string[];
 }
 
 /**
@@ -1260,6 +1380,7 @@ export async function shootPresses(
   }
   const steps = inspection.steps.count > 1 || inspection.steps.count === -1;
   return {
+    warnings: await buttonWarnings(bridge, template, asked),
     presses: ran,
     sheets,
     notRun,
@@ -1279,6 +1400,7 @@ export function describePresses(shot: PressedShots, more: string): string[] {
     ];
     return `${i + 1}. ${short(p.op, 80)}${did.length ? `: ${did.join('; ')}` : ''}`;
   });
+  for (const warning of shot.warnings) lines.push(`Note: ${warning}`);
   if (shot.notRun.length) lines.push(`NOT TESTED, ${shot.stopped === 'time' ? 'the time for one answer ran out' : shot.stopped}: ${shot.notRun.map((op) => short(op, 80)).join(', ')}. ${more}`);
   if (shot.notAsked.length) lines.push(`Not asked for, so not tested: ${shot.notAsked.join(', ')}.`);
   return lines;

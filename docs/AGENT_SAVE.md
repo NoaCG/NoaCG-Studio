@@ -24,8 +24,10 @@ on air.
   carries `graphics:create` - it can put a graphic in the library - and, when its consent listed
   it, `productions:create`, which lets a set delivery make a new production of its graphics, and
   `productions:edit`, which lets it add them to an existing production as new cues, Off (§11), and
-  `graphics:update`, which lets it save a new version of a graphic in the library (§12).
-  Nothing else: not read the library, not change a cue already there, not publish a production,
+  `graphics:update`, which lets it save a new version of a graphic in the library (§12), and
+  `profile:read` and `productions:read` (§14), which only read. A key with `productions:read` may ask to
+  play a rehearsal, and a person has to allow it on the page (§15).
+  Nothing else: not list the library's graphics, not change a cue already there, not publish a production,
   not use AI, not delete.
   `playout:operate` is named now and is NEVER granted to an agent key (`NEVER_ON_AGENT_KEYS`).
 - **`permits(principal, key)`** asks two questions, both required: the credential carries the
@@ -436,7 +438,7 @@ set, ready to open, with no Install step. Without `--production` the delivery is
 makes no production, whatever the key may do.
 
 ```
- -> POST /api/me/graphic-sets { graphics: [...], production: { name, layers?, cues?: [{ graphic, label, values?, note? }], folders?, pins? } }
+ -> POST /api/me/graphic-sets { graphics: [...], production: { name, layers?, cues?: [{ graphic, label, values?, note?, duration? }], folders?, pins? } }
     201 { ..., production: { id, name, url: <origin>/app#/production/<id> }, receipt }
     receipt.destination 'production'; resources: the graphics, then { kind: 'production', state: 'saved' }; link: the production
 ```
@@ -450,11 +452,19 @@ personal production of the key's account, unpublished: no slug, nothing on air.
 **From a spreadsheet** (#764): with one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`; the CLI's
 `save` and `pack`, not the MCP tools) makes a cue per row. The deployment's bridge reads the file with
 the studio's own import (`sheetCues`, `src/control/sheetCues.ts`): the first row names the graphic's
-fields by label, a quiz board takes Question, Answer A, Answer B and Correct, and the first wrong row
-refuses the file before anything is sent. A field with no column keeps the graphic's default. A delivered
-cue has no timing, so a filled Duration column is refused.
+fields by label, a quiz board takes Question, Answer A, Answer B and Correct (and any other field of the
+board by its label), and the first wrong row refuses the file before anything is sent. A field with no
+column keeps the graphic's default. A filled `Duration` cell is the cue's `duration` (below).
 `noacg pack ./guest --name Guests --rundown guests.csv --out guests.noacgpack.json` shows the cues without
 sending them.
+
+**Timing** (#764): a cue's optional `duration`, seconds on air from 0.5 to 86400, makes it a timed cue
+that goes Out when the time is up (`ShowCue.auto`, docs/RUNDOWN_AUTOMATION_PLAN.md §2), as the studio's own
+import times a manual cue. It never takes the next cue: that is set in the studio. Anything that is not
+such a number is refused, naming the cue. A package's cue takes the same key and Install applies it. A tool
+from before it still has a filled Duration column refused by the bridge, since it would drop the timing
+(it does drop a JSON cue's `duration`), and this tool refuses to send one to a deployment whose bridge has
+no `timesCues`.
 
 **Folders and pins** (show-control-surfaces AC-6): a `--rundown` file in the form
 `{ cues, folders, pins }` (MCP: the same object as `rundown`) hands them over with the production,
@@ -612,3 +622,167 @@ stay as ordinary library records and copies.
 | 403 | `forbidden` | the key lacks `graphics:update` |
 | 404 | `not_found` | the deployment has no route or no 0145 yet: nothing was saved |
 | 409 | `conflict` | the operation was used for something else, or by another credential |
+
+## 13. What a save would do, saving it again, shared data and large files
+
+### The plan: `POST /api/me/delivery-plan`
+
+`noacg save ... --production N --plan` (MCP: `repeat: "plan"`) says what the save would do and
+writes nothing. Body `{ graphics: [{ name, type, item?, fields?, ownReader? }], production, repeat?, files? }`,
+with the save's own credential lines and refusals. The answer names the production (new or there,
+a team's, published), each graphic with its layer and what happens to it, the new cues in order (a timed one with its `duration`) and
+the cue they stand beside, folders, pins and shared data, what only a new production can take
+(`onlyForNew`), and the account's storage with at most what this set adds. The rules are pure, in
+`src/model/deliveryPlan.ts`. A deployment without the route answers 404: `--plan` then says so, and a
+plain save goes on as it did before.
+
+### The same graphic again
+
+A save asks the plan first. A graphic an earlier delivery put in the production is recognised by its
+library record: the same name, or the same item identity (`origin.item`). It is then never
+added a second time unasked: the save stops with `already-there` and names two answers.
+
+- `--update` brings those graphics to this version, each through §12 (cues keep their text, layer and
+  place), leaves alone the ones that have it, and adds only what is new.
+- `--again` adds all of them as new graphics with new cues.
+
+An update never replaces work done by hand. A delivery stamps the design it wrote on the record
+(`origin.design`: a hash of the code and the content names of the files, `api/_lib/me/designStamp.ts`),
+and a graphic whose library record or production copy no longer matches it is `blocked`, with the
+reason. §12 writes every production of the account's that holds the graphic, so the plan names the
+others (`alsoIn`) and an edited copy in one of them blocks the update too. The update is sent with
+`unedited: true`, and §12's door looks at the record and the copies again just before it writes, so an
+edit synced after the plan is kept too. A copy whose library record the caller cannot read, deleted
+since or a teammate's, is asked about by its name and never updated. What a graphic that is there
+does not take, its rundown rows and another layer, is said in the plan and in the result (`leftOut`).
+
+A lost answer is not a repeat: the same command resumes its operation (§10) without asking, unless it
+never landed or the production holds another version of the graphic by then. `--update` never takes an earlier delivery's
+answer for an add: a graphic taken out of the production since is added again.
+
+### Shared data
+
+A `--rundown` file may also carry `data`, values several graphics share, and `bindings`, which field
+follows which value: `{ cues, data: { match: { score: 0 } }, bindings: { "Scorebug": { "f1": "match.score" } } }`.
+They become the new production's seed and links (`Show.data`, `Show.bindings`,
+docs/PRODUCTION_DATA_PLAN.md). A graphic, field or path that does not exist, and a graphic that reads a
+Sheet in its own code, are refused by name before anything is written (`src/model/deliveredData.ts`).
+**A Google Sheet** beside them, `sheets: [{ "name": "results", "link": "<share link of the tab>", "shape": "values" }]`,
+connects a tab as Connect data does in the studio, and a binding follows it by its name:
+`sheet.results.values.<name in column A>` for `values`, `sheet.<name>.lines` for `lines`, `schedule` and `credits`,
+`sheet.<name>.rows` and `.headers` for `standings` (`src/control/deliveredSheets.ts`). A field takes what Connect data would
+offer it: no picture or hidden field, and a list only where the graphic draws that list, or in a field of several
+lines on a graphic whose list is not known. A link that names no one tab and a sheet no field follows are refused. The door fetches nothing: the page reads the tab once the production is open,
+and the Sheet must be shared with "Anyone with the link".
+
+As folders and pins, all of these come with a new production only, and the request hashes as before without
+them. An unpublished production that a browser has not opened yet starts from its seed: a Take carries the
+values, and nothing already on an output is sent them until somebody changes one. The first
+publish carries them to the outputs, as for every production made in the studio.
+
+### Device cues, clips and devices
+
+A row of a `--rundown` file may hold one of `osc`, `http`, `midi`, `companion` or `clip` in place of `graphic`,
+with its `label` and `note`, and `devices` beside the cues names what the OSC rows send to:
+
+```json
+{
+  "devices": [{ "name": "Lighting desk", "host": "192.168.1.40", "port": 8000 }],
+  "cues": [
+    { "label": "Lights up", "osc": { "device": "Lighting desk", "address": "/cue/go", "args": ["main", 5, { "f": 0.5 }], "out": { "address": "/cue/off" } } },
+    { "label": "Sting", "midi": { "type": "note-on", "channel": 1, "data1": 60, "data2": 127 } },
+    { "label": "Desk go", "midi": { "type": "show", "show": { "command": "go", "cue": "12.5", "list": "1" } } },
+    { "label": "Door", "http": { "method": "POST", "url": "http://10.0.0.5/open", "body": "" } },
+    { "label": "Wide shot", "companion": { "address": "192.168.1.20:8000", "page": 1, "row": 0, "column": 2, "name": "Wide", "pageName": "Cameras" } },
+    { "label": "Sponsor film", "clip": { "name": "Sponsor film, 20 s", "kind": "clip" } },
+    { "graphic": "Strap", "label": "Anna" }
+  ]
+}
+```
+
+- **Locked.** Every device message is stored locked (`HeldControlV1`): no Take, folder or timer sends it until
+  a person has tested it or allowed it in the production. The door writes the lock itself and refuses a row
+  that carries `control`, `held`, `sent` or `source`.
+- **A clip is a place to fill.** `clip` names the file wanted, `kind` "clip" or "sound"; a person picks the
+  real one from their playout server. No file travels.
+- **An OSC argument** is a text, a whole number, or `{ "f": 0.5 }` for a decimal. A device without `host` is made
+  without an address, and its cues wait until a person fills it in. The port is 8000 unless given.
+- **A MIDI message** names its `channel`; a `show` cue number with a point is a text, since 12.10 is not 12.1.
+- **A Companion button** is named by its place, its text and its page's name, as `noacg companion` lists them.
+  Leave the text out only with `"anyName": true`, for a button whose text changes by itself.
+- **Checked as the studio checks them**, each fault naming its row, before anything is written
+  (`src/model/deliveredCues.ts`); an unknown key is refused. A URL is stored as the browser reads it.
+- They come with a new production only, a package cannot carry them, and the request hashes as before without
+  them. The CLI asks the deployment's bridge what its rundown takes (`rundownTakes`) and sends nothing to one
+  that would drop a row. The plan marks each such cue `needs: "approval"` or `"file"`, and the result lists what
+  the user still does (`leftToDo`).
+
+### Large files: `POST /api/me/media`
+
+When the records do not fit one request, the CLI sends their files over 64 KB to the account's storage
+first, and the records carry `spx-storage:<user>/s256-<sha-256 of the data URL>` in place of the data:
+the reference the studio's own sync writes. A set that fits goes as it always did.
+
+1. `{ files: [{ file, type, bytes }] }` answers each file's reference, the parts still to send
+   (none for a file the account has) and the storage used.
+2. Each part is a raw body of at most 4 MB, `?file=&type=&bytes=&part=`. The part that completes a file
+   puts it together, and it is stored only when its content hash is its name.
+
+No limit moved: about 9 MB of files in one graphic (`noacg validate` refuses more, naming the largest,
+before anything is sent), one request 4 MB, one file 20 MB, one account what `storage_quotas` says, one team
+200 MB, and the save's own rate limits. Storage policies do not hold the service role, so the route
+measures the folder before each write and refuses when it cannot. The ceiling of the whole bucket is not
+checked here. A record may refer only to the caller's own stored files. A team production gets
+copies in the team's folder.
+
+Parts wait as `part-<file>-<n>`. They go when the file is whole, and a day later when nobody finished
+it, at the account's next upload. No other file is ever removed, here or by the studio: deleting a graphic
+does not make room, so no message says it does.
+
+**Rollback.** Revert the code: both routes answer 404, and the CLI saves what fits one request.
+Records with references stay readable, since the studio has always read them.
+
+## 14. Reading productions: `GET /api/me/productions`
+
+`noacg productions` (#4196) lets an agent see what the production page shows, instead of reading it off
+the screen. It writes nothing (`api/_lib/me/productions.ts`).
+
+- **Permission.** `productions:read`, its own line on the consent card. A key from before it is told to
+  run `noacg login` again. It is not `graphics:read`, which chat connectors already hold: a grant made
+  earlier does not start to answer what is on air.
+- **Whose.** The account's own productions and those of the teams it is in now, the same rows the page's
+  own policies answer (0063). Anything else is "not found".
+- **The list** (no `id`): name, id, team, whether it is published, when an output was last open, and the
+  names of the graphics on air. Newest first, 50 at most.
+- **One production** (`?id=` with an id, or a name two productions do not share): its graphics with
+  their fields, its rundown in order (cue id, label, graphic, texts, note, folder, the seconds after
+  which it goes out), and what is on air. A field filled from production data is named, because its text
+  in the cue is not the text that airs, and a cue with typed data says so instead of its plain texts. A
+  text over 2,000 characters and a file are named, not sent.
+- **On air** is what the server keeps for a published production: the last command each graphic got, the
+  cue it was taken from, and the texts the output last reported, with the time. The merge of the row and
+  its command head is the page's own (`control_live_cue_view`, `control_live_merged`, 0071). It covers
+  graphics. Two things only the open production page knows, and every answer says so: a production that
+  is not published, and clips and other server items played through NoaCG Bridge.
+- **Never in the answer.** The control link, output URL and data key: whoever holds the control link
+  can operate the show, so a read that answered it would be a way to play. The audience's join link
+  appears only as the text of a Join card, which exists to show it on screen. A device
+  cue's message, which can hold a password: only that the cue exists. Template code and files.
+
+## 15. Playing a rehearsal: `/api/me/operate`
+
+`noacg operate` lets an agent press the buttons of a production that is NOT published, on the page the
+person has open. The rules and why: `docs/work-specs/agent-operation/spec.md`. Where each is kept:
+
+- **A person allows it, on the page.** The route can ask, press and stop, never allow. Allow is a
+  database call that needs the person's own session (`agent_pass_allow`, migration 0182). No permission
+  on a key grants it: asking needs `productions:read`, and `playout:operate` stays off every agent key.
+- **The database decides each press.** `agent_pass_beat` hands a press to the page once, after checking
+  the pass, the key, the people and that the production is not published, in one transaction. So none is
+  handed over after Stop, and none on a published production.
+- **The page plays it** through the graphic verbs only (`src/control/agentOperate.ts`). Clips, devices,
+  NoaCG Bridge and other systems are refused.
+- **The record** (Setup, Agents…) keeps the time, the press and its outcome for 30 days, without texts.
+
+**Rollback.** Revert the code: the route answers 404 and the page asks nothing. The two tables and their
+functions are used by nothing else and can stay.

@@ -12,8 +12,10 @@
 // signed-out lines are pinned in signed-in-ux.spec.ts and anonymous.spec.ts, and offline
 // auth.spec.ts can only pin that it says neither.
 // covers: api/_lib/me/{agentKeys,graphics,graphicShape,communityPacks}.ts, supabase/migrations/0087_community_pack_submit_for.sql
+// covers: api/_lib/me/productions.ts, cli/src/commands/productions.ts
 // covers: api/_lib/{principal,agentAccessStore}.ts, api/me/?...path?.ts, scripts/meDevPlugin.mjs
 // covers: api/_lib/me/{deliveries,deliveryReceipt,packages}.ts, supabase/migrations/0092_agent_deliveries.sql
+// covers: api/_lib/me/{deliveryPlan,designStamp,media,mediaStore}.ts, cli/src/media.ts, src/model/{deliveryPlan,deliveredData}.ts
 // covers: api/_lib/me/{graphicSets,graphicReplace}.ts, supabase/migrations/0093_agent_graphic_sets.sql, supabase/migrations/0145_agent_replace_graphic.sql
 // covers: supabase/migrations/0094_agent_production_delivery.sql, supabase/migrations/0144_agent_add_to_production.sql, src/model/productionDelivery.ts
 // covers: supabase/migrations/0146_agent_add_to_team_production.sql, supabase/migrations/0147_agent_add_to_split_team_production.sql
@@ -24,7 +26,7 @@
 import { test, expect, chromium, type Page } from '@playwright/test';
 import http from 'node:http';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -741,7 +743,7 @@ test.describe('agent access (configured)', () => {
       expect(noUpdate.code).toBe(1);
       expect(JSON.parse(noUpdate.stdout)).toMatchObject({ ok: false, reason: 'refused' });
       expect(noUpdate.stdout).toMatch(/may not save new versions of graphics\. Run `noacg login` again/);
-      const updateKey = await mintKey(page, origin, name, 'productions:create,productions:edit,graphics:update');
+      const updateKey = await mintKey(page, origin, name, 'productions:create,productions:edit,graphics:update,productions:read');
       const replaced = await noacg(['save', addPkg, '--replace', addedId, '--no-bench', '--json'], { ...env, NOACG_AGENT_KEY: updateKey });
       expect(replaced.code, replaced.stderr).toBe(0);
       const replaceOutcome = JSON.parse(replaced.stdout) as { ok: boolean; id: string; name: string; replaced: { productions: Array<{ id: string }> } };
@@ -769,6 +771,103 @@ test.describe('agent access (configured)', () => {
       expect(afterReplace.live, 'no live row: nothing published, taken or on air').toBe(0);
       expect(await libraryIds(page, addName), 'no second library copy').toEqual([addedId]);
 
+      // READ BACK (`noacg productions`): the key without the line is refused; with it, the rundown it
+      // answers is the record's, found by name, and an unpublished production claims nothing on air.
+      const noRead = await noacg(['productions', prodName], { ...env, NOACG_AGENT_KEY: editKey });
+      expect(noRead.code).toBe(1);
+      expect(noRead.stdout).toMatch(/may not read your productions\. Run `noacg login` again/);
+      const seen = await noacg(['productions', prodName, '--json'], { ...env, NOACG_AGENT_KEY: updateKey });
+      expect(seen.code, seen.stderr).toBe(0);
+      const seenProduction = (JSON.parse(seen.stdout) as { production: { id: string; onAir: unknown; rundown: Array<{ id: string; label: string }> } }).production;
+      expect(seenProduction).toMatchObject({ id: prod.production.id, published: false, onAir: null });
+      const stored = replacedShow.cues as unknown as Array<{ id: string; label: string }>;
+      expect(seenProduction.rundown.map((c) => [c.id, c.label])).toEqual(stored.map((c) => [c.id, c.label]));
+      const listing = await noacg(['productions'], { ...env, NOACG_AGENT_KEY: updateKey });
+      expect(listing.stdout).toContain(`${prodName} [${prod.production.id}]: not published`);
+
+      // A LARGE FILE, SHARED DATA AND A REPEAT (§13), in a production of their own. The plan writes
+      // nothing; the file goes to the account's storage in parts, whole; the shared value and its link
+      // arrive; and the same graphic in a later version is asked about, then brought up to date in
+      // place: one pool entry, one cue, nothing published.
+      const bigPkg = pkg('Big');
+      const bigName = `CLI large ${tag}`;
+      const bigShow = `CLI production ${tag} large`;
+      expect((await noacg(['scaffold', '--type', 'lower-third', '--name', bigName, '--out', bigPkg, '--json'], env)).code).toBe(0);
+      const photo = randomBytes(6_000_000);
+      await mkdir(path.join(bigPkg, 'images'), { recursive: true });
+      await writeFile(path.join(bigPkg, 'images', 'photo.png'), photo);
+      const bigRundown = path.join(work, 'big.json');
+      await writeFile(bigRundown, JSON.stringify({
+        cues: [
+          { graphic: bigName, label: 'Guest', id: 'guest' },
+          { label: 'Lights', osc: { device: 'Desk', address: '/cue/go' } },
+          { label: 'Film', clip: { name: 'Film' } },
+        ],
+        devices: [{ name: 'Desk' }],
+        sheets: [{ name: 'results', link: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMn/edit#gid=7', shape: 'values' }],
+        data: { guest: { name: 'Anna Shared' } },
+        bindings: { [bigName]: { f0: 'guest.name', f1: 'sheet.results.values.title' } },
+      }));
+      const bigEnv = { ...env, NOACG_AGENT_KEY: updateKey };
+      const bigArgs = ['save', bigPkg, '--production', bigShow, '--rundown', bigRundown, '--no-bench', '--json'];
+      const bigPlan = await noacg([...bigArgs, '--plan'], bigEnv);
+      expect(bigPlan.code, bigPlan.stderr + bigPlan.stdout).toBe(0);
+      const planned = (JSON.parse(bigPlan.stdout) as { plan: { production: object; graphics: object[]; bound: object; storage: { used: number; limit: number; adds: number } } }).plan;
+      expect(planned).toMatchObject({ production: { name: bigShow, isNew: true }, graphics: [{ name: bigName, action: 'add' }], bound: { fields: 2, graphics: 1 }, storage: { limit: 50 * 1024 * 1024 } });
+      expect(planned.storage.adds).toBeGreaterThanOrEqual(photo.byteLength);
+      expect(await libraryIds(page, bigName), 'a plan saves nothing').toEqual([]);
+      const big = await noacg(bigArgs, bigEnv);
+      expect(big.code, big.stderr + big.stdout).toBe(0);
+      expect(big.stderr).toMatch(/Sending a file of 6\.0 MB in 2 parts/);
+      const bigOutcome = JSON.parse(big.stdout) as ProdOutcome;
+      // Several pictures that fit one by one and not together go the same way.
+      const manyPkg = pkg('Many');
+      expect((await noacg(['scaffold', '--type', 'lower-third', '--name', `CLI pictures ${tag}`, '--out', manyPkg, '--json'], env)).code).toBe(0);
+      await mkdir(path.join(manyPkg, 'images'), { recursive: true });
+      for (const n of [1, 2, 3]) await writeFile(path.join(manyPkg, 'images', `${n}.png`), randomBytes(2_000_000));
+      const many = await noacg(['save', manyPkg, '--no-bench', '--json'], bigEnv);
+      expect(many.code, many.stderr + many.stdout).toBe(0);
+      expect(many.stderr.match(/Sending a file of 2\.0 MB in one part/g)).toHaveLength(3);
+      const readBig = () => page.evaluate(async (id) => {
+        const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+        const sb = (await getSupabase())!;
+        const show = await sb.from('documents').select('body').eq('id', id).maybeSingle();
+        const record = show.data!.body as { graphics: Array<{ graphicId: string; template: { css: string; assets: Array<{ path: string; data: string }> } }>; cues: Array<{ label: string; control?: object }>; oscDestinations?: Array<{ id: string }>; sources?: Array<{ id: string; label: string }>; data?: object; bindings?: object; hostedSlug?: string; outputSlug?: string };
+        const stored = record.graphics[0].template.assets.find((a) => a.path.endsWith('photo.png'))!.data;
+        const key = stored.slice('spx-storage:'.length);
+        const { data: file, error } = await sb.storage.from('user-assets').download(key);
+        const digest = file ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('') : error?.message;
+        const { data: files } = await sb.storage.from('user-assets').list(key.split('/')[0], { limit: 1000 });
+        return { record, stored, digest, parts: (files ?? []).filter((f) => f.name.startsWith('part-')).length };
+      }, bigOutcome.production.id);
+      const arrived = await readBig();
+      expect(arrived.stored).toMatch(/^spx-storage:[0-9a-f-]{36}\/s256-[0-9a-f]{64}$/);
+      expect(arrived.digest, 'the stored file is the file').toBe(createHash('sha256').update(photo).digest('hex'));
+      expect(arrived.parts, 'no part is left behind').toBe(0);
+      expect([arrived.record.data, arrived.record.bindings]).toEqual([{ guest: { name: 'Anna Shared' } }, { [bigName]: { f0: 'guest.name', f1: `sheet.${arrived.record.sources?.[0].id}.values.title` } }]);
+      // The device cue is locked and the clip waits for its file; the save says so.
+      expect(arrived.record.cues.map((c) => c.label)).toEqual(['Guest', 'Lights', 'Film']);
+      const desk = arrived.record.oscDestinations?.[0].id;
+      expect(arrived.record.cues[1].control).toEqual({ v: 1, kind: 'held', message: { v: 1, kind: 'osc', destinationId: desk, address: '/cue/go', args: [] } });
+      expect(arrived.record.cues[2].control).toEqual({ v: 1, kind: 'wanted', file: 'clip', name: 'Film' });
+      expect((JSON.parse(big.stdout) as { leftToDo: string[] }).leftToDo).toHaveLength(4);
+      // The next version, without the rundown: asked about first, then updated in place.
+      await appendFile(path.join(bigPkg, 'css', 'template.css'), '\n.v2-large { opacity: 1; }\n');
+      const nextArgs = ['save', bigPkg, '--production', bigShow, '--no-bench', '--json'];
+      const asked = await noacg(nextArgs, bigEnv);
+      expect(asked.code).toBe(1);
+      expect(JSON.parse(asked.stdout)).toMatchObject({ ok: false, reason: 'already-there' });
+      const updated = await noacg([...nextArgs, '--update'], bigEnv);
+      expect(updated.code, updated.stderr + updated.stdout).toBe(0);
+      expect(updated.stderr, 'a file that is stored is not sent again').not.toContain('Sending a file');
+      expect(JSON.parse(updated.stdout)).toMatchObject({ ok: true, updated: [{ id: bigOutcome.graphics[0].id, alsoIn: [] }], kept: [] });
+      const later = await readBig();
+      expect(later.record.graphics).toHaveLength(1);
+      expect(later.record.graphics[0].template.css).toContain('.v2-large');
+      expect(later.record.cues).toEqual(arrived.record.cues);
+      expect(later.record.hostedSlug ?? later.record.outputSlug ?? null, 'still unpublished').toBeNull();
+      expect(await libraryIds(page, bigName), 'no second library copy').toEqual([bigOutcome.graphics[0].id]);
+
       // The link opens the production, rundown in order with the added cue last, in a fresh signed-in browser.
       const fresh = await browser.newContext();
       await installDoor(fresh);
@@ -782,6 +881,15 @@ test.describe('agent access (configured)', () => {
         for (const [i, c] of cues.entries()) await expect(rows.nth(i)).toContainText(c.label);
         await expect(rows.nth(4)).toContainText(addName);
         await shot(reader, reader.getByTestId('cue-list'), 'added-to-production');
+        // The other one opens with its large file and its shared value there, in a browser that never ran it.
+        await reader.goto(`/app#/production/${bigOutcome.production.id}`);
+        await expect(reader.getByTestId('production-page')).toContainText(bigShow, { timeout: 30_000 });
+        const opened = await reader.evaluate(async (id) => {
+          const { loadShows } = await __noacgImport('/src/model/shows.ts');
+          return loadShows().find((x) => x.id === id)!.graphics[0].template.assets.map((a) => [a.path, a.data.length] as const);
+        }, bigOutcome.production.id);
+        expect(opened.find(([p]) => p.endsWith('photo.png'))?.[1]).toBeGreaterThan(photo.byteLength);
+        await expect(reader.frameLocator('iframe[title="Cue preview"]').locator('#f0')).toHaveText('Anna Shared');
       } finally {
         await fresh.close();
       }
@@ -879,10 +987,9 @@ test.describe('agent access (configured)', () => {
       expect(allowed.code, allowed.stderr).toBe(0);
       const who = JSON.parse((await run(['whoami', '--json'])).stdout) as { valid: boolean; account: { email: string }; key: { scopes: string[] } };
       expect(who).toMatchObject({ valid: true, account: { email } });
-      // The published CLI asks for the production line; this checkout's CLI (before its release) also
-      // for adding to an existing production and for new versions, in the same consent.
-      expect(who.key.scopes.slice(0, 2)).toEqual(['graphics:create', 'productions:create']);
-      expect(who.key.scopes.slice(2).every((s) => s === 'productions:edit' || s === 'graphics:update')).toBe(true);
+      // One consent for everything the CLI can do: save graphics, make a production, add to one, save
+      // new versions, and read the account's profile and its productions.
+      expect(who.key.scopes).toEqual(['graphics:create', 'productions:create', 'productions:edit', 'graphics:update', 'profile:read', 'productions:read']);
 
       // A NOVEL, SANITIZED BRIEF: a harbour regatta's name strap, start countdown and results ticker.
       const tag = randomBytes(3).toString('hex');
@@ -1274,7 +1381,7 @@ test.describe('agent add to a split team production (configured)', () => {
     const production = randomUUID();
     let delivered: string | null = null;
     try {
-      const key = await mintKey(page, origin, name, 'productions:create,productions:edit');
+      const key = await mintKey(page, origin, name, 'productions:create,productions:edit,productions:read');
       const tag = randomBytes(3).toString('hex');
       const [strap, score] = await page.evaluate(async (list) => {
         const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
@@ -1323,6 +1430,15 @@ test.describe('agent add to a split team production (configured)', () => {
       const design = must(await admin.from('team_production_designs').select('body').eq('production_id', production).eq('name', entry.designRef as string).single()) as { body: { name?: string } };
       expect(design.body.name).toBe(score.name);
       expect(must(await admin.from('documents').select('id').eq('id', production)), 'no personal row').toEqual([]);
+
+      // The same key reads the team's production, with the fields of the designs stored apart.
+      const seen = await fetch(`${origin}/api/me/productions?id=${production}`, { headers: { authorization: `Bearer ${key}` } });
+      expect(seen.status, await seen.clone().text()).toBe(200);
+      const read = ((await seen.json()) as { production: { team: string; graphics: Array<{ name: string; fields: unknown[] }>; rundown: Array<{ id: string; graphic: string }> } }).production;
+      expect(read.team).toBe(`Split team ${tag}`);
+      expect(read.graphics.map((g) => g.name)).toEqual([strap.name, score.name]);
+      for (const g of read.graphics) expect(g.fields.length, `${g.name} has its fields`).toBeGreaterThan(0);
+      expect(read.rundown.map((c) => c.graphic)).toEqual([strap.name, score.name]);
     } finally {
       await setSwitch('team_designs', false).catch(() => undefined);
       await admin.from('teams').delete().eq('id', team);

@@ -40,7 +40,7 @@ function walkState({ buildMode = 'one', kitPick = 'none', kit = false, variantId
   };
 }
 
-const MODES = ['template', 'import', 'design', 'svg', 'file', 'ai', 'video'];
+const MODES = ['template', 'import', 'design', 'svg', 'file', 'ai', 'video', 'request'];
 
 // ── 1. The walks, literally ─────────────────────────────────────────────────────────────────
 
@@ -73,6 +73,13 @@ const LITERAL = {
     titles: ['Start', 'Video'],
     subs: ['Choose mode', 'Brief & format'],
     ids: ['start', 'video'],
+    animStep: 4, finishStep: 2,
+  },
+  // Newer than the shell the old functions below describe: it follows the video walk's rules.
+  request: {
+    titles: ['Start', 'Request'],
+    subs: ['Choose mode', 'Tell us what you need'],
+    ids: ['start', 'request'],
     animStep: 4, finishStep: 2,
   },
   design: {
@@ -176,7 +183,7 @@ function oldNextDisabled({ mode, step, buildMode, kitBrowseReady, variantId, cat
 function oldPreview({ mode, step, kit }) {
   const finishStep = oldFinishStep(mode);
   return mode === 'ai' ? step === 1 || step === finishStep
-    : mode === 'video' ? false
+    : mode === 'video' || mode === 'request' ? false
     : mode === 'design' || mode === 'svg' ? step >= 1
     : mode === 'file' ? step >= 1
     : mode === 'template' ? (kit ? step >= 2 && step < finishStep : step >= 1)
@@ -247,7 +254,7 @@ test('Next is enabled exactly where it was, on every walk that shows it', () => 
   let checked = 0;
   for (const { mode, buildMode, kit, walk, step } of states()) {
     // The general Next is not rendered on the AI and video walks (the AI step has its own).
-    if (mode === 'ai' || mode === 'video') continue;
+    if (mode === 'ai' || mode === 'video' || mode === 'request') continue;
     for (const kitPick of ['none', 'picked', 'ticked'])
       for (const variantId of [null, 'lt01'])
         for (const category of [null, 'lower-third'])
@@ -306,7 +313,7 @@ test('each Finish read-back row goes back to the step it went to', () => {
   for (const { mode, kitWalk } of CASES) {
     const walk = walkOf(mode, kitWalk);
     for (const key of ['design', 'format', 'fields', 'look', 'motion']) {
-      if (mode === 'ai' || mode === 'file' || mode === 'video') {
+      if (mode === 'ai' || mode === 'file' || mode === 'video' || mode === 'request') {
         assert.equal(summaryStep(walk, key), null, `${mode} ${key}`);
         continue;
       }
@@ -321,7 +328,7 @@ test('the indices are the ones the shell computed, on every walk', () => {
     assert.equal(walk.animStep, oldAnimStep(mode), mode);
     // The video walk has no Finish: the old number (5) and the new (2) are both past its last
     // step, so `step === finishStep` never holds and `step < finishStep` always does.
-    if (mode === 'video') {
+    if (mode === 'video' || mode === 'request') {
       assert.ok(walk.finishStep >= walk.steps.length && oldFinishStep(mode) >= walk.steps.length);
     } else {
       assert.equal(walk.finishStep, oldFinishStep(mode), mode);

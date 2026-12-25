@@ -1,4 +1,4 @@
-// ---- The five behaviours of the contract's section 5e (outside the marked region) ----
+// ---- The six behaviours of the contract's section 5e (outside the marked region) ----
 
 function collapseEmptyLines() {          // called at the end of update()
   var place = document.getElementById('f1');
@@ -48,3 +48,33 @@ function resetOnTake() {
   paintResultWord();
   collapseEmptyLines();
 }
+
+// The clock that counts up: it runs on after Out, and after a reload it counts from the start time
+// NoaCG's output sends with the field.
+var clockBase = 0;                       // seconds counted up to clockSince, never rounded
+var clockSince = null;                   // when it was started (epoch ms), null while held
+var clockSent = '0:00';                  // the time the operator's page last sent
+function clockNow() {
+  return clockBase + (clockSince === null ? 0 : Math.max(0, (Date.now() - clockSince) / 1000));
+}
+function paintClock() {
+  var clock = document.querySelector('.graphic-clock');
+  var s = Math.floor(clockNow());        // rounded only here, so a stop loses nothing
+  if (clock) clock.textContent = Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
+}
+function startClock() { if (clockSince === null) clockSince = Date.now(); paintClock(); }
+function holdClock() { clockBase = clockNow(); clockSince = null; paintClock(); }
+function clearClock() { clockBase = 0; clockSince = null; paintClock(); }
+function readClock(value) {              // update(): if (fields.f5 !== undefined) readClock(fields.f5);
+  var parts = String(value).split('@');  // "1:05" as typed, or the stamped form below
+  var stamp = (parts[1] || '').split('/');
+  var time = parts[0].split(':');
+  if (parts.length > 1 || parts[0] !== clockSent) {        // the same plain time again is a resend
+    clockBase = (parseInt(time[time.length - 2], 10) || 0) * 60 + (parseInt(time[time.length - 1], 10) || 0);
+    if (parts.length > 1) clockSince = parseInt(stamp[0], 10) || null;   // no start time: held
+    else if (clockSince !== null) clockSince = Date.now(); // corrected while it runs: runs on
+  }
+  clockSent = stamp[2] || parts[0];      // what the operator's page last sent
+  paintClock();                          // update() wrote the raw value into the element
+}
+setInterval(function () { if (clockSince !== null) paintClock(); }, 250);

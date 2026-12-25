@@ -39,7 +39,7 @@ export const sb05: TemplateVariant = defineScoreboardVariant(
   () => ({
     // Structure: [amber edge] [chip HOME 0] [chip AWAY 0] [period / clock tile].
     html: `    <!-- House Scorebug: void strip — colour chip, team, score · twice · then the clock tile. -->
-    <div class="scoreboard-box">
+    <div class="scoreboard-box" data-stage-strip>
       <!-- The accent edge — the design's accent AND the flag marker the machine pulses. -->
       <div class="scoreboard-accent"></div>
       <!-- Team A: club colour chip, name, score. -->

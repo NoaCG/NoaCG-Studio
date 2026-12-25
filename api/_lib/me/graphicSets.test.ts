@@ -293,6 +293,24 @@ test('a set with a production destination arrives as its graphics and a ready pr
   }
 });
 
+test('device cues and clips arrive locked or waiting, with the devices they send to, and again as the same production', async () => {
+  const w = await world();
+  const production = {
+    name: 'Gala', devices: [{ name: 'Desk', host: '192.168.1.40' }],
+    cues: [{ label: 'Lights', osc: { device: 'Desk', address: '/cue/go' } }, { graphic: 'Strap', label: 'Anna' }, { label: 'Film', clip: { name: 'Film', kind: 'clip' } }],
+  };
+  for (const status of [201, 200]) {
+    const res = await w.send(threeRecords(), { token: PRODUCTION_KEY, production });
+    assert.equal(res.status, status, await res.clone().text());
+  }
+  assert.equal(madeProductions(w), 1);
+  const { cues, oscDestinations } = w.store.productions[0].body;
+  assert.deepEqual(oscDestinations?.map((d) => [d.name, d.host, d.port]), [['Desk', '192.168.1.40', 8000]]);
+  assert.deepEqual(cues.map((c) => c.label), ['Lights', 'Anna', 'Film', 'Score', 'Clock']);
+  assert.deepEqual(cues[0].control, { v: 1, kind: 'held', message: { v: 1, kind: 'osc', destinationId: oscDestinations![0].id, address: '/cue/go', args: [] } });
+  assert.deepEqual(cues[2].control, { v: 1, kind: 'wanted', file: 'clip', name: 'Film' });
+});
+
 test('the same production delivery again answers the same production; another production under it is refused', async () => {
   const w = await world();
   const first = (await (await w.send(threeRecords(), { token: PRODUCTION_KEY, production: RUNDOWN })).json()) as SetResponse;
@@ -371,6 +389,18 @@ test('a production request it cannot build is refused before any write', async (
   assert.match(await refused('Evening news'), /must be an object/);
   assert.match(await refused({ name: 'x', cues: [{ graphic: 'Nope', label: 'a' }] }), /"Nope", which is not a graphic in this set/);
   assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap' }] }), /label/);
+  assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap', label: 'a', duration: '0:30' }] }), /cue 1: `duration`/);
+  // Rows that are no graphic: only a message or a wanted file, and never one that says it is unlocked.
+  const film = { label: 'Film', clip: { name: 'Film' } };
+  assert.match(await refused({ name: 'x', cues: [{ ...film, graphic: 'Strap' }] }), /cue 1 holds `graphic` and `clip`/);
+  assert.match(await refused({ name: 'x', cues: [{ clip: { name: 'Film' } }] }), /cue 1.*label/);
+  assert.match(await refused({ name: 'x', cues: [film, { label: 'Go', osc: { device: 'Desk', address: '/go' } }] }), /cue 2 \("Go"\) `osc` names the device "Desk"/);
+  for (const key of ['control', 'held', 'sent', 'source']) {
+    assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap', label: 'a', [key]: 'control' }] }), new RegExp(`\`${key}\` is written by the studio only`));
+  }
+  assert.match(await refused({ name: 'x', oscDestinations: [] }), /has no `oscDestinations`/);
+  assert.match(await refused({ name: 'x', devices: [{ name: 'Desk', host: 'a b' }] }), /Device "Desk"/);
+  assert.match(await refused({ name: 'x', sheets: [{ name: 'Results', link: 'https://example.com', shape: 'values' }] }), /Sheet "Results"/);
   assert.match(await refused({ name: 'x', layers: [0] }), /layers/);
   assert.match(await refused({ name: 'x', layers: [20, 21, 22, 23] }), /layers/);
   assert.match(await refused({ name: 'x' }, threeRecords(['Strap', 'Strap', 'Clock'])), /both named "Strap"/);
@@ -417,6 +447,20 @@ test('a pin or folder naming a missing or shared label is refused by name, and n
   assert.match(await refused({ ...RUNDOWN, folders: [{ name: 'A', cues: ['Kick-off'], mode: 'through' }] }), /Play through/);
   assert.deepEqual(footprint(w), NOTHING);
   assert.equal(madeProductions(w), 0);
+});
+
+test('shared data and its bindings arrive on the new production, are refused by name when they match nothing, and join the hash only when given', async () => {
+  const w = await world();
+  const shared = { data: { match: { score: 0 } }, bindings: { Strap: { f0: 'match.score' } } };
+  const wrong = await w.send(threeRecords(), { token: PRODUCTION_KEY, production: { name: 'Match', ...shared, bindings: { Strap: { f7: 'match.score' } } } });
+  assert.equal(wrong.status, 400);
+  assert.match(((await wrong.json()) as { error: { message: string } }).error.message, /"Strap" has no field "f7"/);
+  assert.deepEqual(footprint(w), NOTHING);
+  assert.equal((await w.send(threeRecords(), { token: PRODUCTION_KEY, production: { name: 'Match', ...shared } })).status, 201);
+  const { data, bindings } = w.store.productions[0].body;
+  assert.deepEqual({ data, bindings }, shared);
+  const docs = threeRecords();
+  assert.notEqual(payloadHash(docs, { name: 'Match', ...shared } as never), payloadHash(docs, { name: 'Match' }));
 });
 
 test('folders and pins join the hash only when given, so every request journaled before them hashes as it did', () => {

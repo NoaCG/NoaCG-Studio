@@ -1511,7 +1511,8 @@ var svgFitLoose = {};
  *  line's height and that the line starts inside, within half its own height of the shape's
  *  left edge - the step's `lineSitsIn`, word for word. A shape that merely grazes the line (a
  *  badge touching its descenders) is not where it sits. The one covering most of the line wins,
- *  then the smallest. Never a frame-sized shape, and never one no bigger than the line. */
+ *  then the smallest. Never a frame-sized shape, never one no bigger than the line, and never one
+ *  whose drawing ends before the line starts (svgEndsBefore). */
 function svgSitsOnOf(box, shapes, frameArea) {
   var best = null;
   var bestCover = 0;
@@ -1526,6 +1527,7 @@ function svgSitsOnOf(box, shapes, frameArea) {
     var area = q.width * q.height;
     if (area <= box.width * box.height) continue;
     if (frameArea > 0 && area >= frameArea * 0.7) continue;
+    if (svgEndsBefore(shapes[j], box)) continue;
     var c = Math.min(1, cover / box.height);
     if (!best || c > bestCover + 0.01 || (Math.abs(c - bestCover) <= 0.01 && area < bestArea)) {
       best = shapes[j];
@@ -1536,6 +1538,24 @@ function svgSitsOnOf(box, shapes, frameArea) {
   return best;
 }
 
+/** DOES A SHAPE'S DRAWING END BEFORE THE LINE STARTS, on the line's own rows (#778)? A bent path's
+ *  rectangle spans far more than its stripe: the last stop of a route, named beside a rail that
+ *  bends away under it, read as sitting on the rail, was set against the rectangle's right edge,
+ *  and a shorter name came loose from its dot. */
+function svgEndsBefore(o, box) {
+  if (!/^(path|polygon)$/i.test(o.tagName || '') || !o.getScreenCTM) return false;
+  var reach = svgOnRows(o.getScreenCTM(), svgOutline(o), box.top, box.bottom);
+  return !!reach && box.left >= reach.right + svgHalfStroke(o);
+}
+
+/** How far a shape's stroke reaches past its outline, in screen px. */
+function svgHalfStroke(o) {
+  var cs = getComputedStyle(o);
+  var sw = cs.stroke && cs.stroke !== 'none' ? parseFloat(cs.strokeWidth) || 0 : 0;
+  var ctm = o.getScreenCTM ? o.getScreenCTM() : null;
+  return (sw * (ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1)) / 2;
+}
+
 /** A drawn thing's PAINTED rectangle in screen px. A stroked line or a hairline path has no
  *  geometry across its stroke, so its stroke is added on that axis: a bar drawn as one thick
  *  `<line>` is a bar, not nothing. */
@@ -1543,10 +1563,7 @@ function svgPaintBox(o) {
   var r = o.getBoundingClientRect();
   var out = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
   if (r.width < 1 || r.height < 1) {
-    var cs = getComputedStyle(o);
-    var sw = cs.stroke && cs.stroke !== 'none' ? parseFloat(cs.strokeWidth) || 0 : 0;
-    var ctm = o.getScreenCTM ? o.getScreenCTM() : null;
-    var half = (sw * (ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1)) / 2;
+    var half = svgHalfStroke(o);
     if (r.height < 1) { out.top -= half; out.bottom += half; }
     if (r.width < 1) { out.left -= half; out.right += half; }
   }
@@ -3485,8 +3502,6 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
   // which is SVG's own default and exactly where Illustrator puts it, since Illustrator writes
   // the position in the element's TRANSFORM instead. Left off, a tspan continues from wherever
   // the previous one ended and the wrap paints a staircase running out of the panel.
-  var x = el.getAttribute('x');
-  if (x === null) x = '0';
   var breaks = lines.breaks || {};
   el.textContent = '';
   for (var i = 0; i < lines.length; i++) {
@@ -3494,7 +3509,7 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
     // not a network reference, but the export gate scans emitted code for URLs and cannot tell
     // the two apart - and it is right not to try (pillar 3: emitted code reaches no network).
     var t = document.createElementNS(el.namespaceURI, 'tspan');
-    t.setAttribute('x', x);
+    svgStartLine(el, t, i);
     // THE FIRST LINE CARRIES THE BLOCK'S RISE. A wrapped block is painted downward from the
     // drawn baseline, so a block the designer centred in its box slides down as it gains lines
     // and stops being centred. Lifting the first line by the lines it gained puts the block back
@@ -3506,13 +3521,31 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
     // box's middle (svgSnapY). The rise keeps a growing block where it was composed; the snap
     // says where "composed" is, and the two are one number by the time they reach the dy.
     var rise = i === 0 ? svgSnapY(room) - svgRise(room, lines.length) * size * lh : size * lh;
-    t.setAttribute('dy', rise.toFixed(2));
+    t.setAttribute('dy', (rise + (i === 0 ? svgOwnDy(el) : 0)).toFixed(2));
     // MARKED AS OURS, so svgFitValue can read the value back with its spaces intact - and with
     // an operator's breaks, on the lines that start at one.
     t.setAttribute('data-noacg-line', breaks[i] ? 'break' : '');
     t.textContent = lines[i];
     el.appendChild(t);
   }
+}
+
+/** Where painted line `i` starts: the text's own x, which SVG reads as 0 where a layer has none. A
+ *  part of a text (a bound tspan) with no x of its own follows what stands before it, so its first
+ *  line is given none, and the next ones start at the x of the whole text (#778). */
+function svgStartLine(el, line, i) {
+  var x = el.getAttribute('x');
+  if (x === null && el.tagName.toLowerCase() === 'tspan') {
+    if (i === 0) return;
+    x = el.closest('text').getAttribute('x');
+  }
+  line.setAttribute('x', x === null ? '0' : x);
+}
+
+/** The text's own dy in its units. A line's dy REPLACES it, so the first line carries it too. */
+function svgOwnDy(el) {
+  var list = el.dy && el.dy.baseVal;
+  return list && list.numberOfItems ? list.getItem(0).value : 0;
 }
 
 /** HOW FAR A BLOCK OF n LINES HAS TO RISE to stay where it was composed. A block grows downward
@@ -3538,12 +3571,10 @@ function svgRise(room, lines) {
  *  translation, so it cannot change the size or the line count it was measured against, and one
  *  pass is therefore exact rather than the start of an iteration.
  *
- *  Only a block that is already painted as marked lines can carry it, because the correction
- *  rides the first line's dy. A line drawn EXACTLY on its box's middle is painted as plain text
- *  (svgPaintLines, so a graphic that neither wraps nor snaps stays byte-identical to the artwork
- *  the designer exported) and keeps its drift when a value shrinks it - under two units on the
- *  boards measured, and the alternative is spending a text node on every single-line graphic in
- *  the catalog. */
+ *  The correction rides the first line's dy. A line drawn exactly on its box's middle is painted as
+ *  plain text (svgPaintLines, so a graphic that neither wraps nor snaps stays byte-identical to the
+ *  artwork the designer exported) and has none, so once a value has shrunk it, its text moves into
+ *  one marked line (#778): it stood up to 6 units low before. At its drawn size it stays plain. */
 function svgRecentre(el, room) {
   var align = room && room.align;
   if (!align || align.v !== 'middle' || align.boxCy == null || !el.getBBox) return;
@@ -3551,10 +3582,24 @@ function svgRecentre(el, room) {
   var marked = el.querySelectorAll('tspan[data-noacg-line]');
   if (room.held && marked.length > 1) return;
   var first = marked[0];
-  if (!first) return;
+  if (!first && !(parseFloat(getComputedStyle(el).fontSize) < svgFitSizes[el.id] - 0.01)) return;
   var bb = el.getBBox();
   var off = align.boxCy - (bb.y + bb.height / 2);
   if (Math.abs(off) < 0.5) return;
+  if (!first) {
+    first = document.createElementNS(el.namespaceURI, 'tspan');
+    svgStartLine(el, first, 0);
+    first.setAttribute('dy', String(svgOwnDy(el)));
+    first.setAttribute('data-noacg-line', '');
+    first.textContent = el.textContent;
+    // A squeeze is set on the lines of a block (svgSqueeze), so it moves in with the text.
+    ['textLength', 'lengthAdjust'].forEach(function (name) {
+      if (el.hasAttribute(name)) first.setAttribute(name, el.getAttribute(name));
+      el.removeAttribute(name);
+    });
+    el.textContent = '';
+    el.appendChild(first);
+  }
   first.setAttribute('dy', ((parseFloat(first.getAttribute('dy')) || 0) + off).toFixed(2));
 }
 
@@ -3567,14 +3612,15 @@ function svgRecentre(el, room) {
  *  fits; it only has to be lifted by what it stands past the floor, and never above the room's
  *  top. Where the panel grows for the block, the floor is where the block ends once it has. A
  *  block that does not reach what is drawn under it keeps its baseline (`svgFitUnder`, the drawn
- *  gap): it is lifted off what it would land on, and no further. */
+ *  gap): it is lifted off what it would land on, and no further. With nothing drawn under it the
+ *  floor is its box's own margin, and a block that fills its room would hang past it (#778). */
 function svgKeepFloor(el, room) {
   // A block that rises (svgRise) keeps its own middle or bottom.
-  if (svgFitUnder[el.id] == null || !el.getBBox || svgRise(room, 2)) return;
+  if (!el.getBBox || svgRise(room, 2)) return;
   var marked = el.querySelectorAll('tspan[data-noacg-line]');
   if (marked.length < 2) return;
   var bb = el.getBBox();
-  var past = bb.y - room.top - Math.max(0, room.height - bb.height) - svgFitUnder[el.id];
+  var past = bb.y - room.top - Math.max(0, room.height - bb.height) - (svgFitUnder[el.id] || 0);
   if (past < 0.5) return;
   marked[0].setAttribute('dy', ((parseFloat(marked[0].getAttribute('dy')) || 0) - past).toFixed(2));
 }
@@ -3622,6 +3668,37 @@ function svgBlockWidth(el) {
     if (w > widest) widest = w;
   }
   return widest;
+}
+
+/** PAINT A VALUE AT ONE SIZE, on as many lines as the room holds there, and say how it came out:
+ *  its widest line, whether it stands taller than the ceiling, and the most lines the
+ *  room could have held. The size search (fitSvgText) asks this of every size it tries. */
+function svgPaintAt(el, value, size, budget, ceiling, lineHeight, room, hard, oneLine) {
+  svgSetSize(el, size === svgFitSizes[el.id] ? '' : size.toFixed(2) + 'px');
+  // HOW MANY LINES THE ROOM COULD HOLD - an upper bound the measured check below prunes,
+  // never the answer on its own. A block of n lines is (n-1) line STEPS plus one line's own
+  // box, not n steps: counting it as n steps loses the last line of every block that fills
+  // its room, which is exactly the block a designer drew to fill it. The question drawn on
+  // three lines was offered two, so it shrank to fit a room it already fitted.
+  var most = oneLine ? 1 : Math.max(1, 1 + Math.floor((ceiling - size) / (size * lineHeight)));
+  // HEIGHT IS CHECKED, NOT CALCULATED, and a block that does not fit loses a LINE rather
+  // than keeping one that prints through the layer below it. A wrapped block starts at the
+  // first line's baseline and grows down, so the line count is arithmetic with an ascender
+  // and a descender in it; measuring the painted block is exact. Falling back through the
+  // counts is what guarantees the last line stays inside the shape it was drawn in - at the
+  // floor this settles on one long line, which overruns sideways where somebody can see it
+  // rather than over somebody else's artwork.
+  var tall = false;
+  for (var n = Math.max(most, hard); n >= hard; n--) {
+    svgPaintLines(el, n > 1 ? svgWrapLines(el, value, budget, n) : [value], size, lineHeight, room);
+    // THE BLOCK'S OWN HEIGHT against the room, rather than where its bottom lands. The two
+    // were the same answer while every block grew downward from its drawn line; a block that
+    // rises to stay centred (svgRise) has a bottom that no longer moves with its height, and
+    // the room it is being checked against is symmetric about the drawn line.
+    tall = ceiling > 0 && !!el.getBBox && el.getBBox().height > ceiling + 0.5;
+    if (!tall) break;
+  }
+  return { width: svgBlockWidth(el), tall: tall, most: most };
 }
 
 // THE LADDER (owner-ruled 2026-08-23): fill the panel, then wrap inside the height the design
@@ -3691,36 +3768,14 @@ function fitSvgText() {
     // be reached by anything the second can hold - condensing to 70% fills the panel the designer
     // drew, where shrinking on past it leaves the growth unspent (measured: 16px of a lower
     // third's grown banner standing empty).
+    var paintAt = function (at) { return svgPaintAt(el, value, at, budget, ceiling, lineHeight, room, hard, oneLine); };
+    var fits = function (drawn) { return drawn.width <= budget + 0.5 && !drawn.tall; };
+    var tooBig = 0;                             // the smallest size tried that did not hold the value
     for (var attempt = 0; attempt < 2; attempt++) {
       var stopAt = attempt === 0 ? floor : hardFloor;
       for (var pass = 0; pass < 8; pass++) {
-      svgSetSize(el, size === drawnSize ? '' : size.toFixed(2) + 'px');
-      // HOW MANY LINES THE ROOM COULD HOLD - an upper bound the measured check below prunes,
-      // never the answer on its own. A block of n lines is (n-1) line STEPS plus one line's own
-      // box, not n steps: counting it as n steps loses the last line of every block that fills
-      // its room, which is exactly the block a designer drew to fill it. The question drawn on
-      // three lines was offered two, so it shrank to fit a room it already fitted.
-      var maxLines = oneLine ? 1 : Math.max(1, 1 + Math.floor((ceiling - size) / (size * lineHeight)));
-      // HEIGHT IS CHECKED, NOT CALCULATED, and a block that does not fit loses a LINE rather
-      // than keeping one that prints through the layer below it. A wrapped block starts at the
-      // first line's baseline and grows down, so the line count is arithmetic with an ascender
-      // and a descender in it; measuring the painted block is exact. Falling back through the
-      // counts is what guarantees the last line stays inside the shape it was drawn in - at the
-      // floor this settles on one long line, which overruns sideways where somebody can see it
-      // rather than over somebody else's artwork.
-      var width = 0;
-      var tall = false;
-      for (var n = Math.max(maxLines, hard); n >= hard; n--) {
-        svgPaintLines(el, n > 1 ? svgWrapLines(el, value, budget, n) : [value], size, lineHeight, room);
-        width = svgBlockWidth(el);
-        // THE BLOCK'S OWN HEIGHT against the room, rather than where its bottom lands. The two
-        // were the same answer while every block grew downward from its drawn line; a block that
-        // rises to stay centred (svgRise) has a bottom that no longer moves with its height, and
-        // the room it is being checked against is symmetric about the drawn line.
-        tall = ceiling > 0 && !!el.getBBox && el.getBBox().height > ceiling + 0.5;
-        if (!tall) break;
-      }
-      if (width <= budget + 0.5 && !tall) break;
+      var set = paintAt(size);
+      if (fits(set)) break;
       // TWO FLOORS, AND THEY ANSWER DIFFERENT QUESTIONS (owner ruling, 2026-09-05).
       //
       // 55% is where the value is REPORTED as too long - the operator's warning, unchanged, and
@@ -3740,22 +3795,36 @@ function fitSvgText() {
       // stood a corpus endboard's sign-off 354px outside its plate.
       if (size <= floor + 0.01) svgFitOver[el.id] = true;
       if (size <= stopAt + 0.01) break;
-      // COULD A SMALLER SIZE STILL BUY A LINE? Counted the SAME WAY as maxLines above, or the
+      tooBig = size;
+      // COULD A SMALLER SIZE STILL BUY A LINE? Counted the SAME WAY as svgPaintAt counts, or the
       // two disagree by one and the ladder takes the width-ratio jump past the very size at
       // which the extra line would have fitted.
       var atFloor = oneLine ? 1 : Math.max(1, 1 + Math.floor((ceiling - stopAt) / (stopAt * lineHeight)));
-      var canGrowLines = atFloor > maxLines;
-      var ratio = width > budget ? budget / width : 0.94;
-      size = Math.max(stopAt, canGrowLines || tall ? size * 0.9 : size * ratio);
+      var canGrowLines = atFloor > set.most;
+      var ratio = set.width > budget ? budget / set.width : 0.94;
+      size = Math.max(stopAt, canGrowLines || set.tall ? size * 0.9 : size * ratio);
+    }
+    // THE LARGEST SIZE THAT HOLDS THE VALUE, to a fiftieth, not the first one the steps landed on (#778). They
+    // are coarse: a tenth at a time while a line may still be won, and once none can be, the ratio
+    // of the widest line, which overshoots a wrapped block because a smaller face moves words off
+    // that line as well. So the gap between the size that fitted and the last one that did not is
+    // halved until it is under a fiftieth. Where the room holds one line, a full one is exact.
+    if (tooBig && fits(set) && !(set.most < 2 && set.width > budget * 0.98)) {
+      var tried = size;
+      while (tooBig > size * 1.02) {
+        tried = (size + tooBig) / 2;
+        if (fits(paintAt(tried))) size = tried; else tooBig = tried;
+      }
+      if (tried !== size) set = paintAt(size);
     }
     // Fitted without needing the last rungs at all - much the commonest case, and untouched.
     if (!svgFitOver[el.id]) break;
     // CONDENSE, bounded by legibility (svgSqueeze). Where that is enough the block fills the room
     // the design gave it, and the ladder is done. Condensing narrows a block and cannot make it
     // shorter, so a block too tall for its operator's own lines goes straight on to spend size.
-    if (attempt === 0 && tall && hard > 1) continue;
+    if (attempt === 0 && set.tall && hard > 1) continue;
     svgSqueeze(el, budget);
-    if (svgBlockWidth(el) <= budget + 0.5 && !(tall && hard > 1)) break;
+    if (svgBlockWidth(el) <= budget + 0.5 && !(set.tall && hard > 1)) break;
     // Not enough, and the alternative to shrinking further is words standing outside the panel.
     // Take the condensing off and let the second attempt spend size instead.
     if (attempt === 0) svgUnsqueeze(el);
@@ -3768,8 +3837,8 @@ function fitSvgText() {
     svgKeepFrame(el, room);
     // SMALLER THAN ANYONE CAN READ IS TOO LONG TOO, however large the type was drawn: a value the
     // fit had to shrink below the smallest size (SVG_FIT_SMALLEST, at the end) is reported.
-    var set = parseFloat(getComputedStyle(el).fontSize);
-    if (set < drawnSize - 0.05 && svgPaintedPx(el, set) < SVG_FIT_SMALLEST - 0.05) svgFitOver[el.id] = true;
+    var type = parseFloat(getComputedStyle(el).fontSize);
+    if (type < drawnSize - 0.05 && svgPaintedPx(el, type) < SVG_FIT_SMALLEST - 0.05) svgFitOver[el.id] = true;
     el.classList.toggle('imported-design-overflow', !!svgFitOver[el.id]);
   }
   if (typeof growSvgHeights === 'function') growSvgHeights();
@@ -3862,17 +3931,26 @@ function svgRereadAlign() {
 // late, read a revealed answer or a cloud's words as its neighbours and gave its title less room.
 // So the lines outside the looks are measured with the looks off. A line inside one can only be
 // measured while it shows, so everything is measured as it stands first.
+//
+// A ROW'S OWN PLATE IS THE OTHER WAY ROUND: a look, so it is off until its row has text, and yet
+// part of the board as drawn (`data-noacg-at-rest`). Measured without it, an answer found no plate
+// under it, took one line's height and the room up to whatever was drawn next, and ran over the
+// answer beside it (#4183). So every plate shows while the room is read, its row in use or not.
 function svgRestAndMeasure() {
   if (typeof svgLayoutRest === 'function') svgLayoutRest();
+  var off = [].slice.call(document.querySelectorAll('.imported-design-art [data-noacg-at-rest]:not(.imported-design-on)'));
+  off.forEach(function (plate) { plate.classList.add('imported-design-on'); });
   svgMeasure();
-  var looks = [].slice.call(document.querySelectorAll('.imported-design-art .imported-design-look.imported-design-on'));
-  if (!looks.length) return;
-  var owed = svgFitOwed;
-  svgFitOwed = {};
-  looks.forEach(function (look) { look.classList.remove('imported-design-on'); });
-  svgMeasure();
-  looks.forEach(function (look) { look.classList.add('imported-design-on'); });
-  svgFitOwed = owed;                            // a line inside a look keeps what it was owed
+  var looks = [].slice.call(document.querySelectorAll('.imported-design-art .imported-design-look.imported-design-on:not([data-noacg-at-rest])'));
+  if (looks.length) {
+    var owed = svgFitOwed;
+    svgFitOwed = {};
+    looks.forEach(function (look) { look.classList.remove('imported-design-on'); });
+    svgMeasure();
+    looks.forEach(function (look) { look.classList.add('imported-design-on'); });
+    svgFitOwed = owed;                          // a line inside a look keeps what it was owed
+  }
+  off.forEach(function (plate) { plate.classList.remove('imported-design-on'); });
 }
 function svgMeasure() {
   measureSvgBudgets();

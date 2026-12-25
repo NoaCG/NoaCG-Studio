@@ -34,6 +34,7 @@
 // message, the name and the source into ordinary SPX fields, exactly as they type a lower
 // third. A future integration would fill the same fields; it is not a precondition for any of it.
 
+import { CLAMP_TRIM_CSS, REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -62,7 +63,7 @@ import { stageFitRuntimeJs } from '../shared/stageFit';
 import type { AnimData, AnimStep } from '../../blocks/animData';
 import type { PresetConfig } from '../lowerThirds/animPresets';
 import { audiencePresetById } from './audiencePresets';
-import { AUDIENCE_ANSWER_JS, AUDIENCE_ATTRIBUTION_JS, AUDIENCE_JOIN_JS, AUDIENCE_QUEUE_JS, AUDIENCE_RANK_JS, AUDIENCE_WALL_JS, AUDIENCE_WORDS_JS, audienceJoinJs } from './audienceRuntime';
+import { AUDIENCE_ANSWER_JS, AUDIENCE_ATTRIBUTION_JS, AUDIENCE_JOIN_JS, AUDIENCE_QUESTIONS_JS, AUDIENCE_QUEUE_JS, AUDIENCE_RANK_JS, AUDIENCE_WALL_JS, AUDIENCE_WORDS_JS, audienceJoinJs } from './audienceRuntime';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
 
 // ── Forms ────────────────────────────────────────────────────────────────────
@@ -76,7 +77,7 @@ export interface AudienceLine {
 }
 
 export interface AudienceForm {
-  id: 'question' | 'qa' | 'chat' | 'queue' | 'request' | 'join' | 'join-code' | 'words' | 'wall' | 'leaderboard-lower' | 'leaderboard-full';
+  id: 'question' | 'qa' | 'chat' | 'queue' | 'request' | 'join' | 'join-code' | 'words' | 'wall' | 'leaderboard-lower' | 'leaderboard-full' | 'upvoted-question' | 'top-questions';
   /** The fields, in emission order — they compile to f0…fN positionally. */
   lines: AudienceLine[];
   /** One-line comment describing the root in the generated HTML. */
@@ -334,6 +335,50 @@ export const LEADERBOARD_FULL_FORM: AudienceForm = {
   lines: leaderboardLines(10),
 };
 
+const QUESTIONS_PAINT = {
+  repaint: 'audienceQuestionsPaint();',
+  repaintNote: '               // an empty question or count is not drawn',
+  runtimeJs: AUDIENCE_QUESTIONS_JS,
+};
+
+/** AUDIENCE QUESTION WITH ITS UPVOTES: one chosen question on a lower-third band
+ *  (templates/audience/topQuestions.ts; audience-question-types AC-6). */
+export const UPVOTED_QUESTION_FORM: AudienceForm = {
+  ...QUESTIONS_PAINT,
+  id: 'upvoted-question',
+  rootComment: 'Audience question: the label, the question, who asked it, and its upvotes.',
+  lines: [
+    { title: 'Label', sample: 'AUDIENCE QUESTION' },
+    { title: 'Question', sample: 'How do you decide which stories make the top of the show?' },
+    { title: 'Asked by', sample: 'Priya N.' },
+    { title: 'Upvotes', sample: '48' },
+  ],
+};
+
+/** TOP QUESTIONS: the five most upvoted, on a full board. Each row is `Question N` and `Upvotes N`,
+ *  which questions staging fills by title, best first. */
+export const TOP_QUESTIONS_FORM: AudienceForm = {
+  ...QUESTIONS_PAINT,
+  id: 'top-questions',
+  rootComment: 'Top questions: the heading, and the most upvoted questions, each with its count.',
+  lines: [
+    { title: 'Label', sample: 'YOUR QUESTIONS' },
+    { title: 'Heading', sample: 'What should we ask the panel?' },
+    ...(
+      [
+        ['How do you decide which stories make the top of the show?', '48'],
+        ['Will there be a second season?', '37'],
+        ['What is the one tool you could not work without?', '29'],
+        ['Any advice for someone starting out today?', '16'],
+        ['What was the hardest interview you ever did?', '9'],
+      ] as const
+    ).flatMap(([question, upvotes], i): AudienceLine[] => [
+      { title: `Question ${i + 1}`, sample: question },
+      { title: `Upvotes ${i + 1}`, sample: upvotes },
+    ]),
+  ],
+};
+
 /** COMMUNITY REQUEST — a prayer or community request, with who sent it and from where. */
 export const REQUEST_FORM: AudienceForm = {
   id: 'request',
@@ -409,14 +454,14 @@ const MESSAGE_CSS = `/* ── The message contract: audience text is as long as
 }
 
 .audience-mask {
-  overflow: hidden;                /* the message animates in from behind this mask */
+${REVEAL_MASK_CSS}
 }
 .audience-question {
   display: -webkit-box;            /* the clamp below needs the box layout mode… */
   -webkit-box-orient: vertical;    /* …stacking the lines */
   -webkit-line-clamp: var(--message-lines, 4);  /* a very long message ends in an ellipsis */
   line-clamp: var(--message-lines, 4);          /* the standard spelling, for browsers that have it */
-  overflow: hidden;                /* what the clamp cuts is hidden, ellipsis and all */
+${CLAMP_TRIM_CSS}
   overflow-wrap: break-word;       /* break a very long unbroken word rather than overflow */
 }`;
 
@@ -461,6 +506,7 @@ function update(data) {
 function play() {
   gsap.killTweensOf('*');          // stop any animation that is still running
   audienceAttribution();           // the card may have been re-typed while it was off air${rebuild}
+  if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them
   buildInTimeline();
 }
 
@@ -503,7 +549,7 @@ export function assembleAudience(
   const scale = computeScale(o);
   // A quoted message reads best on a measure wider than a strap and narrower than a full card.
   // A word cloud is a board: it needs the width of one.
-  const maxTextWidth = Math.round(o.resolution.width * (form.id === 'queue' ? 0.5 : form.id === 'words' ? 0.7 : form.id === 'wall' ? 0.86 : form.id === 'leaderboard-full' ? 0.7 : 0.44));
+  const maxTextWidth = Math.round(o.resolution.width * (form.id === 'queue' ? 0.5 : form.id === 'words' ? 0.7 : form.id === 'wall' ? 0.86 : form.id === 'leaderboard-full' ? 0.7 : form.id === 'top-questions' ? 0.8 : form.id === 'upvoted-question' ? 0.6 : 0.44));
   const fields = audienceFields(form, o);
   const hidden = form.hiddenSourceField
     ? fields.find((f) => f.field === form.hiddenSourceField)

@@ -29,11 +29,14 @@ import { runDocs } from './commands/docs.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
+import { runProductions } from './commands/productions.js';
+import { runOperate } from './commands/operate.js';
 import { runProfile } from './commands/profile.js';
 import { runStatus } from './commands/status.js';
 import { runSave } from './commands/save.js';
 import { runCaspar } from './commands/caspar.js';
 import { runBridge } from './commands/bridge.js';
+import { runCompanion } from './commands/companion.js';
 
 const USAGE = `noacg v${cliVersion()} - the NoaCG CLI: make broadcast graphics for NoaCG Studio.
 
@@ -51,16 +54,19 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   fonts add "<family>" <dir>     Download a Google Fonts family into the package's fonts/ with its licence
                                  text, and add its @font-face rules to template.css. A family whose open
                                  licence cannot be checked is refused and nothing is written.
-  scaffold --type <id> [--design <id>|neutral] [--name N] [--set key=value]... --out <dir>
-  scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>
+  scaffold --type <id> [--design <id>|neutral] [--name N] [--font <id>] [--set key=value]... --out <dir>
+  scaffold --fields "Label:kind[=value],..." [--name N] [--font <id>] --out <dir>
                                  Kinds: text lines number color select toggle image hidden.
                                  A select lists its options: "Pick:select=|A|B" (leading | = none).
                                  A comma inside a value is written \\, ("Role:text=Chair\\, Board").
+                                 --font takes an id from noacg fonts.
   scaffold --svg <file.svg> [--as <type>] [--fill] [--name N] --out <dir>
                                  Your artwork as it is: layer names, then the drawing itself, decide
                                  fields and behaviour; prints the mapping. --as says what it is
                                  (quiz, score, vote, none...) when you know. --fill fills empty boxes from layer positions.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
+                                 [--zip <file.zip>], the checked package as one file: an OGraf Graphic
+                                 for any OGraf renderer, and a NoaCG package.
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.
@@ -71,9 +77,15 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  or wait:<time>; --at is how long after the last one: 1.5s, 800ms,
                                  2m or 1:30.
   screenshot <dir|zip> --event <op>... --screenshots <dir>
-                                 A frame after EVERY op, all from one Take: presses.jpg shows them
-                                 side by side, and the text says what each press moved, that it was
+                                 A settled frame after EVERY op, all from one Take (for a moment
+                                 part way through a move, use --at): presses.jpg shows them side
+                                 by side, and the text says what each press moved, that it was
                                  refused, and which of the graphic's actions were not pressed.
+  screenshot <dir|zip> --panel [--state off] [--data k=v]... [--event <op>]... --out <png>
+                                 The operator's control panel instead of the graphic, after the
+                                 Take and each op was pressed on it: the buttons as grouped, the
+                                 ones greyed at that moment, and the numbers a press moved.
+                                 --state off shows it before the first Take.
   preview <dir>... [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;
@@ -83,7 +95,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   preview status <dir>...        What the person did on that page: the element they clicked, the
                                  values they tuned since the last status, field values, on air or not.
   preview stop <dir>...          Stop it. It also stops by itself after 30 minutes with no page open.
-  coverage <dir|zip> --out <dir> [--stress <values.json>] [--frames]
+  coverage <dir|zip> --out <dir> [--data f0=Anna]... [--stress <values.json>] [--frames]
                                  The frames to look at before handing in: each value set on dark
                                  and light grounds; the Take, every event and step, an update, Out
                                  and a second Take after Out as timed strips (one picture of its
@@ -91,25 +103,37 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  A graphic with steps is also shot at its last step with long and
                                  empty values, and Out and the second Take start there. Settled is
                                  1.5 s, or later when the GSAP or CSS animation the press started
-                                 runs longer (up to 9 s); timers are not waited for. Events are
+                                 runs longer (up to 9 s); timers are not waited for. The Take
+                                 and each event are shot once more at 10 s. Events are
                                  pressed from the settled Take; up to 5 Nexts are walked.
                                  Writes coverage.json beside them, and review.json: one verdict to
-                                 set per frame. --frames writes a frame per moment instead.
+                                 set per picture (standsFor names the states it is the frame of).
+                                 An image field is also tried with a wide and a tall picture: a
+                                 text it covers or pushes out is a Finding. --frames writes a frame per moment instead.
+                                 --data sets a value for the presses, steps, updates and Out, over
+                                 the sample: a winner left empty in it, before Reveal is pressed.
                                  --stress gives the long values to use: a JSON object of field id =
-                                 value ({"f0": "A long question"}, plus "logo" and "background"),
+                                 value ({"f0": "A long question"}, plus "logo" and "background";
+                                 an image field or logo takes a drawn stand-in, "bright: a crest"
+                                 or "dark: a crest", never a file),
                                  or a brief holding one as "stress".
   record <dir|zip> --out <record.json> [--review <review.json>] [--name N] [--folder F]
                                  Validate, then write the library record save would send, and the
                                  package zip beside it, without saving anything. --review refuses
-                                 unless every frame of the current coverage has its verdict.
-  pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
-                                 Several graphics as one package: --save sends it to your NoaCG Home to Install.
+                                 unless every picture of the current coverage has its verdict.
+  pack <dir|zip>... --name N [--save] [--out <folder|file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
+                                 One graphic or several as one package: --save sends it to your NoaCG
+                                 Home to Install. --out <new folder> writes it ready for OBS or vMix on this
+                                 computer, with an operator page and no account, and prints each address;
+                                 a .noacgpack.json written earlier can be the package.
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
                                  or {"folder": name}]} to hand the operator folders and pins as well.
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
-                                 its first row naming the graphic's fields by their labels.
-  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|design-notes]
+                                 its first row naming the graphic's fields by their labels. A cue's
+                                 "duration", or a Duration column, is its seconds on air, then Out.
+  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|design-notes]
+  docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.
@@ -119,14 +143,32 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  What the account knows about how the user works: agent mode, brands
                                  (styles) with their notes, the default brand, favourite graphics.
                                  favourite copies one into a new folder to adapt and save as new.
+  productions [<name|id>]        The user's productions and what is on air in each. With one: its
+                                 graphics, its rundown with every cue's texts, and what is on air.
+                                 It only reads: nothing here plays, stops or publishes.
+  operate [ask <name|id> | take|retake|update|next|out <cue> | action <graphic> <control> [value]
+           | all-out | stop]
+                                 Play a rehearsal of a production the user has open and has not
+                                 published. ask waits until they press Allow on that page, once for
+                                 the whole rehearsal. Alone it says how it stands: the cues, what is
+                                 on and its controls. A cue edited since you looked is refused.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
+                       [--plan] [--update | --again]
                        [--player obs|vmix|browser|casparcg]]
                                  Validate, then put the graphics in your NoaCG library in one
                                  delivery; the same command again resumes it, never a second copy.
                                  --production also makes a production of them, ready to open,
                                  and says how to take it to air in --player. --rundown as for pack:
-                                 folders and pins come with a new production.
+                                 folders and pins come with a new production. So do cues that are no
+                                 graphic, one of "osc", "http", "midi", "companion" or "clip" in place of
+                                 "graphic", and "devices": [{"name", "host", "port"}] for the OSC ones. Each
+                                 message stays locked until the user tests or allows it in the studio.
+                                 "sheets": [{"name", "link", "shape"}] connects Google Sheet tabs that
+                                 "bindings" follow, as "sheet.<name>.values.<name in column A>".
+                                 --plan says what the save would do there, and saves nothing.
+                                 A graphic saved into it before is never added twice unasked:
+                                 --update brings it to this version, --again adds it as new.
                                  --brief-file: what the user asked for, kept for review only when
                                  whoami says the account allows it.
   status <id>                    What a save or pack --save delivered, and whether it is there now.
@@ -134,6 +176,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
                                  drive a playout server (docs/BRIDGE.md). 127.0.0.1 only.
   caspar status|send|play|stop   Talk AMCP to a CasparCG server from the terminal, no browser.
+  companion [--address 127.0.0.1:8000] [--page N]
+                                 The buttons of a Bitfocus Companion on your network, with the place
+                                 and names a Companion cue needs. Reads only: it presses nothing.
   mcp [--root <dir>] [--no-save]
                                  Run as an MCP server over stdio: one tool, noacg, command = the verb.
                                  --root holds it to one folder: it reads and writes packages nowhere
@@ -182,10 +227,13 @@ const COMMANDS: Record<string, Command> = {
   logout: runLogout,
   whoami: runWhoami,
   profile: runProfile,
+  productions: runProductions,
+  operate: runOperate,
   save: runSave,
   status: runStatus,
   caspar: runCaspar,
   bridge: runBridge,
+  companion: runCompanion,
 };
 
 async function main(): Promise<number> {

@@ -40,7 +40,7 @@ export const NEVER_DEPLOYED_DIRS = [
   '.github/', // CI - it gates main, it is not served from it
   '.vscode/',
   'benchmarks/', // measurement harnesses, never imported by src/
-  'cli/', // the NoaCG CLI, released by release-cli.yml on its own
+  'cli/', // the NoaCG CLI, released by release-cli.yml on its own, but for DEPLOYED_BRIDGE_FILES
   'contracts/', // the rule store; compiled into .claude/rules, not into the bundle
   'docs/',
   'e2e/', // Playwright specs
@@ -51,9 +51,38 @@ export const NEVER_DEPLOYED_DIRS = [
  * The exceptions inside a denied directory: what the build reads from `docs/` and writes into the
  * site. The Template Library's folder is made into its downloads by vite.config.ts
  * (scripts/svg-files.mjs), README.md included, since it goes into every zip, and its page shows
- * the built-in alternatives from the coverage matrix. Checked before every deny rule.
+ * the built-in alternatives from the coverage matrix. ROADMAP.md is not read by the build, but the
+ * gate keeps it equal to the roadmap the pages show, so it changes exactly when they do. Naming
+ * docs/GOALS.md instead would build for every edit to it. Checked before every deny rule.
  */
-export const DEPLOYED_DOCS = ['docs/tutorials/template-library/', 'docs/template-library/coverage.json'];
+export const DEPLOYED_DOCS = ['docs/tutorials/template-library/', 'docs/template-library/coverage.json', 'ROADMAP.md'];
+
+/** The notes /whats-new and the landing show (scripts/whats-new.mjs); README.md and next.md beside
+ *  them reach no page. */
+const DEPLOYED_NOTE = /^docs\/whats-new\/\d{4}-\d{2}-\d{2}\.md$/;
+
+/**
+ * NoaCG Bridge's own rules, which a practice page runs too, so the bundle holds them
+ * (docs/BRIDGE.md, "The files a practice page runs"). deploy-affecting-paths.test.mjs walks the imports.
+ */
+export const DEPLOYED_BRIDGE_FILES = new Set([
+  'cli/src/playout/act.ts',
+  'cli/src/playout/action.ts',
+  'cli/src/playout/adapters/casparcgLogic.ts',
+  'cli/src/playout/amcpText.ts',
+  'cli/src/playout/companionRequest.ts',
+  'cli/src/playout/cueAnswers.ts',
+  'cli/src/playout/httpCueMessage.ts',
+  'cli/src/playout/info.ts',
+  'cli/src/playout/midiMessage.ts',
+  'cli/src/playout/midiSending.ts',
+  'cli/src/playout/oscMessage.ts',
+  'cli/src/playout/picture.ts',
+  'cli/src/playout/protocol.ts',
+  'cli/src/playout/runner.ts',
+  'cli/src/playout/slots.ts',
+  'cli/src/usageError.ts',
+]);
 
 /** Single files that cannot reach the deployed artifact. */
 export const NEVER_DEPLOYED_FILES = ['LICENSE'];
@@ -78,6 +107,7 @@ export const DEPLOY_AFFECTING_SCRIPTS = new Set([
   // generators and what they read, the catalog index, /panel.json, the Skew Protection
   // pinning (deploy-affecting-paths.test.mjs walks the imports).
   'scripts/agent-prompt.mjs',
+  'scripts/docs-text.mjs',
   'scripts/behaviour-docs.mjs',
   'scripts/catalog-pages.mjs',
   'scripts/catalogIndexPlugin.mjs',
@@ -112,9 +142,9 @@ export const VITE_SERVE_ONLY_SCRIPTS = new Set([
 ]);
 
 /**
- * Markdown never reaches the bundle. This covers the per-area AGENTS.md/CLAUDE.md contracts that
- * live inside src/, which is why it is a suffix rule rather than another directory entry - those
- * files sit in the most deploy-affecting directory in the tree and still change nothing.
+ * Markdown never reaches the bundle, except what is named above. This covers the per-area
+ * AGENTS.md/CLAUDE.md contracts that live inside src/, which is why it is a suffix rule rather
+ * than another directory entry - those files sit in the most deploy-affecting directory in the tree and still change nothing.
  * Verified 2026-09-07: no .md exists under public/, and nothing in src/ or api/ imports one.
  */
 function isMarkdown(file) {
@@ -126,6 +156,7 @@ export function affectsDeployment(file) {
   const p = String(file).trim().replace(/\\/g, '/').replace(/^\.\//, '');
   if (p === '') return false;
   if (DEPLOYED_DOCS.some((prefix) => p === prefix || (prefix.endsWith('/') && p.startsWith(prefix)))) return true;
+  if (DEPLOYED_NOTE.test(p) || DEPLOYED_BRIDGE_FILES.has(p)) return true;
   if (isMarkdown(p)) return false;
   if (NEVER_DEPLOYED_FILES.includes(p)) return false;
   if (NEVER_DEPLOYED_DIRS.some((dir) => p.startsWith(dir))) return false;

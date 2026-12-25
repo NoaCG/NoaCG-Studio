@@ -6,7 +6,7 @@
 import type { Show } from './shows';
 import { emptyFolderIds, folderIdOf, liveFolderIds, membersByFolder } from './showFolders.ts';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
-import { readShowProfile, withGraphicArrange } from './profile.ts';
+import { readShowProfile, withGraphicArrange, withRenamedGraphics } from './profile.ts';
 import { deterministicUuid } from './id.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { isGraphicCue } from './controlCue.ts';
@@ -119,7 +119,7 @@ export function sceneLink(outputUrl: string, sceneId: string): string {
 
 // ── One graphic, one scene (OS1b C1 to C6) ─────────────────────────────────────────────────────
 
-type SceneRecord = Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics' | 'bindings' | 'profile' | 'hostPicks' | 'messageTarget'>;
+type SceneRecord = Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics' | 'bindings' | 'collections' | 'profile' | 'hostPicks' | 'messageTarget'>;
 
 /** C1, the one reading of it: each scene's graphic and picture cues, by folder id, in rundown
  *  order (the first cue of a folder places it). A server cue, or one over a graphic the pool does
@@ -371,4 +371,22 @@ export function addPoolCopy(show: SceneRecord, sourceId: string, { id, base, lay
   const profile = readShowProfile(show.profile);
   const arranged = profile.status === 'ok' && Object.prototype.hasOwnProperty.call(profile.profile.arrange, source.name) ? profile.profile.arrange[source.name] : undefined;
   if (arranged) show.profile = withGraphicArrange(profile.status === 'ok' ? profile.profile : undefined, name, arranged);
+}
+
+/**
+ * A pool graphic takes another name in place, and what the production keeps by that name goes with it
+ * (#4223): its data connections, a live candidate recipe, its arranged controls and its pin. Left
+ * behind, they would belong to the next graphic of the old name.
+ */
+export function renamePoolGraphic(show: SceneRecord, index: number, name: string): void {
+  const moved = show.graphics[index];
+  const from = moved.name;
+  show.graphics[index] = { ...moved, name, template: { ...moved.template, name } };
+  if (show.bindings) {
+    show.bindings = Object.fromEntries(Object.entries(show.bindings).filter(([key]) => key !== name).map(([key, fields]) => [key === from ? name : key, fields]));
+  }
+  if (show.collections?.some((recipe) => recipe.graphic === from)) {
+    show.collections = show.collections.map((recipe) => (recipe.graphic === from ? { ...recipe, graphic: name } : recipe));
+  }
+  if (show.profile) show.profile = withRenamedGraphics(show.profile, (key) => (key === from ? name : key === name ? null : key));
 }

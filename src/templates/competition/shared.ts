@@ -35,6 +35,7 @@
 // press fires a runtime call (a nominee reveal) author that as a real middle STEP through
 // `revealSteps` — the quiz precedent, and what keeps SPX's `steps` count DERIVED.
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate, TemplateType } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -208,9 +209,11 @@ var activeTl = null;
 function play() {
   if (activeTl) activeTl.kill();
   gsap.killTweensOf('*');
+  if (typeof noacgEndPresses === 'function') noacgEndPresses(true); // a press just made counts before the marks are cleared
   if (typeof compClearMarks === 'function') compClearMarks();
   if (typeof compRebuild === 'function') compRebuild();
   if (typeof compRepaint === 'function') compRepaint();
+  if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them
   activeTl = buildInTimeline();
   return activeTl;
 }
@@ -368,7 +371,7 @@ ${geometry}
 
 /* ── Text masks: a line can slide in from behind its own edge. ── */
 .${cat.prefix}-mask {
-  overflow: hidden;                /* the line reveals from behind this edge */
+${REVEAL_MASK_CSS}
 }
 .${cat.prefix}-mask > span {
   display: inline-block;           /* so the line can move inside its mask */

@@ -14,6 +14,7 @@
 
 import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
 import type { PlayoutResult } from './playoutLink';
+import type { OgrafLive } from './ografCues';
 import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type SequenceEntry, type Slot } from './playoutProtocol.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
 import { namedOnce } from './liveControls.ts';
@@ -37,6 +38,8 @@ import {
   type PlaybackAbility,
 } from './cuePlayback.ts';
 import { isControlCue, isServerCue, OSC_NOT_YET } from '../model/controlCue.ts';
+import { ografAirWords, ografSure, ografUpAt } from './ografCues.ts';
+import { ografPlaceName } from '../model/ografItem.ts';
 
 /** One item up on the server: the cue that put it there and the SLOT it was taken to. */
 export interface ServerLive {
@@ -54,6 +57,8 @@ export interface ServerLive {
   page?: string;
   /** OBS: up in a scene that is not on program, so Out reaches it but it is not on air. */
   offProgram?: true;
+  /** An OGraf cue: how it is up, its step and its server (./ografCues.ts). */
+  ograf?: OgrafLive;
 }
 
 /**
@@ -71,7 +76,8 @@ export type ServerVerb = 'take' | 'update' | 'next' | 'out' | 'pause' | 'resume'
 
 /** Whether THIS cue is what the page last put up on its item. */
 export function serverCueLive(onAir: ServerOnAir, item: PlayoutItem | null, cue: ShowCue | null): boolean {
-  return !!item && !!cue && onAir[item.id]?.cueId === cue.id;
+  const live = item ? onAir[item.id] : undefined;
+  return !!live && !!cue && (live.cueId === cue.id || !!live.ograf?.also?.includes(cue.id));
 }
 
 /** One slot holds one thing: a take REPLACES whatever another item of this rundown had up on the
@@ -102,7 +108,15 @@ export interface ServerLayer {
   cue: ShowCue;
   label: string;
   offProgram?: true;
+  /** Loaded or not confirmed on an OGraf server: never said to be on air. */
+  unsure?: true;
+  /** What names the place instead of the slot's address: an OGraf renderer and target by name, and how
+   *  sure it is that the graphic is there when it is not certain. */
+  where?: string;
 }
+
+const ografWhere = (live: ServerLive, item: PlayoutItem) =>
+  [ografUpAt(live, item), ...(ografSure(live) ? [] : [ografAirWords(live, item)!.toLowerCase()])].join(', ');
 
 /** The server cues this page has put up, by channel and then front to back - named on the
  *  PROGRAM header and cleared by All out, but never drawn: they play on the server, not in a
@@ -112,7 +126,7 @@ export function serverLayers(onAir: ServerOnAir, items: PlayoutItem[], cues: Sho
     .map((item) => ({ item, live: onAir[item.id] ?? null }))
     .map((l) => ({ ...l, cue: l.live ? (cues.find((c) => c.id === l.live!.cueId) ?? null) : null }))
     .filter((l): l is { item: PlayoutItem; live: ServerLive; cue: ShowCue } => !!l.cue)
-    .map((l) => ({ slot: l.live.slot, cue: l.cue, label: l.cue.label, ...(l.live.offProgram ? { offProgram: true as const } : {}) }))
+    .map((l) => ({ slot: l.live.slot, cue: l.cue, label: l.cue.label, ...(l.live.offProgram ? { offProgram: true as const } : {}), ...(l.live.ograf ? { where: ografWhere(l.live, l.item), ...(ografSure(l.live) ? {} : { unsure: true as const }) } : {}) }))
     .sort((a, b) => compareSlots(a.slot, b.slot));
 }
 
@@ -618,7 +632,7 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
   const sameSlot = firstPair(enabled, (i, j) => addresses[i] === addresses[j]);
   if (sameSlot) {
     const [a, b] = sameSlot;
-    return { ok: false, reason: `${enabled[a].cue.label} and ${enabled[b].cue.label} both play on ${addresses[a]}, which holds one thing at a time. Move one of them to another layer to take this folder.` };
+    return { ok: false, reason: `${enabled[a].cue.label} and ${enabled[b].cue.label} both play on ${ografPlaceName(enabled[a].item) || addresses[a]}, which holds one thing at a time. Move one of them to another ${enabled[a].item.adapter === 'ograf' ? 'place' : 'layer'} to take this folder.` };
   }
   const sameGraphic = firstPair(graphics, (i, j) => graphics[i].graphic === graphics[j].graphic);
   if (sameGraphic) {
@@ -630,8 +644,8 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
     const [a, b] = sameLayer.map((i) => graphics[i]);
     return { ok: false, reason: `${a.cue.label} and ${b.cue.label} both air on layer ${a.layer}. Give one of their graphics another layer to take this folder.` };
   }
-  // An OBS cue answers for itself when it is sent: the server's ability is asked of the others.
-  const gate = bridgeGate(enabled.find((m) => m.item.adapter !== 'obs')?.cue, r.ability);
+  // An OBS or OGraf cue answers for itself when it is sent: the server's ability is asked of the others.
+  const gate = bridgeGate(enabled.find((m) => m.item.adapter !== 'obs' && m.item.adapter !== 'ograf')?.cue, r.ability);
   if (gate) return { ok: false, reason: gate };
   for (const m of enabled) {
     const blocked = r.blockerOf(m.cue);
@@ -765,16 +779,15 @@ export async function runTogether(plan: Extract<TogetherPlan, { ok: true }>, sen
 /** The note line after an All-together Take: `✓ Take: Opening, 3 of 3 on air`, or the count and
  *  every member's own sentence where one did not go, or went with a warning. */
 export function togetherNote(folderName: string, results: readonly MemberResult[]): string {
-  // An OSC cue holds no air: it is counted as sent, apart from what is on air.
+  // A device cue (OSC, MIDI, HTTP, Companion) holds no air: it is counted as sent, apart from what is on air.
   const airable = results.filter((r) => !r.control);
-  const oscs = results.filter((r) => r.control);
+  const devices = results.filter((r) => r.control);
   const up = airable.filter((r) => r.ok && !r.unconfirmed).length;
   // A member only its output can confirm is counted as sent, never as on air.
   const pending = airable.filter((r) => r.ok && r.unconfirmed).length;
-  const oscSent = oscs.filter((r) => r.ok).length;
-  const osc = oscs.length ? `${oscSent} of ${oscs.length} OSC sent` : '';
+  const sent = devices.length ? `${devices.filter((r) => r.ok).length} of ${devices.length} sent to devices` : '';
   const air = airable.length ? `${up} of ${airable.length} on air${pending ? `, ${pending} sent to the outputs` : ''}` : '';
-  const count = [air, osc].filter(Boolean).join(', ');
+  const count = [air, sent].filter(Boolean).join(', ');
   // A sent member is already in the count; a ✓ only when every member is confirmed on air.
   const said = results.filter((r) => !r.ok || (!r.unconfirmed && !r.note.startsWith('✓')));
   if (!said.length) return `${pending ? '' : '✓ '}Take: ${folderName}, ${count}`;
@@ -875,7 +888,7 @@ export interface ServerVerbOutcome {
  */
 /** A verb the server did not confirm. Sent and not answered, it may still happen, so that note never
  *  says it failed; answered with a refusal, it did. */
-function notConfirmed(label: string, result: PlayoutResult, said: string): string {
+export function notConfirmed(label: string, result: PlayoutResult, said: string): string {
   return result.uncertain ? `${label} was sent but not confirmed: ${said}` : `${label} failed: ${said}`;
 }
 

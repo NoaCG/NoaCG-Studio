@@ -1,12 +1,15 @@
 // `noacg pack` - several graphics as ONE graphics package (`noacg-pack` v1, docs/GRAPHICS_PACKS.md):
 // the graphics, their playout layers and an optional prepared cue rundown - a whole production's
-// worth. Two ways out, either or both:
+// worth. The ways out:
 //
 //   --save   send it to the user's NoaCG Home (docs/AGENT_SAVE.md §7). It waits on
 //            Home → Productions with an Install button; Install creates the production and
 //            opens its rundown. Works from any machine - a cloud agent included - because it
 //            rides the same scoped agent key `noacg save` uses.
 //   --out    write the `.noacgpack.json` file, for Home → Productions → Import a package.
+//   --out    a FOLDER instead: the package the website exports for OBS and vMix, with its operator
+//            page and launcher (src/export/localControl.ts). It plays on this computer with no
+//            account and no internet. A `.noacgpack.json` written earlier can be the input.
 //   --share  ALSO send it for review to Community packs (docs/AGENT_SAVE.md §8), only when the
 //            user asked to share it. It needs --save, the licence written out (--license
 //            cc-by-4.0), the name it is shown under (--shown-as) and --description. The shared
@@ -26,14 +29,15 @@ import path from 'node:path';
 import { ApiError, explainFailure, resolveKey, savePackageToHome, shareCommunityPack } from '../auth.js';
 import { deliverAndConfirm, describeReceipt, type DeliveryReceipt } from '../receipt.js';
 import { BridgeClient, type BridgeValidation, type SpxTemplate } from '../bridgeClient.js';
+import { durationProblem } from '../cueDuration.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { readPackageInput } from '../workspace.js';
+import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from '../workspace.js';
 import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
 import { handoverProblem, type Handover } from '../handover.js';
-import { cuesFromSheet, readDeliveryRundown, type RundownCue, type RundownSheet } from '../rundown.js';
+import { cuesFromSheet, readDeliveryRundown, refuseSaveOnly, type RundownCue, type RundownSheet } from '../rundown.js';
 
 export interface PackOptions {
   name: string;
@@ -48,7 +52,7 @@ export interface PackOptions {
   pins?: Handover['pins'];
   /** Send the package to the user's Home. */
   save?: boolean;
-  /** Also (or only) write the pack file here. */
+  /** Also (or only) write the pack here: a `.json` file, or a folder that runs on this computer. */
   outFile?: string;
   bench?: boolean;
   houseContract?: boolean;
@@ -95,6 +99,11 @@ export interface PackOutcome {
   name: string;
   graphics: number;
   file?: string;
+  /** The folder that puts it on air from this computer, and what OBS or vMix loads from it. */
+  folder?: string;
+  sources?: LiveSource[];
+  /** What the export would tell a person beside its success (a font licence it could not fetch). */
+  notices?: string[];
   id?: string;
   url?: string;
   error?: string;
@@ -109,6 +118,119 @@ export interface PackOutcome {
   share?: ShareOutcome;
 }
 
+/** One browser source of a written folder. */
+export interface LiveSource {
+  name: string;
+  layer: number;
+  url: string;
+  width: number;
+  height: number;
+}
+
+/** The launcher's first choice of port (src/export/local-relay/relay.py). */
+const LAUNCHER_PORT = 8787;
+
+/** Whether `--out` names the pack file; anything else is a folder. */
+export const isPackFile = (out: string): boolean => /\.json$/i.test(out);
+
+type Payload = { show: { name: string }; graphics: Array<{ name: string; file: string; layer: number; source: string }> };
+const readPayload = async (folder: string): Promise<Payload | null> =>
+  fs.readFile(path.join(folder, 'payload.json'), 'utf8').then((s) => JSON.parse(s) as Payload).catch(() => null);
+
+/** Whether this folder's launcher is serving it now: the port it noted answers with this payload. By
+ *  the name `localhost`, the only one the Windows launcher answers to (relay.ps1). */
+async function launcherRuns(folder: string): Promise<boolean> {
+  const read = (file: string) => fs.readFile(path.join(folder, file), 'utf8').catch(() => '');
+  const port = Number(await read('relay-port.txt'));
+  if (!Number.isInteger(port) || port < 1) return false;
+  const served = await fetch(`http://localhost:${port}/payload.json`, { signal: AbortSignal.timeout(2000) }).then((r) => r.text()).catch(() => null);
+  return served !== null && served === (await read('payload.json'));
+}
+
+/** A new folder, or the one this wrote for the same show: never anybody's other files, and never
+ *  another show's, whose launcher would bring back what was on air (src/export/local-relay/). */
+async function liveFolderProblem(folder: string, show: string): Promise<string | null> {
+  if (await isEmptyDir(folder)) return null;
+  const there = (await readPayload(folder))?.show?.name;
+  if (there === show.trim()) {
+    return (await launcherRuns(folder)) ? `The launcher in ${folder} is running. Take the show off air and close the launcher's window first, or give a new folder.` : null;
+  }
+  return there
+    ? `${folder} holds the show "${there}". Give a new folder.`
+    : `${folder} has other files in it. Give a new folder, or a name ending in .noacgpack.json for the package file.`;
+}
+
+type PackFile = { name: string; graphics: Array<{ resolution?: { width: number; height: number } }> };
+
+/** The pack as the folder the website exports for OBS and vMix, and the sources it lists. Written over
+ *  an earlier version of the show, it takes out the graphics the show no longer has. */
+async function writeLiveFolder(pack: PackFile, folder: string, bridge: BridgeClient, inputs: readonly string[] = []): Promise<Pick<PackOutcome, 'folder' | 'sources' | 'notices'>> {
+  const { zip, notices } = await bridge.overlayPackage(pack);
+  const before = await readPayload(folder);
+  await unzipTo(zip, folder);
+  for (const file of ['start-controller.command', 'start-controller.sh']) await fs.chmod(path.join(folder, file), 0o755);
+  const payload = await readPayload(folder);
+  if (!payload) throw new Error(`${folder}: the folder was not written.`);
+  const kept = new Set(payload.graphics.map((g) => g.file));
+  const dataFiles: string[] = [];
+  for (const { file } of before?.graphics ?? []) {
+    const dir = /^([\w-]+)\/\1\.html$/.exec(file)?.[1];
+    if (!dir || kept.has(file)) continue;
+    // Its CSV files stay: somebody may be keeping them up to date.
+    const old = path.join(folder, dir);
+    for (const name of await fs.readdir(old).catch(() => [])) {
+      if (/\.csv$/i.test(name)) dataFiles.push(`Kept ${path.join(old, name)}. No graphic follows it now: copy it beside the one that should.`);
+      else await fs.rm(path.join(old, name), { recursive: true, force: true });
+    }
+    await fs.rmdir(old).catch(() => {});
+  }
+  for (const [i, g] of payload.graphics.entries()) dataFiles.push(...(await placeDataFiles(folder, g.file, inputs[i])));
+  const sources = payload.graphics.map((g, i) => ({
+    name: g.name,
+    layer: g.layer,
+    url: `http://localhost:${LAUNCHER_PORT}/${g.source}`,
+    width: pack.graphics[i]?.resolution?.width ?? 1920,
+    height: pack.graphics[i]?.resolution?.height ?? 1080,
+  }));
+  const said = [...notices, ...dataFiles];
+  return { folder, sources, ...(said.length ? { notices: said } : {}) };
+}
+
+/** The CSV files a graphic follows (src/export/dataFile.ts) belong beside its html in the folder.
+ *  One is copied from the package it came from, never over one that is there: that is the copy
+ *  somebody keeps up to date. Returns a line for each. */
+async function placeDataFiles(folder: string, html: string, input?: string): Promise<string[]> {
+  const page = await fs.readFile(path.join(folder, html), 'utf8');
+  const lines: string[] = [];
+  for (const { 0: tag, index } of page.matchAll(/<meta\b[^>]*\bname\s*=\s*["']noacg-data-file["'][^>]*>/gi)) {
+    if (page.lastIndexOf('<!--', index) > page.lastIndexOf('-->', index)) continue; // in a comment
+    const name = /\bcontent\s*=\s*["']([\w-][\w.-]*\.csv)["']/i.exec(tag)?.[1];
+    if (!name) continue;
+    const target = path.join(folder, path.dirname(html), name);
+    const there = () => fs.access(target).then(() => true, () => false);
+    if (input && !(await there())) {
+      const own = (await packageEntries((await readPackageInput(input)).bytes)).get(name);
+      if (own) await fs.writeFile(target, own);
+    }
+    lines.push((await there())
+      ? `The graphic follows ${target}: save it, then press Update.`
+      : `The graphic follows ${target}, which is not there yet: until it is, it shows its own text.`);
+  }
+  return lines;
+}
+
+/** The folder of a pack file written earlier: its rundown and layers are already in it. */
+async function folderFromPackFile(input: string, folder: string, base: PackOutcome, bridge: BridgeClient): Promise<PackOutcome> {
+  const file = path.resolve(input);
+  await mustBeInside(file);
+  const read = JSON.parse(await fs.readFile(file, 'utf8')) as PackFile;
+  const pack = { ...read, name: base.name || read.name };
+  const problem = await liveFolderProblem(folder, pack.name);
+  if (problem) throw new UsageError(problem);
+  const written = await writeLiveFolder(pack, folder, bridge);
+  return { ...base, ok: true, name: pack.name, graphics: written.sources?.length ?? 0, ...written };
+}
+
 /** Build the package from package folders / zips, then send and/or write it. Shared by the
  *  terminal command and the MCP tool, the way `savePackages` is. */
 export async function makePack(inputs: string[], opts: PackOptions, bridge: BridgeClient, log: (line: string) => void): Promise<PackOutcome> {
@@ -116,6 +238,19 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   const origin = noacgUrl();
   const key = opts.save ? await resolveKey(origin) : null;
   if (opts.save && !key) return { ...base, reason: 'not-logged-in', error: notLoggedIn(origin) };
+
+  const folder = opts.outFile && !isPackFile(opts.outFile) ? path.resolve(opts.outFile) : undefined;
+  if (folder) {
+    await mustBeInside(folder);
+    const problem = opts.name && (await liveFolderProblem(folder, opts.name));
+    if (problem) throw new UsageError(problem);
+  }
+  if (inputs.some(isPackFile)) {
+    if (inputs.length > 1 || !folder || opts.save || opts.rundown || opts.sheet || opts.layers?.length) {
+      throw new UsageError('A .noacgpack.json goes alone, with --out <folder>: its rundown and layers are already in it.');
+    }
+    return folderFromPackFile(inputs[0], folder, base, bridge);
+  }
 
   const layers = opts.layers ?? [];
   const graphics: Record<string, unknown>[] = [];
@@ -157,10 +292,12 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   const names = graphics.map((g) => String(g.name));
   const dup = names.find((n, i) => names.indexOf(n) !== i);
   if (dup) return { ...base, reason: 'bad-rundown', error: `Two graphics are both named "${dup}" - rename one (its definition's name) so the production can tell them apart.` };
-  const stray = (opts.rundown ?? []).find((c) => !names.includes(c.graphic));
+  const stray = (opts.rundown ?? []).find((c) => !names.includes(c.graphic ?? ''));
   if (stray) return { ...base, reason: 'bad-rundown', error: `The rundown cues "${stray.graphic}", which is not one of: ${names.map((n) => `"${n}"`).join(', ')}.` };
   const handover = handoverProblem(opts, opts.rundown, names);
   if (handover) return { ...base, reason: 'bad-rundown', error: handover };
+  const untimed = await durationProblem(opts.rundown, bridge);
+  if (untimed) return { ...base, reason: 'bad-rundown', error: `Not packed - ${untimed}` };
 
   const pack = {
     format: 'noacg-pack',
@@ -176,7 +313,9 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   // The local file first: it sends nothing, and a write that fails then stops the run before
   // anything leaves the machine.
   const outcome: PackOutcome = { ...base, ok: true };
-  if (opts.outFile) {
+  if (folder) {
+    Object.assign(outcome, await writeLiveFolder(pack as PackFile, folder, bridge, inputs));
+  } else if (opts.outFile) {
     const file = path.resolve(opts.outFile);
     await mustBeInside(file);
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -263,6 +402,19 @@ async function shareToCommunity(
   }
 }
 
+/** How a written folder goes on air, with the exact addresses. */
+function describeLiveFolder(folder: string, sources: readonly LiveSource[]): string {
+  return [
+    `Wrote ${folder}, ready to go on air from this computer. It needs no account and no internet.`,
+    '1. Double-click "Start controller.cmd" in it (Windows), "start-controller.command" (macOS), or run ./start-controller.sh (Linux). Keep its window open; it opens the operator page.',
+    '2. In OBS add a Browser source (vMix: Web Browser input) for each address, with this size:',
+    ...sources.map((s) => `   ${s.name}, layer ${s.layer}: ${s.url}  (${s.width} x ${s.height})`),
+    `   If the window names a port other than ${LAUNCHER_PORT}, use the addresses it lists.`,
+    '3. Put it on and take it off from the operator page.',
+    'A NoaCG account is only needed to control the show from another computer.',
+  ].join('\n');
+}
+
 /** What a finished pack says to a person, in the terminal and in the MCP tool. */
 export function describePack(outcome: PackOutcome): string {
   const lines: string[] = [];
@@ -272,6 +424,7 @@ export function describePack(outcome: PackOutcome): string {
     return lines.join('\n\n');
   }
   if (outcome.file) lines.push(`Wrote ${outcome.file} with ${outcome.graphics} graphic(s) - import it on the studio's Home → Productions → Import a package.`);
+  if (outcome.folder) lines.push(describeLiveFolder(outcome.folder, outcome.sources ?? []), ...(outcome.notices ?? []));
   if (outcome.url && outcome.receipt) {
     lines.push(`Sent "${outcome.name}" (${outcome.graphics} graphic(s)) to your NoaCG Home.`);
     lines.push(...describeReceipt(outcome.receipt));
@@ -306,13 +459,16 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
     : undefined;
   const outFile = flagString(args, 'out');
   if (!inputs.length) throw new UsageError('pack needs one or more package directories or .zip files.');
-  if (!outFile && !save) throw new UsageError('pack needs --save (send it to your NoaCG Home) and/or --out <file.noacgpack.json>.');
+  if (!outFile && !save) throw new UsageError('pack needs --save (send it to your NoaCG Home) and/or --out: a new folder to go on air from this computer, or a file.noacgpack.json.');
   const named = flagString(args, 'name');
-  const name = named ?? (outFile ? path.basename(outFile).replace(/\.noacgpack\.json$/i, '').replace(/\.json$/i, '') : undefined);
-  if (!name) throw new UsageError('pack --save needs --name "<the production\'s name>".');
+  // A pack file carries its own name: '' keeps it.
+  const fromFile = inputs.length === 1 && isPackFile(inputs[0]);
+  const name = named ?? (outFile && !fromFile ? path.basename(outFile).replace(/\.noacgpack\.json$/i, '').replace(/\.json$/i, '') : '');
+  if (!name && !fromFile) throw new UsageError('pack --save needs --name "<the production\'s name>".');
   const rundownFile = flagString(args, 'rundown');
   const given = rundownFile ? await readDeliveryRundown(rundownFile, inputs.length) : undefined;
   const { cues: rundown, ...handover } = given && 'rundown' in given ? given.rundown : { cues: undefined };
+  refuseSaveOnly(handover, rundown, `--rundown ${rundownFile}`);
   // Everything a share needs is the user's own words, so it is refused before any browser starts.
   const problem = share ? shareProblem(share, save, name) : null;
   if (problem) throw new UsageError(problem);

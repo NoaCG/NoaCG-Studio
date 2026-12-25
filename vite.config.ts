@@ -15,6 +15,7 @@ import { renderLatestHtml, renderUpdatesHtml } from './scripts/whats-new.mjs';
 import { renderNowHtml, renderRoadmapHtml } from './scripts/roadmap.mjs';
 import { renderSiteChrome } from './scripts/site-nav.mjs';
 import { CLI_VERSION, renderAgentPrompt } from './scripts/agent-prompt.mjs';
+import { docsTexts } from './scripts/docs-text.mjs';
 import { AGENT_ROUTES_MARKER, renderAgentRoutes } from './src/docs/agentRoutes.ts';
 import { SVG_GALLERY_MARKER, contentType, libraryDownload, libraryDownloads, renderSvgGallery } from './scripts/svg-files.mjs';
 import { appCleanUrl } from './scripts/app-clean-url.mjs';
@@ -60,6 +61,31 @@ const GENERATED: Record<string, () => string> = {
   [SVG_GALLERY_MARKER]: () => renderSvgGallery(),
 };
 
+/** A page's source with every generated part it asks for filled in. */
+const fillGenerated = (html: string): string =>
+  Object.entries(GENERATED).reduce((out, [marker, render]) => (out.includes(marker) ? out.replace(marker, () => render()) : out), html);
+
+/** The docs as plain text for agents, /llms.txt and /docs/<guide>.md (scripts/docs-text.mjs). */
+function docsTextPlugin(): Plugin {
+  return {
+    name: 'docs-text',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url ?? '').split('?')[0];
+        if (!url.endsWith('.md') && url !== '/llms.txt') return next();
+        const text = docsTexts(fillGenerated).get(url);
+        if (text === undefined) return next();
+        res.setHeader('Content-Type', `text/${url.endsWith('.md') ? 'markdown' : 'plain'}; charset=utf-8`);
+        res.end(text);
+      });
+    },
+    generateBundle() {
+      if (this.environment && this.environment.name !== 'client') return;
+      for (const [url, source] of docsTexts(fillGenerated)) this.emitFile({ type: 'asset', fileName: url.slice(1), source });
+    },
+  };
+}
+
 function measureBackendStamp(url: string): Plugin {
   return {
     name: 'noacg-measure-backend',
@@ -97,6 +123,18 @@ function templateLibraryDownloads(): Plugin {
   };
 }
 
+/** app.html's practice page may reach the build's own backend. An https one needs no word; a local or
+ *  self-hosted one on plain http is named, by its origin alone. */
+function practiceBackend(url: string): Plugin {
+  return {
+    name: 'practice-backend',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html) => html.replace('__NOACG_HTTP_BACKEND__', () => (/^http:\/\/[\w.:[\]-]+/i.exec(url.trim()) ?? [''])[0]),
+    },
+  };
+}
+
 function generatedPages(loadBuildHub: () => Promise<string>): Plugin {
   // The templates hub's list comes from the catalog, which only an SSR loader can read: the dev
   // server's own, on each request, and in the build a middleware-mode server shared with
@@ -120,10 +158,7 @@ function generatedPages(loadBuildHub: () => Promise<string>): Plugin {
     transformIndexHtml: {
       order: 'pre',
       async handler(html, ctx) {
-        let out = html;
-        for (const [marker, render] of Object.entries(GENERATED)) {
-          if (out.includes(marker)) out = out.replace(marker, () => render());
-        }
+        let out = fillGenerated(html);
         if (out.includes(HUB_MARKER)) {
           const list = dev ? renderTemplatesHub(await catalogEntries(dev)) : hub;
           if (list === null) throw new Error(`generated-pages: no templates hub list for ${ctx.path}`);
@@ -249,7 +284,9 @@ export default defineConfig(({ command, mode }) => {
       react(),
       appCleanUrl(),
       generatedPages(loadBuildHub),
+      practiceBackend(String(loadEnv(mode, process.cwd(), 'VITE_SUPABASE_URL').VITE_SUPABASE_URL ?? '')),
       templateLibraryDownloads(),
+      docsTextPlugin(),
       renderApiPlugin(),
       aiApiPlugin(),
       eventsApiPlugin(),
@@ -335,6 +372,7 @@ export default defineConfig(({ command, mode }) => {
           ograf: 'ograf.html',
           bridge: 'bridge.html',
           tools: 'tools.html',
+          agents: 'agents.html',
           casparcg: 'casparcg.html',
           obsScoreboard: 'obs-scoreboard.html',
           compare: 'compare.html',

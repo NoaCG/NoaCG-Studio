@@ -148,7 +148,7 @@ dependency manifests, the dev server's plugins, the planner and verdict), for ba
 source (`api/`, `src/backend/`) that no configured header names or that reaches `src/backend/`
 outside every declared closure, and for any change the offline plan escalates. A
 quarantined spec leaves the selection unless the change edits it. ci.yml's `configured` jobs run
-the selection on a local stack (`.github/actions/configured-stack`, shared with
+the selection on a local stack (`.github/actions/configured-shard`, shared with
 `configured-suite.yml`), and `configured-verdict` checks the merged report against a
 `playwright test --list` of the selected files: missing, extra, empty or unexpectedly skipped
 results fail. The CI gate reads the plan's flag: 'true' needs both jobs green, 'false' needs both

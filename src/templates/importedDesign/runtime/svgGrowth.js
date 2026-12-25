@@ -638,7 +638,7 @@ function svgBoxedApart(rule, el, line) {
  *  lost its height and the answer depended on which value had been typed before. "Sometimes it
  *  gets smaller; sometimes it works and goes to the next line" was that, and nothing else. */
 function svgLinesInside(rule, el) {
-  var box = el.getBoundingClientRect();
+  var level = el.getBoundingClientRect();
   var nodes = svgFitNodes();
   var out = [];
   var drawnBox = el.hasAttribute('data-noacg-area');
@@ -652,6 +652,15 @@ function svgLinesInside(rule, el) {
     }
     if (drawnBox || svgBoxedApart(rule, el, nodes[i])) continue;
     var r = nodes[i].getBoundingClientRect();
+    var box = level;
+    // On the panel's own slope both are read in the line's frame: the screen box of a long value on
+    // a tilted panel is mostly slope, and the panel lost the very line that had to grow it.
+    // A line with no box of its own (cleared) has none to read there.
+    var own = svgTilted(nodes[i]) && svgSameSlope(el, nodes[i]) ? svgTurnedLocal(nodes[i], nodes[i]) : null;
+    if (own) {
+      r = own;
+      box = svgLocalBox(el, nodes[i]);
+    }
     // ON the panel's rows the way the fit's sitting-on test reads it (svgSitsOnOf): at least half
     // the line's height inside them, so a line that only grazes a panel is not its text.
     var sameRows = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) >= r.height / 2;
@@ -668,6 +677,20 @@ function svgLinesInside(rule, el) {
   return out;
 }
 
+/** These lines from the top one down. On a slope they share, along that slope: a long title's screen
+ *  box reaches over a short label above it, and read as the first line it pushed the label down
+ *  into itself. */
+function svgTopFirst(lines) {
+  var first = lines[0];
+  var sloped = !!first && svgTilted(first);
+  for (var i = 1; sloped && i < lines.length; i++) sloped = svgSameSlope(lines[i], first);
+  var at = lines.map(function (line) {
+    return { line: line, top: sloped ? svgLocalBox(line, first).top : line.getBoundingClientRect().top };
+  });
+  at.sort(function (a, b) { return a.top - b.top; });
+  return at.map(function (one) { return one.line; });
+}
+
 // WHAT HAS GROWN THIS PASS, and by how much: what a layer drawn past more than one panel needs to
 // know (svgPushed).
 var svgGrowPushes = [];
@@ -676,7 +699,19 @@ var svgGrowTravel = [];
 // How much each shape shared by plates that fit their text has been stretched this pass (svgStretchShared).
 var svgGrowStretch = [];
 
+// THE PLATFORM'S OWN BADGE for a moment the design did not draw (behaviourRuntime.ts noacgDefaultEl,
+// "Locked in") is pinned to the artwork's corner: no growth moves it and it bounds none. Read as a
+// layer of the design, it stood past a plate's edge at the frame's margin and left the plate no room,
+// so a grown answer shrank back while the badge showed (#4254). So it is off while the layout is
+// read and grown. A default drawn on a ROW is named with its row's key ("answer.correct/A") and
+// stays: it travels with that row.
 function growSvgLayout() {
+  var badges = [].slice.call(document.querySelectorAll('.__PREFIX__-art .__PREFIX__-on[data-noacg-default]:not([data-noacg-default*="/"])'));
+  badges.forEach(function (badge) { badge.classList.remove('__PREFIX__-on'); });
+  svgGrowDesign();
+  badges.forEach(function (badge) { badge.classList.add('__PREFIX__-on'); });
+}
+function svgGrowDesign() {
   svgLayoutRest();
   // WHO TRAVELS, AND WHICH LINES ARE INSIDE - read for EVERY rule while the artwork is still at
   // rest, before any of them has moved. A panel that both widens and wraps carries TWO rows on
@@ -845,9 +880,7 @@ function svgRestOneRule(rule, index) {
   }
   // The bound lines inside, TOP FIRST - the order the stack is walked in when a wrapped block
   // has to be kept against the edge the panel is anchored to (growSvgHeights).
-  rest.texts = svgLinesInside(rule, panel).sort(function (a, b) {
-    return a.getBoundingClientRect().top - b.getBoundingClientRect().top;
-  });
+  rest.texts = svgTopFirst(svgLinesInside(rule, panel));
   rest.textBase = [];
   for (var t = 0; t < rest.texts.length; t++) {
     rest.textBase.push({ el: rest.texts[t], base: rest.texts[t].getAttribute('transform') });
@@ -1572,8 +1605,15 @@ function svgTravel(el, way, step, base) {
     svgGrowTravel.push(at = { el: el, x: 0, y: 0, stack: 0 });
   }
   at[way] = step;
-  var down = at.y + at.stack;
-  var move = (at.x ? at.x.toFixed(2) : '0') + ',' + (down ? down.toFixed(2) : '0');
+  // The transform is written in the frame the layer is DRAWN in, and a group turned on its side
+  // has its own x down the screen (#778). So the step goes along whichever of that frame's axes
+  // runs the wanted way, as the panel's growth does (svgGrowAxis). Asked of both axes at once: one
+  // alone, in a group stretched one way or skewed, reads as a turn that is not there.
+  var m = el.parentNode && el.parentNode.getScreenCTM ? el.parentNode.getScreenCTM() : null;
+  var side = m && Math.abs(m.a * m.d) < Math.abs(m.b * m.c);
+  var right = m && (side ? m.c : m.a) < 0 ? -at.x : at.x;
+  var down = m && (side ? m.b : m.d) < 0 ? -(at.y + at.stack) : at.y + at.stack;
+  var move = [side ? down : right, side ? right : down].map(function (n) { return n ? n.toFixed(2) : '0'; }).join(',');
   // A BOUND LINE TRAVELS TOO, and the fit leaves a style attribute on it that the rest keeps
   // (svgSetSize), so a transform the rest took off would come back AFTER it on the next pass and
   // before it on the first: the same value serialized two ways. The transform goes back in

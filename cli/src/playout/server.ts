@@ -23,31 +23,23 @@
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { amcpSend } from './amcp.js';
-import type { ActResult, PlayoutAdapter } from './adapters/casparcg.js';
+import { actOnSlot } from './act.js';
+import { isRecord, OBS_NAME_MAX, readAction, readCasparTarget, readSlot } from './action.js';
+import type { PlayoutAdapter } from './adapters/casparcg.js';
+import { answerHttp, answerMidi, answerOsc } from './cueAnswers.js';
 import { ografApiBase } from './adapters/ograf.js';
 import type { VmixAdapter } from './adapters/vmix.js';
 import { VmixDeadline, VmixPublicationUncertain } from './vmixMedia.js';
-import type { VmixAction } from './vmixPlayers.js';
 import {
-  MAX_GAIN_20,
-  MAX_SEQUENCE_ENTRIES,
-  MAX_VMIX_OVERLAYS,
-  MIN_SEQUENCE_MEMBER_S,
+  MAX_OGRAF_PLACES,
   PLAYOUT_V,
-  playedSeconds,
   type AgentError,
   type AudioJobRequest,
   type BridgeFeature,
   type BridgeWireReply,
-  VMIX_INPUT_KEY,
   VMIX_OUTPUT_TOKEN_PREFIX,
-  type ItemRef,
-  type MediaPlayback,
+  type OgrafSlot,
   type RememberedServer,
-  type RenderTargetId,
-  type SequenceEntry,
-  type Slot,
-  type SlotData,
   type Target,
 } from './protocol.js';
 import { SequenceRunner } from './runner.js';
@@ -61,18 +53,24 @@ import { isLoopbackHost, isLoopbackHostHeader } from './loopback.js';
 import { SlotMemoryBank } from './slots.js';
 import { PAIRING_TTL_MS, PairingCodes, secretMatches } from './token.js';
 import { noacgUrl } from '../config.js';
-import { HttpCueError, HttpCueSender, readHttpCueRequest } from './httpCue.js';
-import { OscError, OscSender, readOscRequest, SendBucket } from './osc.js';
+import { HttpCueSender } from './httpCue.js';
+import { Companion } from './companion.js';
+import { CompanionError, readCompanionLook, readCompanionPage, readCompanionPress } from './companionRequest.js';
+import { MidiSender } from './midi.js';
+import { MidiError } from './midiMessage.js';
+import { midiDriverPresent } from './midiWorker.js';
+import { OscSender, SendBucket } from './osc.js';
+import { readDataFileRef, type DataFiles } from './dataFile.js';
 import { UsageError } from '../output.js';
+
+export { DEFAULT_AMCP_PORT, readAction } from './action.js';
 
 /** The Bridge's default port. Deliberately clear of the dev-port block (5174-5298) and of the
  *  exported relay's own range (8787-8826), so a studio can run both at once. */
 export const DEFAULT_BRIDGE_PORT = 8899;
-/** CasparCG's AMCP port since forever. */
-export const DEFAULT_AMCP_PORT = 5250;
 
 /** What this build understands beyond the routes every v2 Bridge answers (`/health`). */
-export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http'];
+export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'companion'];
 
 /** Scan once: a rejected Origin may contain a long slash run before a non-slash. */
 function withoutTrailingSlashes(value: string): string {
@@ -141,26 +139,42 @@ export interface BridgeOptions {
   osc?: OscSender;
   /** The HTTP cue sender, under the same destination rule and the same flood limit as OSC. */
   http?: HttpCueSender;
+  /** The MIDI sender, under the same flood limit. A test hands in its own; `null` is a Bridge
+   *  without a MIDI driver. Absent: this Bridge's own driver, when it carries one. */
+  midi?: MidiSender | null;
+  /** Bitfocus Companion's buttons, under the same destination rule and flood limit. */
+  companion?: Companion;
   /** The audio reader (./audio/tools.ts). A test hands in its own; null means this Bridge has none,
    *  and `audio` is not listed. */
   audio?: () => Promise<AudioTools | null>;
+  /** The files chosen on this computer for a production's data (./dataFile.ts). Absent where there
+   *  is no file window to choose them in; `data-file` is then not listed. */
+  dataFiles?: DataFiles;
 }
 
 // --- Request reading -------------------------------------------------------------------------
 
 const MAX_BODY_BYTES = 64_000;
 
-function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+/** Exported for its test. */
+export function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     let raw = '';
+    let refused = false;
     // A letter can be cut between two chunks: the request's own decoder holds its first bytes until
     // the rest arrives, where decoding each chunk alone put replacement characters on air (#3982).
     req.setEncoding('utf8');
     req.on('data', (c: string) => {
+      // The rest is read and dropped, not cut off: the sender still gets its answer.
+      if (refused) return;
       raw += c;
-      if (raw.length > MAX_BODY_BYTES) reject(new UsageError('Request body too large.'));
+      if (raw.length <= MAX_BODY_BYTES) return;
+      refused = true;
+      raw = '';
+      reject(new UsageError('Request body too large.'));
     });
     req.on('end', () => {
+      if (refused) return;
       if (!raw.trim()) return resolve({});
       try {
         const parsed: unknown = JSON.parse(raw);
@@ -171,26 +185,6 @@ function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
     });
     req.on('error', reject);
   });
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-}
-
-function stringMap(v: unknown): Record<string, string> | undefined {
-  if (!isRecord(v)) return undefined;
-  const out: Record<string, string> = {};
-  for (const [k, val] of Object.entries(v)) out[k] = typeof val === 'string' ? val : String(val ?? '');
-  return out;
-}
-
-/** A cue's values as its slot takes them: an OGraf graphic declares its types, so they pass as the
- *  JSON they came as, and data that is no object is refused rather than dropped; every other
- *  slot's are text. */
-function readData(v: unknown, slot: Slot): SlotData | undefined {
-  if (slot.adapter !== 'ograf') return stringMap(v);
-  if (v !== undefined && !isRecord(v)) throw new UsageError('An ograf cue carries data as an object of field values.');
-  return v;
 }
 
 /** The port a vmix or obs target names on this computer. */
@@ -219,13 +213,10 @@ export function readTarget(body: Record<string, unknown>, adapters: PlayoutAdapt
   if (adapter === 'ograf') {
     const baseUrl = typeof t.baseUrl === 'string' ? t.baseUrl.trim() : '';
     if (!baseUrl) throw new UsageError('The target has no base URL.');
-    ografApiBase(baseUrl);
-    return { adapter: 'ograf', baseUrl };
+    // The API's root, however the address was spelled: the slots of one server are one target.
+    return { adapter: 'ograf', baseUrl: ografApiBase(baseUrl) };
   }
-  const host = typeof t.host === 'string' && t.host.trim() ? t.host.trim() : '';
-  if (!host) throw new UsageError('The target has no host.');
-  const port = typeof t.port === 'number' && Number.isInteger(t.port) && t.port > 0 && t.port < 65536 ? t.port : DEFAULT_AMCP_PORT;
-  return { adapter: 'casparcg', host, port };
+  return readCasparTarget(t);
 }
 
 /** How a target is named in the Bridge's own log. */
@@ -233,267 +224,6 @@ function targetLabel(target: Target): string {
   if (target.adapter === 'vmix') return `vMix :${target.port}`;
   if (target.adapter === 'obs') return `OBS :${target.port ?? 'its own port'}`;
   return target.adapter === 'ograf' ? target.baseUrl : `${target.host}:${target.port}`;
-}
-
-/** The longest scene or source name an obs slot may carry. */
-const OBS_NAME_MAX = 256;
-
-/** An OGraf render target identifier: the standard allows only a shallow object. */
-function readRenderTarget(v: unknown): RenderTargetId {
-  if (!isRecord(v)) throw new UsageError('An ograf slot needs a renderTarget object.');
-  const out: RenderTargetId = {};
-  for (const [k, val] of Object.entries(v)) {
-    if (typeof val === 'string' || typeof val === 'boolean' || (typeof val === 'number' && Number.isFinite(val))) out[k] = val;
-    else throw new UsageError(`A renderTarget holds only strings, numbers and booleans; "${k}" is not one.`);
-  }
-  return out;
-}
-
-function readSlot(v: unknown): Slot {
-  if (isRecord(v) && v.adapter === 'ograf') {
-    const rendererId = typeof v.rendererId === 'string' ? v.rendererId.trim() : '';
-    if (!rendererId) throw new UsageError('An ograf slot names its renderer.');
-    return { adapter: 'ograf', rendererId, renderTarget: readRenderTarget(v.renderTarget) };
-  }
-  if (isRecord(v) && v.adapter === 'vmix') {
-    if ('player' in v) {
-      if ('overlay' in v || (v.player !== 'clips' && v.player !== 'audio')) throw new UsageError('A vMix slot names exactly one overlay or player.');
-      return { adapter: 'vmix', player: v.player };
-    }
-    const overlay = v.overlay;
-    if (typeof overlay !== 'number' || !Number.isInteger(overlay) || overlay < 1 || overlay > MAX_VMIX_OVERLAYS) throw new UsageError(`A vmix slot names an overlay channel from 1 to ${MAX_VMIX_OVERLAYS}.`);
-    return { adapter: 'vmix', overlay };
-  }
-  if (isRecord(v) && v.adapter === 'obs') {
-    // OBS names are the operator's, spaces and all: kept as given, never trimmed.
-    const name = (x: unknown) => typeof x === 'string' && x.length > 0 && x.length <= OBS_NAME_MAX;
-    if (!name(v.scene) || !name(v.source)) throw new UsageError(`An obs slot names a scene and a source, each up to ${OBS_NAME_MAX} characters.`);
-    return { adapter: 'obs', scene: v.scene as string, source: v.source as string };
-  }
-  if (!isRecord(v) || v.adapter !== 'casparcg') throw new UsageError('The action has no casparcg, ograf, vmix or obs slot.');
-  const channel = typeof v.channel === 'number' ? v.channel : NaN;
-  const layer = typeof v.layer === 'number' ? v.layer : NaN;
-  if (!Number.isInteger(channel) || !Number.isInteger(layer)) throw new UsageError('A slot needs a whole channel and layer.');
-  return { adapter: 'casparcg', channel, layer };
-}
-
-function readItem(v: unknown): ItemRef {
-  if (!isRecord(v)) throw new UsageError('The action has no item.');
-  const kind = v.kind;
-  if (kind !== 'template' && kind !== 'media' && kind !== 'url') throw new UsageError(`Unknown item kind "${String(kind)}".`);
-  const name = typeof v.name === 'string' ? v.name : '';
-  if (!name.trim()) throw new UsageError('The item has no name.');
-  if (v.label !== undefined && typeof v.label !== 'string') throw new UsageError("An item's label is text.");
-  const label = typeof v.label === 'string' && v.label.trim() ? v.label.trim().slice(0, 200) : undefined;
-  return { kind, name, ...(label ? { label } : {}) };
-}
-
-/** The longest fade a clip takes, seconds. The page offers any length up to it. */
-const MAX_FADE_S = 10;
-/** The loudest gain: +20 dB is 10 (`gain-20`), so a level the page allows always fits. */
-const MAX_GAIN = MAX_GAIN_20;
-
-const PLAYBACK_KEYS = new Set(['end', 'fadeIn', 'fadeOut', 'gain', 'trim']);
-
-/** A number of seconds in (0, MAX_FADE_S], or a refusal naming the field. */
-function readFade(v: unknown, name: string): number {
-  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > MAX_FADE_S) {
-    throw new UsageError(`${name} is a number of seconds above 0 and at most ${MAX_FADE_S}.`);
-  }
-  return v;
-}
-
-/**
- * A clip's playback (docs/CLIP_PLAYBACK_PLAN.md §9), validated field by field. A field this Bridge
- * does not know is REFUSED, never dropped: a take without it would air something other than what
- * the cue says (§6.9).
- */
-function readPlayback(v: unknown): MediaPlayback | undefined {
-  if (v === undefined) return undefined;
-  if (!isRecord(v)) throw new UsageError('A playback is an object.');
-  for (const key of Object.keys(v)) {
-    if (!PLAYBACK_KEYS.has(key)) throw new UsageError(`This Bridge does not know the playback field "${key}", so it refuses the action rather than play it without. Update NoaCG Bridge.`);
-  }
-  const out: MediaPlayback = {};
-  if (v.end !== undefined) {
-    if (v.end !== 'hold' && v.end !== 'clear' && v.end !== 'loop') throw new UsageError(`A clip ends by hold, clear or loop, not "${String(v.end)}".`);
-    out.end = v.end;
-  }
-  if (v.fadeIn !== undefined) out.fadeIn = readFade(v.fadeIn, 'fadeIn');
-  if (v.fadeOut !== undefined) out.fadeOut = readFade(v.fadeOut, 'fadeOut');
-  if (v.gain !== undefined) {
-    if (typeof v.gain !== 'number' || !Number.isFinite(v.gain) || v.gain < 0 || v.gain > MAX_GAIN) throw new UsageError(`gain is a linear number from 0 to ${MAX_GAIN}.`);
-    out.gain = v.gain;
-  }
-  if (v.trim !== undefined) {
-    const t = v.trim;
-    if (!isRecord(t) || Object.keys(t).some((k) => k !== 'in' && k !== 'out')) throw new UsageError('A trim is { in, out } in seconds.');
-    const point = (p: unknown, name: string) => {
-      if (p === undefined) return undefined;
-      if (typeof p !== 'number' || !Number.isFinite(p) || p < 0) throw new UsageError(`trim.${name} is a number of seconds from 0.`);
-      return p;
-    };
-    const tin = point(t.in, 'in');
-    const tout = point(t.out, 'out');
-    if (tin === undefined && tout === undefined) throw new UsageError('A trim names where the clip starts, ends, or both.');
-    if (tin !== undefined && tout !== undefined && tout <= tin) throw new UsageError('A trim ends after it starts.');
-    if (tout === 0) throw new UsageError('A trim ends after the start of the file.');
-    out.trim = { ...(tin !== undefined ? { in: tin } : {}), ...(tout !== undefined ? { out: tout } : {}) };
-  }
-  return out;
-}
-
-/** The page's cue id, kept with the instance and handed back on readings. Opaque here, and bounded,
- *  since it is echoed to every page that reads the slot - a sequence entry's as much as a take's. */
-function readCueId(v: unknown): { cueId?: string } {
-  const cueId = typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : undefined;
-  return cueId ? { cueId } : {};
-}
-
-/** A playback as an action carries it: an empty one is no playback at all. */
-function playbackField(p: MediaPlayback | undefined): { playback?: MediaPlayback } {
-  return p && Object.keys(p).length ? { playback: p } : {};
-}
-
-/** One entry of a sequence, and the refusals that keep a sequence one that can run (§6.10). In a
- *  sequence that `loop`s the first entry follows the last, so no entry is last and none is first. */
-function readEntry(v: unknown, index: number, count: number, loop: boolean): SequenceEntry {
-  const n = `Entry ${index + 1}`;
-  if (!isRecord(v)) throw new UsageError(`${n} of the sequence is not an object.`);
-  const item = readItem(v.item);
-  if (item.kind !== 'media') throw new UsageError(`${n} is a ${item.kind}; a sequence plays clips and audio files.`);
-  const media = v.media;
-  if (!isRecord(media)) throw new UsageError(`${n} does not say what kind of file it is, so it cannot join a sequence.`);
-  if (media.kind === 'still') throw new UsageError(`${n} is a still, which never ends, so nothing after it could play.`);
-  if (media.kind !== 'movie' && media.kind !== 'audio') throw new UsageError(`${n} is of kind "${String(media.kind)}"; a sequence plays movies and audio files.`);
-  const seconds = media.seconds;
-  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) throw new UsageError(`${n} has no known length, so it cannot join a sequence.`);
-  const playback = readPlayback(v.playback);
-  const last = index === count - 1 && !loop;
-  if (!last && playback?.end !== undefined && playback.end !== 'hold') {
-    throw new UsageError(
-      loop
-        ? `${n} ends by "${playback.end}", but in a sequence that loops no entry has an ending of its own: the next file, or the first again, plays after it.`
-        : `${n} ends by "${playback.end}", but only the last entry has an ending of its own: the next file plays after it.`,
-    );
-  }
-  const length = playedSeconds(seconds, playback?.trim?.in, playback?.trim?.out) ?? 0;
-  if (!(length > 0) || (playback?.trim?.in ?? 0) >= seconds) throw new UsageError(`${n}'s trim lies outside its ${seconds} s file.`);
-  // The first entry is taken with the second queued behind it at once; every later one must last
-  // long enough for the runner to queue the one after it in time - and in a loop so must the first,
-  // which then follows the last.
-  if ((index > 0 || loop) && length < MIN_SEQUENCE_MEMBER_S) {
-    throw new UsageError(
-      `${n} plays ${Math.round(length * 100) / 100} s; ${loop ? 'every clip in a sequence that loops' : 'a clip in a sequence after the first'} plays at least ${MIN_SEQUENCE_MEMBER_S} s.`,
-    );
-  }
-  return { item, ...readCueId(v.cueId), ...playbackField(playback), media: { kind: media.kind, seconds } };
-}
-
-/** An action from a body, validated field by field: what goes to a live channel is never
- *  forwarded on trust. */
-export function readAction(body: Record<string, unknown>): VmixAction {
-  const a = body.action;
-  if (!isRecord(a)) throw new UsageError('The request has no action.');
-  const slot = readSlot(a.slot);
-  const expected = a.expectedOverlayInput;
-  if (expected !== undefined && (slot.adapter !== 'vmix' || !('overlay' in slot) || (a.verb !== 'take' && a.verb !== 'out') ||
-    (expected !== null && (typeof expected !== 'string' || !VMIX_INPUT_KEY.test(expected))) ||
-    (expected === null && a.verb !== 'take'))) {
-    throw new UsageError('A vMix take or out can name the current input by key. Only take can expect an empty overlay.');
-  }
-  const expectedPlayer = a.expectedPlayerInstance;
-  const guardedPlayer = a.verb === 'out-player-instance' || a.verb === 'out-player-held' ||
-    a.verb === 'pause-player-held' || a.verb === 'resume-player-held' || a.verb === 'ending-player-held';
-  if ((guardedPlayer || expectedPlayer !== undefined) && (!guardedPlayer || slot.adapter !== 'vmix' || !('player' in slot) ||
-    typeof expectedPlayer !== 'string' || !/^[a-z0-9._-]{1,128}$/i.test(expectedPlayer))) {
-    throw new UsageError('A guarded vMix player action requires its expected playback instance.');
-  }
-  if (a.imageFit !== undefined && (a.verb !== 'take' || (a.imageFit !== 'fit' && a.imageFit !== 'stretch') || slot.adapter !== 'casparcg')) throw new UsageError('imageFit is Fit or Stretch on a CasparCG media Take.');
-  // A field on the wrong verb is refused rather than dropped: a level on an update would otherwise
-  // look applied and change nothing (docs/CLIP_PLAYBACK_PLAN.md §6.6, a level applies at the next Take).
-  if (a.playback !== undefined && a.verb !== 'take' && a.verb !== 'ending' && a.verb !== 'ending-player-held') throw new UsageError(`A ${String(a.verb)} carries no playback: a clip's ending, fades, level and trim go with its Take.`);
-  if (a.fadeOut !== undefined && a.verb !== 'out' && a.verb !== 'out-player-held') throw new UsageError(`A ${String(a.verb)} carries no fadeOut: only Out fades a clip away.`);
-  // A take's `loop` is the server's own LOOP on one file; only a sequence's plays its files again.
-  if (a.loop !== undefined && a.loop !== false && a.verb !== 'take' && a.verb !== 'sequence') throw new UsageError(`A ${String(a.verb)} carries no loop.`);
-  switch (a.verb) {
-    case 'take': {
-      const item = readItem(a.item);
-      if (a.imageFit !== undefined && item.kind !== 'media') throw new UsageError('Only a still media file carries imageFit.');
-      const playback = readPlayback(a.playback);
-      if (playback && item.kind !== 'media') throw new UsageError(`Only a clip carries playback; this is a ${item.kind}.`);
-      if (a.imageFit === 'fit' && (a.loop === true || playback?.trim || (playback?.end && playback.end !== 'hold') || playback?.fadeOut !== undefined)) throw new UsageError('Picture Fit requires a still without a loop, trim or automatic ending. It holds until Out.');
-      if (a.loop === true && playback?.end !== undefined && playback.end !== 'loop') throw new UsageError(`A clip cannot both loop and ${playback.end} at its end.`);
-      return {
-        verb: 'take',
-        item,
-        slot,
-        data: readData(a.data, slot),
-        loop: a.loop === true,
-        ...readCueId(a.cueId),
-        ...playbackField(playback),
-        ...(expected !== undefined ? { expectedOverlayInput: expected } : {}),
-        ...(a.imageFit === 'fit' || a.imageFit === 'stretch' ? { imageFit: a.imageFit } : {}),
-      };
-    }
-    case 'update': {
-      const data = readData(a.data, slot);
-      if (!data) throw new UsageError('An update carries data.');
-      return { verb: 'update', slot, data };
-    }
-    case 'out-player-instance':
-    case 'out-player-held':
-    case 'out': {
-      const item = isRecord(a.item) ? readItem(a.item) : undefined;
-      return {
-        verb: 'out', slot, item, ...(a.fadeOut !== undefined ? { fadeOut: readFade(a.fadeOut, 'fadeOut') } : {}),
-        ...(typeof expected === 'string' ? { expectedOverlayInput: expected } : {}),
-        ...(typeof expectedPlayer === 'string' ? { expectedPlayerInstance: expectedPlayer } : {}),
-        ...(a.verb === 'out-player-held' ? { requireMeasuredPlayer: true } : {}),
-      };
-    }
-    case 'pause-player-held':
-    case 'resume-player-held':
-      return {
-        verb: a.verb === 'pause-player-held' ? 'pause' : 'resume', slot,
-        item: isRecord(a.item) ? readItem(a.item) : undefined,
-        expectedPlayerInstance: expectedPlayer as string, requireMeasuredPlayer: true,
-      };
-    case 'next':
-    case 'pause':
-    case 'resume':
-      return { verb: a.verb, slot, item: isRecord(a.item) ? readItem(a.item) : undefined };
-    case 'clear':
-      return { verb: 'clear', slot, ...(isRecord(a.item) ? { item: readItem(a.item) } : {}) };
-    case 'sequence': {
-      const entries = a.entries;
-      if (!Array.isArray(entries) || entries.length < 2) throw new UsageError('A sequence plays at least two files.');
-      if (entries.length > MAX_SEQUENCE_ENTRIES) throw new UsageError(`A sequence plays at most ${MAX_SEQUENCE_ENTRIES} files.`);
-      if (a.loop !== undefined && typeof a.loop !== 'boolean') throw new UsageError('A sequence\'s loop is true or false.');
-      const loop = a.loop === true;
-      return { verb: 'sequence', slot, entries: entries.map((e, i) => readEntry(e, i, entries.length, loop)), ...(loop ? { loop: true } : {}) };
-    }
-    case 'ending-player-held':
-    case 'ending': {
-      const item = readItem(a.item);
-      if (item.kind !== 'media') throw new UsageError(`Only a clip has an ending; this is a ${item.kind}.`);
-      const playback = readPlayback(a.playback);
-      if (playback && Object.keys(playback).some((k) => k !== 'end' && k !== 'fadeOut')) {
-        throw new UsageError('A changed ending carries only the end and the fade out it clears on: fades in, level and trim apply at the next Take.');
-      }
-      if (playback?.fadeOut !== undefined && playback.end !== 'clear') throw new UsageError('A fade out goes with a Clear at the end.');
-      const guard = a.verb === 'ending-player-held' ? { expectedPlayerInstance: expectedPlayer as string, requireMeasuredPlayer: true as const } : {};
-      if (a.then === undefined) return { verb: 'ending', slot, item, ...playbackField(playback), ...guard };
-      if (playback) throw new UsageError('A clip that plays the next file has no ending of its own: send the playback or the files after it, not both.');
-      const then = a.then;
-      if (!Array.isArray(then) || then.length < 1) throw new UsageError('Then plays at least one file after the clip on air.');
-      if (then.length + 1 > MAX_SEQUENCE_ENTRIES) throw new UsageError(`A sequence plays at most ${MAX_SEQUENCE_ENTRIES} files.`);
-      // Numbered as the sequence they make, the clip on air first.
-      return { verb: 'ending', slot, item, then: then.map((e, i) => readEntry(e, i + 1, then.length + 1, false)), ...guard };
-    }
-    default:
-      throw new UsageError(`Unknown verb "${String(a.verb)}".`);
-  }
 }
 
 /** An audio job as the page asks for it, validated field by field. */
@@ -526,6 +256,9 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   const cueBucket = new SendBucket(Date.now);
   const osc = options.osc ?? new OscSender(options.allowPublicOsc === true, {}, cueBucket);
   const http = options.http ?? new HttpCueSender(options.allowPublicOsc === true, {}, cueBucket);
+  // Building the sender starts nothing: the first MIDI request does (./midi.ts).
+  const midi = options.midi !== undefined ? options.midi : midiDriverPresent() ? new MidiSender(undefined, cueBucket) : null;
+  const companion = options.companion ?? new Companion(options.allowPublicOsc === true, cueBucket);
   /** Remember a server the page connected to, and answer the list. A config folder that cannot be
    *  written costs the memory, never the connection. */
   const rememberServer = async (server: RememberedServer): Promise<RememberedServer[]> => {
@@ -603,7 +336,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : []), ...(options.dataFiles ? ['data-file' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );
@@ -680,40 +413,92 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
         // ONE OSC MESSAGE (docs/work-specs/osc-control-cues D1, D6, D7): no playout target, no adapter.
         // The send id is reserved before anything slow, so a repeat answers the first outcome.
         if (url === '/osc') {
-          let request;
-          try {
-            request = readOscRequest(body);
-          } catch (e) {
-            if (e instanceof OscError) throw new UsageError(e.message);
-            throw e;
-          }
-          const r = await osc.send(request, receivedAt);
-          log(`osc ${request.host}:${request.port} ${request.address} -> ${r.ok ? `sent ${r.value.bytes} bytes to ${r.value.to}` : `${r.error.code}: ${r.error.message}`}${r.repeat ? ' (repeat, not sent again)' : ''}`);
-          if (!r.ok && r.error.code === 'usage') throw new UsageError(r.error.message);
-          send(200, r.ok
-            ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
-            : { ok: false, v: PLAYOUT_V, error: { hop: r.error.code === 'unreachable' ? 'target' : 'agent', code: r.error.code, detail: r.error.message } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
+          send(200, await answerOsc(body, osc, log, receivedAt), true);
           return;
         }
 
         // ONE HTTP REQUEST (issue #3151): the OSC cue's rules, a request instead of a datagram. The
         // log names the method, device and path only: a query string often carries a key.
         if (url === '/http') {
-          let request;
-          try {
-            request = readHttpCueRequest(body);
-          } catch (e) {
-            if (e instanceof HttpCueError) throw new UsageError(e.message);
-            throw e;
-          }
-          const r = await http.send(request, receivedAt);
-          const where = new URL(request.url);
-          log(`http ${request.method} ${where.host}${where.pathname} -> ${r.ok ? `${r.value.status} from ${r.value.to}` : `${r.error.code}: ${r.error.message}`}${r.repeat ? ' (repeat, not sent again)' : ''}`);
-          if (!r.ok && r.error.code === 'usage') throw new UsageError(r.error.message);
-          send(200, r.ok
-            ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
-            : { ok: false, v: PLAYOUT_V, error: { hop: r.error.answered || r.error.code === 'unreachable' ? 'target' : 'agent', code: r.error.code, detail: r.error.message, ...(r.error.answered ? { raw: r.error.answered } : {}) } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
+          send(200, await answerHttp(body, http, log, receivedAt), true);
           return;
+        }
+
+        // ONE MIDI MESSAGE, and the outputs it can go to (issue #3151): the OSC cue's rules, a MIDI
+        // driver on this computer instead of a datagram.
+        if (midi && url === '/midi/ports') {
+          try {
+            send(200, { ok: true, v: PLAYOUT_V, ports: await midi.ports() }, true);
+          } catch (e) {
+            const detail = e instanceof Error ? e.message : String(e);
+            log(`midi outputs: ${detail}`);
+            send(200, { ok: false, v: PLAYOUT_V, error: { hop: 'agent', code: e instanceof MidiError ? e.code : 'refused', detail } satisfies AgentError }, true);
+          }
+          return;
+        }
+        if (midi && url === '/midi') {
+          send(200, await answerMidi(body, midi, log), true);
+          return;
+        }
+
+        // ONE BUTTON OF BITFOCUS COMPANION, and what its buttons look like (issue #4218): the OSC cue's
+        // rules, and a look at the button before it is pressed (./companion.ts). A look is not logged
+        // when it works: the page asks every three seconds.
+        if (url === '/companion/look' || url === '/companion/page' || url === '/companion/press') {
+          const failed = (e: unknown, repeat = false) => {
+            if (!(e instanceof CompanionError)) throw e;
+            if (e.code === 'usage') throw new UsageError(e.message);
+            send(200, { ok: false, v: PLAYOUT_V, error: { hop: e.code === 'unreachable' ? 'target' : 'agent', code: e.code, detail: e.message } satisfies AgentError, ...(repeat ? { repeat: true } : {}) }, true);
+          };
+          try {
+            if (url === '/companion/look') {
+              send(200, { ok: true, v: PLAYOUT_V, look: await companion.look(readCompanionLook(body)) }, true);
+              return;
+            }
+            if (url === '/companion/page') {
+              send(200, { ok: true, v: PLAYOUT_V, companionPage: await companion.page(readCompanionPage(body)) }, true);
+              return;
+            }
+            const request = readCompanionPress(body);
+            const r = await companion.press(request);
+            log(`companion ${request.address} ${request.page}/${request.row}/${request.column} -> ${r.ok ? 'pressed' : `${r.error.code}: ${r.error.message}`}${r.repeat ? ' (repeat, not pressed again)' : ''}`);
+            if (r.ok) send(200, { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }, true);
+            else failed(r.error, r.repeat);
+          } catch (e) {
+            failed(e);
+          }
+          return;
+        }
+
+        // A PRODUCTION'S DATA FILE (docs/work-specs/file-and-excel-sources D6): chosen in a window on
+        // this computer, never named by the page, and the page is never told its folder.
+        const files = options.dataFiles;
+        if (files && url.startsWith('/data-file/')) {
+          const ref = readDataFileRef(body);
+          if (!ref) throw new UsageError('A data file belongs to a production and a source.');
+          if ('path' in body) throw new UsageError('A data file is chosen on this computer. This route takes no path.');
+          if (url === '/data-file/choose') {
+            const left = new AbortController();
+            res.once('close', () => left.abort());
+            const answer = await files.choose(ref, {
+              ...(typeof body.name === 'string' ? { name: body.name } : {}),
+              ...(Array.isArray(body.kinds) ? { kinds: body.kinds.filter((k) => typeof k === 'string') } : {}),
+            }, left.signal);
+            if (answer.file) log('a data file was chosen');
+            send(200, { ok: true, v: PLAYOUT_V, ...answer }, true);
+            return;
+          }
+          if (url === '/data-file/read') {
+            const known = typeof body.size === 'number' && typeof body.modified === 'number' ? { size: body.size, modified: body.modified } : undefined;
+            send(200, { ok: true, v: PLAYOUT_V, ...await files.read(ref, known) }, true);
+            return;
+          }
+          if (url === '/data-file/forget') {
+            await files.forget(ref);
+            log('a data file was forgotten');
+            send(200, { ok: true, v: PLAYOUT_V }, true);
+            return;
+          }
         }
 
         const target = readTarget(body, options.adapters);
@@ -916,6 +701,25 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           );
           return;
         }
+        if (url === '/state' && target.adapter === 'ograf' && adapter.places) {
+          // What each place holds (docs/work-specs/bridge-ograf-cues), with this Bridge's own takes
+          // there. Read every two seconds while a cue is up: not logged.
+          if (!Array.isArray(body.slots) || body.slots.length > MAX_OGRAF_PLACES) throw new UsageError(`An OGraf state reading names up to ${MAX_OGRAF_PLACES} slots.`);
+          const asked = body.slots.map((v): OgrafSlot => {
+            const slot = readSlot(v);
+            if (slot.adapter !== 'ograf') throw new UsageError('An OGraf state reading names ograf slots.');
+            return slot;
+          });
+          const slots = memory.ografPlaces(target, asked);
+          const before = memory.ografBefore(target, slots);
+          const readings = await adapter.places(target, slots);
+          send(
+            200,
+            { ok: true, v: PLAYOUT_V, session: memory.session, observedAt: Math.round(performance.now()), places: memory.annotateOgraf(target, slots, readings, before) },
+            true,
+          );
+          return;
+        }
         if (url === '/state') {
           // What each layer of one channel holds (docs/CLIP_PLAYBACK_PLAN.md §6.7), read off the
           // server and annotated with what only this Bridge knows. Asked twice a second while a
@@ -990,6 +794,20 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           send(200, { ok: true, v: PLAYOUT_V, items: r.value, ...(rr?.ok ? { renderers: rr.value } : {}) }, true);
           return;
         }
+        if (url === '/graphic') {
+          // One graphic's own definition, which the page draws the cue's form from.
+          const name = typeof body.name === 'string' ? body.name : '';
+          if (!name.trim()) throw new UsageError('The request names no graphic.');
+          if (!adapter.graphic) {
+            const error: AgentError = { hop: 'agent', code: 'unsupported', detail: `A ${target.adapter} target's graphics carry no definition.` };
+            send(200, { ok: false, v: PLAYOUT_V, error }, true);
+            return;
+          }
+          const r = await adapter.graphic(target, name);
+          log(`${at} graphic ${name} -> ${r.ok ? r.raw : r.error.code}`);
+          send(200, r.ok ? { ok: true, v: PLAYOUT_V, manifest: r.value } : { ok: false, v: PLAYOUT_V, error: r.error }, true);
+          return;
+        }
         if (url === '/thumbnail') {
           const name = typeof body.name === 'string' ? body.name : '';
           const r = await adapter.thumbnail(target, name);
@@ -1010,73 +828,8 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
             } : { ok: false, v: PLAYOUT_V, error: result.error }, true);
             return;
           }
-          // An ending is changed only on the clip this Bridge put on air there: on somebody else's,
-          // or after this Bridge restarted, nothing is sent and nothing it runs moves. Asked of a
-          // fresh reading before the generation moves - the server may have switched the clip, or
-          // another client taken the layer, since the last one - and again in the slot's queue,
-          // behind whatever was sent first.
-          if (action.verb === 'ending' && slot.adapter === 'casparcg' && adapter.state) {
-            const fresh = await adapter.state(target, slot.channel);
-            if (!fresh.ok) {
-              send(200, { ok: false, v: PLAYOUT_V, error: fresh.error }, true);
-              return;
-            }
-            memory.annotate(target, slot.channel, fresh.value);
-          }
-          const notOurs = (): AgentError | undefined =>
-            action.verb === 'ending' && !memory.plays(target, slot, action.item)
-              ? { hop: 'agent', code: 'refused', detail: `${action.item.name} is not the clip this NoaCG Bridge has on air there, so its ending was not changed. Take the cue again.` }
-              : undefined;
-          const early = notOurs();
-          if (early) {
-            log(`${at} ${action.verb} -> refused: not the clip this Bridge has on air`);
-            send(200, { ok: false, v: PLAYOUT_V, error: early }, true);
-            return;
-          }
-          // Every action that changes what the clock shows - a Take, Out, Clear, Pause, Resume, a
-          // new sequence or a changed ending - moves the slot's generation BEFORE it is sent, so a
-          // reading that was already on its way reports the older number and the page can set it
-          // aside, and anything the runner planned before it is dropped unsent. Pause and Resume
-          // keep a running sequence, and so does a changed ending until the server accepts it.
-          const moves = action.verb !== 'update' && action.verb !== 'next';
-          if (moves) memory.advance(target, slot, action.verb === 'pause' || action.verb === 'resume' || action.verb === 'ending');
-          let r: ActResult;
-          let instance: string | undefined;
-          try {
-            // One at a time per slot, behind whatever the runner is sending there. What waits behind
-            // the clip is read when the action's turn comes, not when it arrived, and what the
-            // answer leaves on the slot is recorded before the next command's turn.
-            r = await memory.serial(target, slot, async () => {
-              const refused = notOurs();
-              const done: ActResult = refused ? { ok: false, error: refused } : await adapter.act(target, action, {
-                follower: memory.follower(target, slot),
-                vmixBridgePort: req.socket.localPort,
-                receivedAt,
-              });
-              instance = memory.acted(target, slot, action, done);
-              return done;
-            });
-          } finally {
-            // Answered or not, the action is no longer in flight: readings count it from here.
-            if (moves) memory.settled(target, slot);
-          }
-          log(`${at} ${action.verb} -> ${r.ok ? r.raw : `${r.error.code} ${r.error.raw ?? ''}`.trim()}${r.ok && r.value.warning ? ` (${r.value.warning})` : ''}`);
-          const generation = memory.generation(target, slot);
-          send(
-            200,
-            r.ok
-              ? {
-                  ok: true,
-                  v: PLAYOUT_V,
-                  raw: r.raw,
-                  generation,
-                  session: memory.session,
-                  ...(instance ? { instance } : {}),
-                  ...(r.value.warning ? { warning: r.value.warning } : {}),
-                }
-              : { ok: false, v: PLAYOUT_V, error: r.error },
-            true,
-          );
+          const done = await actOnSlot({ memory, adapter, target, at, log }, action, { vmixBridgePort: req.socket.localPort, receivedAt });
+          send(200, done, true);
           return;
         }
         if (url === '/amcp') {
@@ -1107,5 +860,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   // The runner this server made stops with it; one handed in belongs to whoever made it.
   if (!options.runner) server.on('close', () => runner.stop());
   if (!options.links) server.on('close', () => links.stop());
+  if (!options.midi) server.on('close', () => midi?.close());
+  if (!options.companion) server.on('close', () => companion.close());
   return server;
 }

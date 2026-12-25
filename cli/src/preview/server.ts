@@ -17,6 +17,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { cliVersion, configDir } from '../config.js';
+import { titleText } from '../htmlText.js';
 import { UsageError } from '../output.js';
 import { isLoopbackHostHeader } from '../playout/loopback.js';
 import { secretMatches } from '../playout/token.js';
@@ -101,7 +102,7 @@ export async function readPreviewPackage(dir: string): Promise<PreviewPackage> {
     );
   }
   const html = await fs.readFile(path.join(root, entry), 'utf8');
-  const title = /<title>([^<]*)<\/title>/i.exec(html)?.[1].trim();
+  const title = titleText(/<title>([^<]*)<\/title>/i.exec(html)?.[1] ?? '');
   const format = /name=["']noacg-project-format["'][^>]*content=["'][^"']*?width=(\d+);\s*height=(\d+)/i.exec(html);
   return {
     root,
@@ -354,6 +355,8 @@ function send(res: ServerResponse, status: number, body: string, type = 'text/pl
 async function jsonBody(req: IncomingMessage, cap = 2048): Promise<Record<string, unknown> | null> {
   if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return null;
   let text = '';
+  // The request's own decoder keeps a letter whole when it is cut between two chunks.
+  req.setEncoding('utf8');
   for await (const chunk of req) {
     text += String(chunk);
     if (text.length > cap) return null;

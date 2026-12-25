@@ -174,6 +174,21 @@ test('the format adapters leave its saved list exactly as it is (C1a)', () => {
   assert.ok(listFormatFor(show.graphics.find((g) => g.name === 'News Strip'), 'f0'), 'the ticker field is recognised');
 });
 
+// Phase 2 of docs/work-specs/file-and-excel-sources lets a file source name its sheet and take a text
+// file. A file source saved before it, with a name, a format and a shape, is still one.
+test('a file source saved before a sheet could be chosen still type-checks, beside one with a sheet', () => {
+  const files = {
+    ...show,
+    sources: [
+      { id: 'f1', kind: 'file', label: 'scores.xlsx', config: { name: 'scores.xlsx', format: 'xlsx', shape: 'values' } },
+      { id: 'f2', kind: 'file', label: 'scores.xlsx (Results)', config: { name: 'scores.xlsx > Results', file: 'scores.xlsx', format: 'xlsx', sheet: 'Results', shape: 'lines' } },
+      { id: 'f3', kind: 'file', label: 'home_score.txt', config: { name: 'home_score.txt', format: 'text', shape: 'values' } },
+      { id: 'f4', kind: 'file', label: 'match.json', config: { name: 'match.json > JSON', file: 'match.json', format: 'json', shape: 'values', v: 1, configRevision: 1, lists: { scorers: 'lines' }, mapping: { v: 1, sourceId: 'f4', configRevision: 1, outputs: { scorers: { from: 'scorers', columns: [{ from: 'name' }] } } } } },
+    ],
+  };
+  assert.deepEqual(showTypeErrors(files), []);
+});
+
 // E4.2 adds connector sources (`kind: 'external'`, paths `external.<id>.<leaf>`, a `config.v`).
 // A production as the pre-E4 build saved it, with every C0-C7 kind at once (the record above, a
 // connected Sheet, a message Sheet, both YouTube modes, a feed on the ticker and a graphic on

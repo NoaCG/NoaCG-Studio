@@ -1,4 +1,4 @@
-// guards: src/control/fileSource.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
+// guards: src/control/fileSource.ts, src/control/xlsxFile.ts, src/model/decodeText.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
 //
 // A LOCAL FILE AS A SOURCE (issue #2184), run in Node against the real module with fake file
 // handles, a fake clock and lease storage.
@@ -11,15 +11,24 @@
 // parses the file only when its lastModified or size moved, so a changed file writes once and an
 // unchanged one never; a file over 1 MB is refused and writes nothing; a reload's lost permission
 // and a computer without the file each say so, keep the values, and go stale after three reads.
+//
+// And that a bad moment never reaches air (issue #4059): any usual encoding reads right, a file
+// is used once it has settled or between two writes, an emptied one clears only when it stays
+// empty, and an Excel cell without a value is named, never shown.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import JSZip from 'jszip';
 import './lib/tsResolve.mjs';
 
-const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, createFileReader, fileAsk, fileFormatOf, fileRead, parseCsvFile, parseXlsx } = await import('../src/control/fileSource.ts');
-const { offeredValues, sheetContent, SHEET_READ_MS } = await import('../src/control/sheetSource.ts');
-const { isSourcePath, proposeMapping, sourceIdOf, sourcePrefix } = await import('../src/model/productionData.ts');
+const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, FILE_SETTLE_MS, createFileReader, fileAsk, fileChoice, fileFormatOf, fileHandleKey, fileNameOf, fileRead, parseCsvFile, parseXlsx, readCsvFile, readTextFile } = await import('../src/control/fileSource.ts');
+const { cellNames, offeredValues, sheetContent, SHEET_READ_MS } = await import('../src/control/sheetSource.ts');
+const { columnsFor, connectorPlan, jsonOffers, needsRepair, proposeConnector } = await import('../src/control/connectorReview.ts');
+const { xlsxFile } = await import('../src/control/xlsxFile.ts');
+const { readExternalRegistration, readFileSettings } = await import('../src/control/externalSource.ts');
+const { projectJson } = await import('../src/control/jsonSource.ts');
+const { bridgeFileHandle } = await import('../src/control/bridgeFile.ts');
+const { externalReadOnly, isSourcePath, proposeMapping, sourceIdOf, sourcePrefix } = await import('../src/model/productionData.ts');
 const { fillsFields, sourceKindWord } = await import('../src/model/shows.ts');
 
 /** A clock whose timers run when the test moves time (scripts/feed-source.test.mjs). */
@@ -73,7 +82,6 @@ function fakeHandle(name, body, { lastModified = 1, permission = 'granted' } = {
         name,
         size: h.size ?? bytes.byteLength,
         lastModified: h.lastModified,
-        text: async () => new TextDecoder().decode(bytes),
         arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       };
     },
@@ -185,7 +193,7 @@ test('a file’s rows match fields as a Sheet’s do, under its own `file.<id>.`
 
 // ── The reader ────────────────────────────────────────────────────────────────
 
-function reader(handle, { format = 'csv', shape = 'lines', paths = ['file.f1.lines'], have = () => handle, clock = fakeClock(), leases = new Map(), tab = 'tab-1' } = {}) {
+function reader(handle, { format = 'csv', shape = 'lines', paths = ['file.f1.lines'], have = () => handle, clock = fakeClock(), leases = new Map(), tab = 'tab-1', file = { name: handle?.name ?? 'a.csv', format }, project } = {}) {
   const r = { clock, writes: [], statuses: [] };
   r.reader = createFileReader({
     key: 'prod:f1',
@@ -193,8 +201,9 @@ function reader(handle, { format = 'csv', shape = 'lines', paths = ['file.f1.lin
     tab,
     world: 'local',
     shape,
-    format,
+    file,
     handle: async () => have(),
+    project,
     io: {
       now: clock.now,
       setTimer: clock.setTimer,
@@ -220,7 +229,7 @@ function reader(handle, { format = 'csv', shape = 'lines', paths = ['file.f1.lin
 test('a changed lastModified yields one new revision; an unchanged file yields none and is not parsed again', async () => {
   const handle = fakeHandle('ticker.csv', 'First\nSecond\n');
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.deepEqual(r.writes, [{ file: { f1: { lines: 'First\nSecond' } } }]);
   assert.equal(r.reader.parses(), 1);
 
@@ -253,7 +262,7 @@ test('an .xlsx file is read by the same reader', async () => {
   const r = reader(handle, { format: 'xlsx' });
   // Unzipping takes real turns of the event loop, not the fake clock's.
   const unzip = () => new Promise((resolve) => setTimeout(resolve, 50));
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   await unzip();
   assert.deepEqual(r.writes, [{ file: { f1: { lines: 'Breaking' } } }]);
   handle.save(await workbook('<row r="1"><c r="A1" t="inlineStr"><is><t>Update</t></is></c></row>'));
@@ -266,7 +275,7 @@ test('an .xlsx file is read by the same reader', async () => {
 test('a file over 1 MB is refused and writes nothing; the list holds and goes stale', async () => {
   const handle = fakeHandle('big.csv', 'One\n');
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 1);
   handle.save('Two\n');
   handle.size = FILE_MAX_BYTES + 1;
@@ -287,14 +296,14 @@ test('a file over 1 MB is refused and writes nothing; the list holds and goes st
 test('after a reload Chrome wants permission again: the read says so and writes nothing until it is allowed', async () => {
   const handle = fakeHandle('ticker.csv', 'One\n', { permission: 'prompt' });
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 0);
   assert.equal(handle.opened, 0);
   assert.equal(r.status().error, FILE_PERMISSION);
   assert.equal(fileAsk(r.status().error), 'allow');
   await handle.requestPermission({ mode: 'read' });
   r.reader.poke();
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.deepEqual(r.writes, [{ file: { f1: { lines: 'One' } } }]);
   assert.equal(r.status().state, 'ok');
   r.reader.stop();
@@ -304,12 +313,12 @@ test('a computer without the file, or a file gone from its folder, says so and k
   let have = null;
   const handle = fakeHandle('ticker.csv', 'One\n');
   const r = reader(handle, { have: () => have });
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.status().error, FILE_NOT_HERE);
   assert.equal(fileAsk(r.status().error), 'choose');
   have = handle;
   r.reader.poke();
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 1);
   handle.missing = true;
   await r.clock.advance(SHEET_READ_MS);
@@ -387,15 +396,15 @@ test('a sparse workbook cannot grow into a grid past the cell limit', async () =
 test('a file read that stalls past the timeout is a missed read, and reading carries on', async () => {
   const handle = fakeHandle('ticker.csv', 'One\n');
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 1);
   // The next save's text never arrives (a disk or a sync client that hangs).
   handle.save('Two\n');
   const getFile = handle.getFile;
-  handle.getFile = async () => ({ ...(await getFile()), text: () => new Promise(() => {}) });
+  handle.getFile = async () => ({ ...(await getFile()), arrayBuffer: () => new Promise(() => {}) });
   await r.clock.advance(SHEET_READ_MS + 10_000);
   assert.equal(r.status().state, 'failing');
-  assert.match(r.status().error, /did not open in 10 seconds/);
+  assert.match(r.status().error, /did not open in time/);
   assert.equal(r.writes.length, 1);
   // The reader is not stuck on the stalled read: once the file answers, reading goes on.
   handle.getFile = getFile;
@@ -408,7 +417,7 @@ test('a file read that stalls past the timeout is a missed read, and reading car
 test('a file whose opening hangs (a network share, a cloud placeholder) goes stale and reading carries on', async () => {
   const handle = fakeHandle('ticker.csv', 'One\n');
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 1);
   const getFile = handle.getFile;
   handle.getFile = () => new Promise(() => {});
@@ -431,4 +440,675 @@ test('the review reads a file once, through the reader’s own read', async () =
   const handle = fakeHandle('a.csv', 'Name,Value\nHome,2\n');
   const read = await fileRead({ handle: async () => handle, format: 'csv' }).read(signal());
   assert.deepEqual(read, { ok: true, rows: [['Name', 'Value'], ['Home', '2']] });
+});
+
+// ── A bad moment never reaches air (issue #4059) ──────────────────────────────
+
+const utf16 = (text, big = false) => {
+  const b = Buffer.from(`\uFEFF${text}`, 'utf16le');
+  return new Uint8Array(big ? b.swap16() : b);
+};
+const latin = (text) => new Uint8Array(Buffer.from(text, 'latin1'));
+
+test('a name reads right in every usual encoding, and a cut last letter writes nothing', async () => {
+  const csv = 'Name;Value\nHome;Järvinen\n';
+  for (const [from, bytes] of Object.entries({ utf8: csv, marked: `\uFEFF${csv}`, utf16le: utf16(csv), utf16be: utf16(csv, true), windows1252: latin(csv) })) {
+    const r = reader(fakeHandle('a.csv', bytes), { shape: 'values', paths: ['file.f1.values.Home'] });
+    await r.clock.advance(FILE_SETTLE_MS);
+    assert.deepEqual(r.writes, [{ file: { f1: { values: { Home: 'Järvinen' } } } }], from);
+    r.reader.stop();
+  }
+  const whole = new TextEncoder().encode('One\nMiljä');
+  const handle = fakeHandle('a.csv', whole.slice(0, -1));
+  const r = reader(handle);
+  await r.clock.advance(FILE_SETTLE_MS);
+  assert.deepEqual(r.writes, []);
+  assert.match(r.status().error, /middle of a letter/);
+  handle.save(whole);
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: 'One\nMiljä' } } }]);
+  r.reader.stop();
+});
+
+test('a file emptied and then written keeps the last value; one that stays empty clears its list', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\nTwo\n');
+  const r = reader(handle);
+  await r.clock.advance(FILE_SETTLE_MS);
+  // Emptied when the read falls, written before it is looked at again.
+  await r.clock.advance(SHEET_READ_MS - FILE_SETTLE_MS - 100);
+  handle.save('');
+  await r.clock.advance(300);
+  handle.save('Three\n');
+  await r.clock.advance(SHEET_READ_MS + 400);
+  assert.deepEqual(r.writes.slice(1), [{ file: { f1: { lines: 'Three' } } }]);
+  // Empty for a whole read, then written: held, then followed.
+  handle.save('');
+  await r.clock.advance(SHEET_READ_MS);
+  assert.equal(r.writes.length, 2);
+  assert.match(r.status().error, /the file is empty/);
+  handle.save('Four\n');
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: 'Four' } } });
+  // Still empty at the next read: the operator emptied it.
+  handle.save('');
+  await r.clock.advance(SHEET_READ_MS);
+  assert.equal(r.writes.length, 3);
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: '' } } });
+  assert.equal(r.status().state, 'empty');
+  r.reader.stop();
+});
+
+test('a half-written file waits until it has settled', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\nTwo\nThree\n');
+  const r = reader(handle);
+  await r.clock.advance(FILE_SETTLE_MS);
+  await r.clock.advance(SHEET_READ_MS - FILE_SETTLE_MS - 100);
+  handle.save('Four\n');
+  await r.clock.advance(300);
+  handle.save('Four\nFive\nSix\n');
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes.slice(1), [{ file: { f1: { lines: 'Four\nFive\nSix' } } }]);
+  r.reader.stop();
+});
+
+test('a file rewritten every 200 ms still updates, and one always caught mid-write says so', async () => {
+  const handle = fakeHandle('clock.csv', 'Tick 0\n');
+  const r = reader(handle);
+  let on = true;
+  let tick = 0;
+  const rewrite = () => {
+    if (!on) return;
+    handle.save(`Tick ${(tick += 1)}\n`);
+    r.clock.setTimer(rewrite, 200);
+  };
+  r.clock.setTimer(rewrite, 200);
+  await r.clock.advance(4 * SHEET_READ_MS);
+  assert.ok(r.writes.length >= 3, `${r.writes.length} writes`);
+  assert.equal(r.status().state, 'ok');
+  on = false;
+  await r.clock.advance(2 * SHEET_READ_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: `Tick ${tick}` } } });
+
+  // Every look finds another size: nothing half written is used, and the line says why.
+  const before = r.writes.length;
+  const getFile = handle.getFile;
+  handle.getFile = async () => {
+    handle.save(`${handle.body}x`);
+    return getFile();
+  };
+  await r.clock.advance(SHEET_READ_MS + 10_000);
+  assert.equal(r.writes.length, before);
+  assert.match(r.status().error, /still being written/);
+  r.reader.stop();
+});
+
+/** Rows of a workbook: text, numbers, and cells with no value. */
+const T = (ref, text) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
+const ERR = (ref) => `<c r="${ref}" t="e"><f>1/0</f><v>#DIV/0!</v></c>`;
+const UNSAVED = (ref, v = '') => `<c r="${ref}"><f>A1</f>${v}</c>`;
+const row = (n, ...cells) => `<row r="${n}">${cells.join('')}</row>`;
+
+test('an Excel error and a formula with no saved result have no value; a real blank is one', async () => {
+  const read = await parseXlsx(await workbook(
+    row(1, T('A1', 'Home'), ERR('B1')) + row(2, UNSAVED('A2'), UNSAVED('B2', '<v></v>'), UNSAVED('C2', '<v/>')) +
+      row(3, T('A3', 'Away'), '<c r="B3" t="str"><f>A9</f><v></v></c>', '<c r="C3"><v></v></c>') + row(4, '<c r="A4"><f>1+1</f><v>2</v></c>')));
+  assert.deepEqual(read.rows, [['Home'], [''], ['Away'], ['2']]);
+  assert.deepEqual(read.noValue.map((c) => [c.row, c.col, c.why]), [[0, 1, '#DIV/0!'], [1, 0, 'no saved result'], [1, 1, 'no saved result'], [1, 2, 'no saved result']]);
+  assert.equal(cellNames(read.noValue), 'B1 (#DIV/0!), A2 (no saved result), B2 (no saved result) and C2 (no saved result)');
+  assert.equal(cellNames([...read.noValue, { row: 9, col: 27, why: '#N/A' }]), 'B1 (#DIV/0!), A2 (no saved result), B2 (no saved result) and 2 more');
+  assert.equal(cellNames([{ row: 9, col: 27, why: '#N/A' }]), 'AB10 (#N/A)');
+});
+
+test('a cell without a value holds its field, and its list’s other rows go on updating', async () => {
+  const unzip = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const good = await workbook(row(1, T('A1', 'Home'), '<c r="B1"><v>3</v></c>') + row(2, T('A2', 'Away'), '<c r="B2"><v>1</v></c>'));
+  const handle = fakeHandle('score.xlsx', good);
+  const r = reader(handle, { format: 'xlsx', shape: 'values', paths: ['file.f1.values.Home', 'file.f1.values.Away'] });
+  const next = async (rows) => {
+    handle.save(await workbook(rows));
+    await r.clock.advance(SHEET_READ_MS);
+    await unzip();
+  };
+  await r.clock.advance(FILE_SETTLE_MS);
+  await unzip();
+  assert.equal(r.writes.length, 1);
+  await next(row(1, T('A1', 'Home'), ERR('B1')) + row(2, T('A2', 'Away'), UNSAVED('B2')));
+  assert.equal(r.writes.length, 1);
+  assert.deepEqual(r.status().problems, ['No value in B1 (#DIV/0!) and B2 (no saved result), so their fields keep what they have']);
+  // A real blank clears its field, and only its field.
+  await next(row(1, T('A1', 'Home'), ERR('B1')) + row(2, T('A2', 'Away'), '<c r="B2" t="str"><f>A9</f><v></v></c>'));
+  assert.deepEqual(r.writes.slice(1), [{ file: { f1: { values: { Away: '' } } } }]);
+  r.reader.stop();
+
+  const lines = async (rows) => {
+    const read = await parseXlsx(await workbook(rows));
+    return sheetContent('lines', read.rows, read.noValue);
+  };
+  // The row left with nothing goes, so no blank line opens in the list.
+  const some = await lines(row(1, T('A1', 'One')) + row(2, ERR('A2')) + row(3, T('A3', 'Three'), ERR('B3')));
+  assert.deepEqual(some.leaves, { lines: 'One\nThree' });
+  assert.deepEqual(some.problems, ['No value in A2 (#DIV/0!) and B3 (#DIV/0!), left out of the list']);
+  // Nothing left at all is not an empty list.
+  const none = await lines(row(1, ERR('A1')) + row(2, ERR('A2')));
+  assert.deepEqual([none.leaves, none.empty, none.held], [{}, false, ['lines']]);
+  // An error in a column the list never reads is nothing to it.
+  const beside = await lines(row(1, T('A1', 'One'), T('B1', 'Two'), ERR('C1')));
+  assert.deepEqual([beside.leaves, beside.problems], [{ lines: 'One\tTwo' }, []]);
+  // A standings header that is lost never makes the first team the header.
+  const table = await parseXlsx(await workbook(row(1, ERR('A1'), ERR('B1')) + row(2, T('A2', 'Ajax'), '<c r="B2"><v>9</v></c>')));
+  assert.deepEqual(sheetContent('standings', table.rows, table.noValue).leaves, {});
+  assert.deepEqual(offeredValues('f1', 'standings', sheetContent('standings', table.rows, table.noValue), 'file'), []);
+});
+
+test('a CSV cell that is exactly an Excel error word has no value; any other text with a # is text', async () => {
+  const read = readCsvFile('Headline;#DIV/0!\n#N/A;" #NIMI? "\n\n#TYHJÄ!;7\n');
+  assert.deepEqual(read.rows, [['Headline', ''], ['', ''], [''], ['', '7']]);
+  assert.equal(cellNames(read.noValue), 'B1 (#DIV/0!), A2 (#N/A), B2 (#NIMI?) and A4 (#TYHJÄ!)');
+  const text = [['#1 in Finland', '#Eurovision'], ['#VALUE! is an error', '#ref!'], ['#GOAL!', '#'], ['N/A', '# N/A']];
+  assert.deepEqual(readCsvFile(text.map((r) => r.join(',')).join('\n')), { ok: true, rows: text });
+
+  // The linked file, end to end: the field holds, the line names the cell, and the mended cell airs.
+  const handle = fakeHandle('breaking.csv', 'f0,Hallitus sopuun\n');
+  const r = reader(handle, { shape: 'values', paths: ['file.f1.values.f0'] });
+  const next = async (body) => {
+    handle.save(body);
+    await r.clock.advance(SHEET_READ_MS);
+  };
+  await r.clock.advance(FILE_SETTLE_MS);
+  assert.equal(r.writes.length, 1);
+  await next('f0,#DIV/0!\n');
+  assert.equal(r.writes.length, 1);
+  assert.deepEqual(r.status().problems, ['No value in B1 (#DIV/0!), so its field keeps what it has']);
+  await next('f0,#1 in Finland\n');
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { values: { f0: '#1 in Finland' } } } });
+  r.reader.stop();
+
+  // A ticker leaves the row out.
+  const list = readCsvFile('One\n#REF!\nThree\n');
+  assert.deepEqual(sheetContent('lines', list.rows, list.noValue).leaves, { lines: 'One\nThree' });
+});
+
+test('standings never show a team in the wrong place or a figure under the wrong heading', async () => {
+  const board = async (rows) => {
+    const read = await parseXlsx(await workbook(rows));
+    return sheetContent('standings', read.rows, read.noValue).leaves;
+  };
+  const N = (ref, v) => `<c r="${ref}"><v>${v}</v></c>`;
+  const head = row(1, T('A1', 'Team'), T('B1', 'P'), T('C1', 'Pts'));
+  const ajax = row(2, T('A2', 'Ajax'), N('B2', 1), N('C2', 9));
+  const all = { headers: 'P | Pts', rows: 'Ajax | 1 | 9\nPSV | 1 | 3' };
+  assert.deepEqual(await board(head + ajax + row(3, T('A3', 'PSV'), N('B3', 1), N('C3', 3))), all);
+  // A whole row lost between two teams would move the next one up a place; at the end it is only gone.
+  assert.deepEqual(await board(head + ajax + row(3, ERR('A3'), ERR('B3'), ERR('C3')) + row(4, T('A4', 'PSV'), N('B4', 1), N('C4', 3))), {});
+  assert.deepEqual(await board(head + ajax + row(3, T('A3', 'PSV'), N('B3', 1), N('C3', 3)) + row(4, ERR('A4'), ERR('B4'))), all);
+  // A lost heading would move the others over the wrong figures.
+  assert.deepEqual(await board(row(1, T('A1', 'Team'), ERR('B1'), T('C1', 'Pts')) + ajax), {});
+  // One lost figure is an empty cell, and a cell beside or above the table is nothing to it.
+  assert.deepEqual((await board(head + row(2, T('A2', 'Ajax'), ERR('B2'), N('C2', 9)))).rows, 'Ajax |  | 9');
+  assert.deepEqual(await board(row(1, UNSAVED('H1')) + row(2, T('A2', 'Team'), T('B2', 'P')) + row(3, T('A3', 'Ajax'), N('B3', 1))), { headers: 'P', rows: 'Ajax | 1' });
+});
+
+test('a file written a row at a time is not taken half way, and an empty moment is believed only twice running', async () => {
+  const all = Array.from({ length: 6 }, (_, i) => `Row ${i}\n`);
+  const handle = fakeHandle('ticker.csv', all[0]);
+  const r = reader(handle);
+  let n = 1;
+  const append = () => {
+    handle.save(all.slice(0, (n += 1)).join(''));
+    if (n < all.length) r.clock.setTimer(append, 400);
+  };
+  r.clock.setTimer(append, 300);
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: all.join('').trim() } } }]);
+
+  // Empty, then content that cannot be used yet, then empty again: the first was not the second.
+  await r.clock.advance(FILE_SETTLE_MS);
+  const cut = new TextEncoder().encode('One\nMiljä').slice(0, -1);
+  for (const body of ['', cut, '']) {
+    handle.save(body);
+    await r.clock.advance(SHEET_READ_MS);
+    assert.equal(r.writes.length, 1);
+  }
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: '' } } });
+  // Nor when the content between could not be read at all.
+  handle.save('Back\n');
+  await r.clock.advance(SHEET_READ_MS);
+  const getFile = handle.getFile;
+  const held = r.writes.length;
+  handle.save('');
+  await r.clock.advance(SHEET_READ_MS);
+  handle.save('More\n');
+  handle.getFile = async () => ({ ...(await getFile()), arrayBuffer: async () => Promise.reject(new Error('busy')) });
+  await r.clock.advance(SHEET_READ_MS + 3_000);
+  handle.getFile = getFile;
+  handle.save('');
+  await r.clock.advance(SHEET_READ_MS - 3_000);
+  assert.equal(r.writes.length, held);
+  r.reader.stop();
+});
+
+test('a list is never blanked, nor a credit moved, by cells without a value', async () => {
+  const content = async (shape, rows) => {
+    const read = await parseXlsx(await workbook(rows));
+    return sheetContent(shape, read.rows, read.noValue);
+  };
+  // What is left has text, but nothing its graphic would draw: the list on air stays.
+  const blanks = {
+    schedule: row(1, T('A1', '20:00'), UNSAVED('B1')) + row(2, T('A2', '21:00'), UNSAVED('B2')),
+    lines: row(1, ERR('A1'), T('C1', 'a note')) + row(2, ERR('A2'), T('C2', 'another')),
+    standings: row(1, T('A1', 'Team'), T('B1', 'P')) + row(2, ERR('A2'), T('B2', '3')) + row(3, ERR('A3'), T('B3', '1')),
+  };
+  for (const [shape, rows] of Object.entries(blanks)) {
+    const made = await content(shape, rows);
+    assert.deepEqual([made.leaves, made.problems.length], [{}, 1], shape);
+  }
+  // One bad programme takes its row alone.
+  assert.deepEqual((await content('schedule', row(1, T('A1', '20:00'), UNSAVED('B1')) + row(2, T('A2', '21:00'), T('B2', 'News')))).leaves, { lines: '21:00 | News' });
+  // A name whose role is lost never joins the role above it.
+  assert.deepEqual((await content('credits', row(1, T('A1', 'Director'), T('B1', 'Ann')) + row(2, ERR('A2'), T('B2', 'Bob')) + row(3, T('A3', 'Camera'), T('B3', 'Cy')))).leaves,
+    { lines: 'Director | Ann\nCamera | Cy' });
+  // Nor do the names under a lost role, or a ticker line whose label is lost.
+  assert.deepEqual((await content('credits', row(1, T('A1', 'Director'), T('B1', 'Ann')) + row(2, ERR('A2'), T('B2', 'Bob')) + row(3, T('B3', 'Cy')) + row(4, T('A4', 'Camera'), T('B4', 'Di')))).leaves,
+    { lines: 'Director | Ann\nCamera | Di' });
+  assert.deepEqual((await content('lines', row(1, T('A1', 'SPORT'), T('B1', 'United win')) + row(2, ERR('A2'), T('B2', 'Rain tonight')))).leaves, { lines: 'SPORT\tUnited win\n\nRain tonight' });
+  // Credits that lost every name keep the list, with a header row or without; one lost name does not.
+  const nameless = (at) => row(at, T(`A${at}`, 'Director'), ERR(`B${at}`)) + row(at + 1, T(`A${at + 1}`, 'Producer'), UNSAVED(`B${at + 1}`));
+  assert.deepEqual((await content('credits', nameless(1))).leaves, {});
+  assert.deepEqual((await content('credits', row(1, T('A1', 'Role'), T('B1', 'Name')) + nameless(2))).leaves, {});
+  assert.deepEqual((await content('credits', row(1, T('A1', 'Director'), ERR('B1')) + row(2, T('A2', 'Camera'), T('B2', 'Cy')))).leaves, { lines: 'Director:\nCamera | Cy' });
+  // A last column lost whole is still the table's.
+  assert.match((await content('credits', nameless(1))).problems[0], /B1 .* and B2/);
+  assert.deepEqual((await content('standings', row(1, T('A1', 'Team'), T('B1', 'P'), ERR('C1')) + row(2, T('A2', 'Ajax'), T('B2', '3'), ERR('C2')))).leaves, {});
+});
+
+test('a very long list reads, with and without a cell that has no value', () => {
+  const rows = Array.from({ length: 200_000 }, (_, i) => [`${i}`, 'x']);
+  for (const shape of ['lines', 'schedule', 'standings', 'credits']) {
+    assert.notEqual(Object.values(sheetContent(shape, rows).leaves)[0], '');
+    assert.notEqual(Object.values(sheetContent(shape, rows, [{ row: 5, col: 1, why: '#N/A' }]).leaves)[0], '');
+  }
+});
+
+test('a folder too slow for every look in one read is still read by the next', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\n');
+  const r = reader(handle);
+  const getFile = handle.getFile;
+  handle.getFile = async () => {
+    await new Promise((resolve) => r.clock.setTimer(resolve, 6_000));
+    return getFile();
+  };
+  await r.clock.advance(60_000);
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: 'One' } } }]);
+  assert.equal(r.status().state, 'ok');
+  r.reader.stop();
+});
+
+// ── Choosing the sheet, and text files (docs/work-specs/file-and-excel-sources, phase 2) ─────────
+
+/** A workbook of several sheets, each `{ name, cells, id?, state?, type? }`, `cells` as [ref, text]. */
+async function sheetsBook(sheets) {
+  const zip = new JSZip();
+  const list = sheets.map((s, i) => `<sheet name="${s.name}" sheetId="${s.id ?? i + 1}"${s.state ? ` state="${s.state}"` : ''} r:id="rId${s.id ?? i + 1}"/>`);
+  const rels = sheets.map((s, i) => `<Relationship Id="rId${s.id ?? i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${s.type ?? 'worksheet'}" Target="worksheets/sheet${s.id ?? i + 1}.xml"/>`);
+  zip.file('xl/workbook.xml', `<workbook><sheets>${list.join('')}</sheets></workbook>`);
+  zip.file('xl/_rels/workbook.xml.rels', `<Relationships>${rels.join('')}</Relationships>`);
+  sheets.forEach((s, i) => {
+    if (s.cells) zip.file(`xl/worksheets/sheet${s.id ?? i + 1}.xml`, `<worksheet><sheetData>${row(1, ...s.cells.map(([ref, text]) => T(ref, text)))}</sheetData></worksheet>`);
+  });
+  return zip.generateAsync({ type: 'uint8array' });
+}
+const NOTES = { name: 'Notes', id: 1, cells: [['A1', 'note']] };
+const RESULTS = { name: 'Results &amp; more', id: 2, cells: [['A1', 'Ann']] };
+
+test('a workbook offers its visible sheets, the first one read, and any other by its name', async () => {
+  const bytes = await sheetsBook([
+    { name: 'Chart', id: 5, type: 'chartsheet' },
+    { name: 'Raw', id: 4, state: 'hidden', cells: [['A1', 'raw']] },
+    NOTES,
+    RESULTS,
+    { name: 'Deep', id: 3, state: 'veryHidden', cells: [['A1', 'deep']] },
+  ]);
+  const sheets = ['Notes', 'Results & more'];
+  assert.deepEqual(await parseXlsx(bytes, null), { ok: true, rows: [['note']], workbook: { sheets, sheet: 'Notes' } });
+  assert.deepEqual(await parseXlsx(bytes, 'Results & more'), { ok: true, rows: [['Ann']], workbook: { sheets, sheet: 'Results & more' } });
+  // Hiding the chosen sheet does not stop it.
+  assert.deepEqual((await parseXlsx(bytes, 'Raw')).rows, [['raw']]);
+  const gone = await parseXlsx(bytes, 'Teams');
+  assert.equal(gone.ok, false);
+  assert.match(gone.error, /can’t find the sheet “Teams”/);
+  assert.deepEqual(gone.workbook.sheets, sheets);
+  // A sheet whose cells are missing is never answered with another sheet's.
+  assert.equal((await parseXlsx(await sheetsBook([NOTES, { name: 'Broken', id: 2 }]), 'Broken')).ok, false);
+});
+
+/** Unzipping takes real turns of the event loop, not the fake clock's. */
+const unzip = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+test('a chosen sheet is followed by name when the workbook is written anew, and holds when it is gone', async () => {
+  const handle = fakeHandle('scores.xlsx', await sheetsBook([NOTES, RESULTS]));
+  const r = reader(handle, { file: fileChoice('scores.xlsx', 'xlsx', 'Results & more') });
+  await r.clock.advance(FILE_SETTLE_MS);
+  await unzip();
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: 'Ann' } } }]);
+  // Another program writes it with the sheets in another order and under other numbers.
+  handle.save(await sheetsBook([{ ...RESULTS, id: 1, cells: [['A1', 'Bo']] }, { ...NOTES, id: 2 }]));
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  await unzip();
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: 'Bo' } } });
+  for (const sheets of [[NOTES, { ...RESULTS, name: 'Final' }], [NOTES]]) {
+    handle.save(await sheetsBook(sheets));
+    await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+    await unzip();
+    assert.equal(r.writes.length, 2);
+    assert.equal(r.status().state, 'failing');
+    assert.match(r.status().error, /can’t find the sheet “Results & more”/);
+    assert.match(r.status().fix, /choose another one/);
+    assert.equal(fileAsk(r.status().error), null);
+  }
+  r.reader.stop();
+});
+
+test('a source saved before sheets could be chosen reads the first sheet and keeps its handle', async () => {
+  const saved = { name: 'scores.xlsx', format: 'xlsx', shape: 'lines' };
+  const handle = fakeHandle('scores.xlsx', await sheetsBook([{ ...NOTES, state: 'hidden' }, RESULTS]));
+  const r = reader(handle, { file: saved });
+  await r.clock.advance(FILE_SETTLE_MS);
+  await unzip();
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: 'note' } } }]);
+  r.reader.stop();
+  assert.equal(fileHandleKey('f1', saved), 'f1');
+  assert.equal(fileNameOf(saved), 'scores.xlsx');
+  // A CSV is still recorded as before.
+  assert.deepEqual(fileChoice('a.csv', 'csv'), { name: 'a.csv', format: 'csv' });
+  assert.equal(fileHandleKey('f1', fileChoice('a.csv', 'csv')), 'f1');
+});
+
+test('a page opened before this finds no handle for a chosen sheet or a text file, and refuses every pick', async () => {
+  // That page's own rules: the handle under the source's id, a pick by extension and by stored name.
+  const oldFormat = (name) => (/\.(csv|tsv)$/i.test(name) ? 'csv' : /\.xlsx$/i.test(name) ? 'xlsx' : null);
+  const takes = (config, picked) => oldFormat(picked) !== null && picked === config.name;
+  for (const config of [fileChoice('scores.xlsx', 'xlsx', 'Results'), fileChoice('home_score.txt', 'text'), fileChoice('match.json', 'json')]) {
+    const handles = new Map([[fileHandleKey('f1', config), fakeHandle(fileNameOf(config), 'x')]]);
+    const old = reader(null, { file: { name: config.name, format: config.format }, have: () => handles.get('f1') ?? null });
+    await old.clock.advance(3 * SHEET_READ_MS);
+    assert.deepEqual(old.writes, []);
+    assert.equal(old.status().error, FILE_NOT_HERE);
+    old.reader.stop();
+    assert.equal(takes(config, fileNameOf(config)), false);
+    // No Windows file can be called what a chosen sheet's name holds.
+    if (config.sheet) assert.match(config.name, />/);
+  }
+});
+
+test('a text file fills a list line by line, or is one value named after the file', async () => {
+  assert.equal(fileFormatOf('home_score.TXT'), 'text');
+  const lines = fakeHandle('ticker.txt', 'First, with a comma\r\n"Quoted" words\r\nLast\r\n');
+  const list = reader(lines, { file: fileChoice('ticker.txt', 'text') });
+  await list.clock.advance(FILE_SETTLE_MS);
+  assert.deepEqual(list.writes, [{ file: { f1: { lines: 'First, with a comma\n"Quoted" words\nLast' } } }]);
+  list.reader.stop();
+
+  const { rows } = readTextFile('3\r\n', 'home_score.txt', 'values');
+  const offers = offeredValues('f1', 'values', sheetContent('values', rows), 'file');
+  assert.deepEqual(offers.map((o) => [o.path, o.label, o.sample]), [['file.f1.values.home score', 'home score', '3']]);
+  const fields = [{ key: 'f1', label: 'Home score' }, { key: 'f2', label: 'Away score' }];
+  assert.deepEqual(proposeMapping(fields, offers, {}, () => false).map((m) => m.path), ['file.f1.values.home score', null]);
+  // Excel saves text files too, with its error words: such a cell has no value here either.
+  assert.deepEqual(sheetContent('values', readTextFile('#N/A\n', 'home_score.txt', 'values').rows, readTextFile('#N/A\n', 'home_score.txt', 'values').noValue).leaves, {});
+  assert.deepEqual(readTextFile('Ann\t#N/A\n', 'table.txt', 'standings').rows, [['Ann', '']]);
+  // Whatever the file is called or says, it is that one value.
+  assert.deepEqual(sheetContent('values', readTextFile('value', 'field.txt', 'values').rows).leaves, { 'values.field': 'value' });
+  assert.deepEqual(sheetContent('values', readTextFile('a\tb\nc\n\n', '7.txt', 'values').rows).leaves, { 'values.7 txt': 'a\tb\nc' });
+});
+
+// ── JSON files (docs/work-specs/file-and-excel-sources D3, AC-5, AC-6) ─────────
+
+const MATCH = {
+  match: { home: { name: 'HIFK', score: 2.5 }, away: { name: 'Tappara', score: 1 } },
+  scorers: [
+    { id: 'p1', name: 'Aino', team: 'HIFK' },
+    { id: 'p2', name: 'Väinö', team: 'Tappara' },
+  ],
+};
+const JSON_FIELDS = [
+  { key: 'f0', label: 'Scorers' },
+  { key: 'f1', label: 'Home score' },
+  { key: 'f2', label: 'Away name' },
+];
+
+/** What the Connect review saves of MATCH for one graphic, from an address or from a file. */
+function connectMatch(kind, { graphic = 'Board', bindings = {}, stored, columns = {}, formats } = {}) {
+  const offers = jsonOffers('f1', MATCH, {}, kind);
+  const adapters = { f0: 'lines' };
+  const from = kind === 'file' ? { file: fileChoice('match.json', 'json') } : { endpoint: 'https://results.example/match' };
+  const made = connectorPlan({
+    graphic,
+    bindings,
+    source: { id: 'f1', label: 'Match', ...(stored ? { config: stored } : {}), ...from },
+    rows: proposeConnector(JSON_FIELDS, offers, bindings[graphic] ?? {}, adapters, () => false, () => true),
+    choices: {},
+    collections: offers.collections,
+    adapters,
+    columns,
+    formats,
+  });
+  assert.equal(made.error, undefined);
+  return { ...made, offers };
+}
+
+const evaluate = (kind, made, payload = MATCH) =>
+  projectJson({
+    sourceId: 'f1',
+    kind,
+    payload,
+    bindings: made.bindings,
+    fieldsOf: () => null,
+    registration: kind === 'file' ? readFileSettings(made.source.config) : readExternalRegistration(made.source),
+  });
+
+test('one JSON payload offers and writes the same from a file as from an address', () => {
+  const asFile = (value) => JSON.parse(JSON.stringify(value).replaceAll('external.f1', 'file.f1'));
+  const formats = { 'match.home.score': { kind: 'number', locale: 'fi-FI', decimals: 1 } };
+  const address = connectMatch('external', { formats });
+  const file = connectMatch('file', { formats });
+  assert.deepEqual(file.offers, asFile(address.offers));
+  assert.deepEqual(file.entries, asFile(address.entries));
+  assert.deepEqual(evaluate('file', file), asFile(evaluate('external', address)));
+  assert.deepEqual(evaluate('file', file).writes, { 'file.f1.match.away.name': 'Tappara', 'file.f1.match.home.score': '2,5', 'file.f1.scorers': 'Aino\nVäinö' });
+  // The record names the file, and holds what an address's does.
+  const settings = { ...address.source.config };
+  delete settings.endpoint;
+  assert.deepEqual(file.source, { id: 'f1', kind: 'file', label: 'Match', config: { name: 'match.json > JSON', file: 'match.json', format: 'json', shape: 'values', ...settings } });
+  // A value gone from the file is marked for repair, as one gone from an address is.
+  assert.deepEqual([...needsRepair(file.bindings.Board, 'f1', jsonOffers('f1', {}, {}, 'file'), {}, 'file')].sort(), ['f0', 'f1', 'f2']);
+});
+
+test('a second graphic on the same JSON file keeps its own columns, and the first keeps its format', () => {
+  const format = { kind: 'number', locale: 'fi-FI', decimals: 1 };
+  const first = connectMatch('file', { formats: { 'match.home.score': format } });
+  const second = connectMatch('file', { graphic: 'Strap', bindings: first.bindings, stored: first.source.config });
+  assert.equal(second.fence, JSON.stringify(first.source.config));
+  assert.deepEqual(second.source.config.mapping.outputs['match.home.score'].format, format);
+  assert.deepEqual(Object.keys(second.bindings), ['Board', 'Strap']);
+  // Reconnected with nothing touched, the record is the same, in the same order.
+  assert.equal(JSON.stringify(second.source.config), JSON.stringify(first.source.config));
+  const offers = jsonOffers('f1', MATCH, {}, 'file');
+  assert.deepEqual(columnsFor(offers.collections[0], 'lines', undefined, second.source.config.mapping.outputs.scorers), ['name']);
+  assert.deepEqual(connectMatch('file', { graphic: 'Strap', bindings: second.bindings, stored: second.source.config, columns: { f0: ['team'] } }).source.config.mapping.outputs.scorers.columns, [{ from: 'team' }]);
+});
+
+test('a JSON file is followed; half-written, malformed, empty or too deep it writes nothing', async () => {
+  const made = connectMatch('file');
+  const handle = fakeHandle('match.json', JSON.stringify(MATCH));
+  const paths = Object.values(made.bindings.Board);
+  const r = reader(handle, { file: made.source.config, shape: 'values', paths, project: (payload) => evaluate('file', made, payload) });
+  await r.clock.advance(FILE_SETTLE_MS);
+  assert.deepEqual(r.writes, [{ file: { f1: { match: { home: { score: '2.5' }, away: { name: 'Tappara' } }, scorers: 'Aino\nVäinö' } } }]);
+  assert.equal(r.status().state, 'ok');
+
+  for (const [bad, says] of [
+    [JSON.stringify(MATCH).slice(0, 60), /can’t read it as JSON/],
+    ['Name;Value\nHome score;9\n', /can’t read it as JSON/],
+    ['['.repeat(200_000) + ']'.repeat(200_000), /can’t read it as JSON/],
+    ['', /the file is empty/],
+  ]) {
+    handle.save(bad);
+    await r.clock.advance(3 * SHEET_READ_MS);
+    assert.equal(r.writes.length, 1, bad.slice(0, 20));
+    assert.match(r.status().error, says);
+  }
+  // A byte order mark, as Windows programs write one, is not part of the JSON.
+  handle.save('\uFEFF' + JSON.stringify({ ...MATCH, match: { ...MATCH.match, home: { name: 'HIFK', score: 3 } } }));
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { match: { home: { score: '3' } } } } });
+  assert.equal(r.status().state, 'ok');
+  // Valid JSON without a value holds that value, and the line names it.
+  handle.save(JSON.stringify({ scorers: MATCH.scorers }));
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  assert.equal(r.writes.length, 2);
+  assert.match(r.status().problems.join(), /match\.home\.score is not in the JSON/);
+  r.reader.stop();
+});
+
+test('a JSON file set up by a later version is held read-only and writes nothing', () => {
+  const made = connectMatch('file');
+  assert.equal(externalReadOnly(made.source), false);
+  for (const config of [{ ...made.source.config, v: 2 }, { ...made.source.config, mapping: { v: 2 } }]) {
+    const later = { ...made, source: { ...made.source, config } };
+    assert.equal(externalReadOnly(later.source), true);
+    assert.deepEqual(evaluate('file', later).writes, {});
+    assert.equal(evaluate('file', later).problems.length, 1);
+  }
+  // A file is never taken for a connector, which the source route writes for an agent.
+  assert.equal(readExternalRegistration(made.source).ok, false);
+});
+
+test('a page from before JSON files looks for no handle of one, and takes none', () => {
+  const config = fileChoice('match.json', 'json');
+  assert.equal(fileFormatOf('match.JSON'), 'json');
+  assert.equal(fileNameOf(config), 'match.json');
+  // Where the page with sheets and text files looks, and the page before it.
+  assert.ok(!['f1', 'f1:2'].includes(fileHandleKey('f1', config)));
+  assert.match(config.name, />/);
+});
+
+test('one value from a text file holds while the file is written and clears once it stays empty', async () => {
+  const handle = fakeHandle('home_score.txt', '3\n');
+  const r = reader(handle, { shape: 'values', paths: ['file.f1.values.home score'], file: fileChoice('home_score.txt', 'text') });
+  await r.clock.advance(FILE_SETTLE_MS);
+  handle.save('');
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  assert.deepEqual(r.writes, [{ file: { f1: { values: { 'home score': '3' } } } }]);
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { values: { 'home score': '' } } } });
+  r.reader.stop();
+});
+
+test('a .tsv file’s cells are apart at its tabs, whatever else they hold', async () => {
+  const text = 'a, b, c\t1\nd, e, f\t2\n';
+  assert.deepEqual(parseCsvFile(text, 'names.tsv'), [['a, b, c', '1'], ['d, e, f', '2']]);
+  // One without a tab reads as it always has.
+  assert.deepEqual(parseCsvFile('Ann;1\nBo;2\n', 'names.tsv'), [['Ann', '1'], ['Bo', '2']]);
+  // The reader goes by the file's name.
+  const handle = fakeHandle('names.tsv', text);
+  const read = await fileRead({ handle: async () => handle, format: 'csv', name: 'names.tsv', wait: async () => {} }).read(signal());
+  assert.deepEqual(read.rows, [['a, b, c', '1'], ['d, e, f', '2']]);
+});
+
+// ── A file NoaCG Bridge reads ─────────────────────────────────────────────────
+
+/** The Bridge's read route over a file the test changes (cli/src/playout/dataFile.ts). */
+function fakeBridge(body) {
+  const b = { body, modified: 1, running: true, problem: null, sent: 0, asked: [] };
+  b.save = (text) => { b.body = text; b.modified += 1; };
+  b.ask = async (route, ref, known) => {
+    b.asked.push([route, ref]);
+    if (!b.running) return { refused: { error: 'NoaCG Bridge is not running', fix: 'Start NoaCG Bridge to go on reading it.' } };
+    if (b.problem) return { body: { problem: { code: b.problem, detail: 'a reason' } } };
+    const bytes = Buffer.from(b.body);
+    const file = { name: 'ticker.csv', size: bytes.length, modified: b.modified };
+    if (known.size === file.size && known.modified === file.modified) return { body: { file } };
+    b.sent += 1;
+    return { body: { file, bytes: bytes.toString('base64') } };
+  };
+  return b;
+}
+
+test('through the Bridge a file is followed, held while the Bridge is stopped, and followed again; unchanged it sends no bytes (AC-8)', async () => {
+  const bridge = fakeBridge('Järvi\n');
+  const ref = { production: 'show-1', source: 'f1' };
+  const r = reader(bridgeFileHandle(ref, 'ticker.csv', bridge.ask));
+  await r.clock.advance(FILE_SETTLE_MS);
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: 'Järvi' } } }]);
+  assert.deepEqual(bridge.asked[0], ['read', ref]);
+  assert.equal(bridge.sent, 1);
+  await r.clock.advance(3 * SHEET_READ_MS);
+  assert.equal(bridge.sent, 1);
+  assert.equal(r.status().state, 'ok');
+
+  bridge.save('Järvi\nLahti\n');
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: 'Järvi\nLahti' } } });
+  assert.equal(bridge.sent, 2);
+
+  bridge.running = false;
+  bridge.save('Oulu\n');
+  await r.clock.advance(4 * SHEET_READ_MS);
+  assert.equal(r.writes.length, 2);
+  assert.equal(r.status().error, 'NoaCG Bridge is not running');
+  assert.equal(r.status().fix, 'Start NoaCG Bridge to go on reading it.');
+  assert.equal(r.status().stale, true);
+  assert.equal(fileAsk(r.status().error), null);
+
+  bridge.running = true;
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: 'Oulu' } } });
+  assert.equal(r.status().state, 'ok');
+  r.reader.stop();
+});
+
+test('what the Bridge says of a file reads as Chrome’s own answers do', async () => {
+  const bridge = fakeBridge('a\n');
+  const look = fileRead({ handle: async () => bridgeFileHandle({ production: 'p', source: 's' }, 'ticker.csv', bridge.ask), format: 'csv', wait: async () => {} });
+  const signal = AbortSignal.timeout(5000);
+  const says = async (problem) => {
+    bridge.problem = problem;
+    const read = await look.read(signal);
+    assert.equal(read.ok, false);
+    return [fileAsk(read.error), (await look.canRead(signal)) === null];
+  };
+  // Which click it wants, and whether this page is still the one to read it.
+  assert.deepEqual(await says('not-chosen'), ['choose', false]);
+  assert.deepEqual(await says('missing'), ['choose', false]);
+  assert.deepEqual(await says('slow'), [null, false]);
+  assert.deepEqual(await says('busy'), [null, true]);
+  assert.deepEqual(await says('unreadable'), [null, true]);
+  assert.deepEqual(await says('a-later-word'), [null, true]);
+});
+
+test('a starter workbook is read back exactly as it was written, and stays text (#2184)', async () => {
+  const rows = [
+    ['Name', 'Pts', 'Form', ...Array.from({ length: 24 }, (_, i) => `C${i + 4}`)],
+    ['Järvinen & <Sons>', '007', '2-1', '=1+1'],
+    ['  two  spaces ', '', 'line one\nline two', '1e5', 'Team_x0041_', '_x005F_x000a_'],
+  ];
+  const bytes = await xlsxFile(rows);
+  const { rows: back } = await parseXlsx(bytes);
+  const full = (r) => Array.from({ length: 27 }, (_, i) => r[i] ?? '');
+  assert.deepEqual(back.map(full), rows.map(full));
+
+  // Every cell and column is Excel's Text format (49), so a typed "3-2" is not made a date.
+  const zip = await JSZip.loadAsync(bytes);
+  const sheet = await zip.file('xl/worksheets/sheet1.xml').async('string');
+  assert.match(sheet, /<c r="AA1" /);
+  assert.equal((sheet.match(/<c /g) ?? []).length, (sheet.match(/ s="1"/g) ?? []).length);
+  assert.equal((sheet.match(/<col /g) ?? []).length, 27);
+  assert.equal((sheet.match(/ style="1"/g) ?? []).length, 27);
+  assert.match(await zip.file('xl/styles.xml').async('string'), /<xf numFmtId="49"/);
+
+  // A control character would make the file unreadable; an empty graphic still gives a file.
+  assert.deepEqual((await parseXlsx(await xlsxFile([['a\u0007b']]))).rows, [['ab']]);
+  assert.deepEqual((await parseXlsx(await xlsxFile([]))).rows, []);
 });

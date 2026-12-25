@@ -215,6 +215,20 @@ exists for:
     wire format is the contract between them. Each page keeps its own few lines of the
     DECISION (which verb stamps what, before or after the event), since where a page holds its
     field values differs; the pure arithmetic is shared.
+  - **A stop keeps the part of a second already run (#4112).** Dropping it cost half a second a
+    stoppage on average, 30 to 50 seconds over a basketball or ice hockey game. A held value says how
+    far into its second it stands, `"5:23@p700/12:00/12:00"`, the next Start is stamped that much
+    earlier, and only the paint rounds. Readers from before this see a clock held at 5:23. A graphic
+    saved on an older clock is given the current one wherever it runs (`matchClockUpgrade.ts`).
+  - **Interval and Full time hold the wire's clock too (#4114).** They stop the clock in the
+    graphic, so the wire banks the time at that press as it does for Stop. Which events do this is
+    read off the graphic's own machine and code (`matchClockWire.ts` `eventsBesideTheVerbs`), so boards
+    saved earlier are covered and a graphic whose clock runs through its interval is not touched.
+    The graphic's own Stop goes with it, because a board saved before #3196 drops a second Interval
+    pressed without a Resume and would otherwise run on beside a wire that holds it.
+  - **An event that always resets the clock resets the wire's too (#4346)**, a scoreboard's "Next
+    period" for one: read the same way, from every state of the clock's group that is not at the
+    start already. One that resets from some states only is left to a `set` for the clock field.
   - Pinned by `e2e/production-controls.spec.ts` — a real exported package whose renderer is
     reloaded mid-match, asserted against REAL ELAPSED TIME, plus the controller's wire order.
 
@@ -228,6 +242,19 @@ reset the clock sits at the period's starting value and is not running, which is
 fact from being paused mid-period. Without it, starting the second half means reloading the
 graphic. A parallel group's initial state never plays its timeline at `play()`, so arming costs
 nothing on air.
+
+**A Take does not stop or reset the clock (#4164).** The clock runs on through an Out and through a
+second Take, but `play()` rests every group at its initial state, so the buttons said "at period
+start" over a running clock. The clock's runtime (`shared/matchClock.ts`) now moves its group to the
+state that is true: running, or stopped when it is held away from its start. The interval and
+full-time looks go with the states that put them there.
+
+**A countdown that has run out is a stopped clock (#4175).** The clock's state goes to stopped at 0:00,
+and a time typed then is the next period's and waits for Start clock. A time typed before 0:00 still
+corrects a running clock.
+
+**Resume play leads out of Full time too (#4177)**, back to live and in play, for extra time or a Full
+time pressed by mistake. It moves no clock. The status card's Back to live does the same (#4232).
 
 ### Everything a sport differs about is DATA
 
@@ -293,7 +320,7 @@ five types; this file covers what is specific to a live sports graphic.
 | the operator can correct the clock on air | a typed value re-seeds the tick, and counting continues FROM it |
 | a counting-down period stops itself at zero | and restarting a spent clock is a no-op, not negative time |
 | state groups move independently | a score change moves no pointer; three events in one tick land in three groups; the result group refuses a repeat |
-| the status card walks live → interval → full time | and refuses to walk back |
+| the status card walks live → interval → full time | and Back to live leads out of both |
 | the event card holds and clears | `hold` takes it out of the auto-clear timer's reach; `next` clears it |
 | rapid score updates | 40 updates in one tick all land, the last wins, and no score is left frozen mid-pop |
 | long club names | the three fixed strips do not change height AT ALL under a 36-character name; nothing leaves the frame |

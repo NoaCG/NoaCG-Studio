@@ -6,11 +6,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { stopper } from '../dist/playout/stopServer.js';
 
 const ENTRY = fileURLToPath(new URL('../dist/playoutEntry.js', import.meta.url));
 const READY = /Press Ctrl\+C to stop\./;
@@ -77,7 +79,7 @@ async function launchBridge({ keyboard }, port) {
     await exited;
     await rm(dir, { recursive: true, force: true });
   };
-  return { port, child, text: () => text, until, settled, stop };
+  return { port, child, exited, text: () => text, until, settled, stop };
 }
 
 const pair = async (port, code) =>
@@ -90,7 +92,7 @@ test('the window says one line per step, and Enter prints a new link that pairs 
     const window = bridge.text();
     assert.match(window, /1\. Pair your browser with this link\. It works once, within two minutes\./);
     assert.match(window, /To pair another browser, copy the link into it, or press Enter here for a new one\./);
-    assert.match(window, /2\. On that page, enter the IP address of your CasparCG server\./);
+    assert.match(window, /2\. vMix and OBS on this computer connect by themselves\. For CasparCG, enter\s+the IP address of your server on that page\./);
     assert.doesNotMatch(window, /—/, 'no em dash in what an operator reads');
     const first = window.match(/app\?bridge=\d+&code=([0-9a-f]+)/)[1];
 
@@ -115,5 +117,68 @@ test('with no keyboard behind it, the window does not offer Enter', async () => 
     assert.doesNotMatch(bridge.text(), /press Enter/);
   } finally {
     await bridge.stop();
+  }
+});
+
+const opened = (port) =>
+  new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1', () => resolve(socket));
+    socket.on('error', reject);
+  });
+
+test('a stopped Bridge exits while a browser holds a connection it never used', { skip: process.platform === 'win32' && 'a signal there kills the process at once' }, async () => {
+  const bridge = await startBridge({ keyboard: false });
+  const spare = await opened(bridge.port);
+  try {
+    // Answered, so the Bridge has taken the spare connection too, which came before it.
+    assert.equal((await fetch(`http://127.0.0.1:${bridge.port}/health`)).ok, true);
+    bridge.child.kill('SIGTERM');
+    // The spare connection stays open here for as long as the Bridge keeps it.
+    assert.equal(await Promise.race([bridge.exited, new Promise((r) => setTimeout(r, 10_000, 'still running').unref())]), 0);
+  } finally {
+    spare.destroy();
+    await bridge.stop();
+  }
+});
+
+test('a Bridge stopped while a server does not answer finishes that answer first, and a second signal ends it', { skip: process.platform === 'win32' && 'a signal there kills the process at once' }, async () => {
+  const bridge = await startBridge({ keyboard: false });
+  let asked;
+  const reached = new Promise((r) => { asked = r; });
+  const silent = createServer((socket) => { socket.on('error', () => {}); asked(socket); });
+  await new Promise((r) => silent.listen(0, '127.0.0.1', r));
+  try {
+    const code = bridge.text().match(/code=([0-9a-f]+)/)[1];
+    const headers = { Origin: 'https://noacg.studio', 'Content-Type': 'application/json' };
+    const { token } = await (await fetch(`http://127.0.0.1:${bridge.port}/pair`, { method: 'POST', headers, body: JSON.stringify({ code }) })).json();
+    const reply = fetch(`http://127.0.0.1:${bridge.port}/amcp`, { method: 'POST', headers: { ...headers, Authorization: `Bearer ${token}` }, body: JSON.stringify({ target: { adapter: 'casparcg', host: '127.0.0.1', port: silent.address().port }, command: 'VERSION' }) }).then((r) => r.status, () => 'cut');
+    const socket = await reached;
+    bridge.child.kill('SIGTERM');
+    assert.equal(await Promise.race([bridge.exited, new Promise((r) => setTimeout(r, 300, 'waiting'))]), 'waiting');
+    bridge.child.kill('SIGTERM');
+    assert.equal(await bridge.exited, 0);
+    assert.equal(await reply, 'cut');
+    socket.destroy();
+  } finally {
+    silent.close();
+    await bridge.stop();
+  }
+});
+
+test('a stop lets an answer finish, and does not wait for one that never comes', async () => {
+  for (const [graceMs, answers] of [[10_000, true], [50, false]]) {
+    let finish;
+    const asked = new Promise((resolve) => { finish = resolve; });
+    const server = createHttpServer((_req, res) => finish(res));
+    const stop = stopper(server, graceMs);
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const spare = await opened(server.address().port);
+    const reply = fetch(`http://127.0.0.1:${server.address().port}/`).then((r) => r.text(), () => 'cut');
+    const res = await asked;
+    const stopped = new Promise((r) => stop(r));
+    if (answers) res.end('done');
+    assert.equal(await reply, answers ? 'done' : 'cut');
+    await stopped;
+    spare.destroy();
   }
 });

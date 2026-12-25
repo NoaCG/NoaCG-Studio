@@ -49,8 +49,19 @@ select jsonb_build_object(
     'unresolved', count(*), 'new', count(*) filter (where status = 'new'),
     'reviewed', count(*) filter (where status = 'reviewed'), 'oldest', min(created_at))
     from public.user_feedback where status <> 'resolved'),
+  -- The monthly sample of agent-made graphics (0177): counts only, nothing of an item.
+  'review_sample', (select jsonb_build_object(
+    'sampled', count(*),
+    'without_feedback', count(*) filter (where not exists (
+      select 1 from public.agent_review_feedback r where r.item_id = i.id)),
+    'last_drawn', max(i.sampled_at))
+    from public.agent_review_items i where i.sampled_at is not null),
   'ai_results_by_week', coalesce((select jsonb_agg(to_jsonb(r)
     order by week desc, profile, internal, generations desc, reason) from ai_results r), '[]'::jsonb),
+  'unused_files', (select jsonb_build_object('waiting', count(*), 'mb', round(coalesce(sum((o.metadata->>'size')::bigint), 0) / 1048576.0, 1),
+      'due', count(*) filter (where f.since <= now() - interval '30 days'),
+      'last_check', (select c.checked_at from public.unused_files_check c))
+    from public.unused_files f join storage.objects o on o.bucket_id = 'user-assets' and o.name = f.name),
   'operator_changes', coalesce((select jsonb_agg(to_jsonb(a) order by action) from audit a), '[]'::jsonb),
   'disabled_features', (select value from public.system_settings where key = 'disabled_features'),
   'disabled_routes', (select value from public.system_settings where key = 'disabled_routes')

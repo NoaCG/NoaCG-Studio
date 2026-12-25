@@ -118,6 +118,17 @@ test('two stages in one run directory: each tallies alone, over the whole set, a
   assert.equal(ranIn(runDir, 'short-quick-poll.baseline'), false);
 });
 
+test('the intensity set is three short prompts, each plain, turned down and turned up', () => {
+  const ids = setBriefs('intensity').map((b) => b.id);
+  assert.equal(ids.length, 9);
+  for (const id of ids.filter((i) => i.endsWith('-plain'))) {
+    const stem = id.slice(0, -'plain'.length);
+    assert.ok(ids.includes(`${stem}subtle`) && ids.includes(`${stem}impressive`), `${id} has no quieter or stronger pair`);
+  }
+  const short = setBriefs('short').map((b) => b.prompt);
+  for (const b of setBriefs('intensity').filter((x) => x.id.endsWith('-plain'))) assert.ok(short.includes(b.prompt), `${b.id} is not the short set's prompt`);
+});
+
 test('the tuning set is the harness\'s 15 long library briefs, and a stage resumes only as it started', () => {
   const tuning = setBriefs('tuning');
   assert.equal(tuning.length, 15, 'the OGraf brief stays out, as in the harness');
@@ -227,6 +238,12 @@ test('the timer recipe round: five briefs that never name an end time, scored fr
   // A number labelled "End" is a length, not a clock time; a graphic not handed in fails every item.
   assert.equal(scoreCell(CHECKLISTS.timer, { descriptors: [{ label: 'Minutes to end', kind: 'number' }], buttons: [] }).items['target time input'], false);
   assert.equal(scoreCell(CHECKLISTS.timer, null).all, false);
+  // The winner recipe's own names for its inputs and buttons (references/recipes/winner.md).
+  const winner = {
+    descriptors: [{ label: 'What was won', kind: 'text' }, { label: 'Winner', kind: 'text' }, { label: 'Detail', kind: 'text', defaultValue: '' }, { label: 'Picture', kind: 'image', defaultValue: '' }],
+    buttons: [{ event: 'reveal', label: 'Reveal' }, { event: 'hide', label: 'Hide name' }],
+  };
+  assert.equal(scoreCell(CHECKLISTS.winner, winner).all, true);
 });
 
 test('Codex requires a subscription, a fresh directory and one engine per stage', async () => {
@@ -322,4 +339,14 @@ test('Codex counts unchanged images across passes and refuses stale or late view
     assert.deepEqual(during, bytes === 'new' ? ['changed.jpg'] : []);
   }
   assert.deepEqual(inspectedFiles(work, calls.slice(0, 2), views), []);
+  // The picture viewed as changed.jpg stood for kept.jpg too, which still holds it: the last review
+  // says so, and only for the name it was listed under.
+  const outputs = path.join(work, 'outputs', 'coverage');
+  const last = JSON.parse(readFileSync(path.join(outputs, 'review.json'), 'utf8'));
+  writeFileSync(path.join(outputs, 'kept.jpg'), 'old');
+  const kept = (seenAs) => writeFileSync(path.join(outputs, 'review.json'), JSON.stringify({ ...last, frames: [...last.frames, { file: 'kept.jpg', sha256: createHash('sha256').update('old').digest('hex'), seenAs }] }));
+  kept([{ file: 'changed.jpg', ago: 1 }]);
+  assert.deepEqual(inspectedFiles(work, calls, views), ['same.jpg', 'kept.jpg']);
+  kept([{ file: 'same.jpg', ago: 1 }]);
+  assert.deepEqual(inspectedFiles(work, calls, views), ['same.jpg']);
 });

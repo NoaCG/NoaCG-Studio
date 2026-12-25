@@ -44,10 +44,10 @@ export type LivePressIo = {
 };
 
 /** One send's figures on one graphic in the ledger. */
-export type LedgerEntry = { stamp: number; figures: Record<string, string>; landed: boolean; past: Set<string> };
+export type LedgerEntry = { stamp: number; figures: Record<string, string>; landed: boolean; past: Set<string>; /** The cue it was sent for, where the page says. */ cue?: string | null; /** Its row came back (`byValue`). */ heard?: boolean };
 
 /** A command heard back from the log, as the ledger reads it. */
-export type HeardItem = { graphic: string; msg: { t: string; oid?: unknown; data?: unknown; payload?: unknown } };
+export type HeardItem = { graphic: string; msg: { t: string; oid?: unknown; data?: unknown; payload?: unknown; /** The cue its figures were sent for, where the row names one. */ cue?: unknown } };
 
 export type LivePress = {
   /** The press number the next send takes. */
@@ -71,10 +71,16 @@ export type LivePress = {
   own: (graphics: readonly string[], apply: () => void) => void;
   /** Settle what air's record did since last read. */
   account: (graphic: string) => void;
-  /** What a moved field counts from (`fallback` when neither the ledger nor air holds it). */
-  base: (graphic: string, key: string, fallback: string | undefined) => string | undefined;
-  /** The figures no send pressed after `stamp` replaced: what a late answer may still write. */
-  unreplaced: (graphic: string, figures: Record<string, string>, stamp: number) => Record<string, string>;
+  /** What a moved field counts from (`fallback` when neither the ledger nor air holds it). With
+   *  `cue`, only this page's sends for that cue count, then `fallback`, what the page knows was last
+   *  sent for it, before air's, which may hold a figure sent for another cue. */
+  base: (graphic: string, key: string, fallback: string | undefined, cue?: string) => string | undefined;
+  /** Air's figure is this page's own older send, logged after its newer one of that field: no later
+   *  row has moved the field since (`byValue`). */
+  overtaken: (graphic: string, key: string) => boolean;
+  /** The figures no send pressed after `stamp` replaced: what a late answer may still write. With
+   *  `cue`, a send for another cue replaces none of them. */
+  unreplaced: (graphic: string, figures: Record<string, string>, stamp: number, cue?: string) => Record<string, string>;
   /** Capture the cue a live press acts on; `still()` asks again after a wait and calls `refused`
    *  once when the answer is no. `drawn` is the cue the press's selection drew, `named` the one its
    *  key named. */
@@ -131,8 +137,11 @@ export function createLivePress(io: LivePressIo): LivePress {
    *  does; a cue that moved so stands over every field. */
   const seen = new Map<string, AirNow>();
   const entries = (graphic: string) => ledger.get(graphic) || [];
-  const passed = (graphic: string, keys: readonly string[] | null, upTo: number) => {
-    for (const entry of entries(graphic)) if (entry.stamp <= upTo) for (const key of keys || Object.keys(entry.figures)) entry.past.add(key);
+  /** Whether a row's figures can move an entry's: a row sent for one cue leaves what was sent for
+   *  another as it is (#4267). One side naming none says nothing. */
+  const sameCue = (entry: LedgerEntry, cue: unknown) => !cue || !entry.cue || entry.cue === cue;
+  const passed = (graphic: string, keys: readonly string[] | null, upTo: number, cue?: unknown) => {
+    for (const entry of entries(graphic)) if (entry.stamp <= upTo && sameCue(entry, cue)) for (const key of keys || Object.keys(entry.figures)) entry.past.add(key);
   };
   const airNow = (graphic: string): AirNow => {
     const now = io.air(graphic);
@@ -181,13 +190,28 @@ export function createLivePress(io: LivePressIo): LivePress {
    *  order, so it is the oldest send still due for these fields when that send's figures are these;
    *  when they are not, the row answers an older send the ledger already let go, and takes nothing
    *  still due past. With none due, it is another screen's. */
-  const sameFigures = (graphic: string, fields: Record<string, string>) => {
+  const sameFigures = (graphic: string, fields: Record<string, string>, cue: unknown) => {
     const keys = Object.keys(fields);
     for (const e of entries(graphic)) {
-      if (!keys.every((k) => has(e.figures, k)) || keys.every((k) => e.past.has(k))) continue;
+      if (!sameCue(e, cue) || !keys.every((k) => has(e.figures, k)) || keys.every((k) => e.past.has(k))) continue;
       return keys.every((k) => e.figures[k] === String(fields[k])) ? e.stamp : e.stamp - 1;
     }
     return null;
+  };
+  /** Per graphic, the fields whose figure on air is an own older send that a newer one overtook. */
+  const overtook = new Map<string, Set<string>>();
+  const hearOwn = (graphic: string, fields: Record<string, string> | undefined, cue: unknown) => {
+    const late = overtook.get(graphic) || new Set<string>();
+    overtook.set(graphic, late);
+    if (!fields) return late.clear();
+    const keys = Object.keys(fields);
+    keys.forEach((key) => late.delete(key));
+    const at = entries(graphic).filter((e) => !e.heard && sameCue(e, cue) && keys.length > 0 && keys.every((k) => has(e.figures, k) && e.figures[k] === String(fields[k])))[0];
+    if (!at) return;
+    at.heard = true;
+    const aired = io.air(graphic).aired;
+    for (const key of keys)
+      if (entries(graphic).some((n) => n.heard && n.stamp > at.stamp && has(n.figures, key) && n.figures[key] === aired[key] && aired[key] !== at.figures[key])) late.add(key);
   };
   const hear = (items: readonly HeardItem[], claimed?: (msg: unknown) => boolean) => {
     // Before any of them: the page applies them all after this returns, so what they will leave on
@@ -201,12 +225,13 @@ export function createLivePress(io: LivePressIo): LivePress {
       // nothing, and says only that it committed: older own sends are past it. A stop clears the
       // record, every field.
       const fields = figuresOf(item.msg);
+      if (io.byValue && (fields || item.msg.t === 'stop')) hearOwn(item.graphic, fields, item.msg.cue);
       const id = oidOf(item.msg);
       const known = id === null ? undefined : ownFigures.get(id);
-      const ownStamp = known && known.graphic === item.graphic ? known.stamp : id === null && io.byValue && fields ? sameFigures(item.graphic, fields) : null;
+      const ownStamp = known && known.graphic === item.graphic ? known.stamp : id === null && io.byValue && fields ? sameFigures(item.graphic, fields, item.msg.cue) : null;
       const applied = !!claimed && !!claimed(item.msg);
       if ((!fields && item.msg.t !== 'stop') || (applied && ownStamp === null)) continue;
-      passed(item.graphic, fields ? Object.keys(fields) : null, ownStamp === null ? Infinity : applied ? ownStamp - 1 : ownStamp);
+      passed(item.graphic, fields ? Object.keys(fields) : null, ownStamp === null ? Infinity : applied ? ownStamp - 1 : ownStamp, fields ? item.msg.cue : undefined);
       if (!applied) taken.push({ graphic: item.graphic, fields });
     }
     return () => {
@@ -222,16 +247,17 @@ export function createLivePress(io: LivePressIo): LivePress {
     const was = seen.get(graphic) || airNow(graphic);
     seen.set(graphic, { aired: was.aired, cue });
   };
-  const base = (graphic: string, key: string, fallback: string | undefined) => {
+  const base = (graphic: string, key: string, fallback: string | undefined, cue?: string) => {
     account(graphic);
-    const carrying = entries(graphic).filter((e) => has(e.figures, key));
+    const carrying = entries(graphic).filter((e) => has(e.figures, key) && (cue === undefined || e.cue === cue));
     const last = carrying[carrying.length - 1];
     if (last && !(last.landed && last.past.has(key))) return last.figures[key];
+    if (cue !== undefined && fallback !== undefined) return fallback;
     const aired = io.air(graphic).aired;
     return aired && has(aired, key) && aired[key] !== undefined ? aired[key] : fallback;
   };
-  const unreplaced = (graphic: string, figures: Record<string, string>, stamp: number) => {
-    const newer = entries(graphic).filter((e) => e.landed && e.stamp > stamp);
+  const unreplaced = (graphic: string, figures: Record<string, string>, stamp: number, cue?: string) => {
+    const newer = entries(graphic).filter((e) => e.landed && e.stamp > stamp && sameCue(e, cue));
     const out: Record<string, string> = {};
     for (const key in figures) if (has(figures, key) && !newer.some((e) => has(e.figures, key))) out[key] = figures[key];
     return out;
@@ -377,7 +403,7 @@ export function createLivePress(io: LivePressIo): LivePress {
     const figures: Record<string, string> = {};
     const was: Record<string, unknown> = {};
     for (const p of rides.get(cue) || []) {
-      const kept = unreplaced(p.graphic, p.moved, p.stamp);
+      const kept = unreplaced(p.graphic, p.moved, p.stamp, cue);
       for (const key in kept) {
         if (!has(kept, key) || !untyped(p.was, key)) continue;
         figures[key] = kept[key];
@@ -399,6 +425,7 @@ export function createLivePress(io: LivePressIo): LivePress {
     own,
     account,
     base,
+    overtaken: (graphic, key) => (overtook.get(graphic) || new Set()).has(key),
     unreplaced,
     instance,
     after,

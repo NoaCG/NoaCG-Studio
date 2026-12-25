@@ -17,6 +17,7 @@ import {
   controlOutputReportSeq,
   controlOutputResolve,
   controlOutputCheckin,
+  controlOutputScene,
   controlOutputSeen,
   controlOutputTail,
   controlOutputTailSeq,
@@ -75,7 +76,7 @@ import { airWhenSettled } from './catchUp';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
 import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
-import { createCheckin, createCheckinPace, keptActivity, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
+import { createCheckin, createCheckinPace, keptActivity, keptInstances, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
 import { createVersionCheck, type VersionCheck } from './versionCheck';
 import { readPublishedViaWorker } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
@@ -87,6 +88,7 @@ import { ENTRANCE_MS, HELD_PER_GRAPHIC, HELD_PER_OUTPUT, afterOutcome, compact, 
 import { epochTag, listed, type HeldEntry, type RunReport } from '../control/runReport';
 import { drawTag, settledStart, withSettled } from './settled';
 import { CATCH_UP_TIMING, readGraphic, stoodStill, wait } from './catchUp';
+import { createObsRoad } from './obsRoad';
 import { createObsReport, obsState, sceneParam, scopePayload } from './sceneScope';
 import type { OutputPayload } from '../control/hostedControl';
 import { sceneLinkName, type SceneReport } from '../control/livePath';
@@ -96,7 +98,7 @@ import type { ControlMessage } from '../control/controlModel';
 import { createSoundBudget } from '../assets/soundBudget';
 import { publishedSoundLoader } from '../backend/productionAudio';
 import { publishedOgrafBase } from '../backend/productionOgraf';
-import { isOgrafInstance, ografCheck } from '../control/ografOutcome';
+import { ografCheck } from '../control/ografOutcome';
 import { bootGap, heldActions, heldSteps, ografRestore, readPastGate, RESTORE_STEPS_MAX, UNKNOWN_ACTED } from '../control/ografRecovery';
 import { installE2eModules } from '../app/e2eModules';
 
@@ -211,6 +213,13 @@ async function boot(): Promise<void> {
     unavailable('no-token');
     return;
   }
+  // THE INSTANCES THIS TAB'S PREVIOUS DOCUMENT HAD MOUNTED (E3.2b, AC-3): a package mounted again
+  // here names the one it replaced, so a report that old instance still had on its way when the
+  // output reloaded is refused, by the pages (control/ografOutcome.ts `acceptOutcome`) and where it
+  // is stored (migration 0193). Read before anything is awaited: a duplicated tab drops its copy here,
+  // before it could reload itself and take the copy for its own.
+  const instancesKey = `noacg-ograf-instances:${outputSlug}`;
+  const ografReplaced = keptInstances(instancesKey);
   if (!isBackendConfigured()) {
     unavailable('offline');
     return;
@@ -304,11 +313,25 @@ async function boot(): Promise<void> {
   if (scene !== null) resolved.output = payload;
   /** Where OBS has this browser source (R8), from its own events; unknown until the first. */
   // OBS's events folded, and reported through Presence (./sceneScope.ts `createObsReport`): where
-  // OBS has the source goes out at once, the walk-through's scenes in their turn. `presence` is
-  // joined below, before any listener that feeds this.
+  // OBS has the source goes out at once (./obsRoad.ts), the walk-through's scenes in their turn.
+  // `presence` is joined below, before any listener that feeds this.
+  /** An operator page from before the broadcast is open: it reads positions from Presence alone. */
+  let deafOperator = false;
+  const obsRoad = createObsRoad({
+    send: () => {
+      const obs = obsState(obsReport.where());
+      if (scene === null || !obs) return Promise.resolve('failed' as const);
+      return controlOutputScene(outputSlug, { id: liveInstanceId(), scene: scene.slice(0, 80), obs, l: bootMark, n: obsReport.changes() });
+    },
+    touch: (urgent) => presence.touch(urgent),
+    heardByAll: () => !deafOperator,
+    now: () => Date.now(),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  });
   const obsReport = createObsReport({
     now: () => Date.now(),
-    touch: (urgent) => presence.touch(urgent),
+    touch: (urgent) => (urgent ? obsRoad.changed() : presence.touch()),
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     onHeard: (w) => dbg('obs', `${obsState(w) ?? 'unknown'}${w.last !== undefined ? ` · last on program in ${w.last}` : ''}`),
@@ -324,24 +347,13 @@ async function boot(): Promise<void> {
       ...(obsWhere.last !== undefined ? { last: obsWhere.last } : {}),
       ...(obsWhere.seen?.length ? { seen: obsWhere.seen } : {}),
       k: sceneScopeDigest(sceneKeys),
+      l: bootMark,
+      n: obsReport.changes(),
     };
   };
   const soundBudget = createSoundBudget();
   let programAudioVersion = payload.ver?.h ?? '';
   const audio = (payload: OutputPayload) => ({ soundBudget, loadSound: publishedSoundLoader(outputSlug,payload.ver?.h ?? '') });
-  // THE INSTANCES THIS TAB'S PREVIOUS DOCUMENT HAD MOUNTED (E3.2b, AC-3): a package mounted again
-  // here names the one it replaced, so a report that old instance still had on its way when the
-  // output reloaded is refused by the pages (control/ografOutcome.ts `acceptOutcome`).
-  const instancesKey = `noacg-ograf-instances:${outputSlug}`;
-  const ografReplaced: Record<string, string> = {};
-  try {
-    const held: unknown = JSON.parse(sessionStorage.getItem(instancesKey) ?? '{}');
-    if (held && typeof held === 'object' && !Array.isArray(held)) {
-      for (const [key, i] of Object.entries(held)) if (isOgrafInstance(i)) ografReplaced[key] = i;
-    }
-  } catch {
-    // No session storage (a locked-down browser source): nothing is named, and nothing breaks.
-  }
   /** Per graphic, the digest of the design its place was sent for: a design that takes over later
    *  under the same place does not change it. */
   const placedOn = new Map<string, string>();
@@ -538,6 +550,7 @@ async function boot(): Promise<void> {
     // PREPARE FOR LIVE's request rides the production page's own entry (R4): acted on once, in its
     // turn, and only ever onto what the server holds (./prepare.ts).
     onPeers: (peers) => {
+      deafOperator = peers.some((peer) => peer.kind === 'operator' && !peer.pos);
       for (const peer of peers) if (peer.kind === 'operator' && peer.surface === 'production' && peer.prep) preparer.request(peer.prep);
     },
     onStatus: (status) => {
@@ -1076,8 +1089,8 @@ async function boot(): Promise<void> {
   // machine; the stamp itself carries it (control/matchClockWire.ts).
   const speakingClocks = new Map<string, SpeakingClockPair>();
   /** What clocks a graphic's body runs: read again whenever a new body takes over. */
-  function learnClocks(spec: { key: string; html: string }): void {
-    const clock = clockSpecFromHtml(spec.html);
+  function learnClocks(spec: { key: string; html: string; js: string }): void {
+    const clock = clockSpecFromHtml(spec.html, spec.js);
     if (clock) clockSpecs.set(spec.key, clock);
     else clockSpecs.delete(spec.key);
     const speaking = speakingClocksFromHtml(spec.html);
@@ -1254,6 +1267,7 @@ async function boot(): Promise<void> {
       // hands it the values held above, and this play is its entrance.
       if (msg.t === 'play') swapper.beforePlay(row.graphic);
       stage.apply(row.graphic, msg.t === 'event' ? { ...msg, at: rowInstant(row.created_at, rowNow) } : msg, at);
+      if (effect?.press) stage.apply(row.graphic, { t: 'event', event: effect.press }, at);
       if (msg.t === 'play') countPlay();
       if (msg.t === 'stop') countStop();
     }

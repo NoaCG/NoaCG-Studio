@@ -80,12 +80,16 @@ export interface CoveragePlan {
   headingProblem?: string;
   /** The data each value set airs, by name. */
   valueSets: Record<string, Record<string, string>>;
+  /** The value set the presses, steps, updates and Out are shot with. */
+  worked: string;
   grounds: Ground[];
   renders: CoverageRender[];
   /** What the plan had to decide that a reader should know (an unmapped stress key, a picture). */
   notes: string[];
   /** Where each stress key's value went in the long frames, keyed as the stress gave it. */
   placement: Record<string, StressPlacement>;
+  /** The fields a picture check loads its stand-ins in; none for a sponsor row, which has its own. */
+  pictureKeys: string[];
 }
 
 /** Where a stress value went: the field id and the rule that put it there (`id`: the key is that
@@ -108,6 +112,9 @@ export interface CoverageInput {
   stepCount: number;
   /** A brief's stress values: field ids, or `f0`, `f1`... in field order; `logo`, `background`. */
   stress?: Record<string, string>;
+  /** Values the graphic holds while it is worked (`--data`), over the sample: a winner left empty
+   *  in the sample on purpose is there when Reveal is pressed (#769). */
+  pressed?: Record<string, string>;
 }
 
 const TEXT = new Set(['textfield', 'textarea']);
@@ -123,12 +130,37 @@ export function fixtureLogo(polarity: 'bright' | 'dark'): string {
   return svgDataUri(svg);
 }
 
-/** A stand-in photo for an image field nobody filled: a mid-tone square with a dark head and
- *  shoulders and a light rim, so it reads on the video ground and the light one alike. */
-export function fixturePhoto(): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="#7d8fa6"/><circle cx="200" cy="160" r="78" fill="#1d2633"/><path d="M60 400 C70 290 130 250 200 250 C270 250 330 290 340 400 Z" fill="#1d2633"/><rect x="6" y="6" width="388" height="388" fill="none" stroke="#f2f4f7" stroke-width="12"/></svg>`;
+/** A stand-in photo for an image field nobody filled: hills in haze under an evening sky, edge to
+ *  edge. It has to read as a photograph: a flat figure in a light border read as a missing image,
+ *  and reviewers failed graphics whose picture slot worked (#4077). The title inside the file says
+ *  whose it is, and names the field it fills, so two slots never hold the same picture. */
+export function fixturePhoto(key = '', width = 1000, height = 1000): string {
+  const x = (share: number) => Math.round(width * share);
+  const y = (share: number) => Math.round(height * share);
+  const ridge = (base: number, seed: number) => {
+    const at = (i: number) => (Math.sin(i * 2.1 + seed) + Math.sin(i * 0.9 + seed * 3)) * 0.035;
+    const curve = Array.from({ length: 12 }, (_, i) => `S${x((i - 0.5) / 11)} ${y(base + at(i) * 0.9)} ${x(i / 11)} ${y(base + at(i))}`).join('');
+    return `M${x(-0.1)} ${height}V${y(base)}${curve}H${x(1.1)}V${height}Z`;
+  };
+  const noise = (across: number, down: number, seed: number) =>
+    `<feTurbulence type="fractalNoise" baseFrequency="${(across / width).toFixed(5)} ${(down / height).toFixed(5)}" numOctaves="5" seed="${seed}"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><title>noacg coverage test photo ${safe(key, '')}</title><defs>`
+    + '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f79a8"/><stop offset=".45" stop-color="#c9b8ae"/><stop offset=".62" stop-color="#f4cf9c"/></linearGradient>'
+    + '<linearGradient id="field" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5c6b45"/><stop offset="1" stop-color="#2c3a24"/></linearGradient>'
+    + '<radialGradient id="sun"><stop offset="0" stop-color="#fffbe6"/><stop offset=".12" stop-color="#ffeebc"/><stop offset="1" stop-color="#ffd890" stop-opacity="0"/></radialGradient>'
+    + `<filter id="clouds" x="0" y="0" width="1" height="1">${noise(3, 11, 4)}<feColorMatrix values="0 0 0 0 1 0 0 0 0 .95 0 0 0 0 .9 1.9 0 0 0 -.8"/></filter>`
+    + `<filter id="trees">${noise(14, 14, 7)}<feDisplacementMap in="SourceGraphic" scale="${y(0.09)}" xChannelSelector="R" yChannelSelector="G"/><feGaussianBlur stdDeviation="${(Math.max(width, height) / 700).toFixed(2)}"/></filter>`
+    + `<filter id="grass" x="0" y="0" width="1" height="1">${noise(40, 60, 9)}<feColorMatrix values="0 0 0 0 .08 0 0 0 0 .1 0 0 0 0 .04 1.6 0 0 0 -.55"/><feComposite in2="SourceGraphic" operator="in"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode/></feMerge></filter></defs>`
+    + `<rect width="${width}" height="${height}" fill="url(#sky)"/><rect width="${width}" height="${y(0.6)}" filter="url(#clouds)" opacity=".75"/><circle cx="${x(0.64)}" cy="${y(0.5)}" r="${Math.round(Math.min(width, height) * 0.42)}" fill="url(#sun)"/>`
+    + `<g filter="url(#trees)"><path d="${ridge(0.58, 1)}" fill="#c3aca4"/><path d="${ridge(0.64, 4)}" fill="#93908f"/><path d="${ridge(0.7, 2.4)}" fill="#5f6a62"/></g><path d="${ridge(0.8, 5.2)}" fill="url(#field)" filter="url(#grass)"/></svg>`;
   return svgDataUri(svg);
 }
+
+/** The shapes a real picture arrives in: a film still or a press photo, and a phone portrait. */
+export const PICTURE_SHAPES = [
+  { name: 'wide', words: '16:9', width: 1600, height: 900 },
+  { name: 'tall', words: 'tall 9:16', width: 900, height: 1600 },
+] as const;
 
 /** A filelist field that holds a picture: no extension named, or an image one. A filelist can
  *  also list video or audio, which a picture would break rather than fill. */
@@ -143,22 +175,36 @@ function holdsPictures(extension: string | undefined): boolean {
     .every((ext) => PICTURE_EXTENSIONS.has(ext.replace(/^\./, '')));
 }
 
+const LETTER = /\p{L}/u;
+/** At least two words, so a name or a title and not a code. */
+const isWords = (cell: string) => cell.split(/\s+/).filter((word) => LETTER.test(word)).length > 1;
+
 /** `value` grown to `factor` times its length, and to at least `min` characters, by repeating its
- *  words, ending on a whole word. */
+ *  words and closing on its own last word. A value that just stopped ("...a question for the") read
+ *  as cut off in a frame that showed all of it, so reviewers failed graphics that held every word. */
 export function longer(value: string, factor = LONG_FACTOR, min = 0): string {
   if (value.includes('\n')) return value.split('\n').map((line) => longer(line, factor)).join('\n');
   // A `Label | value` line grows its label, to at least a label an operator might really type: a
   // runtime reads the cells after the first as numbers or codes, a long number column shows no
-  // long label, and a one-word sample (`Yes`) grown 1.7 times still fits any row (#1246).
-  const cell = value.indexOf('|');
-  if (cell > 0 && value.slice(0, cell).trim()) return `${longer(value.slice(0, cell), factor, LONG_LABEL_MIN)} ${value.slice(cell).trim()}`;
+  // long label, and a one-word sample (`Yes`) grown 1.7 times still fits any row (#1246). A later
+  // cell of several words is a title or a name and grows too; a line that opens with a time or a
+  // number keeps it and grows what it stands before (#769).
+  const cells = value.split('|');
+  if (cells.length > 1 && cells[0].trim()) {
+    const label = [LETTER.test(cells[0]) ? 0 : -1, cells.findIndex(isWords), cells.findIndex((c) => LETTER.test(c)), 0].find((i) => i >= 0);
+    return cells
+      .map((c, i) => (i === label ? longer(c, factor, LONG_LABEL_MIN) : i > 0 && isWords(c) ? longer(c, factor) : c.trim()))
+      .join(' | ')
+      .trimEnd();
+  }
   const text = value.trim();
   if (!text) return 'A long value that fills the line';
   const target = Math.max(Math.ceil(text.length * factor), min);
   const words = text.split(/\s+/);
   let out = text;
-  for (let i = 0; out.length < target; i++) out += ` ${words[i % words.length]}`;
-  return out;
+  const last = words[words.length - 1];
+  for (let i = 0; out.length + last.length + 1 < target; i++) out += ` ${words[i % words.length]}`;
+  return out.endsWith(last) && out.length >= target ? out : `${out} ${last}`;
 }
 
 /** A list `value` filled to `items` lines, or null when it is no list (one line) or already
@@ -329,11 +375,16 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   // An image field nobody filled (a guest photo, a sponsor logo) would be empty in every frame,
   // so the look with a picture was never shown (issue #769, the lower-third trial). The long set
   // shows a stand-in photo there, or numbered marks to distinguish the sponsors.
+  const stoodIn: string[] = [];
   for (const key of imageKeys) {
     if (sponsorStrip) {
       if (!long[key]?.trim()) long[key] = svgDataUri(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="white"/><text x="100" y="80" text-anchor="middle" font-size="80">${sponsors.indexOf(key) + 1}</text></svg>`);
-    } else if (!long[key] && stress[key] === undefined && holdsPictures(byKey.get(key)?.extension)) long[key] = fixturePhoto();
+    } else if (!long[key] && stress[key] === undefined && holdsPictures(byKey.get(key)?.extension)) {
+      long[key] = fixturePhoto(key);
+      stoodIn.push(byKey.get(key)?.title || key);
+    }
   }
+  if (stoodIn.length) notes.push(`the landscape photo in ${stoodIn.join(', ')} is coverage's own test picture, shown in the long frames because the field is empty`);
   // A number nobody has entered (a judge who has not scored) is empty too: a design that must
   // not air it as 0 is shown doing so (#3213).
   const numberKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === NUMBER);
@@ -404,7 +455,8 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
         name: `${values}-${ground}`,
         ...settled(values),
         ground,
-        state: 'on air, settled',
+        // The first text stays, so the frame says which: read as "empty values", a full list looked wrong.
+        state: values === 'empty' && empty[first] ? `on air, settled, every value but ${byKey.get(first)?.title || first} taken out` : 'on air, settled',
         ops: [],
         ...(values === 'long' && ground === 'video' ? { crops: [...textKeys, ...imageKeys] } : {}),
         ...(values === 'most' && ground === 'video' ? { crops: listKeys } : {}),
@@ -412,12 +464,17 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
     }
   }
   renders.push({ name: 'take', values: 'sample', ground: 'video', state: 'the Take', ops: [], offsets: [...strip, LATER_MS] });
+  // After the Take the graphic is worked with the values an operator would have filled in.
+  if (input.pressed) valueSets.pressed = { ...sample, ...input.pressed };
+  const worked = input.pressed ? 'pressed' : 'sample';
+  const longAt = (key: string) =>
+    input.pressed?.[key] !== undefined && stress[key] === undefined && TEXT.has(byKey.get(key)?.ftype ?? '') ? longer(input.pressed[key]) : long[key];
   for (const button of input.buttons) {
-    renders.push({ name: `event-${safe(button.event, 'x')}`, values: 'sample', ground: 'video', state: `${button.label || button.event} after the Take`, ops: [{ kind: 'event', event: button.event }], offsets: [...strip, LATER_MS] });
+    renders.push({ name: `event-${safe(button.event, 'x')}`, values: worked, ground: 'video', state: `${button.label || button.event} after the Take`, ops: [{ kind: 'event', event: button.event }], offsets: [...strip, LATER_MS] });
   }
   const steps = input.stepCount === -1 ? 3 : Math.min(Math.max(input.stepCount, 1), MAX_NEXT_STEPS + 1);
   for (let k = 1; k < steps; k++) {
-    renders.push({ name: `next-${k + 1}`, values: 'sample', ground: 'video', state: `step ${k + 1} through Next`, ops: Array.from({ length: k }, () => ({ kind: 'next' }) as FrameOp), offsets: strip });
+    renders.push({ name: `next-${k + 1}`, values: worked, ground: 'video', state: `step ${k + 1} through Next`, ops: Array.from({ length: k }, () => ({ kind: 'next' }) as FrameOp), offsets: strip });
   }
   // The end of the default path: a reveal graphic shows its values only there, so the long and
   // the empty values are shot there too, and Out and a second Take start from it (#3213).
@@ -432,24 +489,25 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
       }
     }
   }
-  if (first) renders.push({ name: 'update', values: 'sample', ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
+  if (first) renders.push({ name: 'update', values: worked, ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: longAt(first) }], offsets: strip });
   // The values that change on air in a poll, a score or a ticker: each list and number, updated
   // at the end of the path, where a reveal graphic shows them (#3582).
   // A first text that is a list of numbers (a poll result's options) is in it too: its update
   // above only grows the labels.
   const live = dataKeys
-    .filter((k) => byKey.get(k)?.ftype === NUMBER || (byKey.get(k)?.ftype === 'textarea' && (sample[k] ?? '').trim().includes('\n')))
-    .map((key) => ({ key, title: byKey.get(key)?.title || key, value: updated(sample[key] ?? '', byKey.get(key)?.ftype ?? '', long[key] ?? '') }))
-    .filter(({ key, value }) => key !== first || value !== long[key]);
+    .filter((k) => byKey.get(k)?.ftype === NUMBER || (byKey.get(k)?.ftype === 'textarea' && (valueSets[worked][k] ?? '').trim().includes('\n')))
+    .map((key) => ({ key, title: byKey.get(key)?.title || key, value: updated(valueSets[worked][key] ?? '', byKey.get(key)?.ftype ?? '', longAt(key) ?? '') }))
+    .filter(({ key, value }) => key !== first || value !== longAt(key));
   const room = MAX_UPDATES - (first ? 1 : 0);
   for (const { key, value, title } of live.slice(0, room)) {
-    renders.push({ name: `update-${safe(key, 'x')}`, values: 'sample', ground: 'video', state: `an Update of ${title}${steps > 1 ? ` at ${end}` : ''}`, ops: [...path, { kind: 'set', key, value }], offsets: strip });
+    renders.push({ name: `update-${safe(key, 'x')}`, values: worked, ground: 'video', state: `an Update of ${title}${steps > 1 ? ` at ${end}` : ''}`, ops: [...path, { kind: 'set', key, value }], offsets: strip });
   }
   if (live.length > room) notes.push(`no update shot of ${live.slice(room).map((u) => u.title).join(', ')}: coverage updates at most ${MAX_UPDATES} fields`);
-  renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
-  if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
-  renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
-  return { valueSets, grounds, renders, notes, placement, ...(headingProblem ? { headingProblem } : {}) };
+  renders.push({ name: 'out', values: worked, ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
+  if (steps > 1) renders.push({ name: 'out-end', values: worked, ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
+  renders.push({ name: 'take-2', values: worked, ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
+  const pictureKeys = sponsorStrip ? [] : imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension));
+  return { valueSets, worked, grounds, renders, notes, placement, pictureKeys, ...(headingProblem ? { headingProblem } : {}) };
 }
 
 /** Whether a render settles in a state no other frame shows: after an action, a step, the

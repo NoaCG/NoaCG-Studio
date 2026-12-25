@@ -1,18 +1,38 @@
 // WHERE A LOCAL FILE SOURCE'S HANDLE LIVES (issue #2184): this browser's IndexedDB, keyed by the
-// source's id. A FileSystemFileHandle can be stored there and nowhere else (it is not JSON), and it
+// source (`fileHandleKey` in ./fileSource.ts). A FileSystemFileHandle can be stored there and nowhere else (it is not JSON), and it
 // belongs to this browser on this computer, so it never travels with the production. Another
 // computer opening the production finds no handle and says "Choose the file on this computer".
 //
 // Everything here fails soft: a browser that refuses IndexedDB still reads the file for as long as
 // the page stays open (the handle is also kept in memory), and only a reload then asks for it again.
 
-import { FILE_PICKER_TYPES, fileFormatOf, type FileFormat, type FileHandleLike } from './fileSource';
+//
+// A file NoaCG Bridge reads (./bridgeFile.ts) has no handle: what is kept is that this browser reads
+// that source of that production through the Bridge. The link chosen last is the one in use.
+
+import { bridgeFileHandle, type BridgeFileHandle } from './bridgeFile';
+import { FILE_PICKER_TYPES, fileFormatOf, fileHandleKey, fileNameOf, type FileChoice, type FileFormat, type FileHandleLike } from './fileSource';
+import { askDataFile, bridgeReadsFiles } from './playoutLink';
 
 /** Persisted name: never rename (src rule `model/never-rename-persisted-deployed-identifiers-storage`). */
 const DB = 'spx-gfx-file-handles';
 const STORE = 'handles';
 
 const memory = new Map<string, FileHandleLike>();
+
+/** A file source of a production, as much of it as its link needs. */
+export interface LinkedFile {
+  production: string;
+  id: string;
+  config: FileChoice;
+}
+
+/** Under the production too, because the Bridge keeps a choice for each. An id has no colon. */
+const bridgePrefix = (production: string) => `bridge:${production}:`;
+/** A JSON file's, which an earlier page would read as a CSV: it does not look here. */
+const jsonPrefix = (production: string) => `bridge-json:${production}:`;
+const bridgeKey = (file: LinkedFile) => (file.config.format === 'json' ? jsonPrefix : bridgePrefix)(file.production) + file.id;
+const isBridge = (handle: FileHandleLike): handle is BridgeFileHandle => 'bridge' in handle;
 
 /** Whether this browser can link a local file (Chrome and Edge on a computer; not Firefox or Safari). */
 export function canPickFiles(): boolean {
@@ -43,11 +63,21 @@ async function run<T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => 
   }
 }
 
-/** Keep a source's handle. False when only this page holds it (storage refused). */
-export async function saveFileHandle(sourceId: string, handle: FileHandleLike): Promise<boolean> {
-  memory.set(sourceId, handle);
+/** Keep how this browser reads a source. False when only this page holds it (storage refused). */
+export async function saveFileHandle(file: LinkedFile, handle: FileHandleLike): Promise<boolean> {
+  const mine = bridgeKey(file);
+  if (!isBridge(handle)) {
+    // Not used from here on, whether or not the Bridge is there to be told.
+    const noted = memory.delete(mine) || Boolean(await run('readonly', (s) => s.get(mine)).catch(() => undefined));
+    if (noted) {
+      await run('readwrite', (s) => s.put({ at: Date.now(), dropped: true }, mine)).catch(() => undefined);
+      void forgetBridgeFile(file.production, file.id);
+    }
+  }
+  const key = isBridge(handle) ? mine : fileHandleKey(file.id, file.config);
+  memory.set(key, handle);
   try {
-    await run('readwrite', (s) => s.put(handle, sourceId));
+    await run('readwrite', (s) => s.put(isBridge(handle) ? { at: Date.now() } : handle, key));
     return true;
   } catch {
     return false;
@@ -55,19 +85,86 @@ export async function saveFileHandle(sourceId: string, handle: FileHandleLike): 
 }
 
 /** A source's handle in this browser, or null. */
-export async function loadFileHandle(sourceId: string): Promise<FileHandleLike | null> {
-  const held = memory.get(sourceId);
+export async function loadFileHandle(file: LinkedFile): Promise<FileHandleLike | null> {
+  const key = fileHandleKey(file.id, file.config);
+  const mine = bridgeKey(file);
+  const held = memory.get(mine) ?? memory.get(key);
   if (held) return held;
   try {
-    const handle = (await run('readonly', (s) => s.get(sourceId))) as FileHandleLike | undefined;
-    if (handle) memory.set(sourceId, handle);
+    const through = (await run('readonly', (s) => s.get(mine))) as BridgeNote | undefined;
+    if (through && !through.dropped) {
+      const handle = bridgeFileHandle({ production: file.production, source: file.id }, fileNameOf(file.config), askDataFile);
+      memory.set(mine, handle);
+      return handle;
+    }
+    const handle = (await run('readonly', (s) => s.get(key))) as FileHandleLike | undefined;
+    if (handle) memory.set(key, handle);
     return handle ?? null;
   } catch {
     return null;
   }
 }
 
-/** Open Chrome's picker for one CSV or .xlsx file. Null when the operator cancelled. */
+/** Have the Bridge forget a source's file, and this browser that it read it there. The note stays
+ *  until the Bridge has answered, so a Bridge that is not running is asked again later. `chosen`: a
+ *  file was chosen there and never connected, so there is no note of it. */
+export async function forgetBridgeFile(production: string, source: string, chosen = false): Promise<void> {
+  const keys = [bridgePrefix(production) + source, jsonPrefix(production) + source];
+  let noted = false;
+  for (const key of keys) noted = memory.delete(key) || Boolean(await run('readonly', (s) => s.get(key)).catch(() => undefined)) || noted;
+  if (!noted && !chosen) return;
+  if ('refused' in (await askDataFile('forget', { production, source }))) return;
+  for (const key of keys) await run('readwrite', (s) => s.delete(key)).catch(() => undefined);
+}
+
+/** What is kept under a Bridge key. `dropped`: the browser reads the source itself now, and the Bridge is
+ *  still to be told to forget its file. */
+interface BridgeNote {
+  at: number;
+  dropped?: true;
+}
+
+/** A source just being connected is noted here a moment before the production holds it. */
+const CONNECTING_MS = 60_000;
+
+/** Forget the Bridge's files of a production's sources that are gone. `had`: the sources this page has
+ *  seen in it, whose going is a disconnection however new they were; absent, the production itself is gone. */
+export async function tidyBridgeFiles(production: string, sources: ReadonlySet<string>, had?: ReadonlySet<string>): Promise<void> {
+  const prefixes = [bridgePrefix(production), jsonPrefix(production)];
+  const keys = await run('readonly', (s) => s.getAllKeys()).catch(() => []);
+  for (const key of keys) {
+    if (typeof key !== 'string') continue;
+    const prefix = prefixes.find((p) => key.startsWith(p));
+    if (prefix === undefined) continue;
+    const source = key.slice(prefix.length);
+    const note = (await run('readonly', (s) => s.get(key)).catch(() => undefined)) as BridgeNote | undefined;
+    if (!note || (sources.has(source) && !note.dropped)) continue;
+    if (!had || note.dropped || had.has(source) || Date.now() - note.at > CONNECTING_MS) await forgetBridgeFile(production, source);
+  }
+}
+
+export { bridgeReadsFiles };
+
+const KINDS = FILE_PICKER_TYPES.flatMap((t) => Object.values(t.accept).flat().map((ext) => ext.slice(1)));
+
+/** Have the Bridge open Windows' file window for one source, with `name` for a file of that name only.
+ *  Null when the operator cancelled. `bridge: false` says the Bridge cannot do it now. */
+export async function pickBridgeFile(
+  production: string, source: string, o: { name?: string; leave?: AbortSignal } = {},
+): Promise<{ handle: FileHandleLike; format: FileFormat } | { error: string; bridge?: false } | null> {
+  const ref = { production, source };
+  const answer = await askDataFile('choose', ref, { kinds: KINDS, ...(o.name === undefined ? {} : { name: o.name }) }, o.leave);
+  if (o.leave?.aborted) return null;
+  if ('refused' in answer) return { error: answer.refused.error, bridge: false };
+  const { cancelled, problem, file } = answer.body;
+  if (cancelled) return null;
+  if (problem) return { error: problem.detail.replace(/\.$/, ''), ...(problem.code === 'no-window' ? { bridge: false as const } : {}) };
+  const format = file && fileFormatOf(file.name);
+  if (!format) return { error: 'NoaCG Bridge gave no file' };
+  return { handle: bridgeFileHandle(ref, file.name, askDataFile), format };
+}
+
+/** Open Chrome's picker for one file. Null when the operator cancelled. */
 export async function pickFile(): Promise<{ handle: FileHandleLike; format: FileFormat } | { error: string } | null> {
   const picker = (window as unknown as { showOpenFilePicker: (o: unknown) => Promise<FileHandleLike[]> }).showOpenFilePicker;
   let handles: FileHandleLike[];
@@ -80,13 +177,13 @@ export async function pickFile(): Promise<{ handle: FileHandleLike; format: File
   const handle = handles[0];
   if (!handle) return null;
   const format = fileFormatOf(handle.name);
-  if (!format) return { error: `${handle.name} is not a CSV or .xlsx file` };
+  if (!format) return { error: `${handle.name} is not an Excel, CSV, text or JSON file` };
   return { handle, format };
 }
 
 /** Ask Chrome for permission to read the file again (needs the operator's click). */
-export async function allowFile(sourceId: string): Promise<boolean> {
-  const handle = await loadFileHandle(sourceId);
+export async function allowFile(file: LinkedFile): Promise<boolean> {
+  const handle = await loadFileHandle(file);
   if (!handle?.requestPermission) return Boolean(handle);
   return (await handle.requestPermission({ mode: 'read' }).catch(() => 'denied')) === 'granted';
 }

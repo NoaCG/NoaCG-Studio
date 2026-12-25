@@ -5,9 +5,10 @@
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/useRundownAuthoring.ts
 // covers: src/control/cueDraft.ts
-// covers: src/control/{bridgeWatch,serverVerbs}.ts
+// covers: src/control/{bridgeWatch,serverVerbs,graphicVerbs}.ts
 import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
+import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 import { setCasparSwitch } from './_publish';
@@ -41,7 +42,7 @@ async function teamBackend(page: Page, server = false) {
     if (url.pathname === '/rest/v1/teams') return respond([{ id: team, name: 'History team', join_code: 'testcode', owner_id: owner, created_at: state.token }]);
     if (url.pathname === '/rest/v1/team_members') return respond([{ team_id: team, user_id: owner, display_name: 'Operator', role: 'owner', joined_at: state.token }]);
     // A database without team designs (live-publishing G5): its team reads go as before.
-    if (url.pathname === '/rest/v1/rpc/team_designs_state') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
+    if (url.pathname === '/rest/v1/rpc/team_designs_state' || url.pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
     if (url.pathname === '/rest/v1/team_productions') return respond(state.doc ? [{ id: state.doc.id, team_id: team, updated_at: state.token, updated_by: owner, doc: state.doc }] : []);
     // The page saves with 0124's v2 function (#2615); this mock answers it as the old one, refusals with
     // their document, which the page still takes as it is.
@@ -316,6 +317,88 @@ test('a held team draft keeps its text when a teammate changes that cue’s acce
     .toMatchObject({ label: 'Local Alpha', accentColor: '#6600CC' });
   await expect(input).toHaveValue('Local Alpha');
   await expect(page.getByTestId('cue-unsent')).toBeEmpty();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+/** A teammate's version of the first cue, saved on the server. */
+const teammateValues = (state: { doc: Show | null }, id: string, values: Record<string, string>) => {
+  state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === id ? { ...c, values: { ...c.values, ...values } } : c)) };
+};
+const serverValues = (state: { doc: Show | null }, id: string) => state.doc?.cues?.find(c => c.id === id)?.values;
+
+test('a teammate changing another field of the cue being typed keeps both, at every moment of the save (#4125)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await select(page, 'Alpha');
+  const [first, second] = [page.getByTestId('cue-field-f0'), page.getByTestId('cue-field-f1')];
+  // Before the idle save: the page adopts the teammate's version while the text is unsent.
+  await first.fill('Typed one');
+  teammateValues(state, ids.cues[0], { f1: 'Kicker one' }); advance();
+  await page.evaluate(async ({ id, doc }) => {
+    const teamShows = await __noacgImport('/src/model/teamShows.ts');
+    teamShows.applyServerTeamShows([{ ...teamShows.loadTeamShows().find(s => s.id === id)!, cues: doc.cues }], new Set());
+  }, { id: ids.show, doc: state.doc });
+  await expect(second).toHaveValue('Kicker one');
+  await expect(first).toHaveValue('Typed one');
+  await expect.poll(() => serverValues(state, ids.cues[0]), { timeout: 15_000 }).toMatchObject({ f0: 'Typed one', f1: 'Kicker one' });
+
+  // While the save is out, with typing that goes on: its save waits behind the held one.
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const calls = state.calls;
+  try {
+    await first.fill('Typed two');
+    await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
+    await first.fill('Typed two and on');
+    await page.waitForTimeout(400);
+    teammateValues(state, ids.cues[0], { f1: 'Kicker two' }); advance();
+  } finally { release(); }
+  await expect.poll(() => serverValues(state, ids.cues[0]), { timeout: 15_000 }).toMatchObject({ f0: 'Typed two and on', f1: 'Kicker two' });
+  await expect(first).toHaveValue('Typed two and on');
+  await expect(second).toHaveValue('Kicker two');
+  await expect(page.getByTestId('cue-unsent')).toBeEmpty();
+  // Nothing is left over the record: a later change by the teammate shows.
+  await settleDurableWrites(page);
+  await expect.poll(() => page.evaluate(async id => (await __noacgImport('/src/backend/teamProductions.ts')).getTeamState().saving[id] ?? null, ids.show)).toBeNull();
+  teammateValues(state, ids.cues[0], { f0: 'Theirs' }); advance();
+  await page.evaluate(async () => { await (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams(); });
+  await expect(first).toHaveValue('Theirs');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('typing never goes on over a cue a teammate just filled from a message (#4125)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await select(page, 'Alpha');
+  await page.getByTestId('cue-field-f0').fill('Mine');
+  teammateValues(state, ids.cues[0], { f1: 'A message' });
+  state.doc!.cues!.find(c => c.id === ids.cues[0])!.stagedFrom = { candidateId: 'm1', fields: ['f1'], at: '2026-10-06T00:00:00.000Z' };
+  advance();
+  const theirs = structuredClone(serverValues(state, ids.cues[0]));
+  await page.evaluate(async ({ id, doc }) => {
+    const teamShows = await __noacgImport('/src/model/teamShows.ts');
+    teamShows.applyServerTeamShows([{ ...teamShows.loadTeamShows().find(s => s.id === id)!, cues: doc.cues }], new Set());
+  }, { id: ids.show, doc: state.doc });
+  await expect(page.getByTestId('rundown-note')).toContainText('What you typed in “Alpha” was not kept.');
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue(theirs!.f0);
+  expect(serverValues(state, ids.cues[0])).toEqual(theirs);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a teammate changing the same field wins, and the notice names the cue and the field (#4125)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await select(page, 'Alpha');
+  const first = page.getByTestId('cue-field-f0');
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const calls = state.calls;
+  try {
+    await first.fill('Mine');
+    await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
+    teammateValues(state, ids.cues[0], { f0: 'Theirs' }); advance();
+  } finally { release(); }
+  await expect(first).toHaveValue('Theirs', { timeout: 15_000 });
+  const title = await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.graphics[0].template.fields.find(f => f.field === 'f0')!.title, ids.show);
+  await expect(page.getByText(`Your change to “${title}” in the cue “Alpha” was replaced by theirs.`)).toBeVisible();
+  await expect(page.getByTestId('rundown-note')).toContainText('What you typed in “Alpha” was not kept.');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
@@ -866,7 +949,9 @@ test('ordinary cue writes back to the sent draft text revoke draft-only merge au
       shows.updateShowCueChecked(ids.show, ids.cues[0], { label: 'Sent draft' });
     }, ids);
     await settleDurableWrites(page);
-    state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === ids.cues[0] ? { ...c, accentColor: '#6600CC' } : c)) };
+    // The saved entry a cue was made from is not merged apart from its text, so their cue stands whole
+    // unless the draft's own proof keeps its text.
+    state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === ids.cues[0] ? { ...c, entryId: 'entry-2' } : c)) };
     advance();
   } finally { release(); }
   await expect.poll(() => state.calls).toBeGreaterThan(calls + 1);
@@ -874,7 +959,7 @@ test('ordinary cue writes back to the sent draft text revoke draft-only merge au
     const team = await __noacgImport('/src/backend/teamProductions.ts');
     return team.getTeamState().saving[id] ?? null;
   }, ids.show)).toBeNull();
-  expect(state.doc?.cues?.find(c => c.id === ids.cues[0])).toMatchObject({ label: 'Alpha', accentColor: '#6600CC' });
+  expect(state.doc?.cues?.find(c => c.id === ids.cues[0])).toMatchObject({ label: 'Alpha', entryId: 'entry-2' });
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
@@ -1250,4 +1335,39 @@ test('an ordinary save request during a cue recovery lets the recovery land (#25
   await page.goto('/app#/production/' + ids.show);
   await expect.poll(() => storedSignedOutLabel(page, ids)).toBe('Owed at switch');
   await expect.poll(() => owedLabel(page, ids.show)).toBe(null);
+});
+
+test('Undo after New game brings the scores back on air and in the cue, once the edits made since are undone', async ({ page }) => {
+  await page.goto('/app');
+  await dropSvg(page, SCORE_SVG);
+  await intoProduction(page, 'Four teams', 'Four teams night');
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe').locator('body');
+  await page.getByTestId('cue-action-score1').click();
+  await expect(air).toContainText(/KETUT\s*1/);
+  await page.getByTestId('cue-action-newGame').click();
+  await expect(air).toContainText(/KETUT\s*0/);
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('0');
+  await row(page, 'Four teams').first().getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(row(page, 'Four teams copy')).toBeVisible();
+
+  // Twice at once: the edit first, then New game, never an edit before it.
+  await key(page, 'Control+z');
+  await page.keyboard.press('Control+z');
+  await expect(row(page, 'Four teams copy')).toHaveCount(0);
+  await expect(air).toContainText(/KETUT\s*1/);
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('1');
+  await expect(page.getByText('✓ Undid: New game')).toBeVisible();
+
+  // Pressed at once after New game, with an older edit behind it: still New game's.
+  await row(page, 'Four teams').first().getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(row(page, 'Four teams copy')).toBeVisible();
+  await row(page, 'Four teams').first().click();
+  await page.getByTestId('cue-action-newGame').click();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('1');
+  await expect(air).toContainText(/KETUT\s*1/);
+  await expect(row(page, 'Four teams copy')).toBeVisible();
 });

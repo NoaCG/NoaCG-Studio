@@ -19,7 +19,8 @@
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { NUMERIC_FIGURES } from '../shared/numerals';
-import { definePollVariant } from './shared';
+import { CLAMP_TRIM_CSS } from '../shared/revealMask';
+import { definePollVariant, pollCuesHtml } from './shared';
 import { DATA_SOURCE_CLASS } from '../shared/base';
 import { QUIZ_CORRECT_TITLE, QUIZ_RIGHT_TITLE } from '../../model/quizCues';
 import { RATING_LABEL_JOIN, ratingAverage } from '../../model/questions';
@@ -111,7 +112,7 @@ function pollFiguresHtml(row) {
   var p = escapeHtml(row.percentText);
   var c = escapeHtml(pollCountText(row.count));
   var share = '<span class="poll-row-value' + (mode === 'count' ? ' poll-row-tally' : '') + '" data-target="' + p + '">' + p + '</span>';
-  var count = mode === 'percent' ? '' : '<span class="poll-row-count' + (mode === 'both' ? ' poll-row-second' : '') + '">' + c + '</span>';
+  var count = mode === 'percent' ? '' : '<span class="poll-row-count' + (mode === 'both' ? ' poll-row-second' : '') + '" data-target="' + c + '">' + c + '</span>';
   return '<span class="poll-row-figures">' + share + count + '</span>';
 }`;
 
@@ -186,7 +187,7 @@ function pollDonutPaint() {
 // pollLayout(): the row count, on the rows and on the board, for the stylesheet (two columns,
 // one-line names, a smaller ring), and the ring. Called inside every rebuild, before update()
 // fits the text, so the fit measures the layout the rows will have.
-var pollLayoutAwaitsFonts = false;
+var pollLayoutAwaitsFonts = false, pollLayoutAwaitsPage = null;
 function pollLayout() {
   var host = document.getElementById('poll-rows');
   if (!host) return;
@@ -198,7 +199,7 @@ function pollLayout() {
   // bars compare: a count of 1 000 beside one of 999 must not shorten its own track. Measured
   // with each share's final text, as a count-up running meanwhile shows a shorter one.
   host.style.removeProperty('--poll-fig-w');
-  var values = host.querySelectorAll('.poll-row-value'), shown = [];
+  var values = host.querySelectorAll('.poll-row-value, .poll-row-count'), shown = [];
   for (var v = 0; v < values.length; v++) {
     shown[v] = values[v].textContent;
     values[v].textContent = values[v].getAttribute('data-target') || shown[v];
@@ -208,6 +209,15 @@ function pollLayout() {
   for (var w = 0; w < values.length; w++) values[w].textContent = shown[w];
   if (widest > 0) host.style.setProperty('--poll-fig-w', Math.ceil(widest) + 'px');
   pollDonutPaint();
+  // A graphic loaded before it is shown has no widths to measure yet: lay out again once the rows
+  // are on the page.
+  if (widest > 0 && pollLayoutAwaitsPage) {
+    pollLayoutAwaitsPage.disconnect();
+    pollLayoutAwaitsPage = null;
+  } else if (figures.length && !widest && !pollLayoutAwaitsPage && typeof ResizeObserver === 'function') {
+    pollLayoutAwaitsPage = new ResizeObserver(pollLayout);
+    pollLayoutAwaitsPage.observe(host);
+  }
   // A face still loading measured the fallback's figures, so the column, and every track with
   // it, would depend on how fast the face arrived: lay out again once it is in. An old player
   // whose font set has no ready promise keeps the first measure.
@@ -299,8 +309,7 @@ function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample:
       <!-- The accent edge - the house amber bar. -->
       <div class="poll-accent"></div>
       <div class="poll-head">
-        <!-- The badge: the operator's word for this moment; it leaves when voting closes. -->
-        <div class="poll-cue"><span id="f3" class="poll-cue-text">${lines[3]?.sample || sample.cue}</span></div>
+${pollCuesHtml(lines[3]?.sample || sample.cue, '        ')}
         <!-- The question - slides up from behind this overflow mask on entrance. -->
         <div class="poll-mask"><span id="f0">${lines[0]?.sample || sample.question}</span></div>
         <!-- The count line: how many voted. Plain operator text. -->
@@ -354,10 +363,10 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
 }
 
 /* The badge - the house mono label. */
-.poll-cue {
+.poll-cue, .poll-closed {
   display: inline-block;
   margin-bottom: calc(12px * var(--scale));
-  will-change: transform, opacity; /* it leaves when voting closes */
+  will-change: transform, opacity; /* the two trade places when voting closes */
 }
 .poll-cue-text {
   font-family: var(--font-label);
@@ -366,6 +375,11 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
   letter-spacing: var(--label-tracking);
   text-transform: uppercase;
   color: var(--label-color);
+}
+
+/* The closed label - the accent taken out: nothing is live any more. */
+.poll-closed .poll-cue-text {
+  color: var(--text-color);        /* still read at a glance, no longer a call to act */
 }
 
 /* The question - the loudest words on the board. */
@@ -390,7 +404,6 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
 /* An option's name: two lines at most, then an ellipsis - a long name never pushes the board
    out of its stage or a figure off its row. */
 .poll-row-label {
-  min-width: 0;
   font-size: calc(${t.label}px * var(--scale) * var(--type-scale));
   font-weight: 500;
   line-height: 1.2;
@@ -399,7 +412,7 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow: hidden;
+${CLAMP_TRIM_CSS}
 }
 
 /* The figures - the share, the count, or both. */

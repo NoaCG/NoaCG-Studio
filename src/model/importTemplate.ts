@@ -7,9 +7,10 @@
 // import is just the normal Export tab.
 
 import JSZip from 'jszip';
+import { titleText } from './htmlText';
 import { scriptKind } from './scriptKind';
 import { ensureExternalRefs } from './externalRefs';
-import { parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
+import { definitionUnreadable, parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
 import { sourceHash } from './contentHash';
 import { DECLARED_VERSION, readOgrafDeclared, type OgrafDeclared } from './ografTyped';
 import {
@@ -177,12 +178,12 @@ export function importHtmlTemplate(
     // And its text script (export/spxText.ts), which the CasparCG single file carries too.
     if (/noacg-spx-text/.test(attrs)) return '';
     // And what a single-file target runs after the template's JS (export/selfContained.ts
-    // TargetScript): CasparCG's data shim, H2R's on/off toggle, the overlay's relay receiver,
+    // TargetScript): the CSV reader (export/dataFile.ts), CasparCG's data shim, H2R's on/off toggle, the overlay's relay receiver,
     // OBS event block and autoplay, and a production's baked place and size (control/appearanceRuntime.ts bakeAppearance).
     // Kept, each came back as the graphic's code and stacked on every round trip (#901);
     // the autoplay block reads SPXGCTemplateDefinition, so the test below kept it in the HTML.
     // H2R's GDD block is written again from the fields too (export/targets/h2r.ts gddScript).
-    if (/noacg-(caspar-data|h2r-toggle|h2r-gdd|local-receiver|overlay-autoplay|obs-event|appearance)\b/.test(attrs)) return '';
+    if (/noacg-(caspar-data|data-file|h2r-toggle|h2r-gdd|local-receiver|overlay-autoplay|obs-event|appearance)\b/.test(attrs)) return '';
     if (/SPXGCTemplateDefinition/.test(body)) return full;
     // A block that is not classic JavaScript keeps its tag. A module script: import/export only
     // parse as a module, so moving the body into the classic JS pane manufactures a syntax error
@@ -203,7 +204,7 @@ export function importHtmlTemplate(
   // which was just dropped: the overlay export writes both again, and no other target may carry it.
   html = html.replace(/[ \t]*<meta\b(?=[^>]*\bname=["']noacg-graphic["'])[^>]*>\n?/gi, '');
 
-  const name = (raw.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1]?.trim() || baseName(fileName);
+  const name = titleText((raw.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1] ?? '') || baseName(fileName);
   const parsed = parseDefinition(html);
   const detection = detectAuthoredFormat(raw, [extra?.css, ...styles].filter(Boolean).join('\n\n'), [extra?.js, ...scripts].filter(Boolean).join('\n\n'));
   const fallback = resolutionForSelection(DEFAULT_GRAPHICS_FORMAT);
@@ -421,7 +422,8 @@ async function readNoacgBlock(
  * the package was written with. A layer somebody edited in the sources is theirs and stays.
  */
 function withOwnLayer(template: SpxTemplate, playout: NoacgPackageInfo['playout']): SpxTemplate {
-  if (!playout) return template;
+  // Writing the layer would write an empty field list over a definition nobody could read.
+  if (!playout || definitionUnreadable(template.html)) return template;
   const { playlayer, webplayout } = template.settings;
   if (playlayer !== playout.written.playlayer || webplayout !== playout.written.webplayout) return template;
   const settings = { ...template.settings, ...playout.own };

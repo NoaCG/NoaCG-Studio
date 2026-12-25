@@ -24,14 +24,15 @@
 // caps (3 per 30 s, mirrored in the DB guard trigger and localAudience.ts) meter per CHAT USER,
 // not per connector. One person spamming a chat hits their own cap; the room does not.
 //
-// VOLUME: a local throttle + dedupe run BEFORE any write. The DB's per-show burst cap is 20
-// submissions per 10 s (migration 0035 audience_guard); the intake takes at most HALF of that,
+// VOLUME: a local throttle + dedupe run BEFORE any write. The DB's per-show burst cap is 100
+// submissions per 10 s (migration 0179 audience_guard); the intake takes at most 10 of them,
 // so a busy chat can never crowd the room's own phones out of the shared burst budget. What
 // the throttle refuses is COUNTED and shown - a limiter that drops silently reads as a bug.
 // An inbox is read by a human either way: more than ~60 messages a minute is not moderatable,
 // so the cap costs the workflow nothing. If a production genuinely needs more, the number to
 // change is the DB trigger's, and that is an owner decision, not a connector default.
 
+import { pageLocal } from '../model/practicePage.ts';
 import { uuid } from '../model/id';
 import { AUDIENCE_LIMITS, OPERATOR_ADD_MAX, type AudienceRound, type AudienceSubmission, type CandidateInput, type RoundTarget, type SubmitResult } from './audienceTypes';
 import { isRatingRound } from '../model/questions.ts';
@@ -189,7 +190,7 @@ const thisTab = Math.random().toString(36).slice(2, 10);
 type Claims = Record<string, { tab: string; until: number }>;
 const readClaims = (): Claims => {
   try {
-    const raw = JSON.parse(storage()?.getItem(CHAT_CLAIM_KEY) ?? '{}') as Claims | null;
+    const raw = JSON.parse(pageLocal()?.getItem(CHAT_CLAIM_KEY) ?? '{}') as Claims | null;
     return raw && typeof raw === 'object' ? raw : {};
   } catch {
     return {};
@@ -197,7 +198,7 @@ const readClaims = (): Claims => {
 };
 const writeClaims = (claims: Claims) => {
   try {
-    storage()?.setItem(CHAT_CLAIM_KEY, JSON.stringify(claims));
+    pageLocal()?.setItem(CHAT_CLAIM_KEY, JSON.stringify(claims));
   } catch {
     /* without storage every tab reads, as before */
   }

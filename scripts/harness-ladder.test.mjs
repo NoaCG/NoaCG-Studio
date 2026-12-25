@@ -241,7 +241,29 @@ test('the look line counts the reviewed frames a trace opened, from Managed Agen
   assert.deepEqual(framesOpened(sameReview, readsOf(thrice), readsOf(thrice, { back: true })), { reviewed: 4, opened: 3, unopened: ['take-sample-video-600ms.png'], all: false, fixed: 0 }, 'the take changed at the second run and was not read after it');
   assert.deepEqual(framesOpened(sameReview, readsOf(thrice)).unopened, ['off.png', 'take-sample-video-600ms.png', 'out-strip.jpg'], 'without the reads by run only a read after the last counts');
   assert.deepEqual(framesOpened({ fixed: 0, verdicts: [{ file: 'off.png', verdict: 'ok', carried: true }] }, [], readsOf(thrice, { back: true })).opened, 1, 'a carried verdict without its count: a read after any run');
+  // One picture stands for several states, and may have been listed under another of their names
+  // before: a look at it under any of them is a look at it.
+  const stood = { fixed: 0, verdicts: [{ file: 'sample.jpg', verdict: 'ok', standsFor: ['sample.jpg', 'pause.jpg'] }, { file: 'final.jpg', verdict: 'ok', carried: true, sameSince: 1, seenAs: [{ file: 'goal.jpg', ago: 1 }] }, { file: 'out.jpg', verdict: 'ok', standsFor: ['out.jpg', 'off.jpg'] }] };
+  assert.deepEqual(framesOpened(stood, ['/o/pause.jpg'], [['/o/pause.jpg'], ['/o/goal.jpg', '/o/pause.jpg']]), { reviewed: 3, opened: 2, unopened: ['out.jpg'], all: false, fixed: 0 });
+  // Read after the last coverage, the old name is another picture.
+  assert.deepEqual(framesOpened(stood, ['/o/pause.jpg', '/o/goal.jpg'], [['/o/pause.jpg', '/o/goal.jpg'], ['/o/pause.jpg', '/o/goal.jpg']]).unopened, ['final.jpg', 'out.jpg']);
   assert.deepEqual(transcriptReads(recovered, { back: true }), [['outputs/coverage/event-goal-1500ms.png']], 'a read before the first coverage is no look at its frames');
+});
+
+test('a call the transcript holds twice counts once', () => {
+  const call = (id, name, input) => ({ message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const calls = [
+    call('c1', 'Bash', { command: 'noacg coverage graphic --out /o/coverage' }),
+    call('r1', 'Read', { file_path: '/o/coverage/off.png' }),
+    call('c2', 'Bash', { command: 'noacg coverage graphic --out /o/coverage' }),
+    call('r2', 'Read', { file_path: '/o/coverage/final.png' }),
+  ];
+  const once = calls.map((entry) => JSON.stringify({ type: 'assistant', ...entry })).join('\n');
+  const twice = calls.flatMap((entry) => [JSON.stringify({ type: 'assistant', ...entry }), JSON.stringify({ type: 'api-request-blob', ...entry })]).join('\n');
+  assert.deepEqual(transcriptReads(twice), ['/o/coverage/final.png']);
+  assert.deepEqual(transcriptReads(twice, { back: true }), transcriptReads(once, { back: true }));
+  const review = { fixed: 0, verdicts: [{ file: 'off.png', verdict: 'ok', carried: true, sameSince: 1 }, { file: 'final.png', verdict: 'ok' }] };
+  assert.equal(framesOpened(review, transcriptReads(twice), transcriptReads(twice, { back: true })).opened, 2);
 });
 
 // ── the subscription arm (D2) ───────────────────────────────────────────────────────────────
@@ -322,6 +344,35 @@ test('the subscription arm runs claude -p with the rung\'s model and effort, the
   assert.deepEqual(cell.look, { reviewed: 2, opened: 2, unopened: [], all: true, fixed: 0 });
   assert.equal(cell.effort, 'high');
   assert.deepEqual(cell.digest.problems, []);
+});
+
+test('a session cut without a word is paused once, until the reset another one named, then failed (#1469)', async () => {
+  const cut = { status: 1, stdout: '', stderr: '' };
+  const limited = (at) => ({ status: 1, stdout: JSON.stringify({ is_error: true, result: `Claude AI usage limit reached|${at}` }), stderr: '' });
+  const at = Math.floor(Date.now() / 1000) + 3600;
+  const resetsAt = new Date(at * 1000).toISOString();
+  const answers = [];
+  const claude = { run: (file, args) => (args.includes('auth') ? { status: 0, stdout: JSON.stringify({ loggedIn: true, authMethod: 'oauth_token' }), stderr: '' } : answers.shift()) };
+  const a = arm(claude);
+  const [one, two, three] = [1, 2, 3].map((n) => path.join(tmp(), `cell-${n}`));
+  const ledger = heldLedger();
+  const outcomes = async (cellDir, ...next) => {
+    answers.push(...next);
+    const cells = [];
+    while (answers.length) cells.push(await cellOf(a, { cellDir, ledger }));
+    return cells.map((c) => [c.outcome, c.resetsAt ?? null]);
+  };
+  assert.deepEqual(await outcomes(one, cut, cut), [['paused', null], ['failed', null]], 'a second silent end is a failure');
+  assert.equal(pendingCells(ledger, 'L0', [{ brief: BRIEF, arm: a }]).length, 0);
+  assert.deepEqual(await outcomes(two, limited(at)), [['paused', resetsAt]]);
+  assert.deepEqual(await outcomes(three, cut, limited(at), cut), [['paused', resetsAt], ['paused', resetsAt], ['paused', resetsAt]], 'the limit it was told of in between starts the count again');
+  // An end that says why, or one that handed in its record, is not that.
+  for (const said of [{ status: null, error: new Error('ENOENT'), stdout: '', stderr: '' }, { ...cut, stderr: "error: unknown option '--effort'" }]) {
+    assert.deepEqual(await outcomes(path.join(tmp(), 'cell'), said), [['failed', null]]);
+  }
+  const { run } = standInClaude();
+  const handedIn = await cellOf(arm({ run: (file, args, opts) => (args.includes('auth') ? run(file, args, opts) : (run(file, args, opts), cut)) }));
+  assert.equal(handedIn.outcome, 'not-ready', 'its record is kept, not made again');
 });
 
 test('the sponsor hand-in declares sample artwork without changing the frame decision', async () => {

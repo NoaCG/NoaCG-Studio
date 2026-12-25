@@ -599,7 +599,7 @@ export function parseDataTree(text: string): { data: JsonObject | null; error: s
  *  `/api/data/source` route through control/sourceMapping.ts write them). */
 export const sourcePrefix = (sourceId: string, kind: 'sheet' | 'feed' | 'file' | 'external'): string => `${kind}.${sourceId}`;
 
-const SOURCE_KINDS = ['sheet', 'feed', 'file', 'external'] as const;
+export const SOURCE_KINDS = ['sheet', 'feed', 'file', 'external'] as const;
 
 /** Whether a connected path is one this source writes. Source ids are unique, so the id decides. */
 export const isSourcePath = (sourceId: string, path: string): boolean => SOURCE_KINDS.some((kind) => path.startsWith(`${sourcePrefix(sourceId, kind)}.`));
@@ -610,7 +610,7 @@ export const sourceIdOf = (path: string | undefined): string | null => {
   return (SOURCE_KINDS as readonly string[]).includes(kind) ? id || null : null;
 };
 
-/** A connector source registered by a later build (`config.v` above 1), or carrying a recipe of a
+/** A connector source or a JSON file set up by a later build (`config.v` above 1), or carrying a recipe of a
  *  later version (`config.mapping.v` above 1): kept as it is, held read-only, never applied or
  *  edited (src/model/shows.ts `patchShowSource`; the route refuses the first as unsupported and
  *  the evaluator writes nothing from the second). */
@@ -618,7 +618,7 @@ export const externalReadOnly = (source: { kind: string; config?: unknown }): bo
   const config = source.config as { v?: unknown; mapping?: { v?: unknown } | null } | undefined;
   const later = (v: unknown, current: number) => typeof v === 'number' && v > current;
   // Only a later version: a malformed record stays editable (the route refuses it either way).
-  return source.kind === 'external' && (later(config?.v, 1) || later(config?.mapping?.v, RECIPE_VERSION));
+  return (source.kind === 'external' || source.kind === 'file') && (later(config?.v, 1) || later(config?.mapping?.v, RECIPE_VERSION));
 };
 
 // A connector's MAPPING RECIPE (docs/work-specs/playout-api-mapping/spec.md, E5.1): the declarative
@@ -696,6 +696,18 @@ export function sourcePaths(bindings: ProductionBindings | undefined, sourceId: 
   }
   return out;
 }
+
+/** Whether a collection recipe reads a source (E7.2b): a use though no field binds it. */
+export const collected = (show: { collections?: readonly unknown[] }, sourceId: string): boolean =>
+  (show.collections ?? []).some((c) => (c as { sourceId?: unknown } | null)?.sourceId === sourceId);
+
+/** Whether anything reads a source: a field, a recipe or Messages. One registered for its agent
+ *  counts as used until the operator removes it. */
+export const sourceInUse = (
+  show: { bindings?: ProductionBindings; collections?: readonly unknown[] },
+  source: { id: string; kind: string; inbox?: unknown; registered?: unknown },
+): boolean =>
+  (source.kind === 'external' && !!source.registered) || !!source.inbox || collected(show, source.id) || sourcePaths(show.bindings, source.id).length > 0;
 
 /** One binding write: a path to set, or `null` to unbind. */
 export interface BindingEntry {

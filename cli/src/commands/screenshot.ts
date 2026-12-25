@@ -5,9 +5,10 @@
 
 import path from 'node:path';
 import { BridgeClient } from '../bridgeClient.js';
-import { EXIT_FINDINGS, EXIT_OK, flagList, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { describePresses, describeSequence, parseDuration, resolveBackground, safe, shoot, shootEvents, shootPresses, TERMINAL_ARGS } from '../screenshot.js';
+import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
+import { describePresses, describeSequence, missingPictures, parseDuration, resolveBackground, safe, shoot, shootEvents, shootPresses, stillData, TERMINAL_ARGS } from '../screenshot.js';
 import { promises as fs } from 'node:fs';
+import { describePanel, shootPanel } from '../panelShot.js';
 import { markFramesDir, readPackageInput } from '../workspace.js';
 
 /** The folders of a package that hold what the graphic is made of. */
@@ -41,8 +42,10 @@ export async function runScreenshot(args: ParsedArgs, out: Out): Promise<number>
     if (outPath || atFlag !== undefined) throw new UsageError('--screenshots <dir> writes a frame per press; --out and --at are for one frame. Put --event wait:2s where time should pass.');
   } else if (!outPath) throw new UsageError('screenshot needs --out <file.png>, or --screenshots <dir> for a frame after every --event.');
   if (!['off', 'onair', 'stress'].includes(state)) throw new UsageError('--state is off, onair or stress.');
+  const panel = flagBool(args, 'panel', false);
+  if (panel && (pressesDir || atFlag !== undefined || flagString(args, 'background'))) throw new UsageError('--panel is one picture of the control panel: it goes with --out, --state, --data and --event only.');
   const sequence = eventFlags.length > 0 || atFlag !== undefined;
-  if (sequence && state === 'off') throw new UsageError('--event and --at start from a Take, so they go with --state onair or stress (or --data), not off.');
+  if (sequence && state === 'off' && !panel) throw new UsageError('--event and --at start from a Take, so they go with --state onair or stress (or --data), not off.');
   const atMs = atFlag !== undefined ? parseDuration(atFlag, '--at') : undefined;
   const backgroundFlag = flagString(args, 'background');
   const background = await resolveBackground(backgroundFlag);
@@ -67,17 +70,25 @@ export async function runScreenshot(args: ParsedArgs, out: Out): Promise<number>
     const data = dataFromFlags(args);
     const size = { width: template.resolution.width, height: template.resolution.height };
     const ground = background ? `over ${backgroundFlag}` : 'transparent';
-    const label = data ? 'custom data' : state;
-    const result = { ok: true, file, state: data ? 'data' : state, background: backgroundFlag ?? 'transparent' };
+    const label = data ? (state === 'stress' ? 'stress, with your data over it' : 'custom data') : state;
+    const result = { ok: true, file, state: data && state !== 'stress' ? 'data' : state, background: backgroundFlag ?? 'transparent' };
 
-    if (!sequence) {
-      const html = await bridge.compose(template, data ?? state);
+    const pictures = missingPictures(template, data ?? {}, eventFlags);
+    for (const line of pictures) out.log(`noacg: ${line}`);
+
+    if (panel) {
+      const shot = await shootPanel(bridge, template, { state, values: data, events: eventFlags }, file);
+      out.result({ ok: true, file, panel: true, state, events: shot.ran, greyed: shot.greyed, numbers: shot.numbers, notes: [...pictures, ...shot.notes] });
+      out.say(`Wrote ${file} (the control panel, ${shot.ran.length ? `after ${shot.ran.join(' > ')}` : 'before the first Take'}).`);
+      for (const line of describePanel(shot)) out.say(line);
+    } else if (!sequence) {
+      const html = await bridge.compose(template, await stillData(bridge, template, state, data));
       await shoot(bridge.bench, bridge.origin, html, file, { ...size, background });
-      out.result(result);
+      out.result({ ...result, ...(pictures.length ? { notes: pictures } : {}) });
       out.say(`Wrote ${file} (${label}, ${size.width}x${size.height}, ${ground}).`);
     } else {
       const shot = await shootEvents(bridge, template, { background, state: state === 'stress' ? 'stress' : 'onair', values: data, events: eventFlags, atMs, args: TERMINAL_ARGS }, file);
-      out.result({ ...result, events: shot.ran, atMs: shot.atMs, machine: shot.machine, notes: shot.notes });
+      out.result({ ...result, events: shot.ran, atMs: shot.atMs, machine: shot.machine, notes: [...pictures, ...shot.notes] });
       out.say(`Wrote ${file} (${label}, ${shot.ran.join(' > ')}, then ${shot.atMs} ms; ${size.width}x${size.height}, ${ground}).`);
       for (const line of describeSequence(shot)) out.say(line);
     }
@@ -107,6 +118,8 @@ async function pressEach(
   try {
     const pkg = await bridge.readPackage(bytes, fileName);
     if (!pkg.imported) throw new UsageError('screenshot takes a NoaCG/SPX package; for a third-party OGraf package use `noacg validate --screenshots`.');
+    const pictures = missingPictures(pkg.imported.template, opts.values ?? {}, opts.events);
+    for (const line of pictures) out.log(`noacg: ${line}`);
     const shot = await shootPresses(bridge, pkg.imported.template, { ...opts, args: TERMINAL_ARGS });
     await fs.mkdir(dir, { recursive: true });
     await removeLastRun(dir);
@@ -125,7 +138,7 @@ async function pressEach(
     const sheets: string[] = [];
     for (const [i, sheet] of shot.sheets.entries()) sheets.push(await write(i ? `presses-${i + 1}.jpg` : 'presses.jpg', sheet));
     await fs.writeFile(path.join(dir, RUN_FILE), `${JSON.stringify({ files }, null, 2)}\n`);
-    out.result({ ok: !shot.notRun.length, sheets, presses, notTested: shot.notRun, ...(shot.stopped ? { stopped: shot.stopped } : {}), notAsked: shot.notAsked });
+    out.result({ ok: !shot.notRun.length, sheets, presses, notTested: shot.notRun, ...(shot.stopped ? { stopped: shot.stopped } : {}), notAsked: shot.notAsked, ...(pictures.length || shot.warnings.length ? { notes: [...pictures, ...shot.warnings] } : {}) });
     out.say(`Side by side: ${sheets.join(', ')}. Each frame in full size: ${dir}`);
     for (const line of describePresses(shot, 'Press them in another run; each run starts from a new Take.')) out.say(line);
     return shot.notRun.length ? EXIT_FINDINGS : EXIT_OK;

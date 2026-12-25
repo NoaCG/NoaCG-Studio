@@ -99,6 +99,16 @@ test('copying from a record an older build split writes whole folders, every tim
   }
 });
 
+test('a copy of a cue filled from an audience message carries its receipt, apart from the original (AC-5)', () => {
+  const stagedFrom = { candidateId: 'm1', fields: ['f0'], at: '2026-12-23T10:00:00.000Z' };
+  const rec = record([cue('A', undefined, { stagedFrom }), cue('B')]);
+  const out = pasteCopies(rec, copyClip(rec, ['A', 'B']), { end: true }, newId);
+  const [a, b] = out.cues.slice(-2);
+  assert.deepEqual(a.stagedFrom, stagedFrom);
+  assert.notEqual(a.stagedFrom.fields, stagedFrom.fields);
+  assert.equal('stagedFrom' in b, false);
+});
+
 test('a selection holding a whole folder is never moved into a folder', () => {
   const folders = [{ id: 'F', name: 'F', mode: 'manual' }, { id: 'G', name: 'G', mode: 'manual' }];
   const rec = record([cue('a', 'F'), cue('b', 'F'), cue('x'), cue('g', 'G')], folders);

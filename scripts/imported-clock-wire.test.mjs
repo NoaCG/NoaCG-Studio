@@ -40,6 +40,9 @@ const SPECS = [
 /** A scorebug drawn as one piece of artwork: two names, two figures and the match time. */
 const SCORE_CLOCK = readFileSync(root('e2e/fixtures/jev-svg/dev/score-clock-1.svg'), 'utf8');
 
+/** The house scorebug as saved before #3196: only its play and result groups stop the clock. */
+const SAVED_SCOREBUG = JSON.parse(readFileSync(root('e2e/fixtures/scorebug-before-3196.json'), 'utf8'));
+
 /** How long the second output's rows take to reach it: long enough that a clock anchored to its
  *  own arrival would read a different second from the first output for most of every second. */
 const LAG = 700;
@@ -48,9 +51,12 @@ const LAG = 700;
 const SETUP = (driven) => {
   const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_IMPORTED: I, NOACG_CONTRACT: C, NOACG_WIRE: W, NOACG_CATALOG: K } = window;
 
-  /** The imported score+clock in `mode`, or the house scorebug for `native`. */
+  /** The imported score+clock in `mode`, the house scorebug for `native`, the Arena Board, whose clock
+   *  sits in a box of its own (#4115), for `arena`, or a saved graphic itself. */
   window.__graphic = (markup, mode) => {
+    if (typeof mode === 'object') return mode;
     if (mode === 'native') return K.variantById('sb05').create({});
+    if (mode === 'arena') return K.variantById('sb24').create({});
     const draft = window.__importDraft(R.importSvgMarkup(markup));
     const row = draft.svgFields.find((f) => f.on && f.clock);
     const id = (sample) => draft.svgFields.find((f) => f.sample === sample)?.candidateId ?? '';
@@ -61,7 +67,7 @@ const SETUP = (driven) => {
 
   /** One production: a server clock, its log, and the outputs following it. */
   window.__production = (template) => {
-    const spec = W.clockSpecFromHtml(template.html);
+    const spec = W.clockSpecFromHtml(template.html, template.js);
     const field = spec.field;
     const prod = { wall: 1800000000000, log: [], outputs: [], spec, template };
     const iso = (t) => new Date(t).toISOString();
@@ -107,6 +113,7 @@ const SETUP = (driven) => {
         w.noacgEventAt = W.rowInstant(row.created_at, w.Date.now());
         w.noacgDispatch(msg.event, msg.payload);
       }
+      if (effect?.press) w.noacgDispatch(effect.press);
       if (effect?.when === 'after') write(effect.value);
       out.seen = row.seq;
     };
@@ -156,10 +163,12 @@ const SETUP = (driven) => {
       const groups = w.noacgMachineState().groups;
       return {
         value: w.formatMatchClock(w.matchClockValue()),
+        painted: w.document.getElementById(field)?.textContent ?? null,
         held: out.held[field],
         expired: !!w.document.querySelector('.imported-design-expired'),
         clock: Object.entries(groups).find(([id]) => id.endsWith('clock'))?.[1] ?? null,
         flag: groups.flag ?? null,
+        look: ['final', 'break'].filter((name) => w.document.querySelector(`.scoreboard-${name}`)).join(),
         scores: template.fields.filter((f) => f.ftype === 'number').map((f) => w.document.getElementById(f.field)?.textContent ?? null),
       };
     };
@@ -218,14 +227,47 @@ const NAMES = ({ markup }) => {
   return names;
 };
 
+/** Runs in the browser: the holds, or the resets, read off the saved scorebug, as it is and with its code changed. */
+const HOLDS = ({ html, js }) => {
+  const read = (from, to, what = 'holds', from2 = from, to2 = null) => {
+    if (!js.includes(from)) throw new Error(`the saved scorebug has no ${from}`);
+    return window.NOACG_WIRE.clockSpecFromHtml(html, to2 === null ? js.replace(from, to) : js.replace(from, to).replace(from2, to2))[what] ?? null;
+  };
+  const arrow = (from, to, event) => `{ "from": "${from}", "to": "${to}", "trigger": "operator", "event": "${event}" }`;
+  const reset = arrow('running', 'armed', 'clockReset');
+  const resume = arrow('interval', 'inPlay', 'resumePlay');
+  return {
+    asSaved: read(reset, reset),
+    runsThroughInterval: read(js.match(/function markBreak\(\)\s*\{\s*stopMatchClock\(\);/)[0], 'function markBreak() {'),
+    finalResets: read(reset, `${reset}, ${reset.replace('clockReset', 'final')}`),
+    // A group whose Stop only changes its look: an event into that look leaves the clock running.
+    stopsOnlyALook: read(resume, `${resume}, ${arrow('inPlay', 'paused', 'clockStop')}, ${arrow('inPlay', 'paused', 'injury')}`),
+    // Stop leads out of the interval, so the Stop sent with a hold would undo the press.
+    stopLeavesInterval: read(resume, `${resume}, ${arrow('interval', 'inPlay', 'clockStop')}`),
+    // A Next period that resets the clock from every state, from one state, and on to a start (#4346).
+    resets: read(reset, reset, 'resets'),
+    nextPeriodResets: read(reset, `${reset}, ${arrow('running', 'armed', 'nextPeriod')}, ${arrow('stopped', 'armed', 'nextPeriod')}`, 'resets'),
+    nextPeriodResetsOnlyStopped: read(reset, `${reset}, ${arrow('stopped', 'armed', 'nextPeriod')}`, 'resets'),
+    nextPeriodStarts: read(reset, `${reset}, ${arrow('running', 'armed', 'nextPeriod')}, ${arrow('stopped', 'running', 'nextPeriod')}`, 'resets'),
+    // It also ends the interval, whose group only stops the clock.
+    nextPeriodEndsInterval: read(reset, `${reset}, ${arrow('running', 'armed', 'nextPeriod')}, ${arrow('stopped', 'armed', 'nextPeriod')}`, 'resets', resume, `${resume}, ${arrow('interval', 'inPlay', 'nextPeriod')}`),
+    // A power play that follows the clock's verbs and has an end of its own is not the clock.
+    otherGroup: read('"groups": [', `"groups": [ { "id": "pp", "initial": "off", "states": [ { "id": "off", "name": "Off" }, { "id": "on", "name": "On" } ], "transitions": [ ${arrow('off', 'on', 'clockStart')}, ${arrow('on', 'off', 'clockReset')}, ${arrow('on', 'off', 'ppEnd')} ] },`, 'resets'),
+    broken: read('"transitions": []', '"transitions": 5'),
+  };
+};
+
 /** Long enough for any state's transition, and its calls, to have run. */
 const SETTLE = 1500;
+
+/** How long each of twenty runs lasts: every one ends part-way into a second (#4112). */
+const RUNS = Array.from({ length: 20 }, (_, i) => 3000 + ((i * 370) % 1000) + 130);
 
 const runs = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   await page.evaluate(SETUP, DRIVEN_CLOCK);
   const run = (mode, script) => page.evaluate(RUN, { markup: SCORE_CLOCK, mode, script });
-  const native = mode => mode === 'native';
+  const native = mode => mode === 'native' || mode === 'arena';
   /** One walk for a clock the operator starts: the native scorebug's and the imported count-up's. */
   const started = (mode) => {
     const [start, pause, reset] = native(mode) ? ['clockStart', 'clockStop', 'clockReset'] : ['clock_start', 'clock_pause', 'clock_reset'];
@@ -247,7 +289,113 @@ const runs = await withBundledPage(SPECS, async (page) => {
       ['report', 'B'], ['reload', 'B'], ['wait', 300], ['read', 'B reloaded after the reset'],
     ]);
   };
+  /** A half ended by `press` while the clock runs (#4114), then everything that used to put the pause on
+   *  air: a score, a reload and the next Start. */
+  const paused = (mode, press) => run(mode, [
+    ['lag', 'B', LAG],
+    ['take'], ['wait', 1500], ['event', 'clockStart'], ['wait', 60000],
+    ['event', press], ['wait', SETTLE], ['read', 'pressed'],
+    ['wait', 900000], ['update'], ['wait', 2000], ['read', 'a score 15 minutes later'],
+    ['report', 'B'], ['reload', 'B'], ['wait', 300], ['read', 'B reloaded'],
+    ['event', press], ['wait', SETTLE], ['read', 'pressed again while held'],
+    ['event', 'clockStart'], ['wait', 5000], ['read', 'started again'],
+    // No Resume in between: a scorebug saved before #3196 drops this second press itself.
+    ['event', press], ['wait', 30000], ['read', 'pressed a second time'],
+    ['update'], ['wait', SETTLE], ['read', 'a score after the second press'],
+  ]);
+  /** Taken off and back on, and taken again on air (#4164), with the clock running, stopped and reset. */
+  const takenAgain = (mode) => {
+    const bug = native(mode) || typeof mode === 'object';
+    const [start, stop, reset] = bug ? ['clockStart', 'clockStop', 'clockReset'] : ['clock_start', 'clock_pause', 'clock_reset'];
+    const again = (label) => [['take'], ['wait', 1500], ['read', label]];
+    return run(mode, [
+      ['lag', 'B', LAG], ['take'], ['wait', 1500], ['read', 'a first Take'],
+      ['event', start], ['wait', 20000], ['out'], ['wait', 4000], ...again('back on, running'),
+      ['report', 'B'], ['wait', 5000], ['reload', 'B'], ['wait', 300], ['read', 'B reloaded'],
+      ...again('taken again, running'),
+      ['event', stop], ['wait', SETTLE], ['read', 'stopped'],
+      ['out'], ['wait', 4000], ...again('back on, stopped'),
+      ['event', start], ['wait', 3000], ['event', stop], ['wait', SETTLE],
+      ['event', reset], ['wait', SETTLE], ['out'], ['wait', 4000], ...again('back on, reset'),
+      ...(bug ? [
+        ['event', start], ['wait', 5000], ['event', 'interval'], ['wait', SETTLE], ['read', 'interval'], ...again('taken again in the interval'),
+        ['event', start], ['wait', 5000], ['event', 'final'], ['wait', SETTLE], ['read', 'full time'], ...again('taken again at full time'),
+        ['event', 'final'], ['wait', SETTLE], ['out'], ['wait', 4000], ...again('the next match'),
+        ['event', reset], ['wait', SETTLE], ['read', 'reset for the next match'],
+      ] : []),
+    ]);
+  };
+  /** A period that runs out, the next one's time typed, and Start (#4175); then one typed as it reaches zero. */
+  const ranOut = (mode) => {
+    const [start, stop] = native(mode) ? ['clockStart', 'clockStop'] : ['clock_start', 'clock_pause'];
+    return run(mode, [
+      ['lag', 'B', LAG], ['type', '0:06'], ['take'], ['wait', 1500], ['event', start], ['wait', 9000], ['read', 'run out'],
+      ['report', 'B'], ['reload', 'B'], ['wait', 1500], ['read', 'B reloaded at zero'],
+      ['take'], ['wait', 1500], ...(native(mode) ? [['read', 'taken again at zero']] : [['wait', 9000]]),
+      ['type', '5:00'], ['wait', 3000], ['read', 'the next period'],
+      ['event', start], ['wait', 4000], ['read', 'started'],
+      ['event', stop], ['wait', SETTLE], ['type', '0:02'], ['wait', SETTLE], ['event', start], ['wait', 2000 - LAG], ['type', '4:00'], ['wait', 5000], ['read', 'typed as it reached zero'],
+      // Typed before zero, but B hears of it after its own clock ran out.
+      ['type', '0:06'], ['wait', SETTLE], ['event', start], ['wait', 4500], ['disconnect', 'B'], ['type', '1:00'], ['wait', 9000], ['reconnect', 'B'], ['wait', 1500], ['read', 'heard after zero'],
+      ['event', stop], ['wait', 5000], ['read', 'heard after zero, stopped'],
+    ]);
+  };
+  /** B misses a press, an Out and a Take, and gets them all at once: online again, or from a reload. */
+  const caughtUp = async (mode) => {
+    const bug = native(mode) || typeof mode === 'object';
+    const [start, stop, reset] = bug ? ['clockStart', 'clockStop', 'clockReset'] : ['clock_start', 'clock_pause', 'clock_reset'];
+    const seen = {};
+    for (const press of [start, stop, reset, ...(bug ? ['interval', 'final'] : [])]) for (const back of ['reconnect', 'reload']) for (const out of [true, false]) {
+      const r = await run(mode, [
+        ['take'], ['wait', 1500], ['event', start], ['wait', 20000],
+        ...(press === start ? [['event', stop], ['wait', 2000]] : []),
+        ['report', 'B'], ['disconnect', 'B'],
+        ['event', press], ['wait', 3000], ...(out ? [['out'], ['wait', 3000]] : []), ['take'], ['wait', 3000],
+        [back, 'B'], ['wait', 1500], ['read', 'back'], ['wait', 30000], ['read', 'later'],
+      ]);
+      seen[`${press}, ${out ? 'Out, ' : ''}Take, ${back}`] = r;
+    }
+    return seen;
+  };
+  /** Twenty stoppages (#4112), each stop part-way into a second, read just before and after each. */
+  const stoppages = (mode, type) => run(mode, [
+    ['lag', 'B', LAG], ...(type ? [['type', type]] : []), ['take'], ['wait', 1500],
+    ...RUNS.flatMap((ms, i) => [
+      ['event', native(mode) || typeof mode === 'object' ? 'clockStart' : 'clock_start'],
+      // One output reloads while the clock runs (#4115).
+      ...(i === 12 ? [['wait', 1000], ['report', 'B'], ['reload', 'B'], ['wait', ms - LAG - 1000]] : [['wait', ms - LAG]]), ['read', `running ${i}`],
+      ['event', native(mode) || typeof mode === 'object' ? 'clockStop' : 'clock_pause'], ['wait', SETTLE], ['read', `stopped ${i}`],
+      ...(i === 9 ? [['report', 'B'], ['reload', 'B'], ['wait', 300]] : []),
+    ]),
+  ]);
   return {
+    stoppages: {
+      'a scorebug': await stoppages('native'),
+      'the Arena Board': await stoppages('arena'),
+      'a scorebug saved before #3196': await stoppages(SAVED_SCOREBUG),
+      'an imported count-up': await stoppages('count-up'),
+      'an imported duration': await stoppages('duration', '5:00'),
+    },
+    pauses: {
+      'a scorebug, Interval': await paused('native', 'interval'),
+      'a scorebug, Full time': await paused('native', 'final'),
+      'the Arena Board, Interval': await paused('arena', 'interval'),
+      'a scorebug saved before #3196, Interval': await paused(SAVED_SCOREBUG, 'interval'),
+      'a scorebug saved before #3196, Full time': await paused(SAVED_SCOREBUG, 'final'),
+    },
+    holds: await page.evaluate(HOLDS, SAVED_SCOREBUG),
+    ranOut: { 'the Arena Board': await ranOut('arena'), 'an imported duration': await ranOut('duration') },
+    caughtUp: {
+      'the house scorebug': await caughtUp('native'),
+      'a scorebug saved before #3196': await caughtUp(SAVED_SCOREBUG),
+      'an imported count-up': await caughtUp('count-up'),
+    },
+    taken: {
+      'the house scorebug': await takenAgain('native'),
+      'the Arena Board': await takenAgain('arena'),
+      'a scorebug saved before #3196': await takenAgain(SAVED_SCOREBUG),
+      'an imported count-up': await takenAgain('count-up'),
+    },
     names: await page.evaluate(NAMES, { markup: SCORE_CLOCK }),
     native: await started('native'),
     up: await started('count-up'),
@@ -334,6 +482,126 @@ test('the wire knows each clock by the verbs its machine answers to, and a nativ
     assert.equal(spec.startsOnTake, mode === 'duration');
   }
 });
+
+test('only an event that always stops the clock holds it, and code nobody can read holds nothing (#4114)', () => {
+  assert.deepEqual(runs.holds, {
+    asSaved: ['final', 'interval'],
+    runsThroughInterval: ['final'],
+    finalResets: ['interval'],
+    stopsOnlyALook: ['final', 'interval'],
+    stopLeavesInterval: ['final'],
+    resets: null,
+    nextPeriodResets: ['nextPeriod'],
+    nextPeriodResetsOnlyStopped: null,
+    nextPeriodStarts: null,
+    nextPeriodEndsInterval: ['nextPeriod'],
+    otherGroup: null,
+    broken: null,
+  });
+});
+
+for (const [name, r] of Object.entries(runs.stoppages)) {
+  test(`${name}: twenty stoppages cost no time, and no stop or start moves the clock it shows (#4112)`, () => {
+    // The duration's Take starts it, so its first Start finds it running already: 1.5 s and the hop.
+    let ran = name.includes('duration') ? 1500 + LAG : 0;
+    RUNS.forEach((ms, i) => {
+      ran += ms;
+      const whole = Math.floor(ran / 1000);
+      const shown = name.includes('duration') ? 300 - whole : secs(r.spec.resetTo) + (r.spec.countsDown ? -whole : whole);
+      for (const label of [`running ${i}`, `stopped ${i}`]) {
+        const reading = at(r, label);
+        assert.equal(secs(reading.A.value), shown, `${label}: ${reading.A.value} after ${ran} ms`);
+        assert.equal(reading.A.painted, reading.A.value, `${label}: painted on the second it changes`);
+        assert.equal(reading.B.painted, reading.A.painted, `${label}: both outputs`);
+      }
+      assert.equal(at(r, `stopped ${i}`).B.held, at(r, `stopped ${i}`).A.held);
+    });
+  });
+}
+
+for (const [name, r] of Object.entries(runs.pauses)) {
+  test(`${name}: the clock keeps the time of the press through a score, a reload and the next Start (#4114)`, () => {
+    assert.deepEqual(r.spec.holds, ['final', 'interval']);
+    const ran = (reading) => Math.abs(secs(reading.A.value) - secs(r.spec.resetTo));
+    for (const label of ['pressed', 'a score 15 minutes later', 'B reloaded', 'pressed again while held']) {
+      const reading = at(r, label);
+      agree(reading, label);
+      assert.equal(ran(reading), 60, label);
+      assert.ok(clockHeld(reading.A.held), `${label}: held on the wire, ${reading.A.held}`);
+    }
+    const again = at(r, 'started again');
+    agree(again, 'started again');
+    assert.ok(ran(again) >= 64 && ran(again) <= 66, again.A.value);
+    for (const label of ['pressed a second time', 'a score after the second press']) {
+      const reading = at(r, label);
+      agree(reading, label);
+      assert.ok(ran(reading) >= 64 && ran(reading) <= 66, `${label}: ${reading.A.value}`);
+      assert.ok(clockHeld(reading.A.held), `${label}: held on the wire, ${reading.A.held}`);
+    }
+  });
+}
+
+for (const [name, r] of Object.entries(runs.taken)) {
+  test(`${name}: after a Take the buttons agree with the clock on air (#4164)`, () => {
+    const ran = (reading) => Math.abs(secs(reading.A.value) - secs(r.spec.resetTo));
+    const says = (label, clock) => {
+      const reading = at(r, label);
+      agree(reading, label);
+      assert.deepEqual([reading.A.clock, reading.B.clock], [clock, clock], label);
+      assert.equal(clockHeld(reading.A.held), clock !== 'running', `${label}: ${reading.A.held}`);
+      return ran(reading);
+    };
+    assert.equal(says('a first Take', 'armed'), 0);
+    const back = says('back on, running', 'running');
+    assert.ok(back >= 26, `the clock ran on off air: ${back}`);
+    assert.ok(says('B reloaded', 'running') >= back + 5);
+    assert.ok(says('taken again, running', 'running') >= back + 7);
+    const stopped = says('stopped', 'stopped');
+    assert.equal(says('back on, stopped', 'stopped'), stopped, 'a held clock keeps its time');
+    assert.equal(says('back on, reset', 'armed'), 0);
+    if (name === 'an imported count-up') return;
+    assert.equal(at(r, 'interval').A.look, 'break');
+    assert.equal(at(r, 'full time').A.look, 'final');
+    for (const label of ['taken again in the interval', 'taken again at full time', 'the next match']) {
+      assert.ok(says(label, 'stopped') > 0, label);
+      assert.deepEqual([at(r, label).A.look, at(r, label).B.look], ['', ''], label);
+    }
+    assert.equal(says('reset for the next match', 'armed'), 0);
+  });
+}
+
+for (const [name, r] of Object.entries(runs.ranOut)) {
+  test(`${name}: a clock that has run out is stopped, and the next period's time waits for Start (#4175)`, () => {
+    const says = (label, time, clock) => {
+      const reading = at(r, label);
+      agree(reading, label);
+      assert.deepEqual([reading.A.painted, reading.A.clock, reading.B.painted, reading.B.clock], [time, clock, time, clock], label);
+    };
+    says('run out', '0:00', 'stopped');
+    says('B reloaded at zero', '0:00', 'stopped');
+    if (r.readings.some((o) => o.label === 'taken again at zero')) says('taken again at zero', '0:00', 'stopped');
+    says('the next period', '5:00', 'stopped');
+    const started = at(r, 'started');
+    agree(started, 'started');
+    assert.deepEqual([started.A.clock, started.B.clock], ['running', 'running']);
+    assert.ok(secs(started.A.value) >= 295 && secs(started.A.value) <= 296, started.A.value);
+    says('typed as it reached zero', '4:00', 'stopped');
+    const heard = at(r, 'heard after zero');
+    agree(heard, 'heard after zero');
+    assert.deepEqual([heard.A.clock, heard.B.clock], ['running', 'running']);
+    says('heard after zero, stopped', plainOf(at(r, 'heard after zero, stopped').A.held), 'stopped');
+  });
+}
+
+for (const [name, seen] of Object.entries(runs.caughtUp)) {
+  test(`${name}: an output that gets a press and a Take at once agrees with one that saw them (#4164)`, () => {
+    for (const [how, r] of Object.entries(seen)) for (const label of ['back', 'later']) {
+      const reading = at(r, label);
+      agree(reading, `${how}: ${label}`);
+      assert.deepEqual([reading.B.clock, reading.B.look], [reading.A.clock, reading.A.look], `${how}: ${label}`);
+    }
+  });
+}
 
 for (const [name, mode] of [['an imported count-up', 'up'], ['a native scorebug', 'native']]) {
   test(`${name}: Start stamps the server's time, so two outputs a ${LAG} ms hop apart read the same second; Pause and Reset bank it (W2)`, () => {
@@ -424,7 +692,7 @@ test('a duration is stamped by its Take: both outputs count the server origin fr
   assert.equal(reloaded.B.clock, 'running');
   const paused = at(r, 'paused');
   agree(paused, 'paused');
-  assert.match(paused.A.held, /^\d+:\d{2}@\/0:30\/0:30$/, 'Pause banks the time and keeps the length');
+  assert.match(paused.A.held, /^\d+:\d{2}@(p\d{1,3})?\/0:30\/0:30$/, 'Pause banks the time and keeps the length');
   assert.equal(at(r, 'held').A.value, paused.A.value);
   const pausedResend = at(r, 'a resend while paused');
   agree(pausedResend, 'a resend while paused');
@@ -484,7 +752,7 @@ test('a duration preserves corrections and resends on air, and an off-air Take c
   const r = runs.corrections;
   const paused = at(r, 'paused after a correction');
   agree(paused, 'paused after a correction');
-  assert.match(paused.A.held, /^0:2\d@\/0:30\/0:25$/, 'paused below the correction, the length and the last time sent kept');
+  assert.match(paused.A.held, /^0:2\d@(p\d{1,3})?\/0:30\/0:25$/, 'paused below the correction, the length and the last time sent kept');
   const score = at(r, 'a score sent while paused');
   agree(score, 'a score sent while paused');
   assert.deepEqual([score.A.value, score.A.held], [paused.A.value, paused.A.held], 'a score sent with the cue\'s old correction never moves a paused clock');

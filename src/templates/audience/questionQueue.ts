@@ -9,6 +9,7 @@
 // queue therefore has exactly the same two states as a two-row one — the model's "parameterize
 // with data, not states" rule, at the place it would be most tempting to break.
 
+import { CLAMP_TRIM_CSS } from '../shared/revealMask';
 import { paletteById, type ResolvedOptions, type TemplateVariant } from '../../model/wizard';
 import type { StyleTag } from '../../model/fonts';
 import { kickerCss, labelFace, panelCss } from './familyCss';
@@ -98,7 +99,7 @@ function queueCss(family: StyleTag): string {
   -webkit-box-orient: vertical;    /* …stacking the lines */
   -webkit-line-clamp: 2;           /* a long question ends in an ellipsis after two lines */
   line-clamp: 2;                   /* the standard spelling, for browsers that have it */
-  overflow: hidden;                /* what the clamp cuts is hidden, ellipsis and all */
+${CLAMP_TRIM_CSS}
   font-size: calc(25px * var(--scale) * var(--type-scale));  /* list scale */
   font-weight: ${family === 'sport' ? '700' : '500'};
   line-height: 1.25;               /* room between the two lines */

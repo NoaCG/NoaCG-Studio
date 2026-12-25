@@ -34,6 +34,7 @@ import { deriveMachine } from '../blocks/animMachine';
 import { hasBehaviourRuntime } from '../templates/importedDesign/behaviourRuntime';
 import { behaviourReadsVerdict } from '../templates/importedDesign/behaviourReads';
 import { missingLiveControls } from './liveControlsCheck';
+import { dataFileProblems } from '../model/dataFile';
 
 export interface ValidationIssue {
   rule: string;
@@ -260,6 +261,9 @@ export function validateTemplate(template: SpxTemplate, options: ValidateOptions
       });
     }
   }
+
+  // A file its fields follow (export/dataFile.ts).
+  for (const message of dataFileProblems(template)) errors.push({ rule: 'data-file', message });
 
   // 5. JS syntax.
   // Each tag is a separate classic script, so a strict-mode directive applies only to that tag.
@@ -491,7 +495,7 @@ export function validateTemplate(template: SpxTemplate, options: ValidateOptions
             if (field && field.ftype !== 'number') {
               warnings.push({
                 rule: 'machine',
-                message: `Machine controls: "${control.event}" adjusts "${key}", which is a ${field.ftype} field, not a number.`,
+                message: `Machine controls: "${control.event}" adjusts "${key}", which is a ${field.ftype} field, not a number. A press counts from the figure its text starts with, or from 0. Make it a number field.`,
               });
             }
           }

@@ -22,6 +22,7 @@
 
 import { libraryAccount } from '../model/accountScope.ts';
 import { uuid } from '../model/id.ts';
+import { pageLocal, pageName } from '../model/practicePage.ts';
 import { QUESTION_LIMITS, isQuestionId } from '../model/questions.ts';
 import { cleanWord, type WordTally } from '../model/wordCloud.ts';
 import { CHAT_VOTES_MAX, CHAT_VOTE_ALLOWANCE_MS, firstPerVoter, latestPerVoter, type ChatVote, type ChatVoteOutcome } from './chatVotes.ts';
@@ -29,8 +30,11 @@ import { localVoterKey } from './voteExport.ts';
 import {
   AUDIENCE_LIMITS,
   QUESTION_CLOSED,
+  UPVOTE_CLOSED,
+  UPVOTE_IN,
   VOTE_FINAL,
   WORD_ALREADY_SENT,
+  TOO_MANY_MESSAGES,
   WORD_REFUSED,
   OPERATOR_ADD_MAX,
   OPERATOR_SETTLE_MAX,
@@ -202,7 +206,7 @@ function ownersOf(owners: Owners, held: object): Owners {
 export function readInbox(): { store: InboxStore; writable: boolean; marks: DeleteMarks; owners: Owners } {
   const empty = () => ({ store: {}, writable: true, marks: {}, owners: {} });
   try {
-    const raw = globalThis.localStorage?.getItem(LOCAL_INBOX_KEY);
+    const raw = pageLocal()?.getItem(LOCAL_INBOX_KEY);
     if (!raw) return empty();
     const parsed = JSON.parse(raw) as { v?: unknown; inbox?: unknown; deleted?: unknown; owners?: unknown } | null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty();
@@ -231,13 +235,13 @@ export function readInbox(): { store: InboxStore; writable: boolean; marks: Dele
 function writeInbox(store: InboxStore, marks?: DeleteMarks, owners?: Owners): boolean {
   try {
     const current = readInbox();
-    if (!globalThis.localStorage || !current.writable) return false;
+    if (!pageLocal() || !current.writable) return false;
     const deleted = marks ?? current.marks;
     const kept = ownersOf(owners ?? current.owners, store);
     const envelope: Record<string, unknown> = { v: LOCAL_INBOX_VERSION, inbox: store };
     if (Object.keys(deleted).length > 0) envelope.deleted = deleted;
     if (Object.keys(kept).length > 0) envelope.owners = kept;
-    globalThis.localStorage.setItem(LOCAL_INBOX_KEY, JSON.stringify(envelope));
+    pageLocal().setItem(LOCAL_INBOX_KEY, JSON.stringify(envelope));
     return true;
   } catch {
     return false;
@@ -322,6 +326,9 @@ export interface Room {
    *  (interaction spec, "Chat votes"). Additive optional in the store: an older build ignores it. */
   chatVotes: Record<string, Record<string, ChatVote>>;
   answers: PhoneAnswer[];
+  /** message id -> the devices that upvoted it (Questions and answers). The set IS the dedupe. Additive
+   *  optional in the store: an older build ignores it. */
+  upvotes?: Record<string, string[]>;
   /** Phones may give a nickname (AC-8), once a quiz has gone live. Additive optional in the store. */
   nicknames?: boolean;
 }
@@ -353,6 +360,7 @@ function readRound(raw: unknown): AudienceRound | null {
     closedAt: text(r.closedAt) ? r.closedAt : null,
     allowChange: r.allowChange !== false,
     earlierOf: text(r.earlierOf) ? r.earlierOf : null,
+    upvotes: typeof r.upvotes === 'boolean' ? r.upvotes : null,
   };
 }
 
@@ -390,6 +398,11 @@ function readRoomOf(raw: unknown, name: string): Room {
     }
   }
   if (r.nicknames === true) room.nicknames = true;
+  if (r.upvotes && typeof r.upvotes === 'object' && !Array.isArray(r.upvotes)) {
+    room.upvotes = Object.fromEntries(
+      Object.entries(r.upvotes as Record<string, unknown>).flatMap(([id, devices]) => (Array.isArray(devices) ? [[id, [...new Set(devices.filter(text))]]] : [])),
+    );
+  }
   room.answers = Array.isArray(r.answers)
     ? r.answers.flatMap((a) => {
         const row = readRow(a);
@@ -414,7 +427,7 @@ interface RoomsRead {
  *  only: it is shared with the next read of the same text. */
 function readRooms(): RoomsRead {
   try {
-    const raw = globalThis.localStorage?.getItem(LOCAL_ROOM_KEY);
+    const raw = pageLocal()?.getItem(LOCAL_ROOM_KEY);
     if (!raw) return { rooms: {}, writable: true, owners: {} };
     if (lastRead?.raw === raw) return lastRead.result;
     const result = parseRooms(raw);
@@ -443,13 +456,13 @@ function writeRooms(rooms: Record<string, unknown>, owners: Owners): void {
   const kept = ownersOf(owners, rooms);
   const envelope: Record<string, unknown> = { v: LOCAL_ROOM_VERSION, rooms };
   if (Object.keys(kept).length > 0) envelope.owners = kept;
-  globalThis.localStorage.setItem(LOCAL_ROOM_KEY, JSON.stringify(envelope));
+  pageLocal().setItem(LOCAL_ROOM_KEY, JSON.stringify(envelope));
 }
 
 function writeRoom(showId: string, room: Room, owner: string | undefined): boolean {
   try {
     const { rooms, writable, owners } = readRooms();
-    if (!globalThis.localStorage || !writable) return false;
+    if (!pageLocal() || !writable) return false;
     writeRooms({ ...rooms, [showId]: room }, stampOwner(owners, showId, showId in rooms, owner));
     return true;
   } catch {
@@ -462,7 +475,7 @@ function writeRoom(showId: string, room: Room, owner: string | undefined): boole
  *  there is one tab, and it runs as it is. */
 async function withRoomLock(run: () => void): Promise<void> {
   const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-  if (locks) await locks.request(LOCAL_ROOM_KEY, async () => run());
+  if (locks) await locks.request(pageName(LOCAL_ROOM_KEY), async () => run());
   else run();
 }
 
@@ -506,7 +519,7 @@ export async function forgetKeptAudience(showIds: readonly string[], unmark: rea
   if (showIds.length === 0) return;
   const run = () => {
     const { rooms, writable: roomWritable, owners } = readRooms();
-    if (!globalThis.localStorage || !roomWritable || !showIds.some((id) => id in rooms)) return;
+    if (!pageLocal() || !roomWritable || !showIds.some((id) => id in rooms)) return;
     const next = { ...rooms };
     for (const id of showIds) delete next[id];
     try {
@@ -570,7 +583,7 @@ export async function sweepOrphanedAudience(
   }
   const run = () => {
     const { rooms, writable: roomWritable, owners: roomOwners } = readRooms();
-    if (!roomWritable || !globalThis.localStorage || !ownsAny(roomOwners)) return;
+    if (!roomWritable || !pageLocal() || !ownsAny(roomOwners)) return;
     const fromRooms = orphaned(roomOwners, rooms);
     const nextOwners = adopt(roomOwners);
     if (fromRooms.length === 0 && !adopted(roomOwners, nextOwners)) return;
@@ -650,7 +663,7 @@ export async function adoptForTeam(showIds: readonly string[]): Promise<void> {
   if (writable && showIds.some((id) => owners[id] && owners[id].by !== TEAM_OWNER)) writeInbox(store, undefined, retag(owners));
   const run = () => {
     const { rooms, writable: roomWritable, owners: roomOwners } = readRooms();
-    if (!roomWritable || !globalThis.localStorage || !showIds.some((id) => roomOwners[id] && roomOwners[id].by !== TEAM_OWNER)) return;
+    if (!roomWritable || !pageLocal() || !showIds.some((id) => roomOwners[id] && roomOwners[id].by !== TEAM_OWNER)) return;
     try {
       writeRooms(rooms, retag(roomOwners));
     } catch {
@@ -692,11 +705,11 @@ export function localRoomName(showId: string): string {
 }
 
 /** The question's snapshot in the server's own normal form (0111), so comparing is fair. */
-function snapshotOf(question: QuestionLive): { kind: AudienceRound['kind']; text: string; options: string[]; allowChange?: boolean } | string {
+function snapshotOf(question: QuestionLive): { kind: AudienceRound['kind']; text: string; options: string[]; allowChange?: boolean; upvotes?: boolean } | string {
   if (!isQuestionId(question.id)) return 'not a question';
   const textNow = question.text.trim().slice(0, QUESTION_LIMITS.text);
   if (!textNow) return 'a question needs its text';
-  if (question.type === 'open') return { kind: 'open', text: textNow, options: [], allowChange: true };
+  if (question.type === 'open') return { kind: 'open', text: textNow, options: [], allowChange: true, upvotes: question.upvotes };
   if (question.type === 'word') return { kind: 'word', text: textNow, options: [], allowChange: true };
   if (question.type !== 'choice') return 'not a question';
   // Like the server, blanks are not dropped here: the composer already cleaned them.
@@ -796,6 +809,12 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       nicknames: r.nicknames === true,
     };
   };
+  /** The approved questions of `round`, oldest first, the newest 100 as the server hands over (0173). */
+  const approvedOf = (r: Room, round: AudienceRound) =>
+    [...kept(), ...r.answers, ...submissions]
+      .filter((s) => s.roundId === round.id && s.status === 'approved' && s.broadcastBody.trim())
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .slice(-100);
   const strip = ({ device: _device, ...row }: PhoneAnswer): AudienceSubmission => row;
 
   const make = (author: string, body: string, roundId: string | null = null): AudienceSubmission => {
@@ -830,7 +849,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
     if (!options.showId || !locks) return Promise.resolve().then(run);
     // The lock covers what the write replaces: every production's room is one stored value, so
     // two productions changing at once in two tabs would otherwise undo each other.
-    return locks.request(LOCAL_ROOM_KEY, async () => run()) as Promise<T>;
+    return locks.request(pageName(LOCAL_ROOM_KEY), async () => run()) as Promise<T>;
   };
 
   const backend: LocalAudience = {
@@ -838,11 +857,15 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       const r = room();
       const open = liveOf(r);
       const wordRounds = new Set(r.rounds.filter((x) => x.kind === 'word').map((x) => x.id));
+      const questions =
+        typeof open?.upvotes === 'boolean'
+          ? approvedOf(r, open).map((s) => ({ id: s.id, body: s.broadcastBody, upvoted: r.upvotes?.[s.id]?.includes(deviceToken) === true }))
+          : null;
       return {
         productionName: r.name,
         // The round is handed over WITHOUT its answer key, here as on the wire: the join page
         // is a capability, and a capability that leaks the answer is not one.
-        state: { ...stateOf(r), round: open ? { ...open, correctOption: null } : null },
+        state: { ...stateOf(r), round: open ? { ...open, correctOption: null } : null, ...(questions ? { questions } : {}) },
         // ONLY this device's own. A join view that could see another submitter's anything
         // would turn a public URL into a moderation feed.
         mine: r.answers
@@ -868,7 +891,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         }
         const now = Date.now();
         const recent = (sends.get(deviceToken) ?? []).filter((t) => now - t < PER_DEVICE_WINDOW_MS);
-        if (recent.length >= PER_DEVICE_MAX) return { ok: false, error: 'Too many messages. Wait a moment.' };
+        if (recent.length >= PER_DEVICE_MAX) return { ok: false, error: TOO_MANY_MESSAGES };
         sends.set(deviceToken, [...recent, now]);
         r.answers.push({ ...make(author, body, round.id), device: deviceToken });
         if (!saveRoom(r)) return { ok: false, error: 'That could not be sent right now.' };
@@ -908,6 +931,38 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         changed();
         return { ok: true, error: null };
       });
+    },
+
+    async upvote(deviceToken, questionId): Promise<SubmitResult> {
+      return exclusive(() => {
+        // The same rule as 0173's audience_upvote.
+        const r = room();
+        const round = liveOf(r);
+        if (!round || round.upvotes !== true || !approvedOf(r, round).some((s) => s.id === questionId)) return { ok: false, error: UPVOTE_CLOSED, closed: true };
+        const devices = r.upvotes?.[questionId] ?? [];
+        if (devices.includes(deviceToken)) return { ok: false, error: UPVOTE_IN };
+        r.upvotes = { ...r.upvotes, [questionId]: [...devices, deviceToken] };
+        if (!saveRoom(r)) return { ok: false, error: 'That could not be sent right now.' };
+        changed();
+        return { ok: true, error: null };
+      });
+    },
+
+    async setUpvotes(roundId, on): Promise<void> {
+      await exclusive(() => {
+        const r = room();
+        const round = r.rounds.find((x) => x.id === roundId);
+        if (typeof round?.upvotes !== 'boolean') throw new Error('unknown round');
+        round.upvotes = on;
+        mustSave(r);
+        changed();
+      });
+    },
+
+    async questionUpvotes(roundId): Promise<Record<string, number>> {
+      const r = room();
+      const ids = new Set([...kept(), ...r.answers, ...submissions].filter((s) => s.roundId === roundId).map((s) => s.id));
+      return Object.fromEntries(Object.entries(r.upvotes ?? {}).flatMap(([id, devices]) => (ids.has(id) && devices.length > 0 ? [[id, devices.length]] : [])));
     },
 
     async askNicknames(): Promise<void> {
@@ -1085,12 +1140,15 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
             closedAt: null,
             allowChange,
             earlierOf: null,
+            upvotes: snap.upvotes ?? null,
           };
           r.rounds.push(round);
         } else if (round.closedAt) {
           round.closedAt = null;
           round.openedAt = at;
         }
+        // Never part of what was asked; not sent, the round keeps its own (0173).
+        if (snap.upvotes !== undefined) round.upvotes = snap.upvotes;
         mustSave(r);
         changed();
         return { ...round };
@@ -1119,9 +1177,11 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         delete r.votes[round.id];
         delete r.voteAt[round.id];
         delete r.chatVotes[round.id];
+        const rows = kept();
+        const gone = new Set([...rows, ...r.answers, ...submissions].filter((s) => s.roundId === round.id).map((s) => s.id));
+        if (r.upvotes) r.upvotes = Object.fromEntries(Object.entries(r.upvotes).filter(([id]) => !gone.has(id)));
         r.answers = r.answers.filter((s) => s.roundId !== round.id);
         round.revision += 1;
-        const rows = kept();
         const left = rows.filter((s) => s.roundId !== round.id);
         if (left.length !== rows.length && !keep(left)) throw new Error('This browser refused to keep the change.');
         for (let i = submissions.length - 1; i >= 0; i -= 1) if (submissions[i].roundId === round.id) submissions.splice(i, 1);
@@ -1213,7 +1273,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       const open = liveOf(room());
       const roundId = open?.kind === 'open' || open?.kind === 'word' ? open.id : null;
       for (let i = 0; i < count; i += 1) {
-        const pool = open?.kind === 'word' ? SAMPLE_WORDS : roundId ? SAMPLE_COMMENTS : SAMPLE_QUESTIONS;
+        const pool = open?.kind === 'word' ? SAMPLE_WORDS : roundId && typeof open?.upvotes !== 'boolean' ? SAMPLE_COMMENTS : SAMPLE_QUESTIONS;
         const row = make(SAMPLE_AUTHORS[seq % SAMPLE_AUTHORS.length], pool[seq % pool.length], roundId);
         seq += 1;
         submissions.push(row);

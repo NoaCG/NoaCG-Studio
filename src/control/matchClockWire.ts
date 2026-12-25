@@ -32,6 +32,7 @@
 // anything: the clock element is the one the template contract already names
 // (`.<prefix>-clock`), and its field id and count direction are read off it.
 
+import { locateAnimData } from '../assets/animationLiteral.ts';
 import type { ControlEventRow } from './hostedControl';
 
 /** What a published graphic's clock IS, read from its own markup. */
@@ -59,6 +60,12 @@ export interface ClockSpec {
    *  its `data-start` is already the stamped countdown to that instant, so nothing restarts,
    *  holds or replaces it. Absent: false. */
   fixedInstant?: boolean;
+  /** The other events that stop this clock when it runs, read off the graphic's own code
+   *  (`eventsBesideTheVerbs`): Interval and Full time on a scorebug. Absent: none. */
+  holds?: string[];
+  /** The other events that take it back to its start, read off the same code: a "Next period" that
+   *  resets the clock (#4346). Absent: none. */
+  resets?: string[];
 }
 
 /** What the match clock's three verbs are called on one graphic. */
@@ -88,9 +95,9 @@ const IMPORTED_CLOCK_CLASS = 'imported-design-clock';
  * Read the clock out of a published graphic's html, or null for a graphic with no clock (which
  * is most of them). Uses DOMParser rather than a regex: attribute order is not something a
  * generated template promises, and a clock silently missed here is a clock that quietly stops
- * recovering.
+ * recovering. `js`, the graphic's code, adds the events besides Stop that hold the clock.
  */
-export function clockSpecFromHtml(html: string): ClockSpec | null {
+export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
   if (!html || html.indexOf('-clock') === -1) return null;
   let doc: Document;
   try {
@@ -98,10 +105,11 @@ export function clockSpecFromHtml(html: string): ClockSpec | null {
   } catch {
     return null;
   }
-  const el = [...doc.body.querySelectorAll<HTMLElement>('[class]')].find((node) =>
-    [...node.classList].some((c) => c.endsWith('-clock')),
+  // One with no field id is not on the wire: a readout, or the box a clock sits in (#4115).
+  const el = [...doc.body.querySelectorAll<HTMLElement>('[class][id]')].find((node) =>
+    node.id !== '' && [...node.classList].some((c) => c.endsWith('-clock')),
   );
-  if (!el || !el.id) return null;                  // a readout with no field id is not on the wire
+  if (!el) return null;
   const dataStart = el.getAttribute('data-start');
   const countsDown = el.getAttribute('data-count') === 'down';
   const spec: ClockSpec = {
@@ -111,12 +119,95 @@ export function clockSpecFromHtml(html: string): ClockSpec | null {
     resetTo: dataStart || '0',
   };
   // An imported clock says so; a native one's spec stays exactly what every page already reads.
-  if (!el.classList.contains(IMPORTED_CLOCK_CLASS)) return spec;
+  if (!el.classList.contains(IMPORTED_CLOCK_CLASS)) return withHolds(spec, js);
   // A target time ships its instant as a stamped start (phase-10 T6); a count-up or a duration
   // never does, so theirs is exactly the spec it was.
   if (clockOriginOf(dataStart) !== null) return { ...spec, events: IMPORTED_CLOCK_EVENTS, fixedInstant: true };
-  return { ...spec, events: IMPORTED_CLOCK_EVENTS, startsOnTake: countsDown };
+  return withHolds({ ...spec, events: IMPORTED_CLOCK_EVENTS, startsOnTake: countsDown }, js);
 }
+
+function withHolds(spec: ClockSpec, js: string): ClockSpec {
+  const { holds, resets } = eventsBesideTheVerbs(js, spec.events ?? NATIVE_CLOCK_EVENTS);
+  return { ...spec, ...(holds.length > 0 ? { holds } : {}), ...(resets.length > 0 ? { resets } : {}) };
+}
+
+/**
+ * THE EVENTS THAT STOP THE CLOCK WITHOUT BEING ITS STOP (#4114). A scorebug's Interval and Full time
+ * stop its clock too. A wire that read only `clockStop` kept the origin through them, and the next
+ * Update, Start or reload put the whole pause on air. The names are read off the graphic, because
+ * another graphic's `interval` may leave its clock running. An event holds when it has an arrow into
+ * a state that calls `stopMatchClock`, or a function which begins with it: `markBreak` and `markFinal`
+ * (shared/matchClock.ts), all that a scorebug saved before #3196 has.
+ *
+ * Left out: one that can also start or reset the clock, since which it does depends on a state the
+ * wire cannot see, and one whose state Stop leads out of, since the Stop sent with it
+ * (`ClockEffect.stop`) would undo the press.
+ *
+ * AND THE EVENTS THAT RESET IT WITHOUT BEING ITS RESET (#4346). A wire that did not know a scoreboard's
+ * "Next period" resets the clock kept the old period's time, and the next Update put it back on air.
+ * An event resets when every arrow it has in the clock's group leads where Reset does, or into a state
+ * that calls `resetMatchClock`, and every other state of that group has such an arrow: one that resets
+ * from some states only depends on a state the wire cannot see.
+ */
+function eventsBesideTheVerbs(js: string, events: ClockEvents): { holds: string[]; resets: string[] } {
+  try {
+    const at = locateAnimData(js);
+    if (!at) return { holds: [], resets: [] };
+    const { machine } = JSON.parse(js.slice(at.start, at.end)) as { machine?: { groups?: HoldGroup[] } };
+    const holds = new Set<string>();
+    const others = new Set<string>(Object.values(events));
+    for (const group of machine?.groups ?? []) {
+      const arrows = (group.transitions ?? []).filter((t) => t.trigger === 'operator' && t.event);
+      const into = (event: string) => arrows.filter((t) => t.event === event).map((t) => t.to);
+      const calls = (test: (name: string) => boolean) =>
+        (group.states ?? []).filter((s) => (s.timeline?.calls ?? []).some((c) => test(c.call))).map((s) => s.id);
+      const moves = new Set([...into(events.start), ...into(events.reset), ...calls((name) => MOVES_CLOCK.test(name))]);
+      const stops = new Set(calls((name) => stopsMatchClock(js, name)));
+      const undone = new Set(arrows.filter((t) => t.event === events.stop).map((t) => t.from));
+      for (const t of arrows) {
+        if (moves.has(t.to) || undone.has(t.to)) others.add(t.event!);
+        else if (stops.has(t.to)) holds.add(t.event!);
+      }
+    }
+    return { holds: [...holds].filter((event) => !others.has(event)).sort(), resets: resetEvents(machine?.groups ?? [], events) };
+  } catch {
+    // Hand-edited code this cannot read keeps the three verbs, never a page that will not open.
+    return { holds: [], resets: [] };
+  }
+}
+
+/** The other events that take the clock back to its start from wherever it stands. */
+function resetEvents(groups: HoldGroup[], events: ClockEvents): string[] {
+  const calling = (group: HoldGroup, call: RegExp) => (group.states ?? []).filter((s) => (s.timeline?.calls ?? []).some((c) => call.test(c.call))).map((s) => s.id);
+  // The clock's group is the one whose states move it. An author who wrote the clock under other
+  // names has none; theirs is the one Reset leads through.
+  const moving = groups.filter((group) => calling(group, MOVES_CLOCK).length > 0);
+  const clocks = moving.length > 0 ? moving : groups.filter((group) => (group.transitions ?? []).some((t) => t.event === events.reset));
+  const found = clocks.map((group) => {
+    const arrows = (group.transitions ?? []).filter((t) => t.trigger === 'operator' && t.event);
+    const into = (event: string) => arrows.filter((t) => t.event === event).map((t) => t.to);
+    const starts = new Set([...into(events.start), ...calling(group, /^startMatchClock$/)]);
+    const zero = new Set([...into(events.reset), ...calling(group, /^resetMatchClock$/)].filter((id) => !starts.has(id)));
+    return [...new Set(arrows.map((t) => t.event!))].filter((event) =>
+      into(event).every((to) => zero.has(to)) &&
+      (group.states ?? []).every((s) => zero.has(s.id) || arrows.some((t) => t.event === event && t.from === s.id)));
+  });
+  const verbs = Object.values(events);
+  return (found[0] ?? []).filter((event) => !verbs.includes(event) && found.every((list) => list.includes(event))).sort();
+}
+
+/** What `eventsBesideTheVerbs` reads of a state group (blocks/animData.ts has the whole shape). */
+interface HoldGroup {
+  states?: { id: string; timeline?: { calls?: { call: string }[] } | null }[];
+  transitions?: { from: string; to: string; trigger: string; event?: string }[];
+}
+
+/** The runtime's calls that leave the clock anywhere but held where it stood. */
+const MOVES_CLOCK = /^(start|reset)MatchClock$/;
+
+/** Is `name` the clock's own stop, or a function of this graphic that begins with it? */
+const stopsMatchClock = (js: string, name: string): boolean =>
+  name === 'stopMatchClock' || (/^\w+$/.test(name) && new RegExp(`function ${name}\\(\\)\\s*\\{\\s*stopMatchClock\\(\\)`).test(js));
 
 /** The value without its origin stamp — what a person reads, and what a held clock sends. */
 export function plainClockValue(raw: string | undefined | null): string {
@@ -133,6 +224,16 @@ export function clockOriginOf(raw: string | undefined | null): number | null {
   if (at === -1) return null;
   const stamp = Number.parseInt(text.slice(at + 1), 10);
   return Number.isFinite(stamp) && stamp > 0 ? stamp : null;
+}
+
+/**
+ * The ms a HELD value had already run of the second it shows (#4112): `p` and a number in the origin
+ * slot, `"1:05@p700/0:00/0:00"`, or 0. A word there, as `out` is, reads as no origin to every reader
+ * from before it, a graphic's own code included (`parseInt(slot) || null`), so to them it is 1:05, held.
+ */
+export function clockPartOf(raw: string | undefined | null): number {
+  const part = /@p(\d{1,3})(\/|$)/.exec(String(raw ?? ''));
+  return part ? Number.parseInt(part[1], 10) : 0;
 }
 
 /** "45:00" -> 2700 · "90" -> 90. The template's own parser, kept identical on purpose. */
@@ -161,7 +262,7 @@ export function formatClock(total: number): string {
 // or off air. `"0:18@/0:30/0:25"` is held on air at 0:18, length 0:30, last sent 0:25;
 // `"0:30@1800000000000/0:30/0:30"` runs. `plainClockValue` reads the time, `clockOriginOf` the origin
 // (a number stops at the slash, a word is none), and the template's own parsers read them the same
-// way. A native clock carries the same shape once a clock row has moved it (#1889), with the design's
+// way. A clock stopped part-way into a second says how far (`clockPartOf`): `"0:18@p700/0:30/0:25"`. A native clock carries the same shape once a clock row has moved it (#1889), with the design's
 // reset time as its length: its cue keeps sending the time it was typed with, so after a Pause, a
 // Reset or a correction only `sent` tells a resend from an edit. A native value written before that
 // (plain, or `time@origin`) still reads, and the next clock row rewrites it in this shape.
@@ -169,6 +270,14 @@ export function formatClock(total: number): string {
 /** The origin slot of a time corrected while it runs, until the update row's effect stamps it: 0,
  *  which every parser reads as no origin, so for that moment it reads as the corrected time, held. */
 const CORRECTED_ORIGIN = '0';
+
+/** That mark carries the instant the clock would have counted down to zero (`"5:00@0z1755600006000/…"`):
+ *  the row's effect, which knows the direction and the row's time, starts no clock that had run out
+ *  (#4175). Every parser still reads the 0. */
+const correctedSlot = (held: string): string => `${CORRECTED_ORIGIN}z${clockOriginOf(held)! + clockSeconds(held) * 1000}`;
+const isCorrected = (slot: string | undefined): boolean => !!slot && /^0(z\d+)?$/.test(slot);
+const ranOutAt = (slot: string): number => (slot.length > 2 ? Number(slot.slice(2)) : Infinity);
+const NEAR_ZERO_MS = 10_000;
 
 /** The origin slot of a duration held because it was taken OFF AIR: the wire cannot see air, so the
  *  Out says it, and a time typed from here on is the new length, as the graphic takes it (row 8). */
@@ -249,7 +358,7 @@ export function clockValueAfterUpdate(held: string | undefined, incoming: string
     // Held only: a running value's time is the time it STARTED from, not the one on screen, so
     // typing it while it runs sets the clock back to it (#1890).
     if (time === read.time && clockOriginOf(held) === null) return durationValue(read.time, read.slot, read.length, time);
-    return durationValue(time, clockOriginOf(held) === null ? '' : CORRECTED_ORIGIN, read.length, time);
+    return durationValue(time, clockOriginOf(held) === null ? '' : correctedSlot(held!), read.length, time);
   }
   if (held === undefined || clockOriginOf(held) === null) return incoming;
   return plainClockValue(held) === plainClockValue(incoming) ? held : incoming;
@@ -262,6 +371,15 @@ export function clockValueAt(raw: string | undefined | null, countsDown: boolean
   if (origin === null) return formatClock(base);
   const elapsed = Math.max(0, Math.floor((now - origin) / 1000));
   return formatClock(countsDown ? Math.max(0, base - elapsed) : base + elapsed);
+}
+
+/** The ms already run of the second the clock shows at `now`: a stop keeps it, and the next start runs
+ *  on from it, so stoppages cost no time. None once a countdown has reached zero. */
+function clockPartAt(raw: string, countsDown: boolean, now: number): number {
+  const origin = clockOriginOf(raw);
+  if (origin === null) return clockPartOf(raw);
+  const ran = Math.max(0, now - origin);
+  return countsDown && ran >= clockSeconds(raw) * 1000 ? 0 : ran % 1000;
 }
 
 /** Start the clock from where it stands: the value it reads at `at`, stamped with `at`. */
@@ -298,6 +416,14 @@ export interface ClockEffect {
    * on, so it follows the event that settled it.
    */
   when: 'before' | 'after';
+  /**
+   * The graphic's own Stop or Start, sent right after the row and before `value`, so its clock group
+   * says what the wire does; a graphic already there drops it. Stop: for Interval and Full time
+   * (#4114), which a scorebug saved before #3196 can drop, and for a time typed after a countdown ran
+   * out. Start: for a countdown corrected before it ran out, which this output may have seen run out
+   * before the row arrived (#4175); left stopped, it would refuse the next Stop.
+   */
+  press?: string;
 }
 
 /**
@@ -348,8 +474,8 @@ export function clockAfterRows(
 }
 
 /**
- * A MATCH CLOCK, row by row: the three verbs and a running correction, every value carrying its
- * length and what the cue last sent; and for an imported clock that starts on the Take, the Take
+ * A MATCH CLOCK, row by row: the three verbs, what else holds it, and a running correction, every
+ * value carrying its length and what the cue last sent; and for an imported clock that starts on the Take, the Take
  * and the Out. A native clock (#1889) takes the same road with its own verb names: no Take or Out
  * moves it, and its length is always the design's reset time, which is what the RUNTIME returns to
  * (`resetMatchClock`), so a reboot after a Reset recovers the number on air.
@@ -393,15 +519,30 @@ function slottedRowEffect(
   }
   // A time typed while it runs counts from the update row's server time, on every output and in
   // every replay. AFTER the row, which has already handed the graphic the time to count from.
-  if (msg.t === 'update') {
-    return read?.slot === CORRECTED_ORIGIN ? { value: durationValue(time, at, length, sent), when: 'after' } : null;
-  }
+  // A countdown that had already reached zero has stopped: the time is the next period's, and it waits
+  // for Start (#4175). The graphic gets its Stop too, as it may not have painted its zero yet.
   const events = clock.events ?? NATIVE_CLOCK_EVENTS;
-  switch (msg.event) {
+  if (msg.t === 'update') {
+    if (!read || !isCorrected(read.slot)) return null;
+    return clock.countsDown && at >= ranOutAt(read.slot)
+      ? { value: durationValue(time, null, length, sent), when: 'after', press: events.stop }
+      : { value: durationValue(time, at, length, sent), when: 'after', ...(clock.countsDown ? { press: events.start } : {}) };
+  }
+  // Interval or Full time holds a running clock exactly as Stop does, and moves no other (#4114).
+  const holds = clock.holds?.includes(msg.event) && clockOriginOf(from) !== null;
+  // The second it stands in is kept through the stop and runs on at the start (#4112).
+  const part = clockPartAt(from, clock.countsDown, at);
+  // A time the event itself carries changes nothing: the graphic takes it, then resets over it.
+  const resets = clock.resets?.includes(msg.event);
+  switch (holds ? events.stop : resets ? events.reset : msg.event) {
     case events.start:
-      return { value: durationValue(clockValueAt(from, clock.countsDown, at), at, length, sent), when: 'before' };
+      return { value: durationValue(clockValueAt(from, clock.countsDown, at), at - part, length, sent), when: 'before' };
     case events.stop:
-      return { value: durationValue(clockValueAt(from, clock.countsDown, at), offAir ? OFF_AIR : '', length, sent), when: 'after' };
+      return {
+        value: durationValue(clockValueAt(from, clock.countsDown, at), offAir ? OFF_AIR : part ? `p${part}` : '', length, sent),
+        when: 'after',
+        ...(holds ? { press: events.stop } : {}),
+      };
     case events.reset:
       return { value: durationValue(length, offAir ? OFF_AIR : '', length, sent), when: 'after' };
     default:
@@ -648,7 +789,7 @@ export function speakingClockRowEffect(
   // A time typed while it runs counts from the update row's own instant, which on the fast road is this
   // renderer's arrival, as a native match clock's correction is. AFTER the row, which has already
   // handed the board the time to count from.
-  if (row.msg.t === 'update') return carrying((r) => (r.slot === CORRECTED_ORIGIN ? durationValue(r.time, at, r.length, r.sent) : null), 'after');
+  if (row.msg.t === 'update') return carrying((r) => (isCorrected(r.slot) ? durationValue(r.time, at, r.length, r.sent) : null), 'after');
   // The entrance ends the off-air mark. BEFORE it, so the board comes up on the value it keeps.
   if (row.msg.t === 'play') return carrying((r) => (r.slot === OFF_AIR ? durationValue(r.time, null, r.length, r.sent) : null), 'before');
   if (row.msg.t === 'snap') {
@@ -750,17 +891,26 @@ export function fastEventGraphics(graphics: { key: string; html: string; js: str
  * differs from it counts as a correction: a held clock's edit then waits the half second too, and a
  * resend of the same time never does.
  *
+ * A NATIVE CLOCK'S CORRECTION STAYS FAST, but for a countdown within ten seconds of zero: there the
+ * instant decides whether the time typed runs on or waits for Start (#4175), and two outputs must not
+ * decide it apart. Ten seconds covers the sender's own clock being a little off.
+ *
  * AN OUT STAYS FAST, a known and safe limit: it banks a running duration off air at each output's
  * arrival, so two outputs can bank it up to a second apart, but nothing shows that time on air (the
  * next Take counts the length again). The slow road applies on protocol 2 productions too, whose
  * outputs never use the fast road: the sender cannot tell, so it takes the safe road there as well.
  */
-export function needsServerInstant(clock: ClockSpec | undefined, msg: ControlEventRow['msg'], held: string | undefined): boolean {
-  if (!clock?.events || clock.fixedInstant) return false;
+export function needsServerInstant(clock: ClockSpec | undefined, msg: ControlEventRow['msg'], held: string | undefined, now = Date.now()): boolean {
+  if (!clock || clock.fixedInstant) return false;
+  if (!clock.events) {
+    if (msg.t !== 'update' || !clock.countsDown || msg.data?.[clock.field] === undefined) return false;
+    const slot = durationOf(clockValueAfterUpdate(held, msg.data[clock.field]))?.slot;
+    return isCorrected(slot) && Math.abs(now - ranOutAt(slot!)) <= NEAR_ZERO_MS;
+  }
   if (msg.t === 'play') return !!clock.startsOnTake;
   if (msg.t !== 'update') return false;
   const incoming = msg.data?.[clock.field];
   if (incoming === undefined) return false;
-  if (durationOf(held)) return durationOf(clockValueAfterUpdate(held, incoming))?.slot === CORRECTED_ORIGIN;
+  if (durationOf(held)) return isCorrected(durationOf(clockValueAfterUpdate(held, incoming))?.slot);
   return plainClockValue(incoming) !== plainClockValue(held ?? clock.seed);
 }

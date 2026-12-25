@@ -42,6 +42,7 @@ import { casparOutputTarget } from '../control/playoutStatus';
 import { vmixConnectionLine, vmixOverlay } from '../control/vmixSetup';
 import { DEFAULT_STUDIO, sameStudio, studioOf } from '../control/studioSetup';
 import { DOWNLOADS_BRIDGE_URL } from '../downloads/links';
+import OgrafSettings from './OgrafSettings';
 import CopyPairingLink from './CopyPairingLink';
 import RecentServers from './RecentServers';
 
@@ -97,10 +98,12 @@ type Verb = 'test' | 'connect' | 'air';
  * server did not answer" have nothing to do with each other, and most of them are the person's
  * own to fix.
  */
-export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onOutputOnAir }: {
+export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onOutputOnAir, ografHeld }: {
   outputUrl?: string | null;
   canPutOutputOnAir?: () => boolean;
   onOutputOnAir?: (result: PlayoutResult, target: string) => void;
+  /** Why the production open here keeps the studio's OGraf server where it is (./OgrafSettings.tsx). */
+  ografHeld?: () => string | null;
 } = {}) {
   const [settings, setSettings] = useState(loadPlayoutSettings);
   const vmixScope = usePlayoutPairing();
@@ -300,7 +303,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
           href={DOWNLOADS_BRIDGE_URL}
           target="_blank"
           rel="noopener"
-          title="A browser cannot open CasparCG's AMCP socket, so NoaCG Bridge, a small program on this computer, holds it. Run it and it opens a page that pairs this browser."
+          title="A browser cannot talk to CasparCG, vMix or OBS directly, so NoaCG Bridge, one small program on this computer, does it. Run it and it opens a page that pairs this browser."
           data-testid="bridge-download"
         >
           Download NoaCG Bridge
@@ -615,6 +618,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
       </p>
       <VmixSettings {...vmixScope} />
       <ObsSettings {...vmixScope} />
+      <OgrafSettings {...vmixScope} held={ografHeld} />
     </div>
   );
 }

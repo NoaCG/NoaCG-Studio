@@ -1,5 +1,5 @@
 // The site's top bar and footer are one of each, the same on every public page: no page writes its own.
-// guards: app.html, index.html, ograf.html, privacy.html, terms.html, docs.html, tools.html, casparcg.html, obs-scoreboard.html, compare.html, compare/spx-graphics.html, compare/ograf-studio.html, compare/loopic.html, compare/singular-live.html, compare/h2r-graphics.html, templates.html, svg-templates.html, whats-new.html, roadmap.html, src/site-chrome.css, src/brandCore.css, vercel.json
+// guards: app.html, public/404.html, index.html, ograf.html, privacy.html, terms.html, docs.html, tools.html, agents.html, casparcg.html, obs-scoreboard.html, compare.html, compare/spx-graphics.html, compare/ograf-studio.html, compare/loopic.html, compare/singular-live.html, compare/h2r-graphics.html, templates.html, svg-templates.html, whats-new.html, roadmap.html, src/site-chrome.css, src/brandCore.css, vercel.json
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -193,4 +193,14 @@ test('the landing describes NoaCG Studio in structured data that parses', () => 
   assert.equal(app.operatingSystem, 'Web browser');
   // No rating or review: there are none to report, and invented ones break search guidelines.
   assert.ok(!('aggregateRating' in app) && !('review' in app));
+});
+
+test('the app without scripts and the page for an unknown address say where to go', () => {
+  const pages = { 'app.html': /<noscript>([\s\S]*?)<\/noscript>/.exec(read('app.html'))?.[1] ?? '', 'public/404.html': read('public/404.html') };
+  for (const [file, html] of Object.entries(pages)) {
+    const links = [...html.matchAll(/<a[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+    for (const href of ['/docs', '/tools']) assert.ok(links.includes(href), `${file}: links ${href}`);
+    // Served at any depth, so every address is from the root.
+    for (const href of links) assert.ok(href === '/app' || href in SITE_PAGES, `${file}: ${href} is a page of the site`);
+  }
 });

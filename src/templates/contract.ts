@@ -216,6 +216,8 @@ export interface ResolvedOptions {
   typeScale: number;
   zone: Zone9;
   nudge: { x: number; y: number };
+  /** How far a bottom zone sits above the frame's edge, as a fraction of its height. */
+  bottomInset: number;
   animation: AnimationChoice;
   importedImages: AssetFile[];
   logoAssetPath: string | null;
@@ -475,6 +477,8 @@ export interface TemplateVariant {
   defaultPalette: Palette;
   defaultFontId: string;
   defaultZone: Zone9;
+  /** Where the design's bottom zones rest, when its family's place does not fit. */
+  bottomInset?: number;
   /** Build the complete template. Every option is optional — defaults come from the variant. */
   create(options?: WizardOptions): SpxTemplate;
 }
@@ -517,6 +521,15 @@ export const PALETTES: Palette[] = [
   // Arcade (the cabinet screen: a near-black violet ground and a neon rim)
   { id: 'neon-cyan', name: 'Cyan',        styleTags: ['arcade'], accent: '#00f0ff', text: '#e8f7ff', textDim: 'rgba(232,247,255,0.72)', panel: 'rgb(18, 11, 46)' },
   { id: 'insert-coin', name: 'Hot pink',    styleTags: ['arcade'], accent: '#ff3d9a', text: '#fff6e0', textDim: 'rgba(255,246,224,0.72)', panel: 'rgb(16, 8, 28)' },
+  // Colour as the surface: six grounds that are neither near-black nor paper, each the default of
+  // one of the shape designs lt73-lt78. The accent is measured against the panel, both ways round,
+  // because these designs print the panel colour on an accent fill.
+  { id: 'tomato',   name: 'Cream on red', styleTags: ['minimal'], accent: '#ffe9c9', text: '#fff6e6', textDim: 'rgba(255,246,230,0.88)', panel: 'rgb(196, 48, 26)' },
+  { id: 'daybreak', name: 'Coral on plum', styleTags: ['minimal'], accent: '#ff7350', text: '#fff1e2', textDim: 'rgba(255,205,170,0.92)', panel: 'rgb(59, 18, 64)' },
+  { id: 'wine-pink', name: 'Wine on pink', styleTags: ['minimal'], accent: '#b01557', text: '#5a0f33', textDim: 'rgba(90,15,51,0.86)', panel: 'rgb(255, 194, 217)' },
+  { id: 'ultramarine', name: 'Blue on sand', styleTags: ['editorial'], accent: '#2430c9', text: '#141a5e', textDim: 'rgba(20,26,94,0.84)', panel: 'rgb(241, 230, 207)' },
+  { id: 'pitlane',  name: 'Blue on white', styleTags: ['sport'], accent: '#1550e8', text: '#0b1b4a', textDim: 'rgba(11,27,74,0.82)', panel: 'rgb(244, 247, 251)' },
+  { id: 'lagoon',   name: 'White on turquoise', styleTags: ['sticker'], accent: '#ffffff', text: '#04211d', textDim: 'rgba(4,33,29,0.86)', panel: 'rgb(25, 205, 185)' },
 ];
 
 export function paletteById(id: string): Palette {
@@ -542,6 +555,25 @@ export function resolveStyleChoices(
   return resolved;
 }
 
+/** Where a bottom zone rests, except in the families below. */
+export const BOTTOM_INSET = 0.11;
+
+/**
+ * A family that has tickers stacks: a name over a ticker is the usual news layout, so its tickers
+ * rest on the 5% safe inset and its lower thirds start above a one-line strip at its normal
+ * size. A double-decker (tk20, tk22) is not promised the room, and PREVIEW warns of an overlap.
+ */
+const STACKING_FAMILIES: StyleTag[] = ['noacg', 'glass', 'sport', 'minimal', 'editorial'];
+const STACKED_BOTTOM_INSET: Partial<Record<TemplateVariant['category'], number>> = {
+  ticker: 0.05,
+  'lower-third': 0.165,
+};
+
+function bottomInsetOf(variant: TemplateVariant): number {
+  const stacked = STACKING_FAMILIES.includes(variant.styleTag) ? STACKED_BOTTOM_INSET[variant.category] : undefined;
+  return variant.bottomInset ?? stacked ?? BOTTOM_INSET;
+}
+
 export function resolveOptions(variant: TemplateVariant, options: WizardOptions = {}): ResolvedOptions {
   // An EXPLICIT lines array is honoured as given — including an empty one (an imported
   // design creates bare: its fields are added in the editor's Data tab). Only an absent
@@ -560,6 +592,7 @@ export function resolveOptions(variant: TemplateVariant, options: WizardOptions 
     typeScale: options.typeScale ?? 1,
     zone: options.zone ?? variant.defaultZone,
     nudge: options.nudge ?? { x: 0, y: 0 },
+    bottomInset: bottomInsetOf(variant),
     animation: {
       presetId: options.animation?.presetId ?? variant.animationPresets[0],
       speed: options.animation?.speed ?? 1,

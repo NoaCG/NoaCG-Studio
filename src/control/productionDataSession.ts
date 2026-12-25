@@ -15,9 +15,10 @@
 // operator's door, localStorage and the other tabs' `storage` event. Only pure `.ts` modules are
 // imported, so `scripts/production-data-session.test.mjs` drives it with fakes.
 
-import { addressedPatch, applyPatch, diffResolved, formatValue, getPath, replacementPatch, withTreeWrites, type JsonObject, type PathWrite, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
+import { addressedPatch, applyPatch, diffResolved, formatValue, getPath, replacementPatch, SOURCE_KINDS, withTreeWrites, type JsonObject, type PathWrite, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
 import { SHARED_NOT_MOVED } from './liveControls.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
+import { adjustedValue } from './adjustedValue.ts';
 import type { ControlSendItem } from './hostedControl';
 import type { adjustProductionDataBySlug, BoundPressFailure, BoundPressWire, fetchProductionData, patchProductionData, patchProductionDataBySlug, productionDataKey } from './productionDataApi';
 import type { DataPart, PlayoutSession } from './playoutSession';
@@ -50,22 +51,23 @@ export const HELD_EDIT_MAX_AGE_MS = 24 * 60 * 60_000;
  *  keeps the older edit's age, so this bounds how early a fresh change can expire with it. */
 const HELD_FOLD_MS = 60_000;
 
-/** A press on a bound field: "add N to this path", "make this path this text", or an event's
+/** A press on a bound field: "add N to this path" (a lowering one
+ *  stopping at `min`), "make this path this text", or an event's
  *  list operation, "add this line to the list at this path" or "take the last such line off it". */
 export type BoundPress =
-  | { path: string; by: number }
+  | { path: string; by: number; min?: number }
   | { path: string; text: string }
   | { path: string; add: string }
   | { path: string; remove: string };
 
 const isList = (press: BoundPress): press is { path: string; add: string } | { path: string; remove: string } => 'add' in press || 'remove' in press;
 
-/** One press as the tree write it makes on `tree`, as the server folds it (migrations 0125, 0137):
+/** One press as the tree write it makes on `tree`, as the server folds it (migrations 0125, 0137, 0180):
  *  `adjustedValue`'s arithmetic, `addedValue` and `removedValue` on the list's lines, and
  *  `retypeLeaf`'s types. A list press answers null when the lines do not change (it writes nothing)
  *  and 'not a list' when the leaf holds something other than plain values. */
 function pressWrite(tree: JsonObject, press: BoundPress): TreeWrite | null | 'not a list' {
-  if ('by' in press) return { path: press.path, text: String((parseInt(String(getPath(tree, press.path) ?? ''), 10) || 0) + press.by), verb: 'adjust' };
+  if ('by' in press) return { path: press.path, text: adjustedValue(getPath(tree, press.path) as string | number | null | undefined, press.by, press.min), verb: 'adjust' };
   if ('text' in press) return { path: press.path, text: press.text, verb: 'set' };
   const leaf = getPath(tree, press.path);
   const lines = leaf === undefined || leaf === null || (Array.isArray(leaf) && leaf.length === 0) ? '' : formatValue(leaf);
@@ -90,6 +92,9 @@ export interface ProductionDataIo {
   /** False in a build with no backend: then no production has a key to read. */
   backendConfigured: boolean;
   loadLiveData: (productionId: string) => JsonObject;
+  /** Whether this tree is the one the production STARTS from, nobody having changed it yet: a Take
+   *  carries its values, and nothing already on an output is sent them. */
+  startsFrom?: (tree: JsonObject) => boolean;
   saveLiveData: (productionId: string, data: JsonObject) => void;
   /** The doors of control/productionDataApi.ts, as they are there. */
   productionDataKey: typeof productionDataKey;
@@ -119,6 +124,12 @@ export interface ProductionDataSession {
   /** Enter a mode: `slug` null is unpublished, a slug is published. Re-seeds the tree and the
    *  dispatch baseline, reads the key when published, and answers the stop of this mode. */
   published: (slug: string | null) => () => void;
+  /** This page's own first publish just started the server's tree with `tree`, under `slug`. That
+   *  mode then starts from it, so a Take pressed before the key and the tree have been read carries
+   *  the shared values rather than the cue's own text (#4048). An edit made while that publish was
+   *  still running is on the page and not in `tree`: it is held and sent, like any edit made before
+   *  the key reads (a data source's values are left to its reader). Said before the mode is entered. */
+  startedWith: (slug: string, tree: JsonObject) => void;
   /** The owner editing the tree (the Data workspace): one call, one write. */
   setLiveData: (next: JsonObject) => void;
   /** An operator press moving a bound value by a RELATIVE operation (the ± stepper, an event's
@@ -157,6 +168,10 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   /** What was last put on the wire, per graphic per field: the dispatch's baseline. Nothing renders
    *  from it, so it is held here and not in the part. */
   let lastResolved: ResolvedValues = {};
+  /** The seed the baseline was taken from without sending it (`startsFrom`). */
+  let unsentSeed: JsonObject | null = null;
+  /** What this page's first publish started the server with (`startedWith`), until that mode. */
+  let started: { slug: string; tree: JsonObject } | null = null;
   /** Paths the published row refused as unbound, each until when it is left out of source writes:
    *  a field connected after publishing reaches the row at the next publish (C2 writes it at once),
    *  and a republish keeps the slug, so the memory lapses by itself rather than waiting for a mode
@@ -572,6 +587,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   });
 
   return {
+    startedWith: (at, tree) => {
+      started = { slug: at, tree };
+    },
     published: (next) => {
       if (!session.alive()) return () => {};
       mode += 1;
@@ -599,6 +617,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // resolved, nothing may dispatch the local tree to air. A published production opened cold
       // would otherwise spend a moment believing it was offline and push the last LOCAL tree.
       lastResolved = {};
+      unsentSeed = null;
       unbound = new Map();
       noted = new Set();
       if (heldEdits.length > 0) io.note('Production data not saved: the production changed before its data key was read.');
@@ -608,9 +627,18 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       drainWait = 0;
       keyTrouble = null;
       heldNoted = false;
+      // This page's own first publish is the one published start whose tree is known already.
+      const sent = readsKey && started?.slug === next ? started.tree : null;
+      started = null;
+      const shown = part.get().liveData;
+      const since = sent ? replacementPatch(sent, shown) : {};
+      // A data source's values are its reader's to send: published, it writes each one again at its
+      // first read, and a held copy could land after that and put the older value on air.
+      for (const kind of SOURCE_KINDS) delete since[kind];
+      if (sent && Object.keys(since).length > 0) heldEdits = [{ patch: since, at: now(), before: sent }];
       // A published production that cannot read a key (no backend) keeps its Data local, so it starts
       // from the stored tree as an unpublished one does (#3238).
-      write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
+      write(from, { liveData: local ? io.loadLiveData(id) : sent ? shown : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: heldEdits.length > 0 });
 
       // THE LIVE TREE, WRITTEN IN ANOTHER TAB. The Data workspace opens in its own browser tab, and
       // an unpublished production's tree lives in localStorage; this page is the one sender, so a
@@ -831,6 +859,17 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // would double every write. `undefined` = the key has not resolved yet, so we do not know
       // which world we are in and must not guess: guessing "offline" airs the stale local tree.
       if (dataKey !== null) return;
+      if (tree !== unsentSeed) {
+        if (io.startsFrom?.(tree)) {
+          lastResolved = resolved;
+          unsentSeed = tree;
+          return;
+        }
+        // The same values written on purpose (Reset to seed) are sent, since the seed itself was not.
+        if (unsentSeed && JSON.stringify(tree) === JSON.stringify(unsentSeed)) lastResolved = {};
+        unsentSeed = null;
+      }
+      // Still the untouched seed: only a field connected since then differs, and it is sent.
       const changes = diffResolved(lastResolved, resolved);
       const graphics = Object.keys(changes);
       if (graphics.length === 0) return;

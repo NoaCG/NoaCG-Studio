@@ -638,13 +638,17 @@ async function walkLadder(page, fixture, base) {
       return got;
     }
     // WHICH RUNTIME FIELD IS WHICH ROW, checked rather than assumed: the Nth ticked row becomes
-    // fN, and the drawn text is the pair's own witness. A file where they disagree is a finding
-    // in its own right, because everything below would then measure the wrong node.
-    for (let i = 0; i < Math.min(ticked.length, first.fields.length); i += 1) {
-      ticked[i].field = first.fields[i].id;
-      if (ticked[i].sample && first.fields[i].drawn && flat(ticked[i].sample) !== flat(first.fields[i].drawn)) {
+    // fN, and the drawn text is the pair's own witness. Paired by id, never by position: a line set
+    // on a curve and a running clock are fields the fit does not walk, and counting past one swept
+    // every later row against its neighbour's field. A row whose texts disagree is a finding in its
+    // own right, because everything below would then measure the wrong node.
+    for (const [i, row] of ticked.entries()) {
+      const field = first.fields.find((f) => f.id === `f${i}`);
+      if (!field) continue;
+      row.field = field.id;
+      if (row.sample && field.drawn && flat(row.sample) !== flat(field.drawn)) {
         got.findings.push({
-          problem: `row ${ticked[i].id} samples "${flat(ticked[i].sample)}" but ${first.fields[i].id} was drawn "${flat(first.fields[i].drawn)}"`,
+          problem: `row ${row.id} samples "${flat(row.sample)}" but ${field.id} was drawn "${flat(field.drawn)}"`,
         });
       }
     }

@@ -5,6 +5,7 @@
 // graphic comes on air and when it goes off air — so a small toggle shim turns that into
 // the template's own play()/stop() pair.
 
+import { exceptDataFiles } from '../../model/dataFile';
 import JSZip from 'jszip';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { composeSelfContainedHtml } from '../selfContained';
@@ -47,8 +48,9 @@ export function gddScript(template: SpxTemplate): string {
   // The id is how the import door leaves it out (model/importTemplate.ts): this export writes it
   // again from the fields, and kept, its JSON landed in the JS pane, where it does not parse.
   // No HTML comment beside it, since a comment would come back with every round trip.
+  // `<` is escaped, or a name or value holding `</script>` would end the block early.
   return `  <script name="graphics-data-definition" type="application/json+gdd" id="noacg-h2r-gdd">
-${JSON.stringify(gdd, null, 2)}
+${JSON.stringify(gdd, null, 2).replace(/</g, '\\u003c')}
   </script>
 `;
 }
@@ -92,7 +94,7 @@ ${template.fields.map((f) => `- ${f.field} (${f.ftype}): ${f.title}`).join('\n')
   the end of the file converts that into this template's play()/stop() pair.
 ${multiStep ? `- This template is multi-step (SPX Continue). H2R has no next() call, so all steps show
   according to the entrance timeline only — re-export with steps off for H2R use.
-` : ''}- Everything is inlined — no other files are needed.
+` : ''}- Everything is inlined — no other files are needed${exceptDataFiles(template.html)}.
 `;
 }
 
@@ -106,11 +108,12 @@ export const h2rTarget: ExportTarget = {
     const zip = new JSZip();
     const name = slug(template.name);
     const root = zip.folder(name)!;
-    // The GDD block rides in <head>; the toggle shim lands after the template JS.
+    // The GDD block rides in <head>; the toggle shim lands after the template JS. A function, since
+    // `$&` or `$'` in a name or value means something in a replacement string.
     const withGdd = {
       ...template,
       html: /<\/head>/i.test(template.html)
-        ? template.html.replace(/<\/head>/i, `${gddScript(template)}</head>`)
+        ? template.html.replace(/<\/head>/i, () => `${gddScript(template)}</head>`)
         : gddScript(template) + template.html,
     };
     root.file(`${name}.html`, await composeSelfContainedHtml(withGdd, [{ id: 'noacg-h2r-toggle', js: H2R_TOGGLE_SHIM }, ...bakeAppearance(ctx?.appearance)]));

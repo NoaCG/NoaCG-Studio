@@ -25,8 +25,8 @@
 // covers: src/components/home/{signInAtOpen,useSignInCarry}.ts
 //
 // SIGN IN AND BRING THIS PRODUCTION (#2948): a signed-out production that holds work moves into the
-// account through its package, from the chip and from Publish, and the signed-out copy stays.
-// covers: src/components/home/{bringOnSignIn,signInBringNote,useSignInBring}.ts
+// account whole, from the chip and from Publish, and the signed-out copy stays.
+// covers: src/components/home/{bringOnSignIn,bringProduction,signInBringNote,useSignInBring}.ts
 //
 // READS ONLY ACCOUNTS MAY MAKE (#2800): a signed-out production page and its OBS dock take the
 // signed-out answer themselves; only a real project refuses the read, so only it can show none is made.
@@ -317,7 +317,7 @@ test.describe('anonymous visitor (open editor)', () => {
   test('signed out, a published production page and its OBS dock ask nothing only accounts may read', async ({ page, context }) => {
     // #2800: each of these was refused (permission denied) and logged as a database ERROR on every
     // load of a signed-out page, the OBS dock among them, burying real errors in a show's logs.
-    const accountsOnly = /\/rest\/v1\/(rpc\/(partial_writes_state|auto_publish_state|production_copies_state|control_compose_graphics)|documents|control_shows|team_productions|teams|team_members)\b/;
+    const accountsOnly = /\/rest\/v1\/(rpc\/(team_overview|partial_writes_state|auto_publish_state|production_copies_state|control_compose_graphics)|documents|control_shows|team_productions|teams|team_members)\b/;
     await page.goto('/app');
     await dismissWizard(page);
     await awaitDurableReady(page);
@@ -383,6 +383,8 @@ test.describe('anonymous visitor (open editor)', () => {
     await page.goto('/app#access_token=not-a-real-token&expires_in=3600&token_type=bearer&type=recovery');
     await expect(page.getByTestId('password-recovery-page')).toBeVisible();
     await expect(page.getByTestId('recovery-expired')).toBeVisible();
+    // It names its own tab: the routed surface under this address must not.
+    await expect(page).toHaveTitle('NoaCG - reset your password');
   });
 });
 
@@ -612,9 +614,16 @@ test.describe('signing up (configured)', () => {
       const cue = S.loadShows().find((s: { id: string }) => s.id === made).cues[0];
       S.updateShowCue(made, cue.id, { label: 'Opening guest' });
       S.setShowLoudnessTarget(made, -16);
-      // Place and size live on the production, applied at playout: the package alone resets them.
+      // Place and size live on the production, applied at playout: never baked into a design.
       S.setGraphicAdjust(made, cue.sourceId, { x: 40 });
       S.setCueAdjust(made, cue.id, { scale: 1.2 });
+      // What a package leaves out: a video cue with its server item, a shortcut, a typed value (#4116).
+      const show = structuredClone(S.loadShows().find((s: { id: string }) => s.id === made));
+      show.cues[0].hotkey = 'v';
+      show.cues[1].typed = { v: 1, values: { score: 3 } };
+      show.cues.push({ id: crypto.randomUUID(), source: 'playout', sourceId: 'clip-1', label: 'Opening video', values: {} });
+      show.playoutItems = [{ id: 'clip-1', kind: 'media', name: 'OPENER', layer: 10 }];
+      S.upsertShow(show);
       return made;
     }, name);
     await settleDurableWrites(page);
@@ -623,29 +632,33 @@ test.describe('signing up (configured)', () => {
     return id;
   }
 
-  /** What the open library holds of a production by name: its graphics, cue labels and loudness. */
+  /** What the open library holds of a production by name: its graphics, cues and settings. */
   const contentsOf = (page: Page, name: string) => page.evaluate(async (n) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
     const found = loadShows().filter((s: { name: string }) => s.name === n);
     type Adjust = { x?: number; scale?: number };
-    return found.map((s: { graphics: { name: string; adjust?: Adjust }[]; cues?: { label: string; adjust?: Adjust }[]; loudnessTarget?: number }) => ({
+    return found.map((s: { graphics: { name: string; adjust?: Adjust }[]; cues?: { label: string; adjust?: Adjust; hotkey?: string; typed?: unknown }[]; playoutItems?: { name: string }[]; loudnessTarget?: number }) => ({
       graphics: s.graphics.map((g) => g.name),
       cues: (s.cues ?? []).map((c) => c.label),
+      shortcuts: (s.cues ?? []).map((c) => c.hotkey ?? null),
+      typed: s.cues?.[1]?.typed ?? null,
+      videos: (s.playoutItems ?? []).map((i) => i.name),
       loudness: s.loudnessTarget ?? null,
       adjust: { graphic: s.graphics[0]?.adjust?.x ?? null, cue: s.cues?.[0]?.adjust?.scale ?? null },
     }));
   }, name);
 
-  /** The signed-out workspace's production names, read from storage while an account's library is open. */
-  const signedOutNames = (page: Page) => page.evaluate(() => new Promise<string[]>((resolve, reject) => {
+  /** The signed-out workspace's productions, read from storage while an account's library is open. */
+  const signedOutShows = (page: Page) => page.evaluate(() => new Promise<{ name: string }[]>((resolve, reject) => {
     const open = indexedDB.open('noacg-studio');
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const read = open.result.transaction('kv', 'readonly').objectStore('kv').get('spx-gfx-shows');
-      read.onsuccess = () => resolve((JSON.parse(String(read.result ?? '[]')) as { name: string }[]).map((s) => s.name));
+      read.onsuccess = () => resolve(JSON.parse(String(read.result ?? '[]')) as { name: string }[]);
       read.onerror = () => reject(read.error);
     };
   }));
+  const signedOutNames = async (page: Page) => (await signedOutShows(page)).map((s) => s.name);
 
   /** A throwaway account for one walk, deleted afterwards whatever happens. */
   async function withAccount(tag: string, walk: (email: string, password: string) => Promise<void>): Promise<void> {
@@ -674,10 +687,11 @@ test.describe('signing up (configured)', () => {
     await withAccount('bring', async (email, password) => {
       const anonymous = await buildSignedOutProduction(page, 'Brought Show');
       const before = await contentsOf(page, 'Brought Show');
-      expect(before).toEqual([{ graphics: ['Guest name', 'Topic strap'], cues: ['Opening guest', 'Topic strap'], loudness: -16, adjust: { graphic: 40, cue: 1.2 } }]);
+      expect(before).toEqual([{ graphics: ['Guest name', 'Topic strap'], cues: ['Opening guest', 'Topic strap', 'Opening video'], shortcuts: ['v', null, null], typed: { v: 1, values: { score: 3 } }, videos: ['OPENER'], loudness: -16, adjust: { graphic: 40, cue: 1.2 } }]);
       // Another production in the signed-out workspace, which must stay there.
       await page.evaluate(async () => { (await __noacgImport('/src/model/shows.ts')).createShowNamed('Left Behind'); });
       await settleDurableWrites(page);
+      const original = (await signedOutShows(page)).find((s) => s.name === 'Brought Show');
 
       await page.getByTestId('sync-status').click();
       const action = page.getByTestId('sync-panel').getByTestId('sync-action');
@@ -698,7 +712,8 @@ test.describe('signing up (configured)', () => {
 
       // The signed-out copy is left as it was, beside the production that was not brought.
       expect(await signedOutNames(page)).toEqual(expect.arrayContaining(['Brought Show', 'Left Behind']));
-      // Spent: the package is gone from the device, and a reload makes no second copy.
+      expect((await signedOutShows(page)).find((s) => s.name === 'Brought Show')).toEqual(original);
+      // Spent: the copy is gone from the device, and a reload makes no second copy.
       expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).readBringSlot())).toBeNull();
       await page.reload();
       await expect(page.getByTestId('production-name')).toHaveText('Brought Show', { timeout: 30_000 });
@@ -729,6 +744,9 @@ test.describe('signing up (configured)', () => {
     test.setTimeout(120_000);
     await withAccount('bring-publish', async (email, password) => {
       const anonymous = await buildSignedOutProduction(page, 'Published After Move');
+      // A shared value as it runs, which is not the seed on the record (#4048).
+      await page.evaluate(async (id) => (await __noacgImport('/src/model/productionState.ts')).saveLiveData(id, { guest: { name: 'Typed signed out' } }), anonymous);
+      await page.reload();
       await page.getByTestId('production-publish').click();
       await expect(page.locator('.auth-card').getByTestId('auth-reason')).toContainText('moves into your account and publishes');
       await signInOnCard(page, email, password);
@@ -736,6 +754,12 @@ test.describe('signing up (configured)', () => {
       await expect(page).toHaveURL((url) => url.hash.startsWith('#/production/') && !url.hash.includes(anonymous), { timeout: 60_000 });
       await expect(page.getByTestId('production-name')).toHaveText('Published After Move', { timeout: 30_000 });
       await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 60_000 });
+      const started = await page.evaluate(async () => {
+        const sb = (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!;
+        const id = location.hash.split('/')[2];
+        return (await sb.from('control_shows').select('data').eq('id', id).single()).data?.data;
+      });
+      expect(started, 'the first publish starts from what the signed-out page held').toEqual({ guest: { name: 'Typed signed out' } });
       await unpublishForCleanup(page);
     });
   });

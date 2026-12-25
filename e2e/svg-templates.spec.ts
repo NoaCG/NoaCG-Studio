@@ -352,7 +352,11 @@ async function walkChoice(page: Page, air: FrameLocator, t: Template, name: stri
     await only(choice.start);
     // A level sent as data while the machine rests on the start: the start's button brings it back.
     await page.getByTestId('verb-out').click();
+    // Data sent before the Take's own reaches the graphic would be overwritten by it.
+    const program = page.getByTestId('program-stage');
+    const plays = Number(await program.getAttribute('data-plays'));
     await page.getByTestId('verb-take').click();
+    await expect(program).toHaveAttribute('data-plays', String(plays + 1));
     const other = choice.options.find((o) => o !== choice.start)!;
     await air.locator('svg').first().evaluate((_, v) => (window as unknown as { update(raw: string): void }).update(JSON.stringify({ [v.id]: v.value })), { id: state, value: other.toLowerCase() });
     await only(other);
@@ -419,6 +423,25 @@ async function rollsWhole(page: Page, air: FrameLocator, t: Template): Promise<v
   }, { id, sent });
   expect(swap).toEqual({ same: true, rides: true });
   await expect(air.locator(`image[id="${id}"]`)).toHaveAttribute('href', sent);
+}
+
+/** Where a crawl's moving group stands, and the page's clock (ms) at that moment. */
+interface CrawlReading { x: number; t: number }
+/**
+ * A crawl's pace in units a second, as the median of five readings about a tenth apart: one of them
+ * may straddle the loop's wrap. Each is divided by the time that really passed, because a slow
+ * machine waits longer than it was asked to.
+ */
+async function crawlPace(page: Page, read: () => Promise<CrawlReading>): Promise<number> {
+  const steps: number[] = [];
+  let at = await read();
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(100);
+    const now = await read();
+    steps.push((at.x - now.x) / ((now.t - at.t) / 1000));
+    at = now;
+  }
+  return steps.sort((a, b) => a - b)[2];
 }
 
 /** One template through the door, onto air, through its controls and off again. */
@@ -859,7 +882,7 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
         await expect(design, 'held past the eight-second hold').not.toHaveCSS('opacity', '0');
         await page.getByTestId('cue-action-dismiss').click();
         await expect(design).toHaveCSS('opacity', '0', { timeout: 5_000 });
-        await page.getByTestId('verb-out').click();
+        await expect(page.getByTestId('verb-out'), 'it cleared itself, so nothing is left to take out').toBeDisabled();
         await page.getByTestId('verb-take').click();
         await expect(design).not.toHaveCSS('opacity', '0');
       } else {
@@ -867,7 +890,7 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       }
       await page.getByTestId('verb-next').click();
       await expect(design).toHaveCSS('opacity', '0', { timeout: 5_000 });
-      await page.getByTestId('verb-out').click();
+      await expect(page.getByTestId('verb-out'), 'it cleared itself, so nothing is left to take out').toBeDisabled();
       // The next event: a new value and a take play it through its whole life (Event notification's
       // row, N5): it is on air with the new words, still up five seconds in, and gone by the hold's
       // end, eight seconds after the entrance.
@@ -944,18 +967,11 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       await page.getByTestId('verb-update').click();
       await expect(crawl).toHaveText(/Doors open at 18:00 in the main hall.*Parking opens at the east gate.*Doors open/);
       await expect(crawl.locator('xpath=../..'), 'clipped to its window').toHaveAttribute('clip-path', /url\(#noacg-crawl-/);
-      // Units a second, as the median of five tenths: one of them may straddle the loop's wrap.
-      const pace = async () => {
-        const steps: number[] = [];
-        let at = await left();
-        for (let i = 0; i < 5; i++) {
-          await page.waitForTimeout(100);
-          const now = await left();
-          steps.push((at - now) * 10);
-          at = now;
-        }
-        return steps.sort((x, y) => x - y)[2];
-      };
+      const reading = () => crawl.evaluate((el) => ({
+        x: (el.parentNode as SVGGElement).transform.baseVal.consolidate()?.matrix.e ?? 0,
+        t: performance.now(),
+      }));
+      const pace = () => crawlPace(page, reading);
       const normal = await pace();
       expect(normal, 'it travels right to left').toBeGreaterThan(5);
       // K3: a few seconds into the run, a longer list keeps moving from where it is, so the run
@@ -1969,8 +1985,8 @@ type Host = {
   shown(): Promise<boolean>;
   /** A role's text and its drawn width (getBBox), or null where the package draws no such role. */
   read(name: string): Promise<{ text: string; width: number } | null>;
-  /** How far a role's layer has been moved along x (the offset of the group that moves it, a crawl's run), or null where none is drawn. */
-  left(name: string): Promise<number | null>;
+  /** How far a role's layer has been moved along x (the offset of the group that moves it, a crawl's run), and when. */
+  left(name: string): Promise<CrawlReading>;
   /** The text of the first element a selector finds, or null. */
   textOf(selector: string): Promise<string | null>;
   /** The screen top of the first element each selector finds, or null where it finds none. */
@@ -2006,7 +2022,7 @@ async function packageHost(page: Page, context: BrowserContext, id: string, file
       }, { tag, name }),
       left: (name) => page.evaluate(({ tag, name }) => {
         const el = graphicBody(document.getElementById(tag)!).querySelector(`[data-noacg-role~="${name}"]`);
-        return el ? ((el.parentNode as SVGGElement).transform?.baseVal.consolidate()?.matrix.e ?? 0) : null;
+        return { x: (el?.parentNode as SVGGElement | undefined)?.transform?.baseVal.consolidate()?.matrix.e ?? 0, t: performance.now() };
       }, { tag, name }),
       textOf: (selector) => page.evaluate(({ tag, selector }) => graphicBody(document.getElementById(tag)!).querySelector(selector)?.textContent?.trim() ?? null, { tag, selector }),
       tops: (selectors) => page.evaluate(({ tag, selectors }) => selectors.map((q) => graphicBody(document.getElementById(tag)!).querySelector(q)?.getBoundingClientRect().top ?? null), { tag, selectors }),
@@ -2031,7 +2047,7 @@ async function packageHost(page: Page, context: BrowserContext, id: string, file
     }, name),
     left: (name) => view.evaluate((name) => {
       const el = document.querySelector(`[data-noacg-role~="${name}"]`);
-      return el ? ((el.parentNode as SVGGElement).transform?.baseVal.consolidate()?.matrix.e ?? 0) : null;
+      return { x: (el?.parentNode as SVGGElement | undefined)?.transform?.baseVal.consolidate()?.matrix.e ?? 0, t: performance.now() };
     }, name),
     textOf: (selector) => view.evaluate((selector) => document.querySelector(selector)?.textContent?.trim() ?? null, selector),
     tops: (selectors) => view.evaluate((selectors) => selectors.map((q) => document.querySelector(q)?.getBoundingClientRect().top ?? null), selectors),
@@ -2171,20 +2187,9 @@ test('Ticker crawl and Word cloud: the crawl travels and the staged words fill t
   for (const id of EXPORT_IDS) {
     const h = await packageHost(page, context, id, crawlPackages[id], first);
     await expect.poll(async () => (await h.read('crawl'))?.text ?? '', { message: `${id}: the items as one run` }).toContain('Parking at the east gate');
-    // The pace, in the moving group's units a second: the median of five tenths, so a wrap of the
-    // loop inside one of them does not count (the text's own box is not a measure: the copies
-    // before the start are laid again once the layers rest, which moves it and not the picture).
-    const pace = async () => {
-      const steps: number[] = [];
-      let at = (await h.left('crawl')) ?? 0;
-      for (let i = 0; i < 5; i++) {
-        await page.waitForTimeout(100);
-        const now = (await h.left('crawl')) ?? 0;
-        steps.push((at - now) * 10);
-        at = now;
-      }
-      return steps.sort((x, y) => x - y)[2];
-    };
+    // The moving group's own pace (the text's own box is not a measure: the copies before the
+    // start are laid again once the layers rest, which moves it and not the picture).
+    const pace = () => crawlPace(page, () => h.left('crawl'));
     await expect.poll(pace, { message: `${id}: it travels right to left` }).toBeGreaterThan(5);
     if (id !== 'html-overlay') {
       await h.update({ [crawl.ids.Items]: 'The bar closes at midnight' });

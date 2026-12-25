@@ -45,7 +45,7 @@ test('an ordered rundown interleaves graphics, values over the defaults, and a g
       layers: [30, 20],
       cues: [
         { graphic: 'Score', label: 'Kick-off 0-0', values: { f0: '0-0' } },
-        { graphic: 'Strap', label: 'Anna', values: { f0: 'Anna' }, note: 'host' },
+        { graphic: 'Strap', label: 'Anna', values: { f0: 'Anna' }, note: 'host', duration: 8 },
         { graphic: 'Score', label: 'Half time', values: {} },
       ],
     },
@@ -58,6 +58,7 @@ test('an ordered rundown interleaves graphics, values over the defaults, and a g
     ['Score', 'Half time', 'Score default', null],
     ['Clock', 'Clock', 'Clock default', null],
   ]);
+  assert.deepEqual(show.cues.map((c) => c.auto), [undefined, { after: 8, then: 'out' }, undefined, undefined], 'a duration is a timed Out');
   assert.equal(new Set([...show.graphics.map((g) => g.id), ...show.cues.map((c) => c.id)]).size, 7, 'every pool and cue id is its own');
   assert.throws(
     () => deliveredProduction({ id: 'p', at: AT, graphics, mintId: minted(), request: { name: 'x', cues: [{ graphic: 'Nope', label: 'a' }] } }),
@@ -133,12 +134,13 @@ test('an add pools each graphic under a free name and layer, stamped, with one s
 test('an add takes the rundown it is given, names a free layer it is given, and goes first only when asked', () => {
   const added = addedToProduction({
     show: existing(), at: AT, mintId: minted(), graphics: graphics.slice(2),
-    request: { name: 'x', layers: [40], cues: [{ graphic: 'Clock', label: 'Countdown', values: { f0: '10:00' } }], first: true },
+    request: { name: 'x', layers: [40], cues: [{ graphic: 'Clock', label: 'Countdown', values: { f0: '10:00' }, duration: 30 }], first: true },
   });
   assert.equal(added.ok, true);
   assert.equal(added.first, true);
   assert.deepEqual(added.graphics.map((g) => g.layer), [40]);
   assert.deepEqual(added.cues.map((c) => [c.label, c.values.f0]), [['Countdown', '10:00']]);
+  assert.deepEqual(added.cues[0].auto, { after: 30, then: 'out' });
 });
 
 test('an add counts each pool entry on the layer the studio airs it on, a missing or odd layer as 20', () => {

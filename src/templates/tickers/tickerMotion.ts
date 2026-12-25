@@ -118,6 +118,8 @@ function tickerApplySpeed() {}`}
 // Advancing the index in a plain call, which adds no duration at all, is what lets the beat be
 // a real timer transition.
 var tickerIndex = 0;              // which item is showing (runtime data, never a state)
+// The calls that move it. A snap onto the state it already stands in does not repeat them.
+var noacgDataCalls = ['tickerStartChange', 'tickerShowNext'];
 
 // The SAME parse the marquee runs (parseTickerItems, in the shared runtime above), so a
 // kicker means the same thing whichever motion preset the design ships with. Reading the raw
@@ -129,9 +131,17 @@ function tickerItems() {
 }
 
 function tickerShowNext() {
+  tickerChanging = false;
   tickerIndex = tickerIndex + 1;
   tickerShowCurrent();
 }
+
+// A press or Pause can interrupt a change before its midpoint, and an interrupted change never
+// reaches its tickerShowNext(). So a change is marked when it starts, and whatever interrupts it
+// finishes it first: two quick presses move two items, and Pause holds the item that was coming.
+var tickerChanging = false;
+function tickerFinishChange() { if (tickerChanging) tickerShowNext(); }
+function tickerStartChange() { tickerFinishChange(); tickerChanging = true; }
 
 // tickerShowCurrent(): put the CURRENT item in the slot without advancing — what a data
 // update needs, so re-typing the items does not skip one.

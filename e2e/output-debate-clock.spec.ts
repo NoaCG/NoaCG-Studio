@@ -4,10 +4,12 @@
 // in output-typed-recovery.spec.ts, and it serves the rows a production page writes. Every Take and
 // ✎ Update resends the cue's whole value set, and the cue keeps its plain allowance for both clocks.
 // Each row's time is set back from now, so a minute of debate takes no minute of test.
-// covers: src/output/main.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
+// covers: src/output/main.ts, src/model/countRecovery.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { quietRpcBody } from './_quietLog';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { installDoor } from './_door';
@@ -47,17 +49,18 @@ interface Debate {
 const olderEngine = (name: string): string =>
   readFileSync(fileURLToPath(new URL(`../scripts/fixtures/debate-engine/${name}.js`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
-/** The real dc01 and its field defaults, and the stand-in backend following one growing log. With
+/** The real dc01 and its field defaults, and the stand-in backend following one growing log. `design`
+ *  is another catalog design in the board's place. With
  *  `savedOn`, the board is one saved on that older engine, as its library record still holds it. */
-async function openDebate(page: Page, savedOn?: string): Promise<Debate> {
+async function openDebate(page: Page, savedOn?: string, design = 'dc01'): Promise<Debate> {
   await page.goto('/app#/home');
-  const { spec, cue } = await page.evaluate(async () => {
+  const { spec, cue } = await page.evaluate(async (id) => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { seedValues } = await __noacgImport('/src/model/shows.ts');
-    const template = variantById('dc01')!.create({});
+    const template = variantById(id)!.create({});
     const { html, css, js, resolution, fps } = template;
     return { spec: { html, css, js, resolution, fps }, cue: seedValues(template.fields) as Record<string, string> };
-  }) as { spec: Spec; cue: Record<string, string> };
+  }, design) as { spec: Spec; cue: Record<string, string> };
   if (savedOn) {
     const start = spec.js.indexOf("// ---- The debate floor's two clocks");
     const tail = '} else {\n  paintIdleDebateClocks();\n}\n';
@@ -603,6 +606,67 @@ test('a penalty docks the running clock and keeps it running, and the next Updat
   await expect(clockA(page)).toHaveText('04:00');
 });
 
+// An exported board gets no server time with its events, so nothing on the wire tells a repeat apart.
+test('a penalty is taken once however many instant updates follow, and one made with a skipped animation is taken too (#4354)', async ({ page }) => {
+  const debate = await openDebate(page);
+  await takeTheBoard(page, debate);
+  const seen = await board(page).locator('.scoreboard').evaluate(async (root) => {
+    const doc = root.ownerDocument;
+    const w = doc.defaultView as unknown as {
+      noacgEventAt: number | null;
+      noacgDispatch: (event: string) => unknown;
+      noacgSnap: (groups: Record<string, string>) => void;
+      noacgMachineState: () => { groups: Record<string, string> };
+      update: (data: string) => void;
+      NOACG_ANIM: { machine: { groups: { id: string; states: { id: string; timeline?: { calls: { time: number }[] } }[] }[] } };
+    };
+    w.noacgEventAt = null;
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const left = () => {
+      const [m, s] = doc.getElementById('f5')!.textContent!.split(':').map(Number);
+      return m * 60 + s;
+    };
+    const badge = () => doc.querySelector('.scoreboard-penalty')!.textContent;
+    const colour = () => doc.getElementById('f5')!.style.color;
+    const instant = (data = {}) => {
+      w.update(JSON.stringify(data));
+      w.noacgSnap(w.noacgMachineState().groups);
+    };
+    w.noacgDispatch('switch');
+    await wait(300);
+    const start = left();
+    const from = performance.now();
+    w.noacgDispatch('penalty');
+    await wait(300);
+    instant();
+    instant();
+    instant({ [doc.querySelector('[data-speaking="penalty"]')!.id]: '20' });
+    const looks = [badge(), colour(), w.noacgMachineState().groups.penalty];
+    const pressed = Math.round((start - left()) - (performance.now() - from) / 1000);
+    // The same press with its animation skipped: the event and the snap in one moment.
+    w.noacgDispatch('penalty');
+    w.noacgSnap(w.noacgMachineState().groups);
+    await wait(300);
+    instant();
+    const skipped = Math.round((start - left()) - (performance.now() - from) / 1000);
+    // An author's penalty with its call later in the flash, and an instant update before that moment.
+    const states = w.NOACG_ANIM.machine.groups.find((g) => g.id === 'penalty')!.states;
+    const call = states.find((s) => s.id === 'docked')!.timeline!.calls[0];
+    call.time = 0.25;
+    w.noacgDispatch('penalty');
+    await wait(100);
+    instant();
+    instant();
+    await wait(400);
+    const later = Math.round((start - left()) - (performance.now() - from) / 1000);
+    return { looks, pressed, skipped, later };
+  });
+  expect(seen.looks).toEqual(['-20', 'var(--penalty-color)', 'docked']);
+  expect(Math.abs(seen.pressed - 10), `${seen.pressed} s taken by one penalty of 10`).toBeLessThanOrEqual(1);
+  expect(Math.abs(seen.skipped - 30), `${seen.skipped} s taken once a penalty of 20 is added`).toBeLessThanOrEqual(1);
+  expect(Math.abs(seen.later - 50), `${seen.later} s taken once another of 20 is added`).toBeLessThanOrEqual(1);
+});
+
 // A BOARD SAVED ON AN OLDER ENGINE runs the current one on air (#2182): its library record still
 // holds the engine it was made with, and /output composes it through prepareOutRuntime.
 test('a board saved before #2175: a Take on air in A\'s turn, and the next Switch hands over to B on the wire and on the screen', async ({ page }) => {
@@ -675,4 +739,117 @@ test('the production page\'s own ✎ Update resends the clocks, and PROGRAM keep
   await page.getByTestId('cue-field-f5').fill('02:30');
   await page.getByTestId('verb-update').click();
   await expect(a).toHaveText('02:30');
+});
+
+// A COUNTDOWN goes on through a reload of the output (#4174): the pose says only that it is up, and
+// its own entrance starts it at the full length again.
+test('a countdown on air goes on through a reload of the output, and a held one stays held', async ({ page }) => {
+  const show = await openDebate(page, undefined, 'gt01');
+  const digits = board(page).locator('.game-timer-clock');
+  const left = async () => {
+    const [m, s] = ((await digits.textContent()) ?? '').trim().split(':').map(Number);
+    return m * 60 + s;
+  };
+  type Count = { s: string; d: number; l: number };
+  const count = () => (show.report()?.state as { count?: Count } | null)?.count;
+
+  await page.goto('/output?production=debate-probe');
+  await expect(page.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
+  show.write({ t: 'update', data: { ...show.cue, f1: '10' } });
+  show.write({ t: 'play' });
+  await expect.poll(() => count()?.s, { timeout: 30_000 }).toBe('run');
+  // Four minutes in, without waiting for them: the report is what a reboot reads.
+  const banked = show.report()!;
+  const state = banked.state as { count: Count };
+  show.onAirWith({ ...banked, state: { ...state, count: { ...state.count, d: state.count.d - 240_000 } } });
+  await page.reload();
+  await expect.poll(left, { timeout: 30_000 }).toBeLessThanOrEqual(360);
+  const seen = await left();
+  expect(seen, 'and it lost only the time that passed').toBeGreaterThan(300);
+  await expect.poll(left, { timeout: 5_000 }).toBeLessThan(seen);
+
+  show.write({ t: 'event', event: 'pause' });
+  await expect.poll(() => count()?.s, { timeout: 20_000 }).toBe('held');
+  const held = count()!.l;
+  await page.reload();
+  await expect.poll(left, { timeout: 30_000 }).toBe(held);
+  await page.waitForTimeout(1_200);
+  expect(await left(), 'still held').toBe(held);
+});
+
+// THE OPERATOR'S OWN PAGE rebuilds PROGRAM from the outputs' report when it reloads, on a road of its
+// own (control/airState.ts `restoreItems`): PROGRAM must read what the outputs show.
+test('a reloaded operator page shows a countdown in PROGRAM as the outputs report it: running, held and run out', async ({ page }) => {
+  let row: Record<string, unknown> = {};
+  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await page.route(`${BACKEND}/**`, (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    const path = new URL(route.request().url()).pathname;
+    const body = path.endsWith('/rpc/control_show_resolve') ? JSON.stringify(row)
+      : path.endsWith('/rpc/control_send_seq') ? JSON.stringify({ ok: true, epoch: null, head: { graphics: {} }, skipped: [] })
+      : quietRpcBody(path);
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body });
+  });
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
+  await awaitDurableReady(page);
+  const show = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { createShowNamed, addGraphicToShow, setShowHostedSlug, setShowOutputSlug, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
+    const { stampPayload } = await __noacgImport('/src/control/payloadVersion.ts');
+    const { doc } = createGraphic(variantById('gt01')!.create({}), { name: 'Kick-off' });
+    const { id } = createShowNamed('Match Night');
+    addGraphicToShow(id, doc!.template, { graphicId: doc!.id });
+    setShowHostedSlug(id, 'count-slug');
+    setShowOutputSlug(id, 'count-output');
+    const current = loadShows().find((s) => s.id === id)!;
+    const output = await buildOutputPayload(current);
+    output.ver = await stampPayload(output, null);
+    return { id, title: current.name, output, cue: current.cues[0].id, key: output.graphics[0].key, data: current.cues[0].values as Record<string, string> };
+  });
+  await settleDurableWrites(page);
+  row = { id: show.id, title: show.title, output: show.output, live: {}, staged: {}, last_event_id: 0 };
+
+  await page.goto(`/app#/production/${show.id}`);
+  const program = page.frameLocator('[data-testid="program-stage"] iframe');
+  const digits = program.locator('.game-timer-clock');
+  const left = async () => {
+    const [m, s] = ((await digits.textContent({ timeout: 1_000 }).catch(() => '')) ?? '').trim().split(':').map(Number);
+    return m * 60 + s;
+  };
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(left, { timeout: 20_000 }).toBeGreaterThan(60);
+  const full = await left();
+  const groups = await digits.evaluate(() => (window as unknown as { noacgMachineState: () => { groups: Record<string, string> } }).noacgMachineState().groups);
+
+  /** The page opened again, with `count` as the outputs last reported it. */
+  const reopened = async (count: Record<string, unknown> | null) => {
+    row = { ...row, live: { [show.key]: { data: show.data, state: { groups, ...(count ? { count } : {}) }, event: 0 } }, live_cue: { v: 2, layers: { [show.key]: { cue: show.cue } } } };
+    await page.reload();
+    await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+    await expect(digits).toBeVisible({ timeout: 20_000 });
+  };
+  const count = { d: 0, l: 0, a: 0, h: false, f: null };
+
+  await reopened({ ...count, s: 'run', d: Date.now() + 100_000 });
+  await expect.poll(left, { timeout: 20_000 }).toBeLessThanOrEqual(100);
+  const seen = await left();
+  expect(seen, 'and it lost only the time that passed').toBeGreaterThan(40);
+  await expect.poll(left, { timeout: 5_000, message: 'it runs on' }).toBeLessThan(seen);
+
+  await reopened({ ...count, s: 'held', l: 77 });
+  await expect.poll(left, { timeout: 20_000 }).toBe(77);
+  await page.waitForTimeout(1_200);
+  expect(await left(), 'still held').toBe(77);
+
+  await reopened({ ...count, s: 'out' });
+  await expect.poll(left, { timeout: 20_000 }).toBe(0);
+  await page.waitForTimeout(1_200);
+  expect(await left(), 'a count that ran out does not start again').toBe(0);
+
+  await reopened(null);
+  await expect.poll(left, { timeout: 20_000 }).toBeGreaterThan(full - 60);
 });

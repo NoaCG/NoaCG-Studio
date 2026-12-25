@@ -35,7 +35,7 @@ import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRow
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
 import { boundQuizFields, quizFields, readSheetFile, sheetCueAuto } from '../../control/quizSheet';
 import { sheetFields } from '../../control/cueSheet';
-import { readGraphicSheet } from '../../control/sheetCues';
+import { readGraphicSheet, withNote } from '../../control/sheetCues';
 import { canAuthorAccount, commitDurableKey } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
@@ -362,16 +362,15 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     // The page moved to another production while the file was read: this one is not on screen.
     if (!stillFor(owner)) return;
     if (!read.ok) { setRundownNote(read.error); return; }
-    const sheet = readGraphicSheet(read.rows, entry.template);
+    const sheet = withNote(readGraphicSheet(read.rows, entry.template, read.noValue), read.note);
     if (!sheet.ok) { setRundownNote(sheet.error); return; }
     const { cues: rows, ignored } = sheet;
-    if (!quiz) {
-      const filled = new Set(rows.flatMap((r) => Object.keys(r.values)));
-      const taken = sheetFields(entry.template).filter((d) => filled.has(d.key) && bound?.[d.key]).map((d) => d.label);
-      if (taken.length) {
-        setRundownNote(`${entry.name} takes ${taken.join(', ')} from production data, so the file's would not air. Unbind first.`);
-        return;
-      }
+    // A quiz's pick and audience result start empty and are often data: only what the file fills counts.
+    const filled = new Set(rows.flatMap((r) => Object.keys(r.values)).filter((key) => !quiz?.clear.includes(key)));
+    const taken = sheetFields(entry.template).filter((d) => filled.has(d.key) && bound?.[d.key]).map((d) => d.label);
+    if (taken.length) {
+      setRundownNote(`${entry.name} takes ${taken.join(', ')} from production data, so the file's would not air. Unbind first.`);
+      return;
     }
     // Each row is a copy of the cue as saved, as Duplicate makes one: its place and size, accent and
     // any other field stay; only what the file gives changes. They join its folder, never a new one,
@@ -391,7 +390,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     const place: Place = home && folderMode(home) === 'together' ? { afterFolder: home.id } : { after: cue.id };
     if (!(await pasteAt(clip, place, quiz ? 'Import questions' : 'Import cues'))) return;
     const n = rows.length;
-    setRundownNote(`✓ ${n} ${quiz ? 'question' : 'cue'}${n === 1 ? '' : 's'} added.${ignored.length ? ` Ignored column${ignored.length === 1 ? '' : 's'}: ${ignored.join(', ')}.` : ''}`);
+    setRundownNote(`✓ ${n} ${quiz ? 'question' : 'cue'}${n === 1 ? '' : 's'} added.${ignored.length ? ` Ignored column${ignored.length === 1 ? '' : 's'}: ${ignored.join(', ')}.` : ''}${sheet.note ? ` ${sheet.note}` : ''}`);
   };
   const duplicateCues = async (ids: readonly string[]) => {
     const copies = copyClip(await freshShow(), ids, (label) => `${label} copy`);

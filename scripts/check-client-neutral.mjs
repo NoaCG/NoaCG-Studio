@@ -57,6 +57,7 @@ const SCANNED = [
   'index.html',
   'docs.html',
   'tools.html',
+  'agents.html',
   'svg-templates.html',
   'app.html',
   'ograf.html',

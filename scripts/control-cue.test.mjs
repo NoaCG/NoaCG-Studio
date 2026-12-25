@@ -118,15 +118,15 @@ test('no file in src/ compares a cue source by hand: every reader goes through c
   const root = new URL('../src/', import.meta.url).pathname;
   // `cue.source === 'playout'`, a destructured `source !== 'control'`, either way round, and a
   // `switch (cue.source)`.
-  const raw = /\bsource\s*[!=]==\s*'(playout|control)'|'(playout|control)'\s*[!=]==\s*[\w.?]*\bsource\b|switch\s*\([\w.?]*\bsource\)/;
+  const raw = /\bsource\s*[!=]==\s*'(playout|control|ograf)'|'(playout|control|ograf)'\s*[!=]==\s*[\w.?]*\bsource\b|switch\s*\([\w.?]*\bsource\)/;
   const offenders = readdirSync(root, { recursive: true })
-    .filter((f) => /\.(ts|tsx)$/.test(f) && f !== join('model', 'controlCue.ts'))
+    .filter((f) => /\.(ts|tsx)$/.test(f) && f !== join('model', 'controlCue.ts') && f !== join('model', 'ografItem.ts'))
     .flatMap((f) => {
       const text = readFileSync(join(root, f), 'utf8');
       if (!raw.test(text)) return [];
       return text.split('\n').flatMap((line, i) => (raw.test(line) ? [`${f}:${i + 1}`] : []));
     });
-  assert.deepEqual(offenders, [], 'use cueKind / isGraphicCue / isServerCue / isControlCue from src/model/controlCue.ts');
+  assert.deepEqual(offenders, [], 'use cueKind / isGraphicCue / isServerCue / isControlCue from src/model/controlCue.ts, or isOgrafCue from ografItem.ts');
 });
 
 test('the control gate is asked by both writes of patchShowChecked and by the undo', () => {

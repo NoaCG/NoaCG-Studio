@@ -1,6 +1,8 @@
 // covers: src/backend/auth.ts, src/components/auth/{AuthStatus,SignInDialog,accountCopy,useAuthState}.{ts,tsx}, src/components/SettingsDialog.tsx
 // covers: supabase/migrations/0141_usernames.sql, src/backend/username.ts, src/backend/usernameRules.ts, src/components/auth/UsernameItem.tsx
 // covers: supabase/migrations/0157_improvement_consent.sql, src/backend/improvementConsent.ts
+// covers: supabase/migrations/0175_agent_review_outcomes.sql
+// covers: supabase/migrations/0176_agent_review_feedback.sql, supabase/migrations/0177_agent_review_sample.sql, supabase/migrations/0178_graphic_share.sql, src/backend/graphicShare.ts
 // covers: supabase/migrations/0155_profile_kind.sql, src/model/accountProfile.ts, src/components/profile/{ProfileSettings,useAccountProfile}.{ts,tsx}, src/components/home/GraphicRow.tsx
 
 import { test, expect, type Page } from '@playwright/test';
@@ -315,6 +317,135 @@ test.describe('improve-NoaCG setting', () => {
     expect((await anon.from('improvement_consent').select('allowed')).error?.code).toBe('42501');
     expect((await admin.rpc('improvement_consent_on', { p_user: ids.b })).data).toBe(true);
     expect((await admin.rpc('improvement_consent_on', { p_user: ids.a })).data).toBe(false);
+  });
+
+  // consent-and-review AC-4: a Take is a row of the command log, pruned after 14 days, so the review
+  // item has to remember it. AC-5: feedback on it. The reviewer it lists is this describe's own throwaway account.
+  test('a review item keeps that it aired and takes feedback, for a listed reviewer only', async () => {
+    const [graphic, production] = [crypto.randomUUID(), crypto.randomUUID()];
+    const made = '2026-12-01T10:00:00.000Z';
+    const must = <T,>(r: { data: T; error: { message: string } | null }) => {
+      expect(r.error).toBeNull();
+      return r.data;
+    };
+    must(await admin.from('improvement_consent').insert({ user_id: ids.b, allowed: true }));
+    must(await admin.from('documents').insert([
+      { id: graphic, user_id: ids.b, kind: 'graphic', name: 'Strap', body: { id: graphic, name: 'Strap', type: 'lower-third', createdAt: made, updatedAt: made } },
+      { id: production, user_id: ids.b, kind: 'show', name: 'Show', body: { id: production, name: 'Show', updatedAt: made, graphics: [{ id: 'pool-1', name: 'Strap on air', graphicId: graphic }] } },
+    ]));
+    const slug = must(await admin.from('control_shows').insert({ id: production, owner_id: ids.b, title: 'Show' }).select('slug').single())!.slug as string;
+    const item = must(await admin.from('agent_review_items').insert({ user_id: ids.b, operation_id: crypto.randomUUID(), document_ids: [graphic], brief: 'a strap for a match' }).select('id').single())!.id as string;
+
+    const read = () => admin.rpc('agent_review_item', { p_reviewer: ids.a, p_item: item });
+    const anon = createClient(ownBackendUrl(), ANON_KEY, noSession);
+    expect((await read()).error?.code, 'not listed').toBe('42501');
+    expect((await anon.rpc('agent_review_item', { p_reviewer: ids.a, p_item: item })).error, 'the service key only').not.toBeNull();
+    must(await admin.from('admin_users').insert({ user_id: ids.a, role: 'support' }));
+    try {
+      expect(must(await read()).graphics[0].outcome).toEqual({});
+      must(await anon.rpc('control_send', { p_slug: slug, p_graphic: 'Strap on air', p_msg: { t: 'play' } }));
+      const aired = must(await read()).graphics[0].outcome.firstAiredAt as string;
+      expect(aired).toBeTruthy();
+      must(await admin.from('control_events').delete().eq('show_id', production));
+      expect(must(await read()).graphics[0].outcome).toEqual({ firstAiredAt: aired });
+      expect(must(await admin.from('admin_audit_log').select('id').eq('action', 'review.read').eq('target_id', item)), 'every read logged').toHaveLength(3);
+      // AC-5: a judgement is recorded, linked to the change it led to and counted; no one unlisted
+      // may leave one, and the note is out of the service key's own reach.
+      const judgement = { p_item: item, p_look: 'good', p_use: 'poor', p_note: 'the clock is hard to reach' };
+      expect((await admin.rpc('agent_review_judge', { p_reviewer: ids.b, ...judgement })).error?.code, 'not listed').toBe('42501');
+      const feedback = must(await admin.rpc('agent_review_judge', { p_reviewer: ids.a, ...judgement })) as string;
+      const change = 'https://github.com/NoaCG/NoaCG-Studio/pull/3436';
+      expect(must(await admin.rpc('agent_review_answer', { p_reviewer: ids.a, p_feedback: feedback, p_url: change }))).toBe(true);
+      expect(must(await read()).feedback).toMatchObject([{ id: feedback, look: 'good', use: 'poor', note: judgement.p_note, answeredBy: change }]);
+      expect((await admin.from('agent_review_feedback').select('note')).error?.code).toBe('42501');
+      // Newest first, by type and by page. The older item's graphic is not in the library.
+      const older = must(await admin.from('agent_review_items').insert({ user_id: ids.b, operation_id: crypto.randomUUID(), document_ids: [crypto.randomUUID()], brief: 'a clock', created_at: '2026-01-05T10:00:00.5Z' }).select('id').single())!.id as string;
+      const list = async (page = {}) => (must(await admin.rpc('agent_review_list', { p_reviewer: ids.a, p_limit: 200, ...page })) as Array<{ id: string; createdAt: string; types: string[] }>)
+        .filter((row) => [item, older].includes(row.id));
+      const all = await list();
+      expect(all).toMatchObject([{ id: item, types: ['lower-third'], feedback: 1, unanswered: 0 }, { id: older, types: ['deleted'], feedback: 0 }]);
+      expect((await list({ p_type: 'lower-third' })).map((row) => row.id)).toEqual([item]);
+      expect(await list({ p_type: 'ticker' })).toEqual([]);
+      expect((await list({ p_before: all[0].createdAt })).map((row) => row.id)).toEqual([older]);
+      // Turning the setting off takes the item, what became of it and the feedback, and leaves the graphic.
+      must(await admin.from('improvement_consent').insert({ user_id: ids.b, allowed: false }));
+      expect(must(await read())).toBeNull();
+      expect(must(await admin.from('documents').select('id').eq('id', graphic))).toHaveLength(1);
+    } finally {
+      await admin.from('admin_users').delete().eq('user_id', ids.a);
+    }
+  });
+
+  // AC-7: up to 20 items of the month before, with the graphic types taking turns, drawn once. The rows
+  // sit in March 2001, where no real item can be.
+  test('the monthly sample takes 20 items spread across the graphic types', async () => {
+    const types = [...Array.from({ length: 60 }, () => 'lower-third'), 'ticker', 'bug', 'scoreboard', 'clock'];
+    const graphics = types.map((type) => ({ id: crypto.randomUUID(), type }));
+    expect((await admin.from('improvement_consent').insert({ user_id: ids.b, allowed: true })).error).toBeNull();
+    expect((await admin.from('documents').insert(graphics.map(({ id, type }) => ({ id, user_id: ids.b, kind: 'graphic', name: type, body: { id, name: type, type } })))).error).toBeNull();
+    expect((await admin.from('agent_review_items').insert(graphics.map(({ id }) => ({ user_id: ids.b, operation_id: crypto.randomUUID(), document_ids: [id], brief: 'a graphic', created_at: '2001-03-10T00:00:00Z' })))).error).toBeNull();
+    const draw = async () => (await admin.rpc('agent_review_sample', { p_now: '2001-04-01T04:20:00Z' })).data;
+    expect(await draw()).toBe(20);
+    expect(await draw(), 'a month is drawn once').toBe(0);
+
+    await admin.from('admin_users').insert({ user_id: ids.a, role: 'support' });
+    try {
+      const { data, error } = await admin.rpc('agent_review_sampled', { p_reviewer: ids.a });
+      expect(error).toBeNull();
+      const drawn = (data as Array<{ createdAt: string; types: string[] }>).filter((row) => row.createdAt.startsWith('2001-03'));
+      expect(drawn).toHaveLength(20);
+      expect(drawn.map((row) => row.types[0]).filter((type) => type !== 'lower-third').sort()).toEqual(['bug', 'clock', 'scoreboard', 'ticker']);
+    } finally {
+      await admin.from('admin_users').delete().eq('user_id', ids.a);
+      await admin.from('improvement_consent').insert({ user_id: ids.b, allowed: false });
+    }
+  });
+
+  // AC-6: a share is its own consent. It works with the setting off, is a copy, stays when the setting
+  // is turned off, and leaves with its feedback when its owner stops sharing it.
+  test('one graphic shared on purpose reaches a reviewer and leaves when its owner says so', async () => {
+    const signedIn = async (who: 'a' | 'b') => {
+      const client = createClient(ownBackendUrl(), ANON_KEY, noSession);
+      expect((await client.auth.signInWithPassword({ email: emails[who], password })).error).toBeNull();
+      return client;
+    };
+    const [a, b] = [await signedIn('a'), await signedIn('b')];
+    const graphic = crypto.randomUUID();
+    const body = { id: graphic, name: 'Strap', type: 'lower-third', updatedAt: '2026-12-01T10:00:00.000Z' };
+    const version = body.updatedAt;
+    expect((await b.from('improvement_consent').insert({ allowed: false })).error).toBeNull();
+    expect((await b.rpc('review_share', { p_graphic: graphic, p_version: version, p_note: '' })).data, 'not in the cloud').toBeNull();
+    expect((await b.from('documents').insert({ id: graphic, kind: 'graphic', name: 'Strap', body })).error).toBeNull();
+    expect((await a.rpc('review_share', { p_graphic: graphic, p_version: version, p_note: '' })).data, 'not theirs').toBeNull();
+
+    expect((await b.rpc('review_share', { p_graphic: graphic, p_version: '2026-12-01T10:00:01.000Z', p_note: '' })).data, 'a version the cloud lacks').toBeNull();
+
+    const at = (await b.rpc('review_share', { p_graphic: graphic, p_version: version, p_note: 'the clock is hard to read' })).data;
+    expect(at).toBeTruthy();
+    expect((await a.rpc('review_share_state', { p_graphic: graphic })).data).toBeNull();
+    expect((await a.rpc('review_unshare', { p_graphic: graphic })).error).toBeNull();
+    const anon = createClient(ownBackendUrl(), ANON_KEY, noSession);
+    expect((await anon.rpc('review_share', { p_graphic: graphic, p_version: version, p_note: '' })).error?.code).toBe('42501');
+    // Turning the setting on and off leaves it, and so does a later edit of the user's own graphic.
+    for (const allowed of [true, false]) expect((await b.from('improvement_consent').insert({ allowed })).error).toBeNull();
+    expect((await b.from('documents').update({ body: { ...body, name: 'Edited' } }).eq('id', graphic)).error).toBeNull();
+    expect((await b.rpc('review_share_state', { p_graphic: graphic })).data).toBe(at);
+
+    await admin.from('admin_users').insert({ user_id: ids.a, role: 'support' });
+    try {
+      const item = (await admin.from('agent_review_items').select('id').eq('user_id', ids.b).eq('operation_id', graphic).single()).data!.id as string;
+      const read = async () => (await admin.rpc('agent_review_item', { p_reviewer: ids.a, p_item: item })).data;
+      expect(await read()).toMatchObject({ shared: true, owner: ids.b, brief: 'the clock is hard to read', graphics: [{ name: 'Strap', record: body }], feedback: [] });
+      const listed = (await admin.rpc('agent_review_list', { p_reviewer: ids.a, p_type: 'lower-third', p_limit: 200 })).data as Array<{ id: string }>;
+      expect(listed.find((row) => row.id === item)).toMatchObject({ shared: true, types: ['lower-third'], outcomes: {} });
+      expect((await admin.rpc('agent_review_judge', { p_reviewer: ids.a, p_item: item, p_look: 'good', p_use: 'good' })).data).toBeTruthy();
+      expect((await b.rpc('review_unshare', { p_graphic: graphic })).error).toBeNull();
+      expect(await read()).toBeNull();
+      expect((await b.rpc('review_share_state', { p_graphic: graphic })).data).toBeNull();
+      expect((await b.from('documents').select('id').eq('id', graphic)).data, 'their own graphic stays').toHaveLength(1);
+    } finally {
+      await admin.from('admin_users').delete().eq('user_id', ids.a);
+    }
   });
 
   test('off by default, follows the account across browsers, each change recorded', async ({ page, browser }) => {

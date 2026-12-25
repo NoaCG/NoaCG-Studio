@@ -120,7 +120,7 @@ which saves the whole set first, with the editor never involved. Pinned by `e2e/
 | Esports | sport / (Volt, authored) | matchup, title-card, holding-screen, lower-third, esports-score, map-round, standings, notice-card, sponsor-bug, sign-off | the rest of the 31-type tournament package; extras mr04, ls11, ls06, ls13, fr03, tk13, cr12 |
 | Talk Show | glass / frost | lower-third, topic-card, viewer-question, qa-card, poll, key-facts, countdown, station-bug, social-bug, sign-off | agenda, sponsor-bug, recap-card, sponsor-rotator, chat-highlight, question-queue, live-poll; extras ls02, ls04, ls24, ls25, fr02, card19, card35, ss07, ss12 |
 | Newsroom | minimal / ivory | headline-card, title-card, lower-third, ticker, key-facts, live-bug, station-bug, alert-level, holding-screen, sign-off | topic-card, agenda, sponsor-bug, notice-card, status-chip, public-notice; 18 extras (straps, crawls, alerts) |
-| Election | minimal / signal | poll, title-card, lower-third, live-poll, ticker, headline-card, key-facts, countdown, live-bug, sign-off | agenda, status-chip, public-notice; extras ls20-ls23, tk15, pi01, pi05, pi07, card52, cr05 |
+| Election | minimal / signal | poll, title-card, lower-third, ig43 seats, ig45 turnout, live-poll, ticker, headline-card, key-facts, countdown, live-bug, sign-off | agenda, status-chip, public-notice; extras ig43-ig46, ig07, ls20-ls23, tk15, pi01, pi05, pi07, card52, cr05 |
 | Corporate Event | minimal / mint | agenda, title-card, lower-third, topic-card, key-facts, now-next, countdown, event-bug, qa-card, sign-off | poll, holding-screen, process-steps, recap-card, sponsor-strip, logo-bug, question-queue, viewer-question, live-poll, qr-card, quiz-board, answer-board-2/3, verdict-card, scoreboard, standings; 18 extras |
 | Creator Stream | noacg / noacg | holding-screen, lower-third, topic-card, process-steps, social-bug, event-notification, chat-highlight, live-poll, countdown, sign-off | the streamer set plus the commerce cards (product, offer, listing, qr, call-to-action, sponsor strip/rotator) and goal/milestone trackers; 14 extras |
 | Stage & Awards | glass / orchid | nominee-reveal, title-card, lower-third, holding-screen, countdown, now-next, statement-card, award-reveal, event-bug, sign-off | social-bug, agenda, ticker, notice-card, award-bug; 11 extras |
@@ -288,7 +288,7 @@ names are the 2026-09-23 consolidation's; the merged kits' formats moved with th
 | 12 | Education / lecture livestream | Corporate Event | |
 | 13 | Music performance / concert livestream | Stage & Awards | |
 | 14 | Award show / gala | Stage & Awards | nominee/winner reveals are a gap (below) |
-| 15 | Election night / results program | Election | result bars = the poll type; maps/seat counts are a gap |
+| 15 | Election night / results program | Election | result bars = the poll type; seats, majority, turnout and area results = ig43-ig46; maps are a gap |
 | 16 | Weather broadcast / climate update | Newsroom | forecast panels/maps are a gap; the strap/ticker/card core is Newsroom's, and the warning itself is now the `alert-level` type (al05) |
 | 17 | Religious service / church livestream | Worship & Ceremony | |
 | 18 | Fitness / workout class | Creator Stream | interval timer = countdown; round counters ride its fields |
