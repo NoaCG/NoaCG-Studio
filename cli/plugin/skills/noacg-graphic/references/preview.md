@@ -144,6 +144,10 @@ A slider can only change a value that is already there. So:
 
 ## Before saving
 
+While the user watches, they decide when it is finished. Do not run `noacg save` on your own when
+your checks pass: say the graphic is ready and offer to save it. Save when they say so, or when the
+request itself asked for it ("make it, show me and save it").
+
 Tuned values change the sources after your last check. Before `noacg save`:
 
 1. Run `noacg preview status` and read `tuned`. With what earlier reads told you, your summary
