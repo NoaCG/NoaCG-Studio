@@ -24,8 +24,10 @@ export const FIELD_TABLE_PAGE_CSS = `
   .ftable td .field { padding:0; border:0; }
   .ftable td .field > label { font-size:0; letter-spacing:0; margin:0; }
   .ftable td .field > label .airmark, .ftable td .stepsize { display:none; }
-  .ftable td input, .ftable td select { padding:6px 8px; min-width:56px; }
+  .ftable td input, .ftable td select { padding:6px 8px; }
   .ftable td input[type="text"] { min-width:120px; }
+  .ftable td input[type="number"] { flex:0 0 auto; width:56px; }
+  .ftable td select { width:auto; min-width:100%; }
   .ftable td .step { width:30px; padding:6px 0; }
 `;
 
