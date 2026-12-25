@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { fillMatches as matches } from '../src/control/fillMore.ts';
 
 const holds = (field, text) => field.kind !== 'number' || Number.isFinite(Number(text));
-const fillMatches = (graphics, offered, bindings, refuses) => matches(graphics, offered, bindings, refuses, holds);
+const fillMatches = (graphics, offered, bindings, refuses) => matches(graphics.map((g) => ({ cues: [], ...g })), offered, bindings, refuses, holds);
 
 const field = (key, label, kind = 'text') => ({ key, label, kind });
 const offered = [
@@ -38,4 +38,12 @@ test('a graphic that follows anything is left alone, and so is a refused field o
 test('two rows of one name are never guessed between', () => {
   const twice = [...offered, { path: 'sheet.s1.values.B home', label: 'Home', sample: 'Cy' }];
   assert.deepEqual(fillMatches([{ name: 'One', fields: [field('f0', 'Home')] }], twice, {}, none), []);
+});
+
+test('a graphic whose cues differ, or that would show one row twice, is offered and not ticked', () => {
+  const guest = { name: 'Guest', fields: [field('f0', 'Home'), field('f1', 'Away')] };
+  const clear = (cues, fields = guest.fields) => fillMatches([{ ...guest, fields, cues }], offered, {}, none).map((m) => [m.differs, m.clear]);
+  assert.deepEqual(clear([{ f0: 'Ann', f1: 'Bo' }, { f0: 'Ann', f1: 'Bo' }]), [[false, true]]);
+  assert.deepEqual(clear([{ f0: 'Ann', f1: 'Bo' }, { f0: 'Cy', f1: 'Bo' }]), [[true, false]]);
+  assert.deepEqual(clear([], [field('f0', 'Home'), field('f1', 'Home')]), [[false, false]]);
 });

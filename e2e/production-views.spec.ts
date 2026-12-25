@@ -234,12 +234,10 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   // The same design twice more: one stays off air, one is taken.
   await page.evaluate(async (showId) => {
     const shows = await __noacgImport('/src/model/shows.ts');
-    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
     const show = shows.loadShows().find((s) => s.id === showId)!;
     const { template } = show.graphics[0];
     for (const name of ['Guest', 'Expert']) shows.addGraphicToShow(showId, { ...template, name });
-    shows.addGraphicToShow(showId, { ...variantById('ig37')!.create({}), name: 'Forecast' });
     await commitDurableWrites();
   }, id);
   await page.reload();
@@ -267,7 +265,6 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   await expect(guest.getByRole('checkbox')).toBeChecked();
   await expect(expert).toContainText('On air');
   await expect(expert.getByRole('checkbox')).not.toBeChecked();
-  await expect(list.locator('label')).toHaveCount(2); // the forecast has none of these names
   await list.getByTestId('data-fill').click();
   await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Guest too.');
   await expect(data.getByTestId('data-source-users')).toHaveText('fills Hairline (2 of 2 values) and Guest (2 of 2 values)');
@@ -276,10 +273,11 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   await expect(page.getByTestId('cue-bound-f0')).toBeVisible();
   await expect(air).not.toContainText('Ann Lee');
 
-  // Ticked by hand, the one on air follows as well.
+  // Ticked by hand, the one on air follows as well. It was the last, and the note stays all the same.
   await data.getByTestId('data-fill-more').click();
   await expert.getByRole('checkbox').check();
   await list.getByTestId('data-fill').click();
   await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Expert too.');
+  await expect(data.getByTestId('data-fill-more')).toHaveCount(0);
   await expect(air).toContainText('Ann Lee');
 });

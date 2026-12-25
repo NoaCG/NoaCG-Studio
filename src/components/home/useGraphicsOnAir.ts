@@ -27,9 +27,16 @@ export function useGraphicsOnAir(showId: string, own: ReadonlySet<string>): Read
     say.current = (graphics) => send({ graphics });
     send({});
     const leave = () => send({ graphics: [] });
+    // A page the browser kept and shows again says and asks again.
+    const back = () => {
+      send({ graphics: [...ownRef.current] });
+      send({});
+    };
     window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', back);
     return () => {
       window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', back);
       leave();
       say.current = () => {};
       channel.close();

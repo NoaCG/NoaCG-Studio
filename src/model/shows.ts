@@ -3371,16 +3371,12 @@ export function connectShowSource(
 
 /** Connect more graphics to a source the production already has, in one write. A graphic that is gone, or
  *  that has come to follow anything since it was offered, is left as it is. */
-export function connectMoreGraphics(showId: string, sourceId: string, entries: BindingEntry[]): { shows: Show[]; error: string | null; refused: BindingEntry[] } {
-  let refused: BindingEntry[] = [];
-  const result = patchShowChecked(showId, (show) => {
+export function connectMoreGraphics(showId: string, sourceId: string, entries: BindingEntry[]): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
     if (!show.sources?.some((s) => s.id === sourceId)) return 'This source is no longer connected.';
     const open = entries.filter((e) => show.graphics.some((g) => g.name === e.graphic) && Object.keys(show.bindings?.[e.graphic] ?? {}).length === 0);
-    const applied = applyBindings(show, open);
-    refused = [...entries.filter((e) => !open.includes(e)), ...applied.refused];
-    return applied.changed;
+    return applyBindings(show, open).changed;
   }, true);
-  return { ...result, refused };
 }
 
 /**

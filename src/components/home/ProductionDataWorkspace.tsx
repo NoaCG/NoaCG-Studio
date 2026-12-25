@@ -90,8 +90,8 @@ export default function ProductionDataWorkspace({
    *  page is the one that reads it (control/productionDataApi.ts). */
   dataKey?: string | null;
   sourceStatus: SourceStatusStore;
-  /** The graphics on air now, as this page knows them. */
-  onAir: ReadonlySet<string>;
+  /** The graphics on air now, null while not known. */
+  onAir: ReadonlySet<string> | null;
   /** The page's Publish, offered on the Another system card while the production is local. */
   publish: { run: () => void; unavailable: string | null } | null;
 }) {

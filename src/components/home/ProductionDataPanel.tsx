@@ -26,12 +26,13 @@ import { fieldTable, tableCells } from '../../control/fieldTable';
 import type { SheetStatus, SourceStatusStore } from '../../control/sheetSource';
 import { FieldTable } from '../fields/FieldTable';
 import { fileAsk } from '../../control/fileSource';
+import { FEED_READ_MS } from '../../control/feedSource';
 import { FileAskButton, OwnReaderLine, ownSheetReaders, readerWords, statusWords, toggleSourcePause, useSourceStatus } from './SourcesLine';
 import { loadGraphics } from '../../model/library';
 import { ownReaderHolds, subscribeOwnReaderHolds } from '../../model/ownReaderHolds';
 import { stripLiveData } from '../../control/liveData';
 import { nameList } from './CueRundown';
-import { canFillMore, FillMore } from './FillMore';
+import { FillMore, fillsByName } from './FillMore';
 import { useDeferredEdits } from './useDeferredEdits';
 import { isApiPath } from '../../control/anotherSystem';
 
@@ -64,8 +65,8 @@ export default function ProductionDataPanel({
   resolved: ResolvedValues;
   /** What each source's reader last found (control/sheetSource.ts), for the overview. */
   sourceStatus: SourceStatusStore;
-  /** The graphics on air now. */
-  onAir: ReadonlySet<string>;
+  /** The graphics on air now, null while not known. */
+  onAir: ReadonlySet<string> | null;
 }) {
   const [newPath, setNewPath] = useState('');
   const [newValue, setNewValue] = useState('');
@@ -478,11 +479,13 @@ function OverviewValue({ leaf, name, users, list, connected, edits }: { leaf: Da
 }
 
 /** Whether a source works, in a word or two; what fails is said beside it. */
-function sourceState(source: FieldShowSource, status: SheetStatus | undefined): { word: string; tone: string } {
+function sourceState(source: FieldShowSource, status: SheetStatus | undefined, now: number): { word: string; tone: string } {
   if (source.paused || status?.state === 'paused') return { word: 'Paused', tone: 'hint' };
   if (!status || status.state === 'waiting') return { word: 'Reading…', tone: 'hint' };
   if (status.state === 'failing') return { word: 'Does not work', tone: 'status-bad' };
-  if (status.stale) return { word: 'Not up to date', tone: 'status-warn' };
+  // Also when reads went quiet: a page in the background, and the server, read about once a minute.
+  const quiet = status.checkedAt !== null && now - status.checkedAt > 3 * (source.kind === 'feed' ? FEED_READ_MS : 60_000);
+  if (status.stale || quiet) return { word: 'Not up to date', tone: 'status-warn' };
   if (status.problems.length > 0) return { word: 'Needs a look', tone: 'status-warn' };
   return status.state === 'empty' ? { word: 'Empty', tone: 'status-warn' } : { word: '✓ Works', tone: 'status-ok' };
 }
@@ -497,14 +500,14 @@ function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, ro
   setShows: (shows: Show[]) => void;
   source: FieldShowSource;
   store: SourceStatusStore;
-  onAir: ReadonlySet<string>;
+  onAir: ReadonlySet<string> | null;
   pool: ReadonlySet<string>;
   leaves: DataLeaf[];
   row: (leaf: DataLeaf, key: string) => ReactNode;
   edits: ValueEdits;
 }) {
   const { status, now } = useSourceStatus(store, source.id);
-  const state = sourceState(source, status);
+  const state = sourceState(source, status, now);
   const byPath = new Map(leaves.map((leaf) => [leaf.path, leaf]));
   const follows = sourcePaths(show.bindings, source.id).filter((p) => pool.has(p.graphic));
   const graphics = [...new Set(follows.map((p) => p.graphic))].map((graphic) => {
@@ -551,7 +554,7 @@ function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, ro
             : 'No graphic follows it'}
         </span>
       </p>
-      {canFillMore(show, source) && <FillMore show={show} setShows={setShows} source={source} store={store} onAir={onAir} />}
+      {fillsByName(source) && <FillMore show={show} setShows={setShows} source={source} store={store} onAir={onAir} />}
       {leaves.length > 0 && (
         <details open={leaves.length <= VALUES_OPEN} data-testid="data-source-values">
           <summary>Values ({leaves.length})</summary>
@@ -586,7 +589,7 @@ function DataOverview({
   setShows: (shows: Show[]) => void;
   leaves: DataLeaf[];
   store: SourceStatusStore;
-  onAir: ReadonlySet<string>;
+  onAir: ReadonlySet<string> | null;
   edits: ValueEdits;
 }) {
   // Only a Sheet tab or a feed holds values; a YouTube source feeds Messages alone.

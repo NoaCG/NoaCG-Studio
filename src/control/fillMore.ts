@@ -13,13 +13,16 @@ export interface FillMatch {
   entries: BindingEntry[];
   /** How many fields the graphic has that could follow a value. */
   of: number;
-  /** Names enough of the graphic to be ticked at first: two or more of its fields, and over half. */
+  /** Its cues hold different values in these fields, and connected they would all show the source's. */
+  differs: boolean;
+  /** Ticked at first: two or more of its fields are named, over half of them, each by a row of its own,
+   *  and its cues do not differ. */
   clear: boolean;
 }
 
 /** The graphics this source could fill as well. One that follows anything already is left alone. */
 export function fillMatches(
-  graphics: readonly { name: string; fields: FieldDescriptor[] }[],
+  graphics: readonly { name: string; fields: FieldDescriptor[]; cues: readonly Readonly<Record<string, unknown>>[] }[],
   offered: readonly OfferedValue[],
   bindings: ProductionBindings | undefined,
   refuses: (graphic: string, fieldId: string) => boolean,
@@ -28,11 +31,14 @@ export function fillMatches(
 ): FillMatch[] {
   // By name alone: a Field ID ("f0") names a field of the one graphic its rows were made for.
   const named = offered.map(({ path, label, sample }) => ({ path, label, sample }));
-  return graphics.flatMap(({ name, fields }) => {
+  return graphics.flatMap(({ name, fields, cues }) => {
     if (Object.keys(bindings?.[name] ?? {}).length > 0) return [];
     const open = fields.filter((d) => d.kind !== 'image' && !refuses(name, d.key));
     const byKey = new Map(open.map((d) => [d.key, d]));
     const entries = mappingEntries(name, proposeMapping(open, named, {}, () => false, (key, text) => holds(byKey.get(key)!, text)), {});
-    return entries.length === 0 ? [] : [{ graphic: name, entries, of: open.length, clear: entries.length > 1 && entries.length * 2 > open.length }];
+    if (entries.length === 0) return [];
+    const differs = entries.some((e) => new Set(cues.map((values) => String(values[e.fieldId] ?? ''))).size > 1);
+    const rows = new Set(entries.map((e) => e.path)).size;
+    return [{ graphic: name, entries, of: open.length, differs, clear: rows > 1 && rows === entries.length && entries.length * 2 > open.length && !differs }];
   });
 }

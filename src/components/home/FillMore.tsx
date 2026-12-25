@@ -10,19 +10,19 @@ import { fieldValue, offeredValues, readSheet, sheetContent, SHEET_TIMEOUT_MS, t
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
 import { collectionFields, type OfferedValue } from '../../model/productionData';
-import { connectMoreGraphics, ownSheetGraphics, preparedMessageField, type FieldShowSource, type Show } from '../../model/shows';
+import { connectMoreGraphics, loadShows, ownSheetGraphics, preparedMessageField, type FieldShowSource, type Show } from '../../model/shows';
 import { nameList } from './CueRundown';
 
-/** Whether the names of its rows can fill other graphics: a sheet or a file read as names and values. */
-export const canFillMore = (show: Show, source: FieldShowSource): boolean =>
-  !source.paused && (source.kind === 'sheet' || (source.kind === 'file' && source.config.format !== 'json')) && source.config.shape === 'values' && openGraphics(show).length > 0;
+/** A source whose rows are names and values, so they can fill any graphic: a sheet or a file. */
+export const fillsByName = (source: FieldShowSource): boolean =>
+  (source.kind === 'sheet' || (source.kind === 'file' && source.config.format !== 'json')) && source.config.shape === 'values';
 
 /** The graphics that follow nothing yet, and can. */
 function openGraphics(show: Show) {
   const own = ownSheetGraphics(show, loadGraphics());
   return show.graphics
     .filter((g) => Object.keys(show.bindings?.[g.name] ?? {}).length === 0 && !own.has(g.name))
-    .map((g) => ({ name: g.name, fields: fieldDescriptors(g.template.fields ?? []) }));
+    .map((g) => ({ name: g.name, fields: fieldDescriptors(g.template.fields ?? []), cues: (show.cues ?? []).filter((c) => c.sourceId === g.id).map((c) => c.values ?? {}) }));
 }
 
 /** The source as it stands now, read once as its reader reads it. */
@@ -38,14 +38,15 @@ export function FillMore({ show, setShows, source, store, onAir }: {
   setShows: (shows: Show[]) => void;
   source: FieldShowSource;
   store: SourceStatusStore;
-  /** The graphics on air now: connecting one changes it there. */
-  onAir: ReadonlySet<string>;
+  /** The graphics on air now, null while this page does not know: connecting one changes it there. */
+  onAir: ReadonlySet<string> | null;
 }) {
   const [offered, setOffered] = useState<OfferedValue[] | null>(null);
   const [reading, setReading] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  /** What the operator ticked or unticked; the rest is as proposed. */
-  const [ticks, setTicks] = useState<Record<string, boolean>>({});
+  /** What the operator ticked or unticked, while the graphic was on air or off: it does not hold once that
+   *  changes. The rest is as proposed. */
+  const [ticks, setTicks] = useState<Record<string, { on: boolean; air: boolean | undefined }>>({});
   const readNo = useRef(0);
   const close = () => {
     readNo.current += 1;
@@ -67,24 +68,32 @@ export function FillMore({ show, setShows, source, store, onAir }: {
     setOffered(offeredValues(source.id, 'values', sheetContent('values', read.rows, read.noValue, read.blanks), kind));
   };
   const matches = offered && fillMatches(openGraphics(show), offered, show.bindings, (graphic, field) => preparedMessageField(show, graphic, field) || collectionFields(show.collections, graphic).has(field), (field, text) => fieldValue(field, text) !== null);
-  // One on air is never ticked for the operator: connecting it changes it there at once.
-  const ticked = (matches ?? []).filter((m) => ticks[m.graphic] ?? (m.clear && !onAir.has(m.graphic)));
+  // One on air, or that may be, is never ticked for the operator: connecting it changes it there at once.
+  const ticked = (matches ?? []).filter((m) => {
+    const air = onAir?.has(m.graphic);
+    const tick = ticks[m.graphic];
+    return tick && tick.air === air ? tick.on : m.clear && air === false;
+  });
   const fill = async () => {
     const names = ticked.map((m) => m.graphic);
     const result = keptWrite(() => connectMoreGraphics(show.id, source.id, ticked.flatMap((m) => m.entries)));
     if (result.error) return setNote(`Not connected: ${result.error}`);
     setShows(result.shows);
     const failure = await result.kept;
+    close();
     if (failure) return setNote(`Not saved: ${failure}`);
     store.poke(source.id);
-    close();
-    const left = new Set(result.refused.map((e) => e.graphic));
+    // As stored: another tab may have connected one of them first.
+    const bindings = loadShows().find((s) => s.id === show.id)?.bindings;
+    const left = new Set(ticked.flatMap((m) => m.entries).filter((e) => bindings?.[e.graphic]?.[e.fieldId] !== e.path).map((e) => e.graphic));
     const filled = names.filter((name) => !left.has(name));
     setNote([filled.length > 0 && `Now fills ${nameList(filled)} too.`, left.size > 0 && `Some fields of ${nameList([...left])} were not connected.`].filter(Boolean).join(' '));
   };
+  const offers = !source.paused && openGraphics(show).length > 0;
+  if (!offers && !note) return null;
   return (
     <div className="pd-fill-more">
-      {!matches && (
+      {!matches && offers && (
         <button type="button" disabled={reading} onClick={() => void open()} data-testid="data-fill-more">
           {reading ? 'Reading…' : 'Fill more graphics…'}
         </button>
@@ -93,11 +102,13 @@ export function FillMore({ show, setShows, source, store, onAir }: {
       {matches && (
         <div role="group" aria-label="Fill more graphics" data-testid="data-fill-list">
           <p className="hint">{matches.length > 0 ? 'Its names match these graphics. One that is on air changes there at once.' : 'Its names match no other graphic. A field follows the row with the same name as its title.'}</p>
+          {matches.length > 0 && !onAir && <p className="status-warn">What is on air is not known yet.</p>}
           {matches.map((m) => (
             <label key={m.graphic}>
-              <input type="checkbox" checked={ticked.includes(m)} onChange={(e) => setTicks({ ...ticks, [m.graphic]: e.target.checked })} />
+              <input type="checkbox" checked={ticked.includes(m)} onChange={(e) => setTicks({ ...ticks, [m.graphic]: { on: e.target.checked, air: onAir?.has(m.graphic) } })} />
               {m.graphic} <span className="hint">{m.entries.length} of {m.of} fields</span>
-              {onAir.has(m.graphic) && <strong className="status-warn">On air</strong>}
+              {onAir?.has(m.graphic) && <strong className="status-warn">On air</strong>}
+              {m.differs && <span className="status-warn">Its cues hold different values and would all show these</span>}
             </label>
           ))}
           {matches.length > 0 && <button type="button" className="primary" disabled={ticked.length === 0} onClick={() => void fill()} data-testid="data-fill">Fill them too</button>}
