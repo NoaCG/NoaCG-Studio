@@ -99,8 +99,7 @@ export const pretendEnv = (id, address, home, config = {}) => (id === 'claude' ?
 });
 
 /** Starts the pretend model for one project and gives its address. */
-/** @param {(line: string) => void} [note] hears of every command that the model asks for */
-export async function pretendModel(project, note = () => {}) {
+export async function pretendModel(project) {
   let count = 0;
   const server = http.createServer((incoming, response) => {
     let body = '';
@@ -126,7 +125,6 @@ export async function pretendModel(project, note = () => {}) {
         : since.filter((item) => /call_output$/.test(item.type)).length;
       // Both programs also ask for a title of the conversation, without tools or with a text of their own.
       const step = message && (!claude || request.tools?.length) ? next(message, done, project, body) : { say: '{"title":"Trial"}' };
-      if (step.run) note(`${done} steps done, ${items.length} parts, last: ${JSON.stringify(items.at(-1)).slice(-200)}`);
       const send = event(response);
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       if ((claude ? answerClaude : answerCodex)(send, step, { body, request, project, id: `${process.pid}_${count++}` })) response.end();

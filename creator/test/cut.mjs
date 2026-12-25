@@ -48,7 +48,7 @@ async function cut(id, when) {
   const script = `wait-${randomUUID()}.js`;
   fs.writeFileSync(path.join(project, script), 'setTimeout(() => {}, 600000);');
   const since = Date.now();
-  const model = await pretendModel(project, (line) => console.log(`${((Date.now() - since) / 1000).toFixed(1)} asked to run: ${line}`));
+  const model = await pretendModel(project);
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--creator', id, project, model.address, MESSAGES[when].replace('wait.js', script)], { stdio: ['ignore', 'pipe', 'inherit'] });
   let said = '';
   child.stdout.on('data', (text) => { said += text; });
@@ -65,9 +65,13 @@ async function cut(id, when) {
   const its = family(root, all).filter(({ pid }) => pid !== child.pid);
   // The part of Creator has the name of the script in its message.
   const own = command ? (await running(script)).filter((pid) => pid !== child.pid) : [];
+  // The command with its shells, up to the agent. On Windows Claude Code leaves it to end by itself when
+  // Claude Code is ended, with or without Creator. That is told, and everything else must end.
+  const chain = new Set(own);
+  for (const pid of chain) { const one = all.find((each) => each.pid === pid); const by = all.find((each) => each.pid === one?.parent); if (by && !/^(claude|codex)/i.test(by.name) && process.platform === 'win32') chain.add(by.pid); }
+  for (const { pid, parent, name } of all) if (chain.has(parent) && /^conhost/i.test(name)) chain.add(pid);
   its.push(...all.filter(({ pid }) => own.includes(pid) && !its.some((one) => one.pid === pid)));
   if (!its.length) throw new Error('nothing was started');
-  console.log(`${((Date.now() - since) / 1000).toFixed(1)} ended by force`);
   child.kill('SIGKILL');
   let left = its;
   for (let tries = 40; left.length && tries; tries -= 1) {
@@ -86,7 +90,9 @@ async function cut(id, when) {
     console.log(`Its folder is still in use: ${error.code}`);
     return false;
   }
-  return left.length === 0;
+  const known = id === 'claude' && process.platform === 'win32' && left.every(({ pid }) => chain.has(pid));
+  if (left.length && known) console.log('Only the command itself went on, as Claude Code does it on Windows.');
+  return left.length === 0 || known;
 }
 
 if (process.argv[2] === '--creator') await creator(...process.argv.slice(3));
