@@ -782,6 +782,10 @@ person has open. The rules and why: `docs/work-specs/agent-operation/spec.md`. W
   handed over after Stop, and none on a published production.
 - **The page plays it** through the graphic verbs only (`src/control/agentOperate.ts`). Clips, devices,
   NoaCG Bridge and other systems are refused.
+- **In a practice every cue** (`docs/work-specs/practice-run/spec.md` Q16 to Q18). A page that practises lets nothing
+  out, so there the agent also takes clips, device cues and folders (`src/control/agentPractice.ts`), and reads what
+  each press would have sent. Such a page names itself with its own kind of page id, so an ordinary page never
+  continues its pass, and refuses every press that was made for a practice.
 - **The record** (Setup, Agents…) keeps the time, the press and its outcome for 30 days, without texts.
 
 **Rollback.** Revert the code: the route answers 404 and the page asks nothing. The two tables and their

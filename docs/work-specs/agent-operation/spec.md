@@ -46,7 +46,8 @@ Everything below is a derived choice.
   Bridge, OBS, vMix, CasparCG, OGraf servers and OSC, HTTP and MIDI targets. Cues of those kinds are
   refused by name. The agent's All out takes off the graphics that the page's own All out would, and
   leaves clips, devices and folders alone. As with the page's own buttons, a graphic control such as
-  Goal +1 saves the value it moves.
+  Goal +1 saves the value it moves. A page that practises is the one exception, because nothing can leave it
+  (practice-run Q16).
 - **R7, a press names its cue and its effect.** Take means on, never a toggle: `take`, `retake`, `update`,
   `next`, `out` name a cue; `action` names a graphic and one of the controls the page offers for it;
   `all-out` names nothing. The operator's selection and PREVIEW are never moved. While somebody is typing
