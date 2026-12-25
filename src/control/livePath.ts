@@ -29,7 +29,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabase } from '../backend/supabase';
 import { pageSession } from '../model/practicePage.ts';
 import { mintOid } from './commandRoads';
-import { createPresenceGate } from './presenceGate';
+import { createFirstWord, createPresenceGate } from './presenceGate';
 import { readPingAck, readPrepRequest, type PingAck, type PrepRequest } from './prepareLive';
 import {
   oneEntryPerOutput,
@@ -663,6 +663,9 @@ export function joinLivePresence(opts: {
   /** This page's entry, read at every track so it is always current. Left out, the page LISTENS
    *  only and puts nothing on the topic (the view-only multiview, obs-scene-operations AC-6). */
   entry?: () => LiveEntry;
+  /** Whether the entry is worth its first call yet (presenceGate.ts `createFirstWord`): an output's
+   *  graphics are ready. Left out, the first call goes as the page joins. */
+  ready?: () => boolean;
   /** Every entry on the topic, this page's own included, on each Presence sync. */
   onPeers?: (peers: LiveEntry[]) => void;
   onStatus?: (status: LivePresenceStatus) => void;
@@ -684,6 +687,7 @@ export function joinLivePresence(opts: {
     const key = JSON.stringify({ ...entry, at: 0 });
     if (key === lastSent) return false;
     lastSent = key;
+    first.spoke();
     void ch.track(entry).then((answer) => {
       // Not accepted (a server that allows the join but not the track): try again on the next
       // change rather than believing it was sent.
@@ -694,8 +698,15 @@ export function joinLivePresence(opts: {
     return true;
   };
   const touch = (urgent = false) => {
-    if (!closed) pagePresenceGate.request(gateKey, track, urgent);
+    if (closed || (joined && !urgent && first.waits())) return;
+    pagePresenceGate.request(gateKey, track, urgent);
   };
+  const first = createFirstWord({
+    ready: opts.ready ?? (() => true),
+    release: touch,
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  });
 
   const open = async () => {
     retryTimer = null;
@@ -780,6 +791,7 @@ export function joinLivePresence(opts: {
     close() {
       closed = true;
       if (retryTimer) clearTimeout(retryTimer);
+      first.spoke();
       pagePresenceGate.cancel(gateKey);
       const ch = channel;
       channel = null;
