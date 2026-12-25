@@ -475,3 +475,20 @@ An older build was then tried with all three agents, and each round went through
 Also new: a small message in the window when an agent in another project is done or waits, a sound for the same,
 and a switch for each in Settings. Dictation will use Parakeet v3 on the person's own computer (the owner's
 choice), late in the plan, because the first versions do not need it.
+
+### Dependable (26 December, begun on the 25th)
+
+Tried on purpose: a full disk, a lost network, Creator ended in the middle, an agent that ends, and many jobs in
+a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Windows in each run). Changed by it:
+
+- A full disk was told as "ENOSPC", and half a file could stay beside a graphic. It is told in plain words now,
+  nothing is sent or changed on it, a waiting message stays, and what an agent had made gets its own step of undo
+  when there is room again.
+- After a power cut in the first message the agent did not know what it had been asked. Its conversation is now
+  kept before it answers, and its words every few seconds. The chat says that the window was closed in the middle,
+  the changed graphics are checked, and "Go on with it" takes the work up. Claude Code finished two graphics so.
+- Claude Code tries again for more than two minutes when the network is gone, and then calls it a server error, which
+  the chat told as "too busy". It is told as a lost connection now. Meanwhile the line above the message says
+  that it waits for the internet connection, or that nothing was heard for some minutes.
+- A Stop pressed in the instant after sending, before the agent had the message, was lost. Found after about
+  2,400 jobs.

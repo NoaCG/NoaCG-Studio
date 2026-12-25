@@ -62,6 +62,8 @@ export class AgentSession {
   #replaying = false;
   #inTurn = false;
   #turns = 0;
+  /** A stop that came before the agent had the message. */
+  #stopped = false;
   /** The modes that the agent offers, or null when it did not say. */
   #modes = null;
 
@@ -371,11 +373,13 @@ export class AgentSession {
   async #turn(text, limit, note) {
     if (this.state !== 'ready') throw new Error(`${this.agent.name} is ${this.state}, not ready`);
     if (!this.signInFits()) throw new Error(`${this.agent.name} is not using a subscription sign-in (${this.signIn ?? 'not reported'}). Nothing was sent.`);
-    // Checked again each time: an agent can change its own mode, and another model can lack one.
-    await this.#useMode();
+    this.#stopped = false;
     this.#inTurn = true;
     this.#turns += 1;
     this.text = '';
+    // Checked again each time: an agent can change its own mode, and another model can lack one.
+    await this.#useMode();
+    if (this.#stopped) return { end: 'cancelled', text: '' };
     this.#set('working');
     const turn = Promise.race([
       this.#agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt: [note, text].filter(Boolean).map((part) => ({ type: 'text', text: part })) }),
@@ -410,6 +414,7 @@ export class AgentSession {
   /** Asks the agent to stop its turn. Open questions end without a yes. One that does not listen is
    *  ended, so that the person can go on. */
   async cancel() {
+    this.#stopped = true;
     await this.#agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
     this.#endWaiting();
     const turn = this.#turns;

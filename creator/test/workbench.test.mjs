@@ -574,3 +574,24 @@ test('an agent that tells nothing is seen, unless one of its steps still runs', 
   await bench.stop();
   await busy;
 });
+
+test('Stop counts also in the moment before the agent has the message', { timeout: 20_000 }, async () => {
+  await open();
+  await bench.send('Hello');
+  const sent = bench.send('Explain in about 10 words');
+  await until(async () => (await bench.view()).state !== 'idle');
+  await bench.stop();
+  await sent;
+  assert.equal((await bench.view()).entries.at(-1).end, 'stopped');
+  // At the very moment that the work begins.
+  const session = await AgentSession.start({
+    agent: { ...agent, auto: 'review' }, project, mcpServers: [], stopLimit: 500, answer: async () => 'allow',
+    start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+    env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'other.json') },
+  });
+  const turn = session.prompt('Explain in about 10 words', 10_000);
+  await session.cancel();
+  assert.equal((await turn).end, 'cancelled');
+  assert.equal(fs.existsSync(path.join(root, 'other.json')), false);
+  await session.close();
+});

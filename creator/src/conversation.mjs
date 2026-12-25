@@ -180,6 +180,7 @@ export class Conversation {
    *  @param {{ look: string, motion: string }} [about.style] how strong it should look and move
    *  @param {{ names: string[], first: string, note: string }} [about.material] what the person brought: the names go
    *   with the message, `first` to an agent that is new here, and `note` tells what this message is about
+   *  @param {boolean} [about.halted] Stop was pressed already
    *  @param {string[]} [about.unchecked] graphics that need the check after this, changed or not */
   send(agent, text, about = {}) { return this.#run(() => this.#send(agent, text, about)); }
 
@@ -221,8 +222,9 @@ export class Conversation {
   }
 
   async #send(agent, text, about) {
-    const { points = [], material } = about;
+    const { points = [], material, halted = false } = about;
     this.#begin();
+    if (halted) await this.stop();
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
@@ -306,11 +308,11 @@ export class Conversation {
     this.#files = start;
     this.#said = 0;
     let end = 'stopped';
+    // Kept before the answer: after a power cut in the middle of it the agent still knows what it was asked.
+    if (session && !this.stopped) await this.#remember(agent).catch(() => { /* kept at the end */ });
     // Stop can be pressed while the agent is starting.
     if (session && !this.stopped) {
       this.#set('working');
-      // Kept before the answer: after a power cut in the middle of it the agent still knows what it was asked.
-      await this.#remember(agent).catch(() => { /* kept at the end */ });
       try {
         ({ end } = await session.prompt(text, LONGEST_TURN, news));
         this.#sent = true;

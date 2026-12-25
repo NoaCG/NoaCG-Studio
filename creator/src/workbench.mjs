@@ -495,6 +495,7 @@ export class Workbench {
     open.notice = null;
     // Said at once, so that a second message in this moment waits behind it.
     open.sending = true;
+    open.halted = false;
     try {
       this.#stopCheck(open);
       await open.line;
@@ -503,7 +504,7 @@ export class Workbench {
       if (waited) await this.rememberFor(project.id, { later: project.later.filter((one) => one !== message) });
       if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
       const brand = await this.own.brand(project);
-      await talk.send(agent, text, { points, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#choices.auto, material });
+      await talk.send(agent, text, { points, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#choices.auto, material, halted: open.halted });
       const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
       // An answer is the best proof. Antigravity's program does not tell it in another way.
       if (end === 'end_turn' && this.#signedIn[agent.id] !== 'key') this.#knowSignedIn(agent.id, true);
@@ -527,7 +528,10 @@ export class Workbench {
 
   answer(id, answer) { this.#need().talk.answer(id, answer); }
   async stop() {
-    const { talk, project } = this.#need();
+    const open = this.#need();
+    const { talk, project } = open;
+    // The message is on its way to the agent, which does not work yet.
+    if (open.sending && talk.state === 'idle') open.halted = true;
     // Pressed again: what was written after the first stop waits too.
     if (project.later?.some((one) => one.instead)) await this.remember({ later: project.later.map(({ instead: _, ...one }) => one) });
     await talk.stop();
