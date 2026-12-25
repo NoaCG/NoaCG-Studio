@@ -492,6 +492,8 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   that it waits for the internet connection, or that nothing was heard for some minutes.
 - A Stop pressed in the instant after sending, before the agent had the message, was lost. Found after about
   2,400 jobs.
+- A message sent in the instant before its project or the window was closed could start an agent after everything
+  else had ended, and nothing ended that one. Such a message is kept now and waits in the project.
 - Creator ended by force, as by the Task Manager: the agents and what they had started end too (`test/cut.mjs`, with
   the real programs). Known: on Windows a command that Claude Code runs at that moment goes on until it is done.
   Creator does not look for it at the next start, because it could end a program of the person by mistake.

@@ -41,7 +41,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -56,12 +56,6 @@ jobs:
           (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
           npm ci --omit=optional --no-audit --no-fund
           npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
-      - name: The workbench again and again
-        run: |
-          for n in 1 2 3; do
-            for k in 1 2; do timeout 240 node test/workbench.test.mjs > "$RUNNER_TEMP/$k.txt" 2>&1 & done; wait
-            for k in 1 2; do echo "== $n $k"; grep -aE "✔|✖|ended after|Still|rror" "$RUNNER_TEMP/$k.txt" | tail -45; done
-          done
       - run: npm test
       - name: Many jobs in a row, with stops, undo and power cuts
         run: node test/many-jobs.mjs 150
@@ -70,10 +64,7 @@ jobs:
       - name: The real programs with a pretend model
         run: npm run test:programs
       - name: An agent ends when Creator is ended by force
-        run: |
-          failed=0
-          for n in 1 2 3; do node test/cut.mjs || failed=1; done
-          exit $failed
+        run: node test/cut.mjs
       - name: A folder from somebody else starts nothing of its own
         run: npm run test:stranger
       - name: The folder for Windows starts, and says that nobody is signed in

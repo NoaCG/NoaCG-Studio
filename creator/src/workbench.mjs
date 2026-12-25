@@ -263,7 +263,7 @@ export class Workbench {
       return;
     }
     const { project, history } = await this.projects.open(id);
-    const open = { project, history, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), line: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
+    const open = { project, history, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
     const look = () => this.#follow(open).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
     const changed = () => {
@@ -324,6 +324,8 @@ export class Workbench {
     this.#stopCheck(open);
     await open.line;
     await open.talk.close();
+    // A message that was on its way is kept instead of sent, and that is written before the end.
+    await open.delivery;
     await open.stage.close();
     this.#alive.delete(open.project.id);
   }
@@ -488,7 +490,13 @@ export class Workbench {
     }
   }
 
-  async #deliver(open, message) {
+  #deliver(open, message) {
+    const done = this.#hand(open, message);
+    open.delivery = done.catch(() => {});
+    return done;
+  }
+
+  async #hand(open, message) {
     const { text, points, material } = message;
     const { talk, project } = open;
     const agent = this.#about(open.agent);
@@ -504,6 +512,8 @@ export class Workbench {
       if (waited) await this.rememberFor(project.id, { later: project.later.filter((one) => one !== message) });
       if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
       const brand = await this.own.brand(project);
+      // Closed meanwhile. An agent that began now would work on with nobody to end it.
+      if (open.leaving) return void await this.#keep(open, message);
       await talk.send(agent, text, { points, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#choices.auto, material, halted: open.halted });
       const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
       // An answer is the best proof. Antigravity's program does not tell it in another way.

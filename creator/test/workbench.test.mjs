@@ -21,11 +21,7 @@ beforeEach(() => {
   checked = [];
 });
 afterEach(async () => {
-  const since = Date.now();
-  const slow = setInterval(async () => console.error(`Still ending after ${Date.now() - since}: ${JSON.stringify((await bench?.view())?.runs)} ${process.getActiveResourcesInfo().join(' ')}`), 15_000);
   for (const one of [bench, ...others.splice(0)]) await one?.end();
-  clearInterval(slow);
-  console.error(`ended after ${Date.now() - since}`);
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 // A program that still runs would hold this one open without a word.
@@ -341,6 +337,37 @@ test('a project that is taken off the list lets its agent go', async () => {
   await sent;
   const { projects, runs } = await bench.view();
   assert.deepEqual([projects, runs], [[], []]);
+});
+
+test('a message that is on its way when its project is closed for good starts no agent, and is kept', async () => {
+  const id = await open();
+  for (const way of ['removeProject', 'end']) {
+    let started = 0;
+    const { connect } = bench;
+    bench.connect = (options) => { started += 1; return connect(options); };
+    const { brand, take } = bench.own;
+    let taken = false;
+    bench.own.take = async (project) => { const material = await take.call(bench.own, project); taken = true; return material; };
+    const reached = Promise.withResolvers();
+    const go = Promise.withResolvers();
+    bench.own.brand = async (project) => {
+      // Asked for before too, while the message is still put together.
+      if (taken) { reached.resolve(); await go.promise; }
+      return brand.call(bench.own, project);
+    };
+    const sent = bench.send(`Explain in about ${way}`);
+    await reached.promise;
+    if (way === 'removeProject') await bench.close();
+    const ended = way === 'end' ? bench.end() : bench.removeProject(id);
+    await wait(20);
+    go.resolve();
+    await Promise.all([ended, sent]);
+    assert.equal(started, 0, way);
+    Object.assign(bench, { connect });
+    Object.assign(bench.own, { brand, take });
+    await bench.open(id);
+    assert.equal((await bench.view()).later[0].text, `Explain in about ${way}`);
+  }
 });
 
 test('a model is chosen for a project, and the agent keeps its own elsewhere', async () => {
