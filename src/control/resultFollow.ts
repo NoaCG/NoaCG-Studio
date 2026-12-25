@@ -22,7 +22,8 @@
 // browsers, the one `followSends` picks from the production's Presence. A send that did not land is
 // tried again on the next reading. Each send carries its round and total (./voteMark.ts): a reading
 // with fewer votes than this page has shown, or than any page has sent to the layer as far as this
-// page has heard, is not sent, so the counts on air do not step back to an older reading.
+// page has heard, is not sent, so the counts on air do not step back to an older reading. A count
+// another operator's Take or Update replaced on air goes again (#4281).
 //
 // Pure and Node-importable: the provider, the record and the sender come in through `io`.
 
@@ -69,12 +70,12 @@ export interface ResultFollowIo {
   show: () => Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues' | 'questions' | 'pollLiveFigures'> | null;
   /** The graphic whose layer this page holds the cue on, or null when it is not on air here. */
   onAir: (cueId: string) => string | null;
-  /** Whether this page has learned what is on air: until then `onAir` answering null says nothing. */
-  airKnown: () => boolean;
+  /** What the cue's graphic was last sent, by field, from any page (playoutSession.ts `aired`). */
+  airing: (cueId: string) => Readonly<Record<string, string>> | null;
   /** Whether this page is the one in this browser that sends the counts to air. */
   airs: () => boolean;
   /** Send `values` to the cue on air as a fields-only update, with the round and its vote total;
-   *  true once it reached the output. */
+   *  true once it reached the output and nothing heard meanwhile replaced it. */
   air: (cueId: string, values: Record<string, string>, mark: VoteMark) => Promise<boolean>;
   /** After each reading, its send included (`createFollowLead` `look`). */
   read?: () => void;
@@ -211,13 +212,29 @@ export function createFollowLead(io: FollowLeadIo): { sends: () => boolean; look
 
 const same = (a: Record<string, string> | undefined, b: Record<string, string>) =>
   !!a && Object.keys(b).length === Object.keys(a).length && Object.entries(b).every(([k, v]) => a[k] === v);
+/** Whether `sent` carries every one of `values`. */
+const holds = (sent: Readonly<Record<string, string>> | null, values: Record<string, string>) => !!sent && Object.entries(values).every(([k, v]) => sent[k] === v);
 /** `next`, or `prev` itself when it says the same, so an unchanged reading redraws nothing. */
 const kept = (prev: FollowFigures, next: FollowFigures): FollowFigures =>
   Object.keys(prev).length === Object.keys(next).length && Object.entries(next).every(([id, values]) => same(prev[id], values)) ? prev : next;
 
 export function createResultFollow(io: ResultFollowIo, figures: StorePart<FollowFigures> = storePart<FollowFigures>({})): ResultFollow {
-  /** What this page last put on air for each cue, so an unchanged reading sends nothing. */
+  /** What each cue on air here holds of the vote, so an unchanged reading sends nothing. */
   const aired = new Map<string, Record<string, string>>();
+  /** The fields air's record held of it then: not a bound one, which the send leaves out. */
+  const onRecord = new Map<string, string[]>();
+  const settled = (cueId: string, values: Record<string, string>) => {
+    const record = io.airing(cueId);
+    aired.set(cueId, values);
+    onRecord.set(cueId, Object.keys(values).filter((k) => record?.[k] === values[k]));
+  };
+  /** One of those fields has moved on the record since: another operator's Take or Update carried an
+   *  older count (#4281). A field bound to other data never held the count, so it says nothing. */
+  const replaced = (cueId: string) => {
+    const values = aired.get(cueId);
+    const record = io.airing(cueId);
+    return !!values && !!onRecord.get(cueId)?.some((k) => record?.[k] !== values[k]);
+  };
   /** The cues whose send is not answered yet: each gets its next counts after it. */
   const out = new Set<string>();
   /** The newest reading this page has laid over the cues it follows: an older reading a slower read
@@ -283,10 +300,13 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     figures.set((prev) => kept(prev, Object.fromEntries(readings.map((r) => [r.cueId, r.values]))));
     for (const id of [...aired.keys()]) if (!readings.some((r) => r.cueId === id)) aired.delete(id);
     newest = mark;
-    // A Take airs its cue with this reading laid over it, so a Take before the next reading has
-    // already sent it. A reloaded page still learning what is on air cannot tell off air from not
-    // known yet: taking the reading as sent there would hold it off air until the next vote.
-    if (io.airKnown()) for (const { cueId, values } of readings) if (!io.onAir(cueId)) aired.set(cueId, values);
+    // Off air here says nothing about what the next Take carries: it may have been built from an
+    // older reading, be another page's, or be on air already on a page still learning that. So the
+    // first reading on air compares with what the graphic was sent, and goes out only if it differs.
+    for (const { cueId, values } of readings) {
+      if (!io.onAir(cueId) || replaced(cueId)) aired.delete(cueId);
+      if (io.onAir(cueId) && !aired.has(cueId) && holds(io.airing(cueId), values)) settled(cueId, values);
+    }
     const due = readings.filter((r) => !out.has(r.cueId) && io.onAir(r.cueId) && !same(aired.get(r.cueId), r.values));
     if (due.length === 0 || !io.airs()) return true;
     // Each layer's send on its own. The reading ends with the first answer, so a slow layer keeps
@@ -294,9 +314,15 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     await Promise.race(
       due.map(async ({ cueId, values }) => {
         out.add(cueId);
+        // The page records a send at its press, landed or not: from here only this map says.
+        aired.set(cueId, {});
+        onRecord.delete(cueId);
         const landed = await io.air(cueId, values, mark).catch(() => false);
         out.delete(cueId);
-        if (landed && alive) aired.set(cueId, values);
+        if (!landed || !alive) return;
+        // Off air by its answer, the next Take is another page's to have built.
+        if (io.onAir(cueId)) settled(cueId, values);
+        else aired.delete(cueId);
       }),
     );
     return true;

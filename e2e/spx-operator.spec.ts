@@ -283,6 +283,10 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
         if (!zip.files[n].dir && /\.(html|js|css)$/.test(n)) out[n] = await zip.file(n)!.async('string');
       }
     }
+    const strap = variantById('lt01')!.create({});
+    const followed = await spxTarget.build({ ...strap, html: strap.html.replace('</head>', '<meta name="noacg-data-file" content="results.csv" data-rows="f1"></head>') });
+    out['hairline/followed.html'] = await followed.file('hairline/hairline.html')!.async('string');
+    out['fields'] = await followed.file('hairline/FIELDS.md')!.async('string');
     return out;
   });
   const html = Object.keys(files).filter((n) => /^([^/]+)\/\1\.html$/.test(n)).sort();
@@ -300,6 +304,24 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
   // Text stays text: the typed <b> is a character, not an element.
   expect(await air.locator('#f1 b').count()).toBe(0);
+  // A CasparCG server loads this same file, and its client may send XML (#4305).
+  await update(air, '<templateData><componentData id="f0"><data id="text" value="Anna &amp; Ben"/></componentData></templateData>');
+  expect(await air.locator('#f0').textContent()).toBe('Anna & Ben');
+  expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
+
+  // A field that follows a CSV file beside the graphic takes its rows as they are written, and SPX's
+  // values are still decoded around it (#4324).
+  let csv = 'Name,Title\r\nAnna,"Host &amp; <b>co</b>"\r\n';
+  await air.route('http://spx-text.local/hairline/results.csv*', (route) => route.fulfill({ contentType: 'text/csv', body: csv }));
+  await air.route('http://spx-text.local/hairline/followed.html', (route) => route.fulfill({ contentType: 'text/html', body: files['hairline/followed.html'].replace('</body>', '<script>firstText = document.getElementById("f1").textContent;</script></body>') }));
+  await air.goto('http://spx-text.local/hairline/followed.html', { waitUntil: 'load' });
+  // There before anything can play: a client that updates and plays at load airs the file's rows.
+  expect(await air.evaluate(() => (window as unknown as { firstText: string }).firstText)).toBe('Anna | Host &amp; <b>co</b>');
+  expect(files.fields).toContain('`f1` follows the file `results.csv`');
+  csv = 'Name,Title\r\nBen,Editor\r\n';
+  await spxUpdate({ f0: 'Q&amp;A', f1: 'typed' });
+  await expect(air.locator('#f1')).toHaveText('Ben | Editor');
+  expect(await air.locator('#f0').textContent()).toBe('Q&A');
 
   await air.goto('http://spx-text.local/news_strip/news_strip.html', { waitUntil: 'load' });
   await spxUpdate({ f0: 'First story&lt;br&gt;Second story &amp; more' });
@@ -319,6 +341,17 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   });
   expect(imported).not.toContain('noacg-spx-text');
   expect(imported).not.toContain('asTyped');
+  expect(imported).not.toContain('templateData');
+
+  // An imported template that reads the XML itself is handed the XML.
+  const readsXml = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { spxTarget } = await __noacgImport('/src/export/targets/spxStarter.ts');
+    const template = variantById('lt01')!.create({});
+    const zip = await spxTarget.build({ ...template, settings: { ...template.settings, dataformat: 'xml' } });
+    return zip.file('hairline/hairline.html')!.async('string');
+  });
+  expect(readsXml).not.toContain('noacg-caspar-data');
 });
 
 test('a Picture and a CasparCG single file played from SPX show what was picked and typed', async ({ page, context }) => {

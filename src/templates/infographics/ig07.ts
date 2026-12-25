@@ -9,6 +9,7 @@
 // percentages live in hidden source divs and rebuildInfographic() refreshes the bars.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
+import { ELECTION_BARS_WORDS } from './boardWords';
 import { defineInfographicVariant } from './shared';
 
 // One wizard line per candidate: "Name | Party | Percent" (the samples come from the source).
@@ -310,6 +311,7 @@ ${row(2)}
       ],
 
       numberStyle: true,
+      words: ELECTION_BARS_WORDS,
 
       // rebuildInfographic(): refresh each bar from its hidden percent source (f2/f5/f8).
       // The names and parties are ordinary fields update() writes straight in — only the

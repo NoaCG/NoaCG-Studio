@@ -20,9 +20,10 @@ import type { ValidationIssue, ValidationResult } from './validateTemplate';
 import { unreachableFields } from './fieldPaint';
 import { markLegibilityFindings, markLegibilityMessage } from './markLegibility';
 import { designRulesWarnings } from './designRulesWarnings';
+import { clipBoxFor } from './clipBox';
 import { measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
 import { paintsSurface } from './surface';
-import { benchValues } from './stressValues';
+import { benchValues, leadStressData } from './stressValues';
 import type { ProjectLegibility } from '../model/designRules';
 
 export interface RuntimeBenchOptions {
@@ -145,6 +146,13 @@ const OFF_AIR_BUDGET_MS = 2_000;
  * machines grow.
  */
 export const MAX_BENCH_ARROWS = 24;
+/** How long a finding on the long values may take to fit itself away. */
+const LATE_FIT_MS = 600;
+/** The start of a finding that says a box cuts its text: what is cut, and by what. '' for others. */
+const cutBy = (message: string) => /^.+? is (?:cut off by its mask|clipped by) \S+/.exec(message)?.[0] ?? '';
+/** What a layout finding is about, without the state it was found in or its measurements. */
+const subject = (message: string) => message.split(/ (?:once|at) /)[0].replace(/\d+%/g, '');
+const ON_AIR_ONLY = ' It happens when the values change while the graphic is on air: a Take with the same values shows the text whole, as the stress picture does. Measure the box again in update().';
 /** Title-safe margin (fraction of the canvas each side) - escaping it is a warning. */
 const TITLE_SAFE = 0.035;
 /** Overlap thresholds: intersection as a fraction of the SMALLER element's rect. */
@@ -342,6 +350,42 @@ function goneSince(before: { el: Element; sig: string }[], now: { el: Element; s
   return [...new Set(before.filter((l) => !els.has(l.el) && !sigs.has(l.sig)).map((l) => l.sig))];
 }
 
+/** What is on screen, whatever its layout: the same words mean the same moment of the graphic.
+ *  Digits do not count, or a running clock would never show the same words twice. */
+const wordsOnScreen = (leaves: Element[]) => leaves.map((el) => el.textContent ?? '').join('\n').replace(/\d/g, '0');
+
+/** End the CSS transitions an update started. The bench speeds up GSAP only, so a slow one is
+ *  still half way when the frame is measured. Only what the update started: an animation in
+ *  `waiting` can be the graphic's own way off air. */
+function finishStarted(win: Window, waiting: Set<Animation>): void {
+  for (const a of win.document.getAnimations()) {
+    if (!waiting.has(a) && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+  }
+}
+
+/** A figure without spaces ("188", "1,250", "10:45") that the layout broke onto several lines: its
+ *  box is wide enough for some of the digits, so nothing is cut and no other check sees it. */
+function brokenFigureIssues(leaves: Element[], exempt: Element[], phase: string): FrameIssues {
+  const warnings: ValidationIssue[] = [];
+  for (const el of leaves) {
+    if (isExempt(el, exempt)) continue;
+    for (const node of el.childNodes) {
+      const figure = node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').trim() : '';
+      if (!/^[+-]?\d[\d.,:]*%?$/.test(figure) || figure.length < 2) continue;
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+      if (lines.length < 2) continue;
+      warnings.push(issue(
+        'bench-overflow',
+        `${labelFor(el)} breaks the figure "${figure}" onto ${lines.length} lines ${phase}. ` +
+          'Keep it on one line (white-space: nowrap) and give its box the room, or a smaller type size.',
+      ));
+    }
+  }
+  return { errors: [], warnings };
+}
+
 /** An element that owns text (a non-empty direct text node) or is a content image. */
 function isTextOrImage(el: Element): boolean {
   if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') return false;
@@ -450,124 +494,6 @@ function intersection(a: DOMRect, b: DOMRect): number {
   const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
   const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
   return w > 0 && h > 0 ? w * h : 0;
-}
-
-/** Resolve a computed `clip-path` to the region it actually paints, in viewport
- *  coordinates. `clip-path` cuts painted output WITHOUT any `overflow` property, so the
- *  overflow-ancestor walk alone never sees it — a panel clipped to `inset(0 60% 0 0)`
- *  silently loses 60% of its text and every geometry check still passes.
- *
- *  Percentages resolve against the border box (the `border-box` default reference).
- *  Shapes that can't be resolved cheaply (`path()`, `url()`, keyword radii like
- *  `closest-side`) return null: the bench reports nothing rather than guessing, because a
- *  false clip error would block a valid export. */
-export function clipBoxFor(el: Element, cs: CSSStyleDeclaration, target: DOMRect): DOMRect | null {
-  const raw = (cs.clipPath || '').trim();
-  if (!raw || raw === 'none') return null;
-  // Strip the optional trailing geometry-box keyword (`inset(...) border-box`).
-  const shape = raw.replace(/\s+(border|padding|content|margin|fill|stroke|view)-box\s*$/, '').trim();
-  const open = shape.indexOf('(');
-  if (open < 0 || !shape.endsWith(')')) return null;
-  const fn = shape.slice(0, open).toLowerCase();
-  const args = shape.slice(open + 1, -1).trim();
-  const box = el.getBoundingClientRect();
-
-  // A length token against the relevant extent. Computed clip-path keeps percentages and
-  // resolves other lengths to px, so those two units are the whole vocabulary.
-  const len = (tok: string, extent: number): number | null => {
-    const n = parseFloat(tok);
-    if (!Number.isFinite(n)) return null;
-    if (tok.endsWith('%')) return (n / 100) * extent;
-    if (tok.endsWith('px')) return n;
-    return null;
-  };
-
-  if (fn === 'inset' || fn === 'rect' || fn === 'xywh') {
-    // `round <radius>` only rounds the corners - it never moves the edges.
-    const parts = args.split(/\s+round\s+/i)[0].trim().split(/\s+/);
-    const nums = parts.map((p, i) => len(p, i % 2 === 0 ? box.height : box.width));
-    if (nums.some((n) => n === null)) return null;
-    const v = nums as number[];
-    if (fn === 'xywh') {
-      if (v.length < 4) return null;
-      // x y w h - x/w are horizontal, so re-resolve against the correct extents.
-      const x = len(parts[0], box.width);
-      const w = len(parts[2], box.width);
-      const y = len(parts[1], box.height);
-      const h = len(parts[3], box.height);
-      if (x === null || y === null || w === null || h === null) return null;
-      return new DOMRect(box.left + x, box.top + y, w, h);
-    }
-    // inset/rect take top right bottom left, with the usual 1-4 value shorthand.
-    const [t, r = t, b = t, l = r] = v;
-    if (fn === 'rect') {
-      // rect() edges are offsets from the top/left, not insets from each side.
-      return new DOMRect(box.left + l, box.top + t, Math.max(0, r - l), Math.max(0, b - t));
-    }
-    return new DOMRect(
-      box.left + l,
-      box.top + t,
-      Math.max(0, box.width - l - r),
-      Math.max(0, box.height - t - b),
-    );
-  }
-
-  if (fn === 'polygon') {
-    // Optional leading fill-rule, then `x y` pairs.
-    const pts: Array<[number, number]> = [];
-    for (const pt of args.replace(/^(nonzero|evenodd)\s*,\s*/i, '').split(',')) {
-      const [xt, yt] = pt.trim().split(/\s+/);
-      const x = len(xt ?? '', box.width);
-      const y = len(yt ?? '', box.height);
-      if (x === null || y === null) return null;
-      pts.push([x, y]);
-    }
-    if (pts.length < 3) return null;
-    const ys = pts.map((p) => p[1]);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
-
-    // A SHEARED bar (the skewed-accent idiom) is far narrower than its bounding box at
-    // any given height, so the bbox would wave through text that visibly loses glyphs.
-    // Measure the shape's horizontal extent across the BAND the text actually occupies:
-    // every vertex inside the band, plus every edge crossing its boundaries.
-    const top = Math.max(minY, target.top - box.top);
-    const bottom = Math.min(maxY, target.bottom - box.top);
-    if (!(bottom > top)) return new DOMRect(box.left, box.top + minY, box.width, maxY - minY);
-    let minX = Infinity;
-    let maxX = -Infinity;
-    const note = (x: number) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); };
-    for (let i = 0; i < pts.length; i += 1) {
-      const [x1, y1] = pts[i];
-      const [x2, y2] = pts[(i + 1) % pts.length];
-      if (y1 >= top && y1 <= bottom) note(x1);
-      for (const edge of [top, bottom]) {
-        if ((y1 < edge && y2 > edge) || (y1 > edge && y2 < edge)) {
-          note(x1 + ((edge - y1) / (y2 - y1)) * (x2 - x1));
-        }
-      }
-    }
-    if (!Number.isFinite(minX)) return null;
-    return new DOMRect(box.left + minX, box.top + top, maxX - minX, bottom - top);
-  }
-
-  if (fn === 'circle' || fn === 'ellipse') {
-    const [radii, center] = args.split(/\s+at\s+/i);
-    const rt = radii.trim().split(/\s+/);
-    // The reference for a circle radius is the diagonal-derived extent; percentages on an
-    // ellipse resolve per axis. Keyword radii (closest-side, …) are not resolvable here.
-    const diag = Math.sqrt(box.width ** 2 + box.height ** 2) / Math.sqrt(2);
-    const rx = fn === 'circle' ? len(rt[0], diag) : len(rt[0], box.width);
-    const ry = fn === 'circle' ? rx : len(rt[1] ?? rt[0], box.height);
-    if (rx === null || ry === null) return null;
-    const ct = (center ?? '50% 50%').trim().split(/\s+/);
-    const cx = len(ct[0], box.width);
-    const cy = len(ct[1] ?? ct[0], box.height);
-    if (cx === null || cy === null) return null;
-    return new DOMRect(box.left + cx - rx, box.top + cy - ry, rx * 2, ry * 2);
-  }
-
-  return null;
 }
 
 /** Two copies of the SAME text stacked near-coincidentally are deliberate layering — a
@@ -908,18 +834,22 @@ function overflowIssues(
         // when it is parked wholly above or below its mask for an entrance, or while an animation
         // runs on it or on a box between it and the mask; a transform a design keeps at rest (a
         // centring translate, a scale) does not exempt it.
-        if (!maskCut && clips(win.getComputedStyle(anc).overflowY) && clipReaches(anc, el, win) && !animating(el, anc)) {
+        // The edge is the mask's own box where it hides overflow, and its clip-path where it does not.
+        const ms = win.getComputedStyle(anc);
+        const byBox = clips(ms.overflowY) && clipReaches(anc, el, win);
+        const edge = byBox ? ar : clipBoxFor(anc, ms, rect);
+        if (!maskCut && edge && !animating(el, anc)) {
           const body = bodyExtent(el, anc, win);
-          const over = body ? Math.max(ar.top - body.top, body.bottom - ar.bottom) : 0;
-          const parked = !!body && (body.bottom <= ar.top || body.top >= ar.bottom) && movedWithin(el, anc, win);
+          const over = body ? Math.max(edge.top - body.top, body.bottom - edge.bottom) : 0;
+          const parked = !!body && (body.bottom <= edge.top || body.top >= edge.bottom) && movedWithin(el, anc, win);
           if (body && over > 2 && !parked) {
             maskCut = true;
-            const edge = body.bottom - ar.bottom >= ar.top - body.top ? 'bottom' : 'top';
+            const side = body.bottom - edge.bottom >= edge.top - body.top ? 'bottom' : 'top';
             warnings.push(
               issue(
                 'bench-overflow',
-                `${labelFor(el)} is cut off by its mask ${labelFor(anc)} ${phase} - the mask's ${edge} edge cuts ${Math.round(over)}px into the letters, ` +
-                  `so their ${edge} never shows. Give the mask the line's height (no fixed height or max-height on it, a line-height of at least 1).`,
+                `${labelFor(el)} is cut off by its mask ${labelFor(anc)} ${phase} - the mask's ${side} edge cuts ${Math.round(over)}px into the letters, ` +
+                  `so their ${side} never shows. Give the mask the line's height (no fixed height or max-height on it, a line-height of at least 1).`,
               ),
             );
           }
@@ -1094,6 +1024,7 @@ export async function benchTemplateRuntime(
   // channel (see BENCH_ERROR_TYPE) and filters by source so nothing cross-talks.
   const asyncErrors: string[] = [];
   let phase = 'load';
+  const startedAt = Date.now();
   const onMessage = (ev: MessageEvent) => {
     if (ev.source === iframe.contentWindow && ev.data && ev.data.type === BENCH_ERROR_TYPE) {
       asyncErrors.push(`${phase}: ${String(ev.data.message)}`);
@@ -1325,6 +1256,7 @@ export async function benchTemplateRuntime(
     const atRest = 'with the default field values';
     recordLayout(overlapIssues(leaves, exempt, atRest), atRest);
     recordLayout(overflowIssues(leaves, exempt, win, { width, height }, atRest), atRest);
+    recordLayout(brokenFigureIssues(leaves, exempt, atRest), atRest);
     recordLayout(occlusionIssues(win, leaves, exempt, atRest), atRest);
 
     // ── The design rules, as plain-language warnings (R4: warn-first, never blocking) ──
@@ -1450,6 +1382,7 @@ export async function benchTemplateRuntime(
         const where = `after the "${arrow.event}" event from ${at}`;
         recordLayout(overlapIssues(branchLeaves, exempt, where), where);
         recordLayout(overflowIssues(branchLeaves, exempt, win, { width, height }, where), where);
+        recordLayout(brokenFigureIssues(branchLeaves, exempt, where), where);
       }
       if (unpressed.length > 0) {
         warnings.push(
@@ -1524,21 +1457,52 @@ export async function benchTemplateRuntime(
 
     // ── Stress: double-length text must survive (the #1 rejection reason, mechanical) ──
     phase = 'stress';
+    const waitingBefore = new Set(win.document.getAnimations());
     call('update', JSON.stringify(benchValues(template, 'stress')));
     await wait(120);
+    finishStarted(win, waitingBefore);
     for (let i = 0; i < presses; i++) {
       call('next');
       await wait(80);
     }
     await wait(80);
-    const stressLeaves = collectLeaves(win);
     const doubled = 'once every text value is doubled in length';
-    recordLayout(overlapIssues(stressLeaves, exempt, doubled), doubled, 'bench-stress');
-    recordLayout(overflowIssues(stressLeaves, exempt, win, { width, height }, doubled), doubled, 'bench-stress');
     // A panel grown by long text is the likeliest way a graphic comes to cover its own line, so
-    // this belongs in the stress pass as much as in the settled one - remapped to `bench-stress`
-    // like its two neighbours, because what failed is the doubled value, not the design at rest.
-    recordLayout(occlusionIssues(win, stressLeaves, exempt, doubled), doubled, 'bench-stress');
+    // the occlusion check belongs here as much as in the settled frame. All of them are remapped
+    // to `bench-stress`, because what failed is the doubled value, not the design at rest.
+    const judge = (phrase: string) => {
+      const leaves = collectLeaves(win);
+      return {
+        words: wordsOnScreen(leaves),
+        found: [
+          overlapIssues(leaves, exempt, phrase),
+          overflowIssues(leaves, exempt, win, { width, height }, phrase),
+          occlusionIssues(win, leaves, exempt, phrase),
+          brokenFigureIssues(leaves, exempt, phrase),
+        ],
+      };
+    };
+    const messages = (found: FrameIssues[]) => found.flatMap((f) => [...f.errors, ...f.warnings].map((i) => i.message));
+    // A graphic that fits its text a moment after the update (a timer, an observer, a font) is read
+    // again before it is blamed (#1244). Only while the same words are up: a list that has turned
+    // to its next line says nothing about the line that was found. At the graphic's own speed: at
+    // the bench's, half a second is ten of its animation.
+    const judgeSettled = async (phrase: string) => {
+      let now = judge(phrase);
+      if (!messages(now.found).length) return now;
+      const { words } = now;
+      g.gsap?.globalTimeline?.timeScale(1);
+      await waitFor(() => {
+        const later = judge(phrase);
+        if (later.words !== words) return true;
+        now = later;
+        return !messages(now.found).length;
+      }, LATE_FIT_MS, 100);
+      g.gsap?.globalTimeline?.timeScale(TIME_SCALE);
+      return now;
+    };
+    const stressed = await judgeSettled(doubled);
+    for (const found of stressed.found) recordLayout(found, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the
     // list, and the pass above then judged a frame with no rows. The doubled text is judged with
@@ -1550,17 +1514,57 @@ export async function benchTemplateRuntime(
       const waiting = new Set(win.document.getAnimations());
       call('update', JSON.stringify(text));
       await wait(160);
-      // The bench speeds up GSAP only, and a CSS fade between the two frames would show both at
-      // once. Only what this update started: an animation already waiting can be the graphic's own
-      // way off air.
-      for (const a of win.document.getAnimations()) {
-        if (!waiting.has(a) && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
-      }
-      const leaves = collectLeaves(win);
+      finishStarted(win, waiting);
       const sampled = `${doubled}, with every number at its sample`;
-      recordLayout(overlapIssues(leaves, exempt, sampled), sampled, 'bench-stress');
-      recordLayout(overflowIssues(leaves, exempt, win, { width, height }, sampled), sampled, 'bench-stress');
-      recordLayout(occlusionIssues(win, leaves, exempt, sampled), sampled, 'bench-stress');
+      for (const found of (await judgeSettled(sampled)).found) recordLayout(found, sampled, 'bench-stress');
+    }
+
+    // A list line's last part was lengthened above; the parts before it now are (#769). A warning
+    // only: what stands there can be a value the graphic reads, where a long one never occurs.
+    const lead = leadStressData(template);
+    if (lead) {
+      const [threwBefore, asyncBefore] = [errors.length, asyncErrors.length];
+      const waiting = new Set(win.document.getAnimations());
+      const took = call('update', JSON.stringify(lead));
+      await wait(160);
+      finishStarted(win, waiting);
+      const phrase = 'once the earlier parts of each list line are doubled too';
+      const known = new Set([...errors, ...warnings].flatMap((i) => (i.rule === 'bench-stress' ? [subject(i.message)] : [])));
+      const found = took ? (await judgeSettled(phrase)).found.flatMap((f) => [...f.errors, ...f.warnings]) : [];
+      errors.length = threwBefore;
+      asyncErrors.length = asyncBefore;
+      recordLayout({ errors: [], warnings: found.filter((i) => !known.has(subject(i.message))) }, phrase, 'bench-stress');
+    }
+
+    // The stress picture is a Take with the long values already in place; the pass above changed
+    // them on air. A box sized by its entrance cuts the text only on air, so the finding says so:
+    // read beside a picture that shows the text whole, it looked untrue (#1244).
+    const cuts = messages(stressed.found).map(cutBy).filter(Boolean);
+    if (cuts.length && Date.now() - startedAt < (opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 2) {
+      phase = 'stress (a new Take)';
+      call('stop');
+      await waitFor(() => !onAir(), OFF_AIR_BUDGET_MS);
+      call('update', JSON.stringify(benchValues(template, 'stress')));
+      const waiting = new Set(win.document.getAnimations());
+      call('play');
+      if (await waitFor(onAir, ON_AIR_BUDGET_MS)) {
+        await wait(SETTLE_MS);
+        for (let i = 0; i < presses; i++) {
+          call('next');
+          await wait(80);
+        }
+        await wait(80);
+        // A mask is not measured while its line still moves, so a slow entrance would read as whole.
+        finishStarted(win, waiting);
+        const taken = await judgeSettled(doubled);
+        const stillCut = messages(taken.found).map(cutBy);
+        const onAirOnly = cuts.filter((cut) => !stillCut.includes(cut));
+        if (taken.words === stressed.words) {
+          for (const one of [...errors, ...warnings]) {
+            if (one.rule === 'bench-stress' && onAirOnly.includes(cutBy(one.message))) one.message += ON_AIR_ONLY;
+          }
+        }
+      }
     }
 
     // Let any trailing async errors arrive before we detach.

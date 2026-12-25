@@ -196,6 +196,8 @@ function sponsorChanging() {
   return state === 'advance' || state === 'held-next';
 }
 
+// The calls that move the rotation. A snap onto the state it already stands in does not repeat them.
+var noacgDataCalls = ['sponsorBlend', 'sponsorShowNext'];
 function sponsorShowNext() {
   // Out can cancel the logo tweens just before the midpoint call falls due.
   if (sponsorChanging()) sponsorCommit();

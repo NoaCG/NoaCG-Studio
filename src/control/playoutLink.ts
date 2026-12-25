@@ -27,7 +27,9 @@
 // so another browser or account paired with it opens with the same channels; the copy here is what
 // every surface reads, and the only one with an older Bridge.
 
+import { pageName, practised } from '../model/practicePage';
 import { noteBridge } from './clientSeen';
+import { pretendBridge, PRETEND_ADDRESS, PRETEND_TOKEN } from './pretendBridge';
 import type { ObsSceneAnswer } from './obsTally';
 import type { OgrafPlaceRow, OgrafReading } from './ografTally';
 import type { OgrafAction } from './ografVerbs';
@@ -74,6 +76,7 @@ import {
   type PlayoutRenderer,
   type RememberedServer,
   type ServerChannel,
+  type DataFileStamp,
   type SlotState,
   type StudioSetup,
   type StateReply,
@@ -226,7 +229,11 @@ interface StoredSettings extends Partial<PlayoutSettings> {
  */
 export function loadPlayoutSettings(): PlayoutSettings {
   try {
-    return readPlayoutSettings(localStorage.getItem(STORE_KEY));
+    const kept = readPlayoutSettings(localStorage.getItem(STORE_KEY));
+    // A practice page works on the studio's channels with a pretend pairing. The real token goes no
+    // further than this line, and nothing waits for the real Bridge. Where no server is set up, the
+    // pretend one stands at the usual address, so clips can be practised at home.
+    return practised === null ? kept : { ...kept, host: kept.host.trim() || PLAYOUT_DEFAULTS.host, agentUrl: PRETEND_ADDRESS, agentToken: PRETEND_TOKEN, studioPending: undefined };
   } catch {
     return { ...PLAYOUT_DEFAULTS };
   }
@@ -283,6 +290,8 @@ export function watchPlayoutPairing(onChange: () => void): () => void {
 }
 
 function writeSettings(settings: PlayoutSettings, previous: PlayoutSettings): void {
+  // The studio's record, with its pairing: a practice never changes it.
+  if (practised !== null) return;
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({ ...settings, v: STORE_V }));
   } catch {
@@ -557,6 +566,9 @@ interface BridgeReply {
   problem?: { code: string; detail: string };
   copied?: string;
   listed?: boolean;
+  /** `/data-file/choose` and `/read`: the chosen file, and its bytes in base64 when they changed. */
+  file?: DataFileStamp;
+  bytes?: string;
 }
 
 // A field added to a Bridge route must be classified here. Unknown additions stay compatible.
@@ -567,7 +579,7 @@ const bridgePayloadFields = {
   png: true, ports: true, raw: true, renderers: true, repeat: true, sent: true, servers: true, session: true, slots: true, status: true,
   token: true, version: true, vmix: true, warning: true,
   check: true, id: true, state: true, progress: true, fileKey: true, measure: true, waveform: true, problem: true,
-  copied: true, listed: true,
+  copied: true, listed: true, file: true, bytes: true,
   obs: true, scene: true, onProgram: true, onPreview: true,
   manifest: true, places: true, step: true, ended: true,
   look: true, companionPage: true,
@@ -614,6 +626,11 @@ function hasUniqueJsonMembers(text: string): boolean {
   return true;
 }
 
+/** THE ONE DOOR TO THE BRIDGE, and so to equipment, chosen once as the page loads: an ordinary page's
+ *  is `fetch` itself, looked up at the call; a practice page's is the pretend Bridge
+ *  (docs/work-specs/practice-run/spec.md Q2). */
+const bridgeDoor: (url: string, init: RequestInit) => Promise<Response> = practised === null ? (url, init) => fetch(url, init) : (url, init) => pretendBridge(url, init);
+
 async function callBridge(
   bridgeUrl: string,
   path: string,
@@ -621,8 +638,12 @@ async function callBridge(
   timeoutMs: number | undefined,
   token?: string,
   replyMode?: 'vmix' | 'obs',
+  leave?: AbortSignal,
 ): Promise<Call> {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  leave?.addEventListener('abort', cancel, { once: true });
+  if (leave?.aborted) cancel();
   const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
   try {
     // A POST carries a JSON content type (and usually an Authorization header), and either
@@ -633,7 +654,7 @@ async function callBridge(
     // running for another deployment.
     const headers: Record<string, string> = body ? { 'content-type': 'application/json' } : {};
     if (token) headers.authorization = `Bearer ${token}`;
-    const response = await fetch(`${bridgeUrl.replace(/\/+$/, '')}${path}`, {
+    const response = await bridgeDoor(`${bridgeUrl.replace(/\/+$/, '')}${path}`, {
       method: body ? 'POST' : 'GET',
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -660,7 +681,7 @@ async function callBridge(
       if (path === '/health' && bodyKind === 'object') {
         const { agent, version } = parsed as BridgeReply;
         // `noacg-caspar` is the Bridge's first name; it sends no version.
-        if (agent === 'noacg-bridge' || agent === 'noacg-caspar') noteBridge(bridgeUrl, version);
+        if ((agent === 'noacg-bridge' || agent === 'noacg-caspar') && practised === null) noteBridge(bridgeUrl, version);
       }
       return { http, body: parsed as BridgeReply, bodyKind };
     } catch {
@@ -671,6 +692,7 @@ async function callBridge(
     return { networkError: e instanceof Error ? e.message : String(e) };
   } finally {
     clearTimeout(timer);
+    leave?.removeEventListener('abort', cancel);
   }
 }
 
@@ -993,6 +1015,43 @@ async function askBridge(
   if (!features.includes(feature)) return { missing: true };
   const asked = await ownRoute(settings, path, body);
   return 'body' in asked ? { body: asked.body, features } : asked;
+}
+
+/** A data-file route's answer, or why the Bridge gave none, in a source line's own two parts. */
+export type DataFileAnswer = { body: Pick<BridgeReply, 'file' | 'bytes' | 'cancelled' | 'problem'> } | { refused: { error: string; fix: string } };
+
+/** Longer than the Bridge's own four seconds for a disk that does not answer. */
+const DATA_FILE_TIMEOUT_MS = 6000;
+
+/** Whether this browser's Bridge can open a file window and read what is chosen there. Asked only
+ *  of a paired one, so nobody else meets the browser's local network prompt. */
+export async function bridgeReadsFiles(): Promise<boolean> {
+  const settings = loadPlayoutSettings();
+  return bridgePaired(settings) && (await probeBridge(settings.agentUrl)).features.includes('data-file');
+}
+
+/** One of the Bridge's data-file routes (docs/BRIDGE.md, "A production's data file"). The file
+ *  window stays open for as long as the person takes; `leave` closes it. */
+export async function askDataFile(
+  route: 'choose' | 'read' | 'forget', ref: { production: string; source: string }, extra: Record<string, unknown> = {}, leave?: AbortSignal,
+): Promise<DataFileAnswer> {
+  if (practised !== null) return { refused: { error: 'practice does not read files on this computer', fix: 'The last values stay.' } };
+  const settings = loadPlayoutSettings();
+  if (!bridgePaired(settings)) return { refused: { error: 'NoaCG Bridge is not connected in this browser', fix: 'Connect it in Playout settings to go on reading the file.' } };
+  const call = await callBridge(settings.agentUrl, `/data-file/${route}`, { ...ref, ...extra }, route === 'choose' ? undefined : DATA_FILE_TIMEOUT_MS, settings.agentToken, undefined, leave);
+  if (!('http' in call)) {
+    // A Bridge that refuses this site looks to the page like none at all: its presence tells them apart.
+    const { unreachable } = await probeBridge(settings.agentUrl);
+    if (unreachable?.state === 'permission') return { refused: { error: 'the browser does not let NoaCG reach NoaCG Bridge', fix: unreachable.detail } };
+    if (unreachable) return { refused: { error: 'NoaCG Bridge is not running', fix: 'Start NoaCG Bridge to go on reading it.' } };
+    if ('timedOut' in call) return { refused: { error: 'NoaCG Bridge did not answer in time', fix: 'Reading carries on by itself.' } };
+    return { refused: { error: 'NoaCG Bridge does not allow this site', fix: `Restart NoaCG Bridge with --origin ${window.location.origin}.` } };
+  }
+  const { http, body } = call;
+  if (body.ok) return { body };
+  if (http === 401) return { refused: { error: 'NoaCG Bridge does not know this browser', fix: 'Pair it again from the link in the Bridge’s window.' } };
+  if (http === 400 || http === 404) return { refused: { error: 'this NoaCG Bridge cannot read files', fix: 'Download the current NoaCG Bridge.' } };
+  return { refused: { error: 'NoaCG Bridge refused to read the file', fix: body.error?.detail ?? 'Start NoaCG Bridge again.' } };
 }
 
 /** What a paired Bridge remembers (null when this browser is not paired): its servers (null from a
@@ -1891,7 +1950,7 @@ function mediaBridgeUrl(settings: Pick<PlayoutSettings, 'agentUrl'>): string {
 export function watchVmixMediaFolder(onChange: () => void): () => void {
   mediaFolderListeners.add(onChange);
   if (!mediaFolderChannel && typeof BroadcastChannel === 'function') {
-    mediaFolderChannel = new BroadcastChannel(VMIX_MEDIA_FOLDER_CHANGED);
+    mediaFolderChannel = new BroadcastChannel(pageName(VMIX_MEDIA_FOLDER_CHANGED));
     mediaFolderChannel.onmessage = ({ data }) => {
       if (data === mediaBridgeUrl(loadPlayoutSettings())) {
         signalVmixMediaFolderChange();
@@ -1910,7 +1969,7 @@ export function watchVmixMediaFolder(onChange: () => void): () => void {
 function announceVmixMediaFolder(settings: PlayoutSettings): void {
   if (mediaBridgeUrl(settings) === mediaBridgeUrl(loadPlayoutSettings())) signalVmixMediaFolderChange();
   if (typeof BroadcastChannel !== 'function') return;
-  const channel = mediaFolderChannel ?? new BroadcastChannel(VMIX_MEDIA_FOLDER_CHANGED);
+  const channel = mediaFolderChannel ?? new BroadcastChannel(pageName(VMIX_MEDIA_FOLDER_CHANGED));
   channel.postMessage(mediaBridgeUrl(settings));
   if (channel !== mediaFolderChannel) channel.close();
 }

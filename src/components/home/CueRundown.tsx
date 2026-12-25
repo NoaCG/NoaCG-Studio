@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
   addOgrafGraphic,
   addPlayoutItems,
+  type fillWantedFile,
   loadShows,
   addSavedEntryCues,
   addShowCue,
@@ -20,6 +21,7 @@ import {
 } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { GraphicDoc } from '../../model/library';
+import { practised } from '../../model/practicePage';
 import type { PinnedItem } from '../../model/profile';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
@@ -75,7 +77,8 @@ import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { keptWrite } from '../../model/keptWrite';
-import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
+import { showOpen } from '../../model/showOpen.ts';
+import { isControlCue, isGraphicCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
@@ -217,9 +220,11 @@ export default function CueRundown({
   newEmptyFolder,
   duplicateCues,
   importSheet,
+  fillFile,
   takeOutOfFolders,
   removeFolder,
   obsScenes,
+  reviewLocked,
   moveRundown,
   toggleFolder,
   setRundownNote,
@@ -227,7 +232,11 @@ export default function CueRundown({
   setShows,
   refreshRundown,
   refreshing,
+  fillingRef,
 }: {
+  /** Filled here: opens the server's file list for the cue that waits for a file, or null without a
+   *  server to list. */
+  fillingRef: MutableRefObject<((cue: ShowCue) => void) | null>;
   /** The values a Take of a cue would air, given its own: its row and the find read those, so a
    *  connected field or a live candidate (E7.1) never shows the cue's prepared text (#4123). */
   takeValues: (cue: ShowCue, own: Record<string, string>) => Record<string, string>;
@@ -368,12 +377,16 @@ export default function CueRundown({
     copyLink: ((folderId: string) => void) | null;
     copied: string | null;
   } | null;
+  /** Open the list of locked cues (home/LockedCuesDialog). */
+  reviewLocked: () => void;
   moveRundown: (what: Movable, place: Place) => Promise<unknown>;
   toggleFolder: (folderId: string) => void;
   setRundownNote: (note: string | null) => void;
   uploadPictures: (files: File[], into?: string) => Promise<void>;
   /** Add one cue per row of a spreadsheet, after this one (control/quizSheet.ts, control/cueSheet.ts). */
   importSheet: (cue: ShowCue, file: File) => Promise<void>;
+  /** The chosen file becomes the cue that waited for one, as one undoable write. */
+  fillFile: (cueId: string, item: Parameters<typeof fillWantedFile>[2], output: { channel: number; layer: number }) => Promise<boolean>;
   setShows: (shows: Show[]) => void;
   refreshRundown: () => Promise<void>;
   refreshing: boolean;
@@ -435,6 +448,34 @@ export default function CueRundown({
   const [ografPickerOpen, setOgrafPickerOpen] = useState(false);
   const ografReady = ografSetUp(playoutSettings);
   const [pickerMedia, setPickerMedia] = useState<'movie' | 'audio' | undefined>();
+  /** The cue the file list chooses for (agent-whole-show C2); null, it adds cues. */
+  const [filling, setFilling] = useState<string | null>(null);
+  const fillingName = filling ? readWanted(cues.find((c) => c.id === filling)?.control)?.name : undefined;
+  const canFill = vmixOn ? vmixMediaReady : casparOn && playoutConfigured(playoutSettings);
+  useEffect(() => {
+    fillingRef.current = canFill ? (cue) => {
+      setPickerMedia(readWanted(cue.control)?.file === 'sound' ? 'audio' : 'movie');
+      setFilling(cue.id);
+      setPickerOpen(true);
+    } : null;
+    return () => { fillingRef.current = null; };
+  }, [fillingRef, canFill]);
+  // The list went with its server: it never comes back by itself, choosing for a cue nobody is at.
+  useEffect(() => {
+    if (canFill || !filling) return;
+    setFilling(null);
+    setPickerOpen(false);
+  }, [canFill, filling]);
+
+  /** What a person still does before the delivered cues work; the line over the rundown is gone with it. */
+  const open = useMemo(() => showOpen(cues, show.oscDestinations), [cues, show.oscDestinations]);
+  /** Nothing is allowed from a practice page. */
+  const lockedToReview = practised === null ? open.locked.length : 0;
+  const openParts = [
+    ...(open.files.length ? [{ key: 'files', cueId: open.files[0], text: `${open.files.length} ${open.files.length === 1 ? 'cue' : 'cues'} without a file` }] : []),
+    ...open.devices.map((d) => ({ key: `device-${d.cueId}`, cueId: d.cueId, text: `${d.name} has no address` })),
+    ...(open.outputs.length ? [{ key: 'outputs', cueId: open.outputs[0], text: `${open.outputs.length} MIDI ${open.outputs.length === 1 ? 'cue' : 'cues'} without an output` }] : []),
+  ];
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
   const wordFields = useMemo(() => {
@@ -742,6 +783,7 @@ export default function CueRundown({
     run();
   };
   const openMedia = (kind?: 'movie' | 'audio') => {
+    setFilling(null);
     setPickerMedia(kind);
     setObsPickerOpen(false);
     setPickerOpen(o => !o);
@@ -776,7 +818,8 @@ export default function CueRundown({
     } },
     { id: 'production-new-graphic', label: 'New graphic…', help: 'Create a graphic using this production’s look.', disabled: false, footer: true, run: createGraphic },
     { id: 'add-pictures', label: 'Upload image…', help: `PNG/JPG graphics, up to ${MAX_PICTURES}.`, disabled: false, footer: true, run: () => pictureInput.current?.click() },
-    ...(casparOn ? [
+    // A practice page's pretend server has only the files the show names already.
+    ...(casparOn && practised === null ? [
       { id: 'add-from-server', label: 'CasparCG files…', help: playoutConfigured(playoutSettings) ? undefined : 'Set up NoaCG Bridge in Playout settings.', disabled: !playoutConfigured(playoutSettings), footer: true, run: () => openMedia() },
       { id: 'add-audio', label: 'Audio / effect…', help: 'A sound-only cue on its own audio layer.', disabled: !playoutConfigured(playoutSettings), footer: false, run: () => openMedia('audio') },
     ] : vmixMediaReady ? [
@@ -824,6 +867,11 @@ export default function CueRundown({
     else if (feedback?.startsWith('Refreshing') || feedback?.includes('local workspace')) feedbackTone = 'hint';
   }
 
+  const goTo = (cueId: string) => {
+    selectCue(cueId);
+    const rowId = rundown.rowOf.get(cueId);
+    if (rowId) list.current?.querySelector(`[data-row="${CSS.escape(rowId)}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
   return (
     <aside ref={rail} id="pd-rundown" className={`pd-rail pd-rundown${offstage ? ' pd-offstage' : ''}`}>
       <div className="pd-rail-head">
@@ -899,18 +947,24 @@ export default function CueRundown({
             open={pickerOpen}
             vmix={vmixOn}
             mediaFilter={pickerMedia}
+            wanted={fillingName}
             triggerRef={serverPick}
-            onClose={() => setPickerOpen(false)}
+            onClose={() => { setPickerOpen(false); setFilling(null); }}
             library={library}
             onAdd={async (items) => {
               if (!authoring) return false;
               // Retain the server picker's kind-specific channel and safe default layer.
               const settings = loadPlayoutSettings();
-              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(
-                show.id,
-                items.map(item => vmixOn ? { ...item, adapter: 'vmix' } : { ...item, adapter: 'casparcg', channel: defaultChannelFor(settings, item.kind) }),
-                { output: { channel: settings.channel, layer: settings.layer }, into: heldFolderId ?? undefined },
-              ));
+              const chosen = items.map((item) => (vmixOn ? { ...item, adapter: 'vmix' as const } : { ...item, adapter: 'casparcg' as const, channel: defaultChannelFor(settings, item.kind) }));
+              const output = { channel: settings.channel, layer: settings.layer };
+              if (filling) {
+                if (chosen.length !== 1 || chosen[0].kind !== 'media') { setRundownNote('Choose one file.'); return false; }
+                if (!(await fillFile(filling, chosen[0], output))) return false;
+                setFilling(null);
+                setPickerOpen(false);
+                return true;
+              }
+              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(show.id, chosen, { output, into: heldFolderId ?? undefined }));
               setShows(next);
               const error = await kept;
               setRundownNote(error);
@@ -951,6 +1005,13 @@ export default function CueRundown({
           />}
         </div>
       </div>
+
+      {(lockedToReview > 0 || openParts.length > 0) && authoring && (
+        <div className="pd-locked-line" data-testid="locked-line">
+          {lockedToReview > 0 && <button type="button" onClick={reviewLocked} data-testid="locked-review">{lockedToReview} locked {lockedToReview === 1 ? 'cue' : 'cues'}: Review…</button>}
+          {openParts.map((p) => <button key={p.key} type="button" onClick={() => goTo(p.cueId)} data-testid="open-part">{p.text}</button>)}
+        </div>
+      )}
 
       {cues.length === 0 && (
         <p className="hint pd-cues-empty" data-testid="no-cues">
@@ -1100,6 +1161,11 @@ export default function CueRundown({
           const address = through ? folderSlotOf(through.folder) : ografItem ? (ografLive ? ografUpAt(ografLive, ografItem) : ografPlaceName(ografItem)) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
           const oscCue = isControlCue(cue);
           const companionWarns = oscCue ? companionWarning(cue, companionLooks) : null;
+          const deviceLocked = oscCue && !!readLocked(cue.control);
+          const sendTags = oscCue ? oscTags(oscMarks[cue.id], oscOwed.has(cue.id), deviceLocked || !!companionWarns) : [];
+          // Two state tags are all a device cue's row has room for beside its name (#4342): NOT TAKEN
+          // would repeat them, and the row's outline already says it is the selected one.
+          const deviceTagsFull = Number(deviceLocked) + Number(!!companionWarns) + sendTags.length > 1;
           const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
           const kind = oscCue
             ? { glyph: '⇢', tone: 'control', name: controlKindName(cue) }
@@ -1338,8 +1404,9 @@ export default function CueRundown({
                   LOADING
                 </span>
               )}
+              {deviceLocked && <span className="pd-tag osc-warn" title="Nothing sends this cue until it is tested or allowed." data-testid="cue-lock">LOCKED</span>}
               {companionWarns && <span className="pd-tag osc-warn" title={companionWarns.title} data-testid="cue-companion-warning">{companionWarns.text}</span>}
-              {oscCue && oscTags(oscMarks[cue.id], oscOwed.has(cue.id)).map((t) => (
+              {sendTags.map((t) => (
                 <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={t.title} data-testid={t.testid}>
                   {t.text}
                 </span>
@@ -1359,7 +1426,7 @@ export default function CueRundown({
                 >
                   UP
                 </span>
-              ) : miss ? (
+              ) : miss && !deviceTagsFull ? (
                 // A folder's Take did not put this cue on air: said on its own row, with why.
                 <span className="pd-tag miss" title={miss} aria-label={`Not taken: ${miss}`} data-testid="cue-take-miss">
                   NOT TAKEN
@@ -1370,7 +1437,7 @@ export default function CueRundown({
                 <span className="pd-tag off" title={!vmixItem && !vmixOn ? 'Switch CasparCG on in the Playout panel to take this cue.' : adapterOff} data-testid={vmixItem ? 'cue-vmix-off' : 'cue-caspar-off'}>
                   {vmixItem ? 'vMix off' : 'CasparCG off'}
                 </span>
-              ) : isPreviewed ? (
+              ) : isPreviewed && !deviceTagsFull ? (
                 <span className="pd-tag pvw">PVW</span>
               ) : stepNext.has(cue.id) ? (
                 // A One-by-one folder's next press takes this cue (docs/CLIP_PLAYBACK_PLAN.md §20.1).

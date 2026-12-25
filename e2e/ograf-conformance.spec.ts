@@ -349,8 +349,32 @@ test('skipAnimation lands the action instantly, in real time', async ({ page }) 
   expect(result.control, 'the control case was already settled — the assertion proves nothing').not.toBe('1');
 });
 
+test('a skipped take keeps what the data painted: the club colours, not the design\'s own (#4199)', async ({ page }) => {
+  // The snap behind skipAnimation clears every inline style, those the data wrote among them.
+  await bootstrapGraphic(page, { name: 'Sport Scorebug' });
+  const zip = await ografPackage(page);
+  await serve(page, zip, 'http://ograf-colour-skip.local', Object.keys(zip.files)[0].split('/')[0]);
+  const colours = await page.evaluate(async () => {
+    const mod = await import('http://ograf-colour-skip.local/graphic.mjs');
+    customElements.define('ograf-colour-skip-under-test', mod.default);
+    type Driver = HTMLElement & { load(p: unknown): Promise<unknown>; playAction(p: unknown): Promise<unknown>; dispose(p?: unknown): Promise<unknown> };
+    const el = document.createElement('ograf-colour-skip-under-test') as Driver;
+    document.body.appendChild(el);
+    await el.load({ data: { f6: '#112233', f7: '#445566' }, renderType: 'realtime', renderCharacteristics: {} });
+    const read = () => [...graphicBody(el).querySelectorAll('.scoreboard-colour-chip')].map((chip) => getComputedStyle(chip).backgroundColor);
+    const loaded = read();
+    await el.playAction({ skipAnimation: true });
+    const taken = read();
+    await el.dispose({});
+    el.remove();
+    return { loaded, taken };
+  });
+  expect(colours.loaded).toEqual(['rgb(17, 34, 51)', 'rgb(68, 85, 102)']);
+  expect(colours.taken, 'the colours after a skipped take').toEqual(colours.loaded);
+});
+
 test('a skipped quiz action lands with every mark the board had: the pick survives the lock, the verdict the audience result', async ({ page }) => {
-  // skipAnimation settles by re-snapping to where the machine is, with no data write after it, and a
+  // skipAnimation settles by re-snapping to where the machine is, with an empty data write after it, and a
   // snap fires only the target state's own call. The quiz's snap must therefore leave the marks it
   // finds (#2181): clearing them there lost the pick under a lock and the verdict under the
   // audience result.
@@ -624,6 +648,10 @@ test("a renderer page's own text and box rules do not reach the graphic (SPX 1.4
     await spxLikeHost(page, origin, rules);
     return page.evaluate(async () => {
       type Driver = HTMLElement & { load(p: unknown): Promise<unknown>; playAction(p: unknown): Promise<unknown> };
+      // A ticker scrolls on after an instant play: stop the clock its animation reads, so both
+      // measurements see the same moment and differ by layout alone.
+      const moment = Date.now();
+      Date.now = () => moment;
       const mod = await import(`${location.origin}/graphic.mjs`);
       customElements.define('spx-host-under-test', mod.default);
       const el = document.createElement('spx-host-under-test') as Driver;

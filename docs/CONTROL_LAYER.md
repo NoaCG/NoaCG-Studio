@@ -304,7 +304,15 @@ Deleting it is one action (`deleteShowProfile`) and restores the generated panel
   sent, which its next Take sends again. It says nothing about air until that read is whole, and a
   failed or silent read goes on from where it stopped. A cue off air starts from its prepared
   values, because the log also holds earlier shows; one left on air keeps what aired, even when a
-  corrected package was unpacked over the old one. Pinned by local-relay.spec.ts.
+  corrected package was unpacked over the old one. After that a cue on air keeps following air
+  (`followAir`, #4169): what another window sends is in it by the next poll, except a field typed
+  here and not sent yet, so its next Take or ✎ Update sends the newer figure. A Take, an
+  Update, a ±, a ⚡ and » Next name their cue on every program row with figures (`msg.cue`), so a Take
+  read halfway is not taken for the cue it replaces. A press for a cue another window has just
+  replaced (#4267) shows on air and stays out of the cue there now, whose next press counts from its
+  own figure. A row that names no cue is the cue's on the layer. Two limits: air shows such a press until that
+  cue's next Update or Take, and a window left open from a package exported before this does not
+  name its cue. Pinned by local-relay.spec.ts.
 - **What is pinned offline, and what is not.** The receiver blocks are generated JS talking to
   two addresses, so both halves' boot discipline is driven in-spec: `local-relay.spec.ts` (the
   local half, one request of each kind dropped on purpose, and the bound), `hosted-control.spec.ts`

@@ -5,6 +5,7 @@
 // falling back to the SPX definition's defaults) and calls play(). The BroadcastChannel
 // control receiver + the bundled controlpanel.html let an operator drive it live.
 
+import { exceptDataFiles } from '../../model/dataFile';
 import JSZip from 'jszip';
 import type { SpxTemplate } from '../../model/types';
 import { composeSelfContainedHtml } from '../selfContained';
@@ -15,6 +16,7 @@ import { timedOutMs } from '../../model/spxDefinition';
 import { hasRealtimeControl } from '../../control/realtimeControl';
 import { localReceiverJs } from '../../control/localReceiver';
 import { obsEventReceiverJs } from '../../control/obsEventReceiver';
+import { GRAPHIC_LAUNCHERS, LAUNCHERS } from '../launcherNames.ts';
 import { addLocalControlBundle, productionSource } from '../localControl';
 import { onAirGuideMd } from '../onAirGuide';
 import { fieldReferenceMd } from '../fieldReference';
@@ -359,7 +361,7 @@ ${hasRealtimeControl(template.js) ? `- Remote control (enabled): this graphic al
 ## Data fields
 ${template.fields.map((f) => `- ${f.field} (${f.ftype}): ${f.title}`).join('\n') || '- (none)'}
 
-Everything is inlined — no other files are needed at playout.
+Everything is inlined — no other files are needed at playout${exceptDataFiles(template.html)}.
 `;
 }
 
@@ -416,7 +418,7 @@ export const htmlOverlayTarget: ExportTarget = {
       v: 1,
       show: { name: template.name },
       graphics: [source],
-    });
+    }, ctx?.inProduction ? GRAPHIC_LAUNCHERS : LAUNCHERS);
     return zip;
   },
 };

@@ -86,7 +86,7 @@ in. The owner approved the revised plan on 2026-11-20 ("Let's start the work. I 
 
 An All together folder holds a graphic cue and an OSC cue. With browser output and CasparCG and
 vMix stopped, one Take puts the graphic on air and the paired Bridge sends exactly one datagram.
-The folder reads ON AIR, and the note reads like "1 graphic on air, 1 OSC sent".
+The folder reads ON AIR, and the note reads like "1 of 1 on air, 1 of 1 sent to devices".
 Layer: journey in an existing production-page E2E file with a fake Bridge and a real UDP listener.
 
 ### AC-2: An OSC cue is authored and kept like any cue
@@ -271,7 +271,7 @@ Phase 5 (folders), notes for the phases after it:
   sends the server cues first as before, then the graphics and the OSC cues in the same phase: the
   OSC cues one after another in rundown order, without waiting for the graphics' cloud answer. An
   OSC send is never taken back after Out or All out; one not yet sent when Out comes is skipped.
-  `togetherNote` counts it apart: "1 of 1 on air, 1 of 1 OSC sent".
+  `togetherNote` counts it apart: "1 of 1 on air, 1 of 1 sent to devices".
 - The folder's own Take check (`takeBlocker` for a folder in `serverPlayout.ts`) now carries
   `controlBlockerOf` too, so the TAKE button and the panel judge an OSC member the same way.
 - One by one: a step onto an OSC cue sends it through the cue's own Take and takes nothing off

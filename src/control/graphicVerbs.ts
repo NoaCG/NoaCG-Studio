@@ -390,15 +390,18 @@ export interface GraphicVerbs {
   take: (cue: ShowCue) => Promise<'uncertain' | void>;
   /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts). */
   press: (cue: ShowCue, action: 'take' | 'out') => Promise<DockOutcome>;
-  update: (sel: VerbSelection) => Promise<void>;
+  /** Update and Next answer what they came to for an agent's press (./agentOperate.ts); the page's
+   *  own buttons ignore it, since the note line already says it. */
+  update: (sel: VerbSelection) => Promise<PressDone>;
   /** A running vote's counts to the layer holding its result cue, as a fields-only update; true once
-   *  it reached the output (control/resultFollow.ts, #3423). `mark`: the round and its vote total;
+   *  it reached the output with no other screen's figure heard over it meanwhile
+   *  (control/resultFollow.ts, #3423, #4281). `mark`: the round and its vote total;
    *  a reading with fewer votes than one already sent or heard on the layer is not sent (#3467). */
   followFigures: (cueId: string, values: Record<string, string>, mark: VoteMark) => Promise<boolean>;
   /** A live press answers what it came to, for a panel's key (control/panelActions.ts); the
    *  page's own buttons ignore it, since the note line already says it. */
   bump: (sel: VerbSelection, fieldKey: string, delta: number, named?: string) => Promise<PressDone>;
-  next: (sel: VerbSelection) => Promise<void>;
+  next: (sel: VerbSelection) => Promise<PressDone>;
   /** One step of an imported OGraf package on air: Back, a Goto, or a step without its animation
    *  (control/ografSteps.ts, #1775). The output judges it and says what it came to. */
   step: (sel: VerbSelection, op: OgrafStepOp) => Promise<void>;
@@ -761,6 +764,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (mark) heardVote(graphic, mark);
     }
     for (const { graphic, msg } of others) {
+      const out = followsOut.get(graphic);
+      const said = out && figuresOf(msg);
+      if (said && Object.entries(out.data).some(([key, value]) => said[key] !== undefined && said[key] !== value)) out.replaced = true;
       const airing = session.air.get().liveCue[graphic];
       if (msg.t === 'cue') {
         // The log hands a Take over row by row: what its update sent belongs to the cue named now.
@@ -1087,6 +1093,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const top = voteTop.get(graphic);
     if (!top || top.round !== mark.round || behindMark(mark, top)) voteTop.set(graphic, mark);
   };
+  /** Per graphic, the vote follow still out, and whether another screen's figure was heard over it. */
+  const followsOut = new Map<string, { data: Record<string, string>; replaced: boolean }>();
   const behindTop = (graphic: string, mark: VoteMark) => behindMark(voteTop.get(graphic), mark);
   /** A SAVE ANOTHER PRODUCTION PAGE ANNOUNCED is pulled before a press reads its values, so a key
    *  fixed on a phone is what Reveal sends (control/cueShare.ts, #783). Bounded by the module. */
@@ -1263,16 +1271,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     else s.note(taken.note);
   };
 
-  const update = async (sel: VerbSelection) => {
+  const update = async (sel: VerbSelection): Promise<PressDone> => {
     const s = sender();
     const p = page();
     const { editingCue, selectedGraphic: graphic } = sel;
     if (isServerCue(editingCue)) {
-      if (sel.selectedPlayoutLive) await p.playoutVerb(editingCue, 'update', 'Update');
-      return;
+      if (!sel.selectedPlayoutLive) return refused(offAirNote(editingCue.label));
+      const went = await p.playoutVerb(editingCue, 'update', 'Update');
+      return { outcome: went === true ? 'accepted' : went ? 'unknown' : 'failed' };
     }
-    if (!editingCue || !graphic || !sel.editingIsLive) return;
-    await behind([graphic], updateOn(s, p, editingCue, graphic));
+    if (!editingCue || !graphic || !sel.editingIsLive) return refused(offAirNote(graphic ?? 'The graphic'));
+    return behind([graphic], updateOn(s, p, editingCue, graphic));
   };
   /**
    * A RUNNING VOTE'S COUNTS ON AIR, with no press (#3423, control/resultFollow.ts): one fields-only
@@ -1304,10 +1313,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (holding(graphic) !== cueId || boardMoved.has(graphic) || behindTop(graphic, mark)) return false;
       if (io.now() - (stepAt.get(graphic) ?? -Infinity) < FOLLOW_STEP_MS) return false;
       const s = sender();
-      const sent = await behind([graphic], sendWith({ ...s, note: () => {} }, [[{ graphic, msg: { t: 'update', data, vote: mark } }]], 'Update'));
+      const out = { data, replaced: false };
+      followsOut.set(graphic, out);
+      const sent = await behind([graphic], sendWith({ ...s, note: () => {} }, [[{ graphic, msg: { t: 'update', data, vote: mark } }]], 'Update')).finally(() => followsOut.delete(graphic));
       const landed = sent.ok && reachedOutput(sent, graphic);
       if (landed) heardVote(graphic, mark);
-      return landed;
+      return landed && !out.replaced;
     });
   };
   /**
@@ -1318,13 +1329,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * for two seconds at most, and this page's text for fifteen, after which it goes and the note says
    * so. An Out or another cue's Take pressed during the wait stands: the Update then sends nothing.
    */
-  const updateOn = async (s: VerbSender, p: GraphicPage, editingCue: ShowCue, graphic: string) => {
+  const updateOn = async (s: VerbSender, p: GraphicPage, editingCue: ShowCue, graphic: string): Promise<PressDone> => {
     const wasOn = onLayer(graphic) === editingCue.id;
     await sharedSave(graphic);
     await p.flush();
     if (wasOn && onLayer(graphic) !== editingCue.id) {
       s.note(changedNote(graphic));
-      return;
+      return refused(changedNote(graphic));
     }
     const pending = p.appearanceOf?.(editingCue, graphic);
     const own = pending instanceof Promise ? await pending : pending;
@@ -1333,19 +1344,19 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const selection = p.selectionFor(editingCue, graphic);
     if (selection.status === 'refused') {
       s.note(`${editingCue.label}: ${selection.reason}`);
-      return;
+      return refused(`${editingCue.label}: ${selection.reason}`);
     }
     const kept = keptOf(graphic, editingCue);
     const typed = kept.typed(typedOf(p, editingCue, graphic));
     if (typed.status === 'refused') {
       s.note(`${editingCue.label}: ${typed.reason}`);
-      return;
+      return refused(`${editingCue.label}: ${typed.reason}`);
     }
     const unread = p.unreadFor?.(editingCue, graphic);
     // A typed envelope goes whole, so it cannot leave a field as air has it.
     if (unread && typed.status === 'ok') {
       s.note(`${editingCue.label}: ${unread.reason}`);
-      return;
+      return refused(`${editingCue.label}: ${unread.reason}`);
     }
     // Same overlay as Take: ✎ Update must not push a bound field back to its prepared value.
     const { data, typed: envelope } = sendData(p, editingCue, graphic, selection, typed, kept.values);
@@ -1358,6 +1369,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     else if (said) s.note(said);
     if (sent.ok && reachedOutput(sent, graphic)) captured.landed();
     else captured.undo(sent.ok ? undefined : sent);
+    return doneOf(sent, graphic);
   };
 
   /** What a Take or an Update puts in its update: the cue's values with the live tree and its
@@ -1474,24 +1486,28 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     });
   };
 
-  const next = async (sel: VerbSelection) => {
+  const next = async (sel: VerbSelection): Promise<PressDone> => {
     const s = sender();
     const p = page();
     const { selectedCue, selectedGraphic: graphic } = sel;
     if (isServerCue(selectedCue)) {
-      if (sel.selectedPlayoutLive) await p.playoutVerb(selectedCue, 'next', 'Next');
-      return;
+      if (!sel.selectedPlayoutLive) return refused(offAirNote(selectedCue.label));
+      const went = await p.playoutVerb(selectedCue, 'next', 'Next');
+      return { outcome: went === true ? 'accepted' : went ? 'unknown' : 'failed' };
     }
-    if (!graphic || !sel.selectedLayerLive) return;
+    if (!graphic || !sel.selectedLayerLive) return refused(offAirNote(graphic ?? 'The graphic'));
     const vote = !!sel.airCue && !!p.voteFigures?.(graphic).length && !typedSendRefusal(sel.airCue) && !p.typedAiring?.(graphic);
-    if (!vote) return void (await runWith(s, [[{ graphic, msg: { t: 'next' } }]], 'Next'));
+    const sendNext = async (items: ControlSendItem[]) => {
+      const sent = await sendWith(s, [items], 'Next');
+      if (!sent.ok) s.note(sent.note);
+      return doneOf(sent, graphic);
+    };
+    if (!vote) return sendNext([{ graphic, msg: { t: 'next' } }]);
     // A vote's Continue carries the cue's figures, so like any live press it goes after the press
     // before it on the layer, and only while that cue still holds it.
     const still = instance(s, graphic, sel.airCue);
-    if (!still()) return;
-    await afterPress(graphic, async () => {
-      if (still()) await runWith(s, [[...figuresFor(p, sel, graphic), { graphic, msg: { t: 'next' } }]], 'Next');
-    });
+    if (!still()) return refused(changedNote(graphic));
+    return afterPress(graphic, async () => (still() ? sendNext([...figuresFor(p, sel, graphic), { graphic, msg: { t: 'next' } }]) : refused(changedNote(graphic))));
   };
 
   const step = async (sel: VerbSelection, op: OgrafStepOp) => {

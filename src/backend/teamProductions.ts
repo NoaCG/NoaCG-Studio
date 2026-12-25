@@ -19,7 +19,7 @@
 // controller is only started by components/teams/TeamSync.tsx behind `useTeamsAvailable()`.
 
 import { getSupabase, hasSession, NO_SESSION } from './supabase';
-import { listMyTeamMembers, listMyTeams, type Team, type TeamMember } from './teams';
+import { listMyTeamMembers, listMyTeams, toMember, toTeam, type MemberRow, type Team, type TeamMember, type TeamRow } from './teams';
 import { deleteShow, readablePersonalShowIds, separateMergedScenes, type Show } from '../model/shows';
 import {
   applyServerTeamShow,
@@ -339,8 +339,42 @@ export async function listTeamProductionHeads(): Promise<{ heads: TeamProduction
     .from('team_productions')
     .select('id, team_id, updated_at, updated_by')
     .order('created_at', { ascending: true });
-  if (error) return { heads: [], error: error.message };
+  if (error) return { heads: [], error: error.message || 'The team productions could not be loaded.' };
   return { heads: ((data ?? []) as HeadRow[]).map(toHead), error: null };
+}
+
+interface TeamOverview {
+  teams: Team[];
+  members: TeamMember[];
+  heads: TeamProductionHead[];
+  error: string | null;
+}
+
+/** False once the server has said it has no `team_overview`: an instance behind on migrations. */
+let overviewInstalled = true;
+
+/** Everything a pass reads of the account's teams, in one request (0192). The three lists answer the
+ *  same rows, but without a filter: each costs the server more with every team that exists (#4318). */
+async function readTeamOverview(): Promise<TeamOverview> {
+  const failed = (error: string | null): TeamOverview => ({ teams: [], members: [], heads: [], error });
+  const unread = 'Your teams could not be loaded.';
+  const sb = await getSupabase();
+  if (!sb) return failed(null);
+  if (overviewInstalled) {
+    if (!(await hasSession(sb))) return failed(NO_SESSION);
+    const { data, error } = await sb.rpc('team_overview', {}, { get: true }); // a GET, so the library asks again after a network blip
+    if (!error) {
+      const held = data as { teams: TeamRow[]; members: MemberRow[]; productions: HeadRow[] } | null;
+      if (!Array.isArray(held?.teams) || !Array.isArray(held.members) || !Array.isArray(held.productions)) return failed(unread);
+      return { teams: held.teams.map(toTeam), members: held.members.map(toMember), heads: held.productions.map(toHead), error: null };
+    }
+    // An answer from in front of the database may carry no message, and no message reads as no error.
+    if (error.code !== 'PGRST202') return failed(error.message || unread);
+    overviewInstalled = false;
+  }
+  const [teams, members, heads] = await Promise.all([listMyTeams(), listMyTeamMembers(), listTeamProductionHeads()]);
+  const errors = [teams.error, members.error, heads.error].filter((e) => e !== null);
+  return { teams: teams.teams, members: members.members, heads: heads.heads, error: errors.find((e) => e !== NO_SESSION) ?? errors[0] ?? null };
 }
 
 /** How many productions one question names: they travel in the URL, and the next read asks the rest. */
@@ -639,7 +673,9 @@ function settled(sb: Backend, id: string, a: NonNullable<StoreAnswer>, map: Unit
 
 // ── The controller ──────────────────────────────────────────────────────────────────────────────
 
-type TeamNote = string | { teamId: string; updatedBy: string | null; at: string; detail: string };
+type TeamLine = string | { teamId: string; updatedBy: string | null; at: string; detail: string };
+/** Several when a failed save's line covered some: they are read together. */
+type TeamNote = TeamLine | TeamLine[];
 
 /** What the team surfaces render from: the teams, their members, each production's head, and the
  *  per-production save state. */
@@ -819,6 +855,8 @@ const localCueDrafts = new Map<string, LocalCueDraft[]>();
 const inflight = new Set<string>();
 /** The line a failed save left in `notes`, to take back when a later save lands. */
 const failureNotes = new Map<string, string>();
+/** The unread lines failed saves' lines covered ("replaced by theirs"), shown again once a save lands (#4097). */
+const coveredNotes = new Map<string, TeamLine[]>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let running: { userId: string; stop: () => void } | null = null;
 /** Productions this tab is deleting or has deleted (#2568). Ids are never reused, so no read, save
@@ -839,6 +877,7 @@ export function teamMemberName(teamId: string, userId: string | null, members: T
 /** Use the live page's username read. A join name must not show while that read is pending or unavailable. */
 export function teamNoteText(note: TeamNote | undefined, namedMembers: TeamMember[] = []): string | undefined {
   if (note === undefined || typeof note === 'string') return note;
+  if (Array.isArray(note)) return note.map((line) => teamNoteText(line, namedMembers)).join(' ');
   const member = namedMembers.find((m) => m.teamId === note.teamId && m.userId === note.updatedBy);
   const author = note.updatedBy && note.updatedBy === running?.userId
     ? 'Your other window'
@@ -920,6 +959,7 @@ export function stopTeamSync(): void {
   sendingShows.clear();
   localCueDrafts.clear();
   failureNotes.clear();
+  coveredNotes.clear();
   knownAssets.clear();
   storedAssets = new StoredKeys();
   refusedAssets.clear();
@@ -1013,14 +1053,9 @@ async function refreshOnce(): Promise<void> {
   const owner = running;
   // What this tab held when the pass began; see #2565 below.
   const before = new Map(server);
-  const [teamsAnswer, membersAnswer, headsAnswer] = await Promise.all([
-    listMyTeams(),
-    listMyTeamMembers(),
-    listTeamProductionHeads(),
-  ]);
+  const overview = await readTeamOverview();
   if (running !== owner || !owner) return; // Signed out or switched account meanwhile.
-  const errors = [teamsAnswer.error, membersAnswer.error, headsAnswer.error].filter((e) => e !== null);
-  const loadError = errors.find((e) => e !== NO_SESSION) ?? errors[0] ?? null;
+  const loadError = overview.error;
   if (loadError) {
     // Keep what is on screen: a failed tick must not empty Home. Say so, once it matters. A missing
     // session asked the server nothing, so it is no reason to wait longer for it.
@@ -1029,7 +1064,7 @@ async function refreshOnce(): Promise<void> {
     if (!state.loaded) setTeamShowsStatus('ready');
     return;
   }
-  const heads = headsAnswer.heads;
+  const heads = overview.heads;
   // Restore only after fresh RLS-filtered membership and heads. Revoked/deleted drafts are
   // retained for recovery, never uploaded into a different team.
   const open = await openTabs();
@@ -1078,7 +1113,7 @@ async function refreshOnce(): Promise<void> {
       }
       if (!heads.some(h => h.id === id && h.teamId === edit.teamId)) {
         setSaving(id, 'failed');
-        setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });
+        noteFailure(id, 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.');
         continue;
       }
       if (edit.tab === outboxTab()) restore(id, edit);
@@ -1151,11 +1186,11 @@ async function refreshOnce(): Promise<void> {
   setState({
     loaded: true,
     loadError: null,
-    teams: teamsAnswer.teams,
-    members: membersAnswer.members,
+    teams: overview.teams,
+    members: overview.members,
     heads: shown,
   });
-  announcePresent(owner.userId, heads, teamsAnswer.teams);
+  announcePresent(owner.userId, heads, overview.teams);
   // A save stopped before it was sent goes on the next good read; a sent save that failed has its
   // own retry timer (scheduleRetry), which this skips.
   for (const id of dirty) if (!timers.has(id) && !inflight.has(id)) scheduleSave(id);
@@ -1484,13 +1519,19 @@ async function pushSave(id: string): Promise<void> {
   } else {
     saveRetries.delete(id);
     // A failure's line goes with the failure, or it reads as a problem after the retry has saved.
+    // The lines it covered come back, before one written since, also when the failure's was read.
     if (state.notes[id] === failureNotes.get(id)) dismissTeamNote(id);
+    const covered = coveredNotes.get(id);
+    if (covered) setState({ notes: { ...state.notes, [id]: covered.concat(state.notes[id] ?? []) } });
     failureNotes.delete(id);
+    coveredNotes.delete(id);
     if (dirty.has(id)) scheduleSave(id);
   }
 }
 
 function noteFailure(id: string, message: string): void {
+  const shown = state.notes[id];
+  if (shown !== undefined && shown !== failureNotes.get(id)) coveredNotes.set(id, (coveredNotes.get(id) ?? []).concat(shown));
   failureNotes.set(id, message);
   setState({ notes: { ...state.notes, [id]: message } });
 }
@@ -1598,6 +1639,7 @@ function forgetHeldEdit(owner: NonNullable<typeof running>, id: string): void {
   localCueDrafts.delete(id);
   saveRetries.delete(id);
   failureNotes.delete(id);
+  coveredNotes.delete(id);
   const saving = { ...state.saving }, notes = { ...state.notes };
   delete saving[id];
   delete notes[id];

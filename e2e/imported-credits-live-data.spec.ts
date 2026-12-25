@@ -523,7 +523,8 @@ for (const playback of ['roll', 'cards'] as const) {
     }, { field, other: OTHER, list: LIST });
     expect([(await rowTexts(page))[0], (await state()).held], 'a killed entrance holds no list').toEqual(['Research', null]);
     // A SNAP BETWEEN play() AND THE TAKE, after an update held a list at the cue: nothing takes,
-    // and the next take airs the newest list, never the one that cue held.
+    // and the rows follow the newest list. The next take shows that one from its first frame and
+    // keeps it, never the one that cue held; an update after its play() waits, as above.
     await page.evaluate(({ field, other }) => {
       const w = window as unknown as { play(): void; update(d: Record<string, string>): void; noacgSnap(a: null): void };
       w.play();
@@ -535,11 +536,12 @@ for (const playback of ['roll', 'cards'] as const) {
     const taken = await page.evaluate(async ({ field, third }) => {
       const w = window as unknown as { play(): void; update(d: Record<string, string>): void; noacgCreditsHeld: string | null };
       w.play();
+      const first = document.querySelector('.imported-design-credits-row')?.textContent;
       w.update({ [field]: third });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      return w.noacgCreditsHeld;
+      return { first, held: w.noacgCreditsHeld, row: document.querySelector('.imported-design-credits-row')?.textContent };
     }, { field, third: THIRD });
-    expect(taken, 'the take after a snapped cue airs the newest list').toBe(THIRD);
+    expect(taken, 'the take after a snapped cue keeps the newest list its first frame shows').toEqual({ first: 'Camera', held: OTHER, row: 'Camera' });
     // The same with the entrance killed instead, which leaves the held cue in place until the next
     // write: that write lets it go, and the rows still showing the held list are no list to hold.
     await call(page, null, 'stop');
@@ -873,6 +875,9 @@ test('#1973: a still page whose face starts loading at its take is fitted again 
   });
   await call(page, { [field]: list }, 'play');
   expect(await page.evaluate(() => document.fonts.status), 'the take set the rows in the face, which is loading').toBe('loading');
+  // The take fits the page in the entrance's call at time 0, on the first tick after play(). On a
+  // busy machine that tick came after the count below, and read as a second fit for the landing.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fits: number }).__fits), 'the update and the take have each fitted the page').toBe(2);
   const early = await page.evaluate(() => [...document.querySelectorAll('.imported-design-credits-row')].map((el) => (el as SVGTextElement).getComputedTextLength()));
   // Three more updates while the face loads.
   for (let i = 0; i < 3; i++) await call(page, { [field]: list });

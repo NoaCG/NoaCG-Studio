@@ -2,8 +2,40 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- A PRACTICE PAGE IS BORN HERE (docs/work-specs/practice-run/spec.md Q1, Q3): /app?practice#/production/<id>
+         runs a whole show and nothing reaches equipment. First in the document, so the policy below
+         holds before any other line runs and every frame of a graphic inherits it. It refuses plain
+         http and ws to every address but the page's own and the build's own backend, which is how
+         devices and NoaCG Bridge are reached. No other address is touched. -->
+    <script>
+      (function () {
+        var query = new URLSearchParams(location.search);
+        if (!query.has('practice')) return;
+        var set = function (value) { Object.defineProperty(window, '__noacgPractice', { value: value }); };
+        var named = /^#\/production\/([^/]+)(\/(data|audience|host))?\/?$/.exec(location.hash);
+        var id = null;
+        try { id = named && decodeURIComponent(named[1]); } catch (e) { /* not an address of ours */ }
+        if (location.search !== '?practice' || !id) {
+          // Only one production's page can practise. Everything else is the ordinary app.
+          query.delete('practice');
+          set('leaving');
+          location.replace(location.pathname + (String(query) ? '?' + query : '') + location.hash);
+          return;
+        }
+        var own = "'self' https: wss: data: blob: " + location.origin.replace(/^http/, 'ws');
+        // Filled in by the build when its backend is on plain http (vite.config.ts), else empty.
+        var backend = '__NOACG_HTTP_BACKEND__';
+        if (/^http:\/\//.test(backend)) own += ' ' + backend + ' ' + backend.replace(/^http/, 'ws');
+        var policy = document.createElement('meta');
+        policy.httpEquiv = 'Content-Security-Policy';
+        // A frame may hold only a document made here: a page from the network brings no policy of ours.
+        policy.content = 'default-src ' + own + " 'unsafe-inline' 'unsafe-eval'; frame-src blob:; object-src 'none'; form-action 'none'";
+        document.head.prepend(policy);
+        set(Object.freeze({ production: id }));
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NoaCG Studio - Editor</title>
+    <title>NoaCG Studio</title>
     <meta
       name="description"
       content="The NoaCG Studio app: create on-air lower thirds, tickers, scoreboards and more without code, run them live from your browser, and export to OGraf, CasparCG, SPX Graphics, H2R Graphics, LiveOS, OBS and vMix."
@@ -25,6 +57,11 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>NoaCG Studio</h1>
+      <p>Create on-air graphics and run them live from the browser. The app needs JavaScript.</p>
+      <p><a href="/docs">Read the docs</a>, or see the <a href="/tools">tools for coding agents, CasparCG and Companion</a>.</p>
+    </noscript>
     <!-- BOOT WATCHDOG + CONNECTION CHECK. Inline and dependency-free ON PURPOSE: this script
          is the one part of /app that still runs when a filtering proxy blocks the JS chunks
          themselves (the failure class a real demo hit, docs/GOALS.md "the SVG road"). Two jobs:

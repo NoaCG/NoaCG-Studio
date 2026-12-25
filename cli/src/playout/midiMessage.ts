@@ -1,7 +1,8 @@
 // ONE MIDI MESSAGE AS BYTES (issue #3151), or a sentence saying what is wrong with it. Pure, and with
-// no runtime import, so scripts/midi-send.test.mjs holds the page's rules to these.
+// no runtime import, so scripts/midi-send.test.mjs holds the page's rules to these and a practice page runs it
+// (docs/BRIDGE.md, "The files a practice page runs").
 
-import type { MidiMessageWire, MidiShowCommand, MidiShowFormat } from './protocol.js';
+import type { MidiMessageWire, MidiRequestWire, MidiShowCommand, MidiShowFormat } from './protocol.js';
 
 /** The longest cue or cue list number of a Show Control message. */
 export const MIDI_MAX_CUE = 16;
@@ -15,8 +16,8 @@ export class MidiError extends Error {
   }
 }
 
-const SHOW_FORMATS: Record<MidiShowFormat, number> = { lighting: 0x01, sound: 0x10, all: 0x7f };
-const SHOW_COMMANDS: Record<MidiShowCommand, number> = { go: 0x01, stop: 0x02, resume: 0x03 };
+const SHOW_FORMATS = new Map<unknown, number>(Object.entries({ lighting: 0x01, sound: 0x10, all: 0x7f } satisfies Record<MidiShowFormat, number>));
+const SHOW_COMMANDS = new Map<unknown, number>(Object.entries({ go: 0x01, stop: 0x02, resume: 0x03 } satisfies Record<MidiShowCommand, number>));
 const STATUS = { 'note-off': 0x80, 'note-on': 0x90, control: 0xb0, program: 0xc0 } as const;
 
 export const usage = (message: string) => new MidiError(message, 'usage');
@@ -51,17 +52,28 @@ export function encodeMidiMessage(raw: unknown): number[] {
     case 'show': {
       // MIDI Show Control 1.0: F0 7F <device> 02 <format> <command> [cue [00 list]] F7.
       const device = whole(m.device, 0, 127, 'The device ID');
-      const format = Object.hasOwn(SHOW_FORMATS, String(m.format)) ? SHOW_FORMATS[m.format as MidiShowFormat] : undefined;
+      const format = SHOW_FORMATS.get(m.format);
       if (format === undefined) throw usage('A Show Control message is for lighting, sound or all.');
-      const command = Object.hasOwn(SHOW_COMMANDS, String(m.command)) ? SHOW_COMMANDS[m.command as MidiShowCommand] : undefined;
+      const command = SHOW_COMMANDS.get(m.command);
       if (command === undefined) throw usage('A Show Control command is Go, Stop or Resume.');
       const cue = cueNumber(m.cue, 'The cue');
       const list = cueNumber(m.list, 'The cue list');
       if (list && !cue) throw usage('A cue list needs a cue number.');
-      const text = (t: string) => [...Buffer.from(t, 'ascii')];
+      const text = (t: string) => [...new TextEncoder().encode(t)];
       return [0xf0, 0x7f, device, 0x02, format, command, ...text(cue), ...(list ? [0x00, ...text(list)] : []), 0xf7];
     }
     default:
       throw usage('This NoaCG Bridge does not send that type of MIDI message.');
   }
+}
+
+const MAX_PORT_NAME = 200;
+
+/** Read the body of `POST /midi`. */
+export function readMidiRequest(raw: Record<string, unknown>): MidiRequestWire {
+  const sendId = typeof raw.sendId === 'string' ? raw.sendId.trim() : '';
+  if (!sendId || sendId.length > 200) throw usage('Every MIDI send needs a send id.');
+  if (typeof raw.port !== 'string' || !raw.port.trim() || raw.port.length > MAX_PORT_NAME) throw usage('No MIDI output given.');
+  encodeMidiMessage(raw.message);
+  return { sendId, port: raw.port, message: raw.message as MidiMessageWire };
 }

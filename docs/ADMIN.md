@@ -131,7 +131,7 @@ routes through one catch-all (`api/ai/lite/[...path].ts`, `api/ai/tasks/[...path
 | `ai.pro` | `api/ai/generate.ts`, on the `surface: 'pro'` discriminator the NoaCG Pro pipeline sets - the same mechanism, honest limit, and testability as `ai.video` below. It also gates `surface: 'spike'`, the bench-only Phase 0 surface (`docs/NOACG_PRO_PLAN.md` §0), which no user reaches and which exists to request forced-tool structured output: a bench surface belonging to Pro must not carry a weaker gate than Pro |
 | `ai.video` | `api/ai/generate.ts`, on the `surface: 'video'` discriminator the video harness sets; the decision itself is `gatedFeature()` + `surfaceRefused()` in `api/_lib/entitlements.ts`, so it is testable without a verified token. It binds only a caller the server RECOGNISED - anonymous resolves defaults that carry no account feature, and account-free BYO video works today. See "Gating a surface on a shared endpoint" below for what the check can and cannot do |
 | `render.cloud` | `api/render/start.ts` |
-| `community.publish` | `community_pack_submit` refuses a community pack submission or update (`0080`). On the retired gallery's bucket, `community_assets_publish_insert` (`0022`) still stands; its tables and their gates went in `0085` |
+| `community.publish` | `community_pack_submit` refuses a community pack submission or update (`0080`), and `pack_request_send` a request for graphics (`0196`). On the retired gallery's bucket, `community_assets_publish_insert` (`0022`) still stands; its tables and their gates went in `0085` |
 | `control.hosted` | RLS: the two `control_shows_hosted_*` gates, plus the owner check inside `control_send`, `control_stage` and `control_report` (`0022`) - the RPCs are where an existing page actually costs something |
 | `showchat` | RLS: the two `shows_showchat_*` gates and `chat_submissions_showchat_update`, plus the owner check inside `show_accepts` (what the anonymous send-in policy from `0003` already tests) and `show_by_slug`, so the page agrees with the policy (`0022`) |
 | `audience` | RLS-shaped, but through RPCs alone (`0035`): every audience write - submit, vote, moderate, set the state, open or close a round - resolves the production's owner and refuses on `feature_denied_for(owner, 'audience')`. The three tables have RLS on and NO policies, so there is no second path to gate. The join resolve is the deliberate exception: a denial folds into `open = false`, because a viewer holding a link should see a closed door rather than an error naming a feature they have never heard of |
@@ -438,3 +438,20 @@ without an account; rate limiting and validation stay at the server boundary. Fe
 separate content channel: user messages never join AI telemetry or routine/public CI logs.
 The weekly brief reports new notes and all unresolved feedback, including old entries. Inspect
 messages only in a focused private operator session; triage changes status with an audit entry.
+
+## 11. What an operator dashboard may show
+
+A private dashboard may read production data through a read-only database connection for one
+signed-in operator. It is never shared or published, and it keeps no copy of user data.
+
+- **May show:** counts, times, versions, errors, output programs and equipment; production titles
+  and graphic names; the kinds of graphics and data sources in a production; account totals and
+  dates; an account's email only where the operator needs to tell accounts apart.
+- **Feedback:** messages on their own view, opened on purpose, without the sender (section 10).
+- **Never shows:** text typed into graphics, data source contents or addresses, audience names,
+  messages or votes of one person, uploaded files, keys, tokens or output links.
+- **Product analytics:** totals only. Visitors agreed to them being counted, not followed.
+- Read one production's details only when it is opened, and keep repeated queries light.
+
+A new kind of reading that is not on this list needs the owner's decision and a check against
+`privacy.html` first.

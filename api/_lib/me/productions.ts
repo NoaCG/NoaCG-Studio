@@ -27,7 +27,7 @@ import { resolvePrincipal } from '../principal.js';
 import { fieldsView, LIBRARY_SCAN_ROWS, liveProductions, sample, supabaseLibraryStore, type LibraryProductionRow, type ProductionDetailRow, type ProductionRows } from './connectorTools.js';
 import { permits } from '../../../src/entitlements/permissions.js';
 import { readLiveCue } from '../../../src/control/liveCue.js';
-import { cueKind } from '../../../src/model/controlCue.js';
+import { cueKind, readLocked, readWanted } from '../../../src/model/controlCue.js';
 
 /** Productions answered by one list, newest first; the rest are counted. */
 export const PRODUCTIONS_MAX_ROWS = 50;
@@ -125,6 +125,13 @@ export function valuesView(values: unknown): { values: Record<string, string>; l
 
 const KIND = { graphic: 'graphic', server: 'server item', control: 'device cue' } as const;
 
+/** What a cue is, in words: a locked device cue and a row still waiting for its clip or sound send nothing. */
+function kindName(cue: Record<string, unknown>): string {
+  if (readLocked(cue.control)) return 'device cue, locked';
+  const wanted = readWanted(cue.control);
+  return wanted ? `${wanted.file} with no file yet` : KIND[cueKind(cue)];
+}
+
 function cueView(cue: Record<string, unknown>, graphicName: ReadonlyMap<unknown, string>, folderName: ReadonlyMap<unknown, string>): Record<string, unknown> {
   const kind = cueKind(cue);
   const auto = record(cue.auto);
@@ -132,7 +139,7 @@ function cueView(cue: Record<string, unknown>, graphicName: ReadonlyMap<unknown,
   return {
     id: text(cue.id),
     label: text(cue.label),
-    kind: KIND[kind],
+    kind: kindName(cue),
     ...(kind === 'graphic' ? { graphic: graphicName.get(cue.sourceId) ?? null } : {}),
     // While a cue's typed data is on, a Take sends that and its plain values wait unused.
     ...(kind !== 'graphic' ? {} : cue.typed ? { typedData: true } : valuesView(cue.values)),

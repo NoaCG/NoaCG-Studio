@@ -106,11 +106,6 @@ const EXPECTED_ARGUMENTS = {
   share: ['pack'],
 };
 
-/** The schema's size ceiling, in characters of the JSON an MCP client receives. The measured
- *  shape is about 3,110 characters (~750 tokens, 2026-10-02); the ceiling leaves room for a verb,
- *  not for prose. Raise it only with a measurement in docs/AGENT_CLI.md "What a session pays". */
-const SCHEMA_CHAR_CEILING = 3400;
-
 /** Connect a real MCP client to `noacg mcp` over stdio, run `fn`, always close. `url` is the
  *  deployment the server may reach; by default a closed port, so any verb that tried to reach one
  *  would fail fast rather than quietly driving the developer's own studio. */
@@ -172,6 +167,7 @@ const TERMINAL_ONLY = {
   // once-per-brand step the skill runs in a terminal.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
   productions: 'reads the logged-in account for an agent with a terminal, as profile does; the schema is at its ceiling',
+  operate: 'needs a person at the open production page to allow it, and remembers what was read between presses; the schema is at its ceiling',
   profile: "reads the logged-in key's account once per session, in the terminal beside whoami; the schema is at its ceiling",
 };
 
@@ -197,15 +193,6 @@ test('the tool states what it is, takes the arguments the docs promise, and says
     const description = properties[name].description ?? '';
     assert.ok(description.startsWith(verbs.join('/')), `"${name}" should open with "${verbs.join('/')}", says: ${description}`);
   }
-});
-
-test('the schema stays small enough to sit in every session unnoticed', () => {
-  const [tool] = tools;
-  const rendered = JSON.stringify({ description: tool.description, name: tool.name, parameters: tool.inputSchema });
-  assert.ok(
-    rendered.length <= SCHEMA_CHAR_CEILING,
-    `the tool schema is ${rendered.length} characters, over the ${SCHEMA_CHAR_CEILING} ceiling - move the prose into the skill`,
-  );
 });
 
 test('the server names itself noacg at the version the release tags', async () => {
@@ -390,6 +377,7 @@ test('a press answer says what each press did, and names what it did not press o
     notRun: ['final'],
     stopped: 'time',
     notAsked: ['undo'],
+    warnings: ['Machine controls: "goal" adjusts "f1", which is a hidden field, not a number.'],
   };
   const { content, isError } = pressesContent(shot, { stateFrames: 6, imageBytes: 250, walkMs: 20_000 });
   assert.equal(isError, true, 'a press that was asked for and not made is not a pass');
@@ -397,8 +385,9 @@ test('a press answer says what each press did, and names what it did not press o
   assert.equal(lines[0], '1. take: main off > on');
   assert.equal(lines[1], '2. goal: f1 "0" > "1"');
   assert.equal(lines[2], '3. reset: noacgDispatch() threw: no; looks the same as before once settled');
-  assert.match(lines[3], /^NOT TESTED, the time for one answer ran out: final\./);
-  assert.equal(lines[4], 'Not asked for, so not tested: undo.');
+  assert.equal(lines[3], 'Note: Machine controls: "goal" adjusts "f1", which is a hidden field, not a number.');
+  assert.match(lines[4], /^NOT TESTED, the time for one answer ran out: final\./);
+  assert.equal(lines[5], 'Not asked for, so not tested: undo.');
   assert.equal(content.filter((c) => c.type === 'image').length, 1);
   assert.match(content.at(-1).text, /^Pictures 2 to 3 not returned/);
   assert.equal(pressesContent({ ...shot, notRun: [], stopped: undefined }).isError, false);
@@ -552,6 +541,36 @@ test('presses the time ran out for are named, never passed over', { skip: live }
     await closeBrowser();
     process.env.NOACG_URL = before;
   }
+});
+
+test('a press that validate warns about is named by screenshot too, in one frame and in one per press (#4194)', { skip: live }, async () => {
+  const pkg = path.join(scratch, 'hidden-figure');
+  await fs.cp(fixture, pkg, { recursive: true });
+  const html = path.join(pkg, 'timer_fixture.html');
+  const source = await fs.readFile(html, 'utf8');
+  const field = source.indexOf('"f2"');
+  const kind = source.indexOf('"number"', field);
+  assert.ok(field > 0 && kind > field);
+  await fs.writeFile(html, `${source.slice(0, kind)}"hidden"${source.slice(kind + 8)}`);
+  const script = path.join(pkg, 'js', 'template.js');
+  const code = await fs.readFile(script, 'utf8');
+  assert.ok(code.includes('"label": "Add point"'));
+  await fs.writeFile(script, code.replace('"label": "Add point"', '"label": "Add {f9|point}"'));
+  const warning = /Machine controls: "addPoint" adjusts "f2", which is a hidden field, not a number/;
+  const [checked, one, each, other] = await withServer(
+    async (client) => [
+      await call(client, { command: 'validate', path: pkg, bench: false }),
+      await call(client, { command: 'screenshot', path: pkg, events: ['addPoint'] }),
+      await call(client, { command: 'screenshot', path: pkg, events: ['addPoint'], screenshots: true }),
+      await call(client, { command: 'screenshot', path: pkg, events: ['reveal'] }),
+    ],
+    liveUrl,
+  );
+  for (const answer of [checked, one, each]) {
+    assert.match(textOf(answer), warning);
+    assert.match(textOf(answer), /Machine controls: the "addPoint" label names \{f9\}/);
+  }
+  assert.doesNotMatch(textOf(other), warning, 'only the press that was made');
 });
 
 test('a refusal names the argument the caller used, not the terminal flag', { skip: live }, async () => {

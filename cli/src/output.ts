@@ -90,7 +90,9 @@ export function flagNumber(args: ParsedArgs, key: string): number | undefined {
 }
 
 /** A refusal that is the user's to fix (exit 2). */
-export class UsageError extends Error {}
+import { UsageError } from './usageError.js';
+
+export { UsageError };
 
 export class Out {
   constructor(readonly json: boolean) {}

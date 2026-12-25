@@ -54,12 +54,19 @@
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
 //
+// An unpublished production that still holds the seed it started from follows only the fields
+// connected, or pointed at another value, since (`connectedSince`, #4066), one pointed back included
+// (`stillConnected`): connecting a field is the operator's act, while the seed never overwrites by
+// itself what is on air. The first change of any value makes the tree the production's, and every
+// bound field follows it again.
+//
 // The follow asks again at every pass: a refusal (an output that cannot read typed data yet, a
 // value the schema refuses) is said once per reason and tried again when anything changes.
 //
 // The follow is pure, and so is the restore given its read: scripts/typed-follow.test.mjs drives them.
 
 import { canonicalJson, isRecord, put, TYPED_FOLLOW_VERSION, type DeclaredRead, type TypedFollowMark, type TypedNode, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
+import type { ProductionBindings } from '../model/productionData.ts';
 import { mintOid, oidOf } from './commandRoads.ts';
 import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 
@@ -82,6 +89,25 @@ export interface TypedFollowIo {
   send: (graphic: string, typed: TypedValues) => Promise<boolean>;
   /** A follow the send refused (an invalid value, an output that cannot read typed data). */
   refused: (graphic: string, reason: string) => void;
+}
+
+/** Which of a production's connected fields read another path now than in `before`: the ones the
+ *  follow may send while the tree is still the untouched seed. A graphic with none is left out. */
+export function connectedSince(before: ProductionBindings | undefined, now: ProductionBindings | undefined): ProductionBindings {
+  const out: ProductionBindings = {};
+  for (const [graphic, fields] of Object.entries(now ?? {})) {
+    const was = entryOf(before, graphic);
+    const moved = Object.entries(fields).filter(([field, path]) => entryOf(was, field) !== path);
+    if (moved.length > 0) out[graphic] = Object.fromEntries(moved);
+  }
+  return out;
+}
+
+/** `before` without the fields that read another path in `now`, or none: once a field was moved it is
+ *  the operator's for as long as the seed is held, also when it is pointed back. */
+export function stillConnected(before: ProductionBindings | undefined, now: ProductionBindings | undefined): ProductionBindings {
+  const same = (graphic: string, field: string, path: string) => entryOf(entryOf(now, graphic), field) === path;
+  return Object.fromEntries(Object.entries(before ?? {}).map(([graphic, fields]) => [graphic, Object.fromEntries(Object.entries(fields).filter(([field, path]) => same(graphic, field, path)))]));
 }
 
 type Heard = readonly { graphic: string; msg: unknown; id?: number }[];

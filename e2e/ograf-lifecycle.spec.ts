@@ -560,3 +560,32 @@ test('imported credits made by the import road roll, take a new list on the next
   expect(await rows('roll')).toEqual(['Director', 'Alex Rivera', 'Producer', 'Sam Chen']);
   expect(await act(page, 'roll', 'dispose')).toEqual({ statusCode: 200 });
 });
+
+test('updateAction moves a data board to its new values, and skipAnimation lands it at once (#973)', async ({ page }) => {
+  await openRenderer(page, { board: { kind: 'design', id: 'ig34' } });
+  const figure = () => page.evaluate(() => graphicBody(document.querySelector('[data-key="board"]')!).querySelector('.infographic-bar-num')!.textContent);
+  expect(await act(page, 'board', 'load', { data: { f0: 'Reds | 40' }, renderType: 'realtime', renderCharacteristics: {} })).toEqual({ statusCode: 200 });
+  await act(page, 'board', 'playAction');
+  await page.clock.runFor(4_000);
+  expect(await figure()).toBe('40');
+  await act(page, 'board', 'updateAction', { data: { f0: 'Reds | 90' } });
+  await page.clock.runFor(160);
+  const middle = Number(await figure());
+  expect(middle).toBeGreaterThan(40);
+  expect(middle).toBeLessThan(90);
+  await page.clock.runFor(1_200);
+  expect(await figure()).toBe('90');
+  await act(page, 'board', 'updateAction', { data: { f0: 'Reds | 20' }, skipAnimation: true });
+  expect(await figure()).toBe('20');
+});
+
+test('an updateAction during the entrance lets the parts it does not draw arrive (#973)', async ({ page }) => {
+  await openRenderer(page, { days: { kind: 'design', id: 'ig37' } });
+  await act(page, 'days', 'load', { data: {}, renderType: 'realtime', renderCharacteristics: {} });
+  await act(page, 'days', 'playAction');
+  await page.clock.runFor(500);
+  await act(page, 'days', 'updateAction', { data: { f0: 'TOMORROW' } });
+  await page.clock.runFor(3_000);
+  const shown = await page.evaluate(() => [...graphicBody(document.querySelector('[data-key="days"]')!).querySelectorAll('.infographic-day')].map((el) => getComputedStyle(el).opacity));
+  expect(shown).toEqual(['1', '1', '1']);
+});

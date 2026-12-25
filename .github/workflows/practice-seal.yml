@@ -1,0 +1,30 @@
+# Prove in Firefox and WebKit that a practice page can send nothing to equipment
+# (scripts/practice-seal-engines.mjs). The browser suite proves it in Chromium on every change it
+# selects; this runs only for a pull request that changes the seal or the proof, or by hand.
+name: Practice seal
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app.html'
+      - 'src/control/practiceSeal.ts'
+      - 'scripts/practice-seal-engines.mjs'
+      - '.github/workflows/practice-seal.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps firefox webkit
+      - run: node scripts/practice-seal-engines.mjs firefox webkit

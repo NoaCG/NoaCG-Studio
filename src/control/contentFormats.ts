@@ -8,7 +8,8 @@
 //  - lines      tickers: one cell per row; a second cell joins with a tab, the ticker's
 //               unambiguous kicker separator. "|" is plain text (tk17 splits languages at it).
 //  - schedule   schedule boards: "Time | Programme"; a row missing either is flagged and
-//               written as-is, so the board drops it on air exactly as its parser does.
+//               written as-is, so the board drops it on air exactly as its parser does. The boards
+//               that draw "name | figure" lines read the same grammar (`TableCells`).
 //  - standings  standings boards: the first row IS the header (it names the columns), so its
 //               cells after the first become the headers field; both fields change together.
 //  - credits    end credits: "Role | Name", "# Heading", "Role:" for a role with no name yet,
@@ -38,7 +39,31 @@ export interface ListFormat {
   adapter: ListAdapter;
   main: string;
   headers?: string;
+  /** A schedule-grammar list that is not a schedule. Absent on a schedule board. */
+  cells?: TableCells;
 }
+
+/**
+ * What the two cells of a "name | figure" board hold: `numbers` draws to each figure, so a row
+ * without a number is not drawn (Seat Board, milestones), and `bars` also needs the text to start
+ * with it (the poll bars); `figures` shows it as
+ * typed, after the line's LAST "|" (Key Figures); `facts` may leave the first one empty (fact sheets).
+ *
+ * They share the `schedule` adapter, because the text they parse is the same. So a source is saved
+ * with that shape, and a page or server from before these boards were known reads it all the same.
+ * What differs is only what a preview flags and how a line splits.
+ */
+export type TableCells = 'numbers' | 'bars' | 'figures' | 'facts';
+
+/** Each board's own markup, from the runtime that draws its rows (templates/infographics/
+ *  dataRuntimes.ts, pack4/listRuntimes.ts). */
+const TABLE_ROWS: [string, TableCells][] = [
+  ['infographic-party', 'numbers'],
+  ['infographic-bar-label', 'bars'],
+  ['infographic-node-target', 'numbers'],
+  ['infographic-stat-label', 'figures'],
+  ['infographic-fact-term', 'facts'],
+];
 
 /** The first row a starter download carries, and the one a paste may repeat and have skipped.
  *  Lines have none, and standings use their own header row as content. */
@@ -76,6 +101,10 @@ export function listFormatFor(graphic: GraphicShape, fieldId: string): ListForma
   // scheduleRowsRuntimeJs (templates/infographics/dataRuntimes.ts) draws `.infographic-time`.
   if (graphic.type === 'infographic' && fieldId === 'f0' && js.includes('infographic-time')) {
     return { adapter: 'schedule', main: 'f0' };
+  }
+  if (graphic.type === 'infographic' && fieldId === 'f0' && js.includes("getElementById('f0')")) {
+    const cells = TABLE_ROWS.find(([mark]) => js.includes(`<span class="${mark}">`))?.[1];
+    if (cells) return { adapter: 'schedule', main: 'f0', cells };
   }
   // STANDINGS_RUNTIME_JS (templates/competition/results/shared.ts): rows in f2, headers in f3.
   if (graphic.type === 'results-board' && (fieldId === 'f2' || fieldId === 'f3') && js.includes('-row-cells')) {
@@ -182,6 +211,8 @@ function quotedCell(src: string, at: number): { text: string; end: number } | nu
 export interface FilledRow {
   text: string;
   problem?: string;
+  /** What the graphic does with a row that needs no correction. */
+  note?: string;
 }
 
 /** A list fill: the field values to write in one edit, and the rows for the preview. */
@@ -253,17 +284,18 @@ function contentRows(adapter: ListAdapter, cells: string[][]): { rows: string[][
   const lead = cells.findIndex((r) => trimRow(r).length > 0);
   const raw = lead < 0 ? [] : cells.slice(lead, lead + trimmed.length);
   // A header copied as one document line ("Time | Programme") is the header too.
-  if (header && trimmed.length > 0 && (sameRow(trimmed[0], header) || sameRow(splitPipes(trimmed[0], false), header))) {
+  if (header && trimmed.length > 0 && (sameRow(trimmed[0], header) || sameRow(splitPipes(trimmed[0]), header))) {
     return { rows: trimmed.slice(1), raw: raw.slice(1) };
   }
   return { rows: trimmed, raw };
 }
 
-/** A single cell written as the field's own line ("20:00 | News") splits at its pipes. */
-function splitPipes(row: string[], firstOnly: boolean): string[] {
+/** A single cell written as the field's own line ("20:00 | News") splits at its pipes, or only at
+ *  its first or last one. */
+function splitPipes(row: string[], only?: 'first' | 'last'): string[] {
   if (row.length !== 1 || !row[0].includes('|')) return row;
-  if (!firstOnly) return row[0].split('|').map((c) => c.trim());
-  const at = row[0].indexOf('|');
+  if (!only) return row[0].split('|').map((c) => c.trim());
+  const at = only === 'first' ? row[0].indexOf('|') : row[0].lastIndexOf('|');
   return [row[0].slice(0, at).trim(), row[0].slice(at + 1).trim()];
 }
 
@@ -286,15 +318,18 @@ export function fillList(format: ListFormat, cells: string[][]): ListFill {
   switch (format.adapter) {
     case 'lines':
       return finish(format, rows.map((r) => split(r, r.length, tickerRow(r))));
-    case 'schedule':
-      return finish(format, rows.filter((r) => r.length > 0).map((r) => scheduleRow(splitPipes(r, true))));
+    case 'schedule': {
+      const filled = rows.filter((r) => r.length > 0).map((r) => splitPipes(r, splitAt(format)));
+      const { cells } = format;
+      return finish(format, cells ? boardRows(filled, cells) : filled.map(scheduleRow));
+    }
     case 'credits':
       return finish(format, rows.map((r, i) => {
         const width = raw[i]?.length ?? r.length;
         return split(r, width, creditsRow(r, width));
       }));
     case 'standings':
-      return standings(format, rows.filter((r) => r.length > 0).map((r) => splitPipes(r, false)));
+      return standings(format, rows.filter((r) => r.length > 0).map((r) => splitPipes(r)));
   }
 }
 
@@ -314,6 +349,37 @@ function scheduleRow(row: string[]): FilledRow {
   const text = `${time} | ${programme}`.trim();
   if (time === '' || programme === '') return { text, problem: 'Needs a time and a programme' };
   if (time.includes('|')) return { text, problem: 'A time cannot contain |' };
+  if (rest.some((c) => c !== '')) return { text, problem: 'Only the first two cells are used' };
+  return { text };
+}
+
+/** Where a line of a schedule-grammar list splits in two. */
+const splitAt = (format: ListFormat): 'first' | 'last' => (format.cells === 'figures' ? 'last' : 'first');
+
+/** Words that stand over a column of figures or texts. */
+const HEADINGS = new Set(['value', 'figure', 'number', 'amount', 'text', 'fact', 'explanation', 'description', 'detail', 'details', 'arvo', 'luku', 'teksti', 'selite', 'värde', 'siffra', 'förklaring']);
+
+/** A board's rows. The first may be headings ("Party, Seats"): a board that draws numbers leaves
+ *  them out, any other shows them, so there they are flagged. */
+function boardRows(rows: string[][], cells: TableCells): FilledRow[] {
+  const numbers = cells === 'numbers' || cells === 'bars';
+  const digit = (row: string[]) => /\d/.test(row[1] ?? '');
+  return rows.map((row, i) => {
+    const made = boardRow(row, cells);
+    if (i > 0 || rows.length < 2 || !row[0] || !row[1] || digit(row)) return made;
+    if (numbers) return { text: made.text, note: 'not shown, as it has no number' };
+    const heading = HEADINGS.has(row[1].toLowerCase()) || (cells === 'figures' && rows.slice(1).every(digit));
+    return heading ? { text: made.text, problem: 'Shown as a row. Remove it if it is a heading' } : made;
+  });
+}
+
+function boardRow([name = '', figure = '', ...rest]: string[], cells: TableCells): FilledRow {
+  // A fact alone is a line without a term.
+  const text = cells === 'facts' && figure === '' ? name : `${name} | ${figure}`.trim();
+  if (cells !== 'facts' && (name === '' || figure === '')) return { text, problem: 'Needs a name and a figure' };
+  if (cells === 'figures' ? figure.includes('|') : name.includes('|')) return { text, problem: `The ${cells === 'figures' ? 'second' : 'first'} cell cannot contain |` };
+  if (cells === 'bars' && !/^[+-]?[.,]?\d/.test(figure)) return { text, problem: 'The second cell must start with a number' };
+  if (cells === 'numbers' && !/^[^\p{L}\d-]*\d/u.test(figure)) return { text, problem: 'The second cell must be a number' };
   if (rest.some((c) => c !== '')) return { text, problem: 'Only the first two cells are used' };
   return { text };
 }
@@ -365,7 +431,8 @@ export function starterRows(format: ListFormat, values: Record<string, string>):
         return tab > 0 ? [l.slice(0, tab).trim(), l.slice(tab + 1).trim()] : [l];
       });
     case 'schedule':
-      return [header!, ...lines.filter((l) => l !== '').map((l) => splitPipes([l], true))];
+      // A board of names and figures has no header of its own, which it would draw as a row.
+      return [...(format.cells ? [] : [header!]), ...lines.filter((l) => l !== '').map((l) => splitPipes([l], splitAt(format)))];
     case 'standings': {
       const columns = (values[format.headers!] ?? '').split('|').map((c) => c.trim()).filter((c) => c !== '');
       return [[STANDINGS_NAME, ...columns], ...lines.filter((l) => l !== '').map((l) => l.split('|').map((c) => c.trim()))];
@@ -424,8 +491,14 @@ export function scalarFields(graphic: GraphicShape, descriptors: FieldDescriptor
 }
 
 /** The data template, filled with the values the cue holds now (its defaults where unset). */
+export function scalarTemplateRows(fields: FieldDescriptor[], values: Record<string, string>): string[][] {
+  return [[...SCALAR_HEADER], ...fields.map((d) => [d.key, d.label, values[d.key] ?? String(d.defaultValue ?? '')])];
+}
+
+/** The data template as a CSV file. */
 export function scalarTemplateCsv(fields: FieldDescriptor[], values: Record<string, string>): string {
-  return serializeCsv([...SCALAR_HEADER], fields.map((d) => [d.key, d.label, values[d.key] ?? String(d.defaultValue ?? '')]));
+  const [head, ...rows] = scalarTemplateRows(fields, values);
+  return serializeCsv(head, rows);
 }
 
 /** One diagnosis of a data template; `row` is the file's own row number, 1-based. */
@@ -490,15 +563,38 @@ export function parseScalarCsv(text: string, fields: FieldDescriptor[]): { value
   return { values, problems };
 }
 
+/** How spreadsheets write a number, each with the mark that groups its thousands. */
+const NUMBER_FORMS: [RegExp, RegExp | null][] = [
+  [/^\d+(?:\.\d+)?$/, null], // 39.4
+  [/^(?![1-9]\d{0,2},\d{3}$)\d+,\d+$/, null], // 39,4
+  [/^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/, /[ \u00a0\u202f]/g], // 1 234,5
+  [/^[1-9]\d{0,2}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/, /,/g], // 1,234.5
+  [/^[1-9]\d{0,2}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})$/, /\./g], // 1.234,5
+];
+
+/**
+ * A cell as the text of a plain number ("39.4"), or null when it is none. A spreadsheet exports a
+ * number the way it shows it, in its own language and with its percent sign. A lone comma before
+ * exactly three digits ("1,234") is a thousand in English and a decimal in Finnish, so it is refused.
+ */
+function numberText(raw: string): string | null {
+  const text = raw.trim();
+  if (Number.isFinite(Number(text))) return text;
+  const minus = /^[-\u2212]/.test(text);
+  const digits = text.slice(/^[-+\u2212]/.test(text) ? 1 : 0, text.endsWith('%') ? -1 : undefined).trim();
+  const form = NUMBER_FORMS.find(([reads]) => reads.test(digits));
+  if (!form) return null;
+  const plain = (form[1] ? digits.replace(form[1], '') : digits).replace(',', '.');
+  return minus ? `-${plain}` : plain;
+}
+
 /** The value a field takes from a cell, or null when its type cannot hold it. Empty clears.
  *  Shared with the Sheet reader (sheetSource.ts), so a Sheet cell and a template row read alike. */
 export function valueFor(field: FieldDescriptor, raw: string): string | null {
   if (raw.trim() === '') return '';
   switch (field.kind) {
-    case 'number': {
-      const n = Number(raw.trim());
-      return Number.isFinite(n) ? raw.trim() : null;
-    }
+    case 'number':
+      return numberText(raw);
     case 'toggle': {
       const v = raw.trim().toLowerCase();
       if (v === '1' || v === 'true') return '1';

@@ -23,7 +23,7 @@ first commit rather than starting as a paragraph here or in the parent.
 ## The categories
 
 
-- **lowerThirds/** - lt01…lt72 (six ids retired 2026-08-28, never re-minted) plus the
+- **lowerThirds/** - lt01…lt78 (six ids retired 2026-08-28, never re-minted) plus the
   ls01…ls41 SPECIALIST pack -> `lowerThirds/AGENTS.md`
 - **infoCards/** - card01…card71, the standard contract's other line-based family ->
   `infoCards/AGENTS.md`
@@ -34,7 +34,7 @@ first commit rather than starting as a paragraph here or in the parent.
 - **scoreboards/** - sb01…sb25, the sports boards and `shared/matchClock.ts` ->
   `scoreboards/AGENTS.md`
 - **cornerBug/** - bug01…bug36, the IDENTITY family -> `cornerBug/AGENTS.md`
-- **infographics/** - ig01…ig39, where every motion is MEASURED -> `infographics/AGENTS.md`
+- **infographics/** - ig01…ig46, where every motion is MEASURED -> `infographics/AGENTS.md`
 - **importedDesign/** - imp01 + svg01, the user's own artwork and the BEHAVIOUR pilot ->
   `importedDesign/AGENTS.md`
 - **audience/** - what the people watching sent in, five forms -> `audience/AGENTS.md`

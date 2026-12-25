@@ -5,6 +5,7 @@
 // integration seam for a future provider adapter, but this template needs no provider and
 // remains fully operable through ordinary SPX fields and the generated control page.
 
+import { CLAMP_TRIM_CSS, REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { AnimData, AnimStep } from '../../blocks/animData';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -176,8 +177,8 @@ function queueNotification(payload) {
   return 0;
 }
 
-// Called only by the authored end of the Out timeline. Replay and SNAP settling suppress
-// lifecycle calls, so neither can accidentally consume an item.
+// Called once an exit ends: by the authored end of the Out timeline, or by the snap that cuts it
+// short. Replay and settling suppress lifecycle calls, so neither can accidentally consume an item.
 function notificationDidExit() {
   notificationActive = false;
   if (!notificationQueue.length) return;
@@ -251,8 +252,7 @@ ${
 }
 
 .stream-notification-mask {
-  min-width: 0;                    /* let text shrink inside grid and flex layouts */
-  overflow: hidden;                /* reveal motion stays inside the card */
+${REVEAL_MASK_CSS}
 }
 
 .stream-notification-message {
@@ -260,7 +260,7 @@ ${
   -webkit-box-orient: vertical;    /* stack the clamped lines vertically */
   -webkit-line-clamp: 2;           /* keep the event compact */
   line-clamp: 2;                   /* standard spelling */
-  overflow: hidden;                /* hide text beyond the clamp */
+${CLAMP_TRIM_CSS}
   overflow-wrap: break-word;       /* unbroken handles never escape */
 }
 

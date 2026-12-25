@@ -17,6 +17,7 @@
 # relay-log.previous.jsonl and the graphics start clean. The log file's modified time says when a
 # relay last ran: a running relay renews it at least every minute.
 # relay-port.txt holds the port, so a second start opens the relay that is already running.
+# Only this computer is answered, and only this package's own pages may send: see Test-Allowed.
 
 param([int]$Port = 8787)
 $ErrorActionPreference = 'Stop'
@@ -165,7 +166,7 @@ $types = @{
   '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.gif' = 'image/gif'
   '.webp' = 'image/webp'; '.svg' = 'image/svg+xml'; '.avif' = 'image/avif'
   '.woff2' = 'font/woff2'; '.woff' = 'font/woff'; '.ttf' = 'font/ttf'; '.otf' = 'font/otf'
-  '.webm' = 'video/webm'; '.mp4' = 'video/mp4'; '.txt' = 'text/plain; charset=utf-8'
+  '.webm' = 'video/webm'; '.mp4' = 'video/mp4'; '.txt' = 'text/plain; charset=utf-8'; '.csv' = 'text/csv'
 }
 
 function Send-Json($ctx, $obj, $status) {
@@ -207,6 +208,14 @@ function Get-RowsAfter($after) {
   return $rows.GetRange($low, [Math]::Min(500, $rows.Count - $low))
 }
 
+# This relay is for one computer: only it is answered. Only this package's own pages may
+# press; a program that is not a browser sends no Origin and is let through.
+function Test-Allowed($request) {
+  if (-not [Net.IPAddress]::IsLoopback($request.RemoteEndPoint.Address)) { return $false }
+  $origin = $request.Headers['Origin']
+  return $request.HttpMethod -ne 'POST' -or -not $origin -or $origin -eq "http://$($request.UserHostName)"
+}
+
 $fresh = [DateTime]::MinValue
 while ($listener.IsListening) {
   try {
@@ -222,7 +231,9 @@ while ($listener.IsListening) {
   } catch { break }
   try {
     $path = $ctx.Request.Url.AbsolutePath
-    if ($path -eq '/relay/ping') {
+    if (-not (Test-Allowed $ctx.Request)) {
+      Send-Json $ctx @{ error = 'only for this computer' } 403
+    } elseif ($path -eq '/relay/ping') {
       Send-Json $ctx @{ ok = $true; v = 1; head = $script:head; log = Get-LogId; folder = $folder }
     } elseif ($path -eq '/relay/head') {
       Send-Json $ctx @{ head = $script:head; log = Get-LogId }
@@ -252,6 +263,8 @@ while ($listener.IsListening) {
         if (-not $ct) { $ct = 'application/octet-stream' }
         $bytes = [IO.File]::ReadAllBytes($full)
         $ctx.Response.ContentType = $ct
+        # An operator page belongs to nobody else's page.
+        if ($full -match '(controller|controlpanel)\.html$') { $ctx.Response.AddHeader('X-Frame-Options', 'SAMEORIGIN') }
         $ctx.Response.ContentLength64 = $bytes.Length
         $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
         $ctx.Response.Close()

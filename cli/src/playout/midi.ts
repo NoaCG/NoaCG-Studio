@@ -19,10 +19,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { seaModule } from './audio/tools.js';
-import { SendBucket, SendGate } from './osc.js';
-import { encodeMidiMessage, MidiError, usage } from './midiMessage.js';
-import type { MidiMessageWire, MidiRequestWire } from './protocol.js';
-import type { MidiSendResult, WorkerReply, WorkerRequest } from './midiWorker.js';
+import type { SendBucket } from './osc.js';
+import { MidiError } from './midiMessage.js';
+import { MidiSending, type MidiDriver, type MidiSendResult } from './midiSending.js';
+import type { WorkerReply, WorkerRequest } from './midiWorker.js';
 
 /** How long a request waits for the MIDI process to start: a press briefly, so no cue fires long
  *  after it, and a read of the outputs, which the page makes ahead of any press, longer. Only the
@@ -34,16 +34,6 @@ export const MIDI_PORTS_START_MS = 3000;
 export const MIDI_STUCK_MS = 10_000;
 /** How long a started MIDI process may take to answer. */
 export const MIDI_ANSWER_MS = 1000;
-const MAX_PORT_NAME = 200;
-
-/** Read the body of `POST /midi`. */
-export function readMidiRequest(raw: Record<string, unknown>): MidiRequestWire {
-  const sendId = typeof raw.sendId === 'string' ? raw.sendId.trim() : '';
-  if (!sendId || sendId.length > 200) throw usage('Every MIDI send needs a send id.');
-  if (typeof raw.port !== 'string' || !raw.port.trim() || raw.port.length > MAX_PORT_NAME) throw usage('No MIDI output given.');
-  encodeMidiMessage(raw.message);
-  return { sendId, port: raw.port, message: raw.message as MidiMessageWire };
-}
 
 /** Start the MIDI process: the exe again, or this package's own entry for it. */
 function startWorker(): ChildProcess {
@@ -166,40 +156,9 @@ export class MidiProcess {
   }
 }
 
-export type MidiOutcome = { ok: true; value: { to: string; bytes: number } } | { ok: false; error: MidiError };
-
-export class MidiSender {
-  private readonly gate: SendGate<MidiOutcome>;
-
-  constructor(private readonly driver: Pick<MidiProcess, 'ports' | 'send' | 'close'> = new MidiProcess(), bucket?: SendBucket) {
-    this.gate = new SendGate(Date.now, bucket ?? new SendBucket(Date.now));
-  }
-
-  ports(): Promise<string[]> {
-    return this.driver.ports();
-  }
-
-  /** Send one message, or answer the outcome of the first request that carried this send id. */
-  send(request: MidiRequestWire): Promise<MidiOutcome & { repeat?: true }> {
-    return this.gate.send(
-      request.sendId,
-      () => this.run(request),
-      () => ({ ok: false, error: new MidiError('Too many MIDI sends at once. Nothing was sent.', 'refused') }),
-    );
-  }
-
-  close(): void {
-    this.driver.close();
-  }
-
-  private async run(request: MidiRequestWire): Promise<MidiOutcome> {
-    try {
-      const bytes = encodeMidiMessage(request.message);
-      const r = await this.driver.send(request.port, bytes);
-      if (r.sent === true) return { ok: true, value: { to: request.port, bytes: bytes.length } };
-      return { ok: false, error: new MidiError(r.error, r.sent === 'maybe' ? 'uncertain' : 'refused') };
-    } catch (e) {
-      return { ok: false, error: e instanceof MidiError ? e : new MidiError(String(e), 'uncertain') };
-    }
+/** The sender over this computer's MIDI driver. */
+export class MidiSender extends MidiSending {
+  constructor(driver: MidiDriver = new MidiProcess(), bucket?: SendBucket) {
+    super(driver, bucket);
   }
 }

@@ -29,7 +29,11 @@
 // covers: src/backend/username.ts, src/components/teams/useNamedMembers.ts
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
 // covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
+// covers: supabase/migrations/0194_team_designs_unnamed_at.sql, supabase/migrations/0195_team_designs_prune.sql, supabase/migrations/0197_team_designs_keep_unnamed.sql, supabase/migrations/0198_team_designs_unused_30_days.sql
+// ONE READ FOR A PAGE'S TEAMS (#4318): the describe before it.
+// covers: supabase/migrations/0192_team_overview.sql
 
+import { execFileSync, execSync } from 'node:child_process';
 import { publishProduction } from '../_publish';
 import { closeScene, isLocalStack, lastTexts, openProduction, openScene, pageCues, run, serverState, setSwitch, type Scene } from './_five';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
@@ -1471,6 +1475,59 @@ test.describe('team designs: one copy of each design per production', () => {
   });
 });
 
+/** A signed-in client without a page. */
+async function signedInClient(email: string, password: string): Promise<{ sb: SupabaseClient; userId: string }> {
+  // The build mark this build's pages send (src/backend/supabase.ts), so 0115's guard admits the writes.
+  const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1' } } });
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return { sb, userId: data.user.id };
+}
+
+// team_overview (0192) must answer exactly what the policies let each account read with a plain select,
+// in every relation a person can have to a team.
+test.describe('the one read of a page\'s teams', () => {
+  test.skip(!haveCreds || !haveTeammateCreds, 'needs the configured account and its teammate');
+
+  test('answers each account the rows its plain selects do: owner, member, outsider, left, signed out', async () => {
+    const [{ sb: anna, userId: annaId }, { sb: ben, userId: benId }] = await Promise.all([signedInClient(E2E_EMAIL, E2E_PASSWORD), signedInClient(E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD)]);
+    /** Both reads agree; answers what this account sees of the team under test. */
+    const seen = async (sb: SupabaseClient, team: string) => {
+      const [overview, teams, members, productions] = await Promise.all([
+        sb.rpc('team_overview'),
+        sb.from('teams').select('id, name, join_code, owner_id, created_at').order('created_at'),
+        sb.from('team_members').select('team_id, user_id, display_name, role, joined_at').order('joined_at'),
+        sb.from('team_productions').select('id, team_id, updated_at, updated_by').order('created_at'),
+      ]);
+      for (const answer of [overview, teams, members, productions]) expect(answer.error).toBeNull();
+      expect(overview.data).toEqual({ teams: teams.data, members: members.data, productions: productions.data });
+      const held = overview.data as { teams: { id: string }[]; members: { team_id: string }[]; productions: { team_id: string }[] };
+      return [held.teams.filter((t) => t.id === team).length, held.members.filter((m) => m.team_id === team).length, held.productions.filter((p) => p.team_id === team).length];
+    };
+    const { data: made, error } = await anna.from('teams').insert({ name: `E2E team 4318 ${Date.now()}` }).select('id, join_code').single();
+    expect(error).toBeNull();
+    const team = made as { id: string; join_code: string };
+    try {
+      // An owner whose own join failed still sees the team; nobody else does.
+      expect(await seen(anna, team.id)).toEqual([1, 0, 0]);
+      expect(await seen(ben, team.id)).toEqual([0, 0, 0]);
+      expect((await anna.rpc('team_join', { p_code: team.join_code, p_display_name: 'Anna' })).error).toBeNull();
+      expect((await anna.from('team_productions').insert({ id: crypto.randomUUID(), team_id: team.id, doc: { name: 'Seed' }, updated_by: annaId })).error).toBeNull();
+      expect(await seen(anna, team.id)).toEqual([1, 1, 1]);
+      expect(await seen(ben, team.id)).toEqual([0, 0, 0]);
+      expect((await ben.rpc('team_join', { p_code: team.join_code, p_display_name: 'Ben' })).error).toBeNull();
+      expect(await seen(ben, team.id)).toEqual([1, 2, 1]);
+      expect((await ben.from('team_members').delete().eq('team_id', team.id).eq('user_id', benId)).error).toBeNull();
+      expect(await seen(ben, team.id)).toEqual([0, 0, 0]);
+      expect(await seen(anna, team.id)).toEqual([1, 1, 1]);
+      const signedOut = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false } });
+      expect((await signedOut.rpc('team_overview')).error?.code).toBe('42501');
+    } finally {
+      await anna.from('teams').delete().eq('id', team.id);
+    }
+  });
+});
+
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, docs/work-specs/live-publishing/evidence/fix-2615.md).
 // The real functions of 0124 on the stack, two accounts writing random edits over compare-and-swap,
 // and a reader holding older versions. The oracle is G4's own `diff` (src/backend/unitPatch.ts), not
@@ -1481,14 +1538,7 @@ test.describe('a refused team save reads only what changed', () => {
 
   test('random edits by two writers: every read rebuilds the record and names only what changed', async () => {
     test.setTimeout(60_000);
-    const client = async (email: string, password: string): Promise<{ sb: SupabaseClient; userId: string }> => {
-      // The build mark this build's pages send (src/backend/supabase.ts), so 0115's guard admits the writes.
-      const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1' } } });
-      const { data, error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      return { sb, userId: data.user.id };
-    };
-    const [{ sb: anna, userId: annaId }, { sb: ben }] = await Promise.all([client(E2E_EMAIL, E2E_PASSWORD), client(E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD)]);
+    const [{ sb: anna, userId: annaId }, { sb: ben }] = await Promise.all([signedInClient(E2E_EMAIL, E2E_PASSWORD), signedInClient(E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD)]);
     const { data: made, error: teamError } = await anna.from('teams').insert({ name: `E2E team 2615 ${Date.now()}` }).select('id, join_code').single();
     expect(teamError).toBeNull();
     const team = made as { id: string; join_code: string };
@@ -1588,6 +1638,105 @@ test.describe('a refused team save reads only what changed', () => {
     } finally {
       await anna.from('team_productions').delete().eq('id', id);
       await anna.from('teams').delete().eq('id', team.id);
+    }
+  });
+});
+
+// THE STORED DESIGNS (#2648, migrations 0195 to 0198), against the real functions: a put removes only
+// what nothing has named for 30 days, and nothing before 1 February 2027; it refuses only a production
+// whose named designs are above the ceiling.
+test.describe('the stored designs of a team production', () => {
+  test.skip(!haveCreds || !haveServiceKey || !isLocalStack(), 'ages stored designs with the service key: local stack only');
+
+  test('a put removes only the designs nothing has named for 30 days, and the ceiling never costs a named one', async () => {
+    const admin = createClient(ownBackendUrl(), serviceRoleKey(), { auth: { persistSession: false } });
+    const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1', 'x-noacg-team-designs': '1' } } });
+    const { data: signedIn, error } = await sb.auth.signInWithPassword({ email: E2E_EMAIL, password: E2E_PASSWORD });
+    if (error) throw error;
+    const { data: team, error: teamError } = await sb.from('teams').insert({ name: `E2E team 2648 ${Date.now()}` }).select('id, join_code').single();
+    expect(teamError).toBeNull();
+    const id = crypto.randomUUID();
+    type Row = { name: string; body: unknown; bytes: number; unnamed_at: string | null; created_at?: string };
+    const rows = async (): Promise<Row[]> => (await admin.from('team_production_designs').select('name, body, bytes, unnamed_at').eq('production_id', id)).data as Row[];
+    const names = async () => (await rows()).map((r) => r.name).sort();
+    const put = (html: string) => sb.rpc('team_designs_put', { p_id: id, p_bodies: [{ html }] });
+    const stored = async (html: string): Promise<string> => {
+      const answer = await put(html);
+      expect(answer.error).toBeNull();
+      return (answer.data as string[])[0];
+    };
+    /** The same design, as if it had been left or measured otherwise. */
+    const rewrite = async (name: string, change: Partial<Row>) => {
+      const row = (await rows()).find((r) => r.name === name)!;
+      await admin.from('team_production_designs').delete().eq('production_id', id).eq('name', name);
+      expect((await admin.from('team_production_designs').insert({ production_id: id, ...row, ...change })).error).toBeNull();
+    };
+    try {
+      expect((await sb.rpc('team_join', { p_code: (team as { join_code: string }).join_code, p_display_name: 'Anna' })).error).toBeNull();
+      expect((await sb.from('team_productions').insert({ id, team_id: (team as { id: string }).id, doc: { graphics: [] }, updated_by: signedIn.user.id })).error).toBeNull();
+      const [a, b] = [await stored('a'), await stored('b')];
+      expect((await admin.from('team_productions').update({ doc: { graphics: [{ id: 'g1', designRef: a }] } }).eq('id', id)).error).toBeNull();
+
+      // The unnamed design is dated, the named and the new one are not.
+      const c = await stored('c');
+      expect((await rows()).filter((r) => r.unnamed_at === null).map((r) => r.name).sort()).toEqual([a, c].sort());
+
+      // Two days on, all stay. The named one loses its date, and so does one put again.
+      const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
+      for (const name of [a, b, c]) await rewrite(name, { unnamed_at: old });
+      expect(await stored('c')).toBe(c);
+      expect(await names()).toEqual([a, b, c].sort());
+      expect((await rows()).filter((r) => r.unnamed_at === null).map((r) => r.name).sort()).toEqual([a, c].sort());
+
+      // 30 days run from the last use: a design the record named until this save has no date after it.
+      const record = (ref: string) => admin.from('team_productions').update({ doc: { graphics: [{ id: 'g1', designRef: ref }] } }).eq('id', id);
+      await rewrite(a, { unnamed_at: old });
+      expect((await record(b)).error).toBeNull();
+      expect((await rows()).find((r) => r.name === a)?.unnamed_at).toBeNull();
+      // And one it names again loses its date at that save, with no put.
+      await rewrite(a, { unnamed_at: old });
+      expect((await record(a)).error).toBeNull();
+      expect((await rows()).find((r) => r.name === a)?.unnamed_at).toBeNull();
+
+      // What goes, at a put on a day the removal is on, and on the day before it. Each runs the shipped
+      // function with its first day replaced, in a transaction rolled back.
+      const db = execSync(`docker ps --filter name=supabase_db_${process.env.NOACG_STACK_PROJECT ?? ''} --format '{{.Names}}'`).toString().trim().split('\n')[0];
+      expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
+      const left = (from: string): string[] => {
+        const sql = `begin;
+          do $x$ declare f text := pg_get_functiondef('public.team_designs_put(uuid, jsonb)'::regprocedure); begin
+            if position('''2027-02-01 00:00+00''' in f) = 0 then raise exception 'the first day is not where this test looks'; end if;
+            execute replace(f, '''2027-02-01 00:00+00''', '''${from}''');
+          end $x$;
+          update public.team_production_designs set unnamed_at = now() - interval '31 days' where production_id = '${id}' and name in ('${a}', '${b}');
+          update public.team_production_designs set unnamed_at = now() - interval '29 days' where production_id = '${id}' and name = '${c}';
+          select set_config('request.jwt.claims', '{"sub":"${signedIn.user.id}","role":"authenticated"}', true) is null;
+          select cardinality(public.team_designs_put('${id}', '[{"html":"new"}]')) = 0;
+          select 'left ' || string_agg(name, ' ') from public.team_production_designs where production_id = '${id}' and name in ('${a}', '${b}', '${c}');
+          rollback;`;
+        const out = execFileSync('docker', ['exec', '-i', db, 'psql', '-U', 'postgres', '-d', 'postgres', '-X', '-tAq', '-v', 'ON_ERROR_STOP=1'], { input: sql }).toString();
+        return /^left (.*)$/m.exec(out)![1].split(' ').sort();
+      };
+      expect(left('2026-01-01 00:00+00')).toEqual([a, c].sort());
+      expect(left('2999-01-01 00:00+00')).toEqual([a, b, c].sort());
+
+      // However large, what nothing names never refuses a put.
+      await rewrite(b, { bytes: 450_000_000, unnamed_at: old, created_at: old });
+      const d = await stored('d');
+      expect(await names()).toEqual([a, b, c, d].sort());
+
+      // A save sent as several puts counts as one: what the earlier ones stored is in the sum.
+      const g = await stored('g');
+      await rewrite(g, { bytes: 400_000_000 });
+      expect((await put('f')).error?.message).toContain('too large to save together');
+      await admin.from('team_production_designs').delete().eq('production_id', id).eq('name', g);
+
+      // Named designs above 400 MB: the put is refused in words, and they stay.
+      await rewrite(a, { bytes: 400_000_000 });
+      expect((await put('f')).error?.message).toContain('too large to save together');
+      expect(await names()).toEqual([a, b, c, d].sort());
+    } finally {
+      await admin.from('teams').delete().eq('id', (team as { id: string }).id);
     }
   });
 });

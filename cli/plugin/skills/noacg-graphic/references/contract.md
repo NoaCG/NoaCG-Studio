@@ -76,6 +76,12 @@ window.SPXGCTemplateDefinition = {
   input-only value lives in a holder `<div id="fN" class="noacg-data-source">` hidden by a CSS
   RULE (never an inline `style="display:none"` - the editor clears inline styles).
 - All `DataFields` values are STRINGS on the wire.
+- **A list the user keeps in a spreadsheet**: `<meta name="noacg-data-file" content="results.csv"
+  data-rows="f3" data-header="f4">` in the `<head>` makes the package follow that CSV file beside
+  the html. Its rows fill `f3` (one per line, cells joined by ` | `) and its headings after the
+  first fill `f4` (optional) at load, Play and Update. A missing or half-saved file leaves the last
+  good rows. The user saves the sheet as CSV there and presses Update; write no reader of your own.
+  An OGraf renderer sends its own values instead.
 
 ## 3. The four globals (the lifecycle)
 

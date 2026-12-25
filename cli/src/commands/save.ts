@@ -49,6 +49,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient, type BridgeValidation } from '../bridgeClient.js';
 import { durationProblem } from '../cueDuration.js';
+import { leftToDo, showRowsProblem } from '../showRows.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { explainFailure, isRefusal, planDelivery, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type DeliveryPlan, type ProductionRequest } from '../auth.js';
@@ -87,6 +88,8 @@ export interface SaveOutcome {
   graphics?: SavedGraphic[];
   /** The production the same delivery made, when one was asked for - or added to (`added`). */
   production?: { id: string; name: string; url: string; added?: true };
+  /** What the user still does in the new production: test or allow device cues, choose files. */
+  leftToDo?: string[];
   /** With a production: how the operator takes it to air, for the player when it was named. */
   nextSteps?: OnAirSteps;
   /** The operation the delivery went under; the same command again resumes it. */
@@ -145,7 +148,7 @@ export interface SaveOptions {
 
 /** The refusal every entrance gives before it starts a browser. */
 export function notLoggedIn(origin: string): string {
-  return `Not logged in to ${origin} - run \`noacg login\` first (or set NOACG_AGENT_KEY). No account? Zip the package and use the studio's Import door.`;
+  return `Not logged in to ${origin} - run \`noacg login\` first (or set NOACG_AGENT_KEY). No account? \`noacg pack <packages> --name "<show>" --out <new folder>\` writes a folder that goes on air in OBS or vMix without one.`;
 }
 
 /** The usage problem with these arguments, or null - checked before any browser starts. */
@@ -186,7 +189,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   const found = await resolveKey(origin);
   if (!found) return { ok: false, reason: 'not-logged-in', error: notLoggedIn(origin) };
 
-  const prepared: Array<Prepared & { type: string; item: string; fields: string[]; ownReader: boolean; validation: BridgeValidation }> = [];
+  const prepared: Array<Prepared & { type: string; item: string; fields: string[]; ownReader: boolean; sheetFields?: Record<string, string[]>; validation: BridgeValidation }> = [];
   const failures: NonNullable<SaveOutcome['failures']> = [];
   for (const input of inputs) {
     const { bytes, fileName } = await readPackageInput(input);
@@ -209,7 +212,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     }
     const origin = { tool: 'noacg-cli', version: cliVersion(), item: itemIdentity(template) };
     const doc = await bridge.graphicDoc(template, { name, ...(opts.folder ? { folder: opts.folder } : {}), origin });
-    prepared.push({ input, name, doc, type: template.type, item: origin.item, fields: template.fields.map((f) => f.field), ownReader: template.js.includes(LIVE_DATA_OPEN), validation });
+    prepared.push({ input, name, doc, type: template.type, item: origin.item, fields: template.fields.map((f) => f.field), ownReader: template.js.includes(LIVE_DATA_OPEN), ...(opts.production?.sheets && (await bridge.rundownTakes()).includes('sheets') ? { sheetFields: await bridge.sheetFields(template) } : {}), validation });
   }
   const single = inputs.length === 1 ? failures[0]?.validation : undefined;
   if (failures.length) {
@@ -227,14 +230,14 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   if (opts.production) {
     const twice = names.find((n, i) => names.indexOf(n) !== i);
     if (twice) return { ok: false, reason: 'invalid', error: `Not saved - two graphics are both named "${twice}"; a production tells its graphics apart by name. Rename one (its definition's name).`, ...reports };
-    const stray = opts.production.cues?.find((c) => !names.includes(c.graphic));
+    const stray = opts.production.cues?.find((c) => c.graphic !== undefined && !names.includes(c.graphic));
     if (stray) return { ok: false, reason: 'invalid', error: `Not saved - the rundown cues "${stray.graphic}", which is not one of: ${names.map((n) => `"${n}"`).join(', ')}.`, ...reports };
-    const handover = handoverProblem(opts.production, opts.production.cues, names) ?? (await durationProblem(opts.production.cues, bridge));
+    const handover = handoverProblem(opts.production, opts.production.cues, names) ?? (await durationProblem(opts.production.cues, bridge)) ?? (await showRowsProblem(opts.production, bridge));
     if (handover) return { ok: false, reason: 'invalid', error: `Not saved - ${handover}`, ...reports };
   }
   const session: Session = { origin, key: found.key, log };
   if (!opts.production) return deliverSet(session, prepared, opts, reports);
-  const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item, ...(opts.production!.bindings ? { fields: p.fields, ...(p.ownReader ? { ownReader: true as const } : {}) } : {}) }));
+  const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item, ...(opts.production!.bindings ? { fields: p.fields, ...(p.ownReader ? { ownReader: true as const } : {}), ...(p.sheetFields ? { sheetFields: p.sheetFields } : {}) } : {}) }));
   const ask = async (): Promise<DeliveryPlan | SaveOutcome | null> => {
     try {
       return await planDelivery(origin, found.key, planned, opts.production!, opts.repeat, filesOf(docs));
@@ -258,7 +261,8 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     if (!opts.plan && !opts.repeat) return deliverSet(session, prepared, opts, reports);
     return { ok: false, reason: 'no-plan', error: `The NoaCG at ${origin} cannot ${opts.plan ? 'say what a save would do' : 'update the graphics of a production in a save'} yet. Nothing was saved.`, ...reports };
   }
-  if (opts.plan) return { ok: !plan.refused, plan, ...(plan.refused ? { reason: plan.graphics.some((g) => g.action === 'ask') ? 'already-there' as const : 'refused' as const, error: plan.refused } : {}), ...reports };
+  const todo = opts.plan && plan.production.isNew ? leftToDo(opts.production) : [];
+  if (opts.plan) return { ok: !plan.refused, plan, ...(todo.length ? { leftToDo: todo } : {}), ...(plan.refused ? { reason: plan.graphics.some((g) => g.action === 'ask') ? 'already-there' as const : 'refused' as const, error: plan.refused } : {}), ...reports };
   if (plan.refused) {
     const asking = plan.graphics.some((g) => g.action === 'ask');
     return { ok: false, reason: asking ? 'already-there' : 'refused', error: `Not saved: ${plan.refused}${asking ? ' Run the save again with --update or --again.' : ''}`, plan, ...reports };
@@ -294,7 +298,7 @@ async function updateSet(session: Session, prepared: Prepared[], opts: SaveOptio
   let outcome: SaveOutcome = { ok: true, graphics: [], production: { id, name, url, added: true }, ...reports };
   if (adding.length) {
     const names = new Set(adding.map((i) => prepared[i].name));
-    const cues = request.cues?.filter((c) => names.has(c.graphic));
+    const cues = request.cues?.filter((c) => c.graphic === undefined || names.has(c.graphic));
     const layers = request.layers?.filter((_, i) => names.has(prepared[i].name));
     const { cues: _cues, layers: _layers, ...rest } = request;
     const adds: ProductionRequest = { ...rest, ...(layers?.length ? { layers } : {}), ...(cues?.length ? { cues } : {}) };
@@ -404,11 +408,14 @@ async function deliverSet({ origin, key, log }: Session, prepared: Prepared[], o
       ...reports,
     };
   }
+  // An earlier delivery answered again: the user may have done some of it since.
+  const todo = sent.replayed ? [] : leftToDo(opts.production ?? {});
   const outcome: SaveOutcome = {
     ok: true,
     ...(graphics.length === 1 ? { id: graphics[0].id, url: graphics[0].url, name: graphics[0].name } : {}),
     graphics,
     ...(sent.production ? { production: sent.production } : {}),
+    ...(sent.production && todo.length ? { leftToDo: todo } : {}),
     operationId,
     replayed: Boolean(sent.replayed),
     receipt: sent.receipt,
@@ -535,7 +542,7 @@ export function describeReports(outcome: SaveOutcome): string[] {
 /** What a finished save says to a person, in the terminal and in the MCP tool. */
 export function describeSave(outcome: SaveOutcome): string[] {
   if (outcome.ok && outcome.replaced) return describeReplace(outcome);
-  if (outcome.plan) return [...(outcome.ok ? [] : [outcome.error ?? 'Not saved.']), ...describePlan(outcome.plan), 'Nothing was saved.'];
+  if (outcome.plan) return [...(outcome.ok ? [] : [outcome.error ?? 'Not saved.']), ...describePlan(outcome.plan), ...(outcome.leftToDo ?? []), 'Nothing was saved.'];
   if (outcome.ok && outcome.updated) return describeUpdate(outcome);
   if (!outcome.ok || !outcome.receipt) {
     const lines = (outcome.failures ?? []).map((f) => `${f.input}:\n${describeValidation(f.validation)}`);
@@ -581,6 +588,7 @@ export function describeSave(outcome: SaveOutcome): string[] {
   if (outcome.receipt.nextAction) lines.push(outcome.receipt.nextAction);
   lines.push(`Operation ${outcome.receipt.operationId}.`);
   if (outcome.brief) lines.push(outcome.brief === 'kept' ? 'The brief was kept for review: this account allows NoaCG to use its data to improve NoaCG.' : 'The brief was not kept for review.');
+  lines.push(...(outcome.leftToDo ?? []));
   // The steps are the operator's: the save itself publishes and airs nothing.
   if (outcome.nextSteps) lines.push(...describeOnAir(outcome.nextSteps), 'The production link opens it ready to run; nothing is published or on air until the operator does that.');
   // Said as it is: the save takes nothing to air, but a published production's open page puts a new
@@ -611,7 +619,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
   }
   if (plan.cues.length) {
     const place = plan.position ? (plan.position.beside === null ? '' : ` ${plan.position.place === 'last' ? 'after the last cue' : 'before the first cue'} "${plan.position.beside}"`) : '';
-    lines.push(`${count(plan.cues.length, 'new cue')}${place}: ${plan.cues.map((c) => `"${c.label}"${c.duration === undefined ? '' : ` (out after ${c.duration} s)`}`).join(', ')}`);
+    lines.push(`${count(plan.cues.length, 'new cue')}${place}: ${plan.cues.map((c) => `"${c.label}"${c.duration === undefined ? '' : ` (out after ${c.duration} s)`}${c.needs === 'file' ? ' (file to choose)' : c.needs ? ' (locked until the user tests or allows it)' : ''}`).join(', ')}`);
   }
   lines.push(...notDone(plan));
   if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);
@@ -622,7 +630,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
     const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
     lines.push(`Storage: ${mb(used)} of ${mb(limit)} MB used, and this adds ${adds ? `at most ${mb(adds)} MB` : 'nothing'}.${used + adds > limit ? ' That does not fit: make the files smaller.' : ''}`);
   }
-  if (!plan.refused) lines.push('Off air: a save takes nothing, stops nothing and publishes nothing.');
+  if (!plan.refused) lines.push(production.published ? 'A save takes nothing and stops nothing. The outputs show it when the production is next published: Publish changes, or at once when automatic updates are on.' : 'Off air: a save takes nothing, stops nothing and publishes nothing.');
   return lines;
 }
 
@@ -637,7 +645,7 @@ function describeUpdate(outcome: SaveOutcome): string[] {
   if (graphics.length) lines.push('Added as new cues, Off:', ...graphics.map(line));
   if (kept.length) lines.push('Already this version, left as they were:', ...kept.map((g) => `${line(g)}${g.edited ? ' (edited in the studio since)' : ''}`));
   lines.push(...(outcome.leftOut ?? []));
-  if (updated.length) lines.push('Nothing on air changed. The outputs show a new version when the production is next published, and a graphic already on air keeps its frame until its next Take.');
+  if (updated.length) lines.push('Nothing on air changed. The outputs show a new version when the production is next published: Publish changes, or at once when automatic updates are on. A graphic already on air keeps its frame until its next Take.');
   return lines;
 }
 

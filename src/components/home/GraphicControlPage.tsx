@@ -3,6 +3,7 @@ import SoundsControls from '../SoundsControls';
 import { applySound } from '../../blocks/soundEdit';
 import { saveAs } from 'file-saver';
 import { useRouter } from '../../app/router';
+import { usePageTitle } from '../../app/pageTitle';
 import { graphicById, newEntry, updateGraphic, type ControlEntry, type GraphicDoc } from '../../model/library';
 import { keptWrite } from '../../model/keptWrite';
 import {
@@ -98,6 +99,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   const navigate = useRouter((s) => s.navigate);
   const requestSwitch = useSaveUi((s) => s.requestSwitch);
   const [doc, setDoc] = useState<GraphicDoc | null>(() => graphicById(id));
+  usePageTitle(doc?.name || 'Graphic');
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<string | null>(null);

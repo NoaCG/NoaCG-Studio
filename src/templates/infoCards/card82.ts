@@ -13,6 +13,7 @@
 // The number is typed once per graphic and never repainted, so it is deliberately NOT under the
 // numerals contract (docs/DESIGN_LANGUAGE.md §1: that rule is for figures that change on air).
 
+import { MASKED_ONE_LINE_TRIM_CSS } from '../shared/revealMask';
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { maskLine, maskLines } from '../shared/standard';
 import { defineCardVariant } from './shared';
@@ -94,7 +95,7 @@ ${maskLines([maskLine('info-card', o, 2, 'info-card-detail', '        ')])}
   max-width: calc(300px * var(--scale));  /* a marker's whole budget - past this it ellipsises */
   white-space: nowrap;  /* one line (the shorthand, for older engines) */
   text-wrap: nowrap;  /* one line - the longhand that actually beats the category's balance */
-  overflow: hidden;  /* with the two rules around it, this is what makes the ellipsis appear */
+${MASKED_ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;  /* an over-long index is cut honestly rather than pushing the bill */
   font-size: calc(168px * var(--scale) * var(--type-scale));  /* poster scale - the marker IS the composition */
   font-weight: 700;  /* a heavy stroke, since the fill is taken away */

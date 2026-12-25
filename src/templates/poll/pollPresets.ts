@@ -17,6 +17,7 @@
 //   .poll (root, opacity:0) → .poll-box → .poll-mask > #f0 (question) · .poll-cue (the badge)
 //     → #poll-rows (the option rows, rendered by pollRebuild) → .poll-foot > #f2
 
+import { MASK_PARK } from '../shared/revealMask';
 import type { AnimPresetId } from '../../model/wizard';
 import type { AnimPreset, PresetConfig } from '../lowerThirds/animPresets';
 
@@ -49,7 +50,7 @@ function buildInTimeline() {
     { opacity: 0, y: 22 },
     { opacity: 1, y: 0, duration: 0.5 / animSpeed, ease: easeIn });
   tl.fromTo('#f0',                                // the question slides up from behind its mask
-    { yPercent: 110 },
+    { yPercent: ${MASK_PARK} },
     { yPercent: 0, duration: 0.55 / animSpeed, ease: easeIn }, '-=0.25');
   tl.fromTo('.poll-cue',                          // the VOTE NOW badge pops in last
     { scale: 0.8, opacity: 0 },

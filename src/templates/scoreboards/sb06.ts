@@ -39,7 +39,7 @@ export const sb06: TemplateVariant = defineScoreboardVariant(
   () => ({
     // Structure: [leaning cap] [colour bar + LAL 88] [colour bar + BOS 84] [Q4 / 2:41 tile].
     html: `    <!-- Sport Scorebug: sport slab — leaning cap, two colour-barred team codes, countdown tile. -->
-    <div class="scoreboard-box">
+    <div class="scoreboard-box" data-stage-strip>
       <!-- The accent cap — the leaning slab edge that also serves as the flag marker. -->
       <div class="scoreboard-accent"></div>
       <!-- Team A: the club colour is the bar the code sits on. -->

@@ -521,6 +521,15 @@ export const PALETTES: Palette[] = [
   // Arcade (the cabinet screen: a near-black violet ground and a neon rim)
   { id: 'neon-cyan', name: 'Cyan',        styleTags: ['arcade'], accent: '#00f0ff', text: '#e8f7ff', textDim: 'rgba(232,247,255,0.72)', panel: 'rgb(18, 11, 46)' },
   { id: 'insert-coin', name: 'Hot pink',    styleTags: ['arcade'], accent: '#ff3d9a', text: '#fff6e0', textDim: 'rgba(255,246,224,0.72)', panel: 'rgb(16, 8, 28)' },
+  // Colour as the surface: six grounds that are neither near-black nor paper, each the default of
+  // one of the shape designs lt73-lt78. The accent is measured against the panel, both ways round,
+  // because these designs print the panel colour on an accent fill.
+  { id: 'tomato',   name: 'Cream on red', styleTags: ['minimal'], accent: '#ffe9c9', text: '#fff6e6', textDim: 'rgba(255,246,230,0.88)', panel: 'rgb(196, 48, 26)' },
+  { id: 'daybreak', name: 'Coral on plum', styleTags: ['minimal'], accent: '#ff7350', text: '#fff1e2', textDim: 'rgba(255,205,170,0.92)', panel: 'rgb(59, 18, 64)' },
+  { id: 'wine-pink', name: 'Wine on pink', styleTags: ['minimal'], accent: '#b01557', text: '#5a0f33', textDim: 'rgba(90,15,51,0.86)', panel: 'rgb(255, 194, 217)' },
+  { id: 'ultramarine', name: 'Blue on sand', styleTags: ['editorial'], accent: '#2430c9', text: '#141a5e', textDim: 'rgba(20,26,94,0.84)', panel: 'rgb(241, 230, 207)' },
+  { id: 'pitlane',  name: 'Blue on white', styleTags: ['sport'], accent: '#1550e8', text: '#0b1b4a', textDim: 'rgba(11,27,74,0.82)', panel: 'rgb(244, 247, 251)' },
+  { id: 'lagoon',   name: 'White on turquoise', styleTags: ['sticker'], accent: '#ffffff', text: '#04211d', textDim: 'rgba(4,33,29,0.86)', panel: 'rgb(25, 205, 185)' },
 ];
 
 export function paletteById(id: string): Palette {

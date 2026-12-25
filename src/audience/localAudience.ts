@@ -22,6 +22,7 @@
 
 import { libraryAccount } from '../model/accountScope.ts';
 import { uuid } from '../model/id.ts';
+import { pageLocal, pageName } from '../model/practicePage.ts';
 import { QUESTION_LIMITS, isQuestionId } from '../model/questions.ts';
 import { cleanWord, type WordTally } from '../model/wordCloud.ts';
 import { CHAT_VOTES_MAX, CHAT_VOTE_ALLOWANCE_MS, firstPerVoter, latestPerVoter, type ChatVote, type ChatVoteOutcome } from './chatVotes.ts';
@@ -205,7 +206,7 @@ function ownersOf(owners: Owners, held: object): Owners {
 export function readInbox(): { store: InboxStore; writable: boolean; marks: DeleteMarks; owners: Owners } {
   const empty = () => ({ store: {}, writable: true, marks: {}, owners: {} });
   try {
-    const raw = globalThis.localStorage?.getItem(LOCAL_INBOX_KEY);
+    const raw = pageLocal()?.getItem(LOCAL_INBOX_KEY);
     if (!raw) return empty();
     const parsed = JSON.parse(raw) as { v?: unknown; inbox?: unknown; deleted?: unknown; owners?: unknown } | null;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty();
@@ -234,13 +235,13 @@ export function readInbox(): { store: InboxStore; writable: boolean; marks: Dele
 function writeInbox(store: InboxStore, marks?: DeleteMarks, owners?: Owners): boolean {
   try {
     const current = readInbox();
-    if (!globalThis.localStorage || !current.writable) return false;
+    if (!pageLocal() || !current.writable) return false;
     const deleted = marks ?? current.marks;
     const kept = ownersOf(owners ?? current.owners, store);
     const envelope: Record<string, unknown> = { v: LOCAL_INBOX_VERSION, inbox: store };
     if (Object.keys(deleted).length > 0) envelope.deleted = deleted;
     if (Object.keys(kept).length > 0) envelope.owners = kept;
-    globalThis.localStorage.setItem(LOCAL_INBOX_KEY, JSON.stringify(envelope));
+    pageLocal().setItem(LOCAL_INBOX_KEY, JSON.stringify(envelope));
     return true;
   } catch {
     return false;
@@ -426,7 +427,7 @@ interface RoomsRead {
  *  only: it is shared with the next read of the same text. */
 function readRooms(): RoomsRead {
   try {
-    const raw = globalThis.localStorage?.getItem(LOCAL_ROOM_KEY);
+    const raw = pageLocal()?.getItem(LOCAL_ROOM_KEY);
     if (!raw) return { rooms: {}, writable: true, owners: {} };
     if (lastRead?.raw === raw) return lastRead.result;
     const result = parseRooms(raw);
@@ -455,13 +456,13 @@ function writeRooms(rooms: Record<string, unknown>, owners: Owners): void {
   const kept = ownersOf(owners, rooms);
   const envelope: Record<string, unknown> = { v: LOCAL_ROOM_VERSION, rooms };
   if (Object.keys(kept).length > 0) envelope.owners = kept;
-  globalThis.localStorage.setItem(LOCAL_ROOM_KEY, JSON.stringify(envelope));
+  pageLocal().setItem(LOCAL_ROOM_KEY, JSON.stringify(envelope));
 }
 
 function writeRoom(showId: string, room: Room, owner: string | undefined): boolean {
   try {
     const { rooms, writable, owners } = readRooms();
-    if (!globalThis.localStorage || !writable) return false;
+    if (!pageLocal() || !writable) return false;
     writeRooms({ ...rooms, [showId]: room }, stampOwner(owners, showId, showId in rooms, owner));
     return true;
   } catch {
@@ -474,7 +475,7 @@ function writeRoom(showId: string, room: Room, owner: string | undefined): boole
  *  there is one tab, and it runs as it is. */
 async function withRoomLock(run: () => void): Promise<void> {
   const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-  if (locks) await locks.request(LOCAL_ROOM_KEY, async () => run());
+  if (locks) await locks.request(pageName(LOCAL_ROOM_KEY), async () => run());
   else run();
 }
 
@@ -518,7 +519,7 @@ export async function forgetKeptAudience(showIds: readonly string[], unmark: rea
   if (showIds.length === 0) return;
   const run = () => {
     const { rooms, writable: roomWritable, owners } = readRooms();
-    if (!globalThis.localStorage || !roomWritable || !showIds.some((id) => id in rooms)) return;
+    if (!pageLocal() || !roomWritable || !showIds.some((id) => id in rooms)) return;
     const next = { ...rooms };
     for (const id of showIds) delete next[id];
     try {
@@ -582,7 +583,7 @@ export async function sweepOrphanedAudience(
   }
   const run = () => {
     const { rooms, writable: roomWritable, owners: roomOwners } = readRooms();
-    if (!roomWritable || !globalThis.localStorage || !ownsAny(roomOwners)) return;
+    if (!roomWritable || !pageLocal() || !ownsAny(roomOwners)) return;
     const fromRooms = orphaned(roomOwners, rooms);
     const nextOwners = adopt(roomOwners);
     if (fromRooms.length === 0 && !adopted(roomOwners, nextOwners)) return;
@@ -662,7 +663,7 @@ export async function adoptForTeam(showIds: readonly string[]): Promise<void> {
   if (writable && showIds.some((id) => owners[id] && owners[id].by !== TEAM_OWNER)) writeInbox(store, undefined, retag(owners));
   const run = () => {
     const { rooms, writable: roomWritable, owners: roomOwners } = readRooms();
-    if (!roomWritable || !globalThis.localStorage || !showIds.some((id) => roomOwners[id] && roomOwners[id].by !== TEAM_OWNER)) return;
+    if (!roomWritable || !pageLocal() || !showIds.some((id) => roomOwners[id] && roomOwners[id].by !== TEAM_OWNER)) return;
     try {
       writeRooms(rooms, retag(roomOwners));
     } catch {
@@ -848,7 +849,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
     if (!options.showId || !locks) return Promise.resolve().then(run);
     // The lock covers what the write replaces: every production's room is one stored value, so
     // two productions changing at once in two tabs would otherwise undo each other.
-    return locks.request(LOCAL_ROOM_KEY, async () => run()) as Promise<T>;
+    return locks.request(pageName(LOCAL_ROOM_KEY), async () => run()) as Promise<T>;
   };
 
   const backend: LocalAudience = {

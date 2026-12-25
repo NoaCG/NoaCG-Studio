@@ -17,6 +17,18 @@ usernames, no internal names, nothing about how the program is built.
 
 ## Unreleased
 
+The Bridge window now also says that vMix and OBS on this computer connect by themselves. Before, it
+only told you to enter the address of a CasparCG server.
+
+## 0.18.0 - 2026-12-24
+
+On Windows, NoaCG Bridge can now read an Excel, CSV or text file on this computer for your graphics,
+and again each time it is saved. Firefox can then link a file too, and Chrome and Edge no longer ask for
+permission again after a reload. The NoaCG page that uses this follows shortly after this release: you
+then press Local file… in Connect data… as before, and choose the file in the window the Bridge opens.
+The Bridge reads only files chosen in that window, up to 1 MB, and never changes them. This has not been
+tried yet with a workbook open in Excel, or with a file on another computer.
+
 On a slow disk, vMix could refuse a Take right after a clip with a level or a fade, with "Bridge could
 not confirm the saved vMix setup". Play next could stop for the same reason. Both now go on while
 the Bridge saves.

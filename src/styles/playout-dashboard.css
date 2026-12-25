@@ -1351,6 +1351,9 @@ span.pd-mv-name { cursor: default; }
    surface says it. Amber, not red: this is a state to act on, not a fault. */
 .pd-actions-help { margin: 2px 0 8px; font-size: 11px; line-height: 1.5; }
 .pd-unsent-note { color: var(--accent); font-weight: 600; }
+.pd-locked-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 0 14px 8px; color: var(--accent); }
+.pd-locked-line button { padding: 2px 0; border: 0; background: none; color: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.pd-locked-message { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 /* …and the one note on this surface that IS a fault: a value the graphic could not fit. */
 .pd-over-note { color: var(--danger); font-weight: 600; }
 .pd-verb.pd-unsent { border-color: var(--accent); color: var(--text); position: relative; }
@@ -2669,6 +2672,10 @@ span.pd-mv-name { cursor: default; }
 .pd-rundown .pd-tag.osc-sent { color: #e9d5ff; box-shadow: inset 0 0 0 1px rgba(192, 132, 252, 0.75); font-variant-numeric: tabular-nums; }
 .pd-rundown .pd-tag.osc-warn { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(246, 166, 35, 0.7); }
 .pd-rundown .pd-tag.osc-owed { color: #1a1030; background: #c084fc; }
+/* THE NAME STAYS READABLE beside them (#4342): the name shrinks to 84px and then the tags give way,
+   down to `NO COM…`, their tooltips saying the rest. */
+.pd-rundown .pd-cue:has(> [class*='pd-tag osc-']) > .pd-cue-label { flex-shrink: 100; min-width: 84px; }
+.pd-rundown .pd-cue > [class*='pd-tag osc-'] { flex: 0 1 auto; min-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-osc-flash {
   position: absolute;
   inset: -1px;

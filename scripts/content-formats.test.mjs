@@ -26,6 +26,8 @@ const {
   tableRows,
 } = await import('../src/control/contentFormats.ts');
 const { parseDelimited } = await import('../src/model/csv.ts');
+const { barsRuntimeJs, milestoneRuntimeJs, scheduleRowsRuntimeJs, seatBarsRuntimeJs, statListRuntimeJs } = await import('../src/templates/infographics/dataRuntimes.ts');
+const { factRowsRuntimeJs, recapRowsRuntimeJs } = await import('../src/templates/infographics/pack4/listRuntimes.ts');
 
 const LINES = { adapter: 'lines', main: 'f0' };
 const SCHEDULE = { adapter: 'schedule', main: 'f0' };
@@ -122,6 +124,82 @@ test('schedule: document lines already in the field format split at the first pi
   // The starter header written as one document line is the header too.
   assert.equal(fillList(SCHEDULE, pastedCells('Time | Programme\n20:00 | News')).values.f0, '20:00 | News');
   assert.equal(fillList(CREDITS, pastedCells('Role | Name\nHost | Ann')).values.f0, 'Host | Ann');
+});
+
+// ── "name | figure" boards (#4314) ─────────────────────────────────────────
+
+/** The rows a board's own runtime draws from its text: the visible words of each. */
+function drawnRows(js, text) {
+  const made = { innerHTML: '' };
+  const byId = { f0: { textContent: text }, 'infographic-rows': made, 'infographic-bars': made };
+  const document = { readyState: 'complete', getElementById: (id) => byId[id] ?? null, addEventListener() {}, querySelector: () => null };
+  new Function('document', `
+    function igNumberSource(t) { return String(t); }
+    function igReadNumber(t) { return parseFloat(String(t).replace(/[^0-9.+-]/g, '')); }
+    function igNumberText(n) { return String(n); }
+    ${js}`)(document);
+  return made.innerHTML.split('<div class="infographic-row').slice(1).map((r) => r.replace(/^[^>]*>/, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+}
+
+const BOARDS = {
+  'Seat Board': [seatBarsRuntimeJs(), 'numbers'],
+  'a poll board': [barsRuntimeJs(), 'bars'],
+  milestones: [milestoneRuntimeJs(), 'numbers'],
+  'Key Figures': [statListRuntimeJs(), 'figures'],
+  'a fact sheet': [factRowsRuntimeJs(), 'facts'],
+};
+const board = (name) => ({ type: 'infographic', template: { js: BOARDS[name][0] } });
+
+test('a board of names and figures takes a two-column table, told by its own runtime (#4314)', () => {
+  for (const [name, [, cells]] of Object.entries(BOARDS)) {
+    assert.deepEqual(listFormatFor(board(name), 'f0'), { ...SCHEDULE, cells }, name);
+    assert.equal(listFormatFor(board(name), 'f1'), null, name);
+  }
+  assert.deepEqual(listFormatFor({ type: 'infographic', template: { js: scheduleRowsRuntimeJs() } }, 'f0'), SCHEDULE);
+  assert.equal(listFormatFor({ type: 'infographic', template: { js: recapRowsRuntimeJs() } }, 'f0'), null);
+});
+
+test('a bar board reads party and seats: headings are said not to show, and a row it cannot draw is flagged (#4314)', () => {
+  for (const [name, wanted] of [['Seat Board', 'The second cell must be a number'], ['a poll board', 'The second cell must start with a number']]) {
+    const format = listFormatFor(board(name), 'f0');
+    const fill = fillList(format, pastedCells(tsv([['Party', 'Seats'], ['Centre', '28'], ['Greens', ''], ['Left', 'tbc'], ['A | B', '4'], ['Right', '19', 'note']])));
+    assert.deepEqual(fill.rows.map((r) => r.problem ?? null), [null, null, 'Needs a name and a figure', wanted, 'The first cell cannot contain |', 'Only the first two cells are used']);
+    assert.equal(fill.rows[0].note, 'not shown, as it has no number');
+    assert.deepEqual(drawnRows(BOARDS[name][0], fill.values.f0.replace('A | B | 4\n', '')), ['Centre 28', 'Right 19'], name);
+    // A heading with a number in it would be drawn as a party.
+    assert.equal(fillList(format, [['Party', 'Seats 2026'], ['Centre', '28']]).rows[0].problem, wanted);
+    // What a page or server that does not know these boards writes from the same Sheet draws the same.
+    const older = fillList(SCHEDULE, [['Party', 'Seats'], ['Centre', '28'], ['Greens', '']]).values.f0;
+    assert.deepEqual(drawnRows(BOARDS[name][0], older), ['Centre 28'], name);
+  }
+  const problem = (name, figure) => fillList(listFormatFor(board(name), 'f0'), [['A', figure]]).rows[0].problem ?? null;
+  assert.deepEqual(['€12', '<5', '1,000', '52 %'].map((f) => problem('Seat Board', f)), [null, null, null, null]);
+  assert.ok(problem('Seat Board', '-3'), 'no party has fewer than no seats');
+  assert.ok(problem('a poll board', '€12') && problem('a poll board', '<5'), 'the poll bars read a figure from its start');
+  assert.equal(problem('a poll board', '52 %'), null);
+});
+
+test('Key Figures and fact sheets show their figures as typed, and flag a heading they would show (#4314)', () => {
+  const figures = listFormatFor(board('Key Figures'), 'f0');
+  const fill = fillList(figures, [['Revenue', '€4.21bn'], ['Chair', 'Ann Lee'], ['EBIT | adjusted', '€612m'], ['Split', '1 | 2'], ['Staff', '']]);
+  assert.deepEqual(fill.rows.map((r) => r.problem ?? null), [null, null, null, 'The second cell cannot contain |', 'Needs a name and a figure']);
+  assert.deepEqual(drawnRows(BOARDS['Key Figures'][0], fill.values.f0).slice(0, 3), ['Revenue €4.21bn', 'Chair Ann Lee', 'EBIT | adjusted €612m']);
+  assert.match(fillList(figures, [['Metric', 'Result'], ['Revenue', '€4bn']]).rows[0].problem, /if it is a heading/);
+
+  const sheet = listFormatFor(board('a fact sheet'), 'f0');
+  const facts = fillList(sheet, [['Founded', '1921'], ['A fact alone', ''], ['', 'Another one'], ['Motto', 'Now | then']]);
+  assert.deepEqual(facts.rows.map((r) => r.problem ?? null), [null, null, null, null]);
+  assert.deepEqual(drawnRows(BOARDS['a fact sheet'][0], facts.values.f0), ['Founded 1921', 'A fact alone', 'Another one', 'Motto Now | then']);
+  assert.match(fillList(sheet, [['Term', 'Explanation'], ['Founded', '1921']]).rows[0].problem, /if it is a heading/);
+});
+
+test('the starter rows of a board of names and figures are its own rows, and fill back to them (#4314)', () => {
+  for (const [name, text] of [['Seat Board', 'Centre | 28\nGreens | 19'], ['Key Figures', 'EBIT | adjusted | €612m\nStaff | 18,400'], ['a fact sheet', 'Founded | 1921\nA fact alone']]) {
+    const format = listFormatFor(board(name), 'f0');
+    const csv = starterCsv(format, { f0: text });
+    assert.equal(parseDelimited(csv, ',').length, 2, `${name}: no header, which the board would draw`);
+    assert.equal(fillList(format, parseDelimited(csv, ',')).values.f0, text, name);
+  }
 });
 
 // ── standings ───────────────────────────────────────────────────────────────
@@ -296,6 +374,11 @@ test('duplicate, unknown and incompatible rows are diagnosed and never redirecte
   assert.match(said, /f2 \(Round\) cannot hold "three"/);
   assert.match(said, /f3 \(Live\) cannot hold "maybe"/);
   assert.match(said, /f4 \(Stage\) cannot hold "quarter"/);
+});
+
+test('a number as a spreadsheet writes it fills its field', () => {
+  const { values } = parseScalarCsv('Field ID;Label;Value\nf2;Round;39,4 %\n', FIELDS);
+  assert.equal(values.f2, '39.4');
 });
 
 test('a blank file is every mapping missing, never a command to clear every field', () => {

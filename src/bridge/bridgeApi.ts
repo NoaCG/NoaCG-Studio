@@ -7,13 +7,15 @@
 // Everything here is the code the studio itself runs - the type registry, `publishGate`, the
 // runtime bench, `composeDocument`, the exporters, the importer, the control generator - so an
 // external agent is validated by the deployment it will save into, never by a copy. The page
-// holds no account, no key and no store; it answers questions about bytes it was handed.
+// holds no account and no key; it answers questions about bytes it was handed. `overlayPackage`
+// alone writes to the browser's store, for the length of one export: the CLI's own throwaway one.
 //
 // PROTOCOL: `hello()` reports `{channel, v}` - the player-host idiom (one spec module, a numeric
 // version on the wire, additive fields never bump, a breaking change bumps). A CLI refuses a `v`
 // it does not speak with an upgrade message rather than half-working - the pack format's posture,
 // because a human can act on it.
 
+import { contentHash } from '../model/contentHash';
 import JSZip from 'jszip';
 import { parseAnimData } from '../blocks/animData';
 import { spxSteps } from '../blocks/animMachine';
@@ -33,9 +35,14 @@ import { newGraphicDoc, type GraphicDocBase, type GraphicOrigin } from '../model
 import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
 import { importZipTemplate, type ImportedTemplateResult } from '../model/importTemplate';
 import { definitionUnreadable, replaceDefinitionInHtml } from '../model/spxDefinition';
+import { SHOW_ROW_KINDS } from '../model/deliveredCues';
+import { sheetFields } from '../control/deliveredSheets';
 import type { SpxTemplate } from '../model/types';
-import { paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
-import { packGraphicEntry, type PackGraphicFile } from '../packs/graphicsPack';
+import { PALETTES, paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
+import { installPack, packGraphicEntry, parsePack, type PackGraphicFile } from '../packs/graphicsPack';
+import { hydrateDurableStore } from '../model/durableStore';
+import { deleteGraphics } from '../model/library';
+import { deleteShow, type Show } from '../model/shows';
 import { composeDocument } from '../preview/composeDocument';
 import { ANIMATION_MARK_OPEN } from '../templates/lowerThirds/animPresets';
 import { convertToDataRegion } from '../templates/shared/standard';
@@ -268,11 +275,18 @@ export interface ScaffoldResult {
   mapping?: SvgMapping;
 }
 
+/** An id the caller named, or a refusal that lists the real ones: the wizard's own lookups answer an
+ *  unknown id with their first entry, which reads as if the choice had been taken. */
+function known(what: string, id: string, all: readonly { id: string }[]): string {
+  if (all.some((x) => x.id === id)) return id;
+  throw new Error(`"${id}" is not a ${what}. Use one of: ${all.map((x) => x.id).join(', ')}.`);
+}
+
 function styleOptions(style: ScaffoldStyle | undefined): WizardOptions {
   if (!style) return {};
   const o: WizardOptions = {};
-  if (style.palette) o.palette = paletteById(style.palette);
-  if (style.fontId) o.fontId = style.fontId;
+  if (style.palette) o.palette = paletteById(known('palette', style.palette, PALETTES));
+  if (style.fontId) o.fontId = known('font', style.fontId, FONTS);
   if (style.zone) o.zone = style.zone;
   if (style.sizeScale) o.sizeScale = style.sizeScale;
   if (style.typeScale) o.typeScale = style.typeScale;
@@ -355,7 +369,7 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     const design = neutralDesignFor(type);
     if (!design) {
       throw new Error(
-        `The "${type.id}" type has no neutral scaffold yet (its category "${type.structure.category}" builds with its own assembler). ` +
+        `The "${type.id}" type has no neutral scaffold. ` +
           `Start from one of its designs instead: ${type.designs.map((d) => d.id).join(', ')}.`,
       );
     }
@@ -664,6 +678,46 @@ export function packEntry(template: SpxTemplate, opts: { name?: string; layer?: 
   return packGraphicEntry(template, opts);
 }
 
+/** The production with cue ids made from what each cue is, not from this install. The operator page
+ *  finds what is on air by them after a restart, so a show written again must keep them. */
+function withStableCueIds(show: Show): Show {
+  const names = new Map(show.graphics.map((g) => [g.id, g.name]));
+  const cues = show.cues ?? [];
+  // Exact, whatever the script it is written in: two cues must never share or swap an id.
+  const called = (cue: (typeof cues)[number]) => [names.get(cue.sourceId), cue.label].map((part) => encodeURIComponent(part ?? '')).join('/');
+  const taken = new Map<string, number>();
+  let json = JSON.stringify(show);
+  for (const cue of cues) {
+    // Cues that share a name are told apart by their values, so their order may change.
+    const shared = cues.some((other) => other !== cue && called(other) === called(cue));
+    const key = shared ? `${called(cue)}/${contentHash(JSON.stringify(cue.values))}` : called(cue);
+    const n = (taken.get(key) ?? 0) + 1;
+    taken.set(key, n);
+    json = json.split(JSON.stringify(cue.id)).join(JSON.stringify(`cue/${key}/${n}`));
+  }
+  return JSON.parse(json) as Show;
+}
+
+/** A pack file as the folder the studio's HTML overlay production export writes: every graphic, the
+ *  operator page with the rundown, and the launcher that runs them on one computer with no account
+ *  (export/localControl.ts). Installed and exported by the studio's own code, then taken back out. */
+export async function overlayPackage(packJson: string): Promise<{ zipBase64: string; notices: string[] }> {
+  const { pack, error } = parsePack(packJson);
+  if (!pack) throw new Error(error ?? 'That file is not a NoaCG graphics pack.');
+  const { buildShowZipFor, CONTROLLER_TARGET } = await import('../export/showExport');
+  await hydrateDurableStore();
+  // Every graphic a copy of its own: one already delivered here would be pooled, then deleted below.
+  const show = await installPack({ ...pack, graphics: pack.graphics.map(({ origin: _origin, ...g }) => g) });
+  try {
+    const notices: string[] = [];
+    const zip = await buildShowZipFor(withStableCueIds(show), CONTROLLER_TARGET, { onNotice: (line) => notices.push(line) });
+    return { zipBase64: await zip.generateAsync({ type: 'base64' }), notices };
+  } finally {
+    deleteShow(show.id);
+    deleteGraphics(show.graphics.flatMap((g) => (g.graphicId ? [g.graphicId] : [])));
+  }
+}
+
 /** The library record for a template (model/graphicDoc.ts - the same shape the studio saves). */
 export function graphicDoc(
   template: SpxTemplate,
@@ -687,6 +741,10 @@ export function sheetCues(template: SpxTemplate, bytes: Uint8Array<ArrayBuffer>,
 export function timesCues(): true {
   return true;
 }
+
+/** What a delivered rundown may hold here beside graphics (model/deliveredCues.ts). A deployment from
+ *  before one of these would drop it without a word, so the CLI asks first. */
+export const rundownTakes = (): string[] => [...SHOW_ROW_KINDS, 'devices', 'sheets'];
 
 // ── Community packs (docs/work-specs/community-packs/spec.md AC-12) ──────────
 
@@ -722,9 +780,12 @@ export const bridgeApi = {
   readPackage,
   exportPackage,
   packEntry,
+  overlayPackage,
   graphicDoc,
   sheetCues,
   timesCues,
+  rundownTakes,
+  sheetFields: (template: SpxTemplate) => sheetFields({ type: template.type, template }),
   communityCheck,
   ografHost,
   hostTagFor,

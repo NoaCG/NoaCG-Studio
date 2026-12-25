@@ -6,6 +6,7 @@
 // Stat-with-a-bar shape: rebuildInfographic() formats the figures and sets the bar percent.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
+import { GOAL_CAPTION, TOTAL_RAISED } from './boardWords';
 import { defineInfographicVariant } from './shared';
 
 export const ig05: TemplateVariant = defineInfographicVariant(
@@ -181,6 +182,10 @@ export const ig05: TemplateVariant = defineInfographicVariant(
       ],
 
       numberStyle: true,
+      words: {
+        f2: TOTAL_RAISED,
+        f3: { title: GOAL_CAPTION.title, en: 'Goal: {n}', fi: 'Tavoite: {n}', sv: 'Mål: {n}' },
+      },
 
       // rebuildInfographic(): thousand-separate the figures, write the footer lines,
       // and set the bar's percent — the count-up preset animates from there.
@@ -204,7 +209,7 @@ function rebuildInfographic() {
 
   // Footer: the raised figure on the left, the dim goal line on the right.
   document.getElementById('infographic-sub').textContent = '€' + totalText;
-  document.getElementById('infographic-goal').textContent = 'Goal: €' + formatThousands(goal);
+  document.getElementById('infographic-goal').textContent = igWordWith('f3', '€' + formatThousands(goal));
 
   // Progress: clamp to the 0-100 track (a bar can never under- or overfill).
   var percent = goal > 0 ? Math.max(0, Math.min(100, (total / goal) * 100)) : 0;

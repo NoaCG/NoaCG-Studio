@@ -1,14 +1,12 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promises as fs, type Stats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { powershell, windowsDialog } from './powershell.js';
 import { VMIX_INPUT_KEY, vmixMediaKind, type ListItem, type VmixPlayer } from './protocol.js';
 export { vmixMediaKind } from './protocol.js';
 
-const run = promisify(execFile);
 const WINDOWS = process.platform === 'win32';
 const VIDEOS = path.join(homedir(), 'Videos');
 export const VMIX_PLAYERS: readonly VmixPlayer[] = ['clips', 'audio'];
@@ -119,44 +117,19 @@ function readSetup(text: string): Setup {
   return data.ports as Setup;
 }
 
-async function powershell(script: string, initial?: string, signal?: AbortSignal): Promise<string> {
-  const executable = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const { stdout } = await run(executable, [
-    '-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-Command',
-    "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " + script,
-  ], {
-    windowsHide: true,
-    signal,
-    timeout: initial === undefined ? 5000 : 0,
-    env: { ...process.env, NOACG_VMX_PICKER_INITIAL: initial },
-    maxBuffer: 65536,
-  });
-  return stdout.trimEnd();
-}
-
 async function windowsVideos(): Promise<string> {
   if (!WINDOWS) return VIDEOS;
-  const folder = await powershell('[Environment]::GetFolderPath([Environment+SpecialFolder]::MyVideos, [Environment+SpecialFolderOption]::DoNotVerify)');
+  const folder = await powershell('[Environment]::GetFolderPath([Environment+SpecialFolder]::MyVideos, [Environment+SpecialFolderOption]::DoNotVerify)', { timeout: 5000 });
   return folder || VIDEOS;
 }
 
 async function windowsFolderPicker(initial: string, signal?: AbortSignal): Promise<string | undefined> {
   if (!WINDOWS) throw new VmixMediaError('Choose the media folder on the Windows computer running vMix.');
-  const answer = await powershell([
-    'Add-Type -AssemblyName System.Windows.Forms',
-    '$owner = [Windows.Forms.Form]::new()',
-    '$owner.TopMost = $true',
-    "$owner.Text = 'NoaCG Bridge media folder'",
-    "$owner.StartPosition = 'CenterScreen'",
-    "$owner.FormBorderStyle = 'FixedDialog'",
-    '$owner.ClientSize = [System.Drawing.Size]::new(300, 48)',
+  return windowsDialog('NoaCG Bridge media folder', [
     '$picker = [Windows.Forms.FolderBrowserDialog]::new()',
     "$picker.Description = 'Choose the NoaCG vMix media folder'",
     '$picker.SelectedPath = $env:NOACG_VMX_PICKER_INITIAL',
-    'try { $owner.Show(); $owner.Activate(); if ($picker.ShowDialog($owner) -eq [Windows.Forms.DialogResult]::OK) { ConvertTo-Json -Compress -InputObject $picker.SelectedPath } }',
-    'finally { $picker.Dispose(); $owner.Dispose() }',
-  ].join('\n'), initial, signal);
-  return answer ? JSON.parse(answer) as string : undefined;
+  ], '$picker.SelectedPath', { env: { NOACG_VMX_PICKER_INITIAL: initial }, signal });
 }
 
 async function resolveChild(root: string, name: string, allowMissingLeaf = false): Promise<{ file: string; stat?: Stats }> {

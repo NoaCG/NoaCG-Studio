@@ -1,4 +1,4 @@
-// guards: src/validation/networkGuard.ts, src/validation/networkBench.ts
+// guards: src/validation/networkGuard.ts, src/validation/networkBench.ts, src/model/networkPolicy.ts, src/control/ografHost.ts
 // The observed-request refusal's pure half (docs/work-specs/community-packs/spec.md D5): the
 // policy refuses everything but inline code, data and blob URLs and the bundled font folder; the
 // guard goes first in the head wherever the head begins; and a finding names the URL, what kind
@@ -12,6 +12,7 @@ import {
   requestMessage,
   withNetworkGuard,
 } from '../src/validation/networkGuard.ts';
+import { ografHostDocument, ografNetworkPolicy } from '../src/control/ografHost.ts';
 
 const FONTS = 'https://noacg.studio/fonts/';
 
@@ -22,9 +23,35 @@ test('the policy allows only inline code, data and blob URLs, and the bundled fo
   assert.match(policy, /img-src data: blob:;/);
   assert.match(policy, /font-src data: https:\/\/noacg\.studio\/fonts\/;/);
   assert.doesNotMatch(policy, /'self'|\*/);
-  assert.equal(networkPolicy('https://noacg.studio/fonts?x=1'), networkPolicy(FONTS));
-  assert.throws(() => networkPolicy('javascript:alert(1)'));
-  assert.throws(() => networkPolicy("https://noacg.studio/fo'nts/"));
+  assert.equal(networkPolicy('https://noacg.studio/fonts'), networkPolicy(FONTS));
+});
+
+test('each confined frame has exactly its policy', () => {
+  assert.equal(
+    networkPolicy(FONTS),
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; " +
+      `img-src data: blob:; font-src data: ${FONTS}; media-src data: blob:; connect-src 'none'; ` +
+      "worker-src 'none'; form-action 'none'; base-uri 'none'",
+  );
+  const base = 'https://noacg.studio/ograf/sealed_-1/';
+  const policy =
+    `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${base}; style-src 'unsafe-inline' ${base}; ` +
+    `img-src ${base} data: blob:; font-src ${base} data:; media-src ${base} data: blob:; connect-src ${base}; ` +
+    "worker-src 'none'; form-action 'none'; base-uri 'none'";
+  assert.equal(ografNetworkPolicy(base), policy);
+  const opts = { packageBase: base.slice(0, -1), main: './graphic.mjs', tag: 'x-y', width: 1920, height: 1080 };
+  const host = ografHostDocument({ ...opts, sandbox: true });
+  assert.ok(host.includes(`content="${policy}"`) && host.includes(`import("${base}graphic.mjs")`), 'the script it imports is inside the policy');
+  assert.ok(!ografHostDocument(opts).includes('Content-Security-Policy'));
+});
+
+test('neither policy takes a folder it cannot express', () => {
+  for (const policy of [networkPolicy, ografNetworkPolicy]) {
+    for (const folder of ['/fonts/', 'javascript:alert(1)', 'file:///fonts/', "https://noacg.studio/fo'nts/", 'https://noacg.studio/a;b/', 'https://noacg.studio/a,b/', 'https://noacg.studio/fonts/?x=1', 'https://noacg.studio/fonts/#x']) {
+      assert.throws(() => policy(folder), undefined, folder);
+    }
+    assert.ok(!policy('https://user:pass@noacg.studio/fonts/').includes('pass'));
+  }
 });
 
 test('the guard goes first in the head, wherever the head begins', () => {

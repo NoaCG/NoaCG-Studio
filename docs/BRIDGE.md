@@ -237,8 +237,8 @@ that needs no browser at all (`noacg caspar play`, §4).
    browser's unless that is the untouched default, which is how a studio's setup moves into a
    0.8.0 Bridge the first time it sees the server (`control/studioSetup.ts`). With an older Bridge
    each browser keeps its own, as before.
-3. Per production, on the production page: **Links -> CasparCG -> Put on air**. That is one
-   action, `take` of the output URL, which the Bridge sends as
+3. Per production, in its Playout panel: switch on **CasparCG via Bridge** and press **Load** (the
+   first Publish does it by itself). That is one action, `take` of the output URL, which the Bridge sends as
 
    ```
    PLAY 1-20 [HTML] "https://noacg.studio/output?production=<slug>"
@@ -246,7 +246,7 @@ that needs no browser at all (`noacg caspar play`, §4).
 
    From that moment every cue, take, update, reveal, score change and recovery flows through the
    durable command log the `/output` page already follows (`docs/CLOUD_PLAYOUT.md`), inside
-   CasparCG's own browser. **Take it off** sends `STOP 1-20`. Loading the layer once and leaving it
+   CasparCG's own browser. **Unload** sends `STOP 1-20`. Loading the layer once and leaving it
    up is the documented CasparCG workflow (`docs/PLAYOUT_INTEGRATION.md` §3), not a shortcut.
 4. Per production, in the rundown: **＋ From the playout server…** lists the templates and clips
    already on the CasparCG box and adds them as cues beside the production's graphics (§5).
@@ -904,6 +904,27 @@ tested against them rather than against the fake server:
   (`NOACG_FIXTURE/COUNT30.mp4`). Matching a reading to an item therefore ignores the extension, the
   case and the slashes' direction, on the Bridge (`playsItem`) and on the page (`namesItem`).
 
+### The files a practice page runs
+
+A practice page (`docs/work-specs/practice-run/spec.md`) plays a whole show with pretend equipment, inside
+the page. Its answers must be this Bridge's, so it runs this Bridge's own code: how a request is read, what
+is refused and in which words, what an action does to a slot and how a sequence goes on. Those rules sit in
+files of their own, apart from the sockets, the MIDI driver and Node:
+
+| The rules, shared | What only the Bridge has |
+| --- | --- |
+| `action.ts`, `act.ts`, `slots.ts`, `runner.ts` | `server.ts` |
+| `adapters/casparcgLogic.ts`, `info.ts`, `amcpText.ts` | `adapters/casparcg.ts`, `amcp.ts` |
+| `oscMessage.ts`, `httpCueMessage.ts`, `midiSending.ts`, `companionRequest.ts`, `cueAnswers.ts` | `osc.ts`, `httpCue.ts`, `midi.ts`, `companion.ts` |
+
+- A shared file imports nothing from Node, uses no `Buffer` or `process`, and has no TypeScript parameter
+  properties, because the site's tests load it as it is.
+- The site's bundle holds these files, so a change to one builds the site:
+  `DEPLOYED_BRIDGE_FILES` in `scripts/deploy-affecting-paths.mjs`, whose test walks the imports.
+- `src/control/pretendStudio.ts` puts them over `src/control/pretendCaspar.ts` and pretend devices.
+  `cli/test/practice.test.mjs` puts one table of requests to it and to the real Bridge, and the answers
+  and what would leave the computer must agree. A new route or refusal gets a row there.
+
 ### AMCP, precisely
 
 - **CRLF line protocol.** Every command ends `\r\n`; so does every response line. The wire is
@@ -1096,8 +1117,16 @@ script refuses to report success until the result has started on a free port and
 `/health` as NoaCG Bridge with its own version, `bridgeVersion` in `cli/package.json`. Measured on this machine: 86 MB, starts,
 answers.
 
+**One Bridge for every playout system** (owner, 2026-12-24,
+[issue #1660](https://github.com/NoaCG/NoaCG-Studio/issues/1660)). CasparCG, vMix, OBS, OGraf servers,
+the OSC, HTTP, MIDI and Companion cues and local data files are all in this one program, and a new
+system is an adapter in it, never a download of its own. There was never a separate download per
+system, so nothing had to be retired. A Bridge already on a computer keeps working while the
+protocol version stays the same: a page that needs a newer feature says so by reading the Bridge's
+`features`, and the older releases stay on the Releases page.
+
 **Two products, two homes.** The NoaCG CLI is for a creator making graphics with an agent; NoaCG
-Bridge is for the operator connecting NoaCG Playout to CasparCG or vMix. To the people who use
+Bridge is for the operator connecting NoaCG Playout to a playout system. To the people who use
 them they are two tools with nothing in common, and the release path keeps them apart: the CLI is published to npm by `release-cli.yml` on a `cli-v*`
 tag, and the Bridge is published to the repository's GitHub Releases page by
 `release-bridge.yml` on a `bridge-v*` tag. Both are described, side by side, on the public
@@ -1154,6 +1183,35 @@ Bridge".
 ---
 
 
+### What a macOS or Linux download would need
+
+Not scheduled. Looked into on 2026-12-24 so a decision has the facts. Until then
+`npx -y @noacg/cli bridge` runs the same Bridge on both, and needs Node.
+
+- **Linux builds today.** The unchanged script made a 118.6 MB x64 program on Ubuntu which started,
+  answered `/health` and loaded its MIDI driver (that machine has no MIDI). It carried no audio
+  reader; `cli/ffmpeg/build.sh linux` already builds one. Left: a release job, a build for arm64 if
+  wanted, a file the desktop can start (a double-click opens no terminal window), and a test on a
+  desktop Linux. No signing and no fee.
+- **macOS on Apple silicon** needs a build on a Mac runner. The script already names the macOS
+  segment, but it must also remove Node's signature before the injection and sign again after it.
+  `cli/ffmpeg/build.sh` has no macOS target. The MIDI driver has one. **Intel Macs** are not covered:
+  Node 24's documentation says it does not support single-file programs on macOS x64.
+- **macOS signing.** A download that opens normally needs a Developer ID signature and Apple's
+  notarization, which need a paid Apple Developer Program membership, about 99 US dollars a year.
+  The signing certificate becomes a release secret. Notarization also asks for the hardened runtime,
+  so Node will probably need permission for its compiler, and the MIDI driver and audio reader the
+  Bridge unpacks need signing too. None of this was tried. Without it macOS blocks the file until the user
+  allows it by hand.
+- **What each system gets.** CasparCG, OGraf servers, OSC, HTTP, Companion and OBS use code that is
+  the same everywhere. vMix runs only on Windows. Linking a local file needs a file window, which
+  the Bridge only has for Windows.
+- **Testing.** Per system: start, pair in Chrome and Firefox, connect a CasparCG server and an OBS,
+  link a file, send MIDI, and update over an older version. A real Mac and a real Linux desktop are
+  needed once each. Safari cannot reach the Bridge (§1b), so a Mac operator uses Chrome or Edge, or Firefox.
+- **The Tools page** resolves one file per release now. It would offer the file for the visitor's
+  system, with the others beside it.
+
 ### The audio reader inside the exe
 
 The exe also carries an audio-only LGPL ffmpeg and ffprobe for Windows
@@ -1199,6 +1257,23 @@ receives it - from the Windows exe through Windows' own MIDI system to a test dr
 Bridge on macOS to a virtual port - two outputs of one name, and an exe whose driver cannot load. Not
 checked: a real MIDI device, a virtual cable such as loopMIDI, a desk's answer to Show Control, and a
 send on Linux.
+
+### A production's data file
+
+On Windows, `/health` lists `data-file` (`docs/work-specs/file-and-excel-sources`, D6 to D8,
+`cli/src/playout/dataFile.ts`). `/data-file/choose` opens Windows' own file window on this computer
+for one source of one production and keeps the path in `data-files.json`. A choice for a source that
+already has a file may name it, and a file of another name then changes nothing. `/data-file/read`
+answers the file's name, size, modified time and bytes (base64), or no bytes when the size and time are
+the ones the page already has. `/data-file/forget` drops the path. All three want the pairing token
+and an allowed origin. The page can never name a path, and no answer or log line holds one. Only
+.xlsx, .csv, .tsv, .txt and .json files up to 1 MB are read, and never written to. The Bridge does not
+read their format; the page does. At most two reads wait for a disk at a time, one for each disk or
+share, and each is answered within four seconds, so a network share that has gone holds up neither
+playout nor the files elsewhere.
+
+Checked in `cli/test/data-file.test.mjs` with a stand-in for the file window. Not checked: the real
+window, a workbook open in Excel, and a file on a network share.
 
 ### The server's media folder and the audio jobs
 
@@ -1346,9 +1421,21 @@ Stated plainly, because this doc's whole purpose is to not overstate.
   against the screen consumer. NoaCG's output is premultiplied, so the mixer's key should run with
   Pre Multiplied Key on. That setting follows from the recorded mixer frames, not from a test on a
   card (`docs/work-specs/studio-day-playout/evidence/server-media-routing.md`, Limits).
+- **CasparCG 2.5.1 on Linux** (the project's own Ubuntu packages, software graphics, 2026-12-24).
+  Media copies (`/media/copy`), the media list and an OGraf server's renderer page in an HTML layer
+  worked. Two faults of the server itself, neither caused by the Bridge:
+  - Started with no UTF-8 locale, it shuts down with "Could not convert character encoding" as soon
+    as a page writes a non-ASCII character to its console. Start it with `LANG=C.UTF-8` or another
+    UTF-8 locale.
+  - `INFO <channel>` copies the channel's state while the channel may be replacing it, and the server
+    can crash when the two meet. Read about 200 times a second while clips changed ten times a
+    second, it crashed after 105 changes on average (9 crashes). With one reading straight after each
+    change, as the page reads after a press, 10,485 changes passed without a crash. CasparCG fixed it
+    after 2.5.1 (pull request 1819, 13 October 2026, not yet in a release). Do not poll `INFO` faster
+    than the Bridge does.
 - **NOT verified**: the hosted-origin permission prompt in Chrome on `https://noacg.studio`
   (needs a person at the keyboard); that the Firefox and Chrome policies in §1b-ff silence the
-  prompt on that laptop; a Linux server (whether its media scanner is running there); Safari;
+  prompt on that laptop; Safari;
   SmartScreen on a machine that never saw the exe; a genuine 2.3.3; the level heard on an audio
   output (it was measured on a recording and the peak meter); phase 3 driven from the page itself on
   the real server, which is the owner's check.

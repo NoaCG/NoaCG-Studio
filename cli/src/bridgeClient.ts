@@ -206,6 +206,18 @@ const stressedNumbers = (template: SpxTemplate): string => {
   return numbers.length ? `, which also sets every number field to a value one digit wider, at least 188 (${numbers.join(', ')}),` : '';
 };
 
+/** A refusal the bridge words for the caller crosses the page wrapped by the browser driver, with
+ *  a stack of the site's own files. Hand on the sentence alone. A crash (a TypeError) keeps all of
+ *  it, because there the stack is the report. */
+export function plainRefusal(e: unknown): unknown {
+  const said = e instanceof Error ? /^page\.evaluate: Error: ([\s\S]+?)(?:\n {4}at |$)/.exec(e.message) : null;
+  return said ? new Error(said[1], { cause: e }) : e;
+}
+
+const refusePlainly = (e: unknown): never => {
+  throw plainRefusal(e);
+};
+
 export class BridgeClient {
   private constructor(
     readonly origin: string,
@@ -262,7 +274,7 @@ export class BridgeClient {
         return (await f(...args)) as unknown;
       },
       { fn, args },
-    ) as Promise<T>;
+    ).catch(refusePlainly) as Promise<T>;
   }
 
   types(): Promise<BridgeTypeSummary[]> {
@@ -348,7 +360,7 @@ export class BridgeClient {
         return bridge.readPackage(bytes, fileName);
       },
       { base64, fileName },
-    ) as Promise<PackageRead>;
+    ).catch(refusePlainly) as Promise<PackageRead>;
   }
 
   async exportPackage(template: SpxTemplate, opts: { thumbnail?: { png: Uint8Array; width: number; height: number } } = {}): Promise<Uint8Array> {
@@ -365,8 +377,22 @@ export class BridgeClient {
         return btoa(bin);
       },
       { template, thumbnail },
-    )) as string;
+    ).catch(refusePlainly)) as string;
     return new Uint8Array(Buffer.from(base64, 'base64'));
+  }
+
+  /** A pack file's production as the folder the website exports for OBS and vMix, zipped, with the
+   *  lines that export would show beside its success. */
+  async overlayPackage(pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
+    try {
+      const { zipBase64, notices } = await this.call<{ zipBase64: string; notices: string[] }>('overlayPackage', JSON.stringify(pack));
+      return { zip: new Uint8Array(Buffer.from(zipBase64, 'base64')), notices };
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('has no function "overlayPackage"')) {
+        throw new Error(`The NoaCG at ${this.origin} cannot write a folder for OBS and vMix yet - point NOACG_URL at a newer deployment.`);
+      }
+      throw e;
+    }
   }
 
   packEntry(template: SpxTemplate, opts: { name?: string; layer?: number } = {}): Promise<Record<string, unknown>> {
@@ -382,6 +408,17 @@ export class BridgeClient {
     return this.page.evaluate(() => typeof (window as unknown as { noacgBridge: { timesCues?: unknown } }).noacgBridge.timesCues === 'function');
   }
 
+  /** What each field of this graphic can follow of a Google Sheet, for the plan (src/control/deliveredSheets.ts). */
+  sheetFields(template: SpxTemplate): Promise<Record<string, string[]>> {
+    return this.call('sheetFields', template);
+  }
+
+  /** What this deployment's rundown takes beside graphics (src/bridge/bridgeApi.ts `rundownTakes`):
+   *  nothing from one before it. */
+  rundownTakes(): Promise<string[]> {
+    return this.page.evaluate(() => (window as unknown as { noacgBridge: { rundownTakes?(): string[] } }).noacgBridge.rundownTakes?.() ?? []);
+  }
+
   /** A spreadsheet's rows as this graphic's cues. A deployment from before the import says so. */
   async sheetCues(template: SpxTemplate, bytes: Uint8Array, fileName: string): Promise<SheetCues> {
     const read = await this.page.evaluate(
@@ -391,7 +428,7 @@ export class BridgeClient {
         return bridge.sheetCues(template, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)), fileName, { timed: true });
       },
       { template, base64: Buffer.from(bytes).toString('base64'), fileName },
-    );
+    ).catch(refusePlainly);
     return (read as SheetCues | null) ?? { ok: false, error: `The NoaCG at ${this.origin} cannot read a spreadsheet here yet. Give the cues as JSON.` };
   }
 

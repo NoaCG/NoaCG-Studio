@@ -29,14 +29,14 @@ import { toApp } from './_bench';
 /** Boot one catalog variant into a hidden frame and hand back its window. */
 const HARNESS = `
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function boot(id) {
+  async function boot(id, options = {}) {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     let variant = null;
     for (const list of Object.values(CATALOG)) {
       const hit = (list || []).find((v) => v.id === id);
       if (hit) variant = hit;
     }
-    return mount(variant.create({}));
+    return mount(variant.create(options));
   }
   /** Boot any template into a hidden frame. */
   async function mount(tpl) {
@@ -620,7 +620,7 @@ test('long club names never change a fixed strip’s height, and never leave the
   await toApp(page);
   // The amateur half of the pack ships full club names by default, and a viewer's club may be
   // "Borussia Mönchengladbach Reserves". A scorebug that grows taller mid-match moves
-  // everything the director framed around it, so the fixed strips clip rather than wrap.
+  // everything the director framed around it, so a name wraps inside the strip's own height.
   const report = await page.evaluate(`(async () => {
     ${HARNESS}
     const LONG = 'Borussia Mönchengladbach Reserves II';
@@ -631,10 +631,29 @@ test('long club names never change a fixed strip’s height, and never leave the
     const BIG_SCORE = '188';
     const FIXED_STRIPS = ['sb05', 'sb06', 'sb07'];
     const out = [];
-    for (const id of ${JSON.stringify(SCOREBOARD_IDS)}) {
-      const { tpl, w, d, frame } = await boot(id);
+    // The strips at the other text sizes too: with less air to give, a name may be trimmed there.
+    const boards = ${JSON.stringify([...SCOREBOARD_IDS, 'sb24'])}.map((id) => [id, 1])
+      .concat(FIXED_STRIPS.flatMap((id) => [[id, 0.85], [id, 1.2]]));
+    for (const [id, typeScale] of boards) {
+      const { tpl, w, d, frame } = await boot(id, { typeScale });
+      await d.fonts.ready;
       const box = d.querySelector('.scoreboard-box');
       const before = box.getBoundingClientRect();
+      w.update(JSON.stringify({ f0: 'Borussia Mönchengladbach', f2: 'Wolverhampton Wanderers' }));
+      await sleep(150);
+      // A name that wrapped has to show every row it took: a line pinned to the one row it was
+      // drawn for sliced the second through its letters (#4176).
+      const cut = [];
+      for (const el of d.querySelectorAll('.scoreboard-team')) {
+        const cs = w.getComputedStyle(el);
+        if (typeScale === 1 && el.style.webkitLineClamp) cut.push(el.id + ' trimmed by its strip');
+        if (cs.webkitLineClamp !== 'none') continue;      // trims itself, and marks the trim
+        const range = d.createRange();
+        range.selectNodeContents(el);
+        const tops = new Set([...range.getClientRects()].filter((r) => r.width).map((r) => Math.round(r.top)));
+        const needs = tops.size * parseFloat(cs.lineHeight);
+        if (needs > el.clientHeight + 1) cut.push(el.id + ': ' + Math.round(needs) + ' px of rows in ' + el.clientHeight);
+      }
       const payload = {};
       for (const f of tpl.fields) {
         if (f.ftype === 'textfield') payload[f.field] = LONG;
@@ -643,8 +662,13 @@ test('long club names never change a fixed strip’s height, and never leave the
       w.update(JSON.stringify(payload));
       await sleep(150);
       const after = box.getBoundingClientRect();
+      // The next update carries the same names (a goal does), and must draw the same board.
+      w.update(JSON.stringify(payload));
+      await sleep(150);
       out.push({
         id,
+        cut,
+        moved: Math.round(box.getBoundingClientRect().height - after.height),
         grew: Math.round(after.height) - Math.round(before.height),
         inFrame: after.right <= 1920 && after.bottom <= 1080 && after.left >= -1 && after.top >= -1,
         fixed: FIXED_STRIPS.includes(id),
@@ -653,7 +677,9 @@ test('long club names never change a fixed strip’s height, and never leave the
     }
     return out;
   })()`);
-  const rows = report as Array<{ id: string; grew: number; inFrame: boolean; fixed: boolean }>;
+  const rows = report as Array<{ id: string; cut: string[]; moved: number; grew: number; inFrame: boolean; fixed: boolean }>;
+  expect(rows.filter((r) => r.cut.length).map((r) => `${r.id} ${r.cut.join(', ')}`)).toEqual([]);
+  expect(rows.filter((r) => r.moved !== 0).map((r) => `${r.id} moved ${r.moved}px`)).toEqual([]);
   expect(rows.filter((r) => !r.inFrame).map((r) => r.id)).toEqual([]);
   // The three fixed strips must not move at all; the growing cards may, but only a little.
   expect(rows.filter((r) => r.fixed && r.grew !== 0).map((r) => `${r.id} grew ${r.grew}px`)).toEqual([]);

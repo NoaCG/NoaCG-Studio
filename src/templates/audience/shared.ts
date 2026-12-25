@@ -34,6 +34,7 @@
 // message, the name and the source into ordinary SPX fields, exactly as they type a lower
 // third. A future integration would fill the same fields; it is not a precondition for any of it.
 
+import { CLAMP_TRIM_CSS, REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -453,14 +454,14 @@ const MESSAGE_CSS = `/* ── The message contract: audience text is as long as
 }
 
 .audience-mask {
-  overflow: hidden;                /* the message animates in from behind this mask */
+${REVEAL_MASK_CSS}
 }
 .audience-question {
   display: -webkit-box;            /* the clamp below needs the box layout mode… */
   -webkit-box-orient: vertical;    /* …stacking the lines */
   -webkit-line-clamp: var(--message-lines, 4);  /* a very long message ends in an ellipsis */
   line-clamp: var(--message-lines, 4);          /* the standard spelling, for browsers that have it */
-  overflow: hidden;                /* what the clamp cuts is hidden, ellipsis and all */
+${CLAMP_TRIM_CSS}
   overflow-wrap: break-word;       /* break a very long unbroken word rather than overflow */
 }`;
 
@@ -505,6 +506,7 @@ function update(data) {
 function play() {
   gsap.killTweensOf('*');          // stop any animation that is still running
   audienceAttribution();           // the card may have been re-typed while it was off air${rebuild}
+  if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them
   buildInTimeline();
 }
 

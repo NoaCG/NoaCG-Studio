@@ -600,6 +600,40 @@ export function abandonLaunch(dir) {
   return writeOwnership(dir, { ...record, launcher: null, abandonedAt: new Date().toISOString() });
 }
 
+/** What a launch writes in its workspace's job store before anything else, beside `state.json`: one file per process. */
+const LAUNCH_FILE = /^launching-(\d+)\.json$/;
+/** Longer than a launch lasts: its sweep, 60 seconds for the job id and the window for the record. */
+const LAUNCH_MAX_MS = 5 * 60_000;
+
+/**
+ * Say that a delegation is being launched here, until the returned function is called.
+ *
+ * EVERY LAUNCH SWEEPS EVERY WORKSPACE (#3958), and until the new job is in the job store a workspace
+ * about to start its next one looks finished: its last job is over and its broker is still up. The
+ * plugin joins a broker that is up, so another worktree's launch could close the one this
+ * delegation was about to run on. A launch that dies leaves the file behind, so it counts
+ * only while the process that wrote it lives.
+ */
+export function markLaunch(dir) {
+  const file = path.join(dir, `launching-${process.pid}.json`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, '{}\n', 'utf8');
+  return () => rmSync(file, { force: true });
+}
+
+/** Is another process launching a delegation in this workspace? Our own launch may still collect what its last one left. */
+function launchedByAnother(dir) {
+  return dirEntries(dir).some(({ name }) => {
+    const pid = Number(LAUNCH_FILE.exec(name)?.[1]);
+    if (!pid || pid === process.pid || !processAlive(pid)) return false;
+    try {
+      return Date.now() - statSync(path.join(dir, name)).mtimeMs < LAUNCH_MAX_MS;
+    } catch {
+      return false; // it finished between the two reads
+    }
+  });
+}
+
 /**
  * A recorder that respects the snapshot schedule: call `note()` as often as you like and it reads
  * the process table only when `SNAPSHOT_AT_MS` - or, past it, the `SNAPSHOT_TAIL_MS` heartbeat -
@@ -709,6 +743,7 @@ export function delegationRecords() {
       // licence to close anything: an unreadable status is treated as work in progress.
       jobs = [{ id: '<unreadable job state>', finished: false }];
     }
+    if (launchedByAnother(dir)) jobs.push({ id: '<being launched>', finished: false });
     records.push({ ...owned, jobs });
   }
   return records;
@@ -813,7 +848,7 @@ function unclaimedSessions() {
         // only place a workspace can be read from when the broker process has already gone -
         // the state directory's own name is a hash, and a hash does not come back.
         workspace: jobs.find((job) => job.workspaceRoot)?.workspaceRoot ?? null,
-        jobs: jobs.map(jobIsOver),
+        jobs: [...jobs.map(jobIsOver), ...(launchedByAnother(dir) ? [false] : [])],
       });
     } catch {
       // A job store this wrapper cannot read says nothing about whether the work is over, and
@@ -918,9 +953,14 @@ async function waitForExit(pids, ms) {
  * caller about to delete that directory has to know. It is answered from the records AND from the
  * workspaces no record claims, because a delegation the sweep cannot see is exactly the one whose
  * absence would read as an empty directory.
+ *
+ * WHAT IS OVER IS READ AGAIN AT EACH STEP, because a sweep takes seconds and another worktree may
+ * launch meanwhile (#3958): right before a broker is asked, and again before anything is killed.
+ *
+ * `processes` reads the process table; a test hands in its own.
  */
-export async function reapTrees({ log = console.log, workspace = null } = {}) {
-  const records = delegationRecords()
+export async function reapTrees({ log = console.log, workspace = null, processes = allProcesses } = {}) {
+  const readRecords = () => delegationRecords()
     .filter((record) => !workspace || withinRoot(record.workspace, workspace));
 
   // THE UNCLAIMED WORKSPACES GO FIRST, and they are the whole reason a reap is worth running on
@@ -929,22 +969,23 @@ export async function reapTrees({ log = console.log, workspace = null } = {}) {
   // `unclaimedBusy` is the same blind spot seen from the other side: a RUNNING delegation with no
   // record, which the records below cannot see either, and which a worktree removal must not read
   // as an empty directory.
-  let table = allProcesses();
+  let table = processes();
   const { tried, closed: unrecordedClosed, busy: unclaimedBusy } =
     await askUnclaimedBrokers({ log, workspace, table });
   // A broker that was asked to close may have taken a dozen processes with it, so the records
   // below are judged against the machine as it is AFTER the ask, never the table it was planned
   // from. Only re-read when something was actually asked: this runs in front of every launch,
   // and a process listing costs a PowerShell process.
-  if (tried > 0) table = allProcesses();
+  if (tried > 0) table = processes();
 
-  const before = orphanedCodexTrees(table, records);
+  const before = orphanedCodexTrees(table, readRecords());
   const collecting = before.filter((tree) => tree.kill.length > 0);
   if (collecting.length === 0) {
     // Nothing to close, but a record whose family has gone some other way - a cancel that took
     // the tree with it, a machine that was restarted - is finished with, and saying so here is
     // what stops every later sweep re-reading it.
-    for (const tree of before) if (tree.stateDir) forgetOwnership(tree.stateDir, table);
+    // One still waiting may name processes younger than this table, which would read as gone.
+    for (const tree of before) if (tree.stateDir && !tree.waiting) forgetOwnership(tree.stateDir, table);
     return {
       closed: 0,
       unrecordedClosed,
@@ -972,8 +1013,8 @@ export async function reapTrees({ log = console.log, workspace = null } = {}) {
 
   // Re-derive from the machine as it is NOW: the graceful step has changed it, and every kill
   // below is allowed by a record that was checked against this table, not the earlier one.
-  const settled = allProcesses();
-  const after = orphanedCodexTrees(settled, records);
+  const settled = processes();
+  const after = orphanedCodexTrees(settled, readRecords());
   let closed = 0;
   let refused = 0;
   for (const tree of after) {
@@ -991,8 +1032,8 @@ export async function reapTrees({ log = console.log, workspace = null } = {}) {
   }
   // One table read for the whole loop: `forgetOwnership` would otherwise enumerate the machine
   // again per tree, and the kills above have already happened.
-  const settledAfterKills = closed > 0 ? allProcesses() : settled;
-  for (const tree of after) if (tree.stateDir) forgetOwnership(tree.stateDir, settledAfterKills);
+  const settledAfterKills = closed > 0 ? processes() : settled;
+  for (const tree of after) if (tree.stateDir && !tree.waiting) forgetOwnership(tree.stateDir, settledAfterKills);
   return {
     closed,
     refused,
@@ -1261,6 +1302,7 @@ async function launch(argv, cwd) {
   // mid-flight gets cleaned up after - see `reap`. It reports to stderr because stdout is the
   // launch's JSON and callers parse it.
   const dir = await stateDir(cwd);
+  const launched = markLaunch(dir);
   await reapTrees({ log: (line) => process.stderr.write(`${line}\n`) });
 
   // Defect 5: the shim lives as long as the scratch directory, which outlives the broker it serves.
@@ -1308,6 +1350,7 @@ async function launch(argv, cwd) {
             } catch (error) {
               process.stderr.write(`Could not record the delegation's process family: ${error.message}\n`);
             }
+            launched();
             console.log(JSON.stringify({ ...payload, promptBytes: Buffer.byteLength(text) }, null, 2));
             return 0;
           }
@@ -1323,6 +1366,7 @@ async function launch(argv, cwd) {
   // then the sweep keeps the tree, because a launcher that is still alive may yet be starting
   // something. This process has just stopped waiting, so it is no longer that launcher.
   abandonLaunch(dir);
+  launched();
   await reapTrees({ log: (line) => process.stderr.write(`${line}\n`) });
   throw new Error(`Codex launcher wrote no job id within 60 s. Its output: ${
     existsSync(outFile) ? readFileSync(outFile, 'utf8').trim() || '(empty)' : '(no file)'}`);

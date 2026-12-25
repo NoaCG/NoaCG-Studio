@@ -23,7 +23,8 @@ interface Props {
   rehearsing: boolean;
   playoutSettings: PlayoutSettings;
   /** Send the cue's request once (the page's `controlSend`). */
-  onSendTest: (cue: ShowCue) => void;
+  /** Absent in a practice page, where a pretend answer would prove nothing. */
+  onSendTest?: (cue: ShowCue) => void;
   /** The page's undoable rundown write (useRundownAuthoring `writeRundown`). */
   writeRundown: (write: () => { shows: Show[]; error: string | null }, label: string, failed?: string) => Promise<boolean>;
   /** Filled by this editor: the cue as it stands on screen, unsaved typing included, and the flush
@@ -137,11 +138,11 @@ export default function HttpCueEditor({ show, cue, cueNo, takeBlocked, rehearsin
         )}
       </div>
 
-      <div className="pd-osc-tests">
+      {onSendTest && <div className="pd-osc-tests">
         <button type="button" data-testid="http-send-test" disabled={!!takeBlocked} onClick={() => { edits.flush(); onSendTest(cue); }}>
           Send test
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

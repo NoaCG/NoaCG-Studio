@@ -119,8 +119,10 @@ export-time reflow, stretching, or cropping.
   rows persisted to relay-log.jsonl with the time each was sent; a relay that was off for two
   hours moves that log aside and starts a new show). Ping names the package folder and
   relay-port.txt holds the port, so starting a package twice opens the relay already running
-  instead of a second one whose controller reaches no source (#4161). Plus double-click launchers
-  per OS and payload.json
+  instead of a second one whose controller reaches no source (#4161). Both answer only the
+  computer they run on and take a press only from the package's own pages or a program that sends
+  no Origin. Plus double-click launchers per OS (a graphic's own folder in a production names its
+  own "Start only this graphic", so the production has one "Start controller") and payload.json
   (the package manifest). The panel gains a relay SEND transport (controlPanelHtml
   `sendRelay`, probe on /relay/ping) and every overlay graphic carries the relay RECEIVER
   (control/localReceiver.ts - polls the log, `?stream=` aware, inert over file:// or plain

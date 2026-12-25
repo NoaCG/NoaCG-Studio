@@ -14,6 +14,7 @@ import { promises as fs, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import type { MidiSendResult } from './midiSending.js';
 import { ensureFile, seaModule, sha256, toolsHome, type SeaModule } from './audio/tools.js';
 
 /** The driver and its licence inside the exe (cli/scripts/build-bridge-exe.mjs). */
@@ -38,8 +39,6 @@ export interface MidiDriver {
 }
 
 export type WorkerRequest = { id: number; op: 'ports' } | { id: number; op: 'send'; port: string; bytes: number[] };
-/** What came of one message: `false` says it certainly did not leave, `maybe` that it may have. */
-export type MidiSendResult = { sent: true } | { sent: false | 'maybe'; error: string };
 export type WorkerReply = { ready: true } | { ready: false; error: string } | { id: number; ports: string[] } | ({ id: number } & MidiSendResult);
 
 /** Whether this Bridge carries a driver for this computer. Reads no native code. */

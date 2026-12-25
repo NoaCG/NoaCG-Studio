@@ -21,12 +21,15 @@
 // answer is given OBS_ANSWER_MS and then reported as unknown, and a beat never throws. On a server
 // without the new function the page calls control_output_seen as before and asks for the new one
 // again 60 beats on (an hour, or 5 parked), so a page that loaded before the migration finds it without a reload; when
-// the new call fails for another reason, the old heartbeat stands in for five beats, so a server
-// in trouble is not asked twice a minute.
+// the new call fails for another reason it is asked once more at once, and if that fails too the old
+// heartbeat stands in for five beats, so a server in trouble is not asked twice a minute. The second
+// ask is there because one old heartbeat puts an output of unknown build on record (0170), which
+// holds a database cleanup for days, and a first call after a long silence can fail alone.
 //
 // Pure: the host, the timers and the calls come in through arguments (scripts/output-checkin.test.mjs).
 // Old CEF: CasparCG 2.3 runs this in Chromium 71, which has no crypto.randomUUID.
 import { hostEngine } from '../control/livePath';
+import { isOgrafInstance } from '../control/ografOutcome';
 
 export type OutputProgram = 'obs' | 'vmix' | 'casparcg' | 'browser' | 'unknown';
 
@@ -106,6 +109,30 @@ export function outputSessionId(storage: Kept | null = sessionStore(), reloaded:
     // nothing to keep it in; it lives as long as this page
   }
   return fresh;
+}
+
+/**
+ * The package instances (graphic -> its frame's instance) the document before this one had mounted,
+ * under `key`. Only after a reload: a duplicated tab copies the list while those instances are still
+ * on air in the first tab, and naming them as replaced would have its reports refused.
+ */
+export function keptInstances(key: string, storage: Kept | null = sessionStore(), reloaded: boolean = pageReloaded()): Record<string, string> {
+  const kept: Record<string, string> = {};
+  try {
+    if (!storage) return kept;
+    if (!reloaded) {
+      // The copy is dropped, so this tab's own reload does not name them either.
+      storage.setItem(key, '{}');
+      return kept;
+    }
+    const held: unknown = JSON.parse(storage.getItem(key) ?? '{}');
+    if (held && typeof held === 'object' && !Array.isArray(held)) {
+      for (const [graphic, i] of Object.entries(held)) if (isOgrafInstance(i)) kept[graphic] = i;
+    }
+  } catch {
+    // no storage, or not ours: nothing is named, and nothing breaks
+  }
+  return kept;
 }
 
 function sessionStore(): Storage | null {
@@ -282,7 +309,7 @@ export interface CheckinIo {
 /** Beats between two tries of the new call on a server that has no such function: an hour at the
  *  normal pace, 5 hours parked. */
 export const ABSENT_RETRY_BEATS = 60;
-/** Beats between two tries after the new call failed for any other reason. */
+/** Beats between two tries after the new call failed, twice at once, for any other reason. */
 export const FAILED_RETRY_BEATS = 5;
 
 /**
@@ -306,7 +333,9 @@ export function createCheckin(io: CheckinIo): (retry?: boolean) => Promise<boole
         oldBeats -= 1;
         return (await io.seen()) && absent;
       }
-      const answer = await io.checkin(await io.info());
+      const info = await io.info();
+      let answer = await io.checkin(info);
+      if (answer === 'failed') answer = await io.checkin(info);
       if (answer === 'ok') return true;
       absent = answer === 'absent';
       oldBeats = (absent ? ABSENT_RETRY_BEATS : FAILED_RETRY_BEATS) - 1;

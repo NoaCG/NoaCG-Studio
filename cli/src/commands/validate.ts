@@ -24,8 +24,8 @@ import { readRundown, rundownProblem, type RundownInput } from '../rundown.js';
 
 const STATE_WORD: Record<string, string> = { pass: 'PASS', warn: 'WARN', fail: 'FAIL', untested: 'UNTESTED' };
 /** How far the long-text check goes. Said beside its verdict: sessions read the bare PASS as "a long
- *  time or title anywhere in a list line fits", and only its last part had been tried (#769). */
-const STRESS_REACH = ' (in a list, the last part of each line)';
+ *  time or title anywhere in a list line fits" (#769). */
+const STRESS_REACH = ' (in a list line: names and titles, not times or codes)';
 
 export function describeValidation(v: BridgeValidation): string {
   const lines: string[] = [];
@@ -145,6 +145,8 @@ function rundownVerdict(rundown: RundownInput, alongside: readonly string[] = []
   const { problem, unresolved } = rundownProblem(rundown, alongside);
   const counts = { cues: rundown.cues.length, folders: rundown.folders?.length ?? 0, pins: rundown.pins?.length ?? 0 };
   if (problem) return { line: `Rundown: FAIL - ${problem}`, result: { ok: false, ...counts, error: problem } };
+  // What a device cue holds is judged by the deployment it goes to.
+  const unjudged = rundown.devices || rundown.sheets || rundown.cues.some((c) => c.graphic === undefined) ? ' Device cues, clips and Sheets are checked by save: --plan says what is wrong and saves nothing.' : '';
   const summary = `${counts.cues} cue(s), ${counts.folders} folder(s), ${counts.pins} pin(s)`;
   if (unresolved.length) {
     const names = unresolved.map((u) => `"${u}"`).join(', ');
@@ -153,7 +155,7 @@ function rundownVerdict(rundown: RundownInput, alongside: readonly string[] = []
       result: { ok: true, ...counts, unresolved },
     };
   }
-  return { line: `Rundown: OK - ${summary}; every folder and pin names one cue or folder.`, result: { ok: true, ...counts } };
+  return { line: `Rundown: OK - ${summary}; every folder and pin names one cue or folder.${unjudged}`, result: { ok: true, ...counts } };
 }
 
 export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {

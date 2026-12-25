@@ -49,7 +49,7 @@ const CALLBACK_PAGE = `<!doctype html><meta charset="utf-8"><title>noacg login</
   if(!frag){h.textContent='Nothing to finish';p.textContent='This page expects a code from NoaCG. Run noacg login again.';return;}
   fetch('/complete',{method:'POST',headers:{'content-type':'text/plain'},body:frag}).then(function(r){return r.text().then(function(t){return {ok:r.ok,text:t};});}).then(function(r){
     if(r.ok&&r.text==='denied'){h.textContent='Nothing was granted';p.textContent='noacg login has stopped. You can close this tab.';}
-    else if(r.ok){h.textContent='Done - you can close this tab';p.textContent='noacg is logged in on this computer. The key is stored locally and can save graphics to your library and, if you allowed it, make productions of them and add them to your productions. It cannot publish or play anything.';}
+    else if(r.ok){h.textContent='Done - you can close this tab';p.textContent='noacg is logged in on this computer. The key is stored locally and can save graphics to your library and, if you allowed it, make productions of them and add them to your productions. It cannot publish anything or put anything on air.';}
     else{h.textContent='That did not work';p.textContent=r.text||'Run noacg login again.';}
     history.replaceState(null,'',location.pathname);
   }).catch(function(){h.textContent='The noacg command is no longer waiting';p.textContent='Run noacg login again.';});
@@ -210,7 +210,7 @@ export async function runLogin(args: ParsedArgs, out: Out): Promise<number> {
     const sees = scopes.includes('productions:read');
     const more = [makes ? 'make productions of them' : '', adds ? 'add them to its productions as new cues, Off' : '', versions ? 'save new versions of its graphics' : '', reads ? 'read its profile (`noacg profile`)' : '', sees ? 'read its productions and what is on air (`noacg productions`)' : ''].filter(Boolean);
     const can = more.length
-      ? `save graphics to that account's library and ${more.length > 1 ? `${more.slice(0, -1).join(', ')} and ${more[more.length - 1]}` : more[0]}; it cannot publish or play anything`
+      ? `save graphics to that account's library and ${more.length > 1 ? `${more.slice(0, -1).join(', ')} and ${more[more.length - 1]}` : more[0]}; it cannot publish anything or put anything on air`
       : "only save graphics to that account's library";
     out.say(`Logged in to ${origin}${who} - key "${stored.name}" (${stored.prefix}). The key can ${can}; revoke it any time in Settings → Account → Agent access, or with \`noacg logout\`.`);
     return EXIT_OK;

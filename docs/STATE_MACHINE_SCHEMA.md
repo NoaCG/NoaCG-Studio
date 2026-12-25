@@ -225,6 +225,11 @@ group's canonical path with callbacks suppressed. A cue with an indefinite autho
 is sampled at its finite endpoint and left paused. Other finite timelines play their final
 sample. `null` assignments means every group to its initial: that is **reset visual state**, the
 counterpart of resetting DATA (`resetSampleData` / `update`). The two are never conflated.
+A press whose calls have not run yet is dropped, and what is left of a change that has begun runs
+first; a press in a group the snap leaves at its initial state still counts.
+A snap onto the state a group already stands in does not run the calls its design lists in
+`noacgDataCalls` (a ticker's next item): those move the data, not the look. In a
+graphic with a machine, Take and Stop first run the calls of a press still waiting.
 Timers arm afterwards by default (recovery semantics: a snapped-into ticker resumes cycling);
 the editor's preview passes `{ timers: false }` so a parked design view stays parked.
 A state's own calls run again, so a countdown's `startClock` counts its full length. A rebuild

@@ -31,6 +31,7 @@ import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
 import { runProductions } from './commands/productions.js';
+import { runOperate } from './commands/operate.js';
 import { runProfile } from './commands/profile.js';
 import { runStatus } from './commands/status.js';
 import { runSave } from './commands/save.js';
@@ -97,7 +98,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   preview status <dir>...        What the person did on that page: the element they clicked, the
                                  values they tuned since the last status, field values, on air or not.
   preview stop <dir>...          Stop it. It also stops by itself after 30 minutes with no page open.
-  coverage <dir|zip> --out <dir> [--stress <values.json>] [--frames]
+  coverage <dir|zip> --out <dir> [--data f0=Anna]... [--stress <values.json>] [--frames]
                                  The frames to look at before handing in: each value set on dark
                                  and light grounds; the Take, every event and step, an update, Out
                                  and a second Take after Out as timed strips (one picture of its
@@ -112,6 +113,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  set per picture (standsFor names the states it is the frame of).
                                  An image field is also tried with a wide and a tall picture: a
                                  text it covers or pushes out is a Finding. --frames writes a frame per moment instead.
+                                 --data sets a value for the presses, steps, updates and Out, over
+                                 the sample: a winner left empty in it, before Reveal is pressed.
                                  --stress gives the long values to use: a JSON object of field id =
                                  value ({"f0": "A long question"}, plus "logo" and "background";
                                  an image field or logo takes a drawn stand-in, "bright: a crest"
@@ -121,15 +124,18 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Validate, then write the library record save would send, and the
                                  package zip beside it, without saving anything. --review refuses
                                  unless every picture of the current coverage has its verdict.
-  pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
-                                 Several graphics as one package: --save sends it to your NoaCG Home to Install.
+  pack <dir|zip>... --name N [--save] [--out <folder|file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
+                                 One graphic or several as one package: --save sends it to your NoaCG
+                                 Home to Install. --out <new folder> writes it ready for OBS or vMix on this
+                                 computer, with an operator page and no account, and prints each address;
+                                 a .noacgpack.json written earlier can be the package.
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
                                  or {"folder": name}]} to hand the operator folders and pins as well.
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
-  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|design-notes]
+  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|design-notes]
   docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
@@ -143,6 +149,12 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   productions [<name|id>]        The user's productions and what is on air in each. With one: its
                                  graphics, its rundown with every cue's texts, and what is on air.
                                  It only reads: nothing here plays, stops or publishes.
+  operate [ask <name|id> | take|retake|update|next|out <cue> | action <graphic> <control> [value]
+           | all-out | stop]
+                                 Play a rehearsal of a production the user has open and has not
+                                 published. ask waits until they press Allow on that page, once for
+                                 the whole rehearsal. Alone it says how it stands: the cues, what is
+                                 on and its controls. A cue edited since you looked is refused.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--plan] [--update | --again]
@@ -151,7 +163,12 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  delivery; the same command again resumes it, never a second copy.
                                  --production also makes a production of them, ready to open,
                                  and says how to take it to air in --player. --rundown as for pack:
-                                 folders and pins come with a new production.
+                                 folders and pins come with a new production. So do cues that are no
+                                 graphic, one of "osc", "http", "midi", "companion" or "clip" in place of
+                                 "graphic", and "devices": [{"name", "host", "port"}] for the OSC ones. Each
+                                 message stays locked until the user tests or allows it in the studio.
+                                 "sheets": [{"name", "link", "shape"}] connects Google Sheet tabs that
+                                 "bindings" follow, as "sheet.<name>.values.<name in column A>".
                                  --plan says what the save would do there, and saves nothing.
                                  A graphic saved into it before is never added twice unasked:
                                  --update brings it to this version, --again adds it as new.
@@ -216,6 +233,7 @@ const COMMANDS: Record<string, Command> = {
   whoami: runWhoami,
   profile: runProfile,
   productions: runProductions,
+  operate: runOperate,
   save: runSave,
   status: runStatus,
   caspar: runCaspar,

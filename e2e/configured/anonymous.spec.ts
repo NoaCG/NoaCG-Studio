@@ -317,7 +317,7 @@ test.describe('anonymous visitor (open editor)', () => {
   test('signed out, a published production page and its OBS dock ask nothing only accounts may read', async ({ page, context }) => {
     // #2800: each of these was refused (permission denied) and logged as a database ERROR on every
     // load of a signed-out page, the OBS dock among them, burying real errors in a show's logs.
-    const accountsOnly = /\/rest\/v1\/(rpc\/(partial_writes_state|auto_publish_state|production_copies_state|control_compose_graphics)|documents|control_shows|team_productions|teams|team_members)\b/;
+    const accountsOnly = /\/rest\/v1\/(rpc\/(team_overview|partial_writes_state|auto_publish_state|production_copies_state|control_compose_graphics)|documents|control_shows|team_productions|teams|team_members)\b/;
     await page.goto('/app');
     await dismissWizard(page);
     await awaitDurableReady(page);
@@ -383,6 +383,8 @@ test.describe('anonymous visitor (open editor)', () => {
     await page.goto('/app#access_token=not-a-real-token&expires_in=3600&token_type=bearer&type=recovery');
     await expect(page.getByTestId('password-recovery-page')).toBeVisible();
     await expect(page.getByTestId('recovery-expired')).toBeVisible();
+    // It names its own tab: the routed surface under this address must not.
+    await expect(page).toHaveTitle('NoaCG - reset your password');
   });
 });
 

@@ -20,7 +20,7 @@ const HEADER = "// ---- The debate floor's two clocks (playout, not motion";
 const TAIL = '} else {\n  paintIdleDebateClocks();\n}\n';
 
 /** The current engine's hash, with its ids taken out. A test holds it to the generator. */
-export const CURRENT_ENGINE_HASH = '93628940483ff';
+export const CURRENT_ENGINE_HASH = '089473c22bff5';
 
 /**
  * The released engines a saved board may carry, oldest first. Only engines from the one that put
@@ -36,6 +36,7 @@ export const OLDER_ENGINE_HASHES: readonly string[] = [
   '6ac197d8110f1', // f88dc8646: the wire's floor marker outlives the floor.
   '03500b16c83f3', // b2aad9a5a: a penalty is docked twice on /output and PROGRAM (#2914).
   '5e7c0a228531f', // a480de42a: a penalty the wire docked can mark the side now speaking.
+  '93628940483ff', // eb2903e52: an instant update takes a penalty again off the wire (#4354).
 ];
 
 const ID = "([^'\\\\\\n]*)";

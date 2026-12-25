@@ -27,6 +27,7 @@ export function ProductionSetupMenu({
   onPanel,
   onLinks,
   onLook,
+  onAgents,
   onPlayoutSettings,
   onNormalize,
   onExport,
@@ -42,6 +43,8 @@ export function ProductionSetupMenu({
   onLinks?: () => void;
   /** The production look (home/ProductionLook.tsx), a panel beside the rundown. */
   onLook?: () => void;
+  /** What agents have pressed in this production (home/AgentBar.tsx). Absent signed out. */
+  onAgents?: () => void;
   /** Absent while no playout system is on (#2302). */
   onPlayoutSettings?: () => void;
   /** Normalize every clip and audio cue to the production's loudness target
@@ -113,6 +116,11 @@ export function ProductionSetupMenu({
           Stream Deck panel…
           <span className="pd-setup-note">{words}</span>
         </button>
+        {onAgents && (
+          <button role="menuitem" onClick={pick(onAgents)} data-testid="setup-agents">
+            <IconSliders /> Agents…
+          </button>
+        )}
         {onLook && (
           <button role="menuitem" onClick={pick(onLook)} data-testid="setup-look">
             <IconSliders /> Look…

@@ -18,6 +18,7 @@
 //
 // Editorial structure throughout: no panel, a printed rule, whitespace doing the work.
 
+import { ONE_LINE_TRIM_CSS } from '../../shared/revealMask';
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { defineVariant } from '../shared';
 import { TABULAR_FIGURES, hasLine, slot } from './shared';
@@ -141,7 +142,7 @@ ${statusRow}    </div>`,
   text-transform: uppercase;        /* DEVELOPING, whatever the operator types */
   color: var(--label-color);        /* the family's label colour (the accent) */
   white-space: nowrap;              /* the mark never wraps… */
-  overflow: hidden;                 /* …and a too-long one is clipped… */
+${ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;          /* …with an honest ellipsis */
 }
 

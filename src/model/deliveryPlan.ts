@@ -22,7 +22,8 @@
 import type { SpxTemplate, TemplateType } from './types';
 import type { HandoverFolder, HandoverPin } from './productionHandover.js';
 import { hasDeliveredData } from './deliveredData.js';
-import { addedToProduction, deliveredProduction, refusedOnExisting, type ExistingProduction, type ProductionRequest } from './productionDelivery.js';
+import { titleText } from './htmlText.js';
+import { addedToProduction, deliveredProduction, refusedOnExisting, showRows, type DeliveredCueRow, type ExistingProduction, type ProductionRequest } from './productionDelivery.js';
 
 export type Repeat = 'update' | 'add';
 
@@ -76,7 +77,8 @@ export interface PlannedAction {
 export interface DeliveryPlan {
   graphics: PlannedAction[];
   /** Cues the save would put in, in order. `duration`: seconds on air until it goes out by itself. */
-  cues: Array<{ graphic: string; label: string; duration?: number }>;
+  /** `needs`, on a row that is no graphic: a person's test or approval, or a file they choose. */
+  cues: Array<{ graphic?: string; label: string; duration?: number; needs?: 'approval' | 'file' }>;
   /** Rundown rows left out because their graphic is there already and keeps its own cues. */
   cuesLeftOut: number;
   /** Where the new cues go in an existing production: next to which cue (null: it has none). */
@@ -88,14 +90,17 @@ export interface DeliveryPlan {
   bound?: { fields: number; graphics: number };
   /** What was asked for that only a new production can take, so the save is refused with it: the
    *  person makes these in the studio, or the save is sent without them. */
-  onlyForNew?: Array<'folders' | 'pins' | 'data'>;
+  onlyForNew?: Array<'folders' | 'pins' | 'data' | 'cues'>;
   /** Why the save would be refused. Nothing would be written. */
   refused?: string;
 }
 
+/** The same name, also when it was saved before titles were decoded: "Tea &amp; cake". */
+const sameName = (saved: unknown, name: string): boolean => typeof saved === 'string' && (saved === name || titleText(saved) === name);
+
 /** Whether this pooled record is an earlier delivery of `g`: the same design, or its name. */
 export const deliveredBefore = (record: Pick<PooledRecord, 'name' | 'origin'>, g: PlannedGraphic): boolean =>
-  record.origin !== null && ((!!g.item && record.origin.item === g.item) || record.name === g.name);
+  record.origin !== null && ((!!g.item && record.origin.item === g.item) || sameName(record.name, g.name));
 
 /** The pool as the plan reads it: names, layers and the library link. */
 type PlannedShow = ExistingProduction & { graphics?: ReadonlyArray<{ name?: unknown; layer?: unknown; graphicId?: unknown }> };
@@ -132,7 +137,7 @@ export function planDelivery(input: {
     if (!there.length) {
       // A copy whose library record is not the caller's to read (deleted since, or a teammate's) may
       // be an earlier delivery: asked about by its name, and never updated.
-      const copy = pool.find((entry) => entry?.name === g.name && typeof entry.graphicId === 'string' && !input.records.some((r) => r.id === entry.graphicId));
+      const copy = pool.find((entry) => sameName(entry?.name, g.name) && typeof entry.graphicId === 'string' && !input.records.some((r) => r.id === entry.graphicId));
       if (!copy) return { name: g.name, action: 'add', poolName: g.name };
       const found = { name: g.name, same: false, poolName: g.name, ...(typeof copy.layer === 'number' ? { layer: copy.layer } : {}) };
       return repeat === undefined ? { ...found, action: 'ask' } : { ...found, action: 'blocked', reason: `The "${g.name}" in this production is not in your library, so it cannot be updated from here.` };
@@ -176,7 +181,7 @@ export function planDelivery(input: {
   const isNew = actions.map((a) => a.action === 'add');
   const adding = graphics.filter((_, i) => isNew[i]);
   const names = new Set(adding.map((g) => g.name));
-  const cues = (request.cues ?? []).filter((c) => names.has(c.graphic));
+  const cues = (request.cues ?? []).filter((c) => c.graphic === undefined || names.has(c.graphic));
   const plan: DeliveryPlan = {
     graphics: actions,
     cues: [],
@@ -187,7 +192,7 @@ export function planDelivery(input: {
   const followed = Object.values(request.bindings ?? {}).map((fields) => Object.keys(fields).length);
   if (followed.length) plan.bound = { fields: followed.reduce((a, b) => a + b, 0), graphics: followed.length };
   if (show) {
-    const onlyForNew = [...(request.folders?.length ? ['folders' as const] : []), ...(request.pins?.length ? ['pins' as const] : []), ...(hasDeliveredData(request) ? ['data' as const] : [])];
+    const onlyForNew = [...(request.folders?.length ? ['folders' as const] : []), ...(request.pins?.length ? ['pins' as const] : []), ...(hasDeliveredData(request) ? ['data' as const] : []), ...(showRows(request).length || request.devices?.length ? ['cues' as const] : [])];
     if (onlyForNew.length) plan.onlyForNew = onlyForNew;
   }
   const asked = actions.filter((a) => a.action === 'ask');
@@ -215,8 +220,8 @@ export function planDelivery(input: {
   const layers = request.layers?.filter((_, i) => isNew[i]);
   const { cues: _cues, layers: _layers, ...rest } = request;
   const partial: ProductionRequest = { ...rest, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}) };
-  const labelsOf = (entries: Array<{ id: string; graphicId: string }>, rows: Array<{ sourceId: string; label: string; auto?: { after: number } }>) =>
-    rows.map((c) => ({ graphic: entries.find((e) => e.id === c.sourceId)!.graphicId, label: c.label, ...(c.auto ? { duration: c.auto.after } : {}) }));
+  const labelsOf = (entries: Array<{ id: string; graphicId: string }>, rows: DeliveredCueRow[]) =>
+    rows.map((c) => c.control ? { label: c.label, needs: c.control.kind === 'wanted' ? 'file' as const : 'approval' as const } : ({ graphic: entries.find((e) => e.id === c.sourceId)!.graphicId, label: c.label, ...(c.auto ? { duration: c.auto.after } : {}) }));
 
   if (!show) {
     const made = deliveredProduction({ id: 'plan', at, request: partial, graphics: delivering, mintId });
