@@ -359,6 +359,7 @@ export default defineConfig(({ command, mode }) => {
           ograf: 'ograf.html',
           bridge: 'bridge.html',
           tools: 'tools.html',
+          agents: 'agents.html',
           casparcg: 'casparcg.html',
           obsScoreboard: 'obs-scoreboard.html',
           compare: 'compare.html',

@@ -178,7 +178,9 @@ function clockSlottedStep(clock, msg, from, at) {
     if (holds) stopped.press = events.stop;
     return stopped;
   }
-  if (msg.event === events.reset) return { value: clockSlotValue(length, offAir ? 'out' : '', length, sent), when: 'after' };
+  // "Next period" may reset it too (#4346).
+  var resets = !!clock.resets && clock.resets.indexOf(msg.event) !== -1;
+  if (msg.event === events.reset || resets) return { value: clockSlotValue(length, offAir ? 'out' : '', length, sent), when: 'after' };
   return null;
 }
 

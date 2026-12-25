@@ -29,6 +29,7 @@
 // covers: src/backend/username.ts, src/components/teams/useNamedMembers.ts
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
 // covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
+// covers: supabase/migrations/0194_team_designs_unnamed_at.sql, supabase/migrations/0195_team_designs_prune.sql
 // ONE READ FOR A PAGE'S TEAMS (#4318): the describe before it.
 // covers: supabase/migrations/0192_team_overview.sql
 
@@ -1636,6 +1637,87 @@ test.describe('a refused team save reads only what changed', () => {
     } finally {
       await anna.from('team_productions').delete().eq('id', id);
       await anna.from('teams').delete().eq('id', team.id);
+    }
+  });
+});
+
+// WHAT KEEPS THE STORED DESIGNS IN BOUNDS (#2648, migration 0195), against the real function: a put
+// removes what its production's record has not named for a day, never what it names, and refuses only
+// a production whose named designs are above the ceiling.
+test.describe('the stored designs of a team production', () => {
+  test.skip(!haveCreds || !haveServiceKey || !isLocalStack(), 'ages stored designs with the service key: local stack only');
+
+  test('a put removes the designs nothing has named for a day, and the ceiling never costs a named one', async () => {
+    const admin = createClient(ownBackendUrl(), serviceRoleKey(), { auth: { persistSession: false } });
+    const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1', 'x-noacg-team-designs': '1' } } });
+    const { data: signedIn, error } = await sb.auth.signInWithPassword({ email: E2E_EMAIL, password: E2E_PASSWORD });
+    if (error) throw error;
+    const { data: team, error: teamError } = await sb.from('teams').insert({ name: `E2E team 2648 ${Date.now()}` }).select('id, join_code').single();
+    expect(teamError).toBeNull();
+    const id = crypto.randomUUID();
+    type Row = { name: string; body: unknown; bytes: number; unnamed_at: string | null; created_at?: string };
+    const rows = async (): Promise<Row[]> => (await admin.from('team_production_designs').select('name, body, bytes, unnamed_at').eq('production_id', id)).data as Row[];
+    const names = async () => (await rows()).map((r) => r.name).sort();
+    const put = (html: string) => sb.rpc('team_designs_put', { p_id: id, p_bodies: [{ html }] });
+    const stored = async (html: string): Promise<string> => {
+      const answer = await put(html);
+      expect(answer.error).toBeNull();
+      return (answer.data as string[])[0];
+    };
+    /** The same design, as if it had been left or measured otherwise. */
+    const rewrite = async (name: string, change: Partial<Row>) => {
+      const row = (await rows()).find((r) => r.name === name)!;
+      await admin.from('team_production_designs').delete().eq('production_id', id).eq('name', name);
+      expect((await admin.from('team_production_designs').insert({ production_id: id, ...row, ...change })).error).toBeNull();
+    };
+    try {
+      expect((await sb.rpc('team_join', { p_code: (team as { join_code: string }).join_code, p_display_name: 'Anna' })).error).toBeNull();
+      expect((await sb.from('team_productions').insert({ id, team_id: (team as { id: string }).id, doc: { graphics: [] }, updated_by: signedIn.user.id })).error).toBeNull();
+      const [a, b] = [await stored('a'), await stored('b')];
+      expect((await admin.from('team_productions').update({ doc: { graphics: [{ id: 'g1', designRef: a }] } }).eq('id', id)).error).toBeNull();
+
+      // Within the day nothing goes: the unnamed design is dated, the named and the new one are not.
+      const c = await stored('c');
+      expect((await rows()).filter((r) => r.unnamed_at === null).map((r) => r.name).sort()).toEqual([a, c].sort());
+      expect(await names()).toEqual([a, b, c].sort());
+
+      // Two days on: the unnamed one goes. The named one stays however it is dated, and so does one
+      // put again, whose day starts over.
+      const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
+      for (const name of [a, b, c]) await rewrite(name, { unnamed_at: old });
+      expect(await stored('c')).toBe(c);
+      expect((await rows()).map((r) => [r.name, r.unnamed_at]).sort()).toEqual([[a, null], [c, null]].sort());
+
+      // Above 200 MB the day is ten minutes: what a put just stored outlives the puts of the same
+      // save, and an older one goes.
+      await rewrite(c, { bytes: 200_000_001 });
+      const d = await stored('d');
+      expect(await names()).toEqual([a, c, d].sort());
+      await rewrite(c, { bytes: 200_000_001, unnamed_at: new Date(Date.now() - 11 * 60_000).toISOString() });
+      expect(await stored('d')).toBe(d);
+      expect(await names()).toEqual([a, d].sort());
+
+      // However large, what nothing names never refuses a put: it is dated, then removed.
+      const e = await stored('e');
+      await rewrite(e, { bytes: 450_000_000, created_at: old });
+      expect(await stored('d')).toBe(d);
+      expect((await rows()).find((r) => r.name === e)?.unnamed_at).not.toBeNull();
+      await rewrite(e, { bytes: 450_000_000, unnamed_at: old, created_at: old });
+      expect(await stored('d')).toBe(d);
+      expect(await names()).toEqual([a, d].sort());
+
+      // A save sent as several puts counts as one: what the earlier ones stored is in the sum.
+      const g = await stored('g');
+      await rewrite(g, { bytes: 400_000_000 });
+      expect((await put('f')).error?.message).toContain('too large to save together');
+      await admin.from('team_production_designs').delete().eq('production_id', id).eq('name', g);
+
+      // Named designs above 400 MB: the put is refused in words, and they stay.
+      await rewrite(a, { bytes: 400_000_000 });
+      expect((await put('f')).error?.message).toContain('too large to save together');
+      expect(await names()).toEqual([a, d].sort());
+    } finally {
+      await admin.from('teams').delete().eq('id', (team as { id: string }).id);
     }
   });
 });

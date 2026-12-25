@@ -40,7 +40,7 @@ import { detectSeparator, parseDelimited } from '../model/csv.js';
 import { decodeText } from '../model/decodeText.js';
 import { pastedCells } from './contentFormats.js';
 import { canonicalJson, type JsonValue } from './externalSource.js';
-import { createSheetReader, withoutErrors, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions, type SheetShape, type SourceProject, type SourceRead } from './sheetSource.js';
+import { createSheetReader, withoutErrors, type Cell, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions, type SheetShape, type SourceProject, type SourceRead } from './sheetSource.js';
 
 /** The largest file read, as the server reads at most this much of a Sheet tab (api/_lib/dataTick.ts READ_BYTES). */
 export const FILE_MAX_BYTES = 1_000_000;
@@ -333,6 +333,7 @@ async function parseSheet(zip: JSZipType, target: string | undefined, only: bool
   // value far down cannot make the grid; its size is checked before it is built.
   const filled = new Map<number, Map<number, string>>();
   const noValue: NoValueCell[] = [];
+  const blanks: Cell[] = [];
   let width = 0;
   let height = 0;
   let nextRow = 0;
@@ -350,7 +351,7 @@ async function parseSheet(zip: JSZipType, target: string | undefined, only: bool
       // Excel marks a formula whose real result is an empty text `str`; any other has no result.
       const unsaved = !v?.trim() && a.t !== 'str' && a.t !== 'inlineStr' && /<(?:\w+:)?f\b/.test(inner);
       if (a.t === 'e' || unsaved) {
-        noValue.push({ row: at, col, why: unsaved ? 'no saved result' : xmlText(v ?? '').trim() });
+        noValue.push({ row: at, col, why: unsaved ? 'no saved result' : xmlText(v ?? '').trim(), ...(unsaved ? { fills: 'self' as const } : xmlText(v ?? '').trim() === '#SPILL!' ? { fills: 'stopped' as const } : {}) });
         continue;
       }
       let text: string;
@@ -364,7 +365,10 @@ async function parseSheet(zip: JSZipType, target: string | undefined, only: bool
         const f = formats[Number(a.s ?? 0)];
         text = !Number.isFinite(n) ? xmlText(v) : f?.percent ? `${plain(n * 100)}%` : f && (f.date || f.time) && n >= 0 ? serialText(n, f, date1904) : plain(n);
       }
-      if (text.trim() === '') continue;
+      if (text.trim() === '') {
+        if (a.t === 'str') blanks.push({ row: at, col });
+        continue;
+      }
       if (!filled.has(at)) filled.set(at, new Map());
       filled.get(at)!.set(col, text);
       width = Math.max(width, col + 1);
@@ -378,7 +382,7 @@ async function parseSheet(zip: JSZipType, target: string | undefined, only: bool
     const cells = filled.get(at);
     rows.push(Array.from({ length: width }, (_, col) => cells?.get(col) ?? ''));
   }
-  return { ok: true, rows, ...(noValue.length > 0 ? { noValue } : {}) };
+  return { ok: true, rows, ...(noValue.length > 0 ? { noValue, ...(blanks.length > 0 ? { blanks } : {}) } : {}) };
 }
 
 // ── One read ──────────────────────────────────────────────────────────────────
