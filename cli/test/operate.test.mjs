@@ -163,10 +163,10 @@ test('how it stands says who has to act', () => {
 
 test('how it stands gives the texts of the cues, and of what is on as it was sent', () => {
   const [anna, ben, ...rest] = STATE.cues;
-  const cues = [{ ...anna, texts: { 'f0 Name': 'Anna Lind' } }, { ...ben, untold: 'typed' }, ...rest];
+  const cues = [{ ...anna, texts: { 'f10 Note': 'x', 'f1 Role': 'Host', 'f0 Name': 'Anna Lind' } }, { ...ben, untold: 'typed' }, ...rest];
   const text = standingText('News', allowed({ state: { ...STATE, cues, onAir: [{ graphic: 'Name', cue: 'c1', texts: { 'f0 Name': 'Anna Berg' } }] } }));
   assert.match(text, /On:\n- Name with "Anna", showing f0 Name: "Anna Berg"\n/);
-  assert.match(text, /1\. Anna \[c1\], Name, on: f0 Name: "Anna Lind"\n/);
+  assert.match(text, /1\. Anna \[c1\], Name, on: f0 Name: "Anna Lind", f1 Role: "Host", f10 Note: "x"\n/);
   assert.match(text, /2\. Ben .*, its data is typed and not shown here\n/);
   // A page from before texts were told still reads.
   assert.match(standingText('News', allowed()), /On:\n- Name with "Anna"\nCues:\n1\. Anna \[c1\], Name, on\n/);

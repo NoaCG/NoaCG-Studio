@@ -117,7 +117,8 @@ const UNTOLD: Record<string, string> = {
   live: 'its texts follow live data',
 };
 const textsText = ({ texts, untold }: { texts?: Record<string, string>; untold?: string }) =>
-  Object.entries(texts ?? {}).map(([field, value]) => `${field}: "${value}"`).join(', ') || (UNTOLD[untold ?? ''] ?? '');
+  // The database keeps an object's keys by length, not in the order of the fields.
+  Object.entries(texts ?? {}).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })).map(([field, value]) => `${field}: "${value}"`).join(', ') || (UNTOLD[untold ?? ''] ?? '');
 
 /** How it stands, as text. Pure. */
 export function standingText(name: string, s: Standing): string {

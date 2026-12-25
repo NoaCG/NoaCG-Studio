@@ -137,7 +137,7 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     expect((await run(['action', cues.boardName, 'step:f1', '1'])).code).toBe(0);
     await expect(score).toHaveText(String(before + 1));
     // The agent reads the number that is up, in one look.
-    expect((await run([])).text).toMatch(new RegExp(`with "Board", showing .*"${before + 1}"`));
+    expect((await run([])).text).toMatch(new RegExp(`- ${cues.boardName} with .*, showing .*f1 Score A: "${before + 1}"`));
     expect((await run(['take', 'HTTP cue'])).text, 'a device cue').toContain('refused');
     expect((await run(['out', 'Ben'])).text).toBe('out Ben: done.');
     expect((await run(['all-out'])).text).toBe('all-out: done.');
