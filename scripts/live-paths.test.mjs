@@ -1,4 +1,4 @@
-// guards: src/**, companion-module/src/**, api/**, public/fonts/**, output.html, bridge.html, app.html, scripts/live-paths.json, scripts/cleanup-proof.mjs, scripts/live-surface.mjs, scripts/panelBackendPlugin.mjs, scripts/write-version.mjs
+// guards: src/**, companion-module/src/**, api/**, public/fonts/**, output.html, bridge.html, app.html, scripts/live-paths.json, scripts/cleanup-proof.mjs, scripts/live-surface.mjs, scripts/panelBackendPlugin.mjs, scripts/write-version.mjs, vite.config.ts, package.json
 //
 // AC-14 of docs/work-specs/live-safe-migrations/spec.md: what an open page asks the site for is still
 // answered. The checkout is judged for real; each way to break it is shown on a changed copy.
@@ -36,14 +36,23 @@ test('a font removed or renamed is refused, also when its line leaves the record
 
 test('a page, a written file, a route or one segment of a catch-all that stops answering is refused', () => {
   const data = 'api/data/[...path].ts';
-  const routes = tree.read(data);
-  const unpatched = routes.replace('patch: { fetch: patch }', 'patched: { fetch: patch }');
-  assert.notEqual(unpatched, routes);
+  /** One file with a line of it changed. */
+  const edit = (file, from, to) => {
+    const text = tree.read(file);
+    assert.ok(text.includes(from), `${file} has ${from}`);
+    return { [file]: text.replace(from, to) };
+  };
   for (const [path, files] of [
     ['/output', { 'output.html': null }],
     ['/panel.json', { 'scripts/panelBackendPlugin.mjs': null }],
     ['/api/events', { 'api/events.ts': null }],
-    ['/api/data/patch', { [data]: unpatched }],
+    ['/api/data/patch', edit(data, 'patch: { fetch: patch }', 'patched: { fetch: patch }')],
+    // The file compares another value with 'json', and a comment is no route.
+    ['/api/data/json', edit(data, 'json: { fetch: jsonRead },', '// { json: { fetch: jsonRead } }')],
+    // Still in the repository, but no longer in the site's build.
+    ['/bridge', edit('vite.config.ts', "bridge: 'bridge.html'", "bridged: 'bridged.html'")],
+    ['/panel.json', edit('vite.config.ts', 'panelBackendPlugin()', '// panelBackendPlugin()')],
+    ['/version.json', edit('package.json', 'node scripts/prerender.mjs && node scripts/write-version.mjs && node scripts/check-client-secrets.mjs dist"', 'node scripts/prerender.mjs"')],
   ]) {
     assert.ok(answers(tree, path), path);
     assert.match(pathProblems(changed(files), record, record).join('\n'), new RegExp(`no longer answer ${path}`), path);

@@ -29,22 +29,31 @@ import { NOT_LIVE, ROOT, apiHandler, checkoutTree, clientReach, scanSource } fro
 
 export const RECORD = 'scripts/live-paths.json';
 const FONTS = 'public/fonts';
-/** Files the build writes, and what writes them. */
-const WRITTEN = { '/panel.json': 'scripts/panelBackendPlugin.mjs', '/version.json': 'scripts/write-version.mjs' };
+/** Files the build writes: what writes each, and where the site's build runs it. */
+const WRITTEN = {
+  '/panel.json': { by: 'scripts/panelBackendPlugin.mjs', in: 'vite.config.ts', run: /^\s*panelBackendPlugin\(\)/m },
+  '/version.json': { by: 'scripts/write-version.mjs', in: 'package.json', run: /"build:vercel":[^\n]*\bscripts\/write-version\.mjs\b/ },
+};
 /** The pages that stay open for a show, by the address they are opened at, and the usage counts the
  *  app itself sends, outside the code LIVE_CLIENTS reach. */
 const ALWAYS = ['/app', '/output', '/bridge', '/api/events'];
 
 /** Whether the site built from `tree` answers `path`. */
 export function answers({ read }, path) {
-  if (WRITTEN[path]) return read(WRITTEN[path]) !== null;
-  if (!path.startsWith('/api/')) return read(`${path.slice(1)}.html`) !== null;
+  const written = WRITTEN[path];
+  if (written) return read(written.by) !== null && written.run.test(read(written.in) ?? '');
+  if (!path.startsWith('/api/')) {
+    const page = `${path.slice(1)}.html`;
+    return read(page) !== null && new RegExp(`^\\s*[\\w'-]+: '${page}'`, 'm').test(read('vite.config.ts') ?? '');
+  }
   const handler = apiHandler(path.slice('/api/'.length), read);
   if (!handler?.endsWith('/[...path].ts')) return handler !== null;
-  // A catch-all answers the segments its own table names (`patch: {`), or a word it compares with.
+  // A catch-all answers the segments its own table routes: `patch: {`. A colon the scan blanked is
+  // inside a comment or a string.
   const segment = path.slice(`/${handler}`.length - '[...path].ts'.length).split('/')[0];
-  const { masked, strings } = scanSource(read(handler));
-  return strings.some((s) => s.value === segment) || new RegExp(`[{,]\\s*${segment}\\s*:\\s*\\{`).test(masked);
+  const text = read(handler);
+  const { masked } = scanSource(text);
+  return [...text.matchAll(new RegExp(`[{,]\\s*(?:${segment}|'${segment}')\\s*:\\s*\\{`, 'g'))].some((m) => masked[m.index + m[0].lastIndexOf(':')] === ':');
 }
 
 /** The paths the live pages of `tree` ask the site for and it answers. Fonts are kept apart. */
