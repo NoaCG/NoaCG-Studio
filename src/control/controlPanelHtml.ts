@@ -541,7 +541,7 @@ GRAPHICS.forEach(function (g) {
   // on the next letter typed would send the emptied table with it: until the operator presses
   // ✎ Update or ▶ Play, nothing goes as it is typed (held). cleared keeps what each emptied cell
   // held until something is written in it: Undo brings that back, and an ⚡ press that counts from
-  // such a cell counts from what air was sent (counted).
+  // such a cell counts from what air was sent (baseOf).
   var held = false;
   var cleared = {};
   function sendsAsTyped() { return live() && !held; }
@@ -573,7 +573,7 @@ GRAPHICS.forEach(function (g) {
     rebuildFields();
     paintStaged();
   }
-  function counted(key) { return cleared[key] !== undefined ? lastSent[key] : state[key]; }
+  function baseOf(key) { return cleared[key] !== undefined ? lastSent[key] : state[key]; }
   function sendUpdate() {
     // A COPY, not the live state object. log.sent keeps the message it was handed, so sending
     // the state object itself put a live reference into the transition history: a later edit rewrote
@@ -986,7 +986,7 @@ GRAPHICS.forEach(function (g) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
-      stage(ak, adjustedValue(counted(ak), adjust[ak], (e.min || {})[ak]));
+      stage(ak, adjustedValue(baseOf(ak), adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {
@@ -1004,7 +1004,7 @@ GRAPHICS.forEach(function (g) {
       if (!Object.prototype.hasOwnProperty.call(addTo, lk)) continue;
       var addLine = String(state[addTo[lk]] == null ? '' : state[addTo[lk]]).trim();
       if (!addLine) continue;
-      var added = listLines(counted(lk));
+      var added = listLines(baseOf(lk));
       if (added.indexOf(addLine) === -1) added.push(addLine);
       stage(lk, added.join('\\n'));
     }
@@ -1012,7 +1012,7 @@ GRAPHICS.forEach(function (g) {
     for (var rk in removeFrom) {
       if (!Object.prototype.hasOwnProperty.call(removeFrom, rk)) continue;
       var removeLine = String(state[removeFrom[rk]] == null ? '' : state[removeFrom[rk]]).trim();
-      var kept = listLines(counted(rk));
+      var kept = listLines(baseOf(rk));
       var at = removeLine ? kept.lastIndexOf(removeLine) : -1;
       if (at === -1) continue;
       kept.splice(at, 1);
