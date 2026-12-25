@@ -110,6 +110,7 @@ test('the landing reads create first, then play or export', async ({ page }) => 
   await expect(agents).toContainText('NoaCG plugin');
   await expect(agents).toContainText('NoaCG CLI');
   await expect(agents.locator('a[href="/docs#agent-install"]')).toHaveCount(1);
+  await expect(agents.locator('a[href="/agents"]')).toHaveCount(1);
   const artwork = page.locator('#artwork');
   await expect(artwork).toContainText('SVG');
   await expect(artwork.locator('a[href="/docs#svg"]')).toHaveCount(1);
