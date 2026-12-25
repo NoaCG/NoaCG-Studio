@@ -13,6 +13,7 @@
 // commit path would be churn with nothing to show for it. It survives a reload, which is the
 // one durability property runtime state actually needs.
 
+import { pageLocal } from './practicePage.ts';
 import type { JsonObject } from './productionData';
 
 const KEY = 'spx-gfx-production-data';
@@ -26,7 +27,7 @@ type Store = Record<string, JsonObject>;
 
 function readStore<T = Store>(key = KEY): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = pageLocal().getItem(key);
     if (!raw) return {} as T;
     const parsed: unknown = JSON.parse(raw);
     return (parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}) as T;
@@ -39,7 +40,7 @@ function readStore<T = Store>(key = KEY): T {
 
 function writeStore(store: object, key = KEY): void {
   try {
-    localStorage.setItem(key, JSON.stringify(store));
+    pageLocal().setItem(key, JSON.stringify(store));
   } catch {
     // Quota or a private-mode refusal. The in-memory tree keeps working for this session; the
     // alternative - throwing into the operator's edit - would be worse on air.

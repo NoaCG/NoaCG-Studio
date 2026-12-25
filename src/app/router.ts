@@ -58,6 +58,7 @@
 //                          old links land on Home
 
 import { create } from 'zustand';
+import { practised } from '../model/practicePage.ts';
 
 /** The production shell's WORKSPACES (docs/INTERACTIVE_PLAYOUT_PLAN.md D6). Absent = Playout,
  *  the operating surface; an unknown third segment degrades to it rather than 404ing. */
@@ -219,6 +220,20 @@ export function guardLeaving(proceed: () => void): boolean {
   return true;
 }
 
+/** A practice page belongs to one production (docs/work-specs/practice-run/spec.md Q1): every other
+ *  place is the ordinary app, which is a page load of its own. */
+export const leavesPractice = (route: Route, production: string | null): boolean =>
+  production !== null && !(route.view === 'production' && route.id === production);
+
+function openOrdinary(hash: string, mode: 'push' | 'replace'): void {
+  window.location[mode === 'push' ? 'assign' : 'replace'](window.location.pathname + hash);
+}
+
+/** End the practice: the same production on the ordinary page. */
+export function endPractice(): void {
+  if (practised !== null) openOrdinary(routeHash({ view: 'production', id: practised }), 'replace');
+}
+
 function requestNavigation(route: Route, proceed: () => void): void {
   if (navigationGuard && routeHash(route) !== routeHash(useRouter.getState().route)) navigationGuard(proceed);
   else proceed();
@@ -244,12 +259,14 @@ export const useRouter = create<RouterState>((set) => ({
   route: currentRoute(),
   navigate: (route) => {
     requestNavigation(route, () => {
+      if (leavesPractice(route, practised)) return openOrdinary(routeHash(route), 'push');
       writeHash(route, 'push');
       set({ route });
     });
   },
   replace: (route) => {
     requestNavigation(route, () => {
+      if (leavesPractice(route, practised)) return openOrdinary(routeHash(route), 'replace');
       writeHash(route, 'replace');
       set({ route });
     });
@@ -276,6 +293,8 @@ if (typeof window !== 'undefined') {
     currentEntry: { key: string } | null; entries(): { key: string }[]; traverseTo(key: string): Traversal;
   } }).navigation;
   const sync = () => {
+    // A link or a typed address: this entry already says where to, and becomes the ordinary page's.
+    if (leavesPractice(currentRoute(), practised)) return openOrdinary(window.location.hash, 'replace');
     if (depthOf(window.history.state) === null) {
       window.history.replaceState(withDepth(window.history.state, lastDepth + 1), '');
     }

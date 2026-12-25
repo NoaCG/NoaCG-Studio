@@ -1784,6 +1784,45 @@ test('Sheet tabs fill a schedule, standings and credits on air, and each follows
   expect(await stage.getAttribute('data-plays')).toBe(plays);
 });
 
+test('a table of parties and seats feeds Seat Board, and one of figures Key Figures, straight from a Sheet (#4314)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const tabs: Record<string, string> = {
+    '1': 'Party,Seats\nCentre,28\nGreens,19\nLeft,\n',
+    '2': 'Revenue,€4.21bn\nStaff,"18,400"\n',
+  };
+  await page.context().route(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[^/]+\/export/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/csv',
+      headers: { 'access-control-allow-origin': '*' },
+      body: tabs[new URL(route.request().url()).searchParams.get('gid') ?? ''] ?? '',
+    }),
+  );
+  await bootstrapGraphic(page, { name: 'Seat Board' });
+  const showId = await productionFor(page, 'Election Boards');
+  await addCatalogGraphic(page, showId, 'Key Figures');
+  const cues = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(cues).toHaveCount(2);
+  for (const [i, gid] of ['1', '2'].entries()) {
+    await cues.nth(i).locator('.pd-cue-label').click();
+    const review = await readSheetTab(page, SHEET_LINK.replace('gid=0', `gid=${gid}`));
+    // The heading is no party, and the party without seats is flagged as on a schedule board.
+    if (gid === '1') await expect(review).toContainText('Needs a name and a figure');
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review).toBeHidden();
+    await page.getByTestId('verb-take').click();
+  }
+  const program = (title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
+  const parties = program('Seat Board').locator('.infographic-party');
+  const figures = program('Key Figures').locator('.infographic-stat-figure');
+  await expect(parties).toHaveText(['Centre', 'Greens'], { timeout: 12_000 });
+  await expect(figures).toHaveText(['€4.21bn', '18,400'], { timeout: 12_000 });
+
+  tabs['1'] = 'Party,Seats\nCentre,28\nGreens,31\nLeft,4\n';
+  await expect(parties).toHaveText(['Centre', 'Greens', 'Left'], { timeout: 12_000 });
+  await expect(program('Seat Board').locator('.infographic-row.is-leading .infographic-party')).toHaveText(/Greens/, { timeout: 12_000 });
+});
+
 test('a first Sheet connection is one button: the template rows connect live, the cue says so, and Another system cannot be picked on the way (#2185)', async ({ page }) => {
   test.setTimeout(120_000);
   await bootstrapGraphic(page, { name: 'League Table' });
