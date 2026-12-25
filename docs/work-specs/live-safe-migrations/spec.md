@@ -312,7 +312,8 @@ show." So:
   scheduled job and read by anyone with a plain select. A row, not a function that works it out when
   asked, so a stranger's request costs one row. It names no user or production, but a page runs the
   build the site served when it was opened, so a listed commit says that somebody opened a page in about
-  that time, and the list's length is the least number of pages opened. Where it differs from the text
+  that time, the day it leaves the list says when one was last used, and the list's length is roughly
+  the least number of pages opened. Where it differs from the text
   above:
   - It lists the distinct versions, not which is the oldest: that needs the repository, so the reader
     works it out, and with it check 3. `complete` answers the rest of check 4, the same way the

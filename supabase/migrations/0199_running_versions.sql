@@ -15,14 +15,15 @@
 --   as_of     when it was written. A reader holds on a row older than it expects.
 -- Which commit is the oldest needs the repository, so the reader works that out.
 --
--- WHAT IS NOT. No production, user, role, count or time of use. A page says itself which build it
+-- WHAT IS NOT. No production, user or role, and no count or time of use directly. A page says itself which build it
 -- runs, so only what has the shape of a commit id or a release number is copied; any other text reads
 -- 'unknown', which counts as the oldest there is. A list too long to be real is cut and marked
 -- 'unknown' too, so nobody can grow the row.
 --
 -- WHAT CAN BE INFERRED. A page runs the build the site served when it was opened, and when each commit
--- went live is public. So a listed commit says that somebody opened a page in about that time, and the
--- list's length is the least number of pages opened. It does not say who, or which production.
+-- went live is public. So a listed commit says that somebody opened a page in about that time, the
+-- day it leaves the list says when one was last used, and the list's length is roughly the least
+-- number of pages opened. It does not say who, or which production.
 --
 -- A LISTED VERSION IS A CLAIM. Anyone holding a production's slug can report any commit id. A reader
 -- may hold a removal on one. It must never fetch or run one that is not a commit of main.
