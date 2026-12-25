@@ -7,15 +7,16 @@ import { createHmac } from 'node:crypto';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { OUTPUT_READS, PAGE_READS, PHONE_READS, cpuSeconds, demand, ids, mintToken, perMinute, seedSql, spread } from './capacity-load.mjs';
+import { OUTPUT_READS, PAGE_READS, cpuSeconds, demand, ids, mintToken, perMinute, phoneReads, seedSql, spread } from './capacity-load.mjs';
 
 test('a show asks for what its pages, outputs, phones and presses add up to', () => {
-  assert.equal(perMinute(PHONE_READS), 12);
+  assert.equal(perMinute(phoneReads(true)), 12);
+  assert.equal(perMinute(phoneReads(false)), 3);
   const quiet = demand({ shows: 60, pages: 2, outputs: 1, phones: 0, takeEvery: 0 });
   assert.equal(quiet.connections, 180);
   assert.equal(quiet.requestsPerSecond, 2 * perMinute(PAGE_READS) + perMinute(OUTPUT_READS));
   // A phone holds no socket, and a press is one send and one report from each output.
-  const busy = demand({ shows: 60, pages: 2, outputs: 1, phones: 10, takeEvery: 10 });
+  const busy = demand({ shows: 60, pages: 2, outputs: 1, phones: 10, question: true, takeEvery: 10 });
   assert.equal(busy.connections, 180);
   assert.equal(busy.requestsPerSecond - quiet.requestsPerSecond, 10 * 12 + 6 * 2);
 });
