@@ -17,8 +17,7 @@ import { isIPv4, OscSending, SendBucket, SendGate } from '../../cli/src/playout/
 import { SequenceRunner } from '../../cli/src/playout/runner.ts';
 import { SlotMemoryBank } from '../../cli/src/playout/slots.ts';
 import { UsageError } from '../../cli/src/usageError.ts';
-import type { CompanionControlV1 } from '../model/controlCue.ts';
-import { shownControl } from '../model/heldCue.ts';
+import { readControl, type CompanionControlV1 } from '../model/controlCue.ts';
 import type { PlayoutItem, ShowCue } from '../model/shows.ts';
 import { pretendCaspar, type PretendFile } from './pretendCaspar.ts';
 import { PLAYOUT_V, type AgentError, type BridgeFeature, type BridgeWireReply, type CompanionPlaceWire, type CompanionPressWire } from './playoutProtocol.ts';
@@ -32,7 +31,8 @@ export type Leaving =
   | { kind: 'companion'; to: string; press: CompanionPressWire };
 
 export interface PretendStudioOptions {
-  /** The show as it is now: its files, templates, MIDI outputs and Companion buttons are what it names. */
+  /** The show as it is now: its files, templates, MIDI outputs and Companion buttons are what it names.
+   *  A locked cue comes with its message in the open (./practiceCues.ts), or it names nothing. */
   show: () => { cues?: readonly Pick<ShowCue, 'control'>[]; playoutItems?: readonly PlayoutItem[] } | undefined;
   /** Milliseconds, for clips and readings. */
   now?: () => number;
@@ -65,7 +65,7 @@ export function pretendStudio({ show, now = () => performance.now(), leaves = ()
   const files = (): PretendFile[] => items('media').map(({ name, mediaKind, frames, fps }) => ({
     name, kind: mediaKind ?? 'movie', ...(frames && fps ? { seconds: frames / fps } : {}),
   }));
-  const messages = () => (show()?.cues ?? []).flatMap((c) => shownControl(c.control) ?? []);
+  const messages = () => (show()?.cues ?? []).flatMap((c) => readControl(c.control) ?? []);
   const buttons = (address: string) => messages().filter((m): m is CompanionControlV1 => m.kind === 'companion' && m.page > 0 && m.address.trim() === address.trim());
 
   const caspar = pretendCaspar({ files, templates: () => items('template').map((i) => i.name), now });

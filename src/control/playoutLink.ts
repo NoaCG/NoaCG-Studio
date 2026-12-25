@@ -231,8 +231,9 @@ export function loadPlayoutSettings(): PlayoutSettings {
   try {
     const kept = readPlayoutSettings(localStorage.getItem(STORE_KEY));
     // A practice page works on the studio's channels with a pretend pairing. The real token goes no
-    // further than this line, and nothing waits for the real Bridge.
-    return practised === null ? kept : { ...kept, agentUrl: PRETEND_ADDRESS, agentToken: PRETEND_TOKEN, studioPending: undefined };
+    // further than this line, and nothing waits for the real Bridge. Where no server is set up, the
+    // pretend one stands at the usual address, so clips can be practised at home.
+    return practised === null ? kept : { ...kept, host: kept.host.trim() || PLAYOUT_DEFAULTS.host, agentUrl: PRETEND_ADDRESS, agentToken: PRETEND_TOKEN, studioPending: undefined };
   } catch {
     return { ...PLAYOUT_DEFAULTS };
   }
@@ -1034,6 +1035,7 @@ export async function bridgeReadsFiles(): Promise<boolean> {
 export async function askDataFile(
   route: 'choose' | 'read' | 'forget', ref: { production: string; source: string }, extra: Record<string, unknown> = {}, leave?: AbortSignal,
 ): Promise<DataFileAnswer> {
+  if (practised !== null) return { refused: { error: 'practice does not read files on this computer', fix: 'The last values stay.' } };
   const settings = loadPlayoutSettings();
   if (!bridgePaired(settings)) return { refused: { error: 'NoaCG Bridge is not connected in this browser', fix: 'Connect it in Playout settings to go on reading the file.' } };
   const call = await callBridge(settings.agentUrl, `/data-file/${route}`, { ...ref, ...extra }, route === 'choose' ? undefined : DATA_FILE_TIMEOUT_MS, settings.agentToken, undefined, leave);

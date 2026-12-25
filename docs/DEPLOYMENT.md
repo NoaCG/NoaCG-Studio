@@ -329,6 +329,9 @@ suites 13 s. The remaining large phase is Vercel's own per-function TypeScript c
 it only in `build` means Vercel never runs it. The test for "must" is narrow: it either
 inspects the built output, or it catches a failure that is invisible on the dashboard.
 
+**`cli/` is not part of the site, but for the files a practice page runs too** (docs/BRIDGE.md, "The
+files a practice page runs"). `scripts/deploy-affecting-paths.mjs` names them, so a change to one builds the site.
+
 ## Auth email: confirmations, SMTP, and one trap
 
 The studio signs people in with **email + password** (`signInWithPassword`) or **Google

@@ -17,7 +17,7 @@ import { startFakeCompanion } from './_fakeCompanion.mjs';
 await import('../../scripts/lib/tsResolve.mjs');
 const { pretendStudio } = await import('../../src/control/pretendStudio.ts');
 const { emptyMidiControl } = await import('../../src/model/controlCue.ts');
-const { holdControl } = await import('../../src/model/heldCue.ts');
+const { holdControl, openedCue } = await import('../../src/model/heldCue.ts');
 
 const MEDIA = {
   OPENER: { kind: 'movie', seconds: 10 },
@@ -39,8 +39,8 @@ async function both(t) {
       ...Object.entries(MEDIA).map(([name, { kind, seconds }], i) => ({ id: `i${i}`, kind: 'media', name, layer: 10, mediaKind: kind, ...(seconds ? { frames: seconds * 25, fps: 25 } : {}) })),
       { id: 't', kind: 'template', name: 'HOUSE_STRAP/HOUSE_STRAP', layer: 20 },
     ],
-    // One of its cues is still locked: practice knows its button too.
-    cues: [{ control: button(0, 0, 'Logo on') }, { control: holdControl(button(1, 3, 'Cut')) }, { control: { ...emptyMidiControl(), port: 'Desk' } }],
+    // One of its cues is still locked: practice opens it, so its button is known too.
+    cues: [{ control: button(0, 0, 'Logo on') }, { control: holdControl(button(1, 3, 'Cut')) }, { control: { ...emptyMidiControl(), port: 'Desk' } }].map(openedCue),
   };
 
   const caspar = await fakeCasparServer({ clock, media: MEDIA, templates: ['HOUSE_STRAP/HOUSE_STRAP'], channels: { 2: { fps: 50 } }, version: '2.5.0 fake' });

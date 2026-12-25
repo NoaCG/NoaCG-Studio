@@ -5,11 +5,17 @@
 import { practised } from '../model/practicePage.ts';
 import { loadShows } from '../model/shows.ts';
 import { equipPretendBridge } from './pretendBridge.ts';
+import { cueToSend } from './practiceCues.ts';
 import { pretendStudio } from './pretendStudio.ts';
 
 export function openPracticeStudio(): void {
   if (practised === null) return;
-  const studio = pretendStudio({ show: () => loadShows().find((s) => s.id === practised) });
+  const studio = pretendStudio({
+    show: () => {
+      const show = loadShows().find((s) => s.id === practised);
+      return show && { cues: show.cues?.map((cue) => cueToSend(cue)), playoutItems: show.playoutItems };
+    },
+  });
   studio.runner.start();
   equipPretendBridge(studio.ask);
 }

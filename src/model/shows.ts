@@ -1814,6 +1814,7 @@ export function setCueControl<C extends ControlRecord>(
  *  the last test it needed (./heldCue.ts). `test` is what left, so a cue changed since stays locked.
  *  This and `allowLockedCues` are the only writes that unlock. */
 export function recordCueTest(showId: string, cueId: string, which: ControlVerb, test: HeldTestSent): { shows: Show[]; error: string | null } {
+  if (practised !== null) return { shows: loadShows(), error: NOT_IN_PRACTICE };
   const after = (show: Show | undefined) => {
     const held = readLocked(show?.cues?.find((c) => c.id === cueId)?.control);
     return held && unlockedBy(held, which, test, show?.oscDestinations);
@@ -1830,12 +1831,17 @@ export function recordCueTest(showId: string, cueId: string, which: ControlVerb,
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, bytes]]));
 }
 
+/** A pretend answer proves nothing about the real equipment, so a practice page opens no lock and fills no
+ *  file (docs/work-specs/practice-run/spec.md Q7). */
+const NOT_IN_PRACTICE = 'This cannot be done in practice.';
+
 /** THE LOCKED CUES A PERSON ALLOWED (docs/work-specs/agent-whole-show/spec.md L8), as one write: each
  *  becomes an ordinary cue. `seen` is what the list showed; one that is no longer that, or goes somewhere
  *  else by now, refuses the whole press, so nobody allows a message they did not read. */
 export function allowLockedCues(showId: string, seen: readonly SeenCue[]): { shows: Show[]; error: string | null } {
   const changed = 'A locked cue changed while you were reading, so none was allowed.';
   const shows = loadShows();
+  if (practised !== null) return { shows, error: NOT_IN_PRACTICE };
   const now = shows.find((s) => s.id === showId);
   const bytes = new Map<string, string>();
   for (const s of seen) {
@@ -1959,6 +1965,7 @@ export function fillWantedFile(
   item: Omit<PlayoutItem, 'id' | 'layer'> & { layer?: number },
   { output }: { output?: { channel: number; layer: number } } = {},
 ): { shows: Show[]; error: string | null } {
+  if (practised !== null) return { shows: loadShows(), error: NOT_IN_PRACTICE };
   return patchShowChecked(showId, (show) => {
     const cue = show.cues?.find((c) => c.id === cueId);
     if (!cue || !readWanted(cue.control)) return 'This cue no longer waits for a file.';
@@ -2148,25 +2155,28 @@ export function setCueImageFit(showId: string, cueId: string, imageFit: 'fit' | 
  *  overwritten. */
 export function fillPlayoutItemFacts(
   showId: string,
-  facts: ReadonlyMap<string, { mediaKind?: PlayoutMediaKind; frames?: number; fps?: number }>,
+  facts: ReadonlyMap<string, ItemFacts>,
 ): Show[] {
   return patchShow(showId, (show) => {
     let changed = false;
-    for (const item of show.playoutItems ?? []) {
-      const f = facts.get(item.id);
-      if (!f || item.kind !== 'media') continue;
-      if (f.mediaKind && !item.mediaKind) {
-        item.mediaKind = f.mediaKind;
-        changed = true;
-      }
-      if (f.frames && f.fps && !(item.frames && item.fps)) {
-        item.frames = f.frames;
-        item.fps = f.fps;
-        changed = true;
-      }
-    }
+    show.playoutItems = show.playoutItems?.map((item) => {
+      const next = withItemFacts(item, facts.get(item.id));
+      changed ||= next !== item;
+      return next;
+    });
     return changed;
   });
+}
+
+/** What a playout server tells of a file. */
+export interface ItemFacts { mediaKind?: PlayoutMediaKind; frames?: number; fps?: number }
+
+/** A pool item with what was learnt of its file, where the item does not say already. */
+export function withItemFacts(item: PlayoutItem, f: ItemFacts | undefined): PlayoutItem {
+  if (!f || item.kind !== 'media') return item;
+  const kind = f.mediaKind && !item.mediaKind ? { mediaKind: f.mediaKind } : null;
+  const length = f.frames && f.fps && !(item.frames && item.fps) ? { frames: f.frames, fps: f.fps } : null;
+  return kind || length ? { ...item, ...kind, ...length } : item;
 }
 
 /**
