@@ -277,7 +277,12 @@ export default function PlayoutMonitors({
   guides?: boolean;
   /** Measure the previewed cue after each settle, for the identity `key`: on while its graphic is
    *  adjusted or the block is open, so a production nobody adjusts measures nothing. */
-  measure?: { keyOf: (settleData: string) => string; onMeasured: (key: string, m: Measurement) => void } | null;
+  measure?: {
+    keyOf: (settleData: string) => string;
+    onMeasured: (key: string, m: Measurement) => void;
+    /** Measures these values in a document of their own: this one counts, and its box moves with it. */
+    apart: (settleData: string) => void;
+  } | null;
   /** THE OVERLAP LINE's boxes (issue #3626 AC-2): a part of their own and the measurer that fills
    *  it, and the previewed cue's job. While graphics are up behind the cue this monitor asks for
    *  the cue and each of them, so a graphic nobody adjusted has a box too. Absent: no line. */
@@ -331,17 +336,17 @@ export default function PlayoutMonitors({
   const settlePreview = useCallback((data: string) => {
     retries.current.forEach(clearTimeout);
     retries.current.clear();
+    asked.current.clear();
     const want = measureRef.current;
-    if (!want) {
+    if (upRef.current) want?.apart(data);
+    if (!want || upRef.current) {
       postPreviewCmd(previewIframe.current?.contentWindow, { cmd: 'settle', data });
       postUp(data);
       return;
     }
-    asked.current.clear();
     const id = ++serial.current;
     asked.current.set(id, { key: want.keyOf(data), first: null, tries: 0, done: want.onMeasured });
     postPreviewCmd(previewIframe.current?.contentWindow, { cmd: 'settle', data, id });
-    postUp(data);
   }, [postUp]);
   useEffect(() => {
     const timers = retries.current;

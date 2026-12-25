@@ -925,12 +925,16 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
   const id = await page.evaluate(async () => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { createGraphic } = await __noacgImport('/src/model/library.ts');
-    const { createShowNamed, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+    const { createShowNamed, addGraphicToShow, setGraphicAdjust, updateShowCueChecked, loadShows } = await __noacgImport('/src/model/shows.ts');
     const { id } = createShowNamed('Break');
     for (const [variant, name] of [['gt01', 'Kick-off'], ['lt01', 'Strap']]) {
       const { doc } = createGraphic(variantById(variant)!.create({}), { name });
       addGraphicToShow(id, doc!.template, { graphicId: doc!.id });
     }
+    // Placed by its measured box, which the running clock must not move: that place is sent to air.
+    const cue = loadShows().find((s) => s.id === id)!.cues[0];
+    setGraphicAdjust(id, cue.sourceId, { place: 'br', scale: 0.9 });
+    updateShowCueChecked(id, cue.id, { values: { ...cue.values, f1: '10' } });
     return id;
   });
   await settleDurableWrites(page);
@@ -946,12 +950,18 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
   const cues = page.getByTestId('cue-list').locator('.pd-cue .pd-cue-label');
 
   await cues.first().click();
-  await expect.poll(() => left(own), { timeout: 20_000 }).toBe(180);
+  await expect.poll(() => left(own), { timeout: 20_000 }).toBe(600);
+  const place = () => page.locator(own).evaluate((el) => (el as HTMLElement).style.transform);
+  await expect.poll(place, { timeout: 20_000 }).toContain('translate');
+  await page.waitForTimeout(1_000);
+  const placed = await place();
   await page.getByTestId('verb-take').click();
-  await expect.poll(() => left(), { timeout: 20_000 }).toBeLessThan(178);
+  await expect.poll(() => left(), { timeout: 20_000 }).toBeLessThan(598);
   await expect.poll(() => apart(), { timeout: 20_000 }).toBeLessThanOrEqual(1);
+  await page.waitForTimeout(1_500);
+  expect(await place(), 'a digit less leaves its place').toBe(placed);
   await page.getByTestId('cue-action-addMinute').click();
-  await expect.poll(() => left(), { timeout: 20_000 }).toBeGreaterThan(180);
+  await expect.poll(() => left(), { timeout: 20_000 }).toBeGreaterThan(600);
   await expect.poll(() => apart(), { timeout: 20_000, message: 'after +1 min' }).toBeLessThanOrEqual(1);
   await cues.nth(1).click();
   await expect.poll(() => apart(behind), { timeout: 20_000, message: 'behind another cue' }).toBeLessThanOrEqual(1);
@@ -968,7 +978,7 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
 
   // Off air, PREVIEW waits at the length its next Take starts from.
   await page.getByTestId('verb-out').click();
-  await expect.poll(() => left(own), { timeout: 20_000 }).toBe(180);
+  await expect.poll(() => left(own), { timeout: 20_000 }).toBe(600);
   await page.waitForTimeout(1_200);
-  expect(await left(own), 'PREVIEW after its Out').toBe(180);
+  expect(await left(own), 'PREVIEW after its Out').toBe(600);
 });

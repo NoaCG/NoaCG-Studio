@@ -1333,7 +1333,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  the same answer: the local PROGRAM monitor's own state replies (fresh — the stage posts
    *  one after every applied command), and the wire's {t:'live'} report rows, which also cover
    *  what happened before this page opened. The event buttons grey against this. */
-  const [machineStates, setMachineStates] = useQuietState<Record<string, { groups?: Record<string, string>; count?: CountState } | null>>({});
+  const [machineStates, setMachineStates] = useQuietState<Record<string, { groups?: Record<string, string> } | null>>({});
+  /** Per graphic, how far its countdown has come in the PROGRAM monitor, for PREVIEW (#4414). Never an
+   *  output's report: its end is an instant on that computer's clock. */
+  const [programCounts, setProgramCounts] = useQuietState<Record<string, CountState | undefined>>({});
   /** Per graphic, the field ids the PROGRAM monitor last reported as too long to fit
    *  (`noacgTextOverflow()`). This is the ON-AIR answer, which is why it is kept apart from the
    *  preview's below: the editor pointed at the live cue must warn about what air is showing,
@@ -4350,7 +4353,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return g && !isForeignGraphic(g.template) ? g.name : null;
   };
   const snapOf = (graphic: string): PreviewSnap | null => {
-    const { groups, count } = machineStates[graphic] ?? {};
+    const groups = machineStates[graphic]?.groups;
+    const count = programCounts[graphic];
     return groups && Object.keys(groups).length ? { snap: groups, ...(count ? { count } : {}) } : null;
   };
   // The previewed cue, when it is the one on air and its countdown is under way (#4414). Any other
@@ -4384,7 +4388,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         : null
       : previewStyleOf(state);
     return {
-      key: `${g.id}:${g.savedAt}`,
+      // A document that counted starts afresh once its graphic is not drawn as on air.
+      key: `${g.id}:${g.savedAt}${live && programCounts[graphic] ? ':up' : ''}`,
       graphic,
       live,
       template: templateForSavedGraphic(g, library),
@@ -4827,8 +4832,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  reply counts. A graphic still loading in the monitor is never asked (the stage drops a state
    *  ask for an unloaded document), so its first reply follows its queued Take; one already loaded
    *  applies the Take at once, so a poll answer crossing it is a few milliseconds early at most. */
-  const noteProgramState = (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => {
+  const noteProgramState = (graphic: string, state: { groups?: Record<string, string>; count?: CountState } | null, overflow?: string[]) => {
     noteMachineState(graphic, state, overflow);
+    const count = state?.count;
+    setProgramCounts((m) => (JSON.stringify(m[graphic]) === JSON.stringify(count) ? m : { ...m, [graphic]: count }));
     // With no output that could report, PROGRAM is what says a card took itself off. The multiview's
     // cards draw a graphic more than once and are not asked.
     if (programRef.current) session.apply((parts) => ({ ...parts, air: monitorSaid(parts.air, graphic, state, selfClearingRef.current) }));
@@ -6228,9 +6235,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         const g = previewCue && isGraphicCue(previewCue) ? graphicByPoolId.get(previewCue.sourceId) : undefined;
         if (!previewCue || !g || (!adjustOpen && g.adjust === undefined && previewCue.adjust === undefined)) return null;
         const cueId = previewCue.id;
-        const styleId = adjustStateOf(previewCue)?.measureStyleId ?? '';
+        const state = adjustStateOf(previewCue);
+        const styleId = state?.measureStyleId ?? '';
+        const keyOf = (data: string) => measureId(g.id, designEditedAt(g, library), cueId, JSON.parse(data) as Record<string, string>, stage, styleId);
         return {
-          keyOf: (data: string) => measureId(g.id, designEditedAt(g, library), cueId, JSON.parse(data) as Record<string, string>, stage, styleId),
+          keyOf,
+          apart: (data: string) => {
+            const input: MeasureInput = { template: templateForSavedGraphic(g, library), values: JSON.parse(data) as Record<string, string>, style: previewStyleOf(state) };
+            void measurer.now({ cueId, graphicId: g.id, id: keyOf(data), input }, PUBLISH_MEASURE_CAP_MS);
+          },
           onMeasured: (key: string, m: Measurement) => session.geometry.set((part) => measured(part, cueId, g.id, key, m)),
         };
       })()}
