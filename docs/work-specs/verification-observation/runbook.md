@@ -10,8 +10,8 @@ required check, retry, timeout or product assertion is changed.
 
 | Path | Observation integration | Existing dispatch retained |
 | --- | --- | --- |
-| `cloud-queue.mjs` / `reviveReviewed` | After its successful absence read, immediately before dispatch | Same `ci.yml --ref <branch> -f require_review=true`; denied/malformed absence reads still refuse |
-| `queue-pr.mjs` mechanical fallback | Immediately before its original dispatch | Same ref, `require_review`, optional `diff_base`, order and bot-App bypass |
+| `cloud-queue.mjs` / `reviveReviewed` | After its successful absence read, immediately before dispatch | `ci.yml --ref <branch>`, then `reviewed.yml --ref <branch>`; denied/malformed absence reads still refuse |
+| `queue-pr.mjs` mechanical fallback | Immediately before its original dispatch | `reviewed.yml` on the same ref after it; same ref, optional `diff_base`, order and bot-App bypass |
 | `jobs.mjs` recovery | Existing recovery body delegates to tested `dispatchRecovery` | Same full-CI dispatch, return value, diagnostics and retry restrictions |
 | Human/manual command | `node scripts/verification-dispatch.mjs -- workflow run <workflow> --ref <ref> ...` | The exact gh arguments execute once after the advisory, for every decision or lookup failure |
 | `candidate-dispatch.mjs` (plan-run configured-suite dispatch) | First, before its branch-head check, recorded intent and dispatch | One dispatch of the workflow on that ref; the advisory still gates nothing. Its own head, run-ID and supersession refusals are not observation decisions |

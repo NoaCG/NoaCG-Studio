@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// THE REVIEW CHECK'S READER - what the `Reviewed` job runs, in reviewed.yml and ci.yml.
+// THE REVIEW CHECK'S READER - what the `Reviewed` job runs (reviewed.yml).
 //
 //   node scripts/reviewed-status.mjs        # in the job; every input is an environment variable
 //
@@ -91,7 +91,7 @@ export function resolveSha(env, gh = ghRunner) {
     if (!number) throw new Error(`cannot read a pull request number off ${env.GROUP_REF}`);
     return gh(['pr', 'view', String(number), '--repo', String(env.GITHUB_REPOSITORY), '--json', 'headRefOid', '--jq', '.headRefOid']);
   }
-  // A pull request run reads its head; a dispatch asking for the check (`require_review`) reads
+  // A pull request run reads its head; a dispatch reads
   // the tip it was dispatched on.
   return env.PR_HEAD || env.GITHUB_SHA || '';
 }

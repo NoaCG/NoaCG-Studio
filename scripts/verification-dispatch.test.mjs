@@ -55,18 +55,18 @@ test('observer reads existing job/admission and provider records but does not in
 });
 
 test('resolved default inputs are bound to their actual schema; unknown/changed defaults refuse inference', () => {
-  assert.deepEqual(ciInputs(source).inputs, { diff_base: '', require_review: false });
-  assert.deepEqual(ciInputs(source, { require_review: 'true' }).inputs, { diff_base: '', require_review: true });
-  assert.throws(() => ciInputs(source.replace('default: false', 'default: true')));
+  assert.deepEqual(ciInputs(source).inputs, { diff_base: '' });
+  assert.deepEqual(ciInputs(source, { diff_base: SHA }).inputs, { diff_base: SHA });
+  assert.throws(() => ciInputs(source.replace("default: ''", 'default: main')));
   assert.throws(() => ciInputs(source, { unexpected: 'x' }));
-  assert.throws(() => ciInputs(source, { require_review: 'maybe' }));
+  assert.throws(() => ciInputs(source, { diff_base: true }));
 });
 
 test('full requirement yields proven REUSE/WAIT; mismatched ref/input/configuration cannot reuse', () => {
   const options = { ref: 'feature', request: request(), now: () => NOW, print() {}, dir: null, evidence: () => evidence() };
   assert.equal(observeVerification({ ...options, gh: reads().gh }).decision, 'REUSE');
   assert.equal(observeVerification({ ...options, gh: reads({ rows: [{ ...run(), status: 'in_progress', conclusion: null }] }).gh }).decision, 'WAIT');
-  for (const patch of [{ inputs: { require_review: true } }, { gh: reads({ revision: 'c'.repeat(40) }).gh },
+  for (const patch of [{ inputs: { diff_base: 'b'.repeat(40) } }, { gh: reads({ revision: 'c'.repeat(40) }).gh },
     { gh: reads({ definition: source + '\n# different configuration\n' }).gh }, { request: { ...request(), repository: 'Other/repo' } }, { inputsResolved: false }]) {
     assert.equal(observeVerification({ ...options, gh: reads().gh, ...patch }).decision, 'UNRESOLVED');
   }
@@ -106,11 +106,11 @@ test('lookup failure is bounded and non-secret, and incomplete enumeration never
 });
 
 test('manual dispatch observes every advisory and failure then calls the original command exactly once', () => {
-  const args = ['workflow', 'run', 'ci.yml', '--ref', 'feature', '-f', 'require_review=true'];
+  const args = ['workflow', 'run', 'ci.yml', '--ref', 'feature', '-f', `diff_base=${SHA}`];
   for (const decision of ['WAIT', 'REUSE', 'RUN', 'UNRESOLVED', 'throw']) {
     const order = [];
     const code = main(['--', ...args], { observe(input) {
-      order.push('observe'); assert.equal(input.ref, 'feature'); assert.equal(input.inputs.require_review, 'true');
+      order.push('observe'); assert.equal(input.ref, 'feature'); assert.equal(input.inputs.diff_base, SHA);
       if (decision === 'throw') throw Error('read failed'); return { mode: 'observe', decision };
     }, gh(actual) { order.push('dispatch'); assert.deepEqual(actual, args); return { status: 0 }; } });
     assert.equal(code, 0); assert.deepEqual(order, ['observe', 'dispatch']);
@@ -133,7 +133,7 @@ test('cloud absence protection and all existing dispatch paths preserve original
     const observe = () => { calls.push('observe'); if (verdict === 'throw') throw Error('lookup'); return { decision: verdict }; };
     const gh = (args) => { calls.push(args); return { status: 0, out: args[0] === 'run' ? '[]' : '' }; };
     assert.deepEqual(reviveReviewed({ branch: 'feature', sha: SHA, gh, observe }), { outcome: 'dispatched' });
-    assert.deepEqual(calls, [ ['run', 'list', '--commit', SHA, '--event', 'pull_request', '--json', 'databaseId,status,workflowName', '--limit', '30'], 'observe', ['workflow', 'run', 'ci.yml', '--ref', 'feature', '-f', 'require_review=true'] ]);
+    assert.deepEqual(calls, [ ['run', 'list', '--commit', SHA, '--event', 'pull_request', '--json', 'databaseId,status,workflowName', '--limit', '30'], 'observe', ['workflow', 'run', 'ci.yml', '--ref', 'feature'], ['workflow', 'run', 'reviewed.yml', '--ref', 'feature'] ]);
     calls.length = 0;
     const result = dispatchRecovery({ dispatchCi: 'feature', command: 'original recovery' }, { gh, observe, print() {} });
     assert.equal(result, true); assert.deepEqual(calls, ['observe', ['workflow', 'run', 'ci.yml', '--ref', 'feature']]);
@@ -142,8 +142,8 @@ test('cloud absence protection and all existing dispatch paths preserve original
     queuePullRequest({ branch: 'feature', title: 'fixture', body: 'fixture', mechanism: 'fixture', dispatch: true,
       git: () => ({ status: 0, out: SHA }), gh: botGh, observe });
     const at = calls.indexOf('observe');
-    assert.deepEqual(calls[at + 1], ['workflow', 'run', 'ci.yml', '--ref', 'feature', '-f', 'require_review=true']);
-    assert.equal(calls.filter((c) => Array.isArray(c) && c[0] === 'workflow').length, 1);
+    assert.deepEqual(calls[at + 1], ['workflow', 'run', 'ci.yml', '--ref', 'feature']);
+    assert.deepEqual(calls.filter((c) => Array.isArray(c) && c[0] === 'workflow').map((c) => c[2]), ['ci.yml', 'reviewed.yml']);
   }
   assert.equal(RUN_POLL_MS, 20_000);
   let observed = false, dispatched = false;
@@ -155,14 +155,14 @@ test('cloud absence protection and all existing dispatch paths preserve original
 
 test('documented gh short ref flags resolve before or after the workflow without changing dispatch arguments', () => {
   for (const args of [
-    ['workflow', 'run', 'ci.yml', '-r', 'feature', '-f', 'require_review=true'],
-    ['workflow', 'run', '-r', 'feature', 'ci.yml', '-f', 'require_review=true'],
-    ['workflow', 'run', 'ci.yml', '-r=feature', '-f', 'require_review=true'],
+    ['workflow', 'run', 'ci.yml', '-r', 'feature', '-f', `diff_base=${SHA}`],
+    ['workflow', 'run', '-r', 'feature', 'ci.yml', '-f', `diff_base=${SHA}`],
+    ['workflow', 'run', 'ci.yml', '-r=feature', '-f', `diff_base=${SHA}`],
   ]) {
     let observed, dispatched = 0;
     assert.equal(main(['--', ...args], { observe(input) { observed = input; }, gh(actual) { dispatched += 1; assert.deepEqual(actual, args); return { status: 0 }; } }), 0);
     assert.equal(observed.workflow, 'ci.yml'); assert.equal(observed.ref, 'feature');
-    assert.equal(observed.inputsResolved, true); assert.equal(observed.inputs.require_review, 'true');
+    assert.equal(observed.inputsResolved, true); assert.equal(observed.inputs.diff_base, SHA);
     assert.equal(dispatched, 1);
   }
   const args = ['workflow', 'run', '-r', 'feature'];
@@ -176,5 +176,5 @@ test('failed manual/recovery acknowledgement has no automatic dispatch retry and
   assert.equal(dispatchRecovery({ dispatchCi: 'feature', command: 'original' }, { observe() { throw Error('lookup failure'); }, gh() { calls += 1; return { status: 1 }; }, print() {} }), false);
   assert.equal(calls, 1);
   assert.doesNotThrow(() => observeVerification({ ref: 'feature', gh: reads().gh, dir: null, now: () => NOW, print() { throw Error('logger unavailable'); } }));
-  assert.notEqual(requestIdentity(request()), requestIdentity({ ...request(), inputs: { diff_base: SHA, require_review: false } }));
+  assert.notEqual(requestIdentity(request()), requestIdentity({ ...request(), inputs: { diff_base: SHA } }));
 });

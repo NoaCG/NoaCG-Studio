@@ -136,9 +136,9 @@ session that owns the branch runs it, because queueing declares the work finishe
    request (carrying each `Closes #n` from the branch's commit messages), posts the verdict as the
    `noacg/reviewed` commit status, adds the `land` label and turns auto-merge on.
 4. GitHub queues the pull request once its two required checks pass: `CI gate`, and `Reviewed`
-   (the `ci.yml` job that reads `noacg/reviewed`). It builds a temporary merge of up to five queued
-   pull requests on top of `main`, runs `ci.yml` on that merge group, and merges them when
-   `CI gate` is green on the integrated result. An entry whose checks fail is dropped from the
+   (the `reviewed.yml` job that reads `noacg/reviewed`). It builds a temporary merge of up to five queued
+   pull requests on top of `main`, runs both workflows on that merge group, and merges them when
+   both are green on the integrated result. An entry whose checks fail is dropped from the
    queue and its auto-merge is turned off.
 5. Queueing also adds a local merge job running `scripts/land-watch.mjs`. It follows the pull
    request until it merges or is dropped, and it is what the frozen-branch hook, the wave tick and
@@ -169,7 +169,7 @@ Each tier answers a different question. All of them live in `.github/workflows/`
 | When | Workflow | What runs |
 |---|---|---|
 | Every pull request and merge group, once per commit | `reviewed.yml` | `Reviewed`: the `/check` verdict on the pull request's head. In its own workflow so that a late stamp needs only this job again, not the end of the CI run |
-| Every pull request, once per commit (a branch push alone runs nothing) | `ci.yml` | `npm run build` (the gates `scripts/gates.mjs` discovers from file headers, typecheck, lint, dependency rules, the bundle) and the CLI package; the factory-tier gates, which need a browser or servers; the E2E specs this change can affect, planned by `scripts/e2e-affected.mjs` from the pull request's base on `main` and sharded by measured duration; the catalog calibration gate when the plan flags it; `Reviewed` on pull requests |
+| Every pull request, once per commit (a branch push alone runs nothing) | `ci.yml` | `npm run build` (the gates `scripts/gates.mjs` discovers from file headers, typecheck, lint, dependency rules, the bundle) and the CLI package; the factory-tier gates, which need a browser or servers; the E2E specs this change can affect, planned by `scripts/e2e-affected.mjs` from the pull request's base on `main` and sharded by measured duration; the catalog calibration gate when the plan flags it |
 | The merge group | `ci.yml` | the same, planned from the group's base; its `CI gate` is what lets the group merge |
 | Every push to `main` | `ci.yml` | the full E2E suite (a run whose commit `main` has already moved past cancels itself), a check that Vercel accepted the commit, and the red-main answers below |
 | Every push to `main` | `post-land.yml`, `quarantine.yml`, `configured-suite.yml` | migrations for production and staging, then the Supabase advisors; each quarantined spec in its own job, reported as a commit status; the suite that needs a real backend, against a local Supabase stack |

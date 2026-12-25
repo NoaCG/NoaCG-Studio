@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { checkInputs, cloudDescription, cloudQueue, reviveReviewed } from './cloud-queue.mjs';
 
@@ -125,10 +125,10 @@ test('a Reviewed still waiting reads the stamp by itself, and is left alone', ()
   assert.ok(!calls.some(([, verb, sub]) => verb === 'workflow' || (verb === 'run' && sub === 'rerun')));
 });
 
-test('no pull-request run on the tip asks ci.yml for one, with the review check', () => {
+test('no pull-request run on the tip asks for both workflows with a required check', () => {
   const { calls, gh } = fakes({ runs: [null] });
   assert.deepEqual(reviveReviewed({ branch: 'feature', sha: SHA, gh, ...clock() }), { outcome: 'dispatched' });
-  assert.ok(calls.map((c) => c.join(' ')).includes('gh workflow run ci.yml --ref feature -f require_review=true'));
+  assert.deepEqual(calls.map((c) => c.join(' ')).filter((c) => c.includes('workflow run')), ['gh workflow run ci.yml --ref feature', 'gh workflow run reviewed.yml --ref feature']);
 });
 
 test('a run still going at the bound is reported, never re-run half-way', () => {
@@ -176,7 +176,7 @@ const build = { databaseId: 900, name: 'Build', status: 'in_progress', conclusio
 
 test('#1341: Reviewed in its own workflow is re-run while CI is still going', () => {
   const { gh, reruns } = severalRuns({
-    42: { workflow: 'CI', status: 'in_progress', jobs: [build, reviewedJob(null)] },
+    42: { workflow: 'CI', status: 'in_progress', jobs: [build] },
     43: { workflow: 'Reviewed', status: 'completed', jobs: [reviewedJob('failure', 902)] },
   });
   const { now, sleep } = clock();
@@ -185,7 +185,7 @@ test('#1341: Reviewed in its own workflow is re-run while CI is still going', ()
   assert.equal(now(), 0, 'no wait for the CI run');
 });
 
-test('#1341: with a red Reviewed in both workflows, each is re-run once, when its own run has finished', () => {
+test('#1341: with a red Reviewed in both workflows (a CI run from before the move), each is re-run once, when its own run has finished', () => {
   const runs = {
     42: { workflow: 'CI', status: 'in_progress', jobs: [reviewedJob('failure')] },
     43: { workflow: 'Reviewed', status: 'completed', jobs: [reviewedJob('failure', 902)] },
@@ -209,15 +209,21 @@ test('#1341: one look without waiting re-runs what it can and says what is left'
 test('#1341: another workflow of the pull request is no reason to skip the missing CI run', () => {
   const { gh, calls } = severalRuns({ 44: { workflow: 'Catalog gates', status: 'completed', jobs: [] } });
   assert.deepEqual(reviveReviewed({ branch: 'feature', sha: SHA, gh, ...clock(), observe() {} }), { outcome: 'dispatched' });
-  assert.ok(calls.includes('workflow run ci.yml --ref feature -f require_review=true'));
+  assert.deepEqual(calls.filter((c) => c.startsWith('workflow run')), ['workflow run ci.yml --ref feature', 'workflow run reviewed.yml --ref feature']);
 });
 
 test('#1341: reviewed.yml always answers on pull requests and merge groups, under the required name', () => {
   const read = (name) => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
   const own = read('reviewed');
-  assert.match(own, /^on:\n {2}pull_request:\n {2}merge_group:\n/m);
+  assert.match(own, /^on:\n {2}pull_request:\n {2}merge_group:\n {2}workflow_dispatch:\n/m);
   assert.match(own, /^ {4}name: Reviewed$/m);
-  // A skipped job passes a required check, so a condition here would open the gate.
-  assert.doesNotMatch(own, /^ {4}(?: {2}- )?if:/m);
+  // A skipped job passes a required check, so the one condition must let every pull request and
+  // merge group through, and a dispatch unless it says otherwise.
+  assert.deepEqual(own.match(/^ +(?:- )?if:.*$/gm), ["    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.require_review && github.ref != 'refs/heads/main')"]);
+  assert.match(own, /require_review:\n(?: {8}.*\n)* {8}default: true\n/);
   assert.match(own, /run: node scripts\/reviewed-status\.mjs/);
+  // Two jobs of a required name have no defined answer.
+  for (const file of readdirSync(new URL('../.github/workflows/', import.meta.url))) {
+    if (file !== 'reviewed.yml') assert.doesNotMatch(read(file.replace(/\.yml$/, '')), /^ {4}name: Reviewed$/m, file);
+  }
 });

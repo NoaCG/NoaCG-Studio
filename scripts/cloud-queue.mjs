@@ -34,7 +34,7 @@
 // request's own run put it in the queue 30 seconds later. So after stamping, this waits for that
 // run to finish (a job cannot be re-run while its run is still going) and re-runs a `Reviewed`
 // that failed; one still waiting reads the stamp by itself. Only a branch with no pull-request run
-// at all has ci.yml dispatched with `require_review`, as the mechanical landings do (queue-pr.mjs).
+// at all has ci.yml and reviewed.yml dispatched, as the mechanical landings do (queue-pr.mjs).
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAND_LABEL, REVIEW_CONTEXT, pullRequestFor, spawnRunner } from './queue-pr.mjs';
@@ -128,19 +128,18 @@ export function cloudQueue({
   return { number: pr.number, url: pr.url, reviewed };
 }
 
-/** The workflows that carry a `Reviewed` job on a pull request: its own, and `ci.yml`. */
+/** Where a pull request's `Reviewed` runs: its own workflow, or `CI` in a run that started before #1341. */
 const REVIEWED_WORKFLOWS = ['Reviewed', 'CI'];
 
 /**
  * Make the pull request's own `Reviewed` read the stamp that now exists. Returns what it did:
  * `passing` (passed, or still waiting and will see the stamp), `rerun` (it had failed; re-run),
- * `dispatched` (no pull-request run on `sha`, so ci.yml was asked for one), or `timeout` (the run
+ * `dispatched` (no pull-request run on `sha`, so both workflows were asked for one), or `timeout` (the run
  * was still going at the bound, with `Reviewed` red - re-run that job by hand once it finishes).
  * With `dispatch: false` a missing pull-request run is `none` instead: the landing watcher reads a
  * red `Reviewed` off some run, and a second whole CI run is not its call to make.
  *
- * A head can carry two jobs of that name, one per workflow above. GitHub reads the one updated
- * last, so no red one is left behind: each is re-run as soon as its own run has finished.
+ * No red one is left behind: each is re-run as soon as its own run has finished.
  */
 export function reviveReviewed({ branch, sha, gh, sleep = sleepSync, now = Date.now, waitMs = RUN_WAIT_MS, pollMs = RUN_POLL_MS, dispatch = true, observe = observeVerification }) {
   const until = now() + waitMs;
@@ -153,9 +152,10 @@ export function reviveReviewed({ branch, sha, gh, sleep = sleepSync, now = Date.
     const runs = REVIEWED_WORKFLOWS.map((name) => listed.find((run) => run.workflowName === name)).filter(Boolean);
     if (!runs.length) {
       if (!dispatch) return { outcome: 'none' };
-      try { observe({ workflow: 'ci.yml', ref: branch, expectedRevision: sha, inputs: { require_review: true }, purpose: 'missing PR CI', gh }); }
+      try { observe({ workflow: 'ci.yml', ref: branch, expectedRevision: sha, purpose: 'missing PR CI', gh }); }
       catch { /* Keep the existing fail-closed absence read and unchanged dispatch. */ }
-      gh(['workflow', 'run', 'ci.yml', '--ref', branch, '-f', 'require_review=true']);
+      gh(['workflow', 'run', 'ci.yml', '--ref', branch]);
+      gh(['workflow', 'run', 'reviewed.yml', '--ref', branch]);
       return { outcome: 'dispatched' };
     }
     const waiting = [];
@@ -165,6 +165,8 @@ export function reviveReviewed({ branch, sha, gh, sleep = sleepSync, now = Date.
       const view = ghJson(gh, ['run', 'view', String(run.databaseId), '--json', 'jobs']);
       if (!Array.isArray(view?.jobs)) throw new Error(`Actions jobs for run ${run.databaseId} are unreadable; inspect that run before retrying.`);
       const job = view.jobs.find((j) => j.name === 'Reviewed');
+      // A CI run without the job is the normal one: `Reviewed` is the other run's to answer.
+      if (!job && run.workflowName === 'CI' && runs.length > 1) continue;
       // Not reported yet, still waiting for the stamp, or already green: it reads the stamp itself.
       const red = job?.status === 'completed' && !['success', 'skipped'].includes(job.conclusion);
       if (job && !red) passing ??= run.databaseId;
@@ -186,7 +188,7 @@ if (path.resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
     const said = {
       passing: `Reviewed on its run ${reviewed.run} reads the stamp.`,
       rerun: `Reviewed had failed before the stamp existed; re-ran it on run ${reviewed.run}.`,
-      dispatched: 'No pull-request run on this tip, so ci.yml was dispatched with require_review.',
+      dispatched: 'No pull-request run on this tip, so ci.yml and reviewed.yml were dispatched.',
       timeout: `Run ${reviewed.run} was still going at the bound with Reviewed red - re-run that job once it finishes.`,
     }[reviewed.outcome];
     if (reviewed.outcome === 'timeout') throw new Error(said);
