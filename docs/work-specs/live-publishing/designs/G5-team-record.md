@@ -317,8 +317,8 @@ Observable lines, each checked by a test named in section 8.
   open: request headers are not logged. So the owner turns the switch on only after asking
   operators to reload their pages, in a quiet window, and a page opened after the release is never
   old.
-- **No pruning in this fix** (migration 0195 removed, at a put, the designs no record had named for a day;
-  0197 stopped that until the owner decides whether and when one may go. 0195's ceiling of 400 MB stays). A design no record names any more stays until its production is
+- **No pruning in this fix** (since added: from 1 February 2027 a put removes the designs no record has
+  named for 30 days, migration 0198; 0195 also gave a production a ceiling of 400 MB). A design no record names any more stays until its production is
   deleted. It grows by one design per design change (85 to 146 KB), the bytes one whole save writes
   today; a graphic's rename changes `template.name` and so stores a new design too. A prune, like
   0120's for parts, is filed as a follow-up issue with the measured growth, together with a cap on a
