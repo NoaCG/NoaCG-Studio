@@ -12,6 +12,8 @@
 // - An update sent while the graphic is known to be off is left out: a feed writes on whether the
 //   graphic is up or not. Before the log's first Take or Out of a graphic that is not known, and the
 //   update stays. A graphic that takes itself off says so nowhere here, so its updates are marked.
+// - An Out names the cue it took off: the last one taken on the graphic. With no Take of it in the
+//   list, or a second Out, there is none to name.
 // - The source is the door the row came through. An operator page sends presses, timed ends, vote
 //   counts and what its own readers read, and the log does not tell them apart, so neither does this.
 //
@@ -77,6 +79,13 @@ export function asRunLines(rows: readonly ControlEventRow[], names: AsRunNames):
   /** The open line of each press on each graphic. */
   const presses = new Map<string, Line>();
   const onAir = new Map<string, boolean>();
+  /** The cue last taken on each graphic, until its Out. */
+  const taken = new Map<string, string>();
+  const takeOff = (graphic: string): string => {
+    const cue = taken.get(graphic);
+    taken.delete(graphic);
+    return cue ?? '';
+  };
   let last: { row: ControlEventRow; line: Line } | null = null;
 
   for (const row of rows) {
@@ -120,7 +129,8 @@ export function asRunLines(rows: readonly ControlEventRow[], names: AsRunNames):
         }
         onAir.set(graphic, !!msg.cue);
         line.action = msg.cue ? 'Take' : 'Out';
-        line.cue = msg.cue ? names.cue(msg.cue) ?? '' : line.cue;
+        line.cue = msg.cue ? names.cue(msg.cue) ?? '' : line.cue || takeOff(graphic);
+        if (msg.cue) taken.set(graphic, line.cue);
         line.off = false;
         break;
       }
@@ -133,6 +143,7 @@ export function asRunLines(rows: readonly ControlEventRow[], names: AsRunNames):
         // Kept even when the graphic was off already: an Out is what the operator asked for.
         onAir.set(graphic, false);
         line.action = 'Out';
+        line.cue ||= takeOff(graphic);
         line.off = false;
         break;
       case 'update':
