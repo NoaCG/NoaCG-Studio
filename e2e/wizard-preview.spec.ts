@@ -387,6 +387,21 @@ test('a credit roll is SETTLED in the preview, and Replay is what plays it', asy
   // bottom, so the step where somebody wants to watch it has lost nothing.
   await page.getByRole('button', { name: '▶ Replay' }).click();
   await expect.poll(() => trackCoverage(page), { timeout: 8_000 }).toBeLessThan(30);
+
+  // Pressed before a new document's first frame, Replay still wins: the settle that was already
+  // on its way used to stop the roll it had just started.
+  const stage = page.locator('.wz-stage');
+  const rev = Number(await stage.getAttribute('data-doc-rev'));
+  await stage.evaluate((el) => {
+    const loaded = new MutationObserver(() => {
+      loaded.disconnect();
+      [...document.querySelectorAll('button')].find((b) => b.textContent === '▶ Replay')!.click();
+    });
+    loaded.observe(el, { attributes: true, attributeFilter: ['data-doc-rev'] });
+  });
+  await page.getByPlaceholder('Sample text shown in the design').last().fill('© NoaCG');
+  await expect(stage).toHaveAttribute('data-doc-shown', String(rev + 1), { timeout: 15_000 });
+  await expect.poll(() => trackCoverage(page), { timeout: 8_000 }).toBeLessThan(30);
 });
 
 
