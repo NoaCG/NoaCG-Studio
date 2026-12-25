@@ -10,6 +10,7 @@ import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
 import type { FolderStep, StepMemory } from './folderStep';
 import type { PracticeList, PracticeRow } from './practiceList';
 import type { PracticeProof } from './practiceSeal';
+import { LOCKED_NOTE } from './practiceList.ts';
 import { contentHash } from '../model/contentHash.ts';
 import { isControlCue, isGraphicCue } from '../model/controlCue.ts';
 import { canonicalJson } from '../model/ografTyped.ts';
@@ -143,8 +144,10 @@ export async function practiseCue(ways: PracticeWays, press: AgentPress, cue: Sh
   if (verb !== 'out' && verb !== 'next' && press.rev !== rev) return refused(CHANGED);
   switch (verb) {
     case 'take':
-    case 'retake':
-      return answered(await ways.take(cue));
+    case 'retake': {
+      const since = newest(ways);
+      return withLocked(ways, since, answered(await ways.take(cue)));
+    }
     case 'update':
     case 'next':
       return answered(await ways.server(cue, verb));
@@ -163,6 +166,13 @@ export async function practiseCue(ways: PracticeWays, press: AgentPress, cue: Sh
 /** What the presses' own rows say was refused since row `n`. */
 const refusals = (ways: PracticeWays, n: number, of: (r: PracticeRow) => boolean) =>
   ways.list.rows.get().filter((r) => r.n > n && r.refused && of(r)).map((r) => (r.cue ? `${r.cue}: ${r.refused}` : r.refused!));
+
+const sentence = (note: string) => (!note || /[.!?]$/.test(note) ? note : `${note}.`);
+/** A practice tries a locked cue; the show itself refuses it, and a together folder that holds it as a whole. */
+const withLocked = (ways: PracticeWays, n: number, answer: PracticeAnswer): PracticeAnswer => {
+  const names = [...new Set(ways.list.rows.get().filter((r) => r.n > n && r.notes.includes(LOCKED_NOTE)).map((r) => r.cue))];
+  return answer.outcome === 'ran' && names.length ? { ...answer, note: `${sentence(answer.note)} Outside a practice this press is refused until a person tests or allows ${names.join(' and ')}.`.trim() } : answer;
+};
 
 const newest = (ways: PracticeWays) => ways.list.rows.get().slice(-1)[0]?.n ?? 0;
 
@@ -194,13 +204,13 @@ export async function practiseFolder(ways: PracticeWays, press: AgentPress, fold
     if (rows.some((r) => r.refused && !r.cueIds.length)) return refused(said.join(' '));
     const told = new Set(rows.filter((r) => r.refused).flatMap((r) => r.cueIds));
     said.push(...members.filter((c) => !told.has(c.id)).flatMap((c) => ways.missed(c) ?? []));
-    if (!said.length) return { outcome: 'ran', note: '' };
+    if (!said.length) return withLocked(ways, since, { outcome: 'ran', note: '' });
   }
   if (said.length) return { outcome: members.some(ways.up) || ways.list.rows.get().some((r) => r.n > since && !r.refused) ? 'failed' : 'refused', note: said.join(' ') };
   // Nor does a step's: where the folder stands says whether it took the cue.
   const next = step?.kind === 'take' ? members.find((c) => c.id === step.cueId) : undefined;
   if (next ? ways.stepAt(folder) === next.id && (!isGraphicCue(next) || ways.up(next)) : !ways.stepAt(folder)) {
-    return { outcome: 'ran', note: next ? `It took ${next.label}.` : 'It is back at its first cue.' };
+    return withLocked(ways, since, { outcome: 'ran', note: next ? `It took ${next.label}.` : 'It is back at its first cue.' });
   }
   // The page draws its note a moment after the press.
   await new Promise((resolve) => setTimeout(resolve, 100));

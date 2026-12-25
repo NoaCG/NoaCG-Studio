@@ -127,6 +127,16 @@ test('what a folder or All out could not do is in the answer', async () => {
   assert.deepEqual(await press('all-out'), { n: 1, outcome: 'failed', note: 'Still on: Board', label: '' });
 });
 
+test('a practice that tries a locked cue says that the show itself would refuse the press', async () => {
+  const { page, press, list } = rig();
+  const locked = () => list.add({ cueIds: ['c4'], cue: 'Lights', to: 'Desk', what: '/go', notes: ['Locked in the show'] });
+  page.practice.take = async () => { locked(); return { ok: true, note: '✓ Lights: OSC tried on Desk.' }; };
+  assert.deepEqual(await press('take', 'c4'), { n: 1, outcome: 'ran', note: 'Lights: OSC tried on Desk. Outside a practice this press is refused until a person tests or allows Lights.', label: 'Lights' });
+  page.practice.folders = [{ ...byOne, mode: 'together' }];
+  page.practice.takeFolder = async () => locked();
+  assert.equal((await press('take', 'f1')).note, 'Outside a practice this press is refused until a person tests or allows Lights.');
+});
+
 test('a folder press whose graphic was not taken says so, though no row of the list does', async () => {
   const { page, press, on } = rig();
   const ways = page.practice;

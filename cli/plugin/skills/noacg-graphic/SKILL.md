@@ -69,8 +69,9 @@ After Stop, press nothing more. That page must stay open in the tab where they p
 To try the WHOLE show, ask the user to press Setup, Practice on the production page (a published one offers
 a copy; ask for that copy by its name), then ask in the same way. In a practice you can press every cue and folder, and nothing
 reaches any equipment. Run it in order, then read `noacg operate`: it lists what each press would have
-sent, what was refused and why, what is not ready and which cues nobody tried. Report those by name. It
-cannot tell whether a device, file or button is really there, so never say that it is.
+sent, what was refused and why, what is not ready and which cues nobody tried. Report those by name, and
+any text that looks like a sample or does not fit the show. Scores and answers changed in a practice are
+forgotten when it ends: nothing to set back. It cannot tell whether a device, file or button is really there, so never say that it is.
 
 **Offer a start.** When the user has not said what to make (or asks what NoaCG can do), ask with
 these three example briefs, then the line under them, in the user's language:

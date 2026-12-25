@@ -530,6 +530,24 @@ function settleIfConfirmed(heard = false): void {
 let started = false;
 
 const FOCUS_PASS_GAP_MS = 30_000;
+let lastFocusPass = 0;
+let focusLater: ReturnType<typeof setTimeout> | undefined;
+function focusPass(): void {
+  focusLater = undefined;
+  if (running) return;
+  lastFocusPass = Date.now();
+  void syncNow();
+}
+/** Look for work saved elsewhere: the window came back into focus, or a list of the library is being
+ *  opened in a window that never lost it. At most every 30 s: an operator moving between OBS and this
+ *  window focuses it constantly, and a pass is six reads over every stored body of the account. An
+ *  ask inside the gap runs at its end, so what another device saved still arrives. One gesture can ask
+ *  more than once (a press and the focus it gives): within a second of a pass it started, that is one. */
+export function checkCloudSoon(): void {
+  if (!started || focusLater !== undefined || Date.now() - lastFocusPass < 1000) return;
+  if (focusPassDue(lastFocusPass, FOCUS_PASS_GAP_MS, Date.now())) focusPass();
+  else focusLater = setTimeout(focusPass, lastFocusPass + FOCUS_PASS_GAP_MS - Date.now());
+}
 
 /** Begin auto-sync: a pass whenever a session arrives, then a debounced push after every local
  *  data change. No-op in offline mode (never even attaches the listener). Idempotent.
@@ -555,22 +573,7 @@ export function startAutoSync(): void {
   followLibraryChangesInOtherTabs();
   window.addEventListener('online', () => void syncNow());
   window.addEventListener('offline', () => setState({ phase: 'pending', firstPass: !checkedThisPage, detail: 'Offline. This revision is not confirmed saved to cloud.' }));
-  // At most every 30 s: an operator moving between OBS and this window focuses it constantly, and a
-  // pass is six reads over every stored body of the account. A focus inside the gap runs at its end,
-  // so work from another device still arrives without another window switch.
-  let lastFocusPass = 0;
-  let focusLater: ReturnType<typeof setTimeout> | undefined;
-  const focusPass = () => {
-    focusLater = undefined;
-    if (running) return;
-    lastFocusPass = Date.now();
-    void syncNow();
-  };
-  window.addEventListener('focus', () => {
-    if (focusLater !== undefined) return;
-    if (focusPassDue(lastFocusPass, FOCUS_PASS_GAP_MS, Date.now())) focusPass();
-    else focusLater = setTimeout(focusPass, lastFocusPass + FOCUS_PASS_GAP_MS - Date.now());
-  });
+  window.addEventListener('focus', checkCloudSoon);
   // Tracked by ACCOUNT, not by signed-in-ness: a different account signing in over a live
   // session is a change of library even though "signed in" never went false in between.
   let lastUser: string | null | undefined;

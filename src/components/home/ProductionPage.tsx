@@ -4,6 +4,7 @@ import { holdReload } from '../../app/deploySkew';
 import { PanelBoundary } from '../PanelBoundary';
 import { joinedScenes, obsScenesOf, sceneFolderIds, sceneGraphicNames, sceneLink, type ObsScene } from '../../model/obsScenes';
 import { EMPTY_WATCH, forgetScene, loadedScenes, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
+import { openedOnCue, openingCue } from '../../control/openingCue';
 import { airMark, holdJoin, takeJoined, type HeldJoin, type MarkedAir } from '../../control/sceneJoin';
 import { notReadyWords, sceneReadyViews, sendSceneReady } from '../../control/sceneReady';
 import { useTemplateStore } from '../../store/templateStore';
@@ -1023,7 +1024,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [id]);
   /** All out is on its way and the server's heads have not yet said each graphic is off (AC-13). */
   const [clearing, setClearing] = useState(false);
-  const [selectedCueId, setSelectedCueId] = useState<string | null>(null);
+  const [selectedCueId, setSelectedCueId] = useState<string | null>(() => openingCue(id));
+  useEffect(openedOnCue, []);
   /**
    * THE FOLDER ROW the cursor is on, when it is on one (docs/CLIP_PLAYBACK_PLAN.md §6.6, phase 4):
    * beside `selectedCueId`, never in it. While it is set and its folder is there, SPACE, TAKE and Out

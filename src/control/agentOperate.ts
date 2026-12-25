@@ -27,7 +27,7 @@ import type { JsonValue } from '../model/productionData';
 import { BURST_WINDOW_MS, allOutWaves } from './allOut.ts';
 import { canonicalJson } from '../model/ografTyped.ts';
 import { contentHash } from '../model/contentHash.ts';
-import { liveSelection } from './liveControls.ts';
+import { changedNote, liveSelection } from './liveControls.ts';
 import { folderRevision, practiceRevision, practiceState, practiseAllOut, practiseCue, practiseFolder, type PracticeDoor } from './agentPractice.ts';
 import { practiceWords } from './practiceWords.ts';
 import { ACTIONS_PROTOCOL, ACTION_VERB, judgeAction, readActionPress } from './panelActions.ts';
@@ -226,7 +226,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
       const read = readActionPress({ v: ACTIONS_PROTOCOL, verb: ACTION_VERB, press_id: String(press.n), claim: 0, seen: 0, target: press.target, instance: text(press.cue), cap: press.control, args: press.args ?? {} });
       if (!read || 'invalid' in read) return said('refused', 'That control press is not one this page can read.');
       const action = judgeAction(read, now, now);
-      if ('refused' in action) return said('refused', action.note);
+      if ('refused' in action) return said('refused', action.note === changedNote(press.target) ? `${action.note} Read it again.` : action.note);
       const done = await send(() => page.offer.act(action.run));
       return said(done.outcome === 'accepted' ? 'ran' : done.outcome, done.note);
     }

@@ -190,7 +190,7 @@ export function standingText(name: string, s: Standing): string {
   for (const f of practice?.folders ?? []) {
     lines.push(`- ${f.label || '(no name)'} [${f.id}], ${FOLDER_MODES[f.mode]}${f.on ? ', on' : ''}${f.next ? `, next: "${labelOf.get(f.next) ?? 'a cue that is gone'}"` : ''}: ${f.cues.map((id) => `"${labelOf.get(id) ?? 'a cue that is gone'}"`).join(', ')}`);
   }
-  if (controls.length) lines.push(practice ? 'Controls of what is on. What they change does not stay in the show:' : `Controls of what is on. What they change, such as a score or an answer, stays in the cue or the production’s data ${air ? 'after the show' : 'after the rehearsal'}:`);
+  if (controls.length) lines.push(practice ? 'Controls of what is on. What they change is forgotten when the practice ends, so nothing has to be set back:' : `Controls of what is on. What they change, such as a score or an answer, stays in the cue or the production’s data ${air ? 'after the show' : 'after the rehearsal'}:`);
   for (const c of controls) {
     const value = c.options ? ` <${c.options.join(' | ')}>` : c.args === 'step' ? ' <1 | -1>' : c.args === 'json' ? ' (its cue’s arguments, or --args <json>)' : '';
     lines.push(`- "${c.graphic}" ${c.id}${value}: ${c.label}${c.blocked ? `, not now: ${c.blocked}` : ''}`);

@@ -222,7 +222,8 @@ test('published, a Take is pending until the command log answers, then logged, n
   const air = page.getByTestId('program-air');
   await expect(air).toHaveAttribute('data-state', 'pending');
   await expect(air).toHaveText('sending…');
-  expect(sends).toBeGreaterThan(0);
+  // The page says so from the press; the request itself leaves a moment later.
+  await expect.poll(() => sends).toBeGreaterThan(0);
   release();
   await expect(air).toHaveAttribute('data-state', 'logged');
   await expect(air).toHaveText(/^logged \d{1,2}[:.]\d{2}[:.]\d{2}/);

@@ -238,7 +238,7 @@ show." So:
   one cannot break them, and reading takes about a second a build. What the list calls unknown cannot
   be read and is only reported; a list more than 26 hours old fails the check. NoaCG Bridge calls no database function itself, so there is nothing of
   it to check here; older pages' `/api` requests are checked apart (L11).
-  The command line tool's own requests to `/api/me/*`, `noacg operate`'s among them, are not covered.
+  Installed command line tools ask `/api/me`, and are checked there too (L11).
 - **L5. Running clients are known durably, and absence must be shown, not assumed.** A client
   registry (`control_clients`) records each renderer, operator page, hosted control page, Bridge
   and paired panel by instance, with its role, build (or Bridge or module version), live protocol,
@@ -403,7 +403,12 @@ Sources for each platform claim are listed under "Sources" below, with the date 
   reads in the answer. The build sends every one to the branch's own routes, with the database
   stubbed, and refuses a branch that answers one differently, edits an entry main holds, or sends a
   new kind of request without recording it. So requests of older builds stay covered without running
-  those builds, in under a second. Ad measurement runs only on public pages and is not covered.
+  those builds, in under a second.
+  `scripts/live-tool-requests.json` does the same for the installed command line tool: each request the
+  released versions send to `/api/me`, from 0.2.0 on, `noacg operate`'s for a rehearsal among them.
+  Nothing says which versions are still installed, so its entries never leave. The tool's own test
+  (`cli/test/live-requests.test.mjs`) refuses a request of today's commands that is not recorded.
+  Ad measurement runs only on public pages and is not covered.
 - **L12. No update makes an output reload, and an output never reloads itself on air.** No live page
   checks for a new deploy. The output renderer reloads itself in exactly two cases: at boot, before
   it has shown anything, after three failed resolves (`src/output/main.ts:135-188`), and for Prepare
