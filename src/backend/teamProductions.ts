@@ -1595,9 +1595,10 @@ export async function moveProductionToTeam(show: Show, teamId: string): Promise<
 /**
  * Delete a team production - the TEAM OWNER's call on both planes (0054 ruling 3). The published
  * row goes first, because a rundown deleted while its output URL stayed live is exactly the
- * orphan 0061 had to sweep up for personal productions.
+ * orphan 0061 had to sweep up for personal productions. `unpublish` removes that row, or answers why
+ * the delete is refused (control/publishedTidy.ts `unpublishForDelete`, #4405).
  */
-export async function deleteTeamProduction(show: Show): Promise<{ error: string | null }> {
+export async function deleteTeamProduction(show: Show, unpublish: () => Promise<string | null>): Promise<{ error: string | null }> {
   const owner = running;
   const sb = await getSupabase();
   if (!sb) return { error: 'No backend configured.' };
@@ -1611,10 +1612,8 @@ export async function deleteTeamProduction(show: Show): Promise<{ error: string 
     if (dirty.has(show.id) && !timers.has(show.id)) scheduleSave(show.id);
     return { error };
   };
-  if (show.hostedSlug) {
-    const { error } = await sb.from('control_shows').delete().eq('id', show.id);
-    if (error) return refused(error.message);
-  }
+  const open = await unpublish();
+  if (open) return refused(open);
   const { data, error } = await sb.from('team_productions').delete().eq('id', show.id).select('id');
   if (error) return refused(error.message);
   if (!Array.isArray(data) || data.length === 0) return refused('Only the team owner can delete a team production.');

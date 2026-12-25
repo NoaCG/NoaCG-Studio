@@ -238,6 +238,24 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   });
   expect(await shownLinks()).toEqual(firstShown);
 
+  // DELETE (#4405): refused only while an output is open. A production still published, with a graphic
+  // left on, goes on the one question once its output has been closed for a while.
+  await page.goto('/app#/home/productions');
+  const remove = async () => {
+    await card.getByRole('button', { name: `Delete ${showName}` }).click();
+    await expect(card.getByTestId('production-delete-confirm')).toHaveText('Delete and unpublish?');
+    await card.getByTestId('production-delete-confirm').click();
+  };
+  await setOutputSeen(new Date().toISOString());
+  await remove();
+  await expect(card.getByTestId('production-delete-error')).toContainText('Its output is open and may be on air');
+  expect(await publishedRowCount(), 'a refused delete leaves the publication').toBe(1);
+  expect(await send('play', 3)).toBe(true);
+  await setOutputSeen(hourAgo());
+  await remove();
+  await expect(card).toHaveCount(0);
+  expect(await publishedRowCount(), 'the publication went with the production').toBe(0);
+
   // Teardown: this account is shared by the live suite, and a reserved join name is reserved for
   // good — leaving published productions behind would collide with the next run.
   await page.evaluate(async () => {

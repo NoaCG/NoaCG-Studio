@@ -459,9 +459,11 @@ test.describe('teams: the share door', () => {
       while (guard-- > 0) {
         const stray = page.locator('[data-testid^="production-row-"]', { hasText: /Teams walk / }).first();
         if ((await stray.count()) === 0) break;
+        const gone = page.getByTestId((await stray.getAttribute('data-testid'))!);
         await stray.getByRole('button', { name: /^Delete Teams walk / }).click();
         // The confirm says "Delete and unpublish?" on a published row, so it is found by id.
         await stray.getByTestId('production-delete-confirm').click();
+        await expect(gone).toHaveCount(0);
       }
       await expect(page.locator('[data-testid^="production-row-"]', { hasText: showName })).toHaveCount(0);
     });

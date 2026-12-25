@@ -11,7 +11,7 @@ import './lib/tsResolve.mjs';
 // The day words are calendar days in the browser's zone: pinned so the test reads the same anywhere.
 process.env.TZ = 'UTC';
 
-const { lastUse, isUnused, onAirFrom, stopVerdict, OUTPUT_SILENT_MS, lastUseText, daysSince, publishedRowFrom } = await import('../src/control/publishedUse.ts');
+const { lastUse, isUnused, onAirFrom, stopVerdict, deleteRefusal, OUTPUT_SILENT_MS, lastUseText, daysSince, publishedRowFrom } = await import('../src/control/publishedUse.ts');
 const { PARKED_BEAT_MS, NORMAL_BEAT_MS, BEAT_CAP_MS } = await import('../src/output/checkin.ts');
 const { OUTPUT_FRESH_MS } = await import('../src/control/livePath.ts');
 
@@ -120,6 +120,19 @@ test('minutes of silence are judged by the server clock, never by this computer'
   assert.match(v.message, /Could not check/);
   assert.ok(v.message.includes(clock(NOW + 22 * HOUR)));
   assert.deepEqual(verdict(ago(DAY), [], null), { kind: 'go' });
+});
+
+test('a delete is refused only while an output is open, and says when it becomes possible', () => {
+  const refusal = (seen, serverNow = NOW, name) => deleteRefusal({ outputSeenAt: seen, serverNow }, NOW, name);
+  for (const quiet of [null, ago(OUTPUT_SILENT_MS), ago(HOUR), ago(150 * DAY)]) assert.equal(refusal(quiet), null);
+  for (const seen of [ago(-5000), ago(MIN), ago(OUTPUT_SILENT_MS - 1)]) {
+    assert.match(refusal(seen), /^Its output is open and may be on air: last report .* closed for 8 minutes\.$/);
+  }
+  assert.match(refusal(ago(MIN), NOW, 'Friday'), /^The output of "Friday" is open/);
+  // This computer runs fast: the server's clock decides. Without it, only the one-day rule.
+  assert.match(deleteRefusal({ outputSeenAt: ago(MIN), serverNow: NOW }, NOW + HOUR), /is open/);
+  assert.match(refusal(ago(HOUR), null), /^Could not check whether its output is still open/);
+  assert.equal(refusal(ago(DAY), null), null);
 });
 
 test('what is on air is read from the cues and the heads, and an unreadable answer is not known', () => {

@@ -163,6 +163,22 @@ export function stopVerdict({ outputSeenAt, onAir, serverNow }: StopFacts, local
   };
 }
 
+/** Why deleting is refused, or null when it may go ahead (#4405): only while an output is open, by the
+ *  same silence as `stopVerdict`. A production left published, or with a graphic left on long ago,
+ *  is deleted all the same: nobody unpublishes first. `name` says which production, where the press
+ *  deletes several. */
+export function deleteRefusal({ outputSeenAt, serverNow }: Omit<StopFacts, 'onAir'>, localNow: number, name?: string): string | null {
+  const seen = time(outputSeenAt);
+  const now = serverNow ?? localNow;
+  if (seen === null || now - seen >= ON_AIR_WINDOW_MS) return null;
+  const its = name ? `the output of "${name}"` : 'its output';
+  if (serverNow === null) {
+    return `Could not check whether ${its} is still open. Try again. If that keeps failing, you can delete from ${clockText(seen + ON_AIR_WINDOW_MS, now)}, a day after the last report.`;
+  }
+  if (now - seen >= OUTPUT_SILENT_MS) return null;
+  return `${its[0].toUpperCase()}${its.slice(1)} is open and may be on air: last report ${clockText(seen, now)}. You can delete once every output has been closed for ${Math.ceil(OUTPUT_SILENT_MS / 60_000)} minutes.`;
+}
+
 /** Calendar days between `iso` and `now` in this browser's time zone: yesterday at 23:00 is
  *  "yesterday" at 08:00 today, though fewer than 24 hours have passed. */
 function calendarDaysSince(iso: string, now: number): number {
