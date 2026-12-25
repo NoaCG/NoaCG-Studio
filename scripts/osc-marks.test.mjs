@@ -64,6 +64,9 @@ test('the row\'s tags: the outcome with its time, or OUT WAITING', () => {
   assert.match(owed[0].title, /^Sent at 14:02:31\./);
   assert.deepEqual(oscTags({ which: 'take', state: 'uncertain', at, seq: 1 }, true).map((t) => t.text), ['UNCERTAIN', 'OUT WAITING'], 'a doubt is never hidden');
   assert.deepEqual(oscTags({ which: 'out', state: 'sent', at, seq: 1 }, false).map((t) => t.text), ['OUT SENT 14:02:31']);
+  const beside = oscTags({ which: 'take', state: 'sent', at, seq: 1 }, false, true)[0];
+  assert.equal(beside.text, 'SENT', 'beside another state tag the time is in the title');
+  assert.match(beside.title, /^Sent at 14:02:31\./);
   const refused = oscTags({ which: 'take', state: 'refused', at, seq: 1, note: 'Connect NoaCG Bridge' }, false)[0];
   assert.equal(refused.text, 'NOT SENT');
   assert.match(refused.title, /Connect NoaCG Bridge/);
