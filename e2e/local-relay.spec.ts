@@ -2237,11 +2237,24 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
     await button('Shot stop').click();
     await expect.poll(() => last(relay.rows, SHOT_FIELD), at).toMatch(HELD);
     expect(last(relay.rows, 'f5'), 'the match clock runs on').toMatch(/@1\d{12}\//);
+    // A TIME TYPED WHILE IT RUNS runs on from the press, and a score sent after it resends that (#4406).
+    const matchBox = at === 'panel' ? ctl.locator('.field[data-key="f5"] input') : ctl.locator('.field', { hasText: /^F5 · / }).locator('input[type="text"]');
+    const send = at === 'panel' ? ctl.getByRole('button', { name: '✎ Update' }) : ctl.locator('#v-update');
+    await matchBox.fill('5:00');
+    await send.click();
+    await expect.poll(() => last(relay.rows, 'f5'), at).toMatch(/^5:00@1\d{12}\/10:00\/5:00$/);
+    const corrected = last(relay.rows, 'f5');
+    await expect(matchBox).toHaveValue('5:00');
+    const sentBefore = relay.rows.length;
+    await send.click();
+    await expect.poll(() => relay.rows.length).toBeGreaterThan(sentBefore);
+    expect(last(relay.rows, 'f5'), 'a resend moves nothing').toBe(corrected);
+    await ctl.waitForTimeout(1_100);
     await button('Shot start').click();
     await expect.poll(() => last(relay.rows, SHOT_FIELD)).toMatch(RUNS);
     await button('Stop clock').click();
     await expect.poll(() => last(relay.rows, SHOT_FIELD)).toMatch(HELD);
-    expect(last(relay.rows, 'f5')).toMatch(/@(p\d+)?\//);
+    expect(last(relay.rows, 'f5'), 'Stop banks the time on screen, not the time typed').toMatch(/^4:5\d@(p\d+)?\/10:00\/5:00$/);
     await ctl.close();
   }
 
@@ -2271,6 +2284,18 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
   await expect.poll(shot, { timeout: 5_000 }).toBeLessThanOrEqual(19);
   await air.waitForTimeout(300);
   expect(await shot()).toBeLessThanOrEqual(19);
+  // The match clock, corrected while it runs: a reload goes on from there, and Stop holds what is on
+  // screen (#4406).
+  await ctl.getByRole('button', { name: /^(⚡ )?Start clock$/ }).click();
+  await ctl.locator('.field', { hasText: /^F5 · / }).locator('input[type="text"]').fill('5:00');
+  await ctl.locator('#v-update').click();
+  const match = air.locator('#f5');
+  await expect(match).toHaveText(/^4:5[0-7]$/, { timeout: 15_000 });
+  await air.reload({ waitUntil: 'load' });
+  await expect(match).toHaveText(/^4:5[0-6]$/, { timeout: 5_000 });
+  await ctl.getByRole('button', { name: /^(⚡ )?Stop clock$/ }).click();
+  await expect.poll(() => last(relay.rows, 'f5')).toMatch(/^4:[45]\d@(p\d+)?\//);
+  await expect(match).toHaveText(last(relay.rows, 'f5')!.split('@')[0]);
   await ctl.close();
   await air.close();
 });

@@ -665,13 +665,17 @@ GRAPHICS.forEach(function (g) {
   // Send one command with what it does to FIELD_CLOCKS. Their values also go into the field state, so
   // every later ✎ Update re-sends them (a STAMPED value is idempotent, where a raw counter snapshot
   // pulled the clock backwards on every score bump).
+  // An Update's typed time is judged against the value last sent, which still says when it ran.
   function sendRow(msg, at, failed) {
-    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return state[field]; }, at);
-    step.rows.forEach(function (row) { post(row, row === msg ? failed : undefined); });
+    var stands = msg.t === 'update' ? lastSent : state;
+    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at);
+    step.rows.forEach(function (row) { post(row, row === step.row ? failed : undefined); });
     for (var field in step.values) {
       state[field] = step.values[field];
       lastSent[field] = state[field];     // it just aired: not staged
-      if (clockBoxes[field]) clockBoxes[field].value = clockPlain(state[field]);
+      // Never under the hands of an operator typing with Live on.
+      var clockBox = clockBoxes[field];
+      if (clockBox && !(msg.t === 'update' && clockBox === document.activeElement)) clockBox.value = clockPlain(state[field]);
       paintStaged();
     }
   }

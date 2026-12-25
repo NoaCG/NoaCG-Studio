@@ -652,15 +652,43 @@ function clockOn(g, field) {
 // reset, an Out or a running correction. The stamp is this page's press: it is the only sender
 // the relay has. On the program stream the page also follows other pages' clock rows
 // (followClock), from the whole log at boot, and a send the relay refuses never becomes the clock.
+// A native clock and a declared one are followed on program the same way, a field each, so a time
+// typed while one runs is stamped on its way out (fieldClocked, #4406). Their cue keeps the wire's
+// value once the log shows it, and until then the plain time is read as that value (fieldClockAt).
 var clocks = {};
 function clockOf(key) { return clocks[key] || (clocks[key] = clockFollower(undefined)); }
 // Per program graphic: the id of the newest log row the clock was read from, raised to the log's
 // head when this page moves the clock itself, so an older row (a late page of the boot read) is
 // never taken for a newer one.
 var clockRowAt = {};
-function withClocks(items, at) {
+function fieldKey(graphic, field) { return 'program|' + graphic + '|' + field; }
+function fieldClockAt(graphic, field, value) {
+  var held = clockOf(fieldKey(graphic, field)).held;
+  var read = clockSlots(held);
+  return read && String(value).indexOf('@') === -1 && clockPlain(value) === read.sent ? held : value;
+}
+function fieldClocked(it, at, fails) {
+  var fields = it.stream === 'preview' || it.msg.t !== 'update' ? [] : clocksInFields(graphicByName(it.graphic));
+  if (fields.length === 0) return [it];
+  fields.forEach(function (clock) { clockOf(fieldKey(it.graphic, clock.field)).settle(null); });
+  var step = clockVerbRows(fields, it.msg, function (field) { return clockOf(fieldKey(it.graphic, field)).held; }, at);
+  return step.rows.map(function (msg) {
+    fields.forEach(function (clock) {
+      var value = msg.t === 'update' && msg.data ? msg.data[clock.field] : undefined;
+      if (value === undefined || !clockSlots(value)) return;
+      var key = fieldKey(it.graphic, clock.field);
+      clockOf(key).held = value;
+      clockRowAt[key] = Math.max(clockRowAt[key] || 0, cursor);
+      fails.push(clockOf(key).sent(value));
+    });
+    return { graphic: it.graphic, stream: it.stream, msg: msg };
+  });
+}
+function withClocks(sent, at) {
   var out = [];
   var fails = [];
+  var items = [];
+  sent.forEach(function (it) { items = items.concat(fieldClocked(it, at, fails)); });
   items.forEach(function (it) {
     var g = graphicByName(it.graphic);
     var clock = g && g.clock;
@@ -705,13 +733,15 @@ function withClocks(items, at) {
 function followClock(row) {
   var m = row.msg || {};
   var g = graphicByName(row.graphic);
-  var clock = g && g.clock;
-  if (!clock || !clock.events || row.stream === 'preview' || m.t !== 'update' || !m.data) return;
-  var value = m.data[clock.field];
-  var key = 'program|' + row.graphic;
-  if (value === undefined || !clockSlots(value) || row.id <= (clockRowAt[key] || 0)) return;
-  clockRowAt[key] = row.id;
-  clockOf(key).row(value);
+  if (!g || row.stream === 'preview' || m.t !== 'update' || !m.data) return;
+  var follow = function (clock, key) {
+    var value = m.data[clock.field];
+    if (value === undefined || !clockSlots(value) || row.id <= (clockRowAt[key] || 0)) return;
+    clockRowAt[key] = row.id;
+    clockOf(key).row(value);
+  };
+  if (g.clock && g.clock.events) follow(g.clock, 'program|' + row.graphic);
+  clocksInFields(g).forEach(function (clock) { follow(clock, fieldKey(row.graphic, clock.field)); });
 }
 
 // ── Monitors: every pool graphic stacked by its LAYER number, per stream. The iframes are
@@ -1357,7 +1387,7 @@ function fireEvent(g, cue, e, offAir) {
     // puts it on every later ⟳ TAKE and ✎ Update: a stamped value is idempotent, so re-sending it a
     // minute later still resolves to the right second, where a plain snapshot dragged a running
     // clock back to it on every score bump. An imported clock is folded on the way out (withClocks).
-    var step = clockVerbRows(clocksInFields(g), eventRow.msg, function (field) { return values[field]; }, at);
+    var step = clockVerbRows(clocksInFields(g), eventRow.msg, function (field) { return fieldClockAt(cue.graphic, field, values[field]); }, at);
     for (var cf in step.values) moved[cf] = step.values[cf];
     var items = step.rows.map(function (msg) { return msg === eventRow.msg ? eventRow : { graphic: cue.graphic, stream: 'program', msg: msg }; });
     return { items: items, moved: moved, said: '⚡ ' + e.label + ': ' + cue.graphic };
@@ -1919,7 +1949,13 @@ function poll() {
       var changed = (logId && log !== logId) || data.head < cursor;
       if (log !== logId) nameLog(log);
       // Which clock row was followed last is counted in the old log's ids too.
-      if (changed) { cursor = 0; clockRowAt = {}; return; }
+      if (changed) {
+        cursor = 0;
+        clockRowAt = {};
+        // Nor does a native or declared clock of the old show stand in the new one.
+        for (var fk in clocks) if (fk.split('|').length > 2) delete clocks[fk];
+        return;
+      }
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
       if (airMoved) followEvery();
     })
