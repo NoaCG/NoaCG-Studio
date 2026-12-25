@@ -6,8 +6,8 @@ import { destinationUrl } from '../../../model/outputSetup';
 import { flushDurableStore, libraryInUse } from '../../../model/durableStore';
 import { keptWrite } from '../../../model/keptWrite';
 import { raiseStorageAlert } from '../../../store/storageAlert';
-import { outputPageUrl, unpublishControlShow } from '../../../control/hostedControl';
-import { lastCommandAt, publishedRows, stopPublishing, type PublishedRow } from '../../../control/publishedTidy';
+import { outputPageUrl } from '../../../control/hostedControl';
+import { lastCommandAt, publishedRows, stopPublishing, unpublishForDelete, type PublishedRow } from '../../../control/publishedTidy';
 import { isUnused, lastUse, lastUseText } from '../../../control/publishedUse';
 import { installOverlap, installPack, parsePack } from '../../../packs/graphicsPack';
 import { trackEvent } from '../../../backend/events';
@@ -180,9 +180,9 @@ export default function ProductionsSection({
   const openTeam = useTeamsUi((s) => s.openTeam);
   const teamState = useTeamState();
   const members = useNamedMembers(teamState.members, { everyRefresh: true });
-  // A team production's delete is a server round trip (and the team owner's alone), so it can
-  // fail after the confirm - the reason lands on the card that asked.
-  const [teamDeleteError, setTeamDeleteError] = useState<{ id: string; message: string } | null>(null);
+  // A delete asks the server first, so it can be refused after the confirm: the reason lands on the
+  // card that asked.
+  const [deleteErrors, setDeleteErrors] = useState<Record<string, string>>({});
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   // The card whose name is being edited. Its text is one edit, saved when the box is left, on
   // Enter, or when Home goes away (../useDeferredEdits); Escape puts the stored name back first.
@@ -288,6 +288,48 @@ export default function ProductionsSection({
       if (failure) setStopError({ id: r.id, message: failure });
       onChanged();
     })();
+  };
+
+  /** Deletes on their way: each one's trash button waits, so a second press cannot start another. */
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
+  // A DELETED PRODUCTION STOPS BEING PUBLISHED (docs/CLOUD_PLAYOUT.md, "Publication lifecycle"): five
+  // of nineteen publications were of deleted productions, measured 2026-09-23. The publication goes
+  // first, and the delete is refused while an output is open (#4405).
+  const deletePress = (r: Show) => {
+    const refuse = (message: string | null) => setDeleteErrors(({ [r.id]: _old, ...rest }) => (message ? { ...rest, [r.id]: message } : rest));
+    setConfirmDelete(null);
+    refuse(null);
+    setDeleting((ids) => new Set(ids).add(r.id));
+    const unpublish = () => unpublishForDelete(r.id, { published: isPublished(r) || !!r.hostedSlug, team: !!r.teamId });
+    void (async () => {
+      try {
+        // A team production is deleted on the server - both planes, the team owner's call
+        // (backend/teamProductions.ts) - never by a local tombstone.
+        const error = r.teamId ? (await deleteTeamProduction(r, unpublish)).error : await unpublish();
+        if (error) refuse(error);
+        else if (!r.teamId) deletePersonal(r);
+      } catch {
+        refuse('Could not reach the server. Try again.');
+      }
+      setDeleting((ids) => { const left = new Set(ids); left.delete(r.id); return left; });
+      onChanged();
+    })();
+  };
+  const deletePersonal = (r: Show) => {
+    deleteShow(r.id);
+    // What this browser kept for its audience goes when the delete is final: now where
+    // nothing syncs (no backend, or the signed-out workspace, which never syncs), else
+    // when the tombstone is purged (audience/localAudience.ts). Only once the tombstone
+    // has landed: a refused write rolls the production back, and this cannot be undone.
+    // The flush claims no failure, so the storage dialog still reports one.
+    void flushDurableStore().then(() => {
+      const tombstone = loadAllShows().find((s) => s.id === r.id && s.deleted);
+      if (!tombstone) return;
+      // NoaCG Bridge need not keep the files this production read.
+      void import('../../../control/fileHandles').then((f) => f.tidyBridgeFiles(r.id, new Set())).catch(() => undefined);
+      if (!isBackendConfigured() || libraryInUse() === null) return forgetKeptAudience([r.id]);
+      noteProductionDeleted(r.id, tombstone.updatedAt);
+    }).catch(() => undefined);
   };
 
   const creating = useRef(false);
@@ -577,43 +619,7 @@ export default function ProductionsSection({
         {!canDelete ? null : confirmDelete === r.id ? (
           <button
             className="destructive"
-            onClick={() => {
-              if (team) {
-                // A team production is deleted on the server - both planes, the team
-                // owner's call (backend/teamProductions.ts) - never by a local tombstone.
-                setConfirmDelete(null);
-                setTeamDeleteError(null);
-                void deleteTeamProduction(r).then(({ error }) => {
-                  if (error) setTeamDeleteError({ id: r.id, message: error });
-                  onChanged();
-                });
-                return;
-              }
-              // A DELETED PRODUCTION STOPS BEING PUBLISHED (docs/CLOUD_PLAYOUT.md,
-              // "Publication lifecycle"). Deleting used to tombstone the local record only,
-              // and its output URL and links stayed live on the server forever -
-              // five of nineteen publications were that, measured 2026-09-23. The request
-              // is fire-and-forget: offline, signed out or on another account's row it
-              // does nothing, and the nightly sweep (migration 0061) unpublishes whatever
-              // a deleted production left behind.
-              if (live || r.hostedSlug) void unpublishControlShow(r.id).catch(() => undefined);
-              deleteShow(r.id);
-              // What this browser kept for its audience goes when the delete is final: now where
-              // nothing syncs (no backend, or the signed-out workspace, which never syncs), else
-              // when the tombstone is purged (audience/localAudience.ts). Only once the tombstone
-              // has landed: a refused write rolls the production back, and this cannot be undone.
-              // The flush claims no failure, so the storage dialog still reports one.
-              void flushDurableStore().then(() => {
-                const tombstone = loadAllShows().find((s) => s.id === r.id && s.deleted);
-                if (!tombstone) return;
-                // NoaCG Bridge need not keep the files this production read.
-                void import('../../../control/fileHandles').then((f) => f.tidyBridgeFiles(r.id, new Set())).catch(() => undefined);
-                if (!isBackendConfigured() || libraryInUse() === null) return forgetKeptAudience([r.id]);
-                noteProductionDeleted(r.id, tombstone.updatedAt);
-              }).catch(() => undefined);
-              setConfirmDelete(null);
-              onChanged();
-            }}
+            onClick={() => deletePress(r)}
             title={
               team
                 ? 'Delete this production for everyone in the team. Its links stop working if it is published.'
@@ -626,7 +632,7 @@ export default function ProductionsSection({
             {team ? 'Delete for the team?' : live ? 'Delete and unpublish?' : 'Delete?'}
           </button>
         ) : (
-          <button onClick={() => setConfirmDelete(r.id)} title="Delete this production" aria-label={`Delete ${r.name}`}>
+          <button onClick={() => setConfirmDelete(r.id)} disabled={deleting.has(r.id)} title="Delete this production" aria-label={`Delete ${r.name}`}>
             <IconTrash />
           </button>
         )}
@@ -676,7 +682,7 @@ export default function ProductionsSection({
           )}
         </p>
       )}
-      {teamDeleteError?.id === r.id && <p className="status-bad">{teamDeleteError.message}</p>}
+      {deleteErrors[r.id] && <p className="status-bad" role="alert" data-testid="production-delete-error">{deleteErrors[r.id]}</p>}
       {renameError?.id === r.id && <p className="status-bad" role="alert">{renameError.message}</p>}
 
       <ProductionStats show={r} onBrowse={onBrowseGraphics} />
