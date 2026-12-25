@@ -4,22 +4,28 @@ import fs from 'node:fs';
 import files from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, test } from 'node:test';
+import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession } from '../src/session.mjs';
 import { Workbench } from '../src/workbench.mjs';
 
+/** One that stands still is told by its name, not only by the end of the whole run. */
+const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
 const PAGE = '<html><head><script>window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' };
 let root; let project; let bench; let checked;
+/** Creators that a test leaves running on purpose. */
+const others = [];
 beforeEach(() => {
   root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-bench-')));
   checked = [];
 });
 afterEach(async () => {
-  await bench?.end();
+  for (const one of [bench, ...others.splice(0)]) await one?.end();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
+// A program that still runs would hold this one open without a word.
+after(() => { setTimeout(() => { console.error(`Still open: ${process.getActiveResourcesInfo().join(' ')}`); process.exit(1); }, 20_000).unref(); });
 
 const make = (options) => new Workbench({
   data: path.join(root, 'data'), documents: path.join(root, 'documents'), home: root, agents: [agent], checkAfter: 30, onChange: () => {},
@@ -533,6 +539,7 @@ test('what an agent did before a power cut is there again, with its step and its
   const sent = bench.send('Touch the lower third and wait');
   sent.catch(() => {});
   const cut = bench;
+  others.push(cut);
   fs.mkdirSync(path.join(project, 'lower-third'), { recursive: true });
   fs.writeFileSync(path.join(project, 'lower-third', 'strap.html'), PAGE);
   await until(async () => { const { waiting } = await cut.view(); if (waiting.length) cut.answer(waiting[0], 'allow'); return read('lower-third', 'strap.html').includes('touched'); });
@@ -554,7 +561,6 @@ test('what an agent did before a power cut is there again, with its step and its
   await bench.close();
   await bench.open(id);
   assert.equal((await bench.view()).entries.filter(({ end }) => end === 'interrupted').length, 1);
-  await cut.end();
 });
 
 test('an agent that tells nothing is seen, unless one of its steps still runs', async () => {
@@ -575,7 +581,7 @@ test('an agent that tells nothing is seen, unless one of its steps still runs', 
   await busy;
 });
 
-test('Stop counts also in the moment before the agent has the message', { timeout: 20_000 }, async () => {
+test('Stop counts also in the moment before the agent has the message', async () => {
   await open();
   await bench.send('Hello');
   const sent = bench.send('Explain in about 10 words');
