@@ -165,6 +165,7 @@ import { connectedSince, createTypedFollow, holdTabAlone, openTabPage, restoreSe
 import { createPublishedSchemas } from '../../control/publishedSchemas';
 import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourceIdOf, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay, type SampleField } from '../../control/unreadFields';
+import { pageLocal, pageName, pageSession, practised } from '../../model/practicePage';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
 import { collectionEntities, readCollectionRecipe, selectionCheck, selectionGate } from '../../control/sourceMapping';
@@ -372,6 +373,7 @@ import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
+import { PracticeBand } from './PracticePage';
 import { usePageTitle } from '../../app/pageTitle';
 import { AgentBar, AgentRecordDialog, useAgentPass } from './AgentBar';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
@@ -513,7 +515,7 @@ const BRIDGE_IO: BridgeWatchIo = {
     return JSON.stringify(memory.casparLoaded ?? null) === JSON.stringify(next ?? null) || saveReadyMemory(showId, { ...memory, casparLoaded: next ?? undefined });
   },
   // Held by one tab of this browser at a time (Web Locks), control/webLockLead.ts.
-  lead: (key) => webLockLead(navigator.locks, key),
+  lead: (key) => webLockLead(navigator.locks, pageName(key)),
   every: (ms, run) => {
     const timer = setInterval(run, ms);
     return () => clearInterval(timer);
@@ -584,7 +586,7 @@ const oscStepStore = (showId: string): NonNullable<FolderPlayoutIo['oscSteps']> 
   return {
     load: () => {
       try {
-        const raw: unknown = JSON.parse(sessionStorage.getItem(key) ?? '{}');
+        const raw: unknown = JSON.parse(pageSession().getItem(key) ?? '{}');
         return raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
       } catch {
         return {};
@@ -592,8 +594,8 @@ const oscStepStore = (showId: string): NonNullable<FolderPlayoutIo['oscSteps']> 
     },
     save: (steps) => {
       try {
-        if (Object.keys(steps).length) sessionStorage.setItem(key, JSON.stringify(steps));
-        else sessionStorage.removeItem(key);
+        if (Object.keys(steps).length) pageSession().setItem(key, JSON.stringify(steps));
+        else pageSession().removeItem(key);
       } catch {
         // Storage refused: the step is kept in memory only, as it was before.
       }
@@ -615,7 +617,7 @@ const oscSentStore = (showId: string): NonNullable<FolderPlayoutIo['oscSent']> =
   return {
     load: () => {
       try {
-        const raw: unknown = JSON.parse(sessionStorage.getItem(key) ?? '{}');
+        const raw: unknown = JSON.parse(pageSession().getItem(key) ?? '{}');
         if (!raw || typeof raw !== 'object') return {};
         return Object.fromEntries(Object.entries(raw).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((id) => typeof id === 'string')));
       } catch {
@@ -624,8 +626,8 @@ const oscSentStore = (showId: string): NonNullable<FolderPlayoutIo['oscSent']> =
     },
     save: (sent) => {
       try {
-        if (Object.keys(sent).length) sessionStorage.setItem(key, JSON.stringify(sent));
-        else sessionStorage.removeItem(key);
+        if (Object.keys(sent).length) pageSession().setItem(key, JSON.stringify(sent));
+        else pageSession().removeItem(key);
       } catch {
         // Storage refused: kept in memory only.
       }
@@ -809,7 +811,7 @@ const SHEET_LEASE_KEY = 'spx-gfx-sheet-reader:';
 const SOURCES_RETRY_MS = 10_000;
 function readSheetLease(key: string): SheetLease | null {
   try {
-    const raw = localStorage.getItem(SHEET_LEASE_KEY + key);
+    const raw = pageLocal().getItem(SHEET_LEASE_KEY + key);
     return raw ? (JSON.parse(raw) as SheetLease) : null;
   } catch {
     return null;
@@ -817,7 +819,7 @@ function readSheetLease(key: string): SheetLease | null {
 }
 function writeSheetLease(key: string, lease: SheetLease): boolean {
   try {
-    localStorage.setItem(SHEET_LEASE_KEY + key, JSON.stringify(lease));
+    pageLocal().setItem(SHEET_LEASE_KEY + key, JSON.stringify(lease));
     return true;
   } catch {
     // Quota or a private-mode refusal: the reader keeps its lease in memory and still reads.
@@ -3822,7 +3824,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   useEffect(() => {
     if (!messages || !followShowId) return;
     const lead = createFollowLead({
-      ask: (granted) => webLockLead(typeof navigator !== 'undefined' ? navigator.locks : undefined, `noacg-result-follow-${followShowId}`, granted),
+      ask: (granted) => webLockLead(typeof navigator !== 'undefined' ? navigator.locks : undefined, pageName(`noacg-result-follow-${followShowId}`), granted),
       hidden: BRIDGE_IO.hidden,
       onVisibility: (run) => {
         document.addEventListener('visibilitychange', run);
@@ -6387,7 +6389,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       allOutClearing={clearing}
       panel={panel}
       onPanel={() => setPanelOpen(true)}
-      agentBar={<AgentBar pass={agentPass} />}
+      agentBar={<>{practised !== null && <PracticeBand />}<AgentBar pass={agentPass} /></>}
       onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
       panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
       onPlayoutSettings={playoutSystemOn ? () => setPlayoutSettingsOpen(true) : undefined}

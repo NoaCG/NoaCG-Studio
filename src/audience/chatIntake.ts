@@ -32,6 +32,7 @@
 // so the cap costs the workflow nothing. If a production genuinely needs more, the number to
 // change is the DB trigger's, and that is an owner decision, not a connector default.
 
+import { pageLocal } from '../model/practicePage.ts';
 import { uuid } from '../model/id';
 import { AUDIENCE_LIMITS, OPERATOR_ADD_MAX, type AudienceRound, type AudienceSubmission, type CandidateInput, type RoundTarget, type SubmitResult } from './audienceTypes';
 import { isRatingRound } from '../model/questions.ts';
@@ -189,7 +190,7 @@ const thisTab = Math.random().toString(36).slice(2, 10);
 type Claims = Record<string, { tab: string; until: number }>;
 const readClaims = (): Claims => {
   try {
-    const raw = JSON.parse(storage()?.getItem(CHAT_CLAIM_KEY) ?? '{}') as Claims | null;
+    const raw = JSON.parse(pageLocal()?.getItem(CHAT_CLAIM_KEY) ?? '{}') as Claims | null;
     return raw && typeof raw === 'object' ? raw : {};
   } catch {
     return {};
@@ -197,7 +198,7 @@ const readClaims = (): Claims => {
 };
 const writeClaims = (claims: Claims) => {
   try {
-    storage()?.setItem(CHAT_CLAIM_KEY, JSON.stringify(claims));
+    pageLocal()?.setItem(CHAT_CLAIM_KEY, JSON.stringify(claims));
   } catch {
     /* without storage every tab reads, as before */
   }

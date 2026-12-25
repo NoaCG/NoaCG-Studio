@@ -163,12 +163,15 @@ export function parseCsvFile(text: string, name = ''): string[][] {
  * `home_score.txt` holds "home score".
  */
 export function readTextFile(text: string, name: string, shape: SheetShape): SheetRead & { ok: true } {
-  if (shape !== 'values') return withoutErrors(pastedCells(text));
+  return withoutErrors(shape === 'values' ? [['Name', 'Value'], [textFileLabel(name), text.replace(/[\r\n]+$/, '')]] : pastedCells(text));
+}
+
+/** What a text file's one value is called. */
+export function textFileLabel(name: string): string {
   const words = (s: string) => s.replace(/[_.]+/g, ' ').trim();
   const stem = words(name.replace(/\.[^.]*$/, ''));
   // A name of digits alone cannot be a value's (sheetSource `keyOf`), so it keeps its extension.
-  const label = stem === '' || /^\d+$/.test(stem) ? words(name) : stem;
-  return withoutErrors([['Name', 'Value'], [label, text.replace(/[\r\n]+$/, '')]]);
+  return stem === '' || /^\d+$/.test(stem) ? words(name) : stem;
 }
 
 export const readCsvFile = (text: string, name?: string): SheetRead & { ok: true } => withoutErrors(parseCsvFile(text, name));

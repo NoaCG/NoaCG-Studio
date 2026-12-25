@@ -61,7 +61,8 @@ An operator who connects a field to a JSON source cannot say how a number or a t
 
 **When a changed format of a value on air shows.** A source NoaCG reads itself writes whatever
 differs from its last write, so within one interval of saving (30 s by default). A source an agent
-reads changes at the provider's next change (#1679, not part of this work). The review says which.
+reads changes at its next unchanged read, at most 15 s apart, or with the provider's next change if
+that is sooner (migration 0187). The review says "on air at the next read" for both.
 
 ## Phases
 

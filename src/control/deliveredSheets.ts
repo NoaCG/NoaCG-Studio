@@ -49,7 +49,9 @@ const CONNECTABLE = ['textfield', 'textarea', 'number', 'dropdown', 'checkbox', 
  * A delivery has no preview, so this is what the studio's review would have shown.
  */
 export function sheetFields(graphic: { type: GraphicShape['type']; template: { js?: string; fields: readonly { field: string; ftype: string }[] } }): Record<string, string[]> {
-  const list = graphicListFormat(graphic);
+  // A board of names and figures takes a table, and still what it took before it did.
+  const format = graphicListFormat(graphic);
+  const list = format?.cells ? null : format;
   const lists = (Object.entries(LIST_LEAVES) as [string, string[]][]).flatMap(([shape, leaves]) => leaves.map((leaf) => `${shape}/${leaf}`));
   const drawn = (field: string): string[] => {
     if (field === list?.main) return [`${list.adapter}/${LIST_LEAVES[list.adapter][0]}`];

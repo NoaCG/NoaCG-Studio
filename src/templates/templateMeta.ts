@@ -50,6 +50,7 @@ import {
 import { PACKS } from './packs';
 import { formatsBySheetName } from '../model/taxonomy';
 import { variantsFor } from './catalog';
+import { BOARD_LANGUAGE_TITLE } from './infographics/boardWords';
 import { NUMBER_STYLE_TITLE } from './infographics/igNumbers';
 
 export interface FieldCounts {
@@ -178,9 +179,9 @@ function isSpeedField(field: SpxField): boolean {
   return field.ftype === 'number' && SPEED_FIELD_TITLE_SET.has(field.title);
 }
 
-/** A data board's Number style (infographics/igNumbers.ts) - a setting, like speed, not content. */
+/** A data board's Number style or Board language (infographics/igNumbers.ts, boardWords.ts) - a setting, like speed, not content. */
 function isNumberStyleField(field: SpxField): boolean {
-  return field.ftype === 'dropdown' && field.title === NUMBER_STYLE_TITLE;
+  return field.ftype === 'dropdown' && (field.title === NUMBER_STYLE_TITLE || field.title === BOARD_LANGUAGE_TITLE);
 }
 
 function deriveFieldCounts(

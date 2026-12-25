@@ -310,6 +310,20 @@
 }
 .pd-team-note .spacer { flex: 1; }
 
+/* PRACTICE (home/PracticePage.tsx): across the page while it practises, unlike any other line there. */
+.pd-practice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 16px;
+  border-top: 4px solid #7cc4ff;
+  background: #10344d;
+  color: #e9f5ff;
+  font-size: 14px;
+}
+.pd-practice > strong { font-size: 16px; letter-spacing: 1.5px; }
+.pd-practice .spacer { flex: 1; }
+
 /* An agent asks, or works (home/AgentBar.tsx): the same line under the header. Its buttons keep their
    place and width whatever the words before them say, so Stop never moves from under a hand. */
 .pd-agent > span { min-width: 0; }

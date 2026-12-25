@@ -40,6 +40,7 @@ const PASS_THROUGH = {
   createElement: 'makes a detached node; the template appends it inside its own canvas',
   createElementNS: 'makes a detached SVG node; the template appends it inside its own canvas',
   createRange: 'makes a detached range the text fit measures one of its own elements with',
+  hidden: 'whether the page is drawn at all, which is the same answer for every graphic on it',
 };
 
 /** Roads to the renderer's page around the scoped `document`: any of them is a decision as well. */

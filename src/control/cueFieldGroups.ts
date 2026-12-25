@@ -51,6 +51,8 @@ export interface CueFieldGroup {
   side: string | null;
   /** Field keys, in the order the template declares them. */
   keys: string[];
+  /** What the shared band is headed: two sides share it as "Both", numbered rows are not two. */
+  heading?: string;
 }
 
 /** How many fields a side must claim before a band is worth drawing. */
@@ -123,7 +125,9 @@ function bandsFor(
     if (overlap < MIN_PER_SIDE) return null;
   }
   const groups: CueFieldGroup[] = used.map((s) => ({ id: `${idPrefix}-${s}`, side: s, keys: byToken.get(s)! }));
-  if (shared.length > 0) groups.push({ id: 'shared', side: null, keys: shared });
+  if (shared.length > 0) {
+    groups.push({ id: 'shared', side: null, keys: shared, heading: idPrefix === 'side' ? 'Both' : 'All rows' });
+  }
   return groups;
 }
 
@@ -193,7 +197,7 @@ function looksLikeName(value: string): boolean {
  * titles never said.
  */
 export function groupHeading(group: CueFieldGroup, values: Record<string, unknown>): string | null {
-  if (!group.side) return group.id === 'shared' ? 'Both' : null;
+  if (!group.side) return group.heading ?? null;
   for (const key of group.keys) {
     const value = String(values[key] ?? '').trim();
     if (looksLikeName(value)) return value;

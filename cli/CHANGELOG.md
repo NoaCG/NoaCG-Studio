@@ -12,6 +12,17 @@ internal names.
 
 ## Unreleased
 
+## 0.16.0 - 2026-12-25
+
+This version puts your graphics on air without a NoaCG account, and lets a graphic follow a
+spreadsheet.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+
+What is new:
+
 - Without a NoaCG account your graphics now go on air in OBS or vMix too. `noacg pack ./opener ./strap
   --name "My show" --out ./show` writes the folder the website exports: double-click its launcher, and an
   operator page opens with your rundown. The command prints the exact address and size for each Browser

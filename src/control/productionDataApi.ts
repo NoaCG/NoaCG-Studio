@@ -24,6 +24,7 @@
 // slug the very same page already holds, which can play, stop and clear graphics. It grants no
 // capability the operator does not already have.
 
+import { showFetch } from '../backend/practiceGuard';
 import { getSupabase, hasSession, NO_SESSION, sessionState } from '../backend/supabase';
 import { boundPressFailure, rpcFailure, type BoundPressFailure } from './failedSends';
 import type { PathWrite } from '../model/productionData';
@@ -121,7 +122,7 @@ export async function patchProductionData(
       if (error.code !== 'PGRST202') throw Object.assign(rpcFailure('control_data_owner_patch', error, status), { status });
     }
   }
-  const response = await fetch('/api/data/patch', {
+  const response = await showFetch('/api/data/patch', {
     method: 'PATCH',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     body: JSON.stringify(patch),
