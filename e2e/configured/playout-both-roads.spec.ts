@@ -188,7 +188,8 @@ test('one press is one entrance on the sender, on another operator, and on air',
   // before that row exists is a count taken before the defect could have happened. A take is
   // three rows (`takeCueItems`: update, play, cue).
   await awaitDurable(air, rowsAt, 3);
-  await expect(op.getByTestId('action-log-row')).toHaveCount(3, { timeout: 60_000 });
+  // Activity shows two of them: the Take's data is not an Update.
+  await expect(op.getByTestId('action-log-row')).toHaveCount(2, { timeout: 60_000 });
 
   // THE CLAIM, in three seats. Under a reconciler that misses, the operator page and the
   // renderer read '2' and the sender's own monitor reads '2' as well.
@@ -204,7 +205,7 @@ test('one press is one entrance on the sender, on another operator, and on air',
   rowsAt = await lastRow(air);
   await page.getByTestId('verb-retake').click();
   await awaitDurable(air, rowsAt, 3);
-  await expect(op.getByTestId('action-log-row')).toHaveCount(6, { timeout: 60_000 });
+  await expect(op.getByTestId('action-log-row')).toHaveCount(4, { timeout: 60_000 });
   await expect(deskProgram).toHaveAttribute('data-plays', '2');
   await expect(opProgram).toHaveAttribute('data-plays', '2');
   await expect.poll(airPlays, { timeout: 30_000 }).toBe('2');
@@ -228,7 +229,7 @@ test('one press is one entrance on the sender, on another operator, and on air',
   await op.getByTestId('cue-list').locator('.pd-cue').first().getByTestId('select-cue').click();
   await op.getByTestId('verb-take').click();
   await awaitDurable(air, rowsAt, 3);
-  await expect(op.getByTestId('action-log-row')).toHaveCount(11, { timeout: 60_000 });
+  await expect(op.getByTestId('action-log-row')).toHaveCount(8, { timeout: 60_000 });
   await expect(deskProgram).toHaveAttribute('data-plays', '3');
   await expect(opProgram).toHaveAttribute('data-plays', '3');
   await expect.poll(airPlays, { timeout: 30_000 }).toBe('3');

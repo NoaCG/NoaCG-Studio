@@ -696,9 +696,11 @@ answer: the log read back in the words an operator would use, newest first.
   now, and old ones stay hidden); `live` is the RENDERER reporting back, a different fact with
   its own surfaces (the live chips, the renderer-connected indicator). A feed carrying all three
   is unreadable, which is the usual failure of an event log.
-- **A verb is several rows and the log says so.** A Take is `update` + `play` + `cue`, and it
-  prints as three lines. Collapsing them would mean inventing a grouping the log does not carry;
-  the log's whole value is that it is what actually happened.
+- **A Take prints as two lines, "Played in" and "Took".** It is `update` + `play` + `cue`, and its
+  data row takes no line: "Updated" is kept for an Update. The rows of one press are known by the
+  sender's stamp (`livePath.ts` `withSender`).
+- **An Update says how many values changed.** It sends every value, so the line holds them against
+  what the graphic was last sent. When that is not known, it says only "Updated".
 - **It can be saved.** On a published production the panel's **Save as CSV** reads the log again, as
   far back as it goes, and writes what was sent to air with one line per press (`src/control/asRun.ts`
   holds the folding rules, #975). It says what was sent, never that a screen showed it.

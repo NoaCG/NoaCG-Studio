@@ -8,12 +8,10 @@
 // words of the receipt and Pause. The card is in home/ProductionDataWorkspace.tsx; the Pause
 // itself is the database's (supabase/migrations/0100_data_api_pause.sql).
 
+import { API_PREFIX, isApiPath } from '../model/apiPath.ts';
 import type { OfferedValue, ProductionBindings } from '../model/productionData';
 
-/** The first segment every path Another system fills starts with. */
-export const API_PREFIX = 'api';
-
-export const isApiPath = (path: string | null | undefined): boolean => !!path && path.startsWith(`${API_PREFIX}.`);
+export { API_PREFIX, isApiPath };
 
 /** A path segment from a name: lower case, letters and digits joined by `_` (never a dot). A name
  *  of digits only (`2026`) takes an `n` in front, so it can never read as a list index. */

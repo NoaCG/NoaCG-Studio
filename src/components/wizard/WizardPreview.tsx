@@ -426,6 +426,7 @@ export default function WizardPreview({
     // A rebuild is OWED from this moment, set before the debounce even starts - the half of the
     // stamp that separates "has not started yet" from "already finished" (see the onLoad below).
     if (stageRef.current) stageRef.current.dataset.docPending = '1';
+    firstFrame.current ??= 'due';
     const t = setTimeout(() => {
       clearDemo();
       docGenRef.current += 1;
@@ -516,6 +517,10 @@ export default function WizardPreview({
 
   // The latest callbacks, for a load handler bound when the frame was created.
   const showFirstFrameRef = useRef<() => void>(() => {});
+  const playInRef = useRef<() => void>(() => {});
+  // What a new document's first frame owes: 'replay' once Replay was pressed before that frame,
+  // so the settle that was already on its way does not undo the press.
+  const firstFrame = useRef<'due' | 'replay' | null>(null);
   const trackSelectorRef = useRef<() => void>(() => {});
 
   // The document's own box, reported after any command that can move it (composeDocument's
@@ -640,6 +645,11 @@ export default function WizardPreview({
     settle();
   }, [still, rehearse, measured, playIn, clearDemo, settle]);
   showFirstFrameRef.current = showFirstFrame;
+  playInRef.current = playIn;
+  const replay = () => {
+    if (firstFrame.current) firstFrame.current = 'replay';
+    playIn();
+  };
   trackSelectorRef.current = trackSelector;
   capInRef.current = capIn;
 
@@ -928,7 +938,10 @@ export default function WizardPreview({
       }
       trackSelectorRef.current(); // a fresh document tracks nothing until it is told again
       window.setTimeout(() => {
-        if (docGenRef.current === gen) showFirstFrameRef.current(); // else a newer document has since loaded
+        if (docGenRef.current !== gen) return; // a newer document has since loaded
+        const show = firstFrame.current === 'replay' ? playInRef : showFirstFrameRef;
+        firstFrame.current = null;
+        show.current();
       }, 60);
       // THE AFTERIMAGE'S OWN DEADLINE. A document that never reports a box - one with no root
       // to measure, or a play() that never ran - would otherwise hold the old picture forever.
@@ -1335,7 +1348,7 @@ export default function WizardPreview({
           >
             {zoomed ? '▭ Whole canvas' : '⌖ Zoom to graphic'}
           </button>
-          <button onClick={playIn} title={demoOut ? 'Replay the animation (in, then out)' : 'Replay the entrance animation'}>▶ Replay</button>
+          <button onClick={replay} title={demoOut ? 'Replay the animation (in, then out)' : 'Replay the entrance animation'}>▶ Replay</button>
           <button
             onClick={() => {
               clearDemo();
