@@ -2,6 +2,7 @@
 // window: which graphic is on the picture and which part of it is selected.
 import { above, by, fresh, icon, make } from './dom.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
+import { sound, tell as say } from './news.mjs';
 import { drawStudio, startStudio } from './studio.mjs';
 
 const { creator } = window;
@@ -33,6 +34,37 @@ async function told(work) {
     return null;
   }
 }
+
+// ── Signing in to an agent ──
+
+let signing = null; // the agent whose own sign-in is open
+const since = new Map(); // by agent: when this window last heard that the sign-in worked
+/** The agent's own program does it, in a window of its own. What came of it is said here, always. */
+async function signIn(id) {
+  if (signing) return;
+  signing = id;
+  draw();
+  const done = await act('signin', id);
+  if (signing !== id) return; // said already, when the person came back
+  signing = null;
+  if (done) signedIn(id, done.known);
+  draw();
+}
+function signedIn(id, known) {
+  const name = agentName(id);
+  if (known) since.set(id, new Date().toISOString());
+  if (known) say({ kind: 'done', title: `You are signed in to ${name}` });
+  else if (known === false) say({ kind: 'failed', title: `You are not signed in to ${name} yet` });
+  else say({ kind: 'waiting', title: `${name} does not tell whether that worked`, body: 'Your first message shows it' });
+}
+/** The program may stay open after the sign-in worked. */
+function hearSignIn() {
+  if (!signing || !view.agents.find(({ id }) => id === signing)?.signedIn) return;
+  const id = signing;
+  signing = null;
+  signedIn(id, true);
+}
+const signInButton = (id, how = 'quiet') => make('button', { class: how, disabled: Boolean(signing), onclick: () => { by('who').hidePopover(); void signIn(id); } }, 'Sign in');
 
 // ── Chat ──
 
@@ -159,7 +191,7 @@ function trouble(entry, _open, last) {
   const again = view.entries.findLast((one) => one.type === 'person');
   return make('div', { class: 'done' }, did(WARN, entry.text, true), entry.details && more(entry.details),
     last && view.state === 'idle' && make('div', { class: 'row' },
-      entry.kind === 'sign-in' && make('button', { class: 'first', onclick: () => act('signin', entry.agent) }, 'Sign in'),
+      entry.kind === 'sign-in' && (signing === entry.agent ? make('span', { class: 'did' }, GO_ON) : since.get(entry.agent) > entry.at ? did(CHECK, 'Signed in now', 'good') : signInButton(entry.agent, 'first')),
       entry.kind === 'long' && make('button', { class: 'first', onclick: () => act('fresh') }, 'New conversation'),
       entry.kind && again && make('button', { onclick: () => act('send', again.text, again.points) }, 'Try again')));
 }
@@ -190,6 +222,7 @@ const DRAW = {
   trouble,
   warned: (entry) => make('div', { class: 'done' }, did(WARN, entry.details ? entry.text : `${agentName(entry.agent)}: ${entry.text}`), entry.details && more(entry.details)),
 };
+const GO_ON = 'Go on in the window that opened';
 const WORKING = { starting: 'Starting', working: 'Working', checking: 'Checking the graphics' };
 
 /** How it stands with the last message, for the picture: a first version must not look like the result. */
@@ -242,7 +275,7 @@ function drawTalk() {
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry)]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.kind === 'sign-in' && [signing, since.get(entry.agent)]]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
@@ -569,13 +602,13 @@ function drawAgent() {
   by('agent').hidden = !agent;
   by('nobody').hidden = Boolean(agent);
   by('agent').disabled = state !== 'idle';
-  if (!fresh('agent', agents, agent, models, model) || !one) return;
+  if (!fresh('agent', agents, agent, models, model, signing) || !one) return;
   const chosen = models?.find(({ value }) => value === model);
   by('agent').textContent = one.name;
   by('who').replaceChildren(
     make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
       // Away from "New conversation", and only for one that may need it.
-      one.signedIn !== true && make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, 'Sign in')),
+      one.signedIn !== true && signInButton(agent)),
     ...(one.hasKey ? [make('fieldset', {}, make('legend', {}, 'Pays with'), [['My plan', false], ['My API key, for every message', true]].map(([name, key]) => make('label', {}, make('input', { type: 'radio', name: 'key', checked: one.key === key, onchange: () => act('key', agent, key) }), name)))] : []),
     ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name }) => make('option', { value, selected: value === chosen?.value }, name))))] : []),
     make('div', { class: 'rare' }, make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('fresh'); } }, 'New conversation')),
@@ -618,9 +651,9 @@ function drawAgents() {
   by('agents').classList.toggle('needed', needed);
   // Without one nothing can start, so it stands on the first screen then.
   if (needed !== by('needed').contains(by('agents'))) { if (needed) by('needed').append(by('agents')); else by('toprivacy').before(by('agents')); }
-  if (fresh('settings', view.agents, needed)) by('agents').replaceChildren(
+  if (fresh('settings', view.agents, needed, signing)) by('agents').replaceChildren(
     ...(needed ? [make('h2', {}, 'Install one of these to start')] : []),
-    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && one.signedIn !== true && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
+    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', { class: !one.problem && one.signedIn === true ? 'good' : '' }, !one.problem && one.signedIn === true && icon(CHECK), signing === one.id ? GO_ON : one.problem ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && one.signedIn !== true && signInButton(one.id))),
     ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
   );
 }
@@ -643,6 +676,7 @@ function draw() {
   const others = view.runs.filter(({ here, work }) => project && !here && work);
   if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
   drawAgents();
+  for (const what of ['messages', 'sounds']) by(what).checked = view[what];
   const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
   by('notice').textContent = notice ?? '';
@@ -699,9 +733,12 @@ creator.onView((next) => {
     seen = null;
     brought = undefined;
   }
+  hearSignIn();
   draw();
   if (other) begin();
 });
+creator.onNews((news) => say(news, () => act('open', news.project)));
+creator.onSound(sound);
 new ResizeObserver(fit).observe(by('room'));
 
 /** The first thing to do on each screen is to write: a message, or the name of a project. */
@@ -729,6 +766,7 @@ by('settings').addEventListener('click', () => by('options').showModal());
 by('home').addEventListener('click', () => act('close'));
 by('goback').addEventListener('click', goBack);
 by('folder').addEventListener('click', () => act('folder'));
+for (const what of ['messages', 'sounds']) by(what).addEventListener('change', ({ target }) => { if (what === 'sounds' && target.checked) sound('done'); void act('news', what, target.checked); });
 by('toprivacy').addEventListener('click', () => by('privacy').showModal());
 by('datafolder').addEventListener('click', () => act('datafolder'));
 by('new').addEventListener('submit', (event) => { event.preventDefault(); const name = by('name').value; by('name').value = ''; void act('create', name); });
@@ -736,7 +774,7 @@ by('new').addEventListener('submit', (event) => { event.preventDefault(); const 
 const KEYS = { ' ': 'Play', r: 'Play', u: 'Update', n: 'Next', 0: 'Stop' };
 window.addEventListener('keydown', (event) => {
   // An open list or window closes first.
-  if (event.key === 'Escape' && !view.project && !event.isComposing && !document.querySelector(':popover-open, dialog[open]')) return goBack();
+  if (event.key === 'Escape' && !view.project && !event.isComposing && !document.querySelector(':popover-open:not(#news), dialog[open]')) return goBack();
   const name = KEYS[event.key.toLowerCase()];
   const typing = event.target.closest?.('input, textarea, select, button, summary, [popover]');
   if (name && shown && view.project && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {

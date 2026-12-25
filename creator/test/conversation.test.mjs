@@ -368,7 +368,7 @@ for (const wrong of ['no-review', 'review-falls-back']) {
     const sent = conversation.send(agent, 'Run dir and then dir', { auto: true });
     for (let i = 0; i < 2; i += 1) {
       await until(() => conversation.waiting.length);
-      assert.equal(conversation.autoMissing, 'stand-in');
+      assert.equal(conversation.hasAuto('stand-in'), false);
       conversation.answer(conversation.waiting[0].id, 'allow');
       await until(() => !conversation.waiting.length || i);
     }

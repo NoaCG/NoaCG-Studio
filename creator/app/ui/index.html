@@ -84,6 +84,7 @@
 <dialog id="options" aria-label="Settings">
   <form method="dialog" class="row"><h2>Settings</h2><span class="space"></span><button class="quiet">Close</button></form>
   <section id="agents" aria-label="Agents"></section>
+  <section id="heard" aria-label="When an agent is done or waits"><h3>When an agent is done or waits</h3><label><input type="checkbox" id="messages">Show a message</label><label><input type="checkbox" id="sounds">Play a sound</label></section>
   <button type="button" id="toprivacy" class="quiet">Privacy</button>
 </dialog>
 <dialog id="privacy" aria-label="Privacy">
@@ -99,6 +100,7 @@
   <p>Taking a project off the list deletes nothing. To remove a project, delete its folder. To remove every chat and all undo, close Creator and delete the folder below. Each agent also keeps its own record of the conversations, in its own folder.</p>
   <p><button type="button" id="datafolder">Show Creator's folder</button></p>
 </dialog>
+<div id="news" popover="manual" role="status"></div>
 <script type="module" src="ui.mjs"></script>
 </body>
 </html>

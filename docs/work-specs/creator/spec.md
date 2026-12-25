@@ -461,3 +461,17 @@ does not tell how it is signed in. The list now says that the first message show
   tools, a hook that stopped the agent, a conversation that got too long, or the limit of the plan.
 - The line beside the switch has one or two short sentences. What a command can do stands behind "More".
 - A question that was skipped keeps its words and says "Skipped".
+
+An older build was then tried with all three agents, and each round went through. New from it, changed the same day:
+
+- After signing in to Antigravity nothing said that it had worked. Its program can be asked since version 1.5.28
+  (`agy login --status`, which answers with its exit code). Creator now asks all three agents, at the start, after
+  "Sign in" and when the person comes back to the window, and says in words whether the person is signed in.
+- That Antigravity has no Auto on a computer was known only in the project where it had been tried. It now holds
+  for every project, until the agent has another version. Before the very first message nobody knows it yet.
+- A half made map showed "\n" between two words. Creator keeps the line breaks of a field as they are in the
+  graphic's files, so this was most likely in what the agent had written so far. The file is gone with the undo.
+
+Also new: a small message in the window when an agent in another project is done or waits, a sound for the same,
+and a switch for each in Settings. Dictation will use Parakeet v3 on the person's own computer (the owner's
+choice), late in the plan, because the first versions do not need it.

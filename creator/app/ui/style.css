@@ -42,6 +42,7 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 #list .about { width: auto; color: var(--dim); }
 #agents { width: 100%; display: flex; flex-direction: column; gap: 6px; color: var(--mid); }
 #agents .row { min-height: 32px; }
+#agents small.good { display: flex; align-items: center; gap: 5px; color: var(--green); }
 #needed { order: -1; width: 100%; }
 #needed:empty { display: none; }
 #agents.needed { padding: 0 0 18px; border-bottom: 1px solid var(--line); }
@@ -205,6 +206,15 @@ h2 { font-size: 14px; font-weight: 600; }
 #kits { margin: auto; width: min(980px, calc(100vw - 80px)); max-height: calc(100vh - 80px); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--text); }
 #kits::backdrop, #privacy::backdrop, #options::backdrop { background: #000a; }
 #options { margin: auto; width: min(480px, calc(100vw - 80px)); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--mid); }
+#heard { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+#heard h3 { font-size: 13px; font-weight: 600; color: var(--text); }
+#heard label { display: flex; align-items: center; gap: 8px; }
+#news { inset: 58px 16px auto auto; margin: 0; max-width: min(380px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--edge); border-radius: 12px; background: #171a21; color: var(--text); box-shadow: 0 8px 28px #0008; }
+#news:popover-open { display: flex; align-items: flex-start; }
+#news > :first-child { flex: 1; display: flex; align-items: flex-start; justify-content: flex-start; gap: 9px; padding: 6px 8px; font-size: 13.5px; font-weight: 500; text-align: left; white-space: normal; color: var(--text); }
+#news small { display: block; color: var(--dim); font-weight: 400; }
+#news .good { color: var(--green); } #news .bad { color: var(--red); } #news .ask { color: var(--amber); }
+#news svg { margin-top: 3px; display: block; }
 #options #toprivacy { margin: 14px 0 0 -13px; }
 #privacy { margin: auto; width: min(560px, calc(100vw - 80px)); max-height: calc(100vh - 80px); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--mid); font-size: 13.5px; line-height: 1.5; }
 #privacy h2, #privacy h3 { color: var(--text); }

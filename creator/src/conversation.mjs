@@ -239,8 +239,11 @@ export class Conversation {
     this.onChange();
   }
 
-  /** The agent that has no auto mode here, so that it asks. */
-  get autoMissing() { return this.#session?.autoMissing ? this.#agent : null; }
+  /** Whether an agent has its auto mode here, or null while it was not asked. */
+  hasAuto(agent) {
+    const session = this.#agent === agent ? this.#session : null;
+    return session?.autoMissing ? false : session?.auto && session.mode === session.agent.auto ? true : null;
+  }
 
   async stop() {
     this.stopped = true;

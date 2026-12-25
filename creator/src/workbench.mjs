@@ -36,8 +36,10 @@ export class Workbench {
   #signedIn = {};
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
-  /** `auto`: agents review their own steps. `keys`: the agents that may use the person's own paid key. */
-  #choices = { auto: true, keys: {} };
+  /** `auto`: agents review their own steps. `keys`: the agents that may use the person's own paid key.
+   *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
+   *  that turned out to have no auto mode on this computer. */
+  #choices = { auto: true, keys: {}, messages: true, sounds: true, noAuto: {} };
 
   /**
    * @param {object} options
@@ -75,8 +77,10 @@ export class Workbench {
     return {
       notice: open ? open.notice : this.#notice,
       auto: this.#choices.auto,
+      messages: this.#choices.messages,
+      sounds: this.#choices.sounds,
       agents: this.#agents.map((one) => {
-        const autoMissing = this.#choices.auto && talk?.autoMissing === one.id;
+        const autoMissing = this.#choices.auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
         const key = Boolean(this.#choices.keys[one.id]) && (one.hasKey || signedIn === 'key');
         return { ...one, signedIn, key, autoMissing, ...rules(this.#about(one.id), this.#choices.auto && !autoMissing) };
@@ -117,7 +121,7 @@ export class Workbench {
   }
 
   async findAgents() {
-    this.#choices = await fs.readFile(this.#choicesFile, 'utf8').then((text) => ({ auto: true, keys: {}, ...JSON.parse(text) })).catch(() => this.#choices);
+    this.#choices = await fs.readFile(this.#choicesFile, 'utf8').then((text) => ({ ...this.#choices, ...JSON.parse(text) })).catch(() => this.#choices);
     this.#agents = await Promise.all(this.agents.map(async (agent) => {
       const { problem, help, version, file = null, note = null, hasKey = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (!problem) void this.#askSignedIn(agent, file);
@@ -137,6 +141,24 @@ export class Workbench {
   async #askSignedIn(agent, file) {
     const known = await this.signedIn?.(agent, file, Boolean(this.#choices.keys[agent.id])) ?? null;
     if (known !== null) this.#knowSignedIn(agent.id, known);
+    return known;
+  }
+
+  /** The person was away from the window, perhaps to sign in. */
+  async askAgain() {
+    await Promise.all(this.#agents.filter(({ id, problem }) => !problem && this.#signedIn[id] !== true).map(async ({ id }) => {
+      const agent = this.#about(id);
+      const { file = null } = await this.look(agent).catch(() => ({}));
+      await this.#askSignedIn(agent, file);
+    }));
+  }
+
+  /** One project found out whether an agent has its auto mode, and that holds for every other one. */
+  #learnAuto({ talk, agent }) {
+    const has = talk.hasAuto(agent);
+    const was = this.#choices.noAuto[agent];
+    const now = has === false ? this.#agents.find(({ id }) => id === agent)?.version ?? '' : undefined;
+    if (has !== null && was !== now) void this.#choose({ noAuto: { ...this.#choices.noAuto, [agent]: now } }).catch(() => { /* found out again next time */ });
   }
 
   #knowSignedIn(id, known) {
@@ -158,6 +180,9 @@ export class Workbench {
     await this.#choose({ auto });
     await Promise.all([...this.#alive.values()].map(({ talk }) => talk.useAuto(auto)));
   }
+
+  /** Whether small messages come, or sounds, when an agent is done or waits. */
+  async setNews(what, on) { if (['messages', 'sounds'].includes(what)) await this.#choose({ [what]: on }); }
 
   /** Whether an agent uses the person's own paid key. Only ever the person's choice. */
   async setKey(id, key) {
@@ -240,6 +265,7 @@ export class Workbench {
     const look = () => this.#follow(open).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
     const changed = () => {
+      this.#learnAuto(open);
       this.onChange();
       open.looking ??= setTimeout(() => { open.looking = null; void look(); }, LOOK_AFTER);
     };
@@ -347,15 +373,17 @@ export class Workbench {
     if (agent) await this.#job(open, () => open.talk.renew(agent));
   }
 
+  /** @returns {Promise<{ known: boolean|'key'|null }|undefined>} what its program says afterwards, null when it does not say */
   async signInTo(id = this.#agent) {
     const agent = this.#about(id);
     if (!agent) return;
     await this.signIn(agent);
     this.#restart();
     const { file = null, hasKey } = await this.look(agent).catch(() => ({}));
-    await this.#askSignedIn(agent, file);
+    const known = await this.#askSignedIn(agent, file);
     // Back on the plan: a paid key would need a new yes.
-    if (!hasKey && this.#signedIn[agent.id] === true && this.#choices.keys[agent.id]) await this.#choose({ keys: { ...this.#choices.keys, [agent.id]: false } });
+    if (!hasKey && known === true && this.#choices.keys[agent.id]) await this.#choose({ keys: { ...this.#choices.keys, [agent.id]: false } });
+    return { known };
   }
 
   async renameProject(id, name) {

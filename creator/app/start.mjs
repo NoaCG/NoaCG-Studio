@@ -87,16 +87,19 @@ export async function start(options = {}) {
   const thumbnails = new Thumbnails(tell);
   const notices = new Notices({
     show: options.notify ?? ((title, body) => {
-      const message = new Notification({ title, body });
+      const message = new Notification({ title, body, silent: true });
       message.on('click', () => { if (window.isMinimized()) window.restore(); window.show(); window.focus(); });
       message.show();
       // Seen also where the system shows no messages.
       window.flashFrame(true);
       return () => { message.close(); if (!window.isDestroyed()) window.flashFrame(false); };
     }),
+    tell: (news) => webContents.send('news', news),
+    sound: (kind) => webContents.send('sound', kind),
     awake: () => { const id = powerSaveBlocker.start('prevent-app-suspension'); return () => powerSaveBlocker.stop(id); },
   });
-  window.on('focus', () => notices.seen());
+  // Someone who signed in to an agent comes back to the window.
+  window.on('focus', () => { notices.seen(); void bench.askAgain().catch(() => {}); });
   const bench = new Workbench({
     data,
     documents: path.join(app.getPath('documents'), 'NoaCG Creator'),
@@ -173,6 +176,7 @@ export async function start(options = {}) {
     sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),
     auto: (on) => bench.setAuto(on === true),
+    news: (what, on) => bench.setNews(String(what), on === true),
     key: (id, on) => bench.setKey(String(id), on === true),
     /** The answers to a question of the agent's own, or null for none. */
     reply: (id, answers) => bench.answer(String(id), answers && typeof answers === 'object' ? answers : null),

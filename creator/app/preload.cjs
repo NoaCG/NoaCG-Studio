@@ -15,4 +15,6 @@ contextBridge.exposeInMainWorld('creator', {
     return place ? { place } : { name: file.name, bytes: await file.arrayBuffer() };
   }))),
   onView: (show) => { ipcRenderer.on('view', (_event, view) => show(view)); },
+  onNews: (show) => { ipcRenderer.on('news', (_event, news) => show(news)); },
+  onSound: (play) => { ipcRenderer.on('sound', (_event, kind) => play(kind)); },
 });

@@ -67,7 +67,8 @@ async function press(selector) {
     const before = await page();
     await window.waitForTimeout(400);
     at = await page();
-    return at[3] === before[3];
+    // And it stands still: the part can still be on its way in.
+    return at.every((value, i) => value === before[i]);
   }, true);
   const box = await window.locator('#picture').boundingBox();
   await window.mouse.click(box.x + at[0] * box.width / at[2], box.y + at[1] * box.width / at[2]);
@@ -179,6 +180,28 @@ async function own() {
   await window.click('#settings');
   await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
   await see('9a settings');
+  // Signing in to an agent always ends with a clear yes or no.
+  const signs = async (says) => {
+    await window.click('#agents button:has-text("Sign in")');
+    await window.waitForSelector('#agents .row:has-text("Go on in the window that opened")');
+    await until(async () => fs.existsSync(path.join(root, 'signing.txt')), true);
+    fs.writeFileSync(path.join(root, 'signed.txt'), says);
+    fs.rmSync(path.join(root, 'signing.txt'));
+  };
+  fs.writeFileSync(path.join(root, 'signed.txt'), 'no');
+  await window.evaluate(() => window.creator.do('agents'));
+  await window.waitForSelector('#agents .row:has-text("Not signed in")');
+  await signs('no');
+  await window.waitForSelector('#news:has-text("You are not signed in to Stand-in yet")');
+  await signs('yes');
+  await window.waitForSelector('#news:has-text("You are signed in to Stand-in")');
+  await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
+  await see('9c signed in to an agent');
+  await window.click('#news button[aria-label="Close"]');
+  assert.equal(await window.isVisible('#news'), false);
+  await window.uncheck('#sounds');
+  await until(async () => (await view()).sounds, false);
+  await window.check('#sounds');
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
   await see('9b privacy');
@@ -374,6 +397,16 @@ try {
   await until(async () => (await view()).state, 'idle');
   assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).some((part) => part.includes('Look "Bold"') && part.includes('Motion "Alive"')));
   assert.equal(fs.existsSync(outside), false);
+
+  // The work ends while the person is in another project: a small message says so, and leads back.
+  await say('Think longer');
+  await until(async () => (await view()).state, 'working');
+  await window.click('#home');
+  await window.click('#list button:has-text("Meanwhile")');
+  await window.waitForSelector('#news button:has-text("Stand-in is done")');
+  await see('2d a message');
+  await window.click('#news button:has-text("Stand-in is done")');
+  await until(async () => (await view()).project?.name, 'Evening news');
 
   // Another program puts a second graphic beside it. Nothing below may touch it.
   fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });

@@ -75,13 +75,15 @@ export const AGENTS = {
     update: 'agy update',
     signIn: 'Open a terminal and run "agy acp --login".',
     signInArgs: ['acp', '--login'],
+    // It says it with its exit code alone, and an older one could take this for a wish to sign in.
+    signedIn: { args: ['login', '--status'], since: '1.5.28' },
     // Each conversation has a folder of its own in it. The others belong to other work of the person.
     pictures: () => path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'),
     picturesByConversation: true,
     // It took the smallest sizes that the check lets through for the sizes to use. The other two do not.
     advice: '- Television is watched from across a room and on phones. On the 1920 by 1080 picture, make names and headlines about 60 pixels or more, and the lines under them 34 or more. The size that the check lets through is the smallest that can be read, not a good one. Let a long text take a second line before it gets smaller. An opening, a closing screen and a list of results may fill the whole picture.',
     asks: 'makes graphics and searches the web without asking. It asks before every command.',
-    unprotected: 'A command that you allow can do anything your account can. Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
+    unprotected: 'A command that you allow can do anything your account can. Not known yet how far Antigravity holds a command that you allow. It also does not tell which kind of account it is signed in with.',
   },
 };
 
@@ -155,12 +157,14 @@ export function readVersion(file, env, timeout = 30_000) {
  *  account, so nothing of its answer goes on but yes, 'key' for a paid one, no, or null when that is
  *  not known.
  *  @returns {Promise<boolean|'key'|null>} */
-export function readSignedIn(agent, file, env = agentEnv().env, timeout = 30_000) {
-  if (!agent.signedIn || !file) return Promise.resolve(null);
-  const { args, yes, no, key } = agent.signedIn;
+export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 30_000) {
+  if (!agent.signedIn || !file) return null;
+  const { args, since, yes, no, key } = agent.signedIn;
+  if (since && fits({ minVersion: since }, await readVersion(file, env, timeout)) !== 'ok') return null;
   const start = startable(file, args);
   return new Promise((resolve) => {
-    execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (_error, stdout, stderr) => {
+    execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (error, stdout, stderr) => {
+      if (!yes) return resolve(!error ? true : error.code === 1 ? false : null);
       const said = `${stdout}${stderr}`;
       resolve(no.test(said) ? false : yes.test(said) ? true : key?.test(said) ? 'key' : null);
     });

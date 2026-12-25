@@ -265,7 +265,10 @@ test('only a sign-in with the subscription counts as signed in, and nothing else
   const claude = (loggedIn, authMethod) => says('claude', JSON.stringify({ loggedIn, authMethod, email: 'someone@example.com' }, null, 2));
   assert.deepEqual(await Promise.all([claude(true, 'claude.ai'), claude(false, 'none'), claude(true, 'api_key')]), [true, false, 'key']);
   assert.deepEqual(await Promise.all([says('codex', 'Logged in using ChatGPT'), says('codex', 'Not logged in'), says('codex', 'Logged in using an API key'), says('codex', 'error: unknown')]), [true, false, 'key', null]);
-  assert.equal(await readSignedIn(AGENTS.antigravity, process.execPath), null);
+  // Antigravity's program says it with its exit code, and an older one cannot be asked.
+  const ends = (code, since) => readSignedIn({ signedIn: { args: ['-e', `process.exit(${code})`], since } }, process.execPath);
+  assert.deepEqual([await ends(0, '1.0.0'), await ends(1, '1.0.0'), await ends(2, '1.0.0'), await ends(0, '999.0.0')], [true, false, null, null]);
+  assert.deepEqual(AGENTS.antigravity.signedIn, { args: ['login', '--status'], since: '1.5.28' });
 });
 
 test('what an agent says about its own program stays out of the chat, and what matters is told in plain words', () => {

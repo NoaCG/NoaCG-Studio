@@ -417,6 +417,45 @@ test('who is signed in is told by the program, by an answer, or not at all', asy
   told.value = false;
   await bench.findAgents();
   await until(async () => await known() === false);
-  await bench.signInTo('stand-in');
+  assert.deepEqual(await bench.signInTo('stand-in'), { known: true });
   assert.equal(await known(), true);
+  // Signed in somewhere else, while the window was in the background.
+  told.value = false;
+  await bench.findAgents();
+  await until(async () => await known() === false);
+  told.value = true;
+  await bench.askAgain();
+  assert.equal(await known(), true);
+});
+
+test('an agent without its auto mode here says so in every project, also after a restart', async () => {
+  let version = '1';
+  let modes = 'no-review';
+  const options = {
+    agents: [{ ...agent, auto: 'review' }],
+    look: async () => ({ version, problem: null, help: '' }),
+    connect: (start) => AgentSession.start({
+      ...start, mcpServers: [], start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+      env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json'), STAND_IN: modes },
+    }),
+  };
+  await open(options);
+  const missing = async () => (await bench.view()).agents[0].autoMissing;
+  assert.equal(await missing(), false);
+  await bench.send('Hello');
+  assert.equal(await missing(), true);
+  await bench.create('Sports');
+  assert.equal(await missing(), true);
+  await bench.end();
+  bench = make(options);
+  await bench.findAgents();
+  assert.equal(await missing(), true);
+  // A new version can have it. Then it is asked again, and the answer counts.
+  version = '2';
+  modes = '';
+  await bench.findAgents();
+  assert.equal(await missing(), false);
+  await bench.create('Weather');
+  await bench.send('Hello');
+  assert.equal(await missing(), false);
 });
