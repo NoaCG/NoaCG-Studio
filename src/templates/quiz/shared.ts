@@ -632,6 +632,7 @@ ${variable ? `  if (options[index].classList.contains('quiz-option-off')) return
 // play(): take the quiz on air — start un-revealed, run the entrance timeline.
 function play() {
   gsap.killTweensOf('*');          // stop any animation that is still running
+  if (typeof noacgEndPresses === 'function') noacgEndPresses(true); // a press just made counts before the marks are cleared
   clearReveal();                   // replays always start with the answer hidden
   buildInTimeline();
 }
