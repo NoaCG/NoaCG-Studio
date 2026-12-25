@@ -364,13 +364,33 @@ function standings(format, rows) {
   }
   return { values: { [format.main]: lines.join("\n"), [format.headers]: columns.join(" | ") }, rows: out };
 }
+var NUMBER_FORMS = [
+  [/^\d+(?:\.\d+)?$/, null],
+  // 39.4
+  [/^(?![1-9]\d{0,2},\d{3}$)\d+,\d+$/, null],
+  // 39,4
+  [/^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/, /[ \u00a0\u202f]/g],
+  // 1 234,5
+  [/^[1-9]\d{0,2}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/, /,/g],
+  // 1,234.5
+  [/^[1-9]\d{0,2}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})$/, /\./g]
+  // 1.234,5
+];
+function numberText(raw) {
+  const text = raw.trim();
+  if (Number.isFinite(Number(text))) return text;
+  const minus = /^[-\u2212]/.test(text);
+  const digits = text.slice(/^[-+\u2212]/.test(text) ? 1 : 0, text.endsWith("%") ? -1 : void 0).trim();
+  const form = NUMBER_FORMS.find(([reads]) => reads.test(digits));
+  if (!form) return null;
+  const plain2 = (form[1] ? digits.replace(form[1], "") : digits).replace(",", ".");
+  return minus ? `-${plain2}` : plain2;
+}
 function valueFor(field, raw) {
   if (raw.trim() === "") return "";
   switch (field.kind) {
-    case "number": {
-      const n = Number(raw.trim());
-      return Number.isFinite(n) ? raw.trim() : null;
-    }
+    case "number":
+      return numberText(raw);
     case "toggle": {
       const v = raw.trim().toLowerCase();
       if (v === "1" || v === "true") return "1";
@@ -424,6 +444,38 @@ function sheetCsvUrl(link) {
   }
   return `https://docs.google.com/spreadsheets/d/${id}/export?format=csv${link.gid !== null ? `&gid=${link.gid}` : ""}`;
 }
+var ERROR_WORDS = /* @__PURE__ */ new Set([
+  "#DIV/0!",
+  "#N/A",
+  "#REF!",
+  "#VALUE!",
+  "#NAME?",
+  "#NUM!",
+  "#NULL!",
+  "#ERROR!",
+  "#SPILL!",
+  "#CALC!",
+  "#JAKO/0!",
+  "#PUUTTUU!",
+  "#VIITTAUS!",
+  "#ARVO!",
+  "#NIMI?",
+  "#LUKU!",
+  "#TYHJÄ!",
+  "#LEVITTYMINEN!"
+]);
+function withoutErrors(all) {
+  const noValue = [];
+  const rows = all.map(
+    (cells, row) => cells.map((cell, col) => {
+      const why = cell.trim();
+      if (!ERROR_WORDS.has(why)) return cell;
+      noValue.push({ row, col, why });
+      return "";
+    })
+  );
+  return { ok: true, rows, ...noValue.length > 0 ? { noValue } : {} };
+}
 var NOT_SHARED = "In the Sheet, use Share and set General access to “Anyone with the link”, Viewer.";
 async function readSheet(fetcher, link, signal) {
   let response;
@@ -443,7 +495,7 @@ async function readSheet(fetcher, link, signal) {
   }
   if (!response.ok) return { ok: false, error: `Google refused the read (${response.status})`, fix: "Reading carries on by itself." };
   if (/^\s*<(!doctype|html)/i.test(text)) return { ok: false, error: "can’t read it (not shared)", fix: NOT_SHARED };
-  return { ok: true, rows: parseDelimited(text, ",") };
+  return withoutErrors(parseDelimited(text, ","));
 }
 var fieldValue = valueFor;
 
@@ -732,7 +784,7 @@ function createActionButtons(words) {
     const name = words.controlName(label, section);
     const showing = ctx.live && legal && !!ctx.showing && ctx.showing(b.event);
     const moved = adjustWords2(b, ctx.labelOf, { delta: !words.labelCarriesDelta(b, label) });
-    const title = showing ? showingTitle2(name) : !pressable ? ctx.otherCue ? "Another cue of this graphic is on air. Take this cue first." : "The graphic is not on air. Take the cue first." : !legal ? illegalEventTitle2(label) : moved ? (
+    const title = showing ? showingTitle2(name) : !pressable ? "The graphic is not on air. Take the cue first." : !legal ? illegalEventTitle2(label) : moved ? (
       // An adjust press moves a figure WITH the event, counted from what air shows; a `set`
       // press puts one back to a declared figure; an `add` press puts a line on a list.
       "Fires " + name + " on the live graphic and moves " + moved + " with it."
