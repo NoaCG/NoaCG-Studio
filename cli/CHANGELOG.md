@@ -22,6 +22,10 @@ internal names.
   fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
   answers with the same Mapping.
 
+- **A graphic can have several clocks that survive a reload.** Before, NoaCG's output kept the start
+  time of one clock per graphic. A shot clock or a penalty clock now names the events that start,
+  stop and reset it on its element; `noacg docs contract` shows how.
+
 ## 0.16.0 - 2026-12-25
 
 This version puts your graphics on air without a NoaCG account, and lets a graphic follow a

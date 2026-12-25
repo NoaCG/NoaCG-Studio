@@ -11,6 +11,7 @@ import type { CompanionButtonWire, CompanionPageWire } from '../../control/playo
 import { companionControlOf } from '../../control/companionSend';
 import { useDeferredEdits } from './useDeferredEdits';
 import InfoTip from './InfoTip';
+import { practised } from '../../model/practicePage';
 
 interface Props {
   show: Show;
@@ -115,7 +116,7 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, warn
           {result === null ? 'Reading Companion…' : 'detail' in result ? result.detail : 'Companion ready'}
         </span>
       </div>
-      {rehearsing && <p className="hint" data-testid="companion-rehearsal">Graphics play on this page until you publish. Companion cues press the button now.</p>}
+      {rehearsing && practised === null && <p className="hint" data-testid="companion-rehearsal">Graphics play on this page until you publish. Companion cues press the button now.</p>}
       {takeBlocked && <p className="pd-unsent-note pd-take-blocked" data-testid="companion-take-blocked">{takeBlocked}</p>}
       {renamed && (
         <p className="pd-unsent-note pd-take-blocked" data-testid="companion-renamed">

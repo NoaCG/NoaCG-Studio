@@ -51,7 +51,7 @@ export const PAGE_READS = [
   { kind: 'team_overview', perMinute: 4, ask: () => get('/rpc/team_overview') },
   { kind: 'team_production_rev', perMinute: 2, ask: (n) => get(`/team_productions?select=rev,identity:updated_at&id=eq.${ids.show(n)}`) },
   { kind: 'control_shows', perMinute: 4, ask: (n) => get(`/control_shows?select=output_seen_at&id=eq.${ids.show(n)}`) },
-  { kind: 'audience_list', perMinute: 4, ask: (n) => rpc('audience_list', { p_slug: slugs(n).control }) },
+  { kind: 'audience_changes', perMinute: 4, ask: (n) => rpc('audience_changes', { p_slug: slugs(n).control, p_since: new Date(Date.now() - 45_000).toISOString() }) },
   { kind: 'auto_publish_state', perMinute: 2, ask: () => rpc('auto_publish_state', {}) },
   { kind: 'control_tail_seq', perMinute: 2, ask: (n, s) => rpc('control_tail_seq', { p_slug: slugs(n).control, p_after: s.seq, p_epoch: null }) },
   { kind: 'panel_list', perMinute: 2, ask: (n) => rpc('panel_list', { p_slug: slugs(n).control }) },
@@ -65,19 +65,19 @@ export const OUTPUT_READS = [
   { kind: 'control_output_checkin', perMinute: 1, ask: (n, s) => rpc('control_output_checkin', { p_output_slug: slugs(n).output, p_session: s.session, p_info: { program: 'obs', streaming: true, visible: true } }) },
 ];
 
-/** One phone's read (src/audience/audienceData.ts AUDIENCE_POLL.join). */
-export const PHONE_READS = [
-  { kind: 'audience_join', perMinute: 12, ask: (n, s) => rpc('audience_join_by_slug', { p_join_slug: slugs(n).join, p_device: s.device }) },
+/** One phone's read, at the pace of JOIN_POLL (src/audience/joinSurface.ts): slower while nothing is asked. */
+export const phoneReads = (question) => [
+  { kind: 'audience_join', perMinute: question ? 12 : 3, ask: (n, s) => rpc('audience_join_by_slug', { p_join_slug: slugs(n).join, p_device: s.device }) },
 ];
 
 export const perMinute = (reads) => reads.reduce((sum, r) => sum + r.perMinute, 0);
 
 /** The requests and Realtime connections this many shows ask for, before any press. */
-export function demand({ shows, pages, outputs, phones, takeEvery }) {
+export function demand({ shows, pages, outputs, phones, question, takeEvery }) {
   const presses = takeEvery > 0 ? shows / takeEvery : 0;
   return {
     connections: shows * (pages + outputs),
-    requestsPerSecond: (shows * (pages * perMinute(PAGE_READS) + outputs * perMinute(OUTPUT_READS) + phones * perMinute(PHONE_READS))) / 60
+    requestsPerSecond: (shows * (pages * perMinute(PAGE_READS) + outputs * perMinute(OUTPUT_READS) + phones * perMinute(phoneReads(question)))) / 60
       + presses * (1 + outputs),
   };
 }
@@ -249,7 +249,7 @@ async function main() {
   const argv = process.argv.slice(2);
   const flag = (name, fallback) => (argv.includes(`--${name}`) ? Number(argv[argv.indexOf(`--${name}`) + 1]) : fallback);
   const text = (name) => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${name}`) + 1] : undefined);
-  const plan = { shows: flag('shows', 100), pages: flag('pages', 2), outputs: flag('outputs', 1), phones: flag('phones', 0), takeEvery: flag('take-every', 10) };
+  const plan = { shows: flag('shows', 100), pages: flag('pages', 2), outputs: flag('outputs', 1), phones: flag('phones', 0), question: argv.includes('--open-question'), takeEvery: flag('take-every', 10) };
   const seconds = flag('seconds', 40);
   const teams = Math.max(plan.shows, flag('teams', plan.shows));
   const url = process.env.VITE_SUPABASE_URL ?? '';
@@ -262,7 +262,7 @@ async function main() {
   const pinned = text('cpus') ?? everyCpu;
   const pin = (to) => { for (const name of [s.db, s.rest]) s.docker('update', '--cpuset-cpus', to, name); };
   pin(pinned);
-  s.sql(seedSql({ teams, shows: plan.shows, question: argv.includes('--open-question') }));
+  s.sql(seedSql({ teams, shows: plan.shows, question: plan.question }));
   await hostedLimits(s);
 
   // PostgREST and Realtime are asked directly: the CLI's gateway is not the hosted one. Its cost
@@ -362,7 +362,7 @@ async function main() {
   }
   const joinSeconds = (Date.now() - joinsFrom) / 1000;
   for (const show of shows) for (let p = 0; p < plan.phones; p += 1) {
-    reads(PHONE_READS, show.n, { device: `capacityphone${String(show.n).padStart(5, '0')}${String(p).padStart(5, '0')}` });
+    reads(phoneReads(plan.question), show.n, { device: `capacityphone${String(show.n).padStart(5, '0')}${String(p).padStart(5, '0')}` });
   }
   if (plan.takeEvery > 0) for (const show of shows) every(plan.takeEvery * 1000, async () => {
     show.on = !show.on;

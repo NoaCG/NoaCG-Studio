@@ -27,7 +27,7 @@ test('a Take and an Out are one line each, in the order given', () => {
   const lines = read([...take(1), ...out(2)]);
   assert.deepEqual(lines.map((l) => [l.Action, l.Graphic, l.Layer, l.Cue, l.Values, l.Source]), [
     ['Take', 'Name', '20', 'Anna', 'Name: Anna', 'Operator page'],
-    ['Out', 'Name', '20', '', '', 'Operator page'],
+    ['Out', 'Name', '20', 'Anna', '', 'Operator page'],
   ]);
 });
 
@@ -80,7 +80,12 @@ test('of a poll’s running counts the last of each round is listed', () => {
 test('a timed cue’s end is named, and holding it is not a line', () => {
   const arm = { cue: 'c1', then: 'out', ms: 0, take: 1, take_at: 1 };
   const lines = read([...take(1), row({ t: 'cue', cue: 'c1', arm: 'hold', then: 'out', auto: arm }), row({ t: 'cue', cue: 'c1', arm: 'fire', then: 'out', auto: arm }), row({ t: 'stop' }), row({ t: 'cue', cue: null })]);
-  assert.deepEqual(lines.map((l) => [l.Action, l.Cue, l.Values]), [['Take', 'Anna', 'Name: Anna'], ['Timed end', 'Anna', 'Out'], ['Out', '', '']]);
+  assert.deepEqual(lines.map((l) => [l.Action, l.Cue, l.Values]), [['Take', 'Anna', 'Name: Anna'], ['Timed end', 'Anna', 'Out'], ['Out', 'Anna', '']]);
+});
+
+test('an Out names the cue last taken on its own graphic, and none when the list has no Take of it', () => {
+  const lines = read([...out(1), ...take(2), ...take(3, 'c2', { f0: 'Ben' }), ...take(4, 'c1', { f0: 'x' }, 'Card'), ...out(5), ...out(6), ...out(7, 'Card')]);
+  assert.deepEqual(lines.filter((l) => l.Action === 'Out').map((l) => [l.Graphic, l.Cue]), [['Name', ''], ['Name', 'Ben'], ['Name', ''], ['Card', 'Anna']]);
 });
 
 test('the time carries its offset', () => {

@@ -107,7 +107,7 @@ const touched = (c) => [c.startedAt, c.completedAt].filter(Boolean).sort().at(-1
  * and `Reviewed`, not the gate alone) on which GitHub has already refused the pull request, or
  * none.
  *
- * More than one run of ci.yml can report under each name - a re-run, a dispatch beside the pull
+ * More than one run of a workflow can report under each name - a re-run, a dispatch beside the pull
  * request's run, and until 2026-10-09 (#851) a branch push run - and GitHub reads the most
  * recently updated run of a name. So: nothing in a workflow that reports a required check may
  * still be going - a pending or re-running check is not a verdict, and neither is one run's red
@@ -137,8 +137,8 @@ function requiredRefusal(checks) {
  * `Reviewed` waits 150 s for `noacg/reviewed` and fails without it; a session that pushes, then
  * reviews for four minutes, then queues, has a red `Reviewed` on a head that DOES carry the stamp.
  * `queue:merge` re-runs that job itself, but GitHub refuses a job re-run while its run is still
- * going, and the gate takes six to nine minutes. So the watcher, which is waiting for that run
- * anyway, re-runs it once the run has settled. Only when `Reviewed` is the one required check
+ * going. So the watcher, which is waiting for the checks anyway, re-runs it once its run has
+ * settled. Only when `Reviewed` is the one required check
  * refusing the declared head and the rollup (which is the head commit's) holds a passing stamp:
  * with no stamp the red is true, and with `CI gate` red, a conflict or a moved head a re-run lands
  * nothing.
@@ -171,9 +171,9 @@ export function ciLogLink(checks, pr, mergeGroupRuns = () => []) {
 /** A conclusion that is a failure in its own right, not a cancellation by something else. */
 const BROKE = /^(FAILURE|ERROR|TIMED_OUT|STARTUP_FAILURE)$/i;
 
-/** The merge-group CI runs GitHub has, newest first. */
+/** The merge-group runs GitHub has, newest first: `CI gate` and `Reviewed` come from two workflows. */
 function recentMergeGroupRuns() {
-  return gh(['run', 'list', '--workflow', 'ci.yml', '--event', 'merge_group', '--limit', '40', '--json', 'headBranch,conclusion,url']) ?? [];
+  return gh(['run', 'list', '--event', 'merge_group', '--limit', '100', '--json', 'headBranch,conclusion,url']) ?? [];
 }
 
 /** The lines a landing's outcome leaves in this watcher's log: written by `watch`, read by `failedLandings`. */

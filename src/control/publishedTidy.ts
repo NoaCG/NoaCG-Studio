@@ -8,7 +8,7 @@
  */
 import { getSignedInSupabase } from '../backend/supabase';
 import { forgetPublication } from './publishParts';
-import { publishedRowFrom, stopRefusal, type PublishedRow } from './publishedUse';
+import { onAirFrom, publishedRowFrom, stopVerdict, type PublishedRow, type StopVerdict } from './publishedUse';
 
 export type { PublishedRow };
 
@@ -53,29 +53,61 @@ export async function lastCommandAt(id: string): Promise<string | null> {
   return (data[0] as { created_at: string | null }).created_at ?? null;
 }
 
+/** What a press came to: `stopped`, refused or failed with why, or a question to put first. */
+export type StopOutcome = { kind: 'stopped' } | Exclude<StopVerdict, { kind: 'go' }>;
+
+const refused = (message: string): StopOutcome => ({ kind: 'refused', message });
+
 /**
  * STOP PUBLISHING: the publication goes, the production's addresses stay (control_show_identity,
  * migration 0040), so publishing again hands back the same output, control, join and presenter
- * links. Refused while the output reported in the last day: it may still be on air.
+ * links. `stopVerdict` (publishedUse.ts) holds the rule; every fact it judges is read from the
+ * server at this press, the press of the confirmation included.
  *
- * The heartbeat is read fresh at the press. An output that reports between that read and the
- * delete loses its publication: a gap of one round trip, accepted because the press is a person's
- * decision about their own production.
+ * `agreed` is the question the person said yes to. When the server's answer now reads differently,
+ * the new question is put instead.
+ *
+ * The delete names the heartbeat it was decided on, so an output that reports after the read keeps
+ * its publication. A Take pressed after the reads began, with no output reporting, is not seen.
  */
-export async function stopPublishing(id: string, now = Date.now()): Promise<{ error: string | null }> {
+export async function stopPublishing(id: string, agreed: string | null = null): Promise<StopOutcome> {
   const sb = await getSignedInSupabase();
-  if (!sb) return { error: 'Sign in to stop publishing.' };
-  const seen = await sb.from('control_shows').select('output_seen_at').eq('id', id).maybeSingle();
-  if (seen.error) return { error: 'Could not reach the server. Try again.' };
+  if (!sb) return refused('Sign in to stop publishing.');
+  const found = await sb.from('control_shows').select('slug').eq('id', id).maybeSingle();
+  if (found.error) return refused('Could not reach the server. Try again.');
   // Already gone: nothing to stop, and the list's local record can follow.
-  if (!seen.data) return { error: null };
-  const refusal = stopRefusal((seen.data as { output_seen_at: string | null }).output_seen_at, now);
-  if (refusal) return { error: refusal };
-  const { data, error } = await sb.from('control_shows').delete().eq('id', id).select('id');
-  if (error) return { error: 'Could not stop publishing. Try again.' };
-  // Row level security deletes nothing it does not allow: in a team, only its owner may.
-  if (!Array.isArray(data) || !data.length) return { error: 'Only the team owner can stop publishing this production.' };
+  if (!found.data) return { kind: 'stopped' };
+  const { slug } = found.data as { slug: string };
+  const [state, clock] = await Promise.all([
+    sb.rpc('control_show_resolve', { p_slug: slug }),
+    sb.rpc('control_cue_arms_for', { p_slug: slug }),
+  ]);
+  // Last, so the delete below is decided on the newest heartbeat there is.
+  const seen = await sb.from('control_shows').select('output_seen_at').eq('id', id).maybeSingle();
+  if (seen.error) return refused('Could not reach the server. Try again.');
+  if (!seen.data) return { kind: 'stopped' };
+  const outputSeenAt = (seen.data as { output_seen_at: string | null }).output_seen_at;
+  const at = clock.error ? undefined : (clock.data as { at?: unknown } | null)?.at;
+  const verdict = stopVerdict(
+    { outputSeenAt, onAir: state.error ? null : onAirFrom(state.data), serverNow: typeof at === 'number' ? at : null },
+    Date.now(),
+  );
+  if (verdict.kind === 'refused') return verdict;
+  if (verdict.kind === 'ask' && verdict.message !== agreed) return verdict;
+  const gone = sb.from('control_shows').delete().eq('id', id);
+  const { data, error } = await (outputSeenAt === null ? gone.is('output_seen_at', null) : gone.eq('output_seen_at', outputSeenAt)).select('id');
+  if (error) return refused('Could not stop publishing. Try again.');
+  if (!Array.isArray(data) || !data.length) {
+    const after = await sb.from('control_shows').select('output_seen_at').eq('id', id).maybeSingle();
+    if (after.error) return refused('Could not reach the server. Try again.');
+    if (!after.data) return { kind: 'stopped' };
+    if ((after.data as { output_seen_at: string | null }).output_seen_at !== outputSeenAt) {
+      return refused('An output reported just now, so it may be on air. Nothing was stopped.');
+    }
+    // Row level security deletes nothing it does not allow: in a team, only its owner may.
+    return refused('Only the team owner can stop publishing this production.');
+  }
   // A publish after this one starts from the row as it is then (#2557), as unpublishControlShow does.
   forgetPublication(id);
-  return { error: null };
+  return { kind: 'stopped' };
 }

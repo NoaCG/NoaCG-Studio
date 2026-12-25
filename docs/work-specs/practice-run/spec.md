@@ -223,3 +223,14 @@ Half an hour on the owner's Windows computer with CasparCG running: practice mov
 - For step 3: the list says which clip lengths were not known, and that a device's name was not looked up.
 - For step 3: the data and audience pages open in a new tab, which would be a second practice with a memory of its own,
   so in practice they open in the same tab. "+ New graphic" leaves practice, as every other page does.
+- Step 3, how it was built. Practice is in Setup and saves what was typed before it leaves the page. The list is
+  `src/control/practiceList.ts`, kept in memory, newest 500 rows. A CasparCG row is made from the request the pretend
+  Bridge took, and a device's row from the cue as it was pressed. Words on the page go through one table,
+  `src/control/practiceWords.ts`, rather than a second set of texts. `?practice=copy` only tells the band to say
+  that corrections are in the copy. A graphic is not in the list, since it goes to no equipment, and counts as tried once it was up.
+  Normalize audio is not offered, since it measures real files.
+- Step 3, second opinion by a fresh reader: agree with corrections, all taken in. A start also holds while an On Out is on
+  its way, while a file no cue names plays on a slot of this rundown, and until typed text is known to be saved
+  (`src/control/practiceStart.ts`). Two presses make one copy. A graphic of a published show does not hold it: its outputs
+  carry on without the page, and nobody should take a logo off air to rehearse a copy. A graphic's own refused Take
+  is said in the note line only.

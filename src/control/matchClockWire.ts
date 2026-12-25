@@ -66,6 +66,16 @@ export interface ClockSpec {
   /** The other events that take it back to its start, read off the same code: a "Next period" that
    *  resets the clock (#4346). Absent: none. */
   resets?: string[];
+  /** A DECLARED clock's own events (`declaredClocksFromHtml`). Absent: the clock's verbs are its own. */
+  on?: DeclaredEvents;
+}
+
+/** The events that move a declared clock, by what each does. One in both `start` and `reset` takes
+ *  the clock back to its start and runs it from there: a new shot clock. */
+export interface DeclaredEvents {
+  start: string[];
+  stop: string[];
+  reset: string[];
 }
 
 /** What the match clock's three verbs are called on one graphic. */
@@ -107,7 +117,7 @@ export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
   }
   // One with no field id is not on the wire: a readout, or the box a clock sits in (#4115).
   const el = [...doc.body.querySelectorAll<HTMLElement>('[class][id]')].find((node) =>
-    node.id !== '' && [...node.classList].some((c) => c.endsWith('-clock')),
+    node.id !== '' && [...node.classList].some((c) => c.endsWith('-clock')) && !node.matches(DECLARED_CLOCK),
   );
   if (!el) return null;
   const dataStart = el.getAttribute('data-start');
@@ -124,6 +134,37 @@ export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
   // never does, so theirs is exactly the spec it was.
   if (clockOriginOf(dataStart) !== null) return { ...spec, events: IMPORTED_CLOCK_EVENTS, fixedInstant: true };
   return withHolds({ ...spec, events: IMPORTED_CLOCK_EVENTS, startsOnTake: countsDown }, js);
+}
+
+const DECLARED_CLOCK = '[data-start-on], [data-stop-on], [data-reset-on]';
+
+/**
+ * EVERY OTHER CLOCK OF A GRAPHIC (#769). The clock above is found by its class and answers to fixed
+ * names, so there is one. A graphic with several, a match clock beside a shot clock or two penalties,
+ * DECLARES the rest on their elements, as a debate board declares its pair: the events that start,
+ * stop and reset each (`data-start-on="shotStart clockStart"`), beside the field id, `data-count` and
+ * `data-start` every clock has. Each is then a native clock that listens to other names. An element
+ * that declares nothing is what it always was.
+ */
+export function declaredClocksFromHtml(html: string): ClockSpec[] {
+  if (!html || !/data-(start|stop|reset)-on/.test(html)) return [];
+  let doc: Document;
+  try {
+    doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  } catch {
+    return [];
+  }
+  return [...doc.body.querySelectorAll<HTMLElement>(DECLARED_CLOCK)].filter((el) => el.id !== '').map((el) => {
+    const names = (verb: string) => (el.getAttribute(`data-${verb}-on`) ?? '').split(/\s+/).filter(Boolean);
+    const dataStart = el.getAttribute('data-start');
+    return {
+      field: el.id,
+      countsDown: el.getAttribute('data-count') === 'down',
+      seed: dataStart || (el.textContent ?? '').trim(),
+      resetTo: dataStart || '0',
+      on: { start: names('start'), stop: names('stop'), reset: names('reset') },
+    };
+  });
 }
 
 function withHolds(spec: ClockSpec, js: string): ClockSpec {
@@ -446,7 +487,68 @@ export function clockRowEffect(
   held: string | undefined,
   now: number,
 ): ClockEffect | null {
-  return slottedRowEffect(row, clock, held ?? clock.seed, rowInstant(row.created_at, now));
+  const from = held ?? clock.seed;
+  const at = rowInstant(row.created_at, now);
+  return clock.on ? declaredRowEffect(row, clock, clock.on, from, at) : slottedRowEffect(row, clock, from, at);
+}
+
+/** A declared clock: the native clock's decision, with its own events read as the native verbs. It
+ *  sends no press, since a verb here may be another clock's too: its value alone says what it does. */
+function declaredRowEffect(
+  row: Pick<ControlEventRow, 'msg' | 'created_at'>,
+  clock: ClockSpec,
+  on: DeclaredEvents,
+  from: string,
+  at: number,
+): ClockEffect | null {
+  const verb = (event: string, value: string) => slottedRowEffect({ msg: { t: 'event', event } }, clock, value, at);
+  const { msg } = row;
+  if (msg.t !== 'event') {
+    const effect = slottedRowEffect(row, clock, from, at);
+    return effect && { value: effect.value, when: effect.when };
+  }
+  const starts = on.start.includes(msg.event);
+  if (on.reset.includes(msg.event)) {
+    const reset = verb(NATIVE_CLOCK_EVENTS.reset, from);
+    return reset && starts ? verb(NATIVE_CLOCK_EVENTS.start, reset.value) : reset;
+  }
+  if (starts) return verb(NATIVE_CLOCK_EVENTS.start, from);
+  return on.stop.includes(msg.event) ? verb(NATIVE_CLOCK_EVENTS.stop, from) : null;
+}
+
+/**
+ * The press a match clock's effect has sent with the row, on a graphic with declared clocks. A typed
+ * time's own Start or Stop (#4175) only settles that clock's buttons, so one that would also move a
+ * declared clock, a shot clock held on its own say, is not sent: the value alone sets the time.
+ */
+export function pressBeside(msg: ControlEventRow['msg'], effect: ClockEffect | null, declared: readonly ClockSpec[] | undefined): string | undefined {
+  const press = effect?.press;
+  if (press === undefined || msg.t !== 'update') return press;
+  const moves = declared?.some(({ on }) => on && [...on.start, ...on.stop, ...on.reset].includes(press));
+  return moves ? undefined : press;
+}
+
+/**
+ * What one row does to a graphic's declared clocks, or null: the values to write before the row and
+ * after it. `press` is what the graphic's other clock had sent with the row (`pressBeside`), an
+ * event the graphic hears like any other, so a declared clock that listens to it moves too.
+ */
+export function declaredClocksEffect(
+  row: Pick<ControlEventRow, 'msg' | 'created_at'>,
+  clocks: readonly ClockSpec[],
+  held: Record<string, string> | undefined,
+  now: number,
+  press?: string,
+): { before: Record<string, string>; after: Record<string, string> } | null {
+  const before: Record<string, string> = {};
+  const after: Record<string, string> = {};
+  for (const clock of clocks) {
+    const own = clockRowEffect(row, clock, held?.[clock.field], now);
+    const pressed = press === undefined ? null : clockRowEffect({ msg: { t: 'event', event: press }, created_at: row.created_at }, clock, own?.value ?? held?.[clock.field], now);
+    if (own) (own.when === 'before' ? before : after)[clock.field] = own.value;
+    if (pressed) after[clock.field] = pressed.value;
+  }
+  return Object.keys(before).length + Object.keys(after).length > 0 ? { before, after } : null;
 }
 
 /**
@@ -710,9 +812,10 @@ function speakingValue(from: string, time: string, origin: number | null): strin
   return origin === null ? time : `${time}@${origin}`;
 }
 
-/** A graphic's fields that hold a running clock: its match clock and both speaking clocks. */
-export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: SpeakingClockPair | null | undefined): string[] {
-  return [clock?.field, pair?.fieldA, pair?.fieldB].filter((field): field is string => !!field);
+/** A graphic's fields that hold a running clock: its match clock, both speaking clocks and every
+ *  declared one. */
+export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: SpeakingClockPair | null | undefined, declared: readonly ClockSpec[] = []): string[] {
+  return [clock?.field, pair?.fieldA, pair?.fieldB, ...declared.map((c) => c.field)].filter((field): field is string => !!field);
 }
 
 /** A renderer's report as the cue holds it: a clock's report is its wire value (its origin, length
@@ -720,7 +823,7 @@ export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: Speakin
  *  judges its unsent changes against. */
 export function reportAsCueHolds(html: string, data: Record<string, string>): Record<string, string> {
   const plain = { ...data };
-  for (const field of clockFieldsOf(clockSpecFromHtml(html), speakingClocksFromHtml(html))) {
+  for (const field of clockFieldsOf(clockSpecFromHtml(html), speakingClocksFromHtml(html), declaredClocksFromHtml(html))) {
     if (data[field] !== undefined) plain[field] = plainClockValue(data[field]);
   }
   return plain;
@@ -864,7 +967,7 @@ export function speakingClockRowEffect(
  * skew on air; flagging a graphic that has none costs it only the old half-second.
  */
 export function eventsNeedServerTime(template: { html: string; js: string }): boolean {
-  return /-clock|data-speaking/.test(template.html) || /noacgEventAt/.test(template.js);
+  return /-clock|data-speaking|data-(start|stop|reset)-on/.test(template.html) || /noacgEventAt/.test(template.js);
 }
 
 /** The graphics of a PUBLISHED payload whose events may ride the fast road, by wire name - the

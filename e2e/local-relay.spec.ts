@@ -11,6 +11,7 @@ import { relayServe, routeOrigin } from './_relay';
 import { awaitDurableReady } from './_durable';
 import { frameCss, type AppliedAppearance } from '../src/control/cueAdjust';
 import { installDoor } from './_door';
+import { SHOT_FIELD, boardWithShotClock } from './_shotClock';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -2164,6 +2165,114 @@ test('the exported panel and controller stamp an imported duration on Take, a ru
   await expect.poll(() => sent(from).length).toBe(2);
   expect(sent(from)).toEqual(['update f2=45:00', 'play']);
   for (const p of [panel, nativePanel, ctl]) await p.close();
+});
+
+test('a match clock and a shot clock: the exported panel and controller stamp both, and a reloaded page has both (#769)', async ({ page, context }) => {
+  await page.goto('/');
+  const board = boardWithShotClock(await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    return { ...variantById('sb09')!.create({}), name: 'Board' };
+  }));
+  const files = await page.evaluate(async (template) => {
+    const { renderControlPanelHtml, emitGraphic } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { renderProductionControllerHtml } = await __noacgImport('/src/control/productionControllerHtml.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const values = Object.fromEntries(template.fields.map((f) => [f.field, String(f.value ?? '')]));
+    const show = shows.createShowNamed('Two clocks');
+    shows.addGraphicToShow(show.id, template, { graphicId: createGraphic(template, { name: 'Board' }).doc!.id });
+    return {
+      zip: await (await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay')).generateAsync({ type: 'base64' }),
+      panel: renderControlPanelHtml(template, null),
+      controller: renderProductionControllerHtml({
+        show: 'Two clocks', width: 1920, height: 1080,
+        graphics: [{ ...emitGraphic(template, null), file: 'g0.html', layer: 1 }],
+        cues: [{ id: 'c1', label: 'Board', graphic: 'Board', values, note: '' }],
+      }),
+    };
+  }, board);
+  type Msg = { t: string; event?: string; data?: Record<string, string> };
+  const RUNS = /^\d+:\d\d@1\d{12}\/0:24\/0:24$/;
+  const HELD = /^0:2\d@(p\d+)?\/0:24\/0:24$/;
+  /** The last value the log has for a field, and the log's messages. */
+  const last = (rows: { msg: unknown }[], field: string) => rows.map((r) => (r.msg as Msg).data?.[field]).filter((v) => v !== undefined).pop();
+
+  for (const at of ['panel', 'controller'] as const) {
+    const relay = relayServe(new Map([['page.html', files[at]], ['g0.html', '<p>g</p>']]));
+    const ctl = await context.newPage();
+    const origin = `http://two-clocks-${at}.local`;
+    await routeOrigin(ctl, origin, relay.serve);
+    await ctl.goto(`${origin}/page.html`, { waitUntil: 'load' });
+    if (at === 'panel') {
+      await expect.poll(() => ctl.evaluate(() => (window as unknown as { relayOk?: boolean }).relayOk)).toBe(true);
+      await ctl.getByRole('button', { name: '▶ Play' }).click();
+    } else {
+      await expect(ctl.locator('#mode')).toHaveText('● SHOW');
+      await ctl.locator('#cue-c1').click();
+      await ctl.locator('#v-take').click();
+    }
+    await expect.poll(() => relay.rows.some((r) => (r.msg as Msg).t === 'play')).toBe(true);
+    const button = (name: string) => ctl.getByRole('button', { name: new RegExp(`^(⚡ )?${name}$`) });
+    await button('Start clock').click();
+    await button('Shot start').click();
+    await expect.poll(() => last(relay.rows, SHOT_FIELD), at).toMatch(RUNS);
+    const order = relay.rows.map((r) => r.msg as Msg);
+    const pressed = order.findIndex((m) => m.event === 'shotStart');
+    expect(order[pressed - 1].data?.[SHOT_FIELD], 'the origin goes before the press').toMatch(RUNS);
+    // The box shows the time alone, and an Update resends both clocks with their origins.
+    await (at === 'panel' ? ctl.getByRole('button', { name: '✎ Update' }) : ctl.locator('#v-update')).click();
+    await expect.poll(() => { const m = relay.rows[relay.rows.length - 1].msg as Msg; return m.t === 'update' && Object.keys(m.data ?? {}).length > 2; }).toBe(true);
+    const whole = (relay.rows[relay.rows.length - 1].msg as Msg).data!;
+    expect(whole[SHOT_FIELD]).toMatch(RUNS);
+    expect(whole.f5).toMatch(/@1\d{12}\//);
+    const box = at === 'panel' ? ctl.locator(`.field[data-key="${SHOT_FIELD}"] input`) : ctl.locator('.field', { hasText: `${SHOT_FIELD.toUpperCase()} · ` }).locator('input');
+    await expect(box).toHaveValue('0:24');
+    // A page that reloads resends what it held, then Shot stop holds one clock and Stop clock both.
+    if (at === 'panel') {
+      await ctl.reload({ waitUntil: 'load' });
+      await expect.poll(() => ctl.evaluate(() => (window as unknown as { relayOk?: boolean }).relayOk)).toBe(true);
+      await expect(box).toHaveValue('0:24');
+    }
+    await button('Shot stop').click();
+    await expect.poll(() => last(relay.rows, SHOT_FIELD), at).toMatch(HELD);
+    expect(last(relay.rows, 'f5'), 'the match clock runs on').toMatch(/@1\d{12}\//);
+    await button('Shot start').click();
+    await expect.poll(() => last(relay.rows, SHOT_FIELD)).toMatch(RUNS);
+    await button('Stop clock').click();
+    await expect.poll(() => last(relay.rows, SHOT_FIELD)).toMatch(HELD);
+    expect(last(relay.rows, 'f5')).toMatch(/@(p\d+)?\//);
+    await ctl.close();
+  }
+
+  // THE GRAPHIC ITSELF, reloaded after New shot: its log is replayed at once, and the replayed press
+  // must not start the clock over at the reload.
+  const zip = await JSZip.loadAsync(files.zip, { base64: true });
+  const pack = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) {
+    if (!zip.files[n].dir && /\.(html|json)$/.test(n)) pack.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  }
+  const relay = relayServe(pack);
+  const origin = 'http://two-clocks-air.local';
+  const [ctl, air] = [await context.newPage(), await context.newPage()];
+  await routeOrigin(ctl, origin, relay.serve);
+  await routeOrigin(air, origin, relay.serve);
+  const file = (JSON.parse(pack.get('payload.json')!) as { graphics: { file: string }[] }).graphics[0].file;
+  await air.goto(`${origin}/${file}?stream=program`, { waitUntil: 'load' });
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toHaveText('● SHOW');
+  await ctl.locator('.cue').first().click();
+  await ctl.locator('#v-take').click();
+  await ctl.getByRole('button', { name: /^(⚡ )?New shot$/ }).click();
+  const shot = async () => Number(((await air.locator(`#${SHOT_FIELD}`).textContent()) ?? '').split(':')[1]);
+  await expect.poll(shot, { timeout: 15_000 }).toBeLessThanOrEqual(19);
+  await air.reload({ waitUntil: 'load' });
+  await expect.poll(() => air.evaluate(() => getComputedStyle(document.documentElement).opacity), { timeout: 15_000 }).toBe('1');
+  await expect.poll(shot, { timeout: 5_000 }).toBeLessThanOrEqual(19);
+  await air.waitForTimeout(300);
+  expect(await shot()).toBeLessThanOrEqual(19);
+  await ctl.close();
+  await air.close();
 });
 
 test('an imported duration never taken: a time typed before a Reset is what the first Take counts, on the exported panel and controller (#2117)', async ({ page, context }) => {

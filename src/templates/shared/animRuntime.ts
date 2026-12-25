@@ -10,7 +10,7 @@ import { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } from '../lowerThirds/animPr
 import { ANIM_DECLARATION, animSounds, isAnimData, locateAnimData, serializeAnimData, spliceAnimData, type AnimData } from '../../blocks/animData';
 import { SOUND_RUNTIME_V1_JS } from '../../assets/graphicSoundRuntimeV1';
 import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
+import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
 import { NOACG_EASE_JS, needsEaseRuntime, needsHoldRuntime } from './easeRuntime';
 import { contentHash } from '../../model/contentHash';
 import { usesAuthoredLoops } from '../../model/animLoopClock';
@@ -372,7 +372,8 @@ ${loopCode(`      var trackWrites = noacgTrackModifiers(tl, prop, false);
   // Pad to the step's full duration — settled air at the end is part of the step.
   // (A dynamic segment may run LONGER than this: its length is measured at play time, so
   // the step's authored duration is a floor, not a cap.)
-  tl.set({ noacgPad: 0 }, { noacgPad: 1 }, step.duration / speed);
+  // With calls it is never nothing: painting the first frame of an empty timeline ends it, its calls unrun.
+  tl.set({ noacgPad: 0 }, { noacgPad: 1 }, (step.duration || ((step.calls || []).length ? 0.001 : 0)) / speed);
   return tl;
 }
 
@@ -489,7 +490,16 @@ function buildInTimeline() {
   ${loopCode(`noacgRetireLoops(noacgLiveTimeline);
   noacgClearLoopHolds();
   noacgClearStyledOut();
-  `)}noacgLiveTimeline = null;
+  `)}if (!NOACG_ANIM.machine) {
+    // As noacgEndPresses does: a Next still running counts, and nothing of the cues before is left.
+    var left = [];
+    for (var cue = noacgLiveTimeline; cue; cue = cue.__noacgBefore) {
+      if (cue.parent && cue.__noacgStep) left = noacgCallsLeft(cue.__noacgStep, cue.time()).concat(left); // no parent: a Stop or a snap ended it
+      cue.kill();
+    }
+    noacgFireCalls({ calls: left });
+  }
+  noacgLiveTimeline = null;
   noacgRestoreRest();
   if (NOACG_ANIM.machine) return noacgMachinePlay();
   noacgStepsPlayed = 1;
@@ -515,6 +525,8 @@ function revealNextStep() {
   var tl = noacgPaintFirstFrame(noacgBuildLaterStep(noacgStepsPlayed++));${loopCode(`
   noacgAdoptCueTracks(tl);`)}
   noacgSoundStart(step.sound, noacgMachine.groups[0].id);
+  tl.__noacgStep = step;
+  tl.__noacgBefore = noacgLiveTimeline; // still running: a Next does not end the cue before it
   noacgLiveTimeline = tl;
   noacgTrackPath();
   return tl;
@@ -744,8 +756,10 @@ function noacgEndPresses(taking) {
 function noacgArmTimer(group, stateId, tl) {
   var edge = noacgTimerEdge(group, stateId);
   if (!edge) return;
-  var arm = function () {${loopCode(`
-    if (noacgCurrent[group.id] !== stateId || (tl && noacgGroupTl[group.id] !== tl)) return false;`)}
+  var arm = function () {
+    // A change a Stop left running ends after the next Take: the timer is not its any more.
+    var now = noacgGroupTl[group.id];
+    if (noacgCurrent[group.id] !== stateId || (tl && now && now !== tl)) return false;
     noacgCancelTimer(group.id);
     noacgTimers[group.id] = gsap.delayedCall(edge.after / (NOACG_ANIM.speed || 1), function () {
       noacgTimers[group.id] = null;
@@ -1216,17 +1230,17 @@ function noacgSnap(assignments, opts) {${loopCode(`
   });
   noacgCancelAllTimers();
   noacgQueue.length = 0;
-  ${loopCode(`noacgRetireLoops(noacgLiveTimeline);
-  noacgRetireGroupLoops();
-  `) || `// The groups the snap leaves in a state whose endless motion is under way, and how far it is.
-  var looping = {};
+  // How far the endless motion is in the groups the snap leaves in their state.
+  var reached = {};
   noacgMachine.groups.forEach(function (group) {
     var from = noacgCurrent[group.id];
     var tl = noacgGroupTl[group.id];
-    if (!tl && group === noacgMachine.groups[0] && noacgPathIndex(from) === 0) tl = noacgLiveTimeline;
-    if (opts.timers !== false && tl && !tl.__noacgSwap && from !== group.initial && want[group.id] === from && tl.duration() >= 1e9) looping[group.id] = tl.time();
+    if (!tl && group === noacgMachine.groups[0] && (!NOACG_ANIM.machine || noacgPathIndex(from) === 0)) tl = noacgLiveTimeline;
+    if (tl && !tl.__noacgSwap && want[group.id] === from) reached[group.id] = tl.time();
   });
-  `}gsap.killTweensOf('*');
+  ${loopCode(`noacgRetireLoops(noacgLiveTimeline);
+  noacgRetireGroupLoops();
+  `)}gsap.killTweensOf('*');
   // A state's calls run on the frame after its press and later, on the press's own timeline, so one
   // left alone lands after the snap: a celebration on a board already taken Back. The snap runs its
   // target states' calls itself, except in a group at its initial state: a press there (a point, one
@@ -1270,14 +1284,17 @@ function noacgSnap(assignments, opts) {${loopCode(`
     if (!route) continue; // unreachable — the group rests at its initial state
     for (var s = 0; s < route.length; s++) {
       var tl = noacgEnterTimeline(group, route[s]);
-      ${loopCode(' ') ? '' : `if (tl && looping[group.id] >= 0 && s === route.length - 1) {
-        // An instant Take or update leaves a holding screen breathing: the state stands at the
-        // end of what ends, and its endless loops go on from where they were.
+      if (tl && opts.timers !== false && s === route.length - 1 && tl.duration() >= 1e9) {
+        // On air a ticker crawls and a holding screen breathes, after an instant Take or update and
+        // after an output that reloaded: the state stands at the end of what ends, and its endless
+        // loops go on from where they were, or from their start.
         tl.pause(0).time(tl.getChildren(false).reduce(function (end, child) {
           return child.totalDuration() < 1e9 ? Math.max(end, child.endTime(true)) : end;
-        }, looping[group.id]) + 0.001, true).play(); // past a call at that very moment: it runs below
+        }, reached[group.id] || 0) + 0.001, true).play(); // past a call at that very moment: it runs below
         if (NOACG_ANIM.machine) noacgGroupTl[group.id] = tl;
-      } else `}if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} tl.kill(); }
+        else noacgLiveTimeline = tl;${loopCode(`
+        noacgAdoptCueTracks(tl);`)}
+      } else if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} tl.kill(); }
       noacgCurrent[group.id] = route[s];
       if (group === noacgMachine.groups[0]) {
         var idx = noacgPathIndex(route[s]);
@@ -1663,6 +1680,8 @@ const EARLIER_BODIES: Record<string, boolean> = {
   [ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH]: true,
   [ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH]: false,
   [ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH]: true,
+  [ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH]: true,
 };
 
 /** A recorded body may already carry the current sound runtime: preview and export swap an earlier

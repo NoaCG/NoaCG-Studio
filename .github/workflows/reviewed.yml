@@ -1,0 +1,64 @@
+# THE REVIEW CHECK, in a workflow of its own. `npm run queue:merge` posts the /check verdict as the
+# `noacg/reviewed` commit status on the branch tip; this turns it into a check the merge queue
+# requires, under the name `Reviewed` (scripts/landing-ruleset-reader.mjs). On a pull request it
+# reads the tip directly. On a merge group the commit under test is a temporary merge GitHub made, so
+# the pull request is read off the group's ref (`gh-readonly-queue/main/pr-<n>-<base>`) and the
+# status is looked up on ITS head. A branch with no review status, or a failing one, cannot enter or
+# pass the queue.
+#
+# It waits up to 150 s for the status rather than looking once (scripts/reviewed-status.mjs has
+# why). A tip stamped later than that needs this job run again, and GitHub refuses to re-run a job while
+# its run is still going. Inside ci.yml that meant waiting for the whole CI run; here the run is
+# only this job, so the re-run can start as soon as it has failed (#1341). Keep it the only job
+# named `Reviewed`: GitHub's answer for a required name that two workflows report is not defined.
+#
+# A pull request pushed with the workflow's own token gets no run (GitHub's rule for GITHUB_TOKEN),
+# so the mechanical landings ask for this one by dispatch (scripts/queue-pr.mjs), beside ci.yml's.
+# A dispatch reads the tip it was dispatched on.
+name: Reviewed
+
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+    inputs:
+      require_review:
+        description: 'Read the review of this tip.'
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  # A merge-group run keys on its own id: nothing may cancel the run the queue is waiting on.
+  group: reviewed-${{ github.event_name == 'merge_group' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # A SKIPPED JOB COUNTS AS PASSED, so the condition below may never leave out a pull request or a
+  # merge group. It skips only a dispatch on main, or one that says `require_review=false`; the
+  # merge group reads the review again whatever a dispatch reported.
+  reviewed:
+    name: Reviewed
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.require_review && github.ref != 'refs/heads/main')
+    runs-on: ubuntu-latest
+    # The wait is 150 s, so the cap has to sit above it with room for the checkout.
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
+    steps:
+      # No `setup-node` and no dependencies: the runner image's own Node runs a script of node
+      # builtins that shells out to `gh`, which is the only tool this check needs.
+      - uses: actions/checkout@v5
+
+      - name: Wait for the review status on the pull request head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+        run: node scripts/reviewed-status.mjs

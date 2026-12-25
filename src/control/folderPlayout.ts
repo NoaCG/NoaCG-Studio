@@ -103,7 +103,8 @@ export interface FolderPage {
   /** Save the draft and close the history group: started once a folder's Take or step has sent,
    *  never awaited before it (live-publishing W1; the members' values come from memory). */
   flush: () => Promise<void>;
-  note: (text: string) => void;
+  /** `of`: the id of the folder or cue a refused Take was for. */
+  note: (text: string, of?: string) => void;
 }
 
 export interface FolderPlayoutIo {
@@ -135,6 +136,8 @@ export interface FolderPlayout {
   stopAll: (reason: 'all-out' | 'ended', keep?: ReadonlySet<string>) => Promise<string[]>;
   /** A folder's Take or step is still being sent. */
   running: (folderId: string) => boolean;
+  /** The cues whose On Out is on its way: no longer owed, and not all sent yet. */
+  outsUnderWay: () => ReadonlySet<string>;
   /** Forget why these cues' last folder Take missed them: they were taken since, or taken off. */
   clearMisses: (ids: readonly string[]) => void;
   /** A cue of a One-by-one folder went on air, by whatever route: the folder's step stands on it. */
@@ -221,6 +224,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     if (!ids.includes(cue.id)) owed[key] = [...ids, cue.id];
     keepOwed();
   };
+  /** The cues whose On Out is being sent, or comes after one that is. */
+  const underWay = new Set<ReadonlySet<string>>();
   /** Send what a folder owes, in the order its cues were sent; the failures' sentences, and every
    *  sentence into `said` when given. */
   const sendOuts = async (p: FolderPage, folderId: string, said?: string[]): Promise<string[]> => {
@@ -229,13 +234,20 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     delete owed[folderId];
     keepOwed();
     const failed: string[] = [];
-    for (const id of ids) {
-      const cue = p.cues.find((c) => c.id === id);
-      // A cue locked again since (a teammate's undo of its test) is asked too: its refusal is the note.
-      if (!cue || !(hasOut(cue) || controlReadOnly(cue)) || !p.controlOut || !session.alive()) continue;
-      const r = await p.controlOut(cue);
-      said?.push(r.note);
-      if (!r.ok) failed.push(r.note);
+    const waiting = new Set(ids);
+    underWay.add(waiting);
+    try {
+      for (const id of ids) {
+        const cue = p.cues.find((c) => c.id === id);
+        // A cue locked again since (a teammate's undo of its test) is asked too: its refusal is the note.
+        if (!cue || !(hasOut(cue) || controlReadOnly(cue)) || !p.controlOut || !session.alive()) continue;
+        const r = await p.controlOut(cue);
+        waiting.delete(id);
+        said?.push(r.note);
+        if (!r.ok) failed.push(r.note);
+      }
+    } finally {
+      underWay.delete(waiting);
     }
     return failed;
   };
@@ -337,7 +349,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const members = p.members.get(folder.id) ?? [];
     const blocked = p.takeBlocker(folder);
     if (blocked) {
-      p.note(`Take was not sent: ${blocked}`);
+      p.note(`Take was not sent: ${blocked}`, folder.id);
       return;
     }
     if (runs.has(folder.id)) return;
@@ -359,7 +371,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       }
       const plan = togetherPlan(members, p.together);
       if (!plan.ok) {
-        p.note(`Take was not sent: ${plan.reason}`);
+        p.note(`Take was not sent: ${plan.reason}`, folder.id);
         return;
       }
       // The clock follows the longest file that ends: each take is stamped by its rank.
@@ -459,7 +471,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const cue = next.kind === 'take' ? p.cues.find((c) => c.id === next.cueId) : undefined;
     const blocked = cue ? p.stepBlocker(cue) : null;
     if (blocked) {
-      p.note(`Take was not sent: ${blocked}`);
+      p.note(`Take was not sent: ${blocked}`, cue?.id ?? folder.id);
       return;
     }
     await savedAfter(p, runFolder(folder.id, async (run) => {
@@ -530,6 +542,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     off: (cues) => offWith(page(), cues),
     stopAll,
     running: (folderId) => runs.has(folderId),
+    outsUnderWay: () => new Set([...underWay].flatMap((ids) => [...ids])),
     clearMisses,
     noteStep,
     oweOut,

@@ -18,6 +18,13 @@ export interface ShowOpen {
   outputs: string[];
 }
 
+/** What is open besides the locked cues, in words, each with the first cue it is about. */
+export const openParts = (open: ShowOpen): { key: string; cueId: string; text: string }[] => [
+  ...(open.files.length ? [{ key: 'files', cueId: open.files[0], text: `${open.files.length} ${open.files.length === 1 ? 'cue' : 'cues'} without a file` }] : []),
+  ...open.devices.map((d) => ({ key: `device-${d.cueId}`, cueId: d.cueId, text: `${d.name} has no address` })),
+  ...(open.outputs.length ? [{ key: 'outputs', cueId: open.outputs[0], text: `${open.outputs.length} MIDI ${open.outputs.length === 1 ? 'cue' : 'cues'} without an output` }] : []),
+];
+
 export function showOpen(cues: readonly { id: string; control?: unknown }[] | undefined, destinations: readonly OscDestination[] | undefined): ShowOpen {
   const open: ShowOpen = { locked: [], files: [], devices: [], outputs: [] };
   const seen = new Set<string>();

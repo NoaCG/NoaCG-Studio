@@ -4,7 +4,7 @@
 # When commit-status writes need the workflow token, it dispatches
 # THIS workflow with the tip it reviewed and its verdict in one line. The workflow's token posts the
 # `noacg/reviewed` status on that exact tip and labels the pull request `land`. Then it waits for the
-# pull request's own CI run and re-runs its `Reviewed` job if that had already given up on the
+# pull request's own `Reviewed` run and re-runs that job if that had already given up on the
 # stamp, because GitHub holds the pull request out of the queue while that red job stands. The
 # session turns auto-merge on itself and observes queue entry (see queue-merge.md).
 # From there the queue lands it on CI like any other branch. scripts/cloud-queue.mjs is the prose
@@ -47,8 +47,9 @@ jobs:
     name: Stamp, label and queue
     if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    # Most of this is waiting: a `Reviewed` job can only be re-run once the pull request's own run
-    # has finished, and a full-suite run takes about twenty minutes (the script gives up at forty).
+    # Most of this is waiting: a `Reviewed` job can only be re-run once its own run has finished:
+    # about three minutes in reviewed.yml, about twenty in a CI run that started before #1341 (the
+    # script gives up at forty).
     timeout-minutes: 45
     permissions:
       # `read` again: `write` was only ever for enablePullRequestAutoMerge, and auto-merge thrown by
@@ -57,7 +58,7 @@ jobs:
       pull-requests: write # the `land` label
       issues: write # creating the label if it is missing
       statuses: write # the `noacg/reviewed` stamp
-      actions: write # re-running the pull request's `Reviewed`, or dispatching ci.yml when it has no run
+      actions: write # re-running the pull request's `Reviewed`, or dispatching ci.yml and reviewed.yml when it has no run
     steps:
       - uses: actions/checkout@v5
         with:

@@ -21,9 +21,9 @@
 //      `Reviewed` on its tip, and a pull request without its required checks never enters the
 //      queue. The fix is the bot's GitHub App token (`botTokenIsApp`): its pull request starts its
 //      own run, and GitHub does not hold it for approval. Until the App is set up,
-//      the workflow token is used, and the branch's run is asked for by dispatch, with
-//      `require_review` so the Reviewed job runs on it and `diff_base` so it plans the change
-//      rather than the whole suite. Measured on 2026-09-26 (#438): checks from a dispatched run
+//      the workflow token is used, and the branch's runs are asked for by dispatch:
+//      reviewed.yml, and ci.yml with `diff_base` so it plans the change rather than the whole
+//      suite. Measured on 2026-09-26 (#438): checks from a dispatched run
 //      did not count toward the pull request, so that fallback still needs a person to approve the
 //      held pull_request run. The merge group re-tests the merged result either way.
 //
@@ -166,11 +166,12 @@ export function queuePullRequest({ branch, title, body, mechanism, runUrl = '', 
   gh(['pr', 'edit', String(pr.number), '--add-label', LAND_LABEL]);
 
   if (dispatch) {
-    const args = ['workflow', 'run', 'ci.yml', '--ref', branch, '-f', 'require_review=true'];
+    const args = ['workflow', 'run', 'ci.yml', '--ref', branch];
     if (diffBase) args.push('-f', `diff_base=${diffBase}`);
-    try { observe({ workflow: 'ci.yml', ref: branch, expectedRevision: tip, inputs: { require_review: true, ...(diffBase ? { diff_base: diffBase } : {}) }, purpose: 'mechanical PR CI', gh }); }
+    try { observe({ workflow: 'ci.yml', ref: branch, expectedRevision: tip, inputs: diffBase ? { diff_base: diffBase } : {}, purpose: 'mechanical PR CI', gh }); }
     catch { /* Advisory failures do not change the experiment's dispatch. */ }
     gh(args);
+    gh(['workflow', 'run', 'reviewed.yml', '--ref', branch]);
   }
   // No strategy flag: the merge queue owns the strategy, and `gh` refuses one when a queue is on.
   gh(['pr', 'merge', String(pr.number), '--auto']);

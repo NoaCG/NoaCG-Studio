@@ -324,6 +324,23 @@
 .pd-practice > strong { font-size: 16px; letter-spacing: 1.5px; }
 .pd-practice .spacer { flex: 1; }
 
+/* PLAYING and TRIED are read whole: the row's summary gives way instead. */
+.pd-practice ~ .pd-body .pd-cue .pd-tag { flex: none; }
+/* The list of a practice, under the monitors: one row a press, its message whole. */
+.pd-practice-list { margin: 14px 0; padding: 12px 16px; border: 1px solid #2d5a78; border-radius: 8px; background: #0f2130; color: #e9f5ff; font-size: 13.5px; }
+.pd-practice-list > header { display: flex; align-items: center; font-size: 15px; }
+.pd-practice-list .spacer { flex: 1; }
+.pd-practice-list > p { margin: 6px 0 0; }
+.pd-practice-list > ol { list-style: none; margin: 8px 0 0; padding: 0; }
+.pd-practice-list li { display: grid; grid-template-columns: 66px minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 2fr); gap: 2px 12px; padding: 6px 0; border-top: 1px solid #ffffff1c; overflow-wrap: anywhere; }
+.pd-practice-list li > time { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pd-practice-list li > code { white-space: pre-wrap; }
+.pd-practice-list li > .status-warn { grid-column: 2 / -1; }
+@media (max-width: 700px) {
+  .pd-practice-list li { grid-template-columns: 66px minmax(0, 1fr); }
+  .pd-practice-list li > :nth-child(n + 3) { grid-column: 2; }
+}
+
 /* An agent asks, or works (home/AgentBar.tsx): the same line under the header. Its buttons keep their
    place and width whatever the words before them say, so Stop never moves from under a hand. */
 .pd-agent > span { min-width: 0; }

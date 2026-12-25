@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { gateState, gateSuperseded, readGate, waitForGate } from './ci-gate.mjs';
+import { gateState, gateSuperseded, readGate, readGateAgain, waitForGate } from './ci-gate.mjs';
 
 const run = (id, created, event = 'push') => ({ id, event, created_at: created });
 const gate = (status, conclusion = null) => ({ name: 'CI gate', status, conclusion });
@@ -35,6 +35,19 @@ test('reading GitHub asks for ci.yml\'s push runs on the commit and the newest r
   };
   assert.equal(readGate('o/r', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', { api }), 'success');
   assert.deepEqual(asked, ['repos/o/r/actions/workflows/ci.yml/runs?head_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&event=push&per_page=10', 'repos/o/r/actions/runs/9/jobs?per_page=100']);
+});
+
+test('an empty run list is read once more, and every other answer stands as first read', () => {
+  const look = (...answers) => {
+    const waits = [];
+    const state = readGateAgain('o/r', 'a'.repeat(40), { read: () => answers.shift(), sleep: (ms) => { waits.push(ms); } });
+    return [state, waits.length, answers.length];
+  };
+  assert.deepEqual(look('none', 'success'), ['success', 1, 0], 'GitHub had left the run out');
+  assert.deepEqual(look('none', 'none', 'success'), ['none', 1, 1], 'one more look, no more');
+  assert.deepEqual(look('none', 'pending'), ['pending', 1, 0], 'live before green is still reported');
+  assert.deepEqual(look('pending', 'success'), ['pending', 0, 1], 'an unfinished gate is reported at once');
+  assert.deepEqual(look('failure', 'success'), ['failure', 0, 1]);
 });
 
 test('waiting reads until a verdict, and stops at its limit with what it last saw', () => {

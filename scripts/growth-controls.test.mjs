@@ -2325,6 +2325,24 @@ test('(d) a rewritten head finds its first stamp on the heads its earlier runs t
   assert.equal(body({ total_count: 150, workflow_runs: [{ head_sha: 'old' }] }), null, 'more runs than were read: unknown');
 });
 
+test('(d) a pull request with more than a hundred commits is read whole, up to the most GitHub lists (#4399)', () => {
+  const now = '2026-10-31T12:00:00Z';
+  // The first stamp sits on the last commit, so a clock from the first page alone would miss it.
+  const body = (total) => ages({ ceilings: CEILINGS, now, reader: makeReader(400, (args) => {
+    const route = args.at(-1);
+    if (/\/pulls\?/.test(route)) return JSON.stringify([{ number: 9, created_at: '2026-10-31T07:00:00Z', head: { ref: 'f' }, draft: false }]);
+    if (/\/commits\?/.test(route)) {
+      const from = (Number(/&page=(\d+)/.exec(route)?.[1] ?? 1) - 1) * 100;
+      return JSON.stringify(Array.from({ length: Math.min(total, 250) }, (_, i) => ({ sha: `c${i + 1}` })).slice(from, from + 100));
+    }
+    if (route.includes(`/commits/c${total}/statuses`)) return JSON.stringify([{ context: 'noacg/reviewed', state: 'success', created_at: '2026-10-31T08:00:00Z' }]);
+    return '[]';
+  }) }).body;
+  assert.match(body(120), /#9 unfinished for 240 min/);
+  assert.match(body(200), /#9 unfinished for 240 min/, 'a last page that is exactly full');
+  assert.equal(body(251), null, 'GitHub lists 250 of the 251: unknown');
+});
+
 test('calls kept for job reads are not spent on clocks, and the unmade ones are counted', () => {
   const reader = makeReader(10, () => '{}');
   reader.reserved = 4;
