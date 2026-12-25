@@ -1,0 +1,8 @@
+#giant { position: absolute; right: -150px; top: -110px; width: 1180px; height: 1180px; }
+#giant .mark { width: 100%; height: 100%; }
+.words { position: absolute; left: 96px; right: 96px; bottom: 84px; }
+.event { font-size: 54px; font-weight: 700; }
+.head { font-size: 130px; line-height: 1.04; }
+.name { line-height: 0.96; }
+.foot { display: inline-block; max-width: 100%; margin-top: 22px; padding: 14px 40px 16px; background: var(--ink); color: var(--paper); font-size: 66px; clip-path: polygon(0 0, 100% 0, calc(100% - 28px) 100%, 0 100%); }
+.foot:empty { display: none; }
