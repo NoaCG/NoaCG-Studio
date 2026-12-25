@@ -13,7 +13,7 @@ stack and dev server of this repository (not the production site), with an inven
 | 2 | pass, 0 old frames | 10 direct Cuts, 542 recorded frames, none old or empty. The same test on two separate sources found old frames, so the measurement can see them |
 | 5 | pass after a repair | 4 runs of Select, Take and Out by Companion key and 6 dock presses: picture in 0.1 to 0.6 s. In 2 min, In 5 min and Set reach the picture. The current match picked in the dock did not, see below |
 | 6 | pass after a repair | Network off: loaded links keep their picture. Refreshed, the source is empty; the fallback group shows in 0.1 to 0.2 s. Its words were wrong, see below |
-| 7 | pass | Renderer killed 5 times: graphic back 1.3 to 1.6 s after the refresh. The row says Preparing until about 11 s |
+| 7 | pass | Renderer killed 5 times: graphic back 1.3 to 1.6 s after the refresh. The row says Preparing until about 11 s (#4419) |
 | 8 | pass | OBS restarted: graphics back in 5.5 s, dock signed in at 5.9 s, every row Ready at 18 s |
 | 10 | pass | Feed paused 25 s and failing 40 s while its values changed: the picture did not move. It followed after Resume and when the feed came back |
 | 11 | pass | Not yet seen to Seen; Preview and Program follow Studio Mode; a killed source reads Not answering in 0.4 s; a refresh brings Ready |
@@ -25,11 +25,11 @@ stack and dev server of this repository (not the production site), with an inven
 
 Found and repaired with this note:
 
-- A match picked in the dock wrote the production's data, but no field is bound to the pick, so the
+- #4417. A match picked in the dock wrote the production's data, but no field is bound to the pick, so the
   page reading the source was never told. The picture kept the old match, for 31 s and until some
   other value moved. The reading page now reads the data beside each read of the feed: 8 to 9 s
   with a 10 s feed.
-- A Settled file loaded with the design's sample words, not the show's. It now carries the cue's
+- #4418. A Settled file loaded with the design's sample words, not the show's. It now carries the cue's
   words and the connected values at export.
 - A direct Cut between scenes with their own sources showed 1 to 4 frames without graphics, because
   OBS drops a hidden source's picture when hardware acceleration is off. Through Studio Mode
