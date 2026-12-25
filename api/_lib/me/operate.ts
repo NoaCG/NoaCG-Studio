@@ -5,6 +5,7 @@
 //   POST { do: 'stop', production }                              give it back
 //   GET  ?production=<id>                                        how it stands, and what the page shows
 //        ...&texts=1                                             with the texts of the cues and of what is up
+//        ...&rows=1                                              with what a practice would have sent
 //   GET  ?production=<id>&press=<n>                              what came of one press
 //
 // The route checks the key and hands over to the `agent_pass_*` functions (migration 0182), which
@@ -65,6 +66,12 @@ function withoutTexts(standing: Record<string, unknown>): Record<string, unknown
   return { ...standing, state: { ...state, cues: bare(state.cues), onAir: bare(state.onAir) } };
 }
 
+/** What a practice would have sent holds texts too, and 0.17.0 would keep it. */
+function withoutRows(standing: Record<string, unknown>): Record<string, unknown> {
+  const state = standing.state as { practice?: Record<string, unknown> } | undefined;
+  return state?.practice ? { ...standing, state: { ...state, practice: { ...state.practice, rows: [] } } } : standing;
+}
+
 const answer = (body: Record<string, unknown>): Response =>
   json(typeof body.refused === 'string' ? { ...body, message: REFUSALS[body.refused] ?? 'Refused.' } : body);
 
@@ -91,7 +98,8 @@ export function createOperateHandler(deps: OperateDeps = {}): { fetch(req: Reque
           const n = query.get('press');
           if (!UUID.test(production) || (n !== null && !/^\d{1,9}$/.test(n))) return apiError('invalid', 'Name the production by its id.', 400);
           const standing = await call('agent_pass_read', { p_key: keyId, p_production: production, p_n: n === null ? null : Number(n) });
-          return answer(query.get('texts') === '1' ? standing : withoutTexts(standing));
+          const told = query.get('rows') === '1' ? standing : withoutRows(standing);
+          return answer(query.get('texts') === '1' ? told : withoutTexts(told));
         }
 
         let body: Record<string, unknown>;

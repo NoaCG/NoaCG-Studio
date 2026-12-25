@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { createJsonReader, jsonCadence, jsonEveryMs, jsonFingerprint, jsonRouteUrl, projectJson, readJsonRoute, collectionReads, JSON_FLOOR_MS } = await import('../src/control/jsonSource.ts');
+const { createJsonReader, jsonCadence, jsonEveryMs, jsonFingerprint, jsonRouteUrl, projectJson, readJsonRoute, collectionReads, JSON_FLOOR_MS, TREE_WAIT_MS } = await import('../src/control/jsonSource.ts');
 const { readExternalRegistration } = await import('../src/control/externalSource.ts');
 const { connectorPlan } = await import('../src/control/connectorReview.ts');
 const { noacgReads, hasReaderLine, sourceKindWord } = await import('../src/model/shows.ts');
@@ -93,7 +93,7 @@ function browser() {
   return { clock, leases, route, io };
 }
 
-function tab(b, name, { everyMs = 30 * S, bindings = BINDINGS } = {}) {
+function tab(b, name, { everyMs = 30 * S, bindings = BINDINGS, project, freshen } = {}) {
   const t = { writes: [], statuses: [], paused: false, bindings };
   t.reader = createJsonReader({
     key: 'prod-1:j1',
@@ -105,7 +105,8 @@ function tab(b, name, { everyMs = 30 * S, bindings = BINDINGS } = {}) {
     io: b.io,
     connected: () => new Set(Object.values(t.bindings).flatMap((f) => Object.values(f))),
     paused: () => t.paused,
-    project: (payload) => projectJson({ sourceId: 'j1', payload, bindings: t.bindings, fieldsOf, registration: REG }),
+    project: project ?? ((payload) => projectJson({ sourceId: 'j1', payload, bindings: t.bindings, fieldsOf, registration: REG })),
+    freshen,
     write: async (patch) => {
       t.writes.push(patch);
       return true;
@@ -265,6 +266,32 @@ test('a late read (past the reader’s timeout) writes nothing, even when its an
   b.route.hold.resolve();
   await b.clock.advance(0);
   assert.equal(t.writes.length, written, 'the late answer wrote nothing');
+  t.reader.stop();
+});
+
+test('a read takes what freshen brought, and neither its failure nor its silence fails or holds the read', async () => {
+  const b = browser();
+  let held = 'old';
+  let next = async () => void (held = 'picked elsewhere');
+  const project = () => ({ writes: { 'external.j1.home': held }, problems: [], fingerprint: held });
+  const t = tab(b, 'a', { project, freshen: () => next() });
+  await b.clock.advance(0);
+  assert.deepEqual(t.writes, [{ external: { j1: { home: 'picked elsewhere' } } }], 'the pick made on another page is read');
+
+  held = 'kept';
+  next = async () => {
+    throw new Error('offline');
+  };
+  await b.clock.advance(30 * S);
+  assert.equal(t.status().state, 'ok', 'a failed freshen is not a failed read');
+  assert.equal(t.writes.length, 2);
+
+  held = 'still kept';
+  next = () => new Promise(() => {});
+  await b.clock.advance(30 * S);
+  assert.equal(t.writes.length, 2, 'the read waits a moment for the tree');
+  await b.clock.advance(TREE_WAIT_MS);
+  assert.equal(t.writes.length, 3, 'and then goes with what the page holds');
   t.reader.stop();
 });
 

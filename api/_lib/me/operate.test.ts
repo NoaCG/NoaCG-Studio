@@ -117,4 +117,9 @@ test('texts go only to a command that asks for them: an older one would keep the
   const { send } = await rig({ status: 'allowed', page: true, state });
   assert.deepEqual((await send('GET', { production: NEWS, texts: '1' })).body, { status: 'allowed', page: true, state });
   assert.deepEqual((await send('GET', { production: NEWS })).body, { status: 'allowed', page: true, state: { v: 1, cues: [cue, { ...cue, id: 'c2' }], onAir: [{ graphic: 'Name', cue: 'c1' }], controls: [] } });
+  const practice = { folders: [], rows: [{ n: 1, what: 'a text' }], open: [], untried: ['c1'] };
+  const practising = await rig({ status: 'allowed', page: true, state: { ...state, practice } });
+  const told = async (query: Record<string, string>) => ((await practising.send('GET', { production: NEWS, ...query })).body.state as { practice: unknown }).practice;
+  assert.deepEqual(await told({ texts: '1', rows: '1' }), practice);
+  for (const query of [{ texts: '1' }, {}]) assert.deepEqual(await told(query as Record<string, string>), { ...practice, rows: [] });
 });
