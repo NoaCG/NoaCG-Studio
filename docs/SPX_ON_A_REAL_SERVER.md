@@ -20,13 +20,12 @@ server; where a claim rests on reading SPX's source instead, it says so.
   action buttons do nothing. Update does nothing, as for HTML templates. Since the fixes in §10 it
   plays as imported, on its own layer, with SPX's own controls and at its authored size, and its
   custom actions fire once the project loads the handler script the package carries. Update
-  still does nothing: that is SPX's. Rechecked on 2026-10-12 (§13): text with `' & < > " \` or a
-  line break airs as HTML codes in this route, and only in this one
-  ([#1047](https://github.com/NoaCG/NoaCG-Studio/issues/1047)). The package now undoes SPX's
-  escaping once, the way the SPX export does, pinned against SPX's call sequence in
-  `e2e/ograf-conformance.spec.ts`; not yet rewalked on a real server.
-- **Text shows as typed in the SPX export and the production package**, seen on both servers on
-  2026-10-12 (§13), also after a round trip through NoaCG's import.
+  still does nothing: that is SPX's. Text with `' & < > " \` or a line break aired as HTML codes
+  on 2026-10-12 (§13, [#1047](https://github.com/NoaCG/NoaCG-Studio/issues/1047)); with the
+  package's fix it airs as typed, seen on a real SPX 1.4.1 on 2026-12-24 (§14).
+- **Text shows as typed in all three routes.** The SPX export and the production package were seen
+  on both servers on 2026-10-12 (§13), also after a round trip through NoaCG's import; the OGraf
+  package on 1.4.1 on 2026-12-24 (§14).
 - **The output embed loads and frames the production on both servers, but puts an opaque dark
   frame over the whole picture**, which stays after Stop. A small change, tested here in a
   scratch copy, makes it transparent; it shipped, and §9 walks the shipped file transparent on
@@ -233,7 +232,7 @@ the native export works").
 | Runs the show in SPX 1.2 or 1.4, renderer in OBS, vMix or a browser | **SPX export** for one graphic, the **production package** for a whole production (a ready rundown, §11) | Works end to end on both versions: own layers, field types, Continue, Stop, text as typed (§13). Update works on 1.2; on 1.4 it is SPX's defect, so Save, then Stop and Play |
 | Plays out through CasparCG from SPX | **SPX export** or production package | SPX has no OGraf handling in its CasparCG path (§3) |
 | Runs cues from NoaCG's production page on any device, SPX only puts the output up | **Output embed** | Transparent on both versions since §9; SPX sees one item. Cueing a published production through it is still the owner's check |
-| Has an SPX 1.4 OGRAF project, or standardises on OGraf across renderers | **OGraf package** | Plays as imported with SPX's controls and custom actions (§10), and, since [#1047](https://github.com/NoaCG/NoaCG-Studio/issues/1047), text as typed (not yet rewalked on a real server); Update does nothing |
+| Has an SPX 1.4 OGRAF project, or standardises on OGraf across renderers | **OGraf package** | Plays as imported with SPX's controls and custom actions (§10), and, since [#1047](https://github.com/NoaCG/NoaCG-Studio/issues/1047), text as typed (§14); Update does nothing |
 
 **What an SPX operator expects that we do not give.**
 
@@ -573,7 +572,7 @@ values in the exported `rundown.json`, the ticker's as `First story & more`, a l
   [#1047](https://github.com/NoaCG/NoaCG-Studio/issues/1047) (P2).** SPX escapes every value it
   plays, OGraf items included, and hands the result to `load`, `updateAction` and `playAction`.
   The OGraf package carries no decoding. §11 did not catch it because the §10 walk typed only
-  plain names. Since fixed in the package (see the summary at the top); not yet rewalked.
+  plain names. Since fixed in the package, and seen to air as typed (§14).
 - **Update on SPX 1.4.1 is unchanged.** It fails in SPX's renderer for both routes (an SPX defect,
   §2 and §10). The packages' README says Save, then Stop and Play.
 - **The dual NoaCG package kept the template's own layer** (Hairline: 7), so on 1.4 every dual
@@ -590,3 +589,23 @@ CasparCG single file played from SPX.
 `ASSETS\templates\noacg_c\` and `ASSETS\templates\noacg_c_text\`, and the projects
 `DATAROOT\NoaCG_C_SPX`, `DATAROOT\NoaCG_C_OGraf` (1.4.1) and `DATAROOT\noacg_c_text`. Both servers
 are stopped.
+
+## 14. Text in the OGraf package, rewalked on SPX 1.4.1 (2026-12-24)
+
+`node scripts/ograf-spx-walk.mjs --spx <SPX folder>` against a scratch SPX 1.4.1 (commit `220dbfa`)
+on Linux, with the packages as `main` builds them. The walk now types §13's values into SPX's
+controller and reads what the graphic paints.
+
+| Graphic | Typed in SPX | On air |
+|---|---|---|
+| Hairline | `Anna O'Brien & Sons` | as typed |
+| Hairline | `<Q&A> "live" C:\news 1>0` | as typed |
+| News Strip | two lines, `Line one & O'Neil` and `Line two <b>bold?</b>` | two items, as typed |
+| Classic Roll Credits | the same two lines | two lines, as typed |
+
+Everything the walk judged before passed too: layers, controls, colours, steps, custom actions, Stop
+and playing again. Update on an OGraf item still does nothing, which is SPX's.
+
+**Not tried here:** the dual NoaCG package's layer (#1048), SPX 1.2.1 (it has no OGraf), and SPX's
+Excel reading: the copy ran with the npm registry's `xlsx` 0.18.5 in place of the one SPX downloads
+from the library's own site.

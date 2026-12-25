@@ -1112,6 +1112,6 @@ never holds words.
 
 - PostgREST caps a set-returning RPC at `max_rows` (1000 in `supabase/config.toml`, the same
   hosted), with no error: anything that must count every row of a big room counts on the server
-  and returns one value, as `audience_word_counts` does. The message list is read in pages (`src/audience/inboxPages.ts`).
+  and returns one value, as `audience_word_counts` does. The message list is one value too, and only what changed is read (`src/audience/inboxReader.ts`).
 
 **Walk** (AC-15, phase 6): `evidence/phase-6.md`.

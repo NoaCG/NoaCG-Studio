@@ -5,6 +5,7 @@
 // graphic comes on air and when it goes off air — so a small toggle shim turns that into
 // the template's own play()/stop() pair.
 
+import { exceptDataFiles } from '../../model/dataFile';
 import JSZip from 'jszip';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { composeSelfContainedHtml } from '../selfContained';
@@ -93,7 +94,7 @@ ${template.fields.map((f) => `- ${f.field} (${f.ftype}): ${f.title}`).join('\n')
   the end of the file converts that into this template's play()/stop() pair.
 ${multiStep ? `- This template is multi-step (SPX Continue). H2R has no next() call, so all steps show
   according to the entrance timeline only — re-export with steps off for H2R use.
-` : ''}- Everything is inlined — no other files are needed.
+` : ''}- Everything is inlined — no other files are needed${exceptDataFiles(template.html)}.
 `;
 }
 
