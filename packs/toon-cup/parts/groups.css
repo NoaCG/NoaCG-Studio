@@ -1,0 +1,18 @@
+.title { position: absolute; left: 0; top: 0; width: 1240px; padding: 52px 20px 40px 84px; }
+#crew { position: absolute; left: 0; top: 0; width: 1920px; height: 330px; overflow: hidden; }
+#crew .toon { width: 330px; height: 376px; top: 40px; }
+#crew .one { left: 1090px; }
+#crew .two { left: 1310px; top: 62px; }
+#crew .three { left: 1530px; }
+#tables { position: absolute; left: 76px; top: 252px; width: 1768px; height: 780px; display: flex; gap: 32px; }
+.group { flex: 1 1 0; min-width: 0; position: relative; }
+.group .letter { position: relative; z-index: 2; height: 84px; padding-left: 20px; font-size: 100px; line-height: 1; }
+.player { position: relative; height: 152px; margin-bottom: 20px; display: flex; align-items: center; }
+.player .token { width: 104px; height: 104px; margin: 0 20px 0 18px; }
+.player .mid { flex: 1 1 0; min-width: 0; }
+.player .name { line-height: 1.15; padding-right: 12px; }
+.player .rec { font-size: 34px; line-height: 1.2; opacity: 0.9; }
+.player .pts { flex: none; padding: 0 28px 0 10px; font-size: 76px; }
+.four .player .token { width: 82px; height: 82px; margin: 0 12px 0 12px; }
+.four .player .rec { font-size: 30px; }
+.four .player .pts { position: absolute; right: 14px; bottom: 12px; padding: 0; font-size: 50px; }

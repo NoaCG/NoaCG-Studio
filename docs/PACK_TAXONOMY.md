@@ -90,6 +90,9 @@ Monsoon T20 Cricket opens at 1080p25 with 24 cues, three pins and one shared sco
 Its offline scorer is available from the confirmation dialog. To update every view,
 paste the scorer's snapshot into Data → Advanced → score. The reviewed export is
 `public/packs/monsoon-t20.noacgpack.json`.
+Duel Cup and Toon Cup are two looks of one six-graphic set for StarCraft II events, both filled
+from the workbook their dialog offers. They are built from `packs/duel-cup` and `packs/toon-cup`
+(`packs/duel-cup/parts/README.md`).
 Only the covers load during browsing. A production downloads on confirmation.
 These entries do not participate in the type matrix or change the 60 format assignments.
 

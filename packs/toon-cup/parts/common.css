@@ -1,0 +1,50 @@
+/* Shared by every graphic in the cartoon set (duel-cup/parts/assemble.mjs copies it in). */
+@font-face {
+  font-family: 'Lilita One';
+  src: url("fonts/lilita-one.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Lilita One';
+  src: url("fonts/lilita-one-latin-ext.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* The accented letters Lilita One lacks, composed by parts/letters.py. */
+@font-face {
+  font-family: 'Lilita One';
+  src: url("fonts/toon-letters.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0100, U+0101, U+0102, U+0103, U+0104, U+0105, U+0106, U+0107, U+0108, U+0109, U+010A, U+010B, U+010C, U+010D, U+010E, U+010F, U+0112, U+0113, U+0116, U+0117, U+0118, U+0119, U+011A, U+011B, U+011E, U+011F, U+0122, U+0123, U+012A, U+012B, U+012E, U+012F, U+0130, U+0136, U+0137, U+0139, U+013A, U+013B, U+013C, U+013D, U+013E, U+0143, U+0144, U+0145, U+0146, U+0147, U+0148, U+014C, U+014D, U+0150, U+0151, U+0154, U+0155, U+0156, U+0157, U+0158, U+0159, U+015A, U+015B, U+015E, U+015F, U+0164, U+0165, U+016A, U+016B, U+016E, U+016F, U+0170, U+0171, U+0172, U+0173, U+0179, U+017A, U+017B, U+017C, U+0218, U+0219, U+021A, U+021B;
+}
+:root {
+  --ink: #170f33;
+  --paper: #ffffff;
+  --plate: #2c2080;
+  --accent: #ffc52e;
+  --scale: 1;
+  --font-heading: 'Lilita One', 'Arial Rounded MT Bold', 'Arial Black', sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+#root {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden;
+  opacity: 0; visibility: hidden;
+  font-family: var(--font-heading); color: var(--paper); line-height: 1;
+}
+.holder { display: none; }
+.space { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+/* The padding keeps accents and descenders inside the box that clips a long line; the margin gives the room back. */
+.line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 0.14em; margin-top: -0.14em; padding-bottom: 0.2em; margin-bottom: -0.2em; }
+.toon { position: absolute; overflow: visible; }
+.plate { border: 9px solid var(--ink); border-radius: 26px; background: var(--plate); box-shadow: 0 10px 0 var(--ink); }
+/* Cartoon lettering: an ink line all round and a drop below. */
+.big { text-shadow: 7px 0 var(--ink), -7px 0 var(--ink), 0 7px var(--ink), 0 -7px var(--ink), 5px 5px var(--ink), -5px 5px var(--ink), 5px -5px var(--ink), -5px -5px var(--ink), 7px 12px var(--ink), -7px 12px var(--ink), 0 18px var(--ink); }
+.token { position: relative; flex: none; display: block; width: 72px; height: 72px; border: 6px solid var(--ink); border-radius: 50%; overflow: hidden; }
+.token .face { display: block; width: 100%; height: 100%; }
+.token.logo { background: #ffffff !important; }
+.token img { display: block; width: 100%; height: 100%; object-fit: contain; padding: 12%; }
+.token.blank { visibility: hidden; }

@@ -3,7 +3,8 @@
 // template.html / style.css / logic.js and, optionally, fonts/ and images/ folders whose files
 // ride along as inlined assets. A manifest may also carry the production's data (format v3): a
 // `data` file (the seed tree), `bindings` and `collections`, and a `selection` on a cue; and a
-// `publish` list of files copied beside the built pack (its instructions and starter files).
+// `publish` list of files copied beside the built pack (its instructions and starter files), and an
+// `assemble` script that writes the graphics' folders from shared parts first.
 //
 // With no argument it builds every pack the repo ships:
 //   packs/fight-night            -> public/packs/fight-night.noacgpack.json, the fixture
@@ -12,6 +13,8 @@
 //   packs/election-rehearsal     -> public/packs/election-rehearsal.noacgpack.json and its
 //                                   instructions and starter files in public/packs/election-rehearsal/
 //                                   (docs/work-specs/playout-election-package/spec.md, E7.2a);
+//   packs/duel-cup, packs/toon-cup -> the two cup sets the wizard's kit step offers, and the sheet
+//                                   that fills both in public/packs/duel-cup/;
 //   packs/community/<slug>       -> public/packs/community/<slug>.noacgpack.json plus its
 //                                   preview image, and public/packs/community/index.json - the
 //                                   seeded Community packs shelf the template wizard lists
@@ -23,6 +26,7 @@
 // presence, the CasparCG-CEF ES5 rule, the inline-hidden-holder rule and the bundled-font
 // url() convention (the same gates as build-news-pack.mjs, adapted to file sources). It runs
 // in `npm run build`, so an emitted file can never go stale against its sources.
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +68,8 @@ function assemble(packDir, manifest = readManifest(packDir)) {
   if (!manifest.name || !Array.isArray(manifest.graphics) || manifest.graphics.length === 0) {
     return { failures: ['manifest.json needs a name and a non-empty graphics list'] };
   }
+
+  if (manifest.assemble) execFileSync(process.execPath, [join(packDir, manifest.assemble)], { stdio: 'inherit', windowsHide: true });
 
   const names = new Set();
   const graphics = manifest.graphics.map((entry) => {
@@ -242,5 +248,7 @@ if (process.argv[2]) {
 } else {
   buildOne(join(repo, 'packs', 'fight-night'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'election-rehearsal'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'duel-cup'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'toon-cup'), join(repo, 'public', 'packs'));
   buildCommunityShelf();
 }
