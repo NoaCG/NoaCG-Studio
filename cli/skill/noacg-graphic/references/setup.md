@@ -15,9 +15,9 @@ changed graphic needs the CLI.
 
 1. Check `node --version`: the CLI requires Node 20 or newer. Install a supported Node release
    with npm if the command is missing. Building the distribution itself requires Node 24.
-2. Install the reviewed CLI: `npm i -g @noacg/cli@0.19.0`. Check `noacg --version` before using
-   an existing installation. It must match 0.19.0 for this package. Otherwise install that exact
-   version or use `npx -y @noacg/cli@0.19.0 <command>` for each call. A newer CLI or plugin is
+2. Install the reviewed CLI: `npm i -g @noacg/cli@0.19.1`. Check `noacg --version` before using
+   an existing installation. It must match 0.19.1 for this package. Otherwise install that exact
+   version or use `npx -y @noacg/cli@0.19.1 <command>` for each call. A newer CLI or plugin is
    a separate reviewed version; do not silently switch to npm's latest.
 3. Run `noacg doctor`. It exits 0 when ready. A non-zero exit ends with a `NOT READY:` line
    naming what failed and the fix; for no browser, install system Chrome or Edge, or name a
@@ -26,7 +26,7 @@ changed graphic needs the CLI.
    A `skill plugin` or `mcp plugin` line means the installed NoaCG plugin is older than the newest
    one, so these instructions are too. Tell the user at once, and again
    in one line of the final report: "Your NoaCG plugin is <old>, the newest
-   is <new>. Update it with <the two commands doctor printed>, then start a new session." In Claude
+   is <new>. Update it with <the commands doctor printed>, then start a new session." In Claude
    Code, add that `/plugin`, **Marketplaces**, `noacg-studio`, **Enable auto-update** keeps it
    current. Run the update yourself only if they ask, and finish this graphic with the version you
    have: the new one loads in the next session.

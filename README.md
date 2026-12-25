@@ -85,7 +85,7 @@ In Claude Code, the plugin adds the `/noacg:graphic` skill. Type this in a Claud
 For Codex, run these two commands in a terminal.
 
 ```bash
-codex plugin marketplace add NoaCG/NoaCG-Studio
+codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli
 codex plugin add noacg@noacg-studio
 ```
 

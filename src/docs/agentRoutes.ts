@@ -51,7 +51,7 @@ export const AGENT_ROUTES: AgentRoute[] = [
     steps: [
       {
         text: 'In a terminal, run:',
-        commands: ['codex plugin marketplace add NoaCG/NoaCG-Studio', 'codex plugin add noacg@noacg-studio'],
+        commands: ['codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli', 'codex plugin add noacg@noacg-studio'],
       },
       { text: 'Start a new Codex session and describe the graphic you want.' },
     ],
