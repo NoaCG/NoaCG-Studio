@@ -233,7 +233,7 @@ const LATE = [ciCheck('Build', 'SUCCESS'), ciCheck('CI gate', 'SUCCESS'), ciChec
 const unstamped = (checks) => checks.filter((c) => c.context !== 'noacg/reviewed');
 
 /** A `gh` in spawnRunner's shape that answers the run list and run view and records every call. */
-function ghStub({ reviewed = { status: 'completed', conclusion: 'failure' }, run = { status: 'completed' }, runs = [{ databaseId: 42, ...run }] } = {}) {
+function ghStub({ reviewed = { status: 'completed', conclusion: 'failure' }, run = { status: 'completed' }, runs = [{ databaseId: 42, workflowName: 'CI', ...run }] } = {}) {
   const calls = [];
   const gh = (args) => {
     calls.push(args);
@@ -281,7 +281,7 @@ test('#1159: a Reviewed that failed before the stamp existed on the same head is
   const rerunning = [ciCheck('Build', 'SUCCESS'), ciCheck('CI gate', 'SUCCESS'), ciCheck('Reviewed', null, 'IN_PROGRESS'), stamp()];
   const { code, out } = await replay([[pr, LATE], [pr, rerunning], [merged(pr), []]], stub.gh);
   assert.equal(code, 0, 'landed, with no person re-running anything');
-  assert.deepEqual(stub.calls[0].slice(0, 6), ['run', 'list', '--workflow', 'ci.yml', '--commit', HEAD], 'the run asked about is the one on the stamped head');
+  assert.deepEqual(stub.calls[0].slice(0, 4), ['run', 'list', '--commit', HEAD], 'the run asked about is the one on the stamped head');
   assert.deepEqual(stub.reruns(), [['run', 'rerun', '42', '--job', '7']]);
   assert.match(out, /re-ran it/);
   assert.equal(lateStampedReviewed(open({ headRefOid: HEAD }), LATE), true);
@@ -371,8 +371,8 @@ test('#1159: a rollup that lags the re-run is not a refusal, and one that never 
   assert.deepEqual(passing.reruns(), []);
   assert.equal(passing.calls.filter((a) => a[1] === 'list').length, 1, 'an answer that will not change is asked for once');
   // A run still going is asked about again, and re-run once it has settled.
-  const answers = [[{ databaseId: 42, status: 'in_progress' }]];
-  const settling = ghStub({ runs: () => answers.shift() ?? [{ databaseId: 42, status: 'completed' }] });
+  const answers = [[{ databaseId: 42, workflowName: 'CI', status: 'in_progress' }]];
+  const settling = ghStub({ runs: () => answers.shift() ?? [{ databaseId: 42, workflowName: 'CI', status: 'completed' }] });
   assert.equal((await replay([[pr, LATE], [pr, LATE], [pr, rerunning], [merged(pr), []]], settling.gh)).code, 0);
   assert.equal(settling.calls.filter((a) => a[1] === 'list').length, 2);
   assert.equal(settling.reruns().length, 1);

@@ -22,8 +22,8 @@ name: CI
 # ONE RUN PER COMMIT OF A PULL REQUEST. A branch is gated by its pull request's run, then by the
 # merge group's; `push` is main only. A branch push ran too until #851, which doubled every pull
 # request's shards against a ceiling of about 20 concurrent jobs. The required checks, `CI gate`
-# and `Reviewed`, come from the pull request run. A branch with no pull request (or one that
-# conflicts with main) has no run; `gh workflow run ci.yml --ref <branch>` asks for one, and a
+# here and `Reviewed` in reviewed.yml, come from the pull request's runs. A branch with no pull
+# request (or one that conflicts with main) has no run; `gh workflow run ci.yml --ref <branch>` asks for one, and a
 # push does not cancel it.
 on:
   # main only: what landed is tested again in full (the plan below), and post-land work keys on it.
@@ -60,16 +60,6 @@ on:
         description: 'Plan from this commit instead of running everything. Empty (the default) runs the full suite.'
         required: false
         default: ''
-      # A pull request pushed with the workflow's own token gets no run (GitHub's rule for
-      # GITHUB_TOKEN), so the mechanical landings - a quarantine entry, a revert - ask for theirs
-      # by dispatch (scripts/queue-pr.mjs). Their pull request needs `Reviewed` on its tip to
-      # enter the queue, and that job runs only on pull requests and merge groups; this input
-      # makes it run on the dispatch too, reading the stamp the bot posted. Never on main.
-      require_review:
-        description: 'Also run the Reviewed check on this tip (used by queued mechanical pull requests).'
-        required: false
-        type: boolean
-        default: false
 
 # Superseded runs cancel on pull requests and dispatches, but never on main: a landed commit must keep
 # its verdict (cancelled main runs left commits with NO CI answer while they were already
@@ -235,42 +225,6 @@ jobs:
   # What can this change actually have broken? The answer decides both which specs run and how
   # many runners they are worth. It needs no dependencies - scripts/e2e-affected.mjs is node
   # builtins and git - so this job costs seconds, and every other E2E job waits on it.
-  # THE REVIEW CHECK. `npm run queue:merge` posts the /check verdict as the `noacg/reviewed`
-  # commit status on the branch tip; this job turns it into a check the merge queue can require.
-  # On a pull request it reads the tip directly. On a merge group the commit under test is a
-  # temporary merge GitHub made, so the pull request is read off the group's ref
-  # (`gh-readonly-queue/main/pr-<n>-<base>`) and the status is looked up on ITS head. A branch
-  # with no review status - or a failing one - cannot enter or pass the queue. A dispatch that
-  # asked for it (`require_review`, the mechanical landings' door) reads the dispatched tip.
-  #
-  # It WAITS for the status rather than looking once, because the status and this run are started
-  # by two different commands and this one used to lose the race by up to forty-eight seconds on a
-  # branch whose review really happened (pull request #174, and the measurements are in
-  # `scripts/reviewed-status.mjs`). The pass condition is unchanged - a `success` status on that
-  # exact sha - so a tip nobody stamped is still red, at the bound.
-  reviewed:
-    name: Reviewed
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.require_review && github.ref != 'refs/heads/main')
-    runs-on: ubuntu-latest
-    # The wait is 150 s, so the cap has to sit above it with room for the checkout.
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-      statuses: read
-    steps:
-      # No `setup-node` and no dependencies: the runner image's own Node runs a script of node
-      # builtins that shells out to `gh`, which is the only tool this check needs.
-      - uses: actions/checkout@v5
-
-      - name: Wait for the review status on the pull request head
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          GROUP_REF: ${{ github.event.merge_group.head_ref }}
-        run: node scripts/reviewed-status.mjs
-
   plan:
     name: E2E plan
     runs-on: ubuntu-latest
