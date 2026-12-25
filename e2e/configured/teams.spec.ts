@@ -459,9 +459,11 @@ test.describe('teams: the share door', () => {
       while (guard-- > 0) {
         const stray = page.locator('[data-testid^="production-row-"]', { hasText: /Teams walk / }).first();
         if ((await stray.count()) === 0) break;
+        const gone = page.getByTestId((await stray.getAttribute('data-testid'))!);
         await stray.getByRole('button', { name: /^Delete Teams walk / }).click();
         // The confirm says "Delete and unpublish?" on a published row, so it is found by id.
         await stray.getByTestId('production-delete-confirm').click();
+        await expect(gone).toHaveCount(0);
       }
       await expect(page.locator('[data-testid^="production-row-"]', { hasText: showName })).toHaveCount(0);
     });
@@ -759,7 +761,8 @@ test.describe('teams: the share door', () => {
         expect(await owner.evaluate(async (id) => {
           const { deleteTeamProduction } = await __noacgImport('/src/backend/teamProductions.ts');
           const { loadTeamShow } = await __noacgImport('/src/model/teamShows.ts');
-          return (await deleteTeamProduction(loadTeamShow(id)!)).error;
+          const { unpublishForDelete } = await __noacgImport('/src/control/publishedTidy.ts');
+          return (await deleteTeamProduction(loadTeamShow(id)!, () => unpublishForDelete(id, { published: true, team: true }))).error;
         }, showId)).toBeNull();
         await refreshMate();
         await expect.poll(keptAudience, { timeout: 20_000 }).toEqual({ messages: [], rooms: [], team: null });

@@ -367,16 +367,23 @@ async function ourRows(section, prefix) {
   return page.locator(`[data-testid^="${prefix}"]`, { hasText: stamp }).evaluateAll((rows) => rows.map((row) => row.dataset.testid));
 }
 
+/** Unpublish this run's production over REST, with the page's own session. The app refuses to delete a
+ *  production whose output reported in the last minutes, and this run's output just did. */
+async function unpublish(id) {
+  const asked = page.waitForRequest((r) => r.url().includes('/rest/v1/') && (r.headers().authorization ?? '').length > 7 && r.headers().authorization !== `Bearer ${r.headers().apikey}`, { timeout: 60_000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const { apikey, authorization } = (await asked).headers();
+  const rest = new URL((await asked).url()).origin;
+  const res = await fetch(`${rest}/rest/v1/control_shows?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', headers: { apikey, authorization } });
+  if (!res.ok) throw new Error(`the unpublish answered ${res.status}`);
+  await page.locator('.sync-status.sync-synced').waitFor({ timeout: 60_000 });
+}
+
 async function deleteProduction(row) {
-  const live = (await row.getByTestId('production-badge').innerText()).includes('Live');
+  await unpublish((await row.getAttribute('data-testid')).slice('production-row-'.length));
   await row.getByRole('button', { name: /^Delete / }).click();
-  // Deleting a published production also unpublishes it, in a request the page does not wait for.
-  const unpublished = live
-    ? page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/rest/v1/control_shows'), { timeout: 20_000 })
-    : null;
   await row.getByTestId('production-delete-confirm').click();
   await row.waitFor({ state: 'detached', timeout: 20_000 });
-  if (unpublished && !(await unpublished).ok()) throw new Error('it was deleted and not unpublished');
 }
 
 async function deleteGraphic(row) {
