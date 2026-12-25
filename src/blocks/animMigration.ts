@@ -4,6 +4,7 @@ import { upgradeSvgFitRuntime } from '../assets/svgFitUpgrade';
 import { upgradeDebateEngine } from '../templates/scoreboards/debateEngineUpgrade';
 import { upgradeMatchClock } from '../templates/shared/matchClockUpgrade';
 import { upgradeFieldWriter } from '../model/fieldWriterUpgrade';
+import { upgradeStageFit } from './stageFitUpgrade';
 
 // Output composers opt into the raster-fit correction; save/import/equivalence do not.
 export { preparePlacedTextOutput } from '../templates/shared/textFit';
@@ -92,6 +93,7 @@ export function prepareOutRuntime(js: string): string {
   js = upgradeDebateEngine(js);
   js = upgradeMatchClock(js);
   js = upgradeFieldWriter(js);
+  js = upgradeStageFit(js);
   for (const [old, upgraded] of STOP_UPGRADES) js = js.split(old).join(upgraded);
   js = dropVotingWindow(js);
   const data = losslessAnimData(js);
