@@ -826,11 +826,20 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
   return storePersonal(() => writeHeld(SHOWS_KEY, personal));
 }
 
-/** `saveAll` for an edit to ONE production, `show`: a personal one takes its place in the stored list,
- *  and no other production is copied, compared or written, so the edit costs the same in any library. */
+/** `saveAll` for an edit to ONE production, `show`: it goes back where it was read, and no other
+ *  production is copied, compared or written, so the edit costs the same in any library. An edit to a
+ *  team production never writes the personal list: this tab's copy of it can be behind another tab's. */
 function saveOne(show: Show, draft?: { showId: string; text: TeamCueDraftText }): string | null {
-  if (show.teamId || teamShowIds().has(show.id)) return saveAll(readEditable().map((s) => (s.id === show.id ? show : s)), draft);
   if (!canAuthorAccount()) return 'Account editing is paused. Sign in again; pending work is preserved.';
+  const team = teamShowIds().has(show.id);
+  if (show.teamId && team) {
+    scrubAudienceCues(show);
+    writeTeamShow(show, draft?.showId === show.id ? draft.text : undefined);
+    notifyDataChanged(true);
+    return null;
+  }
+  // A record on its way between the two homes.
+  if (show.teamId || team) return saveAll(readEditable().map((s) => (s.id === show.id ? show : s)), draft);
   return storePersonal(() => withPersonal(show));
 }
 
@@ -1581,7 +1590,7 @@ function patchShowChecked(
   // when it is first asked for, as they were when this edit was made.
   const answer = (error: string | null): EditAnswer => {
     let shows: Show[] | undefined;
-    const own = { get shows() { return shows ??= others().map((s) => (show && s.id === showId ? show : s)).filter((s) => !s.deleted); }, error };
+    const own = { get shows() { return shows ??= others().filter((s) => !s.deleted).map((s) => (show && s.id === showId ? show : s)).filter((s) => !s.deleted); }, error };
     // Not enumerable: an answer made from this one (`{ ...result, shows }`) names other productions.
     return Object.defineProperty(own, 'edited', { value: show?.deleted ? undefined : show });
   };

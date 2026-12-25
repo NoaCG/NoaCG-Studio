@@ -223,6 +223,28 @@ test('an edit that changes nothing personal writes nothing personal (#2686)', ()
   assert.equal(kept.get('spx-gfx-shows'), stored);
 });
 
+test('an edit to a team production leaves the personal list alone, whatever shape its records have', () => {
+  // The whole list written again from this tab's copy would put back what another tab has saved since.
+  seed();
+  const moved = { ...production('t'), deleted: true }, older = production('older');
+  delete older.version; delete older.updatedAt;
+  const text = json([moved, production('p'), older]);
+  kept.set('spx-gfx-shows', text);
+  let teamOnly;
+  const heard = (e) => { teamOnly = e.detail?.teamOnly; };
+  window.addEventListener('spx-data-changed', heard);
+  shows.updateShowCue('t', 'c', { label: 'Team only' });
+  window.removeEventListener('spx-data-changed', heard);
+  assert.equal(teamOnly, true);
+  assert.equal(kept.get('spx-gfx-shows'), text);
+  assert.equal(shows.loadEditableShow('t', 'team').cues[0].label, 'Team only');
+});
+
+test('a tombstone that shares a live production\'s id is not shown as a second one', () => {
+  kept.set('spx-gfx-shows', json([{ ...production('p'), deleted: true }, production('p')]));
+  assert.deepEqual(shows.updateShowCueChecked('p', 'c', { label: 'Edited' }).shows.filter((s) => s.id === 'p').map((s) => s.cues[0].label), ['Edited']);
+});
+
 test('a list stored by record names the same object for what did not change', () => {
   let before;
   for (const { root } of values(400)) {
