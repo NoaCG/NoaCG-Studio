@@ -1637,3 +1637,17 @@ test('the pack is discoverable in the wizard and creates from a category card', 
   })()`) as string[];
   expect(events).toEqual(['final', 'goLive', 'nextMap', 'pause', 'resume']);
 });
+
+test('Results Rail draws a share against 100, and against the biggest figure when one is larger (#4310)', async ({ page }) => {
+  await toApp(page);
+  const widths = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { win, doc } = await mount(CATALOG.infographic.find((v) => v.id === 'ig38').create({}));
+    return ['North | 61\\nSouth | 30', 'North | 200\\nSouth | 50'].map((rows) => {
+      win.update(JSON.stringify({ f0: rows }));
+      return [...doc.querySelectorAll('#infographic-rows [data-value]')].map((el) => parseFloat(el.getAttribute('data-value')));
+    });
+  })()`);
+  expect(widths).toEqual([[61, 30], [100, 25]]);
+});
