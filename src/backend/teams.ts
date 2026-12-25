@@ -69,7 +69,7 @@ export interface TeamMember {
   joinedAt: string;
 }
 
-interface TeamRow {
+export interface TeamRow {
   id: string;
   name: string;
   join_code: string;
@@ -77,7 +77,7 @@ interface TeamRow {
   created_at: string;
 }
 
-interface MemberRow {
+export interface MemberRow {
   team_id: string;
   user_id: string;
   display_name: string;
@@ -85,7 +85,7 @@ interface MemberRow {
   joined_at: string;
 }
 
-function toTeam(row: TeamRow): Team {
+export function toTeam(row: TeamRow): Team {
   return {
     id: row.id,
     name: row.name,
@@ -95,7 +95,7 @@ function toTeam(row: TeamRow): Team {
   };
 }
 
-function toMember(row: MemberRow): TeamMember {
+export function toMember(row: MemberRow): TeamMember {
   return {
     teamId: row.team_id,
     userId: row.user_id,
@@ -153,7 +153,7 @@ export async function listMyTeams(): Promise<{ teams: Team[]; error: string | nu
     .from('teams')
     .select('id, name, join_code, owner_id, created_at')
     .order('created_at', { ascending: true });
-  if (error) return { teams: [], error: error.message };
+  if (error) return { teams: [], error: error.message || 'Your teams could not be loaded.' };
   if (!Array.isArray(data)) return { teams: [], error: 'Your teams could not be loaded.' };
   return { teams: (data as TeamRow[]).map(toTeam), error: null };
 }
@@ -178,7 +178,7 @@ export async function listMyTeamMembers(): Promise<{ members: TeamMember[]; erro
     .from('team_members')
     .select('team_id, user_id, display_name, role, joined_at')
     .order('joined_at', { ascending: true });
-  if (error) return { members: [], error: error.message };
+  if (error) return { members: [], error: error.message || 'The member list could not be loaded.' };
   if (!Array.isArray(data)) return { members: [], error: 'The member list could not be loaded.' };
   return { members: (data as MemberRow[]).map(toMember), error: null };
 }

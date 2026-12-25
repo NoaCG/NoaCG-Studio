@@ -3,7 +3,7 @@
 // AC-4): what a page keeps and under which names, when the start check counts as passed, what the
 // pretend Bridge answers and to whom, what is never asked of the server, and THE DOOR: which modules
 // the production page is made of may reach a local address, open a socket or use the browser's
-// storage, locks and channels directly. The browser half runs in e2e/practice-run.spec.ts.
+// storage, locks and channels directly. And what presses change in a practice (Q6), which stays out of the show. The browser half runs in e2e/practice-run.spec.ts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -17,6 +17,9 @@ import { importClosure } from './e2e-affected.mjs';
 const { memoryStorage, pageStorage, pageName, pageLocal, pageSession, practised } = await import('../src/model/practicePage.ts');
 const { sealHolds, practiceProof, provePractice } = await import('../src/control/practiceSeal.ts');
 const { pretendBridge, PRETEND_ADDRESS } = await import('../src/control/pretendBridge.ts');
+const { createPracticeLayer, practisedCues, practisedItems } = await import('../src/control/practiceLayer.ts');
+const { createCueDraft } = await import('../src/control/cueDraft.ts');
+const { DEPLOYED_BRIDGE_FILES } = await import('./deploy-affecting-paths.mjs');
 const { reachesAShow } = await import('../src/backend/practiceGuard.ts');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -116,12 +119,99 @@ test('modules loaded in a practice page keep to it', () => {
     await import('./scripts/lib/tsResolve.mjs');
     const { pageName, practised } = await import('./src/model/practicePage.ts');
     const { claimChatRead } = await import('./src/audience/chatIntake.ts');
-    const { purgeOldShowTombstones } = await import('./src/model/shows.ts');
+    const { allowLockedCues, fillWantedFile, purgeOldShowTombstones, recordCueTest } = await import('./src/model/shows.ts');
+    const { askDataFile, loadPlayoutSettings } = await import('./src/control/playoutLink.ts');
+    kept.set('spx-gfx-playout-settings', JSON.stringify({ host: '', agentToken: 'the real one' }));
     writes.length = 0;
+    const refused = [recordCueTest('one', 'c', 'take', {}), allowLockedCues('one', [{}]), fillWantedFile('one', 'c', {})].map((r) => r.error);
+    const settings = loadPlayoutSettings();
+    const file = await askDataFile('read', { production: 'one', source: 's' });
     const claimed = claimChatRead('chat');
-    console.log(JSON.stringify({ practised, own: pageName('a') !== 'a', claimed, purged: purgeOldShowTombstones('2026-01-01T00:00:00.000Z'), writes }));
+    console.log(JSON.stringify({ practised, own: pageName('a') !== 'a', claimed, purged: purgeOldShowTombstones('2026-01-01T00:00:00.000Z'), writes, refused, server: [settings.host, settings.agentToken], file: file.refused.fix }));
   `], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
-  assert.deepEqual(JSON.parse(answer.trim().split('\n').at(-1)), { practised: 'one', own: true, claimed: true, purged: [], writes: [] });
+  assert.deepEqual(JSON.parse(answer.trim().split('\n').at(-1)), { practised: 'one', own: true, claimed: true, purged: [], writes: [],
+    refused: Array(3).fill('This cannot be done in practice.'), server: ['127.0.0.1', 'practice'], file: 'The last values stay.',
+  });
+});
+
+test('what a press gives a cue is drawn and sent, and a save holds only what was typed', () => {
+  const stored = { c: { name: 'Ann', score: '0', side: 'home' } };
+  const cues = [{ id: 'c', values: stored.c }, { id: 'd', values: {} }];
+  const layer = createPracticeLayer((id) => stored[id], true);
+  const drawn = () => practisedCues(cues, layer.part.get());
+  assert.equal(drawn(), cues, 'the same list until something is pressed');
+  layer.pressed('c', { score: '3' });
+  assert.deepEqual(drawn()[0].values, { name: 'Ann', score: '3', side: 'home' });
+  assert.equal(drawn()[1], cues[1]);
+
+  const text = (values) => ({ label: 'C', note: null, values });
+  assert.deepEqual(layer.typing(drawn()[0]).values, stored.c, 'the history compares the stored text');
+  layer.typed('c', ['name']);
+  assert.deepEqual(layer.toSave('c', text({ name: 'Anna', score: '3', side: 'home' })).values, { name: 'Anna', score: '0', side: 'home' });
+  layer.pressed('c', { score: '4' });
+  assert.deepEqual(layer.toSave('c', text({ name: 'Anna', score: '3', side: 'home' })).values.score, '0', 'a press while typing changes nothing of that');
+  assert.equal(drawn()[0].values.score, '4');
+
+  // Typed over: the person's figure is the show's from here on, typed back to the old one or not.
+  layer.typed('c', ['score']);
+  assert.equal(layer.toSave('c', text({ name: 'Anna', score: '5', side: 'home' })).values.score, '5');
+  assert.equal(drawn()[0].values.score, '0', 'the practised figure is gone, the stored one shows');
+  assert.equal(layer.toSave('c', text({ name: 'Anna', score: '3', side: 'home' })).values.score, '3');
+
+  const same = text({ score: '9' });
+  assert.equal(layer.toSave('elsewhere', same), same, 'a text of a cue nobody typed in here is left alone');
+  const ordinary = createPracticeLayer((id) => stored[id], false);
+  assert.equal(ordinary.typing(cues[0]), cues[0]);
+  assert.equal(ordinary.toSave('c', same), same, 'and on an ordinary page every text is');
+});
+
+test('typing in a practice, by the cue draft itself: queued saves and a page that goes', () => {
+  const store = { A: { id: 'A', label: 'A', note: null, values: { name: 'Ann', score: '0' } }, B: { id: 'B', label: 'B', note: null, values: { name: 'Bob' } } };
+  const layer = createPracticeLayer((id) => store[id]?.values, true);
+  let part = null;
+  const session = { alive: () => true, onDispose() {}, draft: { get: () => part }, apply: (fold) => { part = fold({ draft: part }).draft; } };
+  const drawn = (id) => practisedCues([store[id]], layer.part.get())[0];
+  const saves = [];
+  let owed = null;
+  let hide;
+  const draft = createCueDraft(session, {
+    canWrite: () => true, editing: (_group, cue) => void layer.typing(cue), practice: layer, record: drawn,
+    writeCue: (id, fields) => { saves.push([id, fields.values]); return new Promise(() => {}); },
+    retainCue: () => true, owed: { keep: (edit) => { owed = structuredClone(edit); }, read: () => owed, forget: () => { owed = null; } },
+    setTimeout: () => 1, clearTimeout() {},
+  });
+  draft.listen({ onPageHide: (run) => { hide = run; return () => {}; }, onPageShown: () => () => {}, onFlushAsked: () => () => {}, onSendsFirstPress: () => () => {} });
+  layer.pressed('A', { score: '3' });
+  draft.edit(drawn('A'), { values: { name: 'Anna' } });
+  assert.deepEqual(draft.view(store.A).values, { name: 'Anna', score: '3' }, 'the person sees both');
+
+  // The page may go before the save commits: the next visit applies the name over the stored text.
+  hide(true);
+  assert.deepEqual(owed.fields.values, { name: 'Anna', score: '0' });
+  assert.deepEqual(owed.bases.map((b) => b.values), [{ name: 'Ann', score: '0' }]);
+
+  // Typed over and back before any save: it is still what the person typed.
+  layer.pressed('B', { name: 'Bill' });
+  draft.edit(drawn('B'), { values: { name: 'Bi' } });
+  draft.edit(drawn('B'), { values: { name: 'Bill' } });
+  void draft.flush();
+  assert.deepEqual(saves.pop(), ['B', { name: 'Bill' }]);
+  draft.cancel();
+
+  // A's save waits in the history's queue while B is typed in.
+  draft.edit(drawn('A'), { values: { name: 'Annika' } });
+  void draft.flush();
+  draft.cancel();
+  draft.edit(drawn('B'), { values: { name: 'Bo' } });
+  assert.deepEqual(saves, [['A', { name: 'Annika', score: '0' }]]);
+});
+
+test('a length the pretend server told is drawn, and fills only what the show does not know', () => {
+  const items = [{ id: 'a', kind: 'media', name: 'A' }, { id: 'b', kind: 'media', name: 'B', mediaKind: 'audio', frames: 50, fps: 25 }];
+  const layer = createPracticeLayer(() => undefined, true);
+  assert.equal(practisedItems(items, layer.part.get()), items);
+  layer.learnt(new Map(['a', 'b'].map((id) => [id, { mediaKind: 'movie', frames: 500, fps: 50 }])));
+  assert.deepEqual(practisedItems(items, layer.part.get()), [{ ...items[0], mediaKind: 'movie', frames: 500, fps: 50 }, items[1]]);
 });
 
 // ── The door ────────────────────────────────────────────────────────────────────────────────────
@@ -162,6 +252,7 @@ test('only named modules know a local address or open a socket', () => {
     'src/components/PlayoutSettingsPanel.tsx': 'the examples in the address boxes',
     'src/components/home/CompanionCueEditor.tsx': 'the help text',
     'src/control/playoutLink.ts': 'the Bridge\'s own address and pairing, behind the door',
+    'src/control/practiceList.ts': 'the word, so that it does not count as a name to look up',
     'src/control/practiceSeal.ts': 'the start check',
     'src/model/controlCue.ts': 'Companion\'s address as the Bridge reaches it',
   }, 'This module names a local address. Reach equipment through playoutLink.ts callBridge.');
@@ -180,7 +271,11 @@ test('only callBridge reaches the Bridge, and only an ordinary page\'s door is f
   const both = page.filter((file) => file !== 'src/control/playoutLink.ts' && /\bagentToken\b/.test(code(file).join('\n')) && /\bfetch\b/.test(code(file).join('\n')));
   assert.deepEqual(both, ['src/components/home/ProductionPage.tsx'], 'a module that holds the pairing makes no request of its own');
   assert.deepEqual(code(both[0]).filter((line) => /\bfetch\(/.test(line)).map((line) => line.trim()), ['fetch: (url, init) => fetch(url, init),'], 'but the page\'s one, for the reader of data sources');
-  assert.doesNotMatch(code('src/control/pretendBridge.ts').join('\n'), /\bfetch\b|import\(|WebSocket|Image|XMLHttpRequest|sendBeacon/, 'the pretend Bridge can make no request');
+  const pretend = [
+    'src/control/pretendBridge.ts', 'src/control/pretendStudio.ts', 'src/control/pretendCaspar.ts', 'src/control/practiceStudio.ts',
+    'src/control/practiceCues.ts', 'src/control/practiceLayer.ts', 'src/control/practiceList.ts', ...DEPLOYED_BRIDGE_FILES,
+  ];
+  for (const file of pretend) assert.doesNotMatch(code(file).join('\n'), /\bfetch\b|import\(|WebSocket|new Image|XMLHttpRequest|sendBeacon|from 'node:/, `${file} can make no request`);
 });
 
 test('only named modules use the browser\'s storage, locks and channels directly', () => {

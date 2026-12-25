@@ -6,7 +6,8 @@
 // Both are spawned for real against a temp package dir and must answer identically:
 // ping/head/log/send, ordered monotonic ids, batch sends, stream defaulting, static files
 // with a traversal guard, persistence across a relay restart (relay-log.jsonl), and a clean start
-// when the relay was off for two hours.
+// when the relay was off for two hours. Only this computer and this package's
+// own pages are answered.
 // A second test per implementation runs the overlay's real relay block (localReceiver.ts) in
 // several pages at once against it, starting from a long log, and counts every press.
 //
@@ -19,7 +20,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, existsSync, readFileSync, statSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +80,9 @@ async function runConformance(kind, basePort) {
   copyFileSync(path.join(relayDir, 'relay.ps1'), path.join(dir, 'relay.ps1'));
   copyFileSync(path.join(relayDir, 'relay.py'), path.join(dir, 'relay.py'));
   writeFileSync(path.join(dir, 'test.html'), '<!doctype html><title>relay test</title>ok');
+  // In a graphic's folder, where a start opens no browser for it.
+  mkdirSync(path.join(dir, 'strap'));
+  writeFileSync(path.join(dir, 'strap', 'controlpanel.html'), 'operator');
   const beside = `${dir}-beside`;
   mkdirSync(beside);
   writeFileSync(path.join(beside, 'private.txt'), 'private');
@@ -99,6 +103,9 @@ async function runConformance(kind, basePort) {
     const page = await fetch(`${base}/test.html`);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /relay test/);
+    // An operator page is shown in no other page; a graphic may be.
+    assert.equal(page.headers.get('x-frame-options'), null);
+    assert.equal((await fetch(`${base}/strap/controlpanel.html`)).headers.get('x-frame-options'), 'SAMEORIGIN');
     const missing = await fetch(`${base}/nope.html`);
     assert.equal(missing.status, 404);
     // Sent raw, because fetch resolves the .. itself: a folder beside the package whose name
@@ -108,11 +115,37 @@ async function runConformance(kind, basePort) {
     });
     assert.notEqual(outside, 200);
 
+    // Only this computer: its own network address gets nothing, whatever name the request carries.
+    // Each on a connection of its own: after refusing another name, PowerShell on Linux can answer
+    // the next request on that connection with an empty 200 the relay never saw.
+    const ask = (host, headers, body) => new Promise((resolve) => {
+      const req = http.request({ agent: false, host, port, path: body ? '/relay/send' : '/relay/log?after=0', method: body ? 'POST' : 'GET', headers, timeout: 4000 },
+        (r) => { r.resume(); resolve(r.statusCode); });
+      req.on('timeout', () => req.destroy()).on('error', () => resolve(0));
+      req.end(body);
+    });
+    const press = JSON.stringify({ graphic: 'Strap', msg: { t: 'play' } });
+    const own = { Host: `localhost:${port}` };
+    const network = Object.values(networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
+    if (network) {
+      assert.ok([0, 403].includes(await ask(network, own)), `${kind}: reading from the network address`);
+      assert.ok([0, 403].includes(await ask(network, own, press)), `${kind}: sending to the network address`);
+    }
+    // A request under another name, and a press from a page that is not this package's.
+    // (Windows, PowerShell elsewhere and Python each refuse another name with a number of their own.)
+    assert.ok([400, 403, 404].includes(await ask('localhost', { Host: `example.com:${port}` })), `${kind}: another name`);
+    for (const Origin of ['https://example.com', `http://localhost:${port + 1}`, 'null']) {
+      assert.equal(await ask('localhost', { ...own, Origin }, press), 403, `${kind}: a press from ${Origin}`);
+    }
+    if (kind === 'py') assert.equal(await ask('127.0.0.1', { Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}` }, '{"items":[]}'), 200, 'opened by the number');
+    assert.equal((await fetchJson(`${base}/relay/ping`)).body.head, 0, `${kind}: nothing refused reached the log`);
+
     // Sends append ordered rows; a batch keeps order; stream defaults to program.
     const sentFrom = Date.now();
     const one = await fetchJson(`${base}/relay/send`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // As the package's own pages send it.
+      headers: { 'Content-Type': 'application/json', Origin: base },
       body: JSON.stringify({ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Anna' } } }),
     });
     assert.equal(one.body.head, 1);

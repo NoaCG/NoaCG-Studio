@@ -39,7 +39,7 @@ import {
 } from './controlModel';
 import type { RemoteControlConfig } from './realtimeControl';
 import { pickOptions, type PickGroup } from './liveControls';
-import { clockSpecFromHtml, type ClockSpec } from './matchClockWire';
+import { clockSpecFromHtml, declaredClocksFromHtml, type ClockSpec } from './matchClockWire';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { isImageAsset } from '../assets/assetUtils';
@@ -83,6 +83,8 @@ export interface EmittedGraphic {
    *  is most of them. The page needs it to stamp the clock's time origin itself; see the
    *  clock block in the emitted script. */
   clock: ClockSpec | null;
+  /** Every other clock the graphic declares (#769). Absent for nearly all: most have none. */
+  moreClocks?: ClockSpec[];
   /** How the PRODUCTION presents the events above, resolved at generation time.
    *
    *  ARRANGE is authored state that cannot change while the package is offline, so it is
@@ -186,6 +188,7 @@ export function emitGraphic(
         src: dataUrl ?? a.path,
       };
     });
+  const moreClocks = declaredClocksFromHtml(template.html ?? '');
   return {
     name: template.name,
     channel: controlChannelName(template.name),
@@ -201,6 +204,7 @@ export function emitGraphic(
     // The clock, read off the markup rather than declared: the same reader the hosted renderer
     // uses, run once here so the page ships with the answer instead of a DOM parse.
     clock: clockSpecFromHtml(template.html ?? '', template.js),
+    ...(moreClocks.length > 0 ? { moreClocks } : {}),
     images,
     entries: (opts?.entries ?? []).map((e) => ({ id: e.id, label: e.label, values: e.values })),
     remote,
@@ -530,7 +534,10 @@ GRAPHICS.forEach(function (g) {
   // no clock — which is most of them. The arithmetic and the decision are the shared block above
   // (control/matchClockPageJs.ts); what follows is where this page keeps the clock and sends it.
   var CLOCK = g.clock || null;
+  // The clocks whose wire value lives in the field itself: a native one and every declared one (#769).
+  var FIELD_CLOCKS = clocksInFields(g);
   var clockInput = null;               // the operator's correction box, so a banked time repaints
+  var clockBoxes = {};                 // the same boxes of FIELD_CLOCKS, by field
   // AN IMPORTED CLOCK'S VALUE ON THE WIRE, as last sent (#1887). Its value carries its length and
   // what the cue last sent, so the field the operator types stays the plain time and this is what
   // the graphic is sent, as the hosted renderer sends it. Back from the log on a reload, where the
@@ -629,37 +636,44 @@ GRAPHICS.forEach(function (g) {
       collecting.push({ msg: msg, untouched: untouched, at: Date.now() });
       return;
     }
-    if (!CLOCK) { post(msg); return; }
+    if (at === undefined) at = Date.now();
+    if (!CLOCK || !CLOCK.events) { sendRow(msg, at); return; }
     // A send of this card's that never came back stops counting before the clock is read.
-    if (CLOCK.events) clock.settle(null);
+    clock.settle(null);
     // A duration never taken holds its start time off air until its first Take (#2117).
-    if (CLOCK.events) clock.held = clockHeldBefore(CLOCK, clock.held, onAirHere());
-    if (CLOCK.events && msg.t === 'update' && msg.data && msg.data[CLOCK.field] !== undefined) {
+    clock.held = clockHeldBefore(CLOCK, clock.held, onAirHere());
+    if (msg.t === 'update' && msg.data && msg.data[CLOCK.field] !== undefined) {
       clock.held = clockAfterUpdate(clock.held, msg.data[CLOCK.field]);
       msg.data[CLOCK.field] = clock.held;
       var failed = noteClockSent(clock.held);
     }
-    var effect = clockRowStep(CLOCK, msg, CLOCK.events ? clock.held : state[CLOCK.field], at === undefined ? Date.now() : at);
+    var effect = clockRowStep(CLOCK, msg, clock.held, at);
     if (effect && effect.when === 'before') applyClock(effect.value);
-    post(msg, failed);
+    sendRow(msg, at, failed);
     if (effect && effect.press) post({ t: 'event', event: effect.press });
     if (effect && effect.when === 'after') applyClock(effect.value);
   }
   // Bank the clock's new value onto the wire, which is what puts it in the log this panel replays
-  // when a rebooted graphic announces itself. That replay IS the recovery. A native clock's value
-  // also goes into the field state, so every later ✎ Update re-sends it (a STAMPED value is
-  // idempotent, where a raw counter snapshot pulled the clock backwards on every score bump); an
-  // imported clock's field keeps the plain time, since its Update is folded into what is held.
+  // when a rebooted graphic announces itself. That replay IS the recovery. An imported clock's field
+  // keeps the plain time, since its Update is folded into what is held.
   function applyClock(value) {
     var data = {};
     data[CLOCK.field] = value;
-    if (CLOCK.events) clock.held = value;
-    post({ t: 'update', data: data }, CLOCK.events ? noteClockSent(value) : undefined);
-    if (CLOCK.events) return;
-    state[CLOCK.field] = value;
-    lastSent[CLOCK.field] = value;     // it just aired: not staged
-    if (clockInput) clockInput.value = clockPlain(value);
-    paintStaged();
+    clock.held = value;
+    post({ t: 'update', data: data }, noteClockSent(value));
+  }
+  // Send one command with what it does to FIELD_CLOCKS. Their values also go into the field state, so
+  // every later ✎ Update re-sends them (a STAMPED value is idempotent, where a raw counter snapshot
+  // pulled the clock backwards on every score bump).
+  function sendRow(msg, at, failed) {
+    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return state[field]; }, at);
+    step.rows.forEach(function (row) { post(row, row === msg ? failed : undefined); });
+    for (var field in step.values) {
+      state[field] = step.values[field];
+      lastSent[field] = state[field];     // it just aired: not staged
+      if (clockBoxes[field]) clockBoxes[field].value = clockPlain(state[field]);
+      paintStaged();
+    }
   }
 
   function buildControl(c) {
@@ -774,6 +788,11 @@ GRAPHICS.forEach(function (g) {
       var isClock = !!CLOCK && c.key === CLOCK.field;
       t.value = isClock ? clockPlain(v) : (v || '');
       if (isClock) clockInput = t;
+      if (FIELD_CLOCKS.some(function (other) { return other.field === c.key; })) {
+        isClock = true;
+        clockBoxes[c.key] = t;
+        t.value = clockPlain(v);
+      }
       t.oninput = function () { onChange(c.key, t.value); };
       // A set that clears a text box (a puzzle's New puzzle emptying the guess) repaints it
       // too; the clock box is repainted by its own verbs and keeps its plain-time reading.

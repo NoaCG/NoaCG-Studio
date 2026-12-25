@@ -29,12 +29,13 @@
 // covers: src/backend/username.ts, src/components/teams/useNamedMembers.ts
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
 // covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
-// covers: supabase/migrations/0194_team_designs_unnamed_at.sql, supabase/migrations/0195_team_designs_prune.sql
+// covers: supabase/migrations/0194_team_designs_unnamed_at.sql, supabase/migrations/0195_team_designs_prune.sql, supabase/migrations/0197_team_designs_keep_unnamed.sql, supabase/migrations/0198_team_designs_unused_30_days.sql
 // ONE READ FOR A PAGE'S TEAMS (#4318): the describe before it.
 // covers: supabase/migrations/0192_team_overview.sql
 
+import { execFileSync, execSync } from 'node:child_process';
 import { publishProduction } from '../_publish';
-import { closeScene, isLocalStack, lastTexts, openProduction, openScene, pageCues, run, serverState, setSwitch, type Scene } from './_five';
+import { closeScene, isLocalStack, lastTexts, openProduction, openScene, pageCues, run, serverState, setSwitch, typeCue, type Scene } from './_five';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import {
   dismissWizard,
@@ -45,6 +46,7 @@ import {
   haveCreds,
   haveTeammateCreds,
   lastAppliedRow,
+  readyOf,
   haveServiceKey,
   serviceRoleKey,
   shot,
@@ -1174,6 +1176,51 @@ test.describe('five accounts at once', () => {
     for (const label of [...s.takes, s.score]) expect(state.cues[label], `${label}, which nobody writes, keeps its text`).toBe(before.cues[label]);
     for (const m of report.messages) expect(state.labels, `a cue from "${m.body}"`).toContain(m.body);
     expect(state.conflicted, 'no conflicted copy anywhere').toEqual([]);
+
+    // Two saves at once, forced (#2502): the first editor's publish is held on the wire until a
+    // teammate has saved over the same cue and that newer save is published. Arriving last, the
+    // older one changes nothing.
+    const [first, second] = s.people.filter((p) => p.role === 'editor');
+    const cue = first.cue!;
+    let release!: () => void;
+    const newerLanded = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const onTheWire = new Promise<void>((resolve) => (reached = resolve));
+    let answered!: (answer: { moved?: boolean } | null) => void;
+    const lateAnswer = new Promise<{ moved?: boolean } | null>((resolve) => (answered = resolve));
+    await first.page.route(
+      '**/rest/v1/rpc/control_publish_parts',
+      async (route) => {
+        reached();
+        await newerLanded;
+        const response = await route.fetch();
+        answered(await response.json());
+        await route.fulfill({ response }).catch(() => undefined);
+      },
+      { times: 1 },
+    );
+    await typeCue(first.page, cue, 'Older save');
+    await onTheWire;
+    await expect.poll(async () => (await pageCues(second.page, s.showId))[cue], { timeout: 20_000, message: 'the teammate has the older save' }).toBe('Older save');
+    await typeCue(second.page, cue, 'Newer save');
+    await expect.poll(async () => (await serverState(s)).published.includes('Newer save'), { timeout: 20_000, message: 'the newer save is published' }).toBe(true);
+    release();
+    expect(await lateAnswer, 'the older publish, arriving last, is told it is behind').toMatchObject({ moved: true });
+    await expect.poll(async () => (await pageCues(first.page, s.showId))[cue], { timeout: 20_000, message: 'the first editor has the newer save' }).toBe('Newer save');
+    const end = await serverState(s);
+    expect(end.cues[cue]).toBe('Newer save');
+    expect(end.published).toContain('Newer save');
+    expect(end.published).not.toContain('Older save');
+    // The open output took it all in: it holds the publication those texts are in (#2502).
+    await expect
+      .poll(
+        async () => {
+          const { ver } = JSON.parse((await serverState(s)).published) as { ver: { n: number } };
+          return ((await readyOf(s.output))?.v?.n ?? 0) - ver.n;
+        },
+        { timeout: 30_000, message: "the open output holds the publication with the teammates' texts" },
+      )
+      .toBe(0);
     test.info().annotations.push({ type: 'press to ran (ms)', description: JSON.stringify(report.takes.map((t) => Math.round(t.ranAt! - t.pressAt))) });
   });
 
@@ -1641,13 +1688,13 @@ test.describe('a refused team save reads only what changed', () => {
   });
 });
 
-// WHAT KEEPS THE STORED DESIGNS IN BOUNDS (#2648, migration 0195), against the real function: a put
-// removes what its production's record has not named for a day, never what it names, and refuses only
-// a production whose named designs are above the ceiling.
+// THE STORED DESIGNS (#2648, migrations 0195 to 0198), against the real functions: a put removes only
+// what nothing has named for 30 days, and nothing before 1 February 2027; it refuses only a production
+// whose named designs are above the ceiling.
 test.describe('the stored designs of a team production', () => {
   test.skip(!haveCreds || !haveServiceKey || !isLocalStack(), 'ages stored designs with the service key: local stack only');
 
-  test('a put removes the designs nothing has named for a day, and the ceiling never costs a named one', async () => {
+  test('a put removes only the designs nothing has named for 30 days, and the ceiling never costs a named one', async () => {
     const admin = createClient(ownBackendUrl(), serviceRoleKey(), { auth: { persistSession: false } });
     const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1', 'x-noacg-team-designs': '1' } } });
     const { data: signedIn, error } = await sb.auth.signInWithPassword({ email: E2E_EMAIL, password: E2E_PASSWORD });
@@ -1676,35 +1723,53 @@ test.describe('the stored designs of a team production', () => {
       const [a, b] = [await stored('a'), await stored('b')];
       expect((await admin.from('team_productions').update({ doc: { graphics: [{ id: 'g1', designRef: a }] } }).eq('id', id)).error).toBeNull();
 
-      // Within the day nothing goes: the unnamed design is dated, the named and the new one are not.
+      // The unnamed design is dated, the named and the new one are not.
       const c = await stored('c');
       expect((await rows()).filter((r) => r.unnamed_at === null).map((r) => r.name).sort()).toEqual([a, c].sort());
-      expect(await names()).toEqual([a, b, c].sort());
 
-      // Two days on: the unnamed one goes. The named one stays however it is dated, and so does one
-      // put again, whose day starts over.
+      // Two days on, all stay. The named one loses its date, and so does one put again.
       const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
       for (const name of [a, b, c]) await rewrite(name, { unnamed_at: old });
       expect(await stored('c')).toBe(c);
-      expect((await rows()).map((r) => [r.name, r.unnamed_at]).sort()).toEqual([[a, null], [c, null]].sort());
+      expect(await names()).toEqual([a, b, c].sort());
+      expect((await rows()).filter((r) => r.unnamed_at === null).map((r) => r.name).sort()).toEqual([a, c].sort());
 
-      // Above 200 MB the day is ten minutes: what a put just stored outlives the puts of the same
-      // save, and an older one goes.
-      await rewrite(c, { bytes: 200_000_001 });
+      // 30 days run from the last use: a design the record named until this save has no date after it.
+      const record = (ref: string) => admin.from('team_productions').update({ doc: { graphics: [{ id: 'g1', designRef: ref }] } }).eq('id', id);
+      await rewrite(a, { unnamed_at: old });
+      expect((await record(b)).error).toBeNull();
+      expect((await rows()).find((r) => r.name === a)?.unnamed_at).toBeNull();
+      // And one it names again loses its date at that save, with no put.
+      await rewrite(a, { unnamed_at: old });
+      expect((await record(a)).error).toBeNull();
+      expect((await rows()).find((r) => r.name === a)?.unnamed_at).toBeNull();
+
+      // What goes, at a put on a day the removal is on, and on the day before it. Each runs the shipped
+      // function with its first day replaced, in a transaction rolled back.
+      const db = execSync(`docker ps --filter name=supabase_db_${process.env.NOACG_STACK_PROJECT ?? ''} --format '{{.Names}}'`).toString().trim().split('\n')[0];
+      expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
+      const left = (from: string): string[] => {
+        const sql = `begin;
+          do $x$ declare f text := pg_get_functiondef('public.team_designs_put(uuid, jsonb)'::regprocedure); begin
+            if position('''2027-02-01 00:00+00''' in f) = 0 then raise exception 'the first day is not where this test looks'; end if;
+            execute replace(f, '''2027-02-01 00:00+00''', '''${from}''');
+          end $x$;
+          update public.team_production_designs set unnamed_at = now() - interval '31 days' where production_id = '${id}' and name in ('${a}', '${b}');
+          update public.team_production_designs set unnamed_at = now() - interval '29 days' where production_id = '${id}' and name = '${c}';
+          select set_config('request.jwt.claims', '{"sub":"${signedIn.user.id}","role":"authenticated"}', true) is null;
+          select cardinality(public.team_designs_put('${id}', '[{"html":"new"}]')) = 0;
+          select 'left ' || string_agg(name, ' ') from public.team_production_designs where production_id = '${id}' and name in ('${a}', '${b}', '${c}');
+          rollback;`;
+        const out = execFileSync('docker', ['exec', '-i', db, 'psql', '-U', 'postgres', '-d', 'postgres', '-X', '-tAq', '-v', 'ON_ERROR_STOP=1'], { input: sql }).toString();
+        return /^left (.*)$/m.exec(out)![1].split(' ').sort();
+      };
+      expect(left('2026-01-01 00:00+00')).toEqual([a, c].sort());
+      expect(left('2999-01-01 00:00+00')).toEqual([a, b, c].sort());
+
+      // However large, what nothing names never refuses a put.
+      await rewrite(b, { bytes: 450_000_000, unnamed_at: old, created_at: old });
       const d = await stored('d');
-      expect(await names()).toEqual([a, c, d].sort());
-      await rewrite(c, { bytes: 200_000_001, unnamed_at: new Date(Date.now() - 11 * 60_000).toISOString() });
-      expect(await stored('d')).toBe(d);
-      expect(await names()).toEqual([a, d].sort());
-
-      // However large, what nothing names never refuses a put: it is dated, then removed.
-      const e = await stored('e');
-      await rewrite(e, { bytes: 450_000_000, created_at: old });
-      expect(await stored('d')).toBe(d);
-      expect((await rows()).find((r) => r.name === e)?.unnamed_at).not.toBeNull();
-      await rewrite(e, { bytes: 450_000_000, unnamed_at: old, created_at: old });
-      expect(await stored('d')).toBe(d);
-      expect(await names()).toEqual([a, d].sort());
+      expect(await names()).toEqual([a, b, c, d].sort());
 
       // A save sent as several puts counts as one: what the earlier ones stored is in the sum.
       const g = await stored('g');
@@ -1715,7 +1780,7 @@ test.describe('the stored designs of a team production', () => {
       // Named designs above 400 MB: the put is refused in words, and they stay.
       await rewrite(a, { bytes: 400_000_000 });
       expect((await put('f')).error?.message).toContain('too large to save together');
-      expect(await names()).toEqual([a, d].sort());
+      expect(await names()).toEqual([a, b, c, d].sort());
     } finally {
       await admin.from('teams').delete().eq('id', (team as { id: string }).id);
     }

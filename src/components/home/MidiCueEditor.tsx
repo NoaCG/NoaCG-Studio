@@ -12,6 +12,7 @@ import { readMidiPorts, type PlayoutSettings } from '../../control/playoutLink';
 import { MIDI_COMMAND_NAMES, MIDI_TYPE_NAMES, midiControlOf } from '../../control/midiSend';
 import { useDeferredEdits } from './useDeferredEdits';
 import InfoTip from './InfoTip';
+import { practised } from '../../model/practicePage';
 
 const FORMAT_NAMES: Record<MidiShow['format'], string> = { lighting: 'Lighting', sound: 'Sound', all: 'All types' };
 
@@ -25,7 +26,8 @@ interface Props {
   rehearsing: boolean;
   playoutSettings: PlayoutSettings;
   /** Send the cue's message once (the page's `controlSend`). */
-  onSendTest: (cue: ShowCue) => void;
+  /** Absent in a practice page, where a pretend answer would prove nothing. */
+  onSendTest?: (cue: ShowCue) => void;
   /** The page's undoable rundown write (useRundownAuthoring `writeRundown`). */
   writeRundown: (write: () => { shows: Show[]; error: string | null }, label: string, failed?: string) => Promise<boolean>;
   /** Filled by this editor: the cue as it stands on screen, unsaved typing included, and the flush
@@ -130,7 +132,7 @@ export default function MidiCueEditor({ show, cue, cueNo, takeBlocked, rehearsin
         />
         <span className={found && !ports?.length ? 'pd-editor-fate pd-unsent-note' : 'muted pd-editor-fate'} data-testid="midi-bridge-status">{status}</span>
       </div>
-      {rehearsing && <p className="hint" data-testid="midi-rehearsal">Graphics play on this page until you publish. MIDI cues send to the device now.</p>}
+      {rehearsing && practised === null && <p className="hint" data-testid="midi-rehearsal">Graphics play on this page until you publish. MIDI cues send to the device now.</p>}
       {takeBlocked && <p className="pd-unsent-note pd-take-blocked" data-testid="midi-take-blocked">{takeBlocked}</p>}
 
       <div className="pd-band-fields" data-testid="midi-fields">
@@ -190,11 +192,11 @@ export default function MidiCueEditor({ show, cue, cueNo, takeBlocked, rehearsin
         )}
       </div>
 
-      <div className="pd-osc-tests">
+      {onSendTest && <div className="pd-osc-tests">
         <button type="button" data-testid="midi-send-test" disabled={!!takeBlocked} onClick={() => { edits.flush(); onSendTest(cue); }}>
           Send test
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

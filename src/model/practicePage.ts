@@ -7,7 +7,7 @@ declare global {
   interface Window {
     /** Set by app.html, once and unchangeable: the production being practised, or 'leaving' while an
      *  address that cannot be practised is replaced by the ordinary one. */
-    readonly __noacgPractice?: { readonly production: string } | 'leaving';
+    readonly __noacgPractice?: { readonly production: string; readonly copy?: boolean } | 'leaving';
   }
 }
 
@@ -15,6 +15,9 @@ const born = typeof window === 'undefined' ? undefined : window.__noacgPractice;
 
 /** The production this page practises; null on an ordinary page. */
 export const practised: string | null = typeof born === 'object' ? born.production : null;
+
+/** It is a copy made to be practised, because its show is published (Q12). */
+export const practisesCopy = typeof born === 'object' && born.copy === true;
 
 /** This document is being replaced by the ordinary app: nothing in it may start. */
 export const leavingPractice = born === 'leaving';

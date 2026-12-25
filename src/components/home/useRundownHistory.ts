@@ -92,6 +92,7 @@ export function useRundownHistory(
   const [saveOrder] = useState(draftSaveOrder);
   const queue = useRef({ identity, count: 0, tail: Promise.resolve() as Promise<unknown> });
   if (queue.current.identity !== identity) queue.current = { identity, count: 0, tail: Promise.resolve() };
+  const refusals = useRef(0);
   const callbacks = useRef({ update, note, safety, cancelDraft, rebased, edited, carried }); callbacks.current = { update, note, safety, cancelDraft, rebased, edited, carried };
   const shown = useRef(show); shown.current = show;
   const [, redraw] = useState(0);
@@ -335,6 +336,7 @@ export function useRundownHistory(
       if (team && intended && accepted && acceptedSlice && sameRundown(acceptedSlice, intended) && !sameRundown(before, intended)) {
         pendingTeam.current = { before: pending?.before ?? held?.before ?? before, after: intended, label, at: held?.at ?? at, receipt: team, group: held, closed: !held, confirming: false };
       }
+      refusals.current += 1;
       callbacks.current.note(result.refused ?? `${failed}: ${error}`); return false;
     }
     if (!intended || !accepted || !acceptedSlice || !sameRundown(acceptedSlice, intended)) {
@@ -560,5 +562,7 @@ export function useRundownHistory(
     write, writeDraft, recoverDraft, retainDraft, beginGroup, closeGroup, restore, press,
     hasUnstoredDraft: (cueId: string, text: CueFields) => cueTextKey(fresh() ?? {}, cueId) !== cueFieldsKey(text),
     settle: async () => { await queue.current.tail; },
+    /** How many writes were refused so far: a page about to be left asks whether one was since. */
+    refusals: () => refusals.current,
   };
 }

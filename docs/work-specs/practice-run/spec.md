@@ -215,5 +215,22 @@ Half an hour on the owner's Windows computer with CasparCG running: practice mov
   page, a graphic's frame and a foreign graphic's document, in Chromium with the browser suite and in Firefox and WebKit in
   `practice-seal.yml`, which runs only when the seal changes. AC-7's page half is a browser spec with the record a
   teammate's publish brings; that nothing is asked of the server is a Node test of the guard.
+- Step 2, how it was built. The Bridge's rules were split from its sockets, and the page runs those same files
+  (docs/BRIDGE.md, "The files a practice page runs"). The pretend CasparCG answers the server's own text lines, so the
+  Bridge's reader reads them. `cli/test/practice.test.mjs` compares it with the real Bridge. What practice cannot know it
+  says: a named device counts as found, Companion has the buttons the show names, a file of unknown length
+  plays ten seconds, and a fade is not drawn. vMix, OBS and OGraf cues say practice has none yet.
+- For step 3: the list says which clip lengths were not known, and that a device's name was not looked up.
 - For step 3: the data and audience pages open in a new tab, which would be a second practice with a memory of its own,
   so in practice they open in the same tab. "+ New graphic" leaves practice, as every other page does.
+- Step 3, how it was built. Practice is in Setup and saves what was typed before it leaves the page. The list is
+  `src/control/practiceList.ts`, kept in memory, newest 500 rows. A CasparCG row is made from the request the pretend
+  Bridge took, and a device's row from the cue as it was pressed. Words on the page go through one table,
+  `src/control/practiceWords.ts`, rather than a second set of texts. `?practice=copy` only tells the band to say
+  that corrections are in the copy. A graphic is not in the list, since it goes to no equipment, and counts as tried once it was up.
+  Normalize audio is not offered, since it measures real files.
+- Step 3, second opinion by a fresh reader: agree with corrections, all taken in. A start also holds while an On Out is on
+  its way, while a file no cue names plays on a slot of this rundown, and until typed text is known to be saved
+  (`src/control/practiceStart.ts`). Two presses make one copy. A graphic of a published show does not hold it: its outputs
+  carry on without the page, and nobody should take a logo off air to rehearse a copy. A graphic's own refused Take
+  is said in the note line only.

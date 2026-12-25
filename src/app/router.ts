@@ -229,6 +229,11 @@ function openOrdinary(hash: string, mode: 'push' | 'replace'): void {
   window.location[mode === 'push' ? 'assign' : 'replace'](window.location.pathname + hash);
 }
 
+/** Practise a production: a page load of its own. `copy`: it was made for this (spec Q12). */
+export function startPractice(production: string, copy = false): void {
+  window.location.assign(`${window.location.pathname}?practice${copy ? '=copy' : ''}${routeHash({ view: 'production', id: production })}`);
+}
+
 /** End the practice: the same production on the ordinary page. */
 export function endPractice(): void {
   if (practised !== null) openOrdinary(routeHash({ view: 'production', id: practised }), 'replace');

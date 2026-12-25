@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import type { Show } from '../../model/shows';
 import { controlCueArmsFor } from '../../control/cueArmRpc';
 import { FEED_CHECK_MS, feedReading, quietLimit, usesFeed, type FeedReading } from '../../control/feedQuiet';
+import { noteServerOffset } from '../../model/serverTime';
 import { readAnotherSystem } from '../../control/productionDataApi';
 
 /** The server's clock less this computer's, or null when it did not answer. */
@@ -13,7 +14,10 @@ export async function serverOffset(slug: string): Promise<number | null> {
   const asked = Date.now();
   const answer = await controlCueArmsFor(slug).catch(() => null);
   // The server read its clock somewhere in the round trip: the middle is the closest guess.
-  return answer?.ok ? answer.at - (asked + Date.now()) / 2 : null;
+  if (!answer?.ok) return null;
+  const ms = answer.at - (asked + Date.now()) / 2;
+  noteServerOffset(ms);
+  return ms;
 }
 
 export function useFeedReading(show: Show, open: boolean): FeedReading | null {

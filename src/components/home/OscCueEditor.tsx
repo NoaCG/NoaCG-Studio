@@ -13,6 +13,7 @@ import { uuid } from '../../model/id';
 import { oscBridgeState, type PlayoutSettings } from '../../control/playoutLink';
 import { useDeferredEdits } from './useDeferredEdits';
 import InfoTip from './InfoTip';
+import { practised } from '../../model/practicePage';
 
 const ARG_TYPES: { type: OscArgType; label: string }[] = [
   { type: 's', label: 'Text' },
@@ -30,8 +31,8 @@ interface Props {
   /** Unpublished: graphics play on this page only, while OSC reaches the device for real. */
   rehearsing: boolean;
   playoutSettings: PlayoutSettings;
-  /** Send the cue's Take or On Out message once (the page's `controlSend`). */
-  onSendTest: (cue: ShowCue, which: 'take' | 'out') => void;
+  /** Send the cue's Take or On Out message once (the page's `controlSend`). Absent in a practice page, where a pretend answer would prove nothing. */
+  onSendTest?: (cue: ShowCue, which: 'take' | 'out') => void;
   setNote: (note: string) => void;
   /** The page's undoable rundown write (useRundownAuthoring `writeRundown`): every edit of this cue
    *  goes through it, so it is one undo step and never clears the history. */
@@ -204,7 +205,7 @@ export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, 
           {bridge === null ? 'Checking NoaCG Bridge…' : bridge.detail}
         </span>
       </div>
-      {rehearsing && <p className="hint" data-testid="osc-rehearsal">Graphics play on this page until you publish. OSC cues send to the device now.</p>}
+      {rehearsing && practised === null && <p className="hint" data-testid="osc-rehearsal">Graphics play on this page until you publish. OSC cues send to the device now.</p>}
       {takeBlocked && <p className="pd-unsent-note pd-take-blocked" data-testid="osc-take-blocked">{takeBlocked}</p>}
 
       <div className="pd-band-fields" data-testid="osc-fields">
@@ -253,7 +254,7 @@ export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, 
       </div>
 
       {/* Not while a destination is open: a test would go to the one saved before it. */}
-      <div className="pd-osc-tests">
+      {onSendTest && <div className="pd-osc-tests">
         <button type="button" data-testid="osc-send-test" disabled={!!takeBlocked || !!destDraft} onClick={() => { edits.flush(); onSendTest(cue, 'take'); }}>
           Send test
         </button>
@@ -262,7 +263,7 @@ export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, 
             Send On Out test
           </button>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

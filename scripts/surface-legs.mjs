@@ -174,12 +174,24 @@ export function snapshotWith(dbUrl, file) {
 
 const SQL_TYPES = new Set(['text', 'int', 'integer', 'bigint', 'smallint', 'numeric', 'boolean', 'bool', 'jsonb', 'json', 'uuid', 'date', 'timestamptz', 'timestamp', 'interval', 'real', 'double', 'varchar', 'character', 'bytea', 'regclass', 'regproc', 'regprocedure', 'public', 'record']);
 
-/** The literal keys a function body could answer with: each `'word'` followed by a comma (the key
- *  position of jsonb_build_object and json_build_object), and `as word` column aliases. */
-export function answerKeys(body) {
+/** Results with no named parts, as pg_get_function_result writes them: a number, a yes or no, an
+ *  id, nothing, a plain list of texts. Plain text is not one of them: text can carry JSON. The
+ *  name of an OUT parameter is read by resultColumns. */
+const KEYLESS_RESULTS = new Set(['smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision', 'boolean', 'uuid', 'void', 'text[]']);
+
+/** The calls that make JSON from values. Given a row, each writes its column names as keys. */
+const MAKES_JSON = /\b(?:to_jsonb?|row_to_json|array_to_json|jsonb?_(?:object_)?agg(?:_\w+)?|jsonb?_build_(?:object|array)|json_(?:object|array|objectagg|arrayagg|scalar))\s*\(/i;
+
+/** The literal keys a function could answer with, or write into a stored record: each `'word'`
+ *  followed by a comma (the key position of jsonb_build_object and json_build_object), and
+ *  `as word` column aliases. Aliases are left out only where the result has no named parts and the
+ *  body itself makes no JSON (issue #4367). A row handed to another function that makes JSON of it
+ *  is not seen; no migration has one. The body is tested whole: a `--` may stand in a string. */
+export function answerKeys({ body, result }) {
   const keys = new Set();
   const text = String(body ?? '').replace(/--[^\n]*/g, ' ');
   for (const m of text.matchAll(/'([a-z_][a-z0-9_]*)'\s*,/gi)) keys.add(m[1]);
+  if (KEYLESS_RESULTS.has(result) && !MAKES_JSON.test(body)) return keys;
   for (const m of text.matchAll(/\bas\s+"?([a-z_][a-z0-9_]*)"?/gi)) if (!SQL_TYPES.has(m[1].toLowerCase())) keys.add(m[1]);
   return keys;
 }
@@ -416,8 +428,8 @@ export function callProblems(calls, before, after, { label, onlyAfter = false, l
     const lostCols = new Set(was.flatMap(resultColumns));
     for (const c of now.flatMap(resultColumns)) lostCols.delete(c);
     for (const c of lostCols) if (reads(c)) problems.push(`${label} reads ${name}'s result column ${c}, which the new schema drops`);
-    const lostKeys = new Set(was.flatMap((f) => [...answerKeys(f.body)]));
-    for (const f of now) for (const k of answerKeys(f.body)) lostKeys.delete(k);
+    const lostKeys = new Set(was.flatMap((f) => [...answerKeys(f)]));
+    for (const f of now) for (const k of answerKeys(f)) lostKeys.delete(k);
     for (const k of lostKeys) if (reads(k)) problems.push(`${label} reads ${name}'s answer key ${k}, which the new schema no longer answers`);
   }
   for (const t of calls.surface.tables) {

@@ -9,6 +9,9 @@
 // checked" and calls no feed quiet that was not already, and a computer with a wrong clock is not
 // warned.
 //
+// A feed that has never written is quiet from the moment the warning was chosen: the key may be wrong
+// or the other system never started, and that is when the operator most needs telling.
+//
 // A connector's agent (migration 0104) moves the same time when its values change, but not when
 // it reads and finds nothing new. With one in the production a long silence can be healthy, so no
 // warning is given.
@@ -49,28 +52,36 @@ export const feedUnchecked = (r: FeedReading): boolean => r.failed >= 2 || r.rea
 /** A connector whose agent writes with the feed's own stamp. */
 export const sharesFeedTime = (show: Pick<Show, 'sources'>): boolean => (show.sources ?? []).some((s) => s.kind === 'external' && !noacgReads(s));
 
+/** The warning as chosen: how long, in ms, and since when on the server's clock. A choice saved before
+ *  the time was kept counts as long ago. */
+export interface QuietLimit {
+  ms: number;
+  since: number;
+}
+
 /** The quiet time that applies, or null: off, or a time that a connector shares. */
-export const quietLimit = (show: Pick<Show, 'sources' | 'feedQuietMs'>): number | null => (show.feedQuietMs && !sharesFeedTime(show) ? show.feedQuietMs : null);
+export const quietLimit = (show: Pick<Show, 'sources' | 'feedQuietMs' | 'feedQuietSince'>): QuietLimit | null =>
+  show.feedQuietMs && !sharesFeedTime(show) ? { ms: show.feedQuietMs, since: show.feedQuietSince ?? 0 } : null;
 
 /** Whether the production uses Another system at all, so its line has something to say. */
 export const usesFeed = (show: Pick<Show, 'bindings' | 'feedQuietMs'>, reading: FeedReading | null): boolean =>
   !!reading && (reading.receivedAt !== null || !!show.feedQuietMs || Object.values(show.bindings ?? {}).some((fields) => Object.values(fields).some(isApiPath)));
 
-export function feedTone(reading: FeedReading, limit: number | null): FeedTone {
+export function feedTone(reading: FeedReading, limit: QuietLimit | null): FeedTone {
   if (reading.paused) return 'paused';
-  if (limit === null || reading.receivedAt === null || reading.readAt === null) return 'ok';
-  return reading.readAt - reading.receivedAt >= limit ? 'warn' : 'ok';
+  if (limit === null || reading.readAt === null) return 'ok';
+  return reading.readAt - (reading.receivedAt ?? limit.since) >= limit.ms ? 'warn' : 'ok';
 }
 
 /** "30 s", "2 min", "1 h". */
 export const quietWords = (ms: number): string => (ms < 60_000 ? `${Math.floor(ms / 1000)} s` : ms < 3_600_000 ? `${Math.floor(ms / 60_000)} min` : `${Math.floor(ms / 3_600_000)} h`);
 
 /** The line's words after "Another system · ". `localNow` is this computer's clock. */
-export function feedWords(reading: FeedReading, limit: number | null, localNow: number): string {
+export function feedWords(reading: FeedReading, limit: QuietLimit | null, localNow: number): string {
   const now = localNow + reading.offset;
   const { receivedAt } = reading;
   const said = receivedWords(receivedAt === null ? null : new Date(receivedAt).toISOString(), now);
   if (feedUnchecked(reading)) return receivedAt === null ? 'Not checked' : `Not checked · ${said}`;
-  if (feedTone(reading, limit) === 'warn') return `No data for ${quietWords(now - receivedAt!)}`;
+  if (feedTone(reading, limit) === 'warn') return receivedAt === null ? 'Nothing has arrived yet' : `No data for ${quietWords(now - receivedAt)}`;
   return reading.paused ? `Paused · ${said}` : said;
 }

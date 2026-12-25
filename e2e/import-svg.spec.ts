@@ -28,7 +28,7 @@
 // select them too.
 // covers: src/components/{editorFoundation/EditorFoundation,wizard/steps/FinishStep}.tsx
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { chooseNoacgAgent } from './_ai-step';
 import { finishIntoNewEditor } from './_create';
 import { lowerThirdPng } from './_png';
@@ -2526,6 +2526,13 @@ const OWNER_QUIZ = fileURLToPath(
   new URL('fixtures/svg-corpus/illustrator-owner-quiz-board-rotated.svg', import.meta.url),
 );
 
+/** Loaded is not yet shown: the stage puts a new document's values in 60 ms after its load, and
+ *  until then a long question still stands on one line. Wait for that document's own first frame. */
+async function firstFrameShown(stage: Locator) {
+  const rev = await stage.getAttribute('data-doc-rev');
+  await expect(stage).toHaveAttribute('data-doc-shown', rev!, { timeout: 20_000 });
+}
+
 // THE SURFACE THE OWNER ACTUALLY WALKS. The test above proves the fit in the EDITOR, through
 // update() - and on 2026-09-02 a walk of the same board in the WIZARD reported the opposite
 // (a short question hard left of the plate, a long one running off the board on one line) and
@@ -2559,6 +2566,7 @@ test('svg import: the question is centred and wraps in the WIZARD preview too, a
     // is in the artwork's own units, which no transform above it can move.
     await expect(stage).not.toHaveAttribute('data-doc-pending', '1', { timeout: 20_000 });
     await expect(stage).toHaveAttribute('data-doc-rev', /\d/, { timeout: 20_000 });
+    await firstFrameShown(stage);
     return frame.locator('#f0').evaluate((el) => {
       const w = window as unknown as {
         svgFitContainer: (n: Element) => Element | null;
@@ -2622,6 +2630,7 @@ test('svg import: the too-long mode answers the same however the reader got ther
   const settle = async () => {
     await expect(stage).not.toHaveAttribute('data-doc-pending', '1', { timeout: 20_000 });
     await expect(stage).toHaveAttribute('data-doc-rev', /\d/, { timeout: 20_000 });
+    await firstFrameShown(stage);
     // AND THE FACE HAS TO HAVE ARRIVED, because the fit runs TWICE and only the second pass is
     // measured against the type the design is actually drawn in. `svg.ts` ends its fit block with
     // `document.fonts.ready.then(refitSvgText)`: the first pass runs at DOMContentLoaded against

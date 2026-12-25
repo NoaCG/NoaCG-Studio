@@ -1,3 +1,4 @@
+import { said } from '../../control/practiceWords';
 import type { PinChip } from '../../control/pinChips';
 
 /**
@@ -32,7 +33,7 @@ export default function PinStrip({
           data-live={c.live || undefined}
           title={c.gone ?? undefined}
         >
-          <span className="pd-pin-dot" role="img" aria-label={c.live ? 'On air' : 'Off air'} />
+          <span className="pd-pin-dot" role="img" aria-label={c.live ? said('On air') : 'Off air'} />
           <span className="pd-pin-name">{c.name}</span>
           {c.gone ? (
             <>
@@ -47,7 +48,7 @@ export default function PinStrip({
           ) : (
             <>
               {c.play && (
-                <button type="button" className="pd-pin-play" disabled={!!c.refused} title={c.refused ?? undefined} onClick={() => onPlay(c)} data-testid="pin-play" data-sends-first>
+                <button type="button" className="pd-pin-play" disabled={!!c.refused} title={c.refused ? said(c.refused, [c.name]) : undefined} onClick={() => onPlay(c)} data-testid="pin-play" data-sends-first>
                   Play
                 </button>
               )}

@@ -50,6 +50,16 @@ export const ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH = '9e1d64da24f25';
 // interpreter-before-press-ends-loops.js the text a graphic with authored loops carried.
 export const ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH = 'becbeb2b51f44';
 export const ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH = '0995f0a224be5';
+// The interpreter emitted until a Take and a Stop ended the changes under way (#4297, #4303).
+// e2e/fixtures/interpreter-before-take-ends.js holds its text, and
+// interpreter-before-take-ends-loops.js the text a graphic with authored loops carried.
+export const ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH = '403b656204683';
+export const ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH = 'e312738af404f';
+// The interpreter emitted until endless motion went on after an output reloaded (#4355).
+// e2e/fixtures/interpreter-before-reload-motion.js holds its text, and
+// interpreter-before-reload-motion-loops.js the text a graphic with authored loops carried.
+export const ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH = '6555fe61d781a';
+export const ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH = 'fdb7c9e5e7bf4';
 
 // Frozen PR #469 interpreter for exact, source-preserving upgrades. Do not edit.
 export const ANIM_INTERPRETER_PRE_OUT_JS = `// ---- The interpreter (the same in every template — edit the DATA above instead) ----

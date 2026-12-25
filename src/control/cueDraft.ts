@@ -107,6 +107,10 @@ export interface CueDraftIo {
   /** Live values laid over a cue's own wherever it is read and sent (a running vote's counts,
    *  control/resultFollow.ts): never typed, never saved by the draft. */
   overlay?: (cueId: string) => Record<string, string> | undefined;
+  /** A practice page draws what presses changed over the cues (control/practiceLayer.ts), so what is typed over
+   *  them holds it too: which fields were typed, the text to save of a typed one, and what the store held
+   *  under one. */
+  practice?: { typed: (cueId: string, fields: readonly string[]) => void; toSave: (cueId: string, typed: CueFields) => CueFields; stored: (cueId: string, base: CueFields) => CueFields };
   /** The owed edit kept where a reload cannot drop it (model/owedCueEdit.ts): record it, read it
    *  back (null when none of a known version is there), and remove it. One per production. */
   owed: {
@@ -273,6 +277,8 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
   let recovered = false;
   let eligibility = 0;
   let authoring = 0;
+  /** What a save of the draft writes, judged as it is handed over. */
+  const savedOf = (d: DraftPart): CueFields => io.practice?.toSave(d.cueId, fieldsOf(d)) ?? fieldsOf(d);
   const copyOf = (d: DraftPart): CueFields => ({ ...fieldsOf(d), values: { ...d.values } });
   const releaseCommit = (id: DraftCommitId, account: string | null) => {
     const canRelease = () => io.commit?.account() === account && !!io.commit?.unused(id.stream);
@@ -317,9 +323,12 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
   };
   /** A tracked typing is recovered over its committed save's text or its first text, or over a text
    *  a write not its own moved a saved text to (`rebased`); any other over every text listed. */
-  const bases = () => !startedFrom ? []
-    : startedFrom.stream ? [startedFrom.original, ...startedFrom.texts.filter(entry => entry.moved).map(entry => entry.text)]
-      : startedFrom.texts.map(entry => entry.text);
+  const bases = () => {
+    if (!startedFrom) return [];
+    const { cueId, stream, original, texts } = startedFrom;
+    const held = stream ? [original, ...texts.filter(entry => entry.moved).map(entry => entry.text)] : texts.map(entry => entry.text);
+    return io.practice ? held.map(text => io.practice!.stored(cueId, text)) : held;
+  };
   const textOf = (cue: CueRecord): CueFields => ({ label: cue.label, note: cue.note ?? null, values: { ...cue.values } });
   const refreshOwn = (cueId: string) => {
     const owed = recorded !== null && io.owed.read();
@@ -395,7 +404,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     let confirmedByReceipt = false;
     let handedOver: Promise<boolean>;
     try {
-      handedOver = io.writeCue(d.cueId, fieldsOf(d), undefined, cue => {
+      handedOver = io.writeCue(d.cueId, savedOf(d), undefined, cue => {
         confirmedByReceipt = true;
         confirmed(write, cue);
         forgetCommitted(commit);
@@ -442,7 +451,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
   const retain = (hiding = false) => {
     const d = part.get();
     if (!d || !io.canWrite()) return;
-    const fields = fieldsOf(d);
+    const fields = savedOf(d);
     const queued = out?.draft === d && io.hasUnstoredDraft?.(d.cueId, fields);
     if (!pending && !queued && !(hiding && out?.draft === d)) return;
     // Recorded where a reload cannot drop it: the store's write may still be committing when the
@@ -513,6 +522,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       io.editing(editGroup(cue.id, patch), continuing ? null : cue);
       const base: DraftPart = continuing ? d : { cueId: cue.id, label: cue.label, note: cue.note ?? '', values: { ...cue.values } };
       if (base !== d) started(base);
+      io.practice?.typed(cue.id, Object.keys(patch.values ?? {}));
       // Set before the timer, so a flush in this same tick sees the edit.
       const next = { ...base, ...patch, values: { ...base.values, ...(patch.values ?? {}) } };
       const stream = startedFrom?.stream;

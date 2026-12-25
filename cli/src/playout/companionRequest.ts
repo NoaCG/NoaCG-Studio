@@ -20,7 +20,6 @@ const usage = (message: string) => new CompanionError(message, 'usage');
  *  stores it the same way. */
 export const companionText = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-
 function readPlace(raw: unknown): CompanionPlaceWire {
   const p = (raw ?? {}) as Record<string, unknown>;
   const whole = (v: unknown, from: number, to: number) => typeof v === 'number' && Number.isInteger(v) && v >= from && v <= to;
@@ -59,4 +58,20 @@ export function readCompanionLook(raw: Record<string, unknown>): { address: stri
 export function readCompanionPage(raw: Record<string, unknown>): { address: string; page: number } {
   readAddress(raw.address);
   return { address: raw.address as string, page: readPlace({ page: raw.page, row: 0, column: 0 }).page };
+}
+
+const placeName = (p: CompanionPlaceWire) => `page ${p.page}, row ${p.row}, column ${p.column}`;
+
+export const noButton = (p: CompanionPlaceWire) => new CompanionError(`Companion has no button at ${placeName(p)}. Nothing was pressed.`, 'refused');
+
+/** Why this is no longer the button the cue was made for, from what is at its place now and what its
+ *  page is called, or null when it is. */
+export function wrongButton(p: CompanionPressWire, button: { text: string } | null, pageName: string | null): CompanionError | null {
+  const wanted = companionText(p.name ?? '');
+  if (pageName === null) return new CompanionError(`Companion has no page ${p.page}. Nothing was pressed.`, 'refused');
+  if (pageName !== companionText(p.pageName)) return new CompanionError(`Page ${p.page} in Companion is now “${pageName}”, not “${companionText(p.pageName)}”. Nothing was pressed.`, 'refused');
+  if (!button) return noButton(p);
+  if (p.name === undefined || button.text === wanted) return null;
+  const is = (text: string) => (text ? `“${text}”` : 'a button without text');
+  return new CompanionError(`The button at ${placeName(p)} in Companion is now ${is(button.text)}, not ${is(wanted)}. Nothing was pressed.`, 'refused');
 }
