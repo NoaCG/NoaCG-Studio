@@ -37,9 +37,10 @@ import { rs01 } from '/src/templates/competition/results/rs01.ts';
 import { br01 } from '/src/templates/competition/results/br01.ts';
 import { tt01 } from '/src/templates/competition/results/tt01.ts';
 import { ss21 } from '/src/templates/startingSoon/ss21.ts';
+import { tk01 } from '/src/templates/tickers/tk01.ts';
 
 const q = new URLSearchParams(location.search);
-const variants = { lt01, st01, rs01, br01, tt01, ss21 };
+const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01 };
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.
 const keys = q.get('designs') ? q.get('designs').split(',') : Array.from({ length: Number(q.get('n') || 1) }, () => 'lt01');
 const graphics = [];
