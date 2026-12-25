@@ -29,8 +29,8 @@ const { compileBinding } = await load('src/templates/importedDesign/behaviour.ts
 const { parseBehaviourData } = await load('src/blocks/behaviourData.ts');
 
 /** The Debate Floor engine's bytes (sha256 of `debateFloorRuntimeJs()`): TL6's at d69fa42, plus the
- *  guard against an overtaken call (#2731) and against docking a penalty the wire has docked (#2914). */
-const BUILT_IN_ENGINE = '24c7ac6e0517e93e7e1aba967e7a7a9af9fb903261a141fc6a1e5283dc7c85bd';
+ *  guard against an overtaken call (#2731) and against docking a penalty the wire has docked (#2914) or a snap repeats (#4354). */
+const BUILT_IN_ENGINE = 'e89294f667aa23736b7229f7770e2d28470d957ad5eea0f8a45f4ce4bf068819';
 
 const artwork = [
   { field: 'f0', ftype: 'textfield', title: 'Debater A', value: 'Maya' },
