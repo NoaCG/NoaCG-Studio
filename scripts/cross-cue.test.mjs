@@ -421,6 +421,7 @@ for (const [what, file, hash, loopsHash, added] of [
   ['a snap ended the presses still waiting to run (#2267)', 'interpreter-before-press-ends', legacy.ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, legacy.ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, 'without a machine no group holds it'],
   ['a Take and a Stop ended the changes under way (#4297, #4303)', 'interpreter-before-take-ends', legacy.ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH, legacy.ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH, 'function noacgEndPresses'],
   ['endless motion went on after an output reloaded (#4355)', 'interpreter-before-reload-motion', legacy.ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH, legacy.ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH, 'var reached = {}'],
+  ['a reset kept the style attributes a design places its parts with (#4457)', 'interpreter-before-own-inline', legacy.ANIM_INTERPRETER_BEFORE_OWN_INLINE_HASH, legacy.ANIM_INTERPRETER_BEFORE_OWN_INLINE_LOOPS_HASH, 'noacgPutInlineBack'],
 ]) test(`a graphic saved before ${what} upgrades once, with the capabilities it had`, () => {
   const recorded = name => readFileSync(path.join(root, 'e2e/fixtures', name), 'utf8').replace(/\r\n/g, '\n').trim();
   const before = recorded(`${file}.js`), beforeLoops = loopsHash && recorded(`${file}-loops.js`);
