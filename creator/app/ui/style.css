@@ -29,6 +29,10 @@ header { flex: none; height: 48px; display: flex; align-items: center; gap: 8px;
 header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #home { padding: 4px 8px 4px 4px; }
 #notice { flex: none; padding: 8px 16px; background: var(--amber-ground); border-bottom: 1px solid var(--amber-edge); }
+#release { flex: none; display: flex; align-items: center; gap: 12px; padding: 5px 16px; border-bottom: 1px solid var(--line); color: var(--mid); font-size: 13px; }
+#release button { padding: 3px 10px; }
+#release.bad { background: var(--amber-ground); border-bottom-color: var(--amber-edge); color: var(--text); }
+#version { color: var(--dim); }
 
 #projects { flex: 1; overflow: auto; width: min(560px, 100%); margin: 0 auto; padding: 56px 20px 32px; display: flex; flex-direction: column; gap: 20px; align-items: flex-start; }
 #new { display: flex; gap: 8px; width: 100%; }
@@ -221,7 +225,8 @@ h2 { font-size: 14px; font-weight: 600; }
 #news small { display: block; color: var(--dim); font-weight: 400; }
 #news .good { color: var(--green); } #news .bad { color: var(--red); } #news .ask { color: var(--amber); }
 #news svg { margin-top: 3px; display: block; }
-#options #toprivacy { margin: 14px 0 0 -13px; }
+#options #toprivacy { margin-left: -13px; }
+#options > .row:last-child { margin-top: 14px; }
 #privacy { margin: auto; width: min(560px, calc(100vw - 80px)); max-height: calc(100vh - 80px); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--mid); font-size: 13.5px; line-height: 1.5; }
 #privacy h2, #privacy h3 { color: var(--text); }
 #privacy h3 { margin: 14px 0 0; font-size: 13.5px; font-weight: 600; }

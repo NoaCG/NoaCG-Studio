@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { name as nameProgram } from './icon.mjs';
+import { licences } from './licences.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const target = process.argv[2] && path.resolve(process.argv[2]);
@@ -26,6 +28,8 @@ execFileSync(process.execPath, [path.join(installer, 'install.js')], { stdio: 'i
 fs.cpSync(path.join(installer, 'dist'), target, { recursive: true });
 fs.rmSync(installer, { recursive: true, force: true });
 fs.renameSync(path.join(target, 'electron.exe'), path.join(target, 'NoaCG Creator.exe'));
+nameProgram(path.join(target, 'NoaCG Creator.exe'), JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version);
+fs.renameSync(path.join(target, 'LICENSE'), path.join(target, 'LICENSE.electron.txt'));
 fs.rmSync(path.join(target, 'resources', 'default_app.asar'), { force: true });
 
 const app = path.join(target, 'resources', 'app');
@@ -53,6 +57,10 @@ for (const name of ['koffi', '@koromix/koffi-win32-x64']) {
 fs.rmSync(scratch, { recursive: true, force: true });
 // Links, which a zip for Windows cannot hold.
 fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });
+fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
+fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));
+// Descriptions of types and maps to sources never run, and they are half of all files.
+for (const file of fs.readdirSync(path.join(app, 'node_modules'), { recursive: true })) if (/\.(d\.[cm]?ts|map)$/.test(file)) fs.rmSync(path.join(app, 'node_modules', file));
 
 fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   'NoaCG Creator, a trial version',

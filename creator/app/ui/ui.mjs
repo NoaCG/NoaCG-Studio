@@ -724,7 +724,7 @@ function drawAgents() {
   const needed = view.agents.length > 0 && !view.agent && !view.project;
   by('agents').classList.toggle('needed', needed);
   // Without one nothing can start, so it stands on the first screen then.
-  if (needed !== by('needed').contains(by('agents'))) { if (needed) by('needed').append(by('agents')); else by('toprivacy').before(by('agents')); }
+  if (needed !== by('needed').contains(by('agents'))) { if (needed) by('needed').append(by('agents')); else by('heard').before(by('agents')); }
   if (fresh('settings', view.agents, needed, signing)) by('agents').replaceChildren(
     ...(needed ? [make('h2', {}, 'Install one of these to start')] : []),
     ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', { class: !one.problem && one.signedIn === true ? 'good' : '' }, !one.problem && one.signedIn === true && icon(CHECK), signing === one.id ? GO_ON : one.problem ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && one.signedIn !== true && signInButton(one.id))),
@@ -755,6 +755,12 @@ function draw() {
   const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
   by('notice').textContent = notice ?? '';
+  by('version').textContent = `Version ${view.version}`;
+  const { newer, withdrawn } = view.release;
+  by('release').hidden = !newer && !withdrawn;
+  by('release').classList.toggle('bad', withdrawn);
+  by('release').querySelector('span').textContent = withdrawn ? `This version, ${view.version}, was withdrawn because of a fault.` : `Version ${newer} is ready.`;
+  by('getnewer').textContent = newer ? 'Get it' : 'Read more';
   if (!project) {
     drawProjects();
     drawMaterial(view, null);
@@ -856,6 +862,7 @@ by('goback').addEventListener('click', goBack);
 by('folder').addEventListener('click', () => act('folder'));
 for (const what of ['messages', 'sounds']) by(what).addEventListener('change', ({ target }) => { if (what === 'sounds' && target.checked) sound('done'); void act('news', what, target.checked); });
 by('toprivacy').addEventListener('click', () => by('privacy').showModal());
+for (const what of ['getnewer', 'report']) by(what).addEventListener('click', () => act(what));
 by('datafolder').addEventListener('click', () => act('datafolder'));
 by('new').addEventListener('submit', (event) => { event.preventDefault(); const name = by('name').value; by('name').value = ''; void act('create', name); });
 /** Studio's keys. The space bar plays, and takes off what is on air. */

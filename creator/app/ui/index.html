@@ -17,6 +17,7 @@
   <button id="settings" class="quiet" title="Settings"><svg viewBox="0 0 16 16"><path d="M6.33 1.30 9.67 1.30 9.78 3.11 10.20 3.29 11.55 2.09 13.91 4.45 12.71 5.80 12.89 6.22 14.70 6.33 14.70 9.67 12.89 9.78 12.71 10.20 13.91 11.55 11.55 13.91 10.20 12.71 9.78 12.89 9.67 14.70 6.33 14.70 6.22 12.89 5.80 12.71 4.45 13.91 2.09 11.55 3.29 10.20 3.11 9.78 1.30 9.67 1.30 6.33 3.11 6.22 3.29 5.80 2.09 4.45 4.45 2.09 5.80 3.29 6.22 3.11ZM8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z"/></svg><span>Settings</span></button>
 </header>
 <div id="notice" role="status" hidden></div>
+<div id="release" role="status" hidden><span></span><button id="getnewer"></button></div>
 <main id="projects" hidden>
   <form id="new"><input id="name" placeholder="Name of a new project" aria-label="Name of a new project" maxlength="80" required><button class="first">Create</button></form>
   <ul id="list"></ul>
@@ -88,7 +89,7 @@
   <form method="dialog" class="row"><h2>Settings</h2><span class="space"></span><button class="quiet">Close</button></form>
   <section id="agents" aria-label="Agents"></section>
   <section id="heard" aria-label="When an agent is done or waits"><h3>When an agent is done or waits</h3><label><input type="checkbox" id="messages">Show a message</label><label><input type="checkbox" id="sounds">Play a sound</label></section>
-  <button type="button" id="toprivacy" class="quiet">Privacy</button>
+  <div class="row"><button type="button" id="toprivacy" class="quiet">Privacy</button><button type="button" id="report" class="quiet">Report a problem</button><span class="space"></span><small id="version"></small></div>
 </dialog>
 <dialog id="privacy" aria-label="Privacy">
   <form method="dialog" class="row"><h2>Privacy</h2><span class="space"></span><button class="quiet">Close</button></form>
@@ -96,6 +97,7 @@
   <p>Your messages go to the company behind the agent you chose: Anthropic for Claude Code, OpenAI for Codex, Google for Antigravity. So do the files that the agent reads, what you add to a message, and pictures of your graphics. It happens under your own agreement with that company, and your settings there decide what it keeps.</p>
   <p>An agent can also read other files on this computer and look things up on the web when it needs to.</p>
   <p>Creator checks each graphic with a page that it loads from noacg.studio. The check runs on this computer and sends nothing of the graphic. The pictures of the templates come from there too, and Add to Studio asks there about your productions. A graphic goes there only when you press the button that adds it.</p>
+  <p>At each start Creator reads the public list of its versions from GitHub, to tell you about a newer one.</p>
   <p>A Google Sheet, or a typeface that you choose, is read from Google.</p>
   <p>Creator collects no statistics and stores no passwords or keys. The agents and the NoaCG tool keep their own sign-ins.</p>
   <h3>What stays on this computer</h3>

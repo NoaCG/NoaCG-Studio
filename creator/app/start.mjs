@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { agentEnv, AGENTS, readSignedIn } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
+import { askForNewer, PAGE } from '../src/newer.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
@@ -122,9 +123,11 @@ export async function start(options = {}) {
     ...options.bench,
     onChange: tell,
   });
+  const version = options.version ?? app.getVersion();
+  let release = { newer: null, withdrawn: false };
   const view = async () => {
     const now = await bench.view();
-    return { ...now, ...material.also(now), ...studio.also(), choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
+    return { ...now, version, release, ...material.also(now), ...studio.also(), choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
   };
 
   const frame = (name) => {
@@ -168,6 +171,8 @@ export async function start(options = {}) {
     remove: (graphic) => bench.removeGraphic(String(graphic)),
     keepversion: (graphic) => bench.keepVersion(String(graphic)),
     datafolder: () => shell.openPath(data),
+    getnewer: () => shell.openExternal(PAGE),
+    report: () => shell.openExternal(`${PAGE}#report`),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(new URL(url).href) : undefined),
@@ -252,5 +257,7 @@ export async function start(options = {}) {
   await window.loadURL(`${ORIGIN}/`);
   window.show();
   void bench.findAgents();
+  // Only a packaged program is a version that was released.
+  if (app.isPackaged || options.newer) void (options.newer ?? askForNewer)(version).then((found) => { release = found; tell(); });
   return { window, bench };
 }
