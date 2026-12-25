@@ -12,6 +12,17 @@ internal names.
 
 ## Unreleased
 
+## 0.17.0 - 2026-12-25
+
+This version makes an agent's rehearsal of your show easier to trust: it reads what is on screen
+instead of guessing, and tells you what to set back before the show.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+
+What is new:
+
 - **A graphic can have several clocks that survive a reload.** Before, NoaCG's output kept the start
   time of one clock per graphic. A shot clock or a penalty clock now names the events that start,
   stop and reset it on its element; `noacg docs contract` shows how.
