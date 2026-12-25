@@ -676,7 +676,8 @@ function draw() {
   const others = view.runs.filter(({ here, work }) => project && !here && work);
   if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
   drawAgents();
-  for (const what of ['messages', 'sounds']) by(what).checked = view[what];
+  // Only when it changed: an older view can still come right after a press.
+  for (const what of ['messages', 'sounds']) if (fresh(what, view[what])) by(what).checked = view[what];
   const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
   by('notice').textContent = notice ?? '';
