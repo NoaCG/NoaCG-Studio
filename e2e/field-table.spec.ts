@@ -134,7 +134,7 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   await panel.locator('#live').uncheck();
   await list.getByLabel('Home, row 2').fill('New');
   await panel.getByRole('button', { name: '⚡ Add line' }).click();
-  expect((await sent()).at(-1)).toMatchObject({ payload: { f9: 'F |  | \nFinal' } });
+  expect((await sent()).at(-1)).toMatchObject({ payload: { f9: 'F |  |\nFinal' } });
   await expect(list.getByLabel('Home, row 2')).toHaveValue('Final');
   await expect(list.getByLabel('Home, row 3')).toHaveValue('New');
   await expect(list.locator('tbody tr')).toHaveCount(4);
