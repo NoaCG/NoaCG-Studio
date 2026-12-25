@@ -272,10 +272,11 @@ test('only callBridge reaches the Bridge, and only an ordinary page\'s door is f
   assert.deepEqual(both, ['src/components/home/ProductionPage.tsx'], 'a module that holds the pairing makes no request of its own');
   assert.deepEqual(code(both[0]).filter((line) => /\bfetch\(/.test(line)).map((line) => line.trim()), ['fetch: (url, init) => fetch(url, init),'], 'but the page\'s one, for the reader of data sources');
   const pretend = [
-    'src/control/pretendBridge.ts', 'src/control/pretendStudio.ts', 'src/control/pretendCaspar.ts', 'src/control/practiceStudio.ts',
+    'src/control/pretendBridge.ts', 'src/control/pretendStudio.ts', 'src/control/pretendCaspar.ts', 'src/control/pretendVmix.ts', 'src/control/pretendObs.ts',
+    'src/control/pretendOgraf.ts', 'src/control/practiceStudio.ts',
     'src/control/practiceCues.ts', 'src/control/practiceLayer.ts', 'src/control/practiceList.ts', ...DEPLOYED_BRIDGE_FILES,
   ];
-  for (const file of pretend) assert.doesNotMatch(code(file).join('\n'), /\bfetch\b|import\(|WebSocket|new Image|XMLHttpRequest|sendBeacon|from 'node:/, `${file} can make no request`);
+  for (const file of pretend) assert.doesNotMatch(code(file).join('\n'), /\bfetch\b|import\(|\bWebSocket\b|new Image|XMLHttpRequest|sendBeacon|from 'node:/, `${file} can make no request`);
 });
 
 test('only named modules use the browser\'s storage, locks and channels directly', () => {

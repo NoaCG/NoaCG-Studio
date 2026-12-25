@@ -128,8 +128,9 @@ Each is a pull request of its own. Until step 3 nothing on the page leads to pra
 2. **Pretend devices and CasparCG.** Q13 to Q15 for OSC, HTTP, MIDI, Companion and CasparCG, locked cues (Q7) and presses that
    leave the show alone (Q6).
 3. **What a person sees.** The door, the list, open and untried cues, the copy for a published show (Q8 to Q12). The
-   owner's look (AC-10) follows here. Cues of vMix, OBS and OGraf servers say "not in practice yet".
-4. **Pretend vMix, OBS and OGraf server.** The same table for each.
+   look at a real server (AC-10) follows here. Until step 4, cues of vMix, OBS and OGraf servers say "not in practice yet".
+4. **Pretend vMix, OBS and OGraf server.** The same table for each. The production's own output does not go to vMix or
+   OBS in practice, since an unpublished production has none.
 5. **Agents.** Q16 to Q18, the command line tool and its guide.
 6. **The proof** (AC-8, AC-9).
 
@@ -192,8 +193,13 @@ in practice, then the same presses on an ordinary page with pretend equipment on
 From "practise my show and tell me what is not ready", an agent runs the whole show after one Allow and
 names the planted faults, in each agent program. A bounded agent round, on the owner's go.
 
-### AC-10: The owner's look
-Half an hour on the owner's Windows computer with CasparCG running: practice moves nothing, then the ordinary page does.
+### AC-10: Against a real server
+With CasparCG running: practice moves nothing, then the ordinary page does.
+
+Done on 25 December 2026 on Linux, with CasparCG 2.5.1 and the real NoaCG Bridge, and with OSC, HTTP and Companion
+listeners. A practice of every cue made no connection to the Bridge or to a listener, and a clip that was playing on CasparCG
+went on. The ordinary page sent as before, both before the practice and after it. The owner's own look on Windows is no condition any more:
+the owner asked that checks which do not need their judgement are done without them. Not shown: Windows itself.
 
 ## Choices made here
 

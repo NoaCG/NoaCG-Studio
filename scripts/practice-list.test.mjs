@@ -9,6 +9,8 @@ import './lib/tsResolve.mjs';
 
 const { createPracticeList, deviceRow, listText, serverRows } = await import('../src/control/practiceList.ts');
 const { practiceWords, said } = await import('../src/control/practiceWords.ts');
+const { ografCueIdentity } = await import('../src/control/ografCues.ts');
+const { vmixCueIdentity } = await import('../src/control/serverState.ts');
 const { pretendStudio } = await import('../src/control/pretendStudio.ts');
 const { oscRequest } = await import('../src/control/oscSend.ts');
 const { httpRequest } = await import('../src/control/httpSend.ts');
@@ -66,6 +68,7 @@ test('a MIDI message and a Companion press are listed as what leaves', async () 
 
 test('a clip\'s row says its file, place and settings, and an Out names the cue it takes off', async () => {
   const show = {
+    id: 's',
     cues: [{ id: 'a', label: 'Opening film' }, { id: 'b', label: 'Report' }],
     playoutItems: [{ id: 'i', kind: 'media', name: 'OPENER', mediaKind: 'movie', frames: 500, fps: 25 }, { id: 'j', kind: 'media', name: 'REPORT', mediaKind: 'movie' }],
   };
@@ -74,7 +77,7 @@ test('a clip\'s row says its file, place and settings, and an Out names the cue 
   const rowOf = serverRows();
   const run = async (action) => {
     const { left, reply } = await wire('/act', { target, action }, show);
-    return { line: left.map((l) => l.line).join('\n'), row: rowOf(target.host, action, show, reply.ok ? undefined : reply.error.detail) };
+    return { line: left.map((l) => l.line).join('\n'), row: rowOf(target, action, show, reply.ok ? undefined : reply.error.detail) };
   };
   const film = await run({ verb: 'take', item: { kind: 'media', name: 'OPENER' }, slot, cueId: 'a', playback: { end: 'loop', gain: 0.5 } });
   assert.match(film.line, /2-10 .*OPENER.*LOOP/);
@@ -92,14 +95,47 @@ test('a clip\'s row says its file, place and settings, and an Out names the cue 
   assert.deepEqual([both.row.cueIds, both.row.what, both.row.notes], [['a', 'b'], 'Play OPENER, then REPORT, clears at its end', ['REPORT: length not known, 10 s here']]);
 
   // Play next switched on while a clip plays: what follows it is tried, and the layer holds both.
-  rowOf('127.0.0.1', { verb: 'take', item: { kind: 'media', name: 'OPENER' }, slot, cueId: 'a' }, show);
-  const then = rowOf('127.0.0.1', { verb: 'ending', slot, item: { kind: 'media', name: 'OPENER' }, then: [{ item: { kind: 'media', name: 'REPORT' }, cueId: 'b', media: { kind: 'movie', seconds: 10 } }] }, show);
+  rowOf(target, { verb: 'take', item: { kind: 'media', name: 'OPENER' }, slot, cueId: 'a' }, show);
+  const then = rowOf(target, { verb: 'ending', slot, item: { kind: 'media', name: 'OPENER' }, then: [{ item: { kind: 'media', name: 'REPORT' }, cueId: 'b', media: { kind: 'movie', seconds: 10 } }] }, show);
   assert.deepEqual([then.cue, then.cueIds, then.what], ['Opening film', ['a', 'b'], 'Then play REPORT']);
-  assert.equal(rowOf('127.0.0.1', { verb: 'out', slot }, show).cue, 'Opening film, Report');
+  assert.equal(rowOf(target, { verb: 'out', slot }, show).cue, 'Opening film, Report');
 
   const refused = await run({ verb: 'ending', slot, item: { kind: 'media', name: 'OPENER' }, playback: { end: 'loop' } });
   assert.equal(refused.line, '');
   assert.ok(refused.row.refused, 'the Bridge changes the ending only of a clip it started');
+});
+
+test('a cue on vMix, OBS or an OGraf server is listed as what leaves', async () => {
+  const place = { rendererId: 'r', rendererName: 'Studio A', renderTarget: { layerId: '2' }, targetName: 'Layer 2' };
+  const show = {
+    id: 's',
+    cues: [{ id: 'a', sourceId: 'v', label: 'Film' }, { id: 'b', sourceId: 'o', label: 'Vote' }, { id: 'c', sourceId: 'g', label: 'Strap' }],
+    playoutItems: [
+      { id: 'v', adapter: 'vmix', kind: 'media', name: 'film.mp4', mediaKind: 'movie', layer: 0 },
+      { id: 'o', adapter: 'obs', kind: 'template', name: 'Map vote', layer: 0, obs: { scene: 'Game', source: 'Vote' } },
+      { id: 'g', adapter: 'ograf', kind: 'template', name: 'strap', layer: -1, ograf: { ...place, manifest: { id: 'strap', name: 'Strap', stepCount: 1 } } },
+    ],
+  };
+  const rowOf = serverRows();
+  const studio = pretendStudio({ show: () => show, wait: () => new Promise(() => {}), leaves: (what) => left.push(what) });
+  let left = [];
+  const run = async (target, action) => {
+    left = [];
+    const { reply } = await studio.ask('/act', { target, action });
+    return rowOf(target, action, show, reply.ok ? undefined : reply.error.detail);
+  };
+  const vmix = await run({ adapter: 'vmix' }, { verb: 'take', slot: { adapter: 'vmix', player: 'clips' }, item: { kind: 'media', name: 'film.mp4' }, cueId: vmixCueIdentity('s', 'a', 'v') });
+  assert.deepEqual(vmix, { cueIds: ['a'], cue: 'Film', to: 'vMix, NoaCG Clips', what: 'Play film.mp4', notes: ['Length not known, 10 s here'] });
+  assert.ok(left.some(({ line }) => /ListAdd.*film\.mp4/.test(line)));
+  const obs = await run({ adapter: 'obs' }, { verb: 'take', slot: { adapter: 'obs', scene: 'Game', source: 'Vote' }, item: { kind: 'template', name: 'Map vote' }, data: { f0: 'Ada' }, cueId: 'b' });
+  assert.deepEqual(obs, { cueIds: ['b'], cue: 'Vote', to: 'OBS, scene Game, source Vote', what: 'Play Map vote, f0: Ada', notes: [] });
+  assert.ok(left.some(({ type, data }) => type === 'SetSceneItemEnabled' && data.sceneName === 'Game' && data.sceneItemEnabled));
+  const server = { adapter: 'ograf', baseUrl: 'http://10.0.0.7:8080' };
+  const slot = { adapter: 'ograf', rendererId: 'r', renderTarget: { layerId: '2' } };
+  const ograf = await run(server, { verb: 'take', slot, item: { kind: 'template', name: 'strap' }, data: { on: true }, cueId: ografCueIdentity('s', 'c', 'g') });
+  assert.deepEqual(ograf, { cueIds: ['c'], cue: 'Strap', to: 'OGraf server http://10.0.0.7:8080, Studio A · Layer 2', what: 'Play strap, on: true', notes: [] });
+  assert.deepEqual(left.map(({ path }) => path.split('/').at(-1)), ['clear', 'load', 'playAction']);
+  assert.deepEqual((({ cue, what }) => [cue, what])(await run(server, { verb: 'clear', slot })), ['Strap', 'Clear the place']);
 });
 
 test('a refused press is listed once, with its reason', async () => {
@@ -152,5 +188,8 @@ test('nothing in a practice reads as on air or sent, and an ordinary page\'s wor
   assert.equal(practiceWords('SENT 14:02:31'), 'TRIED');
   assert.equal(practiceWords('Take of Lights was not sent: Lighting desk has no address yet.'), 'Take of Lights would not be sent: Lighting desk has no address yet.');
   assert.equal(practiceWords('✓ Lights: OSC sent to Lighting desk'), '✓ Lights: OSC tried on Lighting desk');
+  // Nothing answered and nothing was pressed.
+  assert.equal(practiceWords('✓ Marker: 10.0.0.6:8080 answered 200'), '✓ Marker: tried on 10.0.0.6:8080');
+  assert.equal(practiceWords('Companion pressed "WIDE". It does not say whether the device obeyed.'), 'Companion would press "WIDE".');
   assert.equal(practiceWords('✓ Take: SENT OFF and on air.mov, 2 of 2 on air', ['SENT OFF', 'on air.mov', 'Lights']), '✓ Take: SENT OFF and on air.mov, 2 of 2 up', 'the user\'s own names stay');
 });

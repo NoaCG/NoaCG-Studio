@@ -210,7 +210,7 @@ function normalized(s: PlayoutSettings): PlayoutSettings {
   return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}) };
 }
 
-/** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/server.ts). */
+/** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/action.ts). */
 export const OBS_NAME_MAX = 256;
 
 function obsName(value: unknown): value is string {
@@ -231,9 +231,9 @@ export function loadPlayoutSettings(): PlayoutSettings {
   try {
     const kept = readPlayoutSettings(localStorage.getItem(STORE_KEY));
     // A practice page works on the studio's channels with a pretend pairing. The real token goes no
-    // further than this line, and nothing waits for the real Bridge. Where no server is set up, the
-    // pretend one stands at the usual address, so clips can be practised at home.
-    return practised === null ? kept : { ...kept, host: kept.host.trim() || PLAYOUT_DEFAULTS.host, agentUrl: PRETEND_ADDRESS, agentToken: PRETEND_TOKEN, studioPending: undefined };
+    // further than this line, and nothing waits for the real Bridge. Where a system is not set up, the
+    // pretend one stands at the usual address, so its cues can be practised at home.
+    return practised === null ? kept : { ...kept, host: kept.host.trim() || PLAYOUT_DEFAULTS.host, obs: kept.obs ?? { scene: 'Practice' }, ograf: kept.ograf ?? { baseUrl: 'http://127.0.0.1:8080' }, agentUrl: PRETEND_ADDRESS, agentToken: PRETEND_TOKEN, studioPending: undefined };
   } catch {
     return { ...PLAYOUT_DEFAULTS };
   }

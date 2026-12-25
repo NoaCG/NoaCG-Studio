@@ -53,7 +53,7 @@ import { obsSetUp } from '../../control/obsCues';
 import { ografAirWords, ografSetUp, ografSure, ografUpAt } from '../../control/ografCues';
 import { isOgrafItem, ografGraphicName, ografPlaceName } from '../../model/ografItem';
 import type { LiveCueMap } from '../../control/hostedControl';
-import { notInPractice, serverCueOffRefusal } from '../../control/takeBlockers';
+import { serverCueOffRefusal } from '../../control/takeBlockers';
 import { serverCueLive, THROUGH_END, type ThroughRole } from '../../control/serverPlayout';
 import type { ServerOwnership, ServerTiming, StorePart } from '../../control/serverPlayoutStore';
 import { namesItem } from '../../control/serverState';
@@ -815,17 +815,17 @@ export default function CueRundown({
     } },
     { id: 'production-new-graphic', label: 'New graphic…', help: 'Create a graphic using this production’s look.', disabled: false, footer: true, run: createGraphic },
     { id: 'add-pictures', label: 'Upload image…', help: `PNG/JPG graphics, up to ${MAX_PICTURES}.`, disabled: false, footer: true, run: () => pictureInput.current?.click() },
-    // A practice page's pretend server has only the files the show names already.
-    ...(casparOn && practised === null ? [
+    // A practice page's pretend systems have only what the show names already.
+    ...(practised !== null ? [] : casparOn ? [
       { id: 'add-from-server', label: 'CasparCG files…', help: playoutConfigured(playoutSettings) ? undefined : 'Set up NoaCG Bridge in Playout settings.', disabled: !playoutConfigured(playoutSettings), footer: true, run: () => openMedia() },
       { id: 'add-audio', label: 'Audio / effect…', help: 'A sound-only cue on its own audio layer.', disabled: !playoutConfigured(playoutSettings), footer: false, run: () => openMedia('audio') },
     ] : vmixMediaReady ? [
       { id: 'add-from-vmix', label: 'From vMix…', help: undefined, disabled: false, footer: true, run: () => openMedia() },
     ] : []),
-    ...(obsReady ? [
+    ...(obsReady && practised === null ? [
       { id: 'add-from-obs', label: 'From OBS…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setOgrafPickerOpen(false); setObsPickerOpen(o => !o); } },
     ] : []),
-    ...(ografReady ? [
+    ...(ografReady && practised === null ? [
       { id: 'add-from-ograf', label: 'From OGraf server…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setObsPickerOpen(false); setOgrafPickerOpen(o => !o); } },
     ] : []),
     { id: 'add-osc', label: 'OSC cue', help: 'Sends one message to a lighting desk or show controller on Take.', disabled: false, footer: false, run: () => {
@@ -1428,8 +1428,6 @@ export default function CueRundown({
                 <span className="pd-tag miss" title={said(miss)} aria-label={said(`Not taken: ${miss}`)} data-testid="cue-take-miss">
                   NOT TAKEN
                 </span>
-              ) : adapterOff && practised !== null && notInPractice(playoutItem) ? (
-                <span className="pd-tag off pd-tag--two-line" title={adapterOff} data-testid="cue-not-in-practice">Not in practice yet</span>
               ) : adapterOff && ografItem ? (
                 <span className="pd-tag off" title={adapterOff} data-testid="cue-ograf-off">{ografReady ? 'No place' : 'Not set up'}</span>
               ) : adapterOff ? (
