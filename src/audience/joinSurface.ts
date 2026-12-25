@@ -34,10 +34,19 @@ export interface JoinSurfaceClient {
   upvote?(questionId: string): Promise<SubmitResult>;
 }
 
+/** How often a phone asks, in ms: the one place to change it. Phones are most of a show's requests
+ *  (docs/CLOUD_PLAYOUT.md, "Concurrency budget"), so `idle` decides how many shows fit at once. */
+export const JOIN_POLL = {
+  /** While a question is live, and until a first read has arrived. */
+  live: 5_000,
+  /** While none is: a new question reaches a phone up to this late. */
+  idle: 20_000,
+  /** How long after a live question a phone keeps the live pace. A quiz asks its next question
+   *  within minutes, and one open for 20 seconds must not pass a waiting phone by. */
+  afterLive: 5 * 60_000,
+} as const;
+
 export interface JoinSurfaceOptions {
-  /** How often to re-read, in ms. A jitter of up to 20% is added so a room full of phones that
-   *  all loaded at the interval bell does not arrive in one spike. */
-  pollMs?: number;
   /** Rehearsal: the studio's preview mounts with polling off and refreshes by hand. */
   poll?: boolean;
 }
@@ -253,6 +262,10 @@ export function mountJoinSurface(
   // or its revision moves on, so a pick never carries over to a question it was not made for.
   let pick: { round: string; revision: number; option: number } | null = null;
   let timer = 0;
+  // When the last read that showed a live question arrived.
+  let liveAt = -Infinity;
+  // Whether any read has arrived.
+  let answered = false;
   // What the last read gave, as text (`load`).
   let read = '';
   // The cards a viewer types into, each made once and kept across renders (`settle`), so a re-read
@@ -261,7 +274,6 @@ export function mountJoinSurface(
   const cards: Partial<Record<'compose' | 'word' | 'nickname', Fields>> = {};
   const draft = { author: '', body: '', word: '', nickname: null as string | null };
 
-  const pollMs = options.pollMs ?? 5_000;
   const polling = options.poll !== false;
 
   // ONE logo element, kept across renders: a poll rebuilds the page every few seconds, and a fresh
@@ -691,6 +703,11 @@ export function mountJoinSurface(
       // Nothing new, nothing redrawn: a button replaced under a thumb would lose its tap.
       // Compared as text: a preview may hand over the same object with new values in it.
       const text = JSON.stringify(next);
+      const before = pace();
+      answered = true;
+      if (next.state.round) liveAt = Date.now();
+      // A question just found: the wait already running may be the long one.
+      if (pace() < before) schedule();
       const same = text === read;
       read = text;
       view = next;
@@ -698,7 +715,7 @@ export function mountJoinSurface(
       if (stale) note = null;
       if (!same || stale) render();
     } catch {
-      // A failed poll is not an event a viewer needs told about: the next one is five seconds
+      // A failed poll is not an event a viewer needs told about: the next one is seconds
       // away, and the page keeps showing the last thing that was true. Before there is one, it
       // says the page is closed and updates by itself.
       if (view || destroyed) return;
@@ -763,11 +780,14 @@ export function mountJoinSurface(
     render();
   };
 
+  const pace = (): number => (!answered || Date.now() - liveAt < JOIN_POLL.afterLive ? JOIN_POLL.live : JOIN_POLL.idle);
+
   const schedule = () => {
     if (!polling || destroyed) return;
+    window.clearTimeout(timer);
     // Up to 20% jitter: a hall full of phones that opened the link together must not poll in
     // lockstep for the rest of the show.
-    const wait = pollMs * (0.9 + Math.random() * 0.2);
+    const wait = pace() * (0.9 + Math.random() * 0.2);
     timer = window.setTimeout(() => {
       if (document.visibilityState !== 'hidden') void load();
       schedule();
