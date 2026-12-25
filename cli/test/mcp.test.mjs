@@ -168,6 +168,7 @@ const TERMINAL_ONLY = {
   // terminal. A server started with --root offers it (mcp-root.test.mjs): its agent may have none.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
   productions: 'reads the logged-in account for an agent with a terminal, as profile does; the schema is at its ceiling',
+  sheet: 'writes a spreadsheet for a person to fill in, once per graphic; the schema is at its ceiling',
   operate: 'needs a person at the open production page to allow it, and remembers what was read between presses; the schema is at its ceiling',
   profile: "reads the logged-in key's account once per session, in the terminal beside whoami; the schema is at its ceiling",
 };
