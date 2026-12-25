@@ -136,6 +136,8 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     const before = Number(await score.textContent());
     expect((await run(['action', cues.boardName, 'step:f1', '1'])).code).toBe(0);
     await expect(score).toHaveText(String(before + 1));
+    // The agent reads the number that is up, in one look.
+    expect((await run([])).text).toMatch(new RegExp(`with "Board", showing .*"${before + 1}"`));
     expect((await run(['take', 'HTTP cue'])).text, 'a device cue').toContain('refused');
     expect((await run(['out', 'Ben'])).text).toBe('out Ben: done.');
     expect((await run(['all-out'])).text).toBe('all-out: done.');
@@ -153,7 +155,7 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     expect(stopped.text).toContain('pressed Stop');
     await page.unroute('**/rpc/agent_pass_beat');
     await expect(name.locator('#f0')).toHaveText('Anna Ek');
-    expect((await run(['out', 'Anna'])).text).toContain('may not operate');
+    expect((await run(['out', 'Anna'])).text, 'told why, not how to ask again').toContain('pressed Stop');
     await page.getByTestId('agent-dismiss').click();
     await expect(bar).toHaveCount(0);
 
