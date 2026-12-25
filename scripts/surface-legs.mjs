@@ -45,7 +45,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyMigration, livePathKind, normalize, splitStatements, LIVE_PATH_FUNCTIONS, LIVE_PATH_PREFIX, LIVE_PATH_TABLES } from './db-push.mjs';
-import { productionCommit, readRunningVersions, repository } from './cleanup-proof.mjs';
+import { productionCommit, readRunningVersions, repository, staleRow } from './cleanup-proof.mjs';
 import { clientSurface, gitTree, LIVE_CLIENTS, ROOT, scanSource } from './live-surface.mjs';
 import { assertLocal } from './live-path-stall.mjs';
 
@@ -762,6 +762,8 @@ async function main(argv) {
         commits = [await productionCommit()];
         const row = await readRunningVersions();
         if (row.error) throw new Error(`the public list of running versions: ${row.error}`);
+        const stale = staleRow(row, Date.now() / 1000);
+        if (stale) throw new Error(stale);
         open = openVersions(row, { repo: repository(), production: commits[0], newestCompanion: newest });
       } catch (error) {
         console.error(`::error title=Surface legs::cannot read which builds are open (${error.message}); re-run, or pass --build <commit>`);

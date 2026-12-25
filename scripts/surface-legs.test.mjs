@@ -11,6 +11,7 @@ import {
   answerKeys, answerProblems, assertLocal, buildCalls, callProblems, decide, inputArgs, joinProblems, keyPaths, kindProblems,
   onlyAdds, openVersions, resultColumns, sharedProblems, surfaceChanges, topLevelKeys,
 } from './surface-legs.mjs';
+import { staleRow } from './cleanup-proof.mjs';
 import { scanSource } from './live-surface.mjs';
 
 const fn = (name, over = {}) => ({ name, identity: 'p_slug text', args: 'p_slug text', result: 'jsonb', acl: ['anon:EXECUTE'], definer: true, config: '', body: "select jsonb_build_object('ok', true)", ...over });
@@ -174,6 +175,13 @@ test('the versions still open: commits of main and released modules, each once, 
   });
   assert.deepEqual(ask({ max: 1 }).builds, ['b1']);
   assert.ok(ask({ max: 1 }).skipped.includes('1 older builds past the first 1'));
+});
+
+test('a list of running versions older than its daily rewrite is refused', () => {
+  const at = Date.parse('2026-12-25T04:08:00Z') / 1000;
+  const row = { as_of: '2026-12-25T04:08:00Z' };
+  assert.equal(staleRow(row, at + 26 * 3600), null);
+  assert.match(staleRow(row, at + 26 * 3600 + 1), /more than 26 hours ago/);
 });
 
 test('older builds are read only when something they could use changed, and a shared problem is said once', () => {

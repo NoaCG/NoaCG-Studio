@@ -237,7 +237,7 @@ show." So:
   other commit of `main` on the public list (0199), the newest 300 at most, and each Companion version
   on it. The older ones are read only when the branch changes an object that was already there: a new
   one cannot break them, and reading takes about a second a build. What the list calls unknown cannot
-  be read and is only reported. NoaCG Bridge calls no database function itself, so there is nothing of
+  be read and is only reported; a list more than 26 hours old fails the check. NoaCG Bridge calls no database function itself, so there is nothing of
   it to check here; its `/api` requests, and every old build's, wait for the route leg.
 - **L5. Running clients are known durably, and absence must be shown, not assumed.** A client
   registry (`control_clients`) records each renderer, operator page, hosted control page, Bridge
