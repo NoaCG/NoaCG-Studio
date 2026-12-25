@@ -103,9 +103,11 @@ function done(entry, open, last) {
   if (gone.length) lines.push(did(PEN, `Removed ${listOf(gone)}.`));
   // One line for all when they fare alike, and else one for each kind.
   const looks = changed.map((name) => [name, entry.looks ? entry.looks[name] ?? 'never' : entry.looked]);
+  // And those of the message before, looked at in this one.
+  for (const [name, look] of Object.entries(entry.looks ?? {})) if (!changed.includes(name)) looks.push([name, look]);
   for (const [kind, text, bad] of LOOKED) {
     const those = looks.filter(([, look]) => look === kind).map(([name]) => titleOf(name));
-    if (those.length) lines.push(did(EYE, `${those.length < changed.length ? `${listOf(those)}: ` : ''}${those.length < changed.length ? text[0].toLowerCase() + text.slice(1) : text}`, bad));
+    if (those.length) lines.push(did(EYE, those.length === changed.length && looks.length === changed.length ? text : `${listOf(those)}: ${text[0].toLowerCase()}${text.slice(1)}`, bad));
   }
   for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), more(check.output));
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));

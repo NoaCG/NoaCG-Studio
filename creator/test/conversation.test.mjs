@@ -97,6 +97,25 @@ for (const [wrong, expected] of [['never-opens', 'never'], ['opens-silently', 'n
   });
 }
 
+test('a picture that is opened in the next message counts for the last change, unless it changed since', async () => {
+  const conversation = await talk('never-opens');
+  await conversation.send(agent, MAKE);
+  await conversation.send(agent, 'Hello');
+  assert.equal(last(conversation, 'done').looks, undefined);
+  await conversation.send(agent, 'Open the old picture');
+  assert.equal(last(conversation, 'done').looks, undefined, 'older than the last change');
+  await conversation.send(agent, 'Open the new picture');
+  assert.deepEqual([last(conversation, 'done').looks, last(conversation, 'done').changed], [{ 'lower-third': 'after' }, []]);
+  await conversation.send(agent, 'Open the new picture');
+  assert.equal(last(conversation, 'done').looks, undefined, 'told once');
+
+  await conversation.send(agent, MAKE);
+  assert.equal(last(conversation, 'done').looks['lower-third'], 'never');
+  fs.writeFileSync(path.join(project, 'lower-third', 'index.html'), 'by hand');
+  await conversation.send(agent, 'Open the new picture');
+  assert.equal(last(conversation, 'done').looks, undefined, 'the picture does not show what the person changed');
+});
+
 test('looking before the last change is not looking after it', () => {
   const change = (at) => ({ at, changed: true, picture: false, made: at });
   const look = (at, made = at) => ({ at, changed: false, picture: true, made });

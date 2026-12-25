@@ -102,6 +102,8 @@ export class Conversation {
   #agent = null;
   #questions = [];
   #looks = null;
+  /** The files as the last message left them. */
+  #left = new Map();
   #files = new Map();
   #said = 0;
   #speaking = null;
@@ -260,7 +262,7 @@ export class Conversation {
     }
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}:\n${points.map((one) => `- in the folder "${one.graphic}": ${one.selector}${one.text ? `, which shows ${JSON.stringify(one.text)}` : ''}`).join('\n')}`;
     const news = [await this.#news(agent, material?.first), at, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
-    this.#looks = new Looks(this.project);
+    this.#looks = new Looks(this.project, this.#looks);
     this.#files = start;
     this.#said = 0;
     let end = 'stopped';
@@ -302,13 +304,22 @@ export class Conversation {
       const inside = (files) => new Map([...files].filter(([file]) => file.startsWith(folder + path.sep)));
       const changed = differs(inside(start), inside(now));
       if (changed) this.#tell(done, { looks: { ...done.looks, [graphic]: this.#looks.at(graphic, all) } });
+      // An agent that stopped at a no can look in the next message at what it changed in this one.
+      else if (this.#notSeen(graphic) && !differs(inside(this.#left), inside(now)) && this.#looks.at(graphic, all, true) === 'after') this.#tell(done, { looks: { ...done.looks, [graphic]: 'after' } });
       if (!unchecked.includes(graphic) && !changed) continue;
       const { ok, output } = await this.validate(folder);
       this.#tell(done, { checks: [...done.checks, { graphic, ok, ...(!ok && { output: output.slice(-4000) }) }] });
     }
+    this.#left = touched(this.project);
     // In what order it happened, to find out why when one of these is wrong.
     if (Object.values(done.looks ?? {}).some((look) => look !== 'after')) this.#tell(done, { order: this.#looks.order });
     return done;
+  }
+
+  /** The newest word on this graphic is that nobody looked at its last change. */
+  #notSeen(graphic) {
+    const look = this.entries.findLast((entry) => entry.type === 'done' && entry.looks?.[graphic])?.looks[graphic];
+    return look !== undefined && look !== 'after';
   }
 
   /** After a stop, a command of the agent can still be writing. Its last files belong to this step. */

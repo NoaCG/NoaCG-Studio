@@ -153,6 +153,12 @@ async function answer(sessionId, prompt) {
     // The way Codex reports its own image model. It asks nobody.
     await act(sessionId, { kind: 'other', title: 'Image generation', rawInput: { id: 'ig_1' } }, false, () => [{ type: 'content', content: { type: 'image', data: fs.readFileSync(new URL('../app/ui/icon.png', import.meta.url), 'base64'), mimeType: 'image/png' } }]);
     talk('Painted it.');
+  } else if (/^Open the (old|new) picture/.test(text)) {
+    // A picture that it took in the message before, and had not opened there.
+    const picture = path.join(project, '..', `media_${text.includes('old') ? 0 : saved - 1}.jpg`);
+    if (text.includes('old')) fs.utimesSync(picture, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: picture } }, false, OPENS['opens-text'][0]);
+    talk('Opened it.');
   } else if (/^Look while it is checked/.test(text)) {
     // As Antigravity does it: the check runs beside the opening of the pictures, and writes meanwhile.
     await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');

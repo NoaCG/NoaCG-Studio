@@ -69,7 +69,17 @@ export class Looks {
   #saved = new Set();
   #painted = [];
 
-  constructor(project) { this.project = project; }
+  /** What was heard before this message, so that a picture from then can still be opened. */
+  #earlier = [];
+
+  /** @param {Looks|null} [before] those of the message before this one */
+  constructor(project, before = null) {
+    this.project = project;
+    if (!before) return;
+    this.#named = new Map(before.#named);
+    this.#shell = [...before.#shell];
+    this.#earlier = [...before.#earlier, ...before.#log].slice(-1000);
+  }
 
   /** @param {object} call one that ended
    *  @param {{ at: number, changed: string[], made: number|null, own: string|null, assets?: string[] }} about `changed`: the
@@ -125,12 +135,13 @@ export class Looks {
     return of.size > 1 ? null : [...of][0];
   }
 
-  /** Whether it looked at one graphic. @param {string[]} graphics all of them, by their folders in the project */
-  at(graphic, graphics) {
+  /** Whether it looked at one graphic. @param {string[]} graphics all of them, by their folders in the project
+   *  @param {boolean} [ever] counts the messages before this one too */
+  at(graphic, graphics, ever = false) {
     const own = placeOf(this.project, graphic);
     const inner = graphics.filter((one) => one !== graphic).map((one) => placeOf(this.project, one)).filter((place) => within(own, place));
     const is = (file) => within(own, file) && !inner.some((place) => within(place, file));
-    return looked(this.#log.map(({ at, changed, picture, shows, made }) => ({ at, made, changed: changed.some(is), picture: picture && (shows === null || is(shows)) })));
+    return looked([...(ever ? this.#earlier : []), ...this.#log].map(({ at, changed, picture, shows, made }) => ({ at, made, changed: changed.some(is), picture: picture && (shows === null || is(shows)) })));
   }
 
   get pictures() { return this.#log.filter(({ picture }) => picture).length; }
