@@ -60,6 +60,11 @@ export const ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH = 'e312738af404f';
 // interpreter-before-reload-motion-loops.js the text a graphic with authored loops carried.
 export const ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH = '6555fe61d781a';
 export const ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH = 'fdb7c9e5e7bf4';
+// The interpreter emitted until a reset learned to keep the style attributes a design places its
+// parts with (#4457). e2e/fixtures/interpreter-before-own-inline.js holds its text, and
+// interpreter-before-own-inline-loops.js the text a graphic with authored loops carried.
+export const ANIM_INTERPRETER_BEFORE_OWN_INLINE_HASH = '4b6c93df0783c';
+export const ANIM_INTERPRETER_BEFORE_OWN_INLINE_LOOPS_HASH = '970aedc0703e5';
 
 // Frozen PR #469 interpreter for exact, source-preserving upgrades. Do not edit.
 export const ANIM_INTERPRETER_PRE_OUT_JS = `// ---- The interpreter (the same in every template — edit the DATA above instead) ----
