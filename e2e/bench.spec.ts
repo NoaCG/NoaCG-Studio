@@ -70,7 +70,7 @@ test.describe('runtime bench detection fixtures', () => {
       return { once: await placed('', place, ''), rule: await placed('left: 400px; top: 300px;', '', ''), update: await placed('', '', place) };
     })()`);
     const { once, rule, update } = res as Record<string, { warnings: { rule: string; message: string }[] }>;
-    expect(once.warnings.find((w) => w.rule === 'bench-reload-moves')?.message).toContain('First name here');
+    expect(once.warnings.find((w) => w.rule === 'bench-reload-moves')?.message).toContain('#a moved');
     expect(rules(rule.warnings)).not.toContain('bench-reload-moves');
     expect(rules(update.warnings)).not.toContain('bench-reload-moves');
   });
