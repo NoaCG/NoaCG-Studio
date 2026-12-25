@@ -126,11 +126,11 @@ test('a delete is refused only while an output is open, and says when it becomes
   const refusal = (seen, serverNow = NOW, name) => deleteRefusal({ outputSeenAt: seen, serverNow }, NOW, name);
   for (const quiet of [null, ago(OUTPUT_SILENT_MS), ago(HOUR), ago(150 * DAY)]) assert.equal(refusal(quiet), null);
   for (const seen of [ago(-5000), ago(MIN), ago(OUTPUT_SILENT_MS - 1)]) {
-    assert.match(refusal(seen), /^Its output is open and may be on air: last report .* closed for 8 minutes\.$/);
+    assert.match(refusal(seen), /^Its output may still be open: last report .* closed for 8 minutes\.$/);
   }
-  assert.match(refusal(ago(MIN), NOW, 'Friday'), /^The output of "Friday" is open/);
+  assert.match(refusal(ago(MIN), NOW, 'Friday'), /^The output of "Friday" may still be open/);
   // This computer runs fast: the server's clock decides. Without it, only the one-day rule.
-  assert.match(deleteRefusal({ outputSeenAt: ago(MIN), serverNow: NOW }, NOW + HOUR), /is open/);
+  assert.match(deleteRefusal({ outputSeenAt: ago(MIN), serverNow: NOW }, NOW + HOUR), /may still be open/);
   assert.match(refusal(ago(HOUR), null), /^Could not check whether its output is still open/);
   assert.equal(refusal(ago(DAY), null), null);
 });

@@ -1612,7 +1612,8 @@ export async function deleteTeamProduction(show: Show, unpublish: () => Promise<
     if (dirty.has(show.id) && !timers.has(show.id)) scheduleSave(show.id);
     return { error };
   };
-  const open = await unpublish();
+  // Anything it throws is a refusal too: this tab must go on saving the production it kept.
+  const open = await unpublish().catch(() => 'Could not reach the server. Try again.');
   if (open) return refused(open);
   const { data, error } = await sb.from('team_productions').delete().eq('id', show.id).select('id');
   if (error) return refused(error.message);

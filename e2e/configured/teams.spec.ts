@@ -761,7 +761,8 @@ test.describe('teams: the share door', () => {
         expect(await owner.evaluate(async (id) => {
           const { deleteTeamProduction } = await __noacgImport('/src/backend/teamProductions.ts');
           const { loadTeamShow } = await __noacgImport('/src/model/teamShows.ts');
-          return (await deleteTeamProduction(loadTeamShow(id)!)).error;
+          const { unpublishForDelete } = await __noacgImport('/src/control/publishedTidy.ts');
+          return (await deleteTeamProduction(loadTeamShow(id)!, () => unpublishForDelete(id, { published: true, team: true }))).error;
         }, showId)).toBeNull();
         await refreshMate();
         await expect.poll(keptAudience, { timeout: 20_000 }).toEqual({ messages: [], rooms: [], team: null });

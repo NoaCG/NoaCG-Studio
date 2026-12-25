@@ -1029,8 +1029,9 @@ changes close it:
   refused only while an output is open: one that reported in the last 7.5 minutes, by the server's
   clock, read at the press (`unpublishForDelete`, #4405). Nobody unpublishes first, and a graphic
   left on with no output open does not hold it, unlike "Stop publishing" below. Deleting a team takes
-  its productions with it, so it is refused while an output of any of them is open. Offline or
-  signed out nothing can be asked: the rundown goes and the publication stays for the sweep.
+  its productions with it, so it is refused while an output of any of them is open; their publications are left to the sweep. In a
+  browser that is offline, or signed out, a personal production goes with nothing asked, and its
+  publication is left to the sweep too.
 - **A nightly sweep** (migration `0061`, pg_cron `noacg-unpublish-deleted-productions`, 03:41
   UTC) catches the deletes that request missed - made offline, on another device, or in a tab that
   closed. It removes a publication only when its owner's own document for that production is a

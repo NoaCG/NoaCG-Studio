@@ -6,7 +6,7 @@
  * Kept apart from hostedControl.ts on purpose: only the home page's productions list and the team dialog import it, so
  * these reads never join the live surface (scripts/live-surface.mjs) that a production page reaches.
  */
-import { getSignedInSupabase } from '../backend/supabase';
+import { getSignedInSupabase, getSupabase, sessionState } from '../backend/supabase';
 import { forgetPublication } from './publishParts';
 import { deleteRefusal, onAirFrom, publishedRowFrom, stopVerdict, type PublishedRow, type StopVerdict } from './publishedUse';
 
@@ -134,16 +134,22 @@ async function serverClock(sb: Backend, slug: string): Promise<number | null> {
  * rundown. Answers why the delete is refused, or null to go ahead. Refused only while an output is
  * open (`deleteRefusal`), which is read from the server at the press.
  *
- * Offline and signed out there is nothing to ask, and the delete goes ahead as it always did: the
- * publication stays up, and the nightly sweep (migration 0061) takes it once no output has reported
- * for a day. A server that does not answer refuses a production known to be published: its
- * rundown may be in use on another computer.
+ * A personal production deleted while the browser is offline, and any deleted signed out, goes as it
+ * always did, with nothing asked: the publication stays up, and the nightly sweep (migration 0061)
+ * takes it once no output has reported for a day. When the browser is online and the server does not
+ * answer, a production known to be published is kept: it may be in use on another computer.
  */
-export async function unpublishForDelete(id: string, published: boolean): Promise<string | null> {
-  const sb = await getSignedInSupabase();
-  if (!sb || (typeof navigator !== 'undefined' && navigator.onLine === false)) return null;
+export async function unpublishForDelete(id: string, { published, team }: { published: boolean; team: boolean }): Promise<string | null> {
+  // First, before anything that would wait for the network. A team's delete needs the server anyway.
+  if (!team && typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  const sb = await getSupabase();
+  if (!sb) return null;
+  const session = await sessionState(sb);
+  if (session === 'none') return null;
+  const unknown = published ? UNREACHED : null;
+  if (session === 'lost') return unknown;
   const { data, error } = await sb.from('control_shows').select('slug, output_seen_at').eq('id', id).maybeSingle();
-  if (error) return published ? UNREACHED : null;
+  if (error) return unknown;
   if (!data) return null;
   const { slug, output_seen_at: outputSeenAt } = data as { slug: string; output_seen_at: string | null };
   const refusal = deleteRefusal({ outputSeenAt, serverNow: outputSeenAt ? await serverClock(sb, slug) : null }, Date.now());

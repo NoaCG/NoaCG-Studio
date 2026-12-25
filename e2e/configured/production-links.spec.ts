@@ -248,7 +248,7 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   };
   await setOutputSeen(new Date().toISOString());
   await remove();
-  await expect(card.getByTestId('production-delete-error')).toContainText('Its output is open and may be on air');
+  await expect(card.getByTestId('production-delete-error')).toContainText('Its output may still be open');
   expect(await publishedRowCount(), 'a refused delete leaves the publication').toBe(1);
   expect(await send('play', 3)).toBe(true);
   await setOutputSeen(hourAgo());

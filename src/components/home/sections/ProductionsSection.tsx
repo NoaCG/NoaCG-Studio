@@ -180,9 +180,9 @@ export default function ProductionsSection({
   const openTeam = useTeamsUi((s) => s.openTeam);
   const teamState = useTeamState();
   const members = useNamedMembers(teamState.members, { everyRefresh: true });
-  // A team production's delete is a server round trip (and the team owner's alone), so it can
-  // fail after the confirm - the reason lands on the card that asked.
-  const [deleteError, setDeleteError] = useState<{ id: string; message: string } | null>(null);
+  // A delete asks the server first, so it can be refused after the confirm: the reason lands on the
+  // card that asked.
+  const [deleteErrors, setDeleteErrors] = useState<Record<string, string>>({});
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   // The card whose name is being edited. Its text is one edit, saved when the box is left, on
   // Enter, or when Home goes away (../useDeferredEdits); Escape puts the stored name back first.
@@ -290,24 +290,28 @@ export default function ProductionsSection({
     })();
   };
 
-  /** The delete is out: its trash button waits, so a second press cannot start another. */
-  const [deleting, setDeleting] = useState<string | null>(null);
+  /** Deletes on their way: each one's trash button waits, so a second press cannot start another. */
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
   // A DELETED PRODUCTION STOPS BEING PUBLISHED (docs/CLOUD_PLAYOUT.md, "Publication lifecycle"): five
   // of nineteen publications were of deleted productions, measured 2026-09-23. The publication goes
   // first, and the delete is refused while an output is open (#4405).
   const deletePress = (r: Show) => {
+    const refuse = (message: string | null) => setDeleteErrors(({ [r.id]: _old, ...rest }) => (message ? { ...rest, [r.id]: message } : rest));
     setConfirmDelete(null);
-    setDeleteError(null);
-    setDeleting(r.id);
-    const unpublish = () => unpublishForDelete(r.id, isPublished(r) || !!r.hostedSlug)
-      .catch(() => 'Could not reach the server. Try again.');
+    refuse(null);
+    setDeleting((ids) => new Set(ids).add(r.id));
+    const unpublish = () => unpublishForDelete(r.id, { published: isPublished(r) || !!r.hostedSlug, team: !!r.teamId });
     void (async () => {
-      // A team production is deleted on the server - both planes, the team owner's call
-      // (backend/teamProductions.ts) - never by a local tombstone.
-      const error = r.teamId ? (await deleteTeamProduction(r, unpublish)).error : await unpublish();
-      setDeleting(null);
-      if (error) setDeleteError({ id: r.id, message: error });
-      else if (!r.teamId) deletePersonal(r);
+      try {
+        // A team production is deleted on the server - both planes, the team owner's call
+        // (backend/teamProductions.ts) - never by a local tombstone.
+        const error = r.teamId ? (await deleteTeamProduction(r, unpublish)).error : await unpublish();
+        if (error) refuse(error);
+        else if (!r.teamId) deletePersonal(r);
+      } catch {
+        refuse('Could not reach the server. Try again.');
+      }
+      setDeleting((ids) => { const left = new Set(ids); left.delete(r.id); return left; });
       onChanged();
     })();
   };
@@ -628,7 +632,7 @@ export default function ProductionsSection({
             {team ? 'Delete for the team?' : live ? 'Delete and unpublish?' : 'Delete?'}
           </button>
         ) : (
-          <button onClick={() => { setDeleteError(null); setConfirmDelete(r.id); }} disabled={deleting === r.id} title="Delete this production" aria-label={`Delete ${r.name}`}>
+          <button onClick={() => setConfirmDelete(r.id)} disabled={deleting.has(r.id)} title="Delete this production" aria-label={`Delete ${r.name}`}>
             <IconTrash />
           </button>
         )}
@@ -678,7 +682,7 @@ export default function ProductionsSection({
           )}
         </p>
       )}
-      {deleteError?.id === r.id && <p className="status-bad" role="alert" data-testid="production-delete-error">{deleteError.message}</p>}
+      {deleteErrors[r.id] && <p className="status-bad" role="alert" data-testid="production-delete-error">{deleteErrors[r.id]}</p>}
       {renameError?.id === r.id && <p className="status-bad" role="alert">{renameError.message}</p>}
 
       <ProductionStats show={r} onBrowse={onBrowseGraphics} />

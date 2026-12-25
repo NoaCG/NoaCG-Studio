@@ -176,7 +176,7 @@ export function deleteRefusal({ outputSeenAt, serverNow }: Omit<StopFacts, 'onAi
     return `Could not check whether ${its} is still open. Try again. If that keeps failing, you can delete from ${clockText(seen + ON_AIR_WINDOW_MS, now)}, a day after the last report.`;
   }
   if (now - seen >= OUTPUT_SILENT_MS) return null;
-  return `${its[0].toUpperCase()}${its.slice(1)} is open and may be on air: last report ${clockText(seen, now)}. You can delete once every output has been closed for ${Math.ceil(OUTPUT_SILENT_MS / 60_000)} minutes.`;
+  return `${its[0].toUpperCase()}${its.slice(1)} may still be open: last report ${clockText(seen, now)}. You can delete once every output has been closed for ${Math.ceil(OUTPUT_SILENT_MS / 60_000)} minutes.`;
 }
 
 /** Calendar days between `iso` and `now` in this browser's time zone: yesterday at 23:00 is
