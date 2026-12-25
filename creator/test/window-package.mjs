@@ -22,8 +22,9 @@ try {
   if (process.env.GET_PART) {
     if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'part.png') }); }
     await part.click();
+    // The button says "Getting it" meanwhile. The row stops naming the part once it is there.
+    await window.locator('#agents .row:has-text("Claude Code"):has-text("one more part")').waitFor({ state: 'detached', timeout: 120_000 });
     // It is the chosen agent then, so the list is in the settings.
-    await part.waitFor({ state: 'detached', timeout: 120_000 });
     if (await window.isHidden('#agents')) await window.click('#settings');
     const row = await window.locator('#agents .row:has-text("Claude Code")').innerText();
     console.log(row.replace(/\s+/g, ' '));
