@@ -179,6 +179,8 @@ export function repository(root = ROOT, main = 'origin/main') {
     },
     migrationsOnMain: () => lines(git(['ls-tree', '--name-only', main, 'supabase/migrations/'])).map((f) => f.split('/').pop()),
     isAncestor: once((a, b) => git(['merge-base', '--is-ancestor', a, b], { ok: [0, 1] }).status === 0),
+    /** `ids` by commit date, the newest first. */
+    newestFirst: (ids) => (ids.length ? lines(git(['rev-list', '--no-walk=sorted', '--stdin'], { input: `${ids.join('\n')}\n` })) : []),
     checkout: () => checkoutTree(root),
     /** The tree at `rev`, under `dirs`. */
     tree: (rev, dirs = SHIPPED_SOURCE) => {

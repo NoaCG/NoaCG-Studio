@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   answerKeys, answerProblems, assertLocal, buildCalls, callProblems, decide, inputArgs, joinProblems, keyPaths, kindProblems,
-  resultColumns, surfaceChanges, topLevelKeys,
+  onlyAdds, openVersions, resultColumns, sharedProblems, surfaceChanges, topLevelKeys,
 } from './surface-legs.mjs';
 import { scanSource } from './live-surface.mjs';
 
@@ -161,6 +161,26 @@ test('a build\'s use of a function: a call through a helper is counted, a commen
   assert.deepEqual(run(`${literal}await call('control_new', { p_show: id, p_x: 1 });\n`, literal), lacks);
   assert.deepEqual(run(`${literal}await sb.rpc('control_new', { ...rest });\n`, literal), lacks);
   assert.deepEqual(run(literal, `start(); // ${literal}`), lacks);
+});
+
+test('the versions still open: commits of main and released modules, each once, and a bound', () => {
+  const ids = { aaaaaaa: 'a1', bbbbbbb: 'b1', ccccccc: 'c1', ddddddd: 'd1', eeeeeee: 'e1', 'refs/tags/companion-v0.3.0': 't1', 'refs/tags/companion-v0.4.1': 't2' };
+  const repo = { main: () => 'm', commit: (r) => ids[r] ?? null, isAncestor: (id) => id !== 'd1', newestFirst: (list) => [...list].sort().reverse() };
+  const row = { builds: ['aaaaaaa', 'bbbbbbb', 'ccccccc', 'ddddddd', 'fffffff', 'unknown'], panels: ['0.3.0', '0.4.1', '9.9.9', 'unknown'] };
+  const ask = (over) => openVersions(row, { repo, production: 'ccccccc', newestCompanion: 'companion-v0.4.1', ...over });
+  assert.deepEqual(ask(), {
+    builds: ['b1', 'a1'], companions: ['companion-v0.3.0'],
+    skipped: ['build ddddddd', 'build fffffff', 'build unknown', 'Companion 9.9.9', 'Companion unknown'],
+  });
+  assert.deepEqual(ask({ max: 1 }).builds, ['b1']);
+  assert.ok(ask({ max: 1 }).skipped.includes('1 older builds past the first 1'));
+});
+
+test('older builds are read only when something they could use changed, and a shared problem is said once', () => {
+  assert.ok(onlyAdds(base, snap([...base.functions, fn('control_new')], base.tables)));
+  assert.ok(!onlyAdds(base, snap([fn('control_send', { body: 'select null' })], base.tables)));
+  assert.ok(!onlyAdds(base, snap(base.functions, [])));
+  assert.deepEqual(sharedProblems([['a', ['x']], ['b', ['x', 'y']], ['c', []]]), ['x (2 still open: a, b)', 'y (1 still open: b)']);
 });
 
 test('answers: a call that fails now, or a key path the client reads that went', () => {

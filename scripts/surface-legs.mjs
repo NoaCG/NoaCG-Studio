@@ -12,21 +12,24 @@
 //   node scripts/surface-legs.mjs run --held <dir> [--build <commit> ...] [--companion <tag>]
 //        The legs, on the stack the environment names (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY,
 //        SUPABASE_DB_URL), all on this machine; no admin key is read. `--build` defaults to the commit
-//        https://noacg.studio/version.json names; `--companion` to the newest `companion-v*` tag.
+//        https://noacg.studio/version.json names, and then every older build and Companion version
+//        still open is checked too (the public `running_versions` row, 0199). `--companion` defaults
+//        to the newest `companion-v*` tag.
 //
 // THE LEGS, in this order on one stack:
 //   old schema   the branch head's live-client calls must exist in the old schema, with the
 //                argument names they pass, so new code works before its migration applies. A call
-//                to a missing function that the old builds already make, with the same argument
+//                to a missing function that production's build already makes, with the same argument
 //                names, is not this branch's: it is reported and does not fail the leg.
 //   snapshot     each held file applied as `db push` applies it (one transaction with its ledger
 //                row); the surface catalog before and after must need no stronger kind than the
 //                file's `-- live-path <kind>:` header declares.
 //   old build    each old build's live-client calls against the new schema: every function, table
 //                and column still there, the argument names still accepted, and no result column
-//                or answer key it names gone. Today the builds are production's alone: L5's floor
-//                read, which would list every build seen in 14 days, is not built yet.
-//   companion    the released Companion module's protocol (pair, hello, press, seen) called before
+//                or answer key it names gone. The builds are production's and each other one still
+//                open, about a second each; those are read only when the branch changes an object
+//                that was there before, since a new object cannot break them.
+//   companion    each released Companion module's protocol (pair, hello, press, seen) called before
 //                and after: no call that answered may fail, and no answer key the module's source
 //                names may go.
 //   join         an anonymous Realtime join on each surface topic prefix, before and after: a
@@ -42,7 +45,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyMigration, livePathKind, normalize, splitStatements, LIVE_PATH_FUNCTIONS, LIVE_PATH_PREFIX, LIVE_PATH_TABLES } from './db-push.mjs';
-import { productionCommit } from './cleanup-proof.mjs';
+import { productionCommit, readRunningVersions, repository } from './cleanup-proof.mjs';
 import { clientSurface, gitTree, LIVE_CLIENTS, ROOT, scanSource } from './live-surface.mjs';
 import { assertLocal } from './live-path-stall.mjs';
 
@@ -614,23 +617,67 @@ export function companionTag(root = ROOT) {
   return tags[0];
 }
 
+/** Two weeks of landings give about 200. */
+const MAX_OPEN_BUILDS = 300;
+
+/**
+ * What the public row says is still open, besides `production`: `{ builds, companions, skipped }`,
+ * full commit ids newest first and Companion tags. A listed version is a claim anybody holding a
+ * production's link can make, so only a commit already on main counts, and nothing is fetched.
+ */
+export function openVersions(row, { repo, production, newestCompanion, max = MAX_OPEN_BUILDS }) {
+  const skipped = [];
+  const main = repo.main();
+  const listed = new Set();
+  for (const build of row.builds) {
+    const id = /^[0-9a-f]{7,40}$/.test(build) ? repo.commit(build) : null;
+    if (!id || !repo.isAncestor(id, main)) skipped.push(`build ${build}`);
+    else if (id !== repo.commit(production)) listed.add(id);
+  }
+  const builds = repo.newestFirst([...listed]);
+  if (builds.length > max) skipped.push(`${builds.length - max} older builds past the first ${max}`);
+  const companions = [];
+  for (const version of row.panels) {
+    const tag = `companion-v${version}`;
+    if (!/^[\w.-]+$/.test(version) || !repo.commit(`refs/tags/${tag}`)) skipped.push(`Companion ${version}`);
+    else if (tag !== newestCompanion) companions.push(tag);
+  }
+  return { builds: builds.slice(0, max), companions, skipped };
+}
+
+/** Whether every function and table in `before` is in `after` just as it was. */
+export function onlyAdds(before, after) {
+  const same = (key) => {
+    const now = new Set(after[key].map((x) => JSON.stringify(x)));
+    return before[key].every((x) => now.has(JSON.stringify(x)));
+  };
+  return same('functions') && same('tables');
+}
+
+/** The same problem in many builds, said once. `found` is `[label, problems[]][]`. */
+export function sharedProblems(found) {
+  const by = new Map();
+  for (const [label, problems] of found) for (const p of problems) by.set(p, [...(by.get(p) ?? []), label]);
+  return [...by].map(([p, labels]) => `${p} (${labels.length} still open: ${labels.slice(0, 3).join(', ')}${labels.length > 3 ? ', ...' : ''})`);
+}
+
 /**
  * All five legs over a stack at the old schema. `held` are the branch's surface files in number
  * order; `branch` and `builds` are trees ({ read, list }, see live-surface.mjs) with a label;
- * `companion` the released module's tree. Returns `{ legs: { name: problems[] }, log }`.
+ * `older` the other builds still open, whose `tree` is a function, read only when needed;
+ * `companions` the released modules' trees. Returns `{ legs: { name: problems[] } }`.
  */
-export async function runLegs({ stack, held, branch, builds, companion, say = () => {} }) {
+export async function runLegs({ stack, held, branch, builds, older = [], companions = [], say = () => {} }) {
   const legs = { 'old schema': [], snapshot: [], 'old build': [], companion: [], join: [] };
   const s0 = snapshot(stack.db);
   const branchCalls = buildCalls(branch.tree);
   const live = builds.map((b) => buildCalls(b.tree));
   const oldSchema = (over) => callProblems(branchCalls, s0, s0, { label: `the branch (${branch.label})`, onlyAfter: true, ...over });
   legs['old schema'] = oldSchema({ live });
-  for (const p of oldSchema()) if (!legs['old schema'].includes(p)) say(`old schema: allowed, the old builds already make this call: ${p}`);
+  for (const p of oldSchema()) if (!legs['old schema'].includes(p)) say(`old schema: allowed, production's build already makes this call: ${p}`);
   say(`old schema: ${legs['old schema'].length ? 'FAILED' : 'passed'}`);
 
-  const moduleCalls = companion ? buildCalls(companion.tree, [COMPANION_ENTRY]) : null;
-  const a0 = companion ? await companionAnswers(stack) : null;
+  const a0 = companions.length ? await companionAnswers(stack) : null;
   const prefixes = catalogPrefixes(s0);
   const j0 = await joins(stack, prefixes);
 
@@ -647,11 +694,17 @@ export async function runLegs({ stack, held, branch, builds, companion, say = ()
   await reloadApi(stack);
 
   for (const [i, b] of builds.entries()) legs['old build'].push(...callProblems(live[i], s0, before, { label: `the ${b.label} build` }));
-  say(`old build (${builds.map((b) => b.label).join(', ')}): ${legs['old build'].length ? 'FAILED' : 'passed'}`);
-  if (companion) {
-    legs.companion.push(...callProblems(moduleCalls, s0, before, { label: `Companion ${companion.label}` }));
-    legs.companion.push(...answerProblems(a0, await companionAnswers(stack), moduleCalls.words, `Companion ${companion.label}`));
-    say(`companion (${companion.label}): ${legs.companion.length ? 'FAILED' : 'passed'}`);
+  const compatible = onlyAdds(s0, before);
+  if (!compatible) legs['old build'].push(...sharedProblems(older.map((b) => [b.label, callProblems(buildCalls(b.tree()), s0, before, { label: 'an older build' })])));
+  const rest = !older.length ? '' : compatible ? `; ${older.length} older builds still open not read, as nothing they could use changed` : ` and ${older.length} older builds still open`;
+  say(`old build (${builds.map((b) => b.label).join(', ')}${rest}): ${legs['old build'].length ? 'FAILED' : 'passed'}`);
+  if (companions.length) {
+    const a1 = await companionAnswers(stack);
+    for (const { label, tree } of companions) {
+      const calls = buildCalls(tree, [COMPANION_ENTRY]);
+      legs.companion.push(...callProblems(calls, s0, before, { label: `Companion ${label}` }), ...answerProblems(a0, a1, calls.words, `Companion ${label}`));
+    }
+    say(`companion (${companions.map((c) => c.label).join(', ')}): ${legs.companion.length ? 'FAILED' : 'passed'}`);
   }
   legs.join = joinProblems(j0, await joins(stack, prefixes));
   say(`join (${prefixes.map((p) => `${p}*`).join(', ')}): ${legs.join.length ? 'FAILED' : 'passed'}`);
@@ -700,28 +753,39 @@ async function main(argv) {
       return 0;
     }
     const stack = stackEnv();
-    let commits = all(argv, '--build');
-    if (!commits.length) {
-      try { commits = [await productionCommit()]; } catch (error) {
-        console.error(`::error title=Surface legs::cannot read production's build commit (${error.message}); pass --build <commit>`);
+    const given = all(argv, '--build');
+    const newest = arg(argv, '--companion') ?? companionTag();
+    let commits = given;
+    let open = { builds: [], companions: [], skipped: [] };
+    if (!given.length) {
+      try {
+        commits = [await productionCommit()];
+        const row = await readRunningVersions();
+        if (row.error) throw new Error(`the public list of running versions: ${row.error}`);
+        open = openVersions(row, { repo: repository(), production: commits[0], newestCompanion: newest });
+      } catch (error) {
+        console.error(`::error title=Surface legs::cannot read which builds are open (${error.message}); re-run, or pass --build <commit>`);
         return 1;
       }
     }
-    const tag = arg(argv, '--companion') ?? companionTag();
-    for (const c of [...commits, tag]) {
+    for (const c of [...commits, newest]) {
       if (git(['cat-file', '-e', `${c}^{commit}`]).status !== 0) git(['fetch', '--quiet', 'origin', c]);
       if (git(['cat-file', '-e', `${c}^{commit}`]).status !== 0) {
         console.error(`::error title=Surface legs::cannot read ${c} here, so the build it names cannot be checked`);
         return 1;
       }
     }
-    console.log(`surface legs: ${held.length} held file(s); old builds: ${commits.map((c) => c.slice(0, 9)).join(', ')} (${all(argv, '--build').length ? 'as given' : "production's"}; L5's floor read, which would add every build seen in 14 days, is not built yet); Companion ${tag}`);
+    const short = (c) => c.slice(0, 9);
+    const tags = [newest, ...open.companions];
+    console.log(`surface legs: ${held.length} held file(s); ${given.length ? 'builds as given' : "production's build"}: ${commits.map(short).join(', ')}; ${open.builds.length} older build(s) still open; Companion ${tags.join(', ')}`);
+    if (open.skipped.length) console.log(`::notice title=Surface legs::listed as still open, but not checked: ${open.skipped.slice(0, 10).join(', ')}${open.skipped.length > 10 ? ` and ${open.skipped.length - 10} more` : ''}`);
     const { legs } = await runLegs({
       stack,
       held,
       branch: { label: 'head', tree: gitTree('HEAD') },
-      builds: commits.map((c) => ({ label: c.slice(0, 9), tree: gitTree(c) })),
-      companion: { label: tag, tree: gitTree(tag) },
+      builds: commits.map((c) => ({ label: short(c), tree: gitTree(c) })),
+      older: open.builds.map((c) => ({ label: short(c), tree: () => gitTree(c) })),
+      companions: tags.map((tag) => ({ label: tag, tree: gitTree(tag) })),
       say: (l) => console.log(`  ${l}`),
     });
     let failed = 0;

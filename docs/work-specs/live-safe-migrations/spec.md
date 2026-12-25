@@ -221,7 +221,7 @@ show." So:
   subset runs against the new schema with the build production serves (its `version.json`
   commit) and with each other distinct build L5's floor read lists for the window, and the
   branch's build runs against the old schema. A call to a function the old schema lacks passes
-  that last leg only when every old build checked already makes it with the same argument names:
+  that last leg only when production's build already makes it with the same argument names:
   production runs that code against that schema today, so the branch adds no risk and may be the
   one bringing the function. The old-build leg includes the Companion module and
   Bridge versions the floor read lists, sends the old build's `/api` requests to the branch's
@@ -233,6 +233,12 @@ show." So:
   chained hold keeps every later file that touches their objects with them, which is what lets a
   later proof on staging stand for production. Ordinary files keep today's order (production,
   then staging). Revert: drop the CI legs and push production first again.
+  **The old builds as built (`scripts/surface-legs.mjs`).** They are production's build and every
+  other commit of `main` on the public list (0199), the newest 300 at most, and each Companion version
+  on it. The older ones are read only when the branch changes an object that was already there: a new
+  one cannot break them, and reading takes about a second a build. What the list calls unknown cannot
+  be read and is only reported. NoaCG Bridge calls no database function itself, so there is nothing of
+  it to check here; its `/api` requests, and every old build's, wait for the route leg.
 - **L5. Running clients are known durably, and absence must be shown, not assumed.** A client
   registry (`control_clients`) records each renderer, operator page, hosted control page, Bridge
   and paired panel by instance, with its role, build (or Bridge or module version), live protocol,
@@ -329,8 +335,7 @@ show." So:
   - It is up to a day old. A reader holds on a row older than that, and adds the build the site
     serves now, as check 3 does.
 
-  Still to build: the old-build legs that take their builds from it (L4), and AC-7's run against an
-  open renderer on the staging project (AC-5's environment).
+  Still to build: AC-7's run against an open renderer on the staging project (AC-5's environment).
 - **L6. No gate reads activity.** Verified quiet is retired, by the owner's ruling of 2026-10-03.
   No db-push decision reads heartbeats, commands, what is on air or what is due, and no person is
   asked to say when. An *add* applies on landing; a *change* or *cleanup* applies when its proof
@@ -578,7 +583,7 @@ leg holds: a fixture *add* that is really an overload fails the snapshot compari
 *change* that drops a result column the production build reads fails the old-build leg; a fixture
 that narrows `panel_hello`'s answer fails the released Companion leg; a fixture policy that
 refuses an old client's join on `log-` fails the join check; branch code that needs its own new
-RPC to exist fails the old-schema leg, unless the old builds already make the same call; a
+RPC to exist fails the old-schema leg, unless production's build already makes the same call; a
 fixture *change* that an older build listed by the floor read cannot use, but the production
 build can, fails the old-build leg for that build. A branch with no surface migration does not
 run the legs.

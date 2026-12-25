@@ -1453,7 +1453,7 @@ jobs:
   # AC-4's CI COMPATIBILITY LEGS (docs/work-specs/live-safe-migrations/spec.md L4; scripts/surface-legs.mjs).
   # The stack comes up at the OLD schema (the branch's surface migrations held back), then: the
   # branch head's live calls against it; each held file applied as `db push` applies it, its
-  # catalog diff against its declared kind; production's build and the released Companion module
+  # catalog diff against its declared kind; production's build, the older ones still open and Companion
   # against the new schema; an anonymous join on every topic prefix before and after. When the
   # legs' own code changes, their seeded failures run here too. Rare: only a branch with a surface
   # migration, or one changing the legs, starts this job.
