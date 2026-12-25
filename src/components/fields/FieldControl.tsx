@@ -11,6 +11,8 @@
 import { useRef, useState } from 'react';
 import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
 import { adjustedValue } from '../../control/adjustedValue';
+import { listColumns } from '../../control/listTable';
+import { ListTable } from './ListTable';
 import { OVERFLOW_FIELD_HINT, OVERFLOW_FIELD_MARK } from '../../control/controlModel';
 
 /** One pickable image for an `image` field. */
@@ -167,7 +169,9 @@ export function FieldControl(props: FieldControlProps) {
 
     // A line list (ticker items, credits, a schedule): one entry per line, so a whole list can
     // be pasted in at once.
-    case 'lines':
+    case 'lines': {
+      const columns = listColumns(d);
+      if (columns) return <ListTable label={d.label} columns={columns} value={String(value)} onChange={onChange} testId={testId} />;
       return (
         <textarea
           rows={3}
@@ -178,6 +182,7 @@ export function FieldControl(props: FieldControlProps) {
           onChange={(e) => onChange(e.target.value)}
         />
       );
+    }
 
     case 'select': {
       const options = d.options ?? [];

@@ -107,7 +107,7 @@ export default function RequestList({ packs }: { packs: SharedPack[] }) {
           return (
             <li key={r.id} className="wz-community-row" data-pack-request={r.state}>
               <div className="wz-community-row-text">
-                <strong>{kindNames(r.kinds)}</strong>
+                {kindNames(r) && <strong>{kindNames(r)}</strong>}
                 <span className="hint wz-request-answers">{[r.show, r.content, r.look].join('\n')}</span>
                 <span className="hint">
                   {r.state === 'waiting' && `Sent ${when(r.sent_at)}`}

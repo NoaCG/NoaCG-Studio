@@ -1,7 +1,7 @@
 // covers: src/components/wizard/steps/{RequestRow,RequestStep,RequestList}.tsx, src/community/requests.ts, supabase/migrations/0196_pack_requests.sql
 //
 // REQUEST GRAPHICS (docs/work-specs/pack-requests/spec.md): closed, an ordinary account is offered
-// nothing and the server refuses a send. An admin opens it; the user answers the four questions,
+// nothing and the server refuses a send. An admin opens it; the user says what they need,
 // takes the request back, sends again, and the server refuses a third in the week. The admin
 // declines one and answers the other with a live pack, which the user's row then opens.
 // Needs the service_role key to mint the two accounts and grant the admin role.
@@ -16,6 +16,7 @@ const ADMIN_EMAIL = 'e2e-request-admin@example.test';
 const USER_EMAIL = 'e2e-request-user@example.test';
 const PASSWORD = 'e2e-pack-requests-pw-1';
 const PACK = `E2E requested ${Date.now()}`;
+const ASK = 'A tournament bracket with eight teams, and a scoreboard with a clock.';
 /** Frames for a person to look at, off by default: `NOACG_SHOTS=<dir>` writes them. */
 const SHOTS = process.env.NOACG_SHOTS ?? '';
 
@@ -41,9 +42,7 @@ async function fill(page: Page, content: string): Promise<void> {
   await row(page).getByRole('button', { name: 'Request graphics' }).click();
   const form = page.getByTestId('request-form');
   await form.getByLabel('What is the show?').fill('A weekly floorball stream from a school gym.');
-  await form.getByRole('button', { name: 'Scoreboard' }).click();
-  await form.getByRole('button', { name: 'Starting screen' }).click();
-  await form.getByLabel('What should they show?').fill(content);
+  await form.getByLabel('Which graphics do you need').fill(content);
   await form.getByLabel('How should they look?').fill('Dark blue and white, simple, easy to read on a phone.');
   await expect(form.getByRole('button', { name: 'Send request' })).toBeDisabled();
   await form.getByLabel('I understand that the finished graphics are public.').check();
@@ -114,7 +113,7 @@ test.describe('request graphics (configured)', () => {
     await expect(page.getByRole('alert')).toHaveText('Leave out links. Describe it in words.');
     await expect(page.getByRole('button', { name: 'Send request' })).toBeDisabled();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/request-form.png`, fullPage: true });
-    await page.getByLabel('What should they show?').fill('Team names, score, period and clock.');
+    await page.getByLabel('Which graphics do you need').fill(ASK);
     await page.getByRole('button', { name: 'Send request' }).click();
     await expect(row(page)).toContainText('Sent. We aim to answer within two days.');
     expect((await user.rpc('pack_request_send', ask)).error?.message).toBe('You already have an open request.');
@@ -124,14 +123,14 @@ test.describe('request graphics (configured)', () => {
     await expect(row(page)).toContainText('Need something we don’t have?');
     const { data: kept } = await admin.from('pack_requests').select('state, show_about, kinds, content, look').eq('user_id', ids[1]);
     expect(kept).toEqual([{ state: 'cancelled', show_about: null, kinds: null, content: null, look: null }]);
-    await fill(page, 'Team names, score, period and clock.');
+    await fill(page, ASK);
     await page.getByRole('button', { name: 'Send request' }).click();
     await expect(row(page)).toContainText('Sent.');
 
     // DECLINE: the reason picked is the sentence the user reads.
     await openShelf(desk);
     const waiting = list.locator('[data-pack-request="waiting"]');
-    await expect(waiting).toContainText('Scoreboard, Starting screen');
+    await expect(waiting).toContainText(ASK);
     if (SHOTS) await desk.screenshot({ path: `${SHOTS}/request-list.png` });
     await waiting.getByRole('button', { name: 'Decline' }).click();
     await waiting.getByLabel('Why').selectOption('own_brand');
