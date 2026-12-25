@@ -995,6 +995,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   } = publishState;
 
   const [note, setNote] = useState<string | null>(null);
+  const noteNow = useRef(note);
+  noteNow.current = note;
   const [exportOpen, setExportOpen] = useState(false);
   /** The header's Playout settings dialog (components/PlayoutSettingsDialog.tsx). Closing it bumps
    *  `playoutSettingsRev`, which re-reads the settings for the connection poll below. */
@@ -5218,12 +5220,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const stored = await commitDurableWrites();
     return stored ?? (typed && history.refusals() === refused ? null : 'what you typed was not saved.');
   };
-  /** End practice, and with it an agent's pass (Q17): told to the server while this page still can, and
-   *  not waited for when it does not answer, since no ordinary page continues the pass. */
+  /** End practice, and with it an agent's pass (Q17): told to the server while this page still can, or by
+   *  the next page when it does not answer. A Stop still on its way is waited for too. */
   const endThisPractice = async () => {
     const failed = await saveBeforeLeaving();
     if (failed) return setNote(`Practice did not end: ${failed}`);
-    if (agentPass.view.at === 'on' && agentPass.view.here) await Promise.race([agentPass.stop(), new Promise((r) => setTimeout(r, 3_000))]);
+    if (agentPass.view.at === 'on' ? agentPass.view.here : agentPass.view.at !== 'asked') await Promise.race([agentPass.stop(), new Promise((r) => setTimeout(r, 3_000))]);
     endPractice();
   };
   /** Practise this production, or a copy of a published one, in a page load of its own (Q8, Q9, Q12). */
@@ -5719,6 +5721,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     server: (cue, verb) => serverVerb(cue, verb, `${verb === 'next' ? 'Next' : 'Update'} of ${cue.label}`),
     takeFolder, stepFolder, outFolder,
+    stepAt: (folder) => session.folders.get().folderSteps[folder.id],
+    missed: (cue) => session.folders.get().takeMisses[cue.id],
+    said: () => noteNow.current ?? '',
     allOut: async () => { await outAll(); },
     keeps: (cue) => isGraphicCue(cue) && sceneGraphicNames(show).has(cueGraphicName(cue) ?? ''),
     list: practiceList,

@@ -23,6 +23,7 @@ const byOne = { id: 'f1', name: 'Opening', mode: 'manual' };
 function rig(over = {}) {
   const calls = [];
   const on = new Set();
+  let at;
   const list = createPracticeList(() => Date.UTC(2026, 11, 25, 12));
   const did = (name, after) => async (what) => { calls.push([name, what?.id]); await after?.(what); return { ok: true, note: '✓ done' }; };
   const ways = {
@@ -35,9 +36,10 @@ function rig(over = {}) {
     take: did('take', (c) => on.add(c.id)),
     out: did('out', (c) => on.delete(c.id)),
     server: async (c, verb) => { calls.push([verb, c.id]); return { ok: true, note: '' }; },
-    takeFolder: did('takeFolder'), stepFolder: did('stepFolder'), outFolder: did('outFolder', () => on.clear()),
+    takeFolder: did('takeFolder'), stepFolder: did('stepFolder', () => { at = 'c2'; }), outFolder: did('outFolder', () => on.clear()),
     allOut: did('allOut', () => on.clear()),
     keeps: () => false,
+    stepAt: () => at, missed: () => undefined, said: () => '',
     list,
     open: () => ({ locked: ['c4'], files: ['c2'], devices: [{ name: 'Desk', cueId: 'c4' }], outputs: [] }),
     ...over,
@@ -121,6 +123,26 @@ test('what a folder or All out could not do is in the answer', async () => {
   on.add('c3');
   page.practice.allOut = async () => {};
   assert.deepEqual(await press('all-out'), { n: 1, outcome: 'failed', note: 'Still on: Board', label: '' });
+});
+
+test('a folder press whose graphic was not taken says so, though no row of the list does', async () => {
+  const { page, press, on } = rig();
+  const ways = page.practice;
+  ways.membersOf = () => [anna, clip];
+  ways.stepOf = () => ({ kind: 'take', cueId: 'c1', off: [] });
+  ways.stepFolder = async () => {};
+  ways.said = () => 'Anna shares a layer with a graphic of another scene.';
+  assert.deepEqual(await press('next', 'f1'), { n: 1, outcome: 'failed', note: 'Anna shares a layer with a graphic of another scene.', label: 'Opening' });
+  // Taken: the folder stands at it and it is up.
+  ways.stepAt = () => 'c1';
+  assert.equal((await press('next', 'f1')).outcome, 'failed', 'it stands there, and nothing is up');
+  ways.stepFolder = async () => { on.add('c1'); };
+  assert.deepEqual(await press('next', 'f1'), { n: 1, outcome: 'ran', note: 'It took Anna.', label: 'Opening' });
+  on.clear();
+  ways.folders = [{ ...byOne, mode: 'together' }];
+  ways.takeFolder = async () => { on.add('c2'); };
+  ways.missed = (c) => (c.id === 'c1' ? 'Anna has no output.' : undefined);
+  assert.deepEqual(await press('take', 'f1'), { n: 1, outcome: 'failed', note: 'Anna has no output.', label: 'Opening' });
 });
 
 test('Q18: it reads the newest rows, what is not ready by name, and which cues are untried', () => {

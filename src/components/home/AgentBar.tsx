@@ -5,7 +5,7 @@ import { agentState, runAgentPress, type AgentPage } from '../../control/agentOp
 import { createAgentSession, practicePageId, type AgentSession, type AgentView } from '../../control/agentSession';
 import { pageId, tabPageId } from '../../control/panelRelay';
 import { workerInterval } from '../../control/workerTicker';
-import { pageLocal, practised } from '../../model/practicePage';
+import { practised } from '../../model/practicePage';
 import { plainCell } from '../../model/csv';
 import { useModalGate } from '../spaceKey';
 
@@ -16,11 +16,13 @@ import { useModalGate } from '../spaceKey';
  * agent about, nothing is drawn.
  */
 
+/** The browser's own storage in a practice too (practice-run spec Q5): a Stop outlives the page that heard
+ *  it, whichever page tells the server. It holds ids of passes only. */
 const STOPS_KEY = 'noacg-agent-stops';
 const stops = {
   read: (): string[] => {
     try {
-      const kept: unknown = JSON.parse(pageLocal().getItem(STOPS_KEY) ?? '[]');
+      const kept: unknown = JSON.parse(localStorage.getItem(STOPS_KEY) ?? '[]');
       return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === 'string') : [];
     } catch {
       return [];
@@ -28,8 +30,8 @@ const stops = {
   },
   write: (ids: string[]) => {
     try {
-      if (ids.length) pageLocal().setItem(STOPS_KEY, JSON.stringify(ids.slice(-20)));
-      else pageLocal().removeItem(STOPS_KEY);
+      if (ids.length) localStorage.setItem(STOPS_KEY, JSON.stringify(ids.slice(-20)));
+      else localStorage.removeItem(STOPS_KEY);
     } catch {
       // no storage: the Stop still holds in this tab, and is told to the server from it
     }

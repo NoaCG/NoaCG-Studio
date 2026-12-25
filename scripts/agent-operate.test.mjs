@@ -196,7 +196,7 @@ function session({ seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me',
   w.advance = (ms) => { now += ms; };
   w.stops = () => kept;
   w.session = createAgentSession({
-    door: {
+    door: w.door = {
       look: async () => { reach(); w.calls.push(['look']); const seen = w.seen; if (w.hold) await w.hold; return seen; },
       allow: async (id, page) => {
         w.calls.push(['allow', id, page]);
@@ -300,6 +300,45 @@ test('AC-3: a Stop the server never heard is kept through a reload, told again, 
   assert.equal(reloaded.session.view().at, 'none');
   await reloaded.session.tick();
   assert.deepEqual(reloaded.ran, []);
+});
+
+test('Q17: a Stop pressed in a practice holds in the next practice, and End practice waits for one on its way', async () => {
+  const hold = gate();
+  const w = session({ me: practicePageId('0123456789abcdef') });
+  await w.session.look();
+  const real = w.door.end;
+  w.door.end = async (...args) => { await hold.wait; return real(...args); };
+  const first = w.session.stop();
+  let told = false;
+  const again = w.session.stop().then(() => { told = true; });
+  await new Promise(setImmediate);
+  assert.equal(told, false);
+  hold.open();
+  await Promise.all([first, again]);
+  assert.equal(told, true);
+  const next = session({ me: practicePageId('zzzzzzzzzzzzzzzz'), stops: ['p1'], seen: { id: 'p1', agent: 'Codex', allowed: true, page: practicePageId('0123456789abcdef'), answered: false } });
+  await next.session.look();
+  assert.equal(next.session.view().at, 'none');
+  assert.ok(!next.calls.some((c) => c[0] === 'beat'));
+});
+
+test('a second pass allowed on the same page starts from its first press, and is sent the page again', async () => {
+  const w = session({ answers: [{ press: { n: 1, verb: 'take' } }] });
+  await w.session.look();
+  await w.session.tick();
+  await new Promise(setImmediate);
+  await w.session.stop();
+  w.seen = { id: 'p2', agent: 'Codex', allowed: false, page: null, answered: false };
+  w.advance(LOOK_MS + 1);
+  await w.session.look();
+  assert.equal(w.session.view().at, 'asked');
+  w.answers.push({ press: { n: 1, verb: 'take' } });
+  await w.session.allow();
+  const beats = w.calls.length;
+  await w.session.tick();
+  await new Promise(setImmediate);
+  assert.deepEqual(w.calls.slice(beats).find((c) => c[0] === 'beat'), ['beat', 0, null]);
+  assert.deepEqual(w.ran, [1, 1]);
 });
 
 test('AC-5: a press that took over 3 seconds to arrive is not run, and says so', async () => {

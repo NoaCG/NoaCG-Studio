@@ -7,14 +7,15 @@
 
 import type { AgentPractice, AgentPress } from '../backend/agentPass';
 import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
-import type { FolderStep } from './folderStep';
+import type { FolderStep, StepMemory } from './folderStep';
 import type { PracticeList, PracticeRow } from './practiceList';
 import type { PracticeProof } from './practiceSeal';
 import { contentHash } from '../model/contentHash.ts';
-import { isControlCue } from '../model/controlCue.ts';
+import { isControlCue, isGraphicCue } from '../model/controlCue.ts';
 import { canonicalJson } from '../model/ografTyped.ts';
 import type { JsonValue } from '../model/productionData';
 import type { ShowOpen } from '../model/showOpen';
+import { folderName } from '../model/rundownRows.ts';
 import { folderMode } from '../model/showFolders.ts';
 
 type Done = { ok: boolean; note: string; uncertain?: true };
@@ -38,6 +39,12 @@ export interface PracticeWays {
   takeFolder: (folder: ShowFolder) => Promise<void>;
   stepFolder: (folder: ShowFolder) => Promise<void>;
   outFolder: (folder: ShowFolder) => Promise<void>;
+  /** The cue a One by one folder took last. */
+  stepAt: (folder: ShowFolder) => StepMemory;
+  /** Why the folder's last Take did not take this cue. */
+  missed: (cue: ShowCue) => string | undefined;
+  /** The page's note line. */
+  said: () => string;
   allOut: () => Promise<void>;
   /** Cues All out leaves up. */
   keeps: (cue: ShowCue) => boolean;
@@ -101,7 +108,7 @@ export function practiceState(ways: PracticeWays, cues: readonly ShowCue[], revO
       const step = folderMode(folder) === 'manual' ? ways.stepOf(folder) : null;
       return [{
         id: folder.id,
-        label: folder.name,
+        label: folderName(folder),
         mode: folderMode(folder),
         rev: folderRevision(folder, members.map((c) => ({ id: c.id, rev: revOf(c), delayMs: c.delayMs }))),
         cues: members.map((c) => c.id),
@@ -176,14 +183,28 @@ export async function practiseFolder(ways: PracticeWays, press: AgentPress, fold
   const since = newest(ways);
   await (verb === 'out' ? ways.outFolder(folder) : step ? ways.stepFolder(folder) : ways.takeFolder(folder));
   const ids = new Set(members.map((c) => c.id));
-  const said = refusals(ways, since, (r) => r.cueIds.some((id) => ids.has(id)) || r.cue === folder.name);
+  const said = refusals(ways, since, (r) => r.cueIds.some((id) => ids.has(id)) || r.cue === folderName(folder));
   if (verb === 'out') {
     const left = members.filter(ways.up).map((c) => c.label);
     return left.length || said.length ? { outcome: 'failed', note: [...said, ...(left.length ? [`Still on: ${left.join(', ')}`] : [])].join(' ') } : { outcome: 'ran', note: '' };
   }
+  if (!step) {
+    // A graphic that was not taken leaves no row; the folder keeps why. A Take refused whole tried none.
+    const rows = ways.list.rows.get().filter((r) => r.n > since);
+    if (rows.some((r) => r.refused && !r.cueIds.length)) return refused(said.join(' '));
+    const told = new Set(rows.filter((r) => r.refused).flatMap((r) => r.cueIds));
+    said.push(...members.filter((c) => !told.has(c.id)).flatMap((c) => ways.missed(c) ?? []));
+    if (!said.length) return { outcome: 'ran', note: '' };
+  }
   if (said.length) return { outcome: members.some(ways.up) || ways.list.rows.get().some((r) => r.n > since && !r.refused) ? 'failed' : 'refused', note: said.join(' ') };
-  const next = step?.kind === 'take' ? members.find((c) => c.id === step.cueId)?.label : undefined;
-  return { outcome: 'ran', note: next ? `It took ${next}.` : step ? 'It is back at its first cue.' : '' };
+  // Nor does a step's: where the folder stands says whether it took the cue.
+  const next = step?.kind === 'take' ? members.find((c) => c.id === step.cueId) : undefined;
+  if (next ? ways.stepAt(folder) === next.id && (!isGraphicCue(next) || ways.up(next)) : !ways.stepAt(folder)) {
+    return { outcome: 'ran', note: next ? `It took ${next.label}.` : 'It is back at its first cue.' };
+  }
+  // The page draws its note a moment after the press.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  return { outcome: 'failed', note: ways.said() || 'It did not go on to its next cue.' };
 }
 
 /** The page's own All out: clips, folders and what devices are owed too. */
