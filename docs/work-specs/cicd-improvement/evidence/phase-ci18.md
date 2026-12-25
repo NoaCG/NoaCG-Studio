@@ -402,6 +402,9 @@ from those can tie a renewal to what it renews; the tier is the one scope a chan
   A job is an existing one only by its key, or by its name when its old key is gone from the head,
   and each old job has at most one such successor: a copy under a new key that repeats an existing
   job's name, or a second copy of a removed one, is a new job.
+  A job that leaves one workflow file for another in the same change is the same job only when its
+  key, name and whole body are identical, apart from its `if:`. It then pays for what the new file
+  runs more often. A wider or dropped `if:` and a changed trigger filter are priced whole.
   Offline jobs are priced the same way, at the slowest measured offline job; offline spec minutes
   stay the table line's to price. So a new or more frequent offline job meets the offline tier's
   line and its growth stop (E21), and the offline jobs and spec minutes one change adds are judged
