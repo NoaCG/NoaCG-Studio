@@ -1,7 +1,7 @@
 # NoaCG Agent Toolkit distribution
 
-Generated from d850789dfde15afb209ba2b50db4d37bdb17e48e in [NoaCG-Studio](https://github.com/NoaCG/NoaCG-Studio/tree/d850789dfde15afb209ba2b50db4d37bdb17e48e).
-CLI dependency: @noacg/cli@0.15.0. Apache-2.0; see LICENSE and NOTICE.
+Generated from 4764a60e79986a7d4c0022cd783112bfd188a20f in [NoaCG-Studio](https://github.com/NoaCG/NoaCG-Studio/tree/4764a60e79986a7d4c0022cd783112bfd188a20f).
+CLI dependency: @noacg/cli@0.16.0. Apache-2.0; see LICENSE and NOTICE.
 
 Install from this marketplace with Claude Code or local Codex. The main noacg plugin is lazy;
 noacg-mcp is the optional local server. Ordinary Claude Chat cannot run the local CLI.
