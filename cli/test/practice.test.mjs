@@ -249,6 +249,10 @@ test('a file the show knows no length of plays ten seconds', async () => {
   const target = { adapter: 'casparcg', host: 'x', port: 1 };
   await studio.ask('/act', { target, action: { verb: 'take', item: clip('NEW'), slot: at } });
   // Nothing knows its real length, so a part beyond the ten seconds is no fault of the cue.
+  for (const playback of [{ trim: { in: 20 } }, { trim: { in: 12, out: 20 }, fadeIn: 1 }, { trim: { in: 8 }, fadeIn: 6 }, { trim: { in: 8 }, fadeOut: 6, end: 'clear' }]) {
+    const { reply } = await studio.ask('/act', { target: { adapter: 'vmix' }, action: { verb: 'take', item: clip('NEW.mp4'), slot: { adapter: 'vmix', player: 'clips' }, playback } });
+    assert.equal(reply.ok, true, JSON.stringify([playback, reply]));
+  }
   const taken = await studio.ask('/act', { target: { adapter: 'vmix' }, action: { verb: 'take', item: clip('NEW.mp4'), slot: { adapter: 'vmix', player: 'clips' } } });
   assert.equal(taken.reply.ok, true, JSON.stringify(taken.reply));
   ms = 4_000;
@@ -408,8 +412,9 @@ test('OBS: each graphic shown, changed and hidden in its scene', async (t) => {
     adapter, target: { adapter: 'obs' },
     playoutItems: [['Show', 'Strap', pages['http://p/strap']], ['Show', 'Bug', 'Bug'], ['Break', 'Bug', 'Bug']].map(([scene, source, name], i) => ({ id: `o${i}`, adapter: 'obs', kind: 'template', name, layer: 0, obs: { scene, source } })),
     sent: () => fake.requests.splice(0).filter((r) => /^(Set|Call|Create)/.test(r.type)),
-    // Which scene is in Preview, and where a page is, are the real one's own.
-    plain: ({ obs, onPreview, slots, ...rest }) => ({ ...rest, ...(slots ? { slots: slots.map(({ page, ...slot }) => ({ ...slot, paged: !!page })) } : {}), ...(obs ? { obs: { ...obs, previewScene: undefined } } : {}) }),
+    // Which scene is in Preview or on program, and where a page is, are the real one's own: practice
+    // cannot know them, and counts every scene as on program.
+    plain: ({ obs, onPreview, onProgram, slots, ...rest }) => ({ ...rest, ...(slots ? { slots: slots.map(({ page, ...slot }) => ({ ...slot, paged: !!page })) } : {}), ...(obs ? { obs: { ...obs, previewScene: undefined } } : {}) }),
   });
   const on = (source, scene = 'Show') => ({ adapter: 'obs', scene, source });
   const strap = { kind: 'template', name: pages['http://p/strap'] };
@@ -424,7 +429,7 @@ test('OBS: each graphic shown, changed and hidden in its scene', async (t) => {
   await act({ verb: 'update', slot: on('Strap'), data: { f0: 'Bo' } });
   await act({ verb: 'next', slot: on('Strap') });
   await act({ verb: 'take', slot: on('Bug', 'Break'), item: { kind: 'template', name: 'Bug' } });
-  await shown('Break');
+  assert.equal((await ask('/state', { scene: 'Break' })).reply.onProgram, true);
   await act({ verb: 'out', slot: on('Strap'), item: strap });
   await shown();
   await act({ verb: 'clear', slot: on('Strap') });

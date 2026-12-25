@@ -29,7 +29,7 @@ import { pretendCaspar, UNKNOWN_LENGTH_S, type PretendFile } from './pretendCasp
 import { pretendObs } from './pretendObs.ts';
 import { pretendOgraf } from './pretendOgraf.ts';
 import { pretendVmix } from './pretendVmix.ts';
-import { PLAYOUT_V, type AgentError, type BridgeFeature, type BridgeWireReply, type CompanionPlaceWire, type CompanionPressWire, type Target } from './playoutProtocol.ts';
+import { PLAYOUT_V, type AgentError, type BridgeFeature, type BridgeWireReply, type CompanionPlaceWire, type CompanionPressWire, type MediaPlayback, type Target } from './playoutProtocol.ts';
 
 /** Something that would have left this computer. */
 export type Leaving =
@@ -90,11 +90,18 @@ export function pretendStudio({ show, now = () => performance.now(), wait = vmix
     if (!/^(INFO|VERSION|CLS|TLS|THUMBNAIL)\b/.test(line)) leaves({ kind: 'casparcg', to: `${target.host}:${target.port}`, line });
     return caspar(target, line);
   }, now);
+  /** How long a vMix file of unknown length is here, by the part last asked of it: nobody knows that the part is
+   *  not in the file, so it plays, and one without an out point for the usual ten seconds. */
+  const unknownMs = new Map<string, number>();
+  const askedOf = (name: string, playback: MediaPlayback | undefined) => {
+    const { trim } = playback ?? {};
+    unknownMs.set(name, 1000 * Math.max(UNKNOWN_LENGTH_S, trim?.out ?? (trim?.in ?? 0) + UNKNOWN_LENGTH_S));
+  };
   const vmix = vmixAdapterOver({
     ...pretendVmix({
       files: () => itemsOf('vmix').map(({ name, mediaKind, frames, fps }) => {
         const known = !!frames && !!fps;
-        return { name, known, ...(known ? { frames, fps } : {}), lengthMs: mediaKind === 'still' ? 0 : Math.round((known ? frames / fps : UNKNOWN_LENGTH_S) * 1000) };
+        return { name, known, ...(known ? { frames, fps } : {}), lengthMs: mediaKind === 'still' ? 0 : known ? Math.round((frames / fps) * 1000) : unknownMs.get(name) ?? UNKNOWN_LENGTH_S * 1000 };
       }),
       now, heard: (line) => leaves({ kind: 'vmix', line }),
     }),
@@ -226,7 +233,8 @@ export function pretendStudio({ show, now = () => performance.now(), wait = vmix
       }
       case '/state': {
         const elsewhere = await stateElsewhere(on, body);
-        if (elsewhere) return elsewhere;
+        // Which scene is on program is not practice's to know, so a cue in any of them counts as seen.
+        if (elsewhere) return 'onProgram' in elsewhere ? { ...elsewhere, onProgram: true } : elsewhere;
         const { channel } = body;
         if (typeof channel !== 'number' || !Number.isInteger(channel) || channel < 1) throw new UsageError('A state reading names a whole channel from 1.');
         const r = await on.adapter.state!(target, channel);
@@ -237,6 +245,10 @@ export function pretendStudio({ show, now = () => performance.now(), wait = vmix
         const action = readAction(body);
         // The production's own output is a page of the site: in practice it plays in the page alone.
         if (OUTPUT_ELSEWHERE.has(target.adapter) && 'item' in action && action.item?.kind === 'url') return bad('target', 'unsupported', `Practice does not put the output in ${target.adapter === 'vmix' ? 'vMix' : 'OBS'}, so nothing was tried.`);
+        if (target.adapter === 'vmix') {
+          if (action.verb === 'take') askedOf(action.item.name, action.playback);
+          if (action.verb === 'sequence' || action.verb === 'ending') for (const e of (action.verb === 'sequence' ? action.entries : action.then) ?? []) askedOf(e.item.name, e.playback);
+        }
         return actOn(on, action);
       }
     }

@@ -22,7 +22,8 @@ export function pretendObs({ sources, heard }: { sources: () => readonly Pretend
   const keyOf = (scene: string, source: string) => JSON.stringify([scene, source]);
   /** Every source has one id for good. */
   const idOf = (key: string) => (ids.includes(key) ? ids.indexOf(key) : ids.push(key) - 1) + 1;
-  const scenes = () => [...new Set(sources().map((s) => s.scene))];
+  /** OBS always has a scene. */
+  const scenes = () => [...new Set(sources().length ? sources().map((s) => s.scene) : ['Practice'])];
   const itemsOf = (scene: unknown) => [...new Map(sources().filter((s) => s.scene === scene).map((s) => [s.source, s])).values()];
 
   const ok = (data: Record<string, unknown> = {}): ObsReply => ({ ok: true, code: 100, data });
