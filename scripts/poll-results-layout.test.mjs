@@ -28,7 +28,7 @@ function board({ loading, hidden = false, fallback = 64.2, face = 93.4 }) {
     style: { setProperty: (k, v) => style.set(k, v), removeProperty: (k) => { measures++; style.delete(k); } },
     getAttribute(k) { return this.attrs[k] ?? null; },
     setAttribute(k, v) { this.attrs[k] = v; },
-    querySelectorAll: (sel) => ({ '.poll-row': [{}, {}], '.poll-row-figures': [figure, figure], '.poll-row-value': [value] })[sel] ?? [],
+    querySelectorAll: (sel) => ({ '.poll-row': [{}, {}], '.poll-row-figures': [figure, figure], '.poll-row-value, .poll-row-count': [value] })[sel] ?? [],
   };
   const document = {
     readyState: 'complete',

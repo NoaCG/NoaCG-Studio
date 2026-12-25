@@ -16,6 +16,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { turnoutRuntimeJs } from './dataRuntimes';
+import { TURNOUT_WORDS } from './boardWords';
 import { defineInfographicVariant } from './shared';
 
 export const ig36: TemplateVariant = defineInfographicVariant(
@@ -245,6 +246,7 @@ export const ig36: TemplateVariant = defineInfographicVariant(
       ],
 
       numberStyle: true,
+      words: TURNOUT_WORDS,
 
       // Shared turnout rebuild - the swing against the hidden previous figure (dataRuntimes.ts).
       runtimeExtraJs: turnoutRuntimeJs(),

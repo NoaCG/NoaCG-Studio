@@ -370,8 +370,14 @@ test('the vote board handles no votes, uneven options, and a dead heat', async (
     };
 
     // 6. Figures survive a data update DURING the result: a live vote ticks up, it does not blank.
+    const land = () => win.gsap.globalTimeline.getChildren(false, true, false).forEach((t) => t.progress(1));
+    land();
     win.update(JSON.stringify({ f1: 'A | 900\\nB | 100' }));
-    const live = { shares: shares(), figures: figures(), widths: Array.from(doc.querySelectorAll('.poll-bar-fill')).map((f) => f.style.width) };
+    //    The bars run there from where they stood (e2e/value-glide.spec.ts), so read both ends.
+    const widths = () => Array.from(doc.querySelectorAll('.poll-bar-fill')).map((f) => f.style.width);
+    const live = { shares: shares(), figures: figures(), from: widths(), widths: [] };
+    land();
+    live.widths = widths();
 
     frame.remove();
     return { noVotes, noCounts, many, total, called, heat, live };
@@ -383,7 +389,7 @@ test('the vote board handles no votes, uneven options, and a dead heat', async (
     total: number;
     called: { winners: number; lastIsWinner: boolean; tied: boolean };
     heat: { winners: number; tied: boolean };
-    live: { shares: string[]; figures: string[]; widths: string[] };
+    live: { shares: string[]; figures: string[]; from: string[]; widths: string[] };
   };
   expect(r.noVotes.rows).toBe(3);
   expect(r.noVotes.shares, 'no votes means no shares, not an even split').toEqual(['0', '0', '0']);
@@ -393,6 +399,7 @@ test('the vote board handles no votes, uneven options, and a dead heat', async (
   expect(r.called, 'the leader is called, and only the leader').toMatchObject({ winners: 1, lastIsWinner: true, tied: false });
   expect(r.heat, 'a dead heat calls nobody and says so').toMatchObject({ winners: 0, tied: true });
   expect(r.live.figures.join(''), 'the figures stay on screen through a live count update').not.toContain('%%');
+  expect(r.live.from[0], 'the bar leaves from the share it showed').toBe('50%');
   expect(r.live.widths[0], 'and the bars move to the new share instead of blanking').toBe('90%');
 });
 
