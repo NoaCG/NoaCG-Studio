@@ -59,7 +59,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Kinds: text lines number color select toggle image hidden.
                                  A select lists its options: "Pick:select=|A|B" (leading | = none).
                                  A comma inside a value is written \\, ("Role:text=Chair\\, Board").
-                                 --font takes an id from noacg fonts.
+                                 --font takes an id from noacg fonts. --resolution 1080x1920 makes it
+                                 upright; without it the picture is 1920x1080.
   scaffold --svg <file.svg> [--as <type>] [--fill] [--name N] --out <dir>
                                  Your artwork as it is: layer names, then the drawing itself, decide
                                  fields and behaviour; prints the mapping. --as says what it is
