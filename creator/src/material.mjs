@@ -138,11 +138,11 @@ export function givenNote(given) {
 const CONNECT = `A graphic that shows a table has fields with the same titles as its columns. Then connect it: write into "${FOLDER}/${LINKS}", keeping what is there, {"<folder of the graphic>": {"table": "<file name of the table>", "row": {"column": "<a column that tells the rows apart>", "value": "<the cell in the row it shows>"}}}. A field with another title goes under "columns": {"f0": "<column>"}. A field that lists all rows, one on each line, goes under "lists": {"f2": "{<column>} | {<column>}"}. Write the values of that row into the fields too. Creator then fills them again when the table changes.`;
 const TABLES = `${CONNECT} Do not change the table.`;
 
-/** For the agent's first message: how it makes a table for the person. */
-const OWN_TABLE = `When a graphic holds many values, such as a bracket, a line-up or results, the person soon has too many boxes to fill. So end your answer with the offer to make a spreadsheet for it. When they want it, do all of it yourself:
-  1. Write a CSV file into "${FOLDER}" with a new name that says what it holds. The first row names the columns in the person's language, then comes one row for each player, team or match, in the order of the show, with the values that the graphic holds now. Put in every round that is still to come too, with its row ready and the unknown cells empty.
-  2. The picture stays as it is: only the boxes to type in go. Give the graphic one hidden field that holds all rows as text, one on each line with " | " between the cells, and let its script read those lines and fill the same places as before. An empty cell shows as nothing or as a quiet dash. This works for a bracket, a line-up and any other layout. ${CONNECT}
-  3. Tell the person in a few short lines what goes where: what each column is for, which rows they change during the show and what then changes in the picture. They press "Open" under the picture, change the sheet, save it, and press "Refresh" there. A Google Sheet works too: they copy the table into one and add its link with the plus button beside the message, and then you connect that one.`;
+/** For the agent's first message: a graphic with many values. */
+const MANY_VALUES = `When a graphic holds many values, such as a bracket, a line-up or results, nobody wants to fill twenty loose boxes. Give each value a field of its own and name the fields so that they make a table, row first and then the column after a colon, in the person's language and the same way everywhere: "Quarter-final 1, upper player: name", "Quarter-final 1, upper player: score". What stands before the last comma is a heading over its rows. It takes at least three rows and two columns, and no title twice. Give the rounds that are still to come their fields too, with the same columns and empty values, and let an empty place show as nothing or as a quiet dash. Leave out what nobody changes during the show. Then the window shows the boxes as a table, and its button "Fill in a spreadsheet" under the picture makes an Excel file with all of these values, with nothing for you to do: the person changes it, saves it and presses "Refresh". So make no spreadsheet yourself. End your answer with a few short lines on what to write where during the show, and name that button. A Google Sheet works too: they import that file into one, share it with anyone who has the link, and add its link with the plus button beside the message.`;
+
+/** @param {string[]} titles graphics that take their values from a spreadsheet of the person */
+export const sheetNote = (titles) => `From Creator: the person fills ${titles.map((title) => JSON.stringify(title)).join(', ')} from a spreadsheet of their own. "Refresh" puts its values into the graphic and finds them by the titles of the fields. So keep those titles, and say what to write in the spreadsheet where the message asks for other values. When it takes other fields, say that they press "New spreadsheet" after the next "Refresh".`;
 
 /** Tables that a person fills in a program of their own. What an agent writes there would be lost.
  *  @param {string[]} names */
@@ -158,7 +158,7 @@ export function materialNote(all, agreed = true) {
   const others = all.filter(({ name }) => name !== BRAND);
   const files = others.length ? ` These files are there now: ${others.map(({ name }) => JSON.stringify(name)).join(', ')}.` : '';
   return `- What the person brings is in the folder "${FOLDER}", which is no graphic.${files} Leave its files as they are.
-- ${OWN_TABLE}
+- ${MANY_VALUES}
 - When the person names a brand (a website, colors, typefaces, a tone), write it in a few lines into "${FOLDER}/${BRAND}"${brand && !agreed ? ' once they agreed to the one that is there now.' : `, and follow that file in every graphic.${brand ? ' It is there now, so read it first.' : ''}`}`;
 }
 

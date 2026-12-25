@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { FILE_MAX_BYTES, fileFormatOf, fillList, graphicListFormat, parseCsvFile, parseJsonTable, parseSheetLink, parseXlsx, readGraphicSheet, readSheet, serializeCsv, SHEET_TIMEOUT_MS, xlsxFile } from './shared/studio.mjs';
+import { checkGraphicSheet, FILE_MAX_BYTES, fileFormatOf, fillList, graphicDataSheet, graphicListFormat, parseCsvFile, parseJsonTable, parseSheetLink, parseXlsx, readGraphicSheet, readSheet, serializeCsv, SHEET_TIMEOUT_MS, xlsxFile } from './shared/studio.mjs';
 import { fieldsOf } from './handedit.mjs';
 
 const norm = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -73,6 +73,34 @@ export async function readTable(source, request = fetch) {
   const rows = table.rows.filter(filled);
   if (rows.length < 2) throw new Error(`${table.name} has no rows under its first row.`);
   return { ...table, rows };
+}
+
+// ── One spreadsheet for all values of a graphic ──
+// Its rows and columns come from the titles of the fields, and "Connect data" in Studio reads the same file.
+
+/** So many boxes are easier to fill in a spreadsheet. */
+const MANY = 7;
+const templateOf = ({ type, fields, template }) => ({ type, fields, js: template.js });
+
+/** Whether a graphic has so many values that a spreadsheet helps. */
+export const manyValues = (about) => Boolean(graphicListFormat(about)) || about.fields.filter(({ ftype }) => ['textfield', 'textarea', 'number', 'dropdown', 'checkbox'].includes(ftype)).length >= MANY;
+
+/** The rows of the spreadsheet, with the values that the graphic has now. */
+export const valueRows = (about) => graphicDataSheet(templateOf(about)).rows;
+
+/** Whether a table is such a spreadsheet, of whichever graphic. */
+export const isValueSheet = ([[first]]) => /^NoaCG (table|values)$/i.test(String(first).trim());
+
+/** What every field takes from a spreadsheet that somebody filled in.
+ *  @returns {Promise<{ values: Record<string, string>, missing: string[], problems: string[] }>} */
+export async function sheetValues(about, { name, rows }) {
+  const read = await checkGraphicSheet(templateOf(about), new File([toCsv(rows)], 'values.csv'));
+  if (!read.ok) throw new Error(`${name}: ${read.error}`);
+  return {
+    values: Object.fromEntries(read.fields.filter(({ value }) => value !== null).map(({ field, value }) => [field, value])),
+    missing: read.missing,
+    problems: [...read.problems, ...read.fields.filter(({ problem }) => problem).map(({ label, problem }) => `${label}: ${problem}`)],
+  };
 }
 
 /** An Excel file with these rows, in which every cell is text. */

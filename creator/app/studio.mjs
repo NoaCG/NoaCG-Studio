@@ -92,6 +92,10 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
           // It takes a while, and another project can be open by now.
           await (bench.project?.id === id ? bench.remember(went) : bench.projects.update(id, went));
           onChange();
+          // Studio reads the same spreadsheet, but only a person can give it the file.
+          const { sheets = {} } = bench.project?.id === id ? bench.project : {};
+          const filled = bench.graphics.filter((one) => sheets[one.name] && isUpright(one) === upright);
+          if (filled.length) return { ...result, notes: [...result.notes ?? [], ...filled.map(({ name, title }) => `To fill “${title}” from its spreadsheet in Studio: select its cue, press “Connect data” and choose ${sheets[name].file ? `${sheets[name].label}. Close it in Excel for that moment` : 'your Google Sheet'}.`)] };
         }
         return result;
       },

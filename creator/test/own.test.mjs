@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
-import { xlsxFile } from '../src/tables.mjs';
+import { readTable, toCsv, xlsxFile } from '../src/tables.mjs';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -255,6 +255,72 @@ test('what an agent connected is refreshed too', async () => {
   file('p.csv', CSV.replace('Name', 'Player').replace('Kim', 'Kim Berg'));
   await bench.own.refresh('p.csv');
   assert.deepEqual(await values(one), { f0: 'Kim Berg', f1: 'Goalkeeper' });
+});
+
+/** A graphic that an agent made with a value of its own in every box. */
+async function bracket() {
+  const fields = ['Title', ...['Semi-final 1', 'Semi-final 2', 'Final'].flatMap((match) => ['upper', 'lower'].flatMap((place) => ['name', 'score'].map((column) => `${match}, ${place}: ${column}`)))]
+    .map((title, i) => ({ field: `f${i}`, ftype: 'textfield', title, value: i ? '' : 'Playoffs' }));
+  fs.mkdirSync(path.join(project, 'bracket', 'css'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'bracket', 'css', 'template.css'), '');
+  fs.writeFileSync(path.join(project, 'bracket', 'index.html'), `<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: fields })};</script></head><body>${fields.map(({ field, value }) => `<b id="${field}">${value}</b>`).join('')}</body></html>`);
+  await bench.create('Other');
+  await bench.open((await bench.projects.list()).find(({ name }) => name === 'News').id);
+  return 'bracket';
+}
+
+test('a graphic with many values is filled from one spreadsheet', async () => {
+  const one = await bracket();
+  assert.deepEqual(await bench.own.rows(one), { many: true });
+  const { file: at } = await bench.own.sheetFor(one);
+  assert.match(at, /Spreadsheets.News bracket\.xlsx$/);
+  assert.deepEqual(await bench.own.rows(one), { sheet: { label: 'News bracket.xlsx', old: false } });
+  assert.deepEqual(await bench.own.sheetFor(one), { file: at }, 'the same one is opened again');
+  const { rows } = await readTable({ file: at });
+  assert.deepEqual(rows.slice(0, 2), [['NoaCG table', 'Name', 'Score'], ['Semi-final 1, Upper', '', '']]);
+  await bench.own.refreshFrom(one);
+  assert.match((await bench.view()).notice, /Nothing new/);
+
+  // The person sorts, writes and adds a column of their own.
+  const mine = [[...rows[0], 'My notes'], [...rows[2], 'x'], ['Semi-final 1, Upper', 'Serral', '3', ''], ...rows.slice(3)];
+  fs.writeFileSync(at, await xlsxFile(mine));
+  await bench.own.refreshFrom(one);
+  assert.deepEqual([(await values(one)).f1, (await values(one)).f2, (await values(one)).f0], ['Serral', '3', 'Playoffs']);
+  await bench.undo();
+  assert.equal((await values(one)).f1, '');
+  await bench.redo();
+
+  // A row is gone: its values stay, and the window says so.
+  fs.writeFileSync(at, await xlsxFile(mine.filter(([name]) => name !== 'Final, Upper')));
+  await bench.own.refreshFrom(one);
+  await bench.settled();
+  assert.match((await bench.view()).notice, /Not in the spreadsheet: Final, upper: name and Final, upper: score/);
+  assert.equal((await bench.own.rows(one)).sheet.old, true);
+  const { file: next } = await bench.own.sheetFor(one, true);
+  assert.match(next, /News bracket 2\.xlsx$/);
+  assert.equal((await readTable({ file: next })).rows[1][1], 'Serral');
+
+  await bench.send('Hello');
+  assert.match(heard(), /the person fills "bracket" from a spreadsheet of their own/);
+});
+
+test('such a spreadsheet finds its graphic when it is brought, also as a Google Sheet', async () => {
+  const [strap] = await graphics();
+  const one = await bracket();
+  const { file: at } = await bench.own.sheetFor(one);
+  const csv = toCsv((await readTable({ file: at })).rows).replace('Playoffs', 'Finals');
+  await bench.own.add([file('from a friend.csv', csv)]);
+  assert.equal((await values(one)).f0, 'Finals');
+  requests.push(csv.replace('Finals', 'Grand finals'), csv.replace('Finals', 'The end'));
+  await bench.own.sheet('https://docs.google.com/spreadsheets/d/1abcdefghijklmnopqrstuvwxyz0123456789ABCD/edit#gid=7');
+  assert.equal((await values(one)).f0, 'Grand finals');
+  await bench.own.refreshFrom(one);
+  assert.equal((await values(one)).f0, 'The end');
+  assert.match((await bench.own.sheetFor(one)).url, /^https:\/\/docs\.google\.com\/.*#gid=7$/);
+  assert.equal(await bench.own.rows(strap), null);
+  assert.deepEqual((await bench.view()).tables, []);
+  await bench.own.add([file('other.csv', csv.replaceAll('Semi-final', 'Heat'))]);
+  assert.match((await bench.view()).notice, /made for another graphic/);
 });
 
 test('a Google Sheet is read from its link', async () => {

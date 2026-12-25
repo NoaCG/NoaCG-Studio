@@ -42,14 +42,15 @@ let shown = null;
 
 async function drawData(graphic) {
   shown = graphic;
-  const { tables, links } = view;
+  const { tables, links, sheets } = view;
   const data = by('data');
-  data.hidden = !graphic || !tables.length;
-  if (data.hidden || !fresh('data', view.project.id, graphic.name, graphic.stamp, tables, links, turns)) return;
+  data.hidden = !graphic;
+  if (data.hidden || !fresh('data', view.project.id, graphic.name, graphic.stamp, tables, links, sheets, turns)) return;
   const name = graphic.name;
   const now = await creator.do('rows', name).catch(() => null);
   if (by('fields').dataset.of !== name) return;
-  const table = make('select', { ariaLabel: 'Spreadsheet', onchange: () => choose('follow', name, table.value || null) },
+  const quiet = (text, onclick, ...before) => make('button', { type: 'button', class: 'quiet', onclick }, ...before, text);
+  const table = tables.length > 0 && make('select', { ariaLabel: 'Spreadsheet', onchange: () => choose('follow', name, table.value || null) },
     make('option', { value: '' }, 'No spreadsheet'), tables.map((one) => make('option', { value: one.name, selected: one.name === now?.table }, one.label)));
   const row = now?.rows.length > 0 && make('select', { ariaLabel: 'Row', onchange: () => choose('row', name, Number(row.value)) },
     !now.rows.some((one) => one.now) && make('option', { value: '', disabled: true, selected: true }, 'Choose a row'),
@@ -57,7 +58,11 @@ async function drawData(graphic) {
   const used = tables.find((one) => one.name === now?.table);
   const open = used && make('button', { type: 'button', class: 'quiet', title: used.again ? 'Open the spreadsheet' : 'Open this table as a spreadsheet of your own', onclick: () => act('edit', used.name) }, 'Open');
   const again = used?.again && make('button', { type: 'button', class: 'quiet', onclick: () => act('refresh', used.name) }, icon(REFRESH), 'Refresh');
-  data.replaceChildren(...[table, row, open, again].filter(Boolean));
+  const fill = (another) => () => choose('fill', name, another);
+  const own = now?.sheet
+    ? [make('span', { title: now.sheet.label }, now.sheet.label), quiet('Open', fill(false)), quiet('Refresh', () => choose('refreshfrom', name), icon(REFRESH)), now.sheet.old && quiet('New spreadsheet', fill(true))]
+    : [now?.many && quiet('Fill in a spreadsheet', fill(false))];
+  data.replaceChildren(...[table, row, open, again, ...own].filter(Boolean));
 }
 
 // ── Templates ──

@@ -188,6 +188,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #fields > .row { flex: none; }
 #data select { padding: 4px 8px; font-size: 13px; max-width: 260px; }
 #data button { padding: 4px 9px; }
+#data span { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--mid); }
 #whose { font-size: 13px; font-weight: 600; }
 /* As high as the fields of this graphic need, which its panel tells. */
 #panels { height: clamp(66px, var(--panel, 90px), 36vh); position: relative; }

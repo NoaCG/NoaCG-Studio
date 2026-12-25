@@ -25,6 +25,11 @@ async function pictureOf(design) {
 /** @param {{ bench: import('../src/workbench.mjs').Workbench, window: import('electron').BrowserWindow, start?: (() => void)|null, open?: Pick<typeof shell, 'openPath'|'openExternal'|'showItemInFolder'> }} parts */
 export function materialActions({ bench, window, start = dictation(Menu), open = shell }) {
   const { own } = bench;
+  const opened = async ({ url, file }) => {
+    if (url) await open.openExternal(url);
+    // Without a program for spreadsheets the person at least sees where the file is.
+    else if (await open.openPath(file)) open.showItemInFolder(file);
+  };
   return {
     /** What the page has to know besides the view of the workbench. */
     also: (view) => ({ dictation: Boolean(start), ...(view.given && { given: view.given.map((one) => ({ ...one, ...(one.uses && { uses: Object.fromEntries(one.uses.map((use) => [use, USES[use]])) }) })) }) }),
@@ -60,12 +65,9 @@ export function materialActions({ bench, window, start = dictation(Menu), open =
       follow: (graphic, table) => own.follow(String(graphic), table === null ? null : String(table)),
       row: (graphic, place) => own.row(String(graphic), Number(place)),
       refresh: (table) => own.refresh(String(table)),
-      edit: async (table) => {
-        const { url, file } = await own.edit(String(table));
-        if (url) await open.openExternal(url);
-        // Without a program for spreadsheets the person at least sees where the file is.
-        else if (await open.openPath(file)) open.showItemInFolder(file);
-      },
+      edit: async (table) => opened(await own.edit(String(table))),
+      fill: async (graphic, another) => opened(await own.sheetFor(String(graphic), another === true)),
+      refreshfrom: (graphic) => own.refreshFrom(String(graphic)),
       kits: () => own.kits(),
       pictures: async (designs) => Object.fromEntries(await Promise.all(designs.slice(0, ONCE).map(async (design) => [design, await pictureOf(design)]))),
       start: (kit, designs) => own.start(String(kit), designs.map(String)),

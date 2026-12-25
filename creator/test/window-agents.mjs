@@ -196,15 +196,15 @@ async function newest() {
     const head = fs.existsSync(still) ? fs.readFileSync(still) : null;
     note(`- "Picture (PNG)": ${head ? `${head.readUInt32BE(16)}x${head.readUInt32BE(20)}, ${head[25] === 6 ? 'with' : 'without'} transparency (picture: the saved picture.png)` : 'nothing was saved'}`);
   }
-  await say('its spreadsheet', 'Yes please, make a spreadsheet for it.', { minutes: 15 });
-  const open = window.locator('#data button:has-text("Open")');
-  if (!await open.count()) { note('- The graphic follows no table, so there is no button "Open". NOT TRIED in Excel.'); return; }
+  // Creator makes the spreadsheet by itself, when the graphic has a field for each value.
+  const open = window.locator('#data button:has-text("Fill in a spreadsheet")');
+  if (!await open.count()) { note('- There is no button "Fill in a spreadsheet". NOT TRIED in Excel.'); return; }
   await open.click();
   await wait(10);
   const { notice } = await view();
   const folder = path.join(await app.evaluate(({ app: self }) => self.getPath('documents')), 'NoaCG Creator', 'Spreadsheets');
   const file = fs.readdirSync(folder).filter((one) => one.startsWith(name) && one.endsWith('.xlsx')).map((one) => path.join(folder, one)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
-  note(`- "Open" was pressed. The window says: ${notice} (picture: ${await see('Open was pressed')})`);
+  note(`- "Fill in a spreadsheet" was pressed. The window says: ${notice} (picture: ${await see('its spreadsheet')})`);
   note(`- SPREADSHEET: ${file}\n  Give the first match the scores 3 and 1, save, leave it open, and write "done" into ${path.join(out, 'sheet.txt')}. Write "no" when that cannot be done.`);
   for (const end = Date.now() + 15 * 60_000; !fs.existsSync(path.join(out, 'sheet.txt')) && Date.now() < end;) await wait(1);
   await wait(0.5);
