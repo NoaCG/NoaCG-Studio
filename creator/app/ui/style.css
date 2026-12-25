@@ -45,7 +45,8 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 #list li { display: flex; align-items: center; }
 #list .about { width: auto; color: var(--dim); }
 #agents { width: 100%; display: flex; flex-direction: column; gap: 6px; color: var(--mid); }
-#agents .row { min-height: 32px; }
+#agents .row { min-height: 32px; white-space: nowrap; }
+#agents small { white-space: normal; }
 #agents small.good { display: flex; align-items: center; gap: 5px; color: var(--green); }
 #needed { order: -1; width: 100%; }
 #needed:empty { display: none; }

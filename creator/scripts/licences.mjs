@@ -4,8 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const FREE = new Set(['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Unlicense', '(MIT OR GPL-3.0-or-later)', '(MIT AND Zlib)', 'Python-2.0', 'BlueOak-1.0.0']);
-/** Not free software. Named one by one, so that none comes in unseen. */
-const OTHER = { '@anthropic-ai/claude-agent-sdk': 'not open source, under the terms of Anthropic' };
 
 /** Every package below a node_modules folder. */
 export function packages(folder) {
@@ -28,7 +26,7 @@ export function packages(folder) {
 
 export function licences(folder) {
   const all = packages(folder);
-  const unknown = all.filter(({ name, license }) => !FREE.has(license) && !OTHER[name]);
+  const unknown = all.filter(({ name, license }) => !FREE.has(license));
   if (unknown.length) throw new Error(`Look at these licences first: ${unknown.map(({ name, license }) => `${name} (${license ?? 'none named'})`).join(', ')}`);
   return [
     'NoaCG Creator contains the work of others. This is each part with its licence.',
@@ -36,6 +34,6 @@ export function licences(folder) {
     'Electron and Chromium: LICENSE.electron.txt and LICENSES.chromium.html in this folder.',
     'IBM Plex Sans: resources\\app\\app\\ui\\ibm-plex-sans-LICENSE.txt.',
     '',
-    ...all.flatMap(({ name, version, license, text }) => ['-'.repeat(80), `${name} ${version}: ${OTHER[name] ?? license}`, '', text || `This package names its licence, ${license}, and brings no text of it.`, '']),
+    ...all.flatMap(({ name, version, license, text }) => ['-'.repeat(80), `${name} ${version}: ${license}`, '', text || `This package names its licence, ${license}, and brings no text of it.`, '']),
   ].join('\n').replace(/\r?\n/g, '\r\n');
 }

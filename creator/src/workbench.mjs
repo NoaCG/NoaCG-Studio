@@ -132,9 +132,9 @@ export class Workbench {
   async findAgents() {
     this.#choices = await fs.readFile(this.#choicesFile, 'utf8').then((text) => ({ ...this.#choices, ...JSON.parse(text) })).catch(() => this.#choices);
     this.#agents = await Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, version, file = null, note = null, hasKey = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      const { problem, help, version, file = null, note = null, hasKey = false, part = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (!problem) void this.#askSignedIn(agent, file);
-      return { id: agent.id, name: agent.name, version, problem, note, hasKey, help };
+      return { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part };
     }));
     // A list from an earlier build does not say what each model is for, so it is asked for again.
     this.#models = await fs.readFile(this.#modelsFile, 'utf8').then((text) => Object.fromEntries(Object.entries(JSON.parse(text)).filter(([, { choices }]) => choices.every(({ about }) => about !== undefined)))).catch(() => ({}));

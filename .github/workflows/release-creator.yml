@@ -24,12 +24,19 @@ on:
       - 'creator/scripts/package-window.mjs'
       - 'creator/scripts/release-notes.mjs'
       - 'creator/test/installer.mjs'
+      - 'creator/test/window-package.mjs'
+      - 'creator/src/part-hook.mjs'
+      - 'creator/src/part.mjs'
       - 'creator/package.json'
       - 'creator/package-lock.json'
   workflow_dispatch:
     inputs:
       publish:
         description: 'Publish the release. Without it everything is only tried.'
+        type: boolean
+        default: false
+      without_claude:
+        description: 'Leave Claude Code out of this version'
         type: boolean
         default: false
 
@@ -77,8 +84,7 @@ jobs:
       - name: Make the folder and the installer
         working-directory: creator
         run: |
-          # Claude Code comes in when Anthropic has answered. Then this flag goes, and nothing else.
-          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" ../cli --without-claude
+          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" ../cli ${{ inputs.without_claude && '--without-claude' || '' }}
           node scripts/package-installer.mjs "$RUNNER_TEMP/NoaCG Creator" "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v5
         with:
@@ -108,7 +114,11 @@ jobs:
           path: ${{ runner.temp }}/out
       - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
       - run: (cd "$RUNNER_TEMP/out" && sha256sum -c ./*.sha256)
-      - run: node test/installer.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe" "$RUNNER_TEMP/pictures"
+      - name: The agent programs, the way a person installs them
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+      - env:
+          GET_PART: ${{ inputs.without_claude && '' || '1' }}
+        run: node test/installer.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe" "$RUNNER_TEMP/pictures"
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:
@@ -141,7 +151,8 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false "$RUNNER_TEMP"/out/*
 
   # Linux and Mac are not offered yet. This says whether they could be: each is packed, installed and opened on
-  # a machine of its own. No real agent is tried there.
+  # a machine of its own. The real Claude Code and
+  # Codex work there with a pretend model behind them. Nobody has used it there with an account.
   elsewhere:
     name: Pack and open it on ${{ matrix.for }}
     if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && !inputs.publish }}
@@ -164,14 +175,16 @@ jobs:
           (cd creator && npm ci --omit=optional --no-audit --no-fund)
       - name: Pack
         working-directory: creator
-        run: node scripts/package-window.mjs "$RUNNER_TEMP/made" ../cli --without-claude --for=${{ matrix.for }}
+        run: node scripts/package-window.mjs "$RUNNER_TEMP/made" ../cli --for=${{ matrix.for }}
+      - name: The agent programs, the way a person installs them
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
       - name: Install the package for Ubuntu and open it, with its own protection on
         if: ${{ runner.os == 'Linux' }}
         working-directory: creator
         run: |
           node scripts/package-deb.mjs "$RUNNER_TEMP/made" "$RUNNER_TEMP/out"
           sudo apt-get install -y "$RUNNER_TEMP"/out/*.deb
-          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
+          GET_PART=1 xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
           sudo apt-get remove -y noacg-creator
           test ! -e /opt/noacg-creator
       - name: Check the signature on the Mac and open it
@@ -182,10 +195,17 @@ jobs:
           codesign --verify --deep --strict "$app"
           # What a Mac says to a person who downloaded it. A refusal is expected without Apple's membership.
           spctl --assess --type execute -vv "$app" || true
-          node test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
+          GET_PART=1 node test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
           mkdir -p "$RUNNER_TEMP/out"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/out/NoaCG-Creator-mac-arm64.zip"
           ls -l "$RUNNER_TEMP/out"
+      - name: Its own copy of everything works with the real agent programs and a pretend model
+        working-directory: creator
+        run: |
+          at="$RUNNER_TEMP/made/noacg-creator"; inside="$RUNNER_TEMP/made/resources/app"
+          if [ "$RUNNER_OS" = macOS ]; then at="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/MacOS/NoaCG Creator"; inside="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/Resources/app"; fi
+          mkdir "$inside/test" && cp test/programs.mjs test/pretend-model.mjs "$inside/test/"
+          ELECTRON_RUN_AS_NODE=1 "$at" "$inside/test/programs.mjs"
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:

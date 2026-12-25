@@ -1,6 +1,6 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import { agentEnv, AGENTS, readSignedIn } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { askForNewer, PAGE } from '../src/newer.mjs';
+import { getPart, keepPartsIn } from '../src/part.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
@@ -74,6 +75,7 @@ export async function start(options = {}) {
   webContents.on('will-navigate', (event) => event.preventDefault());
 
   const data = app.getPath('userData');
+  keepPartsIn(path.join(data, 'parts'));
   let planned = null;
   const tell = () => {
     // An answer arrives word by word, so the page hears of it a few times a second.
@@ -171,6 +173,8 @@ export async function start(options = {}) {
     remove: (graphic) => bench.removeGraphic(String(graphic)),
     keepversion: (graphic) => bench.keepVersion(String(graphic)),
     datafolder: () => shell.openPath(data),
+    // Its name goes along, so that the chosen one is also the one that is used.
+    getpart: async (id) => { await getPart({ fetch: (...request) => net.fetch(...request) }); await bench.findAgents(); await bench.pickAgent(String(id)); },
     getnewer: () => shell.openExternal(PAGE),
     report: () => shell.openExternal(`${PAGE}#report`),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },

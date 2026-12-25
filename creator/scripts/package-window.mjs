@@ -3,8 +3,9 @@
 //   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli] [--without-claude] [--for=linux-x64]
 // It is for Windows unless --for names another system: linux-x64, darwin-arm64 or darwin-x64. Those for a Mac
 // can only be made on one, because a Mac starts nothing without a signature, and only its own tool makes one.
-// Claude Code is connected through a part of Anthropic's that is not open source. With --without-claude
-// nothing of Anthropic's goes out, and the window says that Claude Code is not in this version yet.
+// Claude Code is connected through a part of Anthropic's that is not open source. It never goes along: the
+// window gets it from npm when a person asks for it (src/part.mjs). With --without-claude the window says that
+// Claude Code is not in this version yet.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -72,7 +73,8 @@ for (const name of windows ? ['koffi', '@koromix/koffi-win32-x64'] : []) {
 fs.rmSync(scratch, { recursive: true, force: true });
 // Links, which a zip for Windows cannot hold.
 fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });
-if (process.argv.includes('--without-claude')) for (const name of ['@anthropic-ai', '@agentclientprotocol/claude-agent-acp']) fs.rmSync(path.join(app, 'node_modules', name), { recursive: true });
+// Anthropic's own part is not free software and never goes along: a person gets it from npm (src/part.mjs).
+for (const name of process.argv.includes('--without-claude') ? ['@anthropic-ai', '@agentclientprotocol/claude-agent-acp'] : ['@anthropic-ai/claude-agent-sdk']) fs.rmSync(path.join(app, 'node_modules', name), { recursive: true });
 fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));
 // Descriptions of types and maps to sources never run, and they are half of all files.

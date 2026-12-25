@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENTS, codexProtection, findAgent, untrusted } from '../src/agents.mjs';
+import { getPart, keepPartsIn } from '../src/part.mjs';
 import { writeReceipt } from '../src/receipt.mjs';
 import { runTrial } from '../src/trial.mjs';
 import { pretendEnv, pretendModel } from './pretend-model.mjs';
@@ -13,6 +14,10 @@ import { pretendEnv, pretendModel } from './pretend-model.mjs';
 const names = process.argv.length > 2 ? process.argv.slice(2) : ['claude', 'codex'];
 // Not the temporary folder: Codex lets commands write there without a question.
 const root = fs.mkdtempSync(path.join(os.homedir(), 'noacg agent test '));
+
+// In a packed Creator, Anthropic's part is not there yet.
+keepPartsIn(path.join(root, 'parts'));
+if (names.includes('claude')) await getPart();
 
 async function run(id) {
   const agent = AGENTS[id];
