@@ -147,8 +147,8 @@ export function workflowShape(text) {
     if (typeof name === 'string') shape.names[job] = name;
     if (body?.if != null) shape.conditions[job] = String(body.if);
     if (typeof uses === 'string') shape.calls[job] = uses;
-    // Without its condition, which `widened` judges.
-    shape.bodies[job] = JSON.stringify({ ...body, if: undefined });
+    // With what it inherits from the workflow, and without its condition, which `widened` judges.
+    shape.bodies[job] = JSON.stringify([{ ...body, if: undefined }, doc.env ?? null, doc.defaults ?? null]);
     const runs = isExpression(strategy) ? null : matrixRuns(strategy?.matrix);
     if (runs === null) shape.dynamic[job] = true;
     shape.width[job] = runs?.length ?? 1;
@@ -192,8 +192,8 @@ const FILTERS = new Set(['branches', 'branches-ignore', 'tags', 'tags-ignore', '
 
 /** Triggers that lost a filter (`paths`, `types`, ...) between two shapes: what they ran before is not known, only that it was less. `exact` also counts a filter whose value changed. */
 function unfiltered(before, after, exact = false) {
-  // Dropping a push trigger's branch filter is priced by the pushes it adds (`pushesEverywhere`).
-  return Object.entries(before.filters).filter(([t, was]) => after.triggers.has(t) && Object.keys(was).some((k) => FILTERS.has(k) && !(t === 'push' && /^branches/.test(k)) && (exact ? !same(was[k], after.filters[t]?.[k]) : !(k in (after.filters[t] ?? {}))))).map(([t]) => t);
+  // In one file, dropping a push trigger's branch filter is priced by the pushes it adds (`pushesEverywhere`).
+  return Object.entries(before.filters).filter(([t, was]) => after.triggers.has(t) && Object.keys(was).some((k) => FILTERS.has(k) && (exact ? !same(was[k], after.filters[t]?.[k]) : !(t === 'push' && /^branches/.test(k)) && !(k in (after.filters[t] ?? {}))))).map(([t]) => t);
 }
 
 /** Whether a job's `if:` may let more runs through than before: any edit but a condition added with `&&`. */
@@ -444,7 +444,7 @@ export function priceAdditions({ added = [], workflows = {}, estimates, repo }) 
     return { wf, baseFile, before, after, ran, ...successors(before, after) };
   });
   // A job that leaves one workflow and arrives in another in the same change, with the same key,
-  // name and body, is the same job. It pays for what it runs more there, like a job that stayed.
+  // name, body and inherited `env` and `defaults`, is the same job. It pays for what it runs more there, like a job that stayed.
   // Any other difference makes it a new job, and one departure pays for one arrival.
   const departed = sides.flatMap((side) => side.gone.map((key) => ({ side, key })));
   const arrivedFrom = (side, job) => {

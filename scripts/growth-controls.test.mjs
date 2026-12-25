@@ -2229,6 +2229,12 @@ test('a job that moves to another workflow unchanged costs what it runs more the
   const wider = price(`${paths('**')}${job('reviewed')}`, { base: `${paths('docs/**')}${job('build', { name: 'Build' })}` });
   assert.match(wider[0].how, /^job whose pull_request trigger lost a filter/, 'a filter that changed on the way is priced whole');
 
+  const pushTo = (b) => `on:\n  push:\n    branches: ['${b}']\njobs:\n`;
+  const branches = price(`${pushTo('**')}${job('reviewed')}`, { base: `${pushTo('release/**')}${job('build', { name: 'Build' })}` });
+  assert.match(branches[0].how, /^job whose push trigger lost a filter/, 'so is a push branch filter');
+
+  whole(price(`${on}env:\n  ITERATIONS: 100\njobs:\n${job('reviewed')}`));
+  whole(price(`${on}defaults:\n  run:\n    shell: bash\njobs:\n${job('reviewed')}`));
   whole(price(`${on}jobs:\n${job('reviewed', { run: 'node longer.mjs' })}`));
   whole(price(`${on}jobs:\n${job('reviewed', { name: 'Other' })}`));
   whole(price(`${on}jobs:\n${job('reviewed')}`, { others: { 'second.yml': { base: '', head: `${on}jobs:\n${job('reviewed')}` } } }));
