@@ -988,9 +988,8 @@ test.describe('agent access (configured)', () => {
       const who = JSON.parse((await run(['whoami', '--json'])).stdout) as { valid: boolean; account: { email: string }; key: { scopes: string[] } };
       expect(who).toMatchObject({ valid: true, account: { email } });
       // One consent for everything the CLI can do: save graphics, make a production, add to one, save
-      // new versions, and read the account's profile.
-      // Reading productions is asked for from the release after 0.14.0 on.
-      expect(who.key.scopes.filter((s) => s !== 'productions:read')).toEqual(['graphics:create', 'productions:create', 'productions:edit', 'graphics:update', 'profile:read']);
+      // new versions, and read the account's profile and its productions.
+      expect(who.key.scopes).toEqual(['graphics:create', 'productions:create', 'productions:edit', 'graphics:update', 'profile:read', 'productions:read']);
 
       // A NOVEL, SANITIZED BRIEF: a harbour regatta's name strap, start countdown and results ticker.
       const tag = randomBytes(3).toString('hex');
