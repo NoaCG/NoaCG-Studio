@@ -6,11 +6,13 @@
 //                                        its licence, or a refusal and nothing written
 //                                        (../googleFonts.ts says how)
 //
-// Terminal-only, not an MCP verb: cli/test/mcp.test.mjs TERMINAL_ONLY carries the reason.
+// The MCP tool speaks it only on a server held to a folder (`noacg mcp --root`), whose agent may have
+// no terminal; the schema every other session pays for is at its ceiling (../mcp.ts HELD_ONLY_VERBS).
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient } from '../bridgeClient.js';
+import { mustBeInside } from '../folderGuard.js';
 import { declaresFamily, FontRefused, planGoogleFont, type Fetch, type FontPlan } from '../googleFonts.js';
 import { EXIT_FINDINGS, EXIT_OK, refuseStray, table, UsageError, type Out, type ParsedArgs } from '../output.js';
 
@@ -40,12 +42,40 @@ export async function addGoogleFont(family: string, dir: string, fetchFn: Fetch)
   }
   for (const file of plan.files) {
     const target = path.join(dir, ...file.path.split('/'));
+    await mustBeInside(target);
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, file.bytes);
   }
+  await mustBeInside(path.join(dir, file));
   await fs.writeFile(path.join(dir, file), `${css.replace(/\s*$/, '')}\n\n${plan.css}\n`);
   return { ...plan, stylesheet: file };
 }
+
+type Face = Awaited<ReturnType<BridgeClient['fonts']>>[number];
+
+/** The bundled faces as a table, one line each. */
+export const facesTable = (fonts: Face[]): string =>
+  table([
+    ['id', 'family', 'weights', 'even digits', 'about'],
+    ...fonts.map((f) => [
+      f.id,
+      f.family,
+      f.weights[0] === f.weights[1] ? String(f.weights[0]) : `${f.weights[0]}-${f.weights[1]}`,
+      f.tabularFigures ? 'yes' : `no (${f.numericFallbackId ?? 'mono'})`,
+      f.blurb,
+    ]),
+  ]);
+
+/** What was added, where, and how to paint with it. */
+export const describeAdded = (plan: Awaited<ReturnType<typeof addGoogleFont>>, dir: string): string =>
+  [
+    `Added ${plan.family} (${plan.licence}) to ${dir}:`,
+    ...plan.files.map((f) => `  ${f.path}`),
+    `  ${plan.stylesheet}: the licence text and the @font-face rules`,
+    '',
+    `Paint with it: --font-heading: ${plan.stack};`,
+    'Then validate and look at the frames. Name the font and its licence in your report.',
+  ].join('\n');
 
 async function listFonts(out: Out): Promise<number> {
   const bridge = await BridgeClient.connect();
@@ -57,18 +87,7 @@ async function listFonts(out: Out): Promise<number> {
     if (out.json) return EXIT_OK;
     out.say(`${fonts.length} bundled faces. Each ships with the graphic, so it plays with no internet.`);
     out.say('');
-    out.say(
-      table([
-        ['id', 'family', 'weights', 'even digits', 'about'],
-        ...fonts.map((f) => [
-          f.id,
-          f.family,
-          f.weights[0] === f.weights[1] ? String(f.weights[0]) : `${f.weights[0]}-${f.weights[1]}`,
-          f.tabularFigures ? 'yes' : `no (${f.numericFallbackId ?? 'mono'})`,
-          f.blurb,
-        ]),
-      ]),
-    );
+    out.say(facesTable(fonts));
     out.say('');
     out.say('Use one: `noacg scaffold ... --font <id>`, or by hand set `--font-heading` to the face and keep its');
     out.say('@font-face rules in css/template.css (validate does not add them). `--json` carries both for every face.');
@@ -89,12 +108,7 @@ export async function runFonts(args: ParsedArgs, out: Out, fetchFn: Fetch = fetc
     const plan = await addGoogleFont(family, dir, fetchFn);
     const written = plan.files.map((f) => f.path);
     out.result({ ok: true, family: plan.family, licence: plan.licence, copyright: plan.copyright, files: written, stack: plan.stack });
-    out.say(`Added ${plan.family} (${plan.licence}) to ${dir}:`);
-    for (const file of written) out.say(`  ${file}`);
-    out.say(`  ${plan.stylesheet}: the licence text and the @font-face rules`);
-    out.say('');
-    out.say(`Paint with it: --font-heading: ${plan.stack};`);
-    out.say('Then run `noacg validate` and look at the frames. Name the font and its licence in your report.');
+    out.say(describeAdded(plan, dir));
     return EXIT_OK;
   } catch (e) {
     if (!(e instanceof FontRefused)) throw e;

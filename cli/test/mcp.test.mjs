@@ -163,9 +163,9 @@ const TERMINAL_ONLY = {
   coverage: 'writes a folder of frames for a host to collect; an answer cannot carry them',
   record: 'writes hand-in files for a host to collect; save is the door into the library',
   preview: 'serves a page for a person to watch in a browser; an answer cannot carry a playing graphic',
-  // Decided 2026-12-07 (#769 item 6): the schema sits at its ceiling (3,394 of 3,400 characters),
-  // which every MCP session pays whether or not it touches a font, and adding a font is a
-  // once-per-brand step the skill runs in a terminal.
+  // Decided 2026-12-07 (#769 item 6): the schema sits at its ceiling, which every MCP session pays
+  // whether or not it touches a font, and adding a font is a once-per-brand step the skill runs in a
+  // terminal. A server started with --root offers it (mcp-root.test.mjs): its agent may have none.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
   productions: 'reads the logged-in account for an agent with a terminal, as profile does; the schema is at its ceiling',
   operate: 'needs a person at the open production page to allow it, and remembers what was read between presses; the schema is at its ceiling',

@@ -15,7 +15,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 
 import JSZip from 'jszip';
@@ -85,6 +85,7 @@ const REFUSED = /the only folder this server works in/;
 const CALLS = {
   'scaffold out': (p) => ({ command: 'scaffold', type: 'scoreboard', out: p }),
   'scaffold svg': (p) => ({ command: 'scaffold', svg: p, out: 'fresh' }),
+  'fonts path': (p) => ({ command: 'fonts', font: '?', path: p }), // no family name, so nothing is asked of the network
   'picture path': (p) => ({ command: 'picture', file: 'gone.png', path: p }),
   'validate path': (p) => ({ command: 'validate', path: p }),
   'inspect path': (p) => ({ command: 'inspect', path: p }),
@@ -248,6 +249,43 @@ test('picture reads from the project and from the folders named at the start, li
     assert.match(said(await call(add('art/today/stadium.png'))), NOT_READ);
   });
   assert.ok(!(await fs.readdir(path.join(pkg, 'images'))).includes('secret.png'));
+});
+
+test('fonts adds a Google family on a server held to a folder, and only there', async () => {
+  // Google's three doors, answered inside the server's own process.
+  const web = path.join(base, 'google.mjs');
+  await fs.writeFile(web, `
+    const licence = 'Copyright 2019 The Lexend Project Authors. SIL OPEN FONT LICENSE Version 1.1 '.repeat(5);
+    const metadata = 'name: "Lexend"\\nlicense: "OFL"\\ncategory: "SANS_SERIF"\\nfonts {\\n  style: "normal"\\n  weight: 400\\n}\\n';
+    const css = "/* latin */\\n@font-face {\\n  font-family: 'Lexend';\\n  font-weight: 400;\\n  src: url(https://fonts.gstatic.com/s/lexend/l.woff2) format('woff2');\\n}";
+    globalThis.fetch = async (url) => {
+      const at = String(url);
+      if (at.endsWith('/ofl/lexend/METADATA.pb')) return new Response(metadata);
+      if (at.endsWith('/ofl/lexend/OFL.txt')) return new Response(licence);
+      if (at.startsWith('https://fonts.googleapis.com/')) return new Response(css);
+      if (at.startsWith('https://fonts.gstatic.com/')) return new Response(new Uint8Array([1, 2, 3]));
+      return new Response('', { status: 404 });
+    };`);
+  await fs.cp(fixture, path.join(project, 'lettering'), { recursive: true });
+  const before = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `${before ?? ''} --import=${pathToFileURL(web).href}`;
+  try {
+    await withServer(['--root', project], async (call) => {
+      const added = await call({ command: 'fonts', font: 'Lexend', path: 'lettering' });
+      assert.ok(!added.isError, said(added));
+      assert.match(said(added), /Added Lexend .*fonts\/lexend-400-latin\.woff2.*--font-heading: "Lexend"/s);
+      assert.deepEqual([...(await fs.readFile(path.join(project, 'lettering', 'fonts', 'lexend-400-latin.woff2')))], [1, 2, 3]);
+      const unknown = await call({ command: 'fonts', font: 'No Such Face', path: 'lettering' });
+      assert.equal(unknown.isError, true);
+      assert.match(said(unknown), /its licence cannot be checked/);
+      assert.match(said(await call({ command: 'fonts', font: 'Lexend' })), /needs "path"/);
+      assert.match(said(await call({ command: 'fonts', path: 'lettering' })), /needs "font"/);
+    });
+    await withServer([], async (call) => assert.equal((await call({ command: 'fonts' })).isError, true));
+  } finally {
+    if (before === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = before;
+  }
 });
 
 test('--pictures-from takes ~ for the home folder, and says when a folder is not there yet', async () => {

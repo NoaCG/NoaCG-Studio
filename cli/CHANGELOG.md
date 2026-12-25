@@ -22,6 +22,10 @@ internal names.
   fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
   answers with the same Mapping.
 
+- An MCP server started with `--root` now has `fonts`: it lists the faces NoaCG ships, and adds a
+  Google Fonts family with its licence to a graphic in that folder, as `noacg fonts add` does in a
+  terminal.
+
 - **Your agent can start an upright graphic through the MCP tool.** `scaffold` there takes `resolution`, as
   `noacg scaffold --resolution 1080x1920` does in a terminal, and the help and the guide now name it.
 - **The MCP tool refuses an argument it does not have**, and names it. Before, it dropped the argument
