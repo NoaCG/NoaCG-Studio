@@ -17,6 +17,7 @@
 # relay-log.previous.jsonl and the graphics start clean. The log file's modified time says when a
 # relay last ran: a running relay renews it at least every minute.
 # relay-port.txt holds the port, so a second start opens the relay that is already running.
+# Only this computer is answered, and only this package's own pages may send: see Test-Allowed.
 
 param([int]$Port = 8787)
 $ErrorActionPreference = 'Stop'
@@ -207,6 +208,15 @@ function Get-RowsAfter($after) {
   return $rows.GetRange($low, [Math]::Min(500, $rows.Count - $low))
 }
 
+# This relay is for one computer: both ends of the connection are on it. Only this package's own
+# pages may press; a program that is not a browser sends no Origin and is let through.
+function Test-Allowed($request) {
+  if (-not [Net.IPAddress]::IsLoopback($request.RemoteEndPoint.Address)) { return $false }
+  if (-not [Net.IPAddress]::IsLoopback($request.LocalEndPoint.Address)) { return $false }
+  $origin = $request.Headers['Origin']
+  return $request.HttpMethod -ne 'POST' -or -not $origin -or $origin -eq "http://$($request.UserHostName)"
+}
+
 $fresh = [DateTime]::MinValue
 while ($listener.IsListening) {
   try {
@@ -222,7 +232,9 @@ while ($listener.IsListening) {
   } catch { break }
   try {
     $path = $ctx.Request.Url.AbsolutePath
-    if ($path -eq '/relay/ping') {
+    if (-not (Test-Allowed $ctx.Request)) {
+      Send-Json $ctx @{ error = 'only for this computer' } 403
+    } elseif ($path -eq '/relay/ping') {
       Send-Json $ctx @{ ok = $true; v = 1; head = $script:head; log = Get-LogId; folder = $folder }
     } elseif ($path -eq '/relay/head') {
       Send-Json $ctx @{ head = $script:head; log = Get-LogId }
