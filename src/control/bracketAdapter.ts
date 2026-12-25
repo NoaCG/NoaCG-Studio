@@ -17,7 +17,7 @@
 
 import { atPath, isObject, PATH, SEGMENT, type JsonValue } from './externalSource.js';
 import { scalarText } from './sourceMapping.js';
-import { sourcePrefix } from '../model/productionData.js';
+import { getPath, type JsonObject, sourcePrefix } from '../model/productionData.js';
 
 export const BRACKET_ADAPTER_VERSION = 1;
 
@@ -759,6 +759,23 @@ export function pickMarks(claimOf: (sourceId: string) => string | null) {
 
 /** Where the operator's pick lives in the production's tree (B11). */
 export const currentMatchPath = (sourceId: string): string => `${sourcePrefix(sourceId, 'external')}.currentMatchId`;
+
+/**
+ * What an open page's read knows of the current match (B12), or undefined to say nothing about it
+ * (B13): a published page that has not read the production's data yet. Its unread pick looks like
+ * none, and taken as none it would forget the match held on air (#4420). A mark is kept for the read
+ * that can use it.
+ */
+export function currentToSay(
+  published: boolean,
+  data: { liveData: JsonObject; treeRead: boolean },
+  sourceId: string,
+  previous: Readonly<Record<string, string>>,
+  marks: Pick<ReturnType<typeof pickMarks>, 'take'>,
+): { pick: unknown; previous: Readonly<Record<string, string>>; fresh: boolean } | undefined {
+  if (published && !data.treeRead) return undefined;
+  return { pick: getPath(data.liveData, currentMatchPath(sourceId)), previous, fresh: marks.take(sourceId) };
+}
 
 /** The adapter's output with every unknown value as empty text (B10): what fields are given. */
 export function forFields(value: JsonValue): JsonValue {

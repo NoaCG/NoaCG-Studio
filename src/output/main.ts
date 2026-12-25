@@ -550,6 +550,11 @@ async function boot(): Promise<void> {
   const presence = joinLivePresence({
     showId: resolved.id,
     entry,
+    // Its first word says its graphics are ready, not that they are loading (#4419).
+    ready: () => {
+      const { n, of } = readiness();
+      return n === of;
+    },
     // PREPARE FOR LIVE's request rides the production page's own entry (R4): acted on once, in its
     // turn, and only ever onto what the server holds (./prepare.ts).
     onPeers: (peers) => {

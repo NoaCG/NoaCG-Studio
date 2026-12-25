@@ -840,6 +840,8 @@ Filled in by each phase's pull request.
   - B13. The server tick does not know the pick: it writes nothing under `current` and keeps the
     memory, so `current` holds until a page reads. Brackets, players and ties are written by page
     and tick alike. (Until 0116 applies the tick reads no JSON source at all.)
+    A published page that has not read the production's data yet does the same: its unread pick is
+    not "none", and the match held on air stays held through a reload (#4420).
   - B14. A pick on the source's line writes `<p>.currentMatchId` and asks the reader to read at
     once, so the pick shows within one read. With the OBS scenes switch off and no adapter set,
     nothing new shows.
