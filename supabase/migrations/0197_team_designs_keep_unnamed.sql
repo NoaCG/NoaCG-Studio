@@ -4,7 +4,9 @@
 --
 -- 0195 made team_designs_put remove a design its production's record had not named for a day. An old
 -- design can be the last copy of a look someone changed or took out, so whether and when one may go
--- is the owner's decision. Until then nothing is removed: this is 0195's function without its delete.
+-- is the owner's decision. Until then nothing is removed: this is 0195's function with
+-- its removal switched off (`c_remove`). Its code stays: the surface legs would read its internal
+-- alias `earlier` as an answer this function no longer gives.
 --
 -- What stays from 0195: the ceiling (400 MB of designs named, being put or first stored in the last
 -- ten minutes) and the date a design was first found unnamed, which removes nothing by itself. As
@@ -22,13 +24,18 @@ create or replace function public.team_designs_put(p_id uuid, p_bodies jsonb)
 returns text[]
 language plpgsql security definer set search_path = '' as $$
 declare
+  -- 0197: off until removing is decided (header).
+  c_remove constant boolean := false;
+  c_hurry constant bigint := 200000000;
   c_total constant bigint := 400000000;
+  c_prune constant bigint := 20000000;
   v_names text[] := '{}';
   v_body  jsonb;
   v_text  text;
   v_name  text;
   v_doc   jsonb;
   v_kept  text[];
+  v_before timestamptz;
 begin
   perform public.team_production_member(p_id);
   if jsonb_typeof(p_bodies) is distinct from 'array' then
@@ -54,19 +61,34 @@ begin
     on conflict (production_id, name) do update set unnamed_at = null where d.unnamed_at is not null;
   end loop;
 
-  -- The dates and the ceiling of 0195. The row lock first, then the record as it stands under it.
+  -- 0195: the dates, the removal (off) and the ceiling. The row lock first, then the record as it stands under it.
   select p.doc into v_doc from public.team_productions p where p.id = p_id for no key update skip locked;
   if v_doc is not null then
     -- What stays: the designs the record names and the ones just put, which the save after this names.
     select v_names || coalesce(array_agg(g->>'designRef') filter (where jsonb_typeof(g->'designRef') = 'string'), '{}') into v_kept
       from jsonb_array_elements(case when jsonb_typeof(v_doc->'graphics') = 'array' then v_doc->'graphics' else '[]'::jsonb end) g;
-    -- Each has its time from the first put that found it unnamed. A design row another put holds is
-    -- left to that put.
+    -- Dated before any is removed, so each has its time from the first put that found it unnamed. A
+    -- design row another put holds is left to that put.
     update public.team_production_designs d set unnamed_at = case when m.kept then null else now() end
       from (select u.name, u.name = any (v_kept) as kept from public.team_production_designs u
              where u.production_id = p_id and (u.unnamed_at is null) <> (u.name = any (v_kept))
                for update skip locked) m
      where d.production_id = p_id and d.name = m.name;
+    if c_remove then
+      select now() - case when coalesce(sum(d.bytes), 0) > c_hurry then interval '10 minutes' else interval '1 day' end into v_before
+        from public.team_production_designs d where d.production_id = p_id;
+      delete from public.team_production_designs d
+       using (select u.name from public.team_production_designs u
+               where u.production_id = p_id and u.name <> all (v_kept) and u.unnamed_at < v_before
+                 and u.name in (select o.name
+                                  from (select w.name, w.unnamed_at,
+                                               sum(w.bytes) over (order by w.unnamed_at, w.name) - w.bytes as earlier
+                                          from public.team_production_designs w
+                                         where w.production_id = p_id and w.name <> all (v_kept) and w.unnamed_at < v_before) o
+                                 where o.earlier < c_prune order by o.unnamed_at, o.name limit 200)
+                 for update skip locked) gone
+       where d.production_id = p_id and d.name = gone.name;
+    end if;
     -- Only what is wanted, or new enough to be part of this save, counts: counting the old designs
     -- would refuse every put once they are many.
     if (select coalesce(sum(d.bytes), 0) from public.team_production_designs d where d.production_id = p_id
@@ -87,7 +109,7 @@ begin
      or not has_function_privilege('authenticated', 'public.team_designs_put(uuid, jsonb)', 'execute') then
     raise exception '0197: team_designs_put has the wrong grants';
   end if;
-  if (select p.prosrc from pg_catalog.pg_proc p where p.oid = 'public.team_designs_put(uuid, jsonb)'::regprocedure) ~* 'delete\s+from' then
+  if (select p.prosrc from pg_catalog.pg_proc p where p.oid = 'public.team_designs_put(uuid, jsonb)'::regprocedure) !~ 'c_remove constant boolean := false;' then
     raise exception '0197: team_designs_put still removes designs';
   end if;
 end $$;
