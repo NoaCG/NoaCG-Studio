@@ -80,7 +80,9 @@ async function runConformance(kind, basePort) {
   copyFileSync(path.join(relayDir, 'relay.ps1'), path.join(dir, 'relay.ps1'));
   copyFileSync(path.join(relayDir, 'relay.py'), path.join(dir, 'relay.py'));
   writeFileSync(path.join(dir, 'test.html'), '<!doctype html><title>relay test</title>ok');
-  writeFileSync(path.join(dir, 'controller.html'), 'operator');
+  // In a graphic's folder, where a start opens no browser for it.
+  mkdirSync(path.join(dir, 'strap'));
+  writeFileSync(path.join(dir, 'strap', 'controlpanel.html'), 'operator');
   const beside = `${dir}-beside`;
   mkdirSync(beside);
   writeFileSync(path.join(beside, 'private.txt'), 'private');
@@ -103,7 +105,7 @@ async function runConformance(kind, basePort) {
     assert.match(await page.text(), /relay test/);
     // An operator page is shown in no other page; a graphic may be.
     assert.equal(page.headers.get('x-frame-options'), null);
-    assert.equal((await fetch(`${base}/controller.html`)).headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.equal((await fetch(`${base}/strap/controlpanel.html`)).headers.get('x-frame-options'), 'SAMEORIGIN');
     const missing = await fetch(`${base}/nope.html`);
     assert.equal(missing.status, 404);
     // Sent raw, because fetch resolves the .. itself: a folder beside the package whose name
