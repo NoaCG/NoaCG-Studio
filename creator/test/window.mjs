@@ -298,6 +298,8 @@ try {
 
   await say('Show a table');
   await until(() => window.locator('#talk .agent table').last().evaluate((table) => [...table.rows].map((row) => [...row.cells].map((cell) => cell.innerText).join('/')).join(' ')), 'Name/Role Aino/Host | Guest Lee/');
+  // Between two lines of ``` everything stays as it is.
+  await until(() => window.locator('#talk .agent').last().evaluate((all) => [...all.querySelectorAll('pre, p:last-child')].map((one) => one.textContent).join('/')), 'echo `hello`\n\nls/All.');
   await until(async () => (await view()).state, 'idle');
 
   // A press beside the text of the message is a press on the message.
@@ -431,7 +433,12 @@ try {
     await window.click('#redo');
     await until(async () => (await view()).undo, redo);
   }
-  await window.click('#strip button:has-text("Strap")');
+  // What a message changed comes to the front when it is through.
+  await window.click('#strip button:has-text("Reporter")');
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  await say('Touch the lower third');
+  await until(() => window.getAttribute('#strip button:has-text("Strap")', 'aria-pressed'), 'true');
+  await until(async () => (await view()).state, 'idle');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');
   // Each small picture shows something, and there is one for each graphic.

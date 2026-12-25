@@ -14,6 +14,7 @@ const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
 let view = null;
 let shown = null; // the graphic on the picture, or the one whose fields are shown
 let seen = null; // the graphics that were there last time
+let brought; // the last message whose changed graphic came to the front
 let together = false; // all graphics are on the picture
 let selected = null; // { graphic, selector, text, box }
 let points = []; // other parts that go with the message, chosen with Ctrl or Shift
@@ -53,7 +54,11 @@ function formatted(text) {
   });
   const out = [];
   const cells = (line) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
-  for (const block of text.trim().split(/\n{2,}/)) {
+  // Every second piece stood between two lines of ```.
+  const blocks = text.trim().split(/^[ \t]*```.*$/m).flatMap((piece, i) => (i % 2 ? [{ code: piece.replace(/^\n|\n$/g, '') }] : piece.trim().split(/\n{2,}/)));
+  for (const block of blocks) {
+    if (block.code !== undefined) { if (block.code) out.push(make('pre', {}, block.code)); continue; }
+    if (!block) continue;
     let list = null;
     const lines = block.split('\n');
     while (lines.length) {
@@ -292,6 +297,13 @@ function drawPicture() {
   const names = graphics.map((one) => one.name);
   const added = seen?.length && names.find((name) => !seen.includes(name));
   if (added && !together) { shown = added; select(null); }
+  // So does one that a message changed, once, when the message is through.
+  const through = view.entries.findLast((one) => one.type === 'done');
+  if (view.state === 'idle' && (through?.id ?? null) !== brought) {
+    const changed = (through?.changed ?? []).filter((name) => names.includes(name));
+    if (brought !== undefined && !added && !together && changed.length && !changed.includes(shown)) { shown = changed[0]; select(null); }
+    brought = through?.id ?? null;
+  }
   seen = names;
   if (!graphics.some((one) => one.name === shown)) { shown = graphics[0]?.name ?? null; select(null); }
   if (graphics.length < 2) together = false;
@@ -669,6 +681,7 @@ creator.onView((next) => {
     points = [];
     about = null;
     seen = null;
+    brought = undefined;
   }
   draw();
   if (other) begin();

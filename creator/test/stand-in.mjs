@@ -248,7 +248,9 @@ async function answer(sessionId, prompt) {
   } else if (/^Where is it from/.test(text)) {
     talk('From [the museum](https://example.org/a_(b)) and **https://example.org/c**. See [index.html](/C:/x/index.html).');
   } else if (/^Show a table/.test(text)) {
-    talk('The rows:\n| Name | Role |\n|---|:--|\n| **Aino** | Host \\| Guest |\n| Lee | |\n\nDone.');
+    talk('The rows:\n| Name | Role |\n|---|:--|\n| **Aino** | Host \\| Guest |\n| Lee | |\n\nDone:\n```sh\necho `hello`\n\nls\n```\nAll.');
+  } else if (/^Touch the lower third/.test(text)) {
+    await edit(sessionId, 'lower-third/strap.html', `${fs.readFileSync(path.join(project, 'lower-third', 'strap.html'), 'utf8')}\n<!-- touched -->\n`);
   } else if (/^Leave a helper/.test(text)) {
     // A program of the agent's own that goes on when the agent itself is gone.
     const helper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });

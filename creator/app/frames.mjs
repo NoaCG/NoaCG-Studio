@@ -52,6 +52,8 @@ function panel(look, files) {
       const on = document.querySelector('.card.on-air') !== null;
       if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
       const word = pending();
+      // The next load can come before this one is through.
+      if (on && word !== 'Stop') sessionStorage.setItem('creator-air', '1');
       run.left -= 1;
       if (!there) {
         line.postMessage({ t: 'hello' });
