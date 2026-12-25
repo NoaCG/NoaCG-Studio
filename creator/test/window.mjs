@@ -306,6 +306,11 @@ try {
   await say('Think longer');
   await window.waitForSelector('#talk > .thought:has-text("Blue fits a morning.")');
   await see('1a2 thinking');
+  // Agents try again for minutes when the connection is gone, without a word about it.
+  await window.context().setOffline(true);
+  await window.waitForSelector('#now:has-text("waits for the internet connection")');
+  await see('1a3 no connection');
+  await window.context().setOffline(false);
   await window.waitForSelector('#talk > details:has-text("What it thought")');
   await until(async () => (await view()).state, 'idle');
 

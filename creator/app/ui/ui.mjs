@@ -157,6 +157,7 @@ function done(entry, open, last) {
   }
   for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), more(check.output));
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
+  if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
 }
 const more = (text) => make('details', {}, make('summary', {}, 'Details'), make('pre', {}, text));
@@ -245,16 +246,19 @@ function standing() {
   if (about.end !== 'end_turn' && about.changed?.length) return ['bad', `Not finished. ${about.end === 'stopped' ? 'It was stopped' : `${agentName(about.agent)} stopped before the end`}`];
   return about.checks?.some(({ ok, graphic }) => !ok && (together || graphic === shown)) ? ['bad', 'Done, but the check found problems'] : ['good', 'Done'];
 }
+function doingNow() {
+  const { state, quiet, doing } = view;
+  if (state !== 'checking' && !navigator.onLine) return 'waits for the internet connection';
+  const minutes = quiet ? Math.floor((Date.now() - quiet) / 60_000) : 0;
+  if (minutes >= 2) return `nothing heard for ${minutes} minutes. It can be thinking, or its connection is lost`;
+  return ((state === 'working' && doing) || WORKING[state]).toLowerCase();
+}
 function drawState() {
   const [how, text] = standing();
   const now = by('now');
   now.hidden = !WORKING[view.state];
   now.className = 'now';
-  const minutes = view.quiet ? Math.floor((Date.now() - view.quiet) / 60_000) : 0;
-  const doing = view.state !== 'checking' && !navigator.onLine ? 'waits for the internet connection'
-    : minutes >= 2 ? `nothing heard for ${minutes} minutes. It can be thinking, or its connection is lost`
-      : ((view.state === 'working' && view.doing) || WORKING[view.state]).toLowerCase();
-  now.textContent = now.hidden ? '' : `${agentName(view.agent)}: ${doing}`;
+  now.textContent = now.hidden ? '' : `${agentName(view.agent)}: ${doingNow()}`;
   by('state').hidden = !text;
   by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
   by('starts').hidden = view.state !== 'idle';

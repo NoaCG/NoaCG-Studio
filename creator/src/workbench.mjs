@@ -541,7 +541,7 @@ export class Workbench {
     return this.#next(async (open) => {
       const { history } = open;
       const { moved, noticed, step } = await history[way]();
-      if (noticed) this.#say(`Another program changed ${count(noticed)}. Nothing was undone. Press Undo again to take that change back.`);
+      if (noticed) this.#say(`Another program changed ${count(noticed)}. ${way === 'undo' ? 'Nothing was undone. Press Undo again to take that change back.' : 'So what was undone cannot come back. Undo takes that change back.'}`);
       if (moved) {
         open.owed.clear();
         await this.#keepOwed(open);

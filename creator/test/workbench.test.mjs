@@ -545,6 +545,11 @@ test('what an agent did before a power cut is there again, with its step and its
   const last = entries.at(-1);
   assert.deepEqual([last.type, last.end, last.agent, last.changed, state, undo], ['done', 'interrupted', 'stand-in', ['lower-third'], 'idle', 'Touch the lower third and wait']);
   assert.ok(checked.includes('lower-third'));
+  // The agent goes on in the same conversation, and hears how it ended.
+  await bench.send('Go on with it.');
+  const heard = JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8'));
+  assert.match(heard.at(-2), /closed in the middle of your last answer.*lower-third\/strap\.html/);
+  assert.equal((await bench.view()).entries.some(({ type }) => type === 'forgot'), false);
   // Said once.
   await bench.close();
   await bench.open(id);

@@ -248,10 +248,7 @@ export class Conversation {
       this.#set('idle');
     }
     try {
-      if (this.#sent) {
-        this.sessions = { ...this.sessions, [agent.id]: { id: this.#session.sessionId, tree: this.history.now } };
-        await this.remember(this.sessions);
-      }
+      if (this.#sent) await this.#remember(agent);
       await this.#save();
     } catch (error) {
       // The next message keeps it. Said once, and the message is not to be sent again for it.
@@ -312,6 +309,8 @@ export class Conversation {
     // Stop can be pressed while the agent is starting.
     if (session && !this.stopped) {
       this.#set('working');
+      // Kept before the answer: after a power cut in the middle of it the agent still knows what it was asked.
+      await this.#remember(agent).catch(() => { /* kept at the end */ });
       try {
         ({ end } = await session.prompt(text, LONGEST_TURN, news));
         this.#sent = true;
@@ -465,6 +464,11 @@ export class Conversation {
     else this.#add({ type: 'ran', agent: agent.id, command: what, ...(web && { web }) });
   }
 
+  #remember(agent) {
+    this.sessions = { ...this.sessions, [agent.id]: { id: this.#session.sessionId, tree: this.history.now } };
+    return this.remember(this.sessions);
+  }
+
   /** What the agent cannot know by itself. */
   async #news(agent, first) {
     const known = this.sessions[agent.id];
@@ -473,6 +477,7 @@ export class Conversation {
     const own = files?.filter(isSource);
     if (own?.length === 0) return null;
     const which = own && own.length <= 20 ? `: ${own.join(', ')}` : '';
+    if (this.entries.findLast((entry) => entry.type === 'done')?.end === 'interrupted') return `From Creator, not from the person: this window was closed in the middle of your last answer. What you had changed by then is kept${which}. Look at the files before you go on.`;
     return `From Creator, not from the person: since your last message files were changed or changes were undone${which}. Read them again before you change anything, and keep those changes.`;
   }
 
