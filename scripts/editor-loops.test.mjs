@@ -380,9 +380,10 @@ test('styled entry keeps the other group running and an authored edge into Out r
 });
 
 test('a snap in the state it stands in keeps its endless loop, and runs its call at the end once', () => {
-  for (const at of [0, .35, 5]) {
-    const data = authoredMachine(addLoop(baseline(), { repeat: -1, yoyo: true }));
-    data.machine.groups.pop(); // its loop has a range of its own, which is the other interpreter
+  // A loop with a range of its own is the editor's kind, and the other interpreter's (#4355).
+  for (const loop of [{ repeat: -1, yoyo: true }, forever]) for (const at of [0, .35, 5]) {
+    const data = authoredMachine(addLoop(baseline(), loop));
+    data.machine.groups.pop(); // the pulse group's loop has a range too
     data.steps[0].calls = [{ time: data.steps[0].duration, call: 'ended' }];
     const g = graphic(data, true);
     let ended = 0;
@@ -426,6 +427,88 @@ test('a snap around the moment of a call that moves the data runs it once', () =
     g.w.gsap.updateRoot(9);
     assert.equal(moved, 1, 'at ' + at);
   }
+});
+
+test('a snap keeps the loop of a parallel group that stays in its state, and a pressed Out ends it (#4355)', () => {
+  const g = graphic(authoredMachine(baseline()), true);
+  let now = 0;
+  const until = (time) => { while (now < time) g.w.gsap.updateRoot(now = Math.min(time, now + .02)); };
+  g.w.gsap.updateRoot(0);
+  g.w.play();
+  until(3);
+  g.w.noacgDispatch('pulse');
+  until(4.3);
+  g.w.noacgSnap(g.w.noacgMachineState().groups);
+  const seen = [.4, .6, .8].map(wait => { until(4.3 + wait); return g.score.x; });
+  assert.ok(new Set(seen).size === 3, 'the pulse goes on: ' + seen);
+  g.w.stop();
+  until(9);
+  const rest = g.score.x;
+  until(9.5);
+  assert.equal(g.score.x, rest, 'the exit ended it');
+});
+
+test('without a machine, a Next overtaken by a Take counts once and is not left on the new graphic (#4355)', () => {
+  for (const wait of [0, .1, .4]) {
+    const data = baseline();
+    data.steps.splice(1, 0, { name: 'Next', duration: .5, ease: 'none', layers: {}, calls: [{ time: .2, call: 'counted' }] });
+    const g = graphic(data, true);
+    const counted = [];
+    let taken = false;
+    g.w.counted = () => counted.push(taken ? 'late' : 'in time');
+    g.w.gsap.updateRoot(0);
+    g.w.play();
+    g.w.gsap.updateRoot(3);
+    g.w.next();
+    for (let t = 0; t <= wait; t += .02) g.w.gsap.updateRoot(3 + t);
+    g.w.play();
+    taken = true;
+    for (let t = wait; t < 3; t += .02) g.w.gsap.updateRoot(3 + t);
+    assert.deepEqual(counted, ['in time'], 'after ' + wait);
+  }
+});
+
+test('a state with no length runs its call at its press, not at the Take or Stop after it (#4355)', () => {
+  const data = authoredMachine(baseline());
+  const state = data.machine.groups[1].states.find((entry) => entry.timeline);
+  state.timeline = { name: 'Cut', duration: 0, ease: 'none', layers: {}, calls: [{ time: 0, call: 'cut' }] };
+  const g = graphic(data, true);
+  let cut = 0;
+  g.w.cut = () => { cut++; };
+  g.w.gsap.updateRoot(0);
+  g.w.play();
+  g.w.gsap.updateRoot(3);
+  g.w.noacgDispatch('pulse');
+  for (const at of [3.02, 3.04, 3.06]) g.w.gsap.updateRoot(at);
+  assert.equal(cut, 1, 'at the press');
+  g.w.stop();
+  g.w.gsap.updateRoot(6);
+  g.w.play();
+  g.w.gsap.updateRoot(9);
+  assert.equal(cut, 1, 'and never again');
+});
+
+test('a change left running by Stop does not take the timer of the next Take (#4355)', () => {
+  const data = baseline();
+  data.steps[0].loops = undefined;
+  const step = { name: 'Turn', duration: 2, ease: 'none', layers: {} };
+  data.machine = { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'],
+    states: [{ id: 'off', name: 'Off' }, { id: 'in', name: 'In' }, { id: 'out', name: 'Out' }, { id: 'turn', name: 'Turn', timeline: step }],
+    transitions: [{ from: 'in', to: 'turn', trigger: 'timer', after: 1 }, { from: 'turn', to: 'in', trigger: 'timer', after: 1 }] }] };
+  const g = graphic(data, true);
+  let now = 0;
+  const until = (time) => { while (now < time) g.w.gsap.updateRoot(now = Math.min(time, now + .02)); };
+  g.w.gsap.updateRoot(0);
+  g.w.play();
+  while (g.w.noacgMachineState().groups.main !== 'turn') { until(now + .02); assert.ok(now < 9); }
+  until(now + .3);
+  g.w.stop();
+  until(now + .1);
+  g.w.play();
+  const entrance = g.w.noacgLiveTimeline.duration();
+  assert.ok(entrance < 1.6, 'the entrance is over before the old change: ' + entrance);
+  until(now + entrance + 1.1);
+  assert.equal(g.w.noacgMachineState().groups.main, 'turn', 'the new Take turns by itself');
 });
 
 test('Stop retires a parallel group loop, so a new Take is not driven by it', () => {
