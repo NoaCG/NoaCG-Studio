@@ -468,6 +468,84 @@ test('without a machine, a Next overtaken by a Take counts once and is not left 
   }
 });
 
+test('without a machine, a Take runs no call of a Next that a Stop or a snap already ended (#4355)', () => {
+  for (const [how, times] of [['stop', 0], ['snap', 1], ['entrance', 0]]) {
+    const data = baseline();
+    data.steps.splice(1, 0, { name: 'Next', duration: 3, ease: 'none', layers: {}, calls: how === 'entrance' ? [] : [{ time: 2, call: 'counted' }] });
+    if (how === 'entrance') data.steps[0].calls = [{ time: 1, call: 'counted' }];
+    const g = graphic(data, true);
+    let counted = 0;
+    let now = 0;
+    const until = (time) => { while (now < time) g.w.gsap.updateRoot(now = Math.min(time, now + .02)); };
+    g.w.counted = () => { counted++; };
+    g.w.gsap.updateRoot(0);
+    g.w.play();
+    until(how === 'entrance' ? .3 : 3);
+    g.w.next();
+    until(now + .1);
+    if (how === 'stop') g.w.stop();
+    if (how === 'snap') g.w.noacgSnap(g.w.noacgMachineState().groups);
+    if (how !== 'entrance') until(10);
+    g.w.play();
+    until(now + .8);
+    assert.equal(counted, times, how);
+  }
+});
+
+test('endless motion starts on a fresh page, goes on where it was after an instant update, and Stop ends it (#4355)', () => {
+  for (const loop of [{ repeat: -1, yoyo: true }, forever]) for (const late of [false, true]) {
+    const data = addLoop(baseline(), loop);
+    if (late) { // the same motion on a step a Next brings in
+      data.steps.splice(1, 0, { ...structuredClone(data.steps[0]), name: 'Next' });
+      delete data.steps[0].loops;
+    }
+    const g = graphic(data, true);
+    let now = 0;
+    const until = (time) => { while (now < time) g.w.gsap.updateRoot(now = Math.min(time, now + .02)); };
+    const main = g.w.noacgMachine.groups[0];
+    const snap = () => g.w.noacgSnap({ [main.id]: main.defaultPath[late ? 1 : 0] });
+    g.w.gsap.updateRoot(0);
+    snap();
+    until(.4);
+    const first = g.box.x;
+    until(.9);
+    assert.ok(Math.abs(g.box.x - first) > 1, 'it moves');
+    for (const at of [1.6, 1.8, 2]) {
+      until(at);
+      const before = g.box.x;
+      snap();
+      assert.ok(Math.abs(g.box.x - before) < 1, 'no jump at ' + at + ': ' + before + ' to ' + g.box.x);
+    }
+    g.w.stop();
+    until(8);
+    const rest = g.box.x;
+    until(8.6);
+    assert.equal(g.box.x, rest, 'Stop ends it');
+  }
+});
+
+test('a timer of a group at rest survives a snap', () => {
+  const data = authoredMachine(baseline());
+  const group = data.machine.groups[1], rest = group.initial, on = group.states.find((entry) => entry.timeline);
+  group.states.find((entry) => entry.id === rest).timeline = { name: 'Back', duration: 1, ease: 'none', layers: {} };
+  on.timeline = { name: 'On', duration: .2, ease: 'none', layers: {} };
+  group.transitions = [{ from: rest, to: on.id, trigger: 'operator', event: 'on' }, { from: on.id, to: rest, trigger: 'operator', event: 'back' },
+    { from: rest, to: on.id, trigger: 'timer', after: 1 }];
+  const g = graphic(data, true);
+  let now = 0;
+  const until = (time) => { while (now < time) g.w.gsap.updateRoot(now = Math.min(time, now + .02)); };
+  g.w.gsap.updateRoot(0);
+  g.w.play();
+  until(3);
+  g.w.noacgDispatch('on');
+  until(3.5);
+  g.w.noacgDispatch('back');
+  until(3.8);
+  g.w.noacgSnap(g.w.noacgMachineState().groups);
+  until(6.5);
+  assert.equal(g.w.noacgMachineState().groups[group.id], on.id);
+});
+
 test('a state with no length runs its call at its press, not at the Take or Stop after it (#4355)', () => {
   const data = authoredMachine(baseline());
   const state = data.machine.groups[1].states.find((entry) => entry.timeline);
@@ -840,7 +918,7 @@ test('a shared operator event stops processing groups after the main Out', () =>
 
 test('known runtime upgrades preserve source, compose with E1 capabilities and keep unrelated legacy bytes', () => {
   assert.equal(createHash('sha256').update(runtime.ANIM_INTERPRETER_JS.replace(/\r\n/g, '\n')).digest('hex'),
-    '6712ba8dab7c9490540e479442fc750fd076aa2ae569a8ebf6158a25a5cacd81');
+    '53866f2a098f024af4c455cf0fe93176ecf05cd5221a814f49d779c63084bb37');
   const legacy = '/* user before */\n' + runtime.emitAnimRegion(addLoop(baseline(), { repeat: -1, yoyo: true })) + '\n/* user after */';
   assert.equal(migration.prepareOutRuntime(legacy), legacy);
   const withPivot = runtime.withAnchorRuntime(runtime.withSvgGroupRuntime(legacy));

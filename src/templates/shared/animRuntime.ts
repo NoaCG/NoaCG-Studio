@@ -372,8 +372,8 @@ ${loopCode(`      var trackWrites = noacgTrackModifiers(tl, prop, false);
   // Pad to the step's full duration — settled air at the end is part of the step.
   // (A dynamic segment may run LONGER than this: its length is measured at play time, so
   // the step's authored duration is a floor, not a cap.)
-  // Never nothing: painting the first frame of an empty timeline ends it with its calls unrun.
-  tl.set({ noacgPad: 0 }, { noacgPad: 1 }, (step.duration || 0.001) / speed);
+  // With calls it is never nothing: painting the first frame of an empty timeline ends it, its calls unrun.
+  tl.set({ noacgPad: 0 }, { noacgPad: 1 }, (step.duration || ((step.calls || []).length ? 0.001 : 0)) / speed);
   return tl;
 }
 
@@ -490,11 +490,14 @@ function buildInTimeline() {
   ${loopCode(`noacgRetireLoops(noacgLiveTimeline);
   noacgClearLoopHolds();
   noacgClearStyledOut();
-  `)}if (!NOACG_ANIM.machine && noacgLiveTimeline) {
-    // As noacgEndPresses does: a Next in the same moment still counts, and nothing of it is left.
-    var pressed = noacgStepsPlayed > 1 && NOACG_ANIM.steps[noacgStepsPlayed - 1];
-    noacgFireCalls({ calls: pressed ? noacgCallsLeft(pressed, noacgLiveTimeline.time()) : [] });
-    noacgLiveTimeline.kill();
+  `)}if (!NOACG_ANIM.machine) {
+    // As noacgEndPresses does: a Next still running counts, and nothing of the cues before is left.
+    var left = [];
+    for (var cue = noacgLiveTimeline; cue; cue = cue.__noacgBefore) {
+      if (cue.parent && cue.__noacgStep) left = noacgCallsLeft(cue.__noacgStep, cue.time()).concat(left); // no parent: a Stop or a snap ended it
+      cue.kill();
+    }
+    noacgFireCalls({ calls: left });
   }
   noacgLiveTimeline = null;
   noacgRestoreRest();
@@ -522,6 +525,8 @@ function revealNextStep() {
   var tl = noacgPaintFirstFrame(noacgBuildLaterStep(noacgStepsPlayed++));${loopCode(`
   noacgAdoptCueTracks(tl);`)}
   noacgSoundStart(step.sound, noacgMachine.groups[0].id);
+  tl.__noacgStep = step;
+  tl.__noacgBefore = noacgLiveTimeline; // still running: a Next does not end the cue before it
   noacgLiveTimeline = tl;
   noacgTrackPath();
   return tl;
@@ -753,7 +758,8 @@ function noacgArmTimer(group, stateId, tl) {
   if (!edge) return;
   var arm = function () {
     // A change a Stop left running ends after the next Take: the timer is not its any more.
-    if (noacgCurrent[group.id] !== stateId || (tl && noacgGroupTl[group.id] !== tl)) return false;
+    var now = noacgGroupTl[group.id];
+    if (noacgCurrent[group.id] !== stateId || (tl && now && now !== tl)) return false;
     noacgCancelTimer(group.id);
     noacgTimers[group.id] = gsap.delayedCall(edge.after / (NOACG_ANIM.speed || 1), function () {
       noacgTimers[group.id] = null;
@@ -1229,7 +1235,7 @@ function noacgSnap(assignments, opts) {${loopCode(`
   noacgMachine.groups.forEach(function (group) {
     var from = noacgCurrent[group.id];
     var tl = noacgGroupTl[group.id];
-    if (!tl && group === noacgMachine.groups[0] && noacgPathIndex(from) === 0) tl = noacgLiveTimeline;
+    if (!tl && group === noacgMachine.groups[0] && (!NOACG_ANIM.machine || noacgPathIndex(from) === 0)) tl = noacgLiveTimeline;
     if (tl && !tl.__noacgSwap && want[group.id] === from) reached[group.id] = tl.time();
   });
   ${loopCode(`noacgRetireLoops(noacgLiveTimeline);
