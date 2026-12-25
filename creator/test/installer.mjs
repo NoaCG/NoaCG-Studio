@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// The file that people download, on a Windows without NoaCG Creator: it installs without a question, the
+// program opens, a second run is an update, an open program stops the update, and removing it leaves the projects.
+//   node test/installer.mjs <NoaCG-Creator-…-Setup.exe> [folder for pictures]
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const [setup, pictures] = process.argv.slice(2);
+const { LOCALAPPDATA, APPDATA, USERPROFILE } = process.env;
+const folder = path.join(LOCALAPPDATA, 'Programs', 'NoaCG Creator');
+const program = path.join(folder, 'NoaCG Creator.exe');
+const link = path.join(APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'NoaCG Creator.lnk');
+const KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NoaCG Creator';
+const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const run = (file, ...args) => spawnSync(file, args, { stdio: 'inherit', timeout: 300_000 }).status;
+const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const step = (text) => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
+
+assert.ok(!fs.existsSync(folder), 'this computer has Creator already');
+step('Install');
+assert.equal(run(setup, '/S'), 0);
+assert.ok(fs.existsSync(program) && fs.existsSync(link));
+assert.match(execFileSync('reg', ['query', KEY, '/v', 'DisplayVersion'], { encoding: 'utf8' }), new RegExp(version.replaceAll('.', '\\.')));
+const about = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Item '${program}').VersionInfo | ForEach-Object { $_.ProductName + '|' + $_.CompanyName + '|' + $_.ProductVersion }`], { encoding: 'utf8' }).trim();
+assert.equal(about, `NoaCG Creator|NoaCG|${version}`);
+
+step('Open it, and make a project');
+execFileSync(process.execPath, [fileURLToPath(new URL('window-package.mjs', import.meta.url)), program, ...(pictures ? [pictures] : [])], { stdio: 'inherit', timeout: 120_000 });
+const projects = path.join(USERPROFILE, 'Documents', 'NoaCG Creator');
+const made = fs.readdirSync(projects);
+assert.ok(made.length);
+
+step('Update while it is open: nothing changes');
+fs.writeFileSync(path.join(folder, 'resources', 'left over.txt'), 'of an older version');
+const open = spawn(program, { stdio: 'ignore' });
+await later(8000);
+assert.equal(run(setup, '/S'), 3);
+assert.ok(fs.existsSync(path.join(folder, 'resources', 'left over.txt')) && open.exitCode === null);
+spawnSync('taskkill', ['/PID', String(open.pid), '/T', '/F']);
+await later(3000);
+
+step('Update');
+assert.equal(run(setup, '/S'), 0);
+assert.ok(fs.existsSync(program) && !fs.existsSync(path.join(folder, 'resources', 'left over.txt')));
+
+step('Remove it');
+// It copies itself away and ends at once, so the end is waited for.
+run(path.join(folder, 'Uninstall.exe'), '/S');
+for (let waited = 0; fs.existsSync(folder) && waited < 90; waited += 1) await later(1000);
+assert.ok(!fs.existsSync(folder) && !fs.existsSync(link));
+assert.notEqual(spawnSync('reg', ['query', KEY]).status, 0);
+assert.deepEqual(fs.readdirSync(projects), made, 'the projects stay');
+assert.ok(fs.existsSync(path.join(APPDATA, 'NoaCG Creator')), 'the chats stay without a yes');
+step('All of it went through.');

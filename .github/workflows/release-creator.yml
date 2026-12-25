@@ -1,0 +1,140 @@
+# Release NoaCG Creator: the Windows installer, tried on Windows, as a GitHub Release.
+#
+# A push to a branch that changes the packaging only rehearses: it builds the installer, installs it,
+# opens it, updates it and removes it, and keeps the file for a day. NOTHING IS RELEASED BY LANDING A CHANGE. A
+# release is the "Run workflow" button on main with `publish` ticked, after the owner's yes.
+#
+# The version is creator/package.json's, and creator/CHANGELOG.md has a section for it. The Release is a
+# pre-release and never the repository's latest, because releases/latest is NoaCG Bridge.
+#
+# To withdraw a version: put "(withdrawn)" into the title of its Release and delete its files. The
+# download page stops offering it and the program tells its users at their next start (creator/src/newer.mjs).
+name: Release NoaCG Creator
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - '.github/workflows/release-creator.yml'
+      - 'creator/scripts/icon.mjs'
+      - 'creator/scripts/installer.nsi'
+      - 'creator/scripts/licences.mjs'
+      - 'creator/scripts/package-installer.mjs'
+      - 'creator/scripts/package-window.mjs'
+      - 'creator/scripts/release-notes.mjs'
+      - 'creator/test/installer.mjs'
+      - 'creator/package.json'
+      - 'creator/package-lock.json'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the release. Without it everything is only tried.'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-creator-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the installer
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Read the version, and refuse one without its text
+        id: version
+        run: |
+          node creator/scripts/release-notes.mjs
+          echo "version=$(node -p 'require("./creator/package.json").version')" >> "$GITHUB_OUTPUT"
+      - name: Refuse to publish what is not on main, or a version that is already out
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::${GITHUB_SHA} is not on main."; exit 1; }
+          if gh release view "creator-v${VERSION}" --json tagName >/dev/null 2>&1; then echo "::error::NoaCG Creator ${VERSION} is already out. Move the version in creator/package.json."; exit 1; fi
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+      - name: Install
+        run: |
+          (cd cli && npm ci --no-audit --no-fund)
+          (cd creator && npm ci --omit=optional --no-audit --no-fund)
+      - name: Make the folder and the installer
+        working-directory: creator
+        run: |
+          # Claude Code comes in when Anthropic has answered. Then this flag goes, and nothing else.
+          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" ../cli --without-claude
+          node scripts/package-installer.mjs "$RUNNER_TEMP/NoaCG Creator" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: NoaCG-Creator-Setup
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  try:
+    name: Install, open, update and remove it on Windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v6
+        with:
+          name: NoaCG-Creator-Setup
+          path: ${{ runner.temp }}/out
+      - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+      - run: (cd "$RUNNER_TEMP/out" && sha256sum -c ./*.sha256)
+      - run: node test/installer.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: installed
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    name: Publish the release
+    needs: [build, try]
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: NoaCG-Creator-Setup
+          path: ${{ runner.temp }}/out
+      - name: Create the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          node creator/scripts/release-notes.mjs > "$RUNNER_TEMP/notes.md"
+          gh release create "creator-v${VERSION}" --target "${GITHUB_SHA}" --title "NoaCG Creator ${VERSION}" \
+            --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false "$RUNNER_TEMP"/out/*

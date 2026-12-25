@@ -1,12 +1,14 @@
 {
-  "name": "noacg-creator-agent-test",
-  "version": "0.1.0",
+  "name": "noacg-creator",
+  "version": "0.1.0-alpha.1",
   "private": true,
-  "description": "Checks that Claude Code, Codex and Antigravity can make and change a NoaCG graphic through their own signed-in programs. Phase 1 of docs/work-specs/creator/spec.md.",
+  "description": "NoaCG Creator: a desktop window for making broadcast graphics with your own Claude Code, Codex or Antigravity.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "app/main.mjs",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "check": "node src/main.mjs check",
     "start": "node src/main.mjs run",
@@ -30,6 +32,7 @@
   },
   "devDependencies": {
     "electron": "45.8.2",
-    "playwright-core": "1.61.1"
+    "playwright-core": "1.61.1",
+    "resedit": "3.1.1"
   }
 }
