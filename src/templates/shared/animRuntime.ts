@@ -1164,7 +1164,7 @@ function noacgSnap(assignments, opts) {${loopCode(`
     var from = noacgCurrent[group.id];
     var tl = noacgGroupTl[group.id];
     if (!tl && group === noacgMachine.groups[0] && noacgPathIndex(from) === 0) tl = noacgLiveTimeline;
-    if (tl && !tl.__noacgSwap && from !== group.initial && want[group.id] === from && tl.duration() >= 1e9) looping[group.id] = tl.time();
+    if (opts.timers !== false && tl && !tl.__noacgSwap && from !== group.initial && want[group.id] === from && tl.duration() >= 1e9) looping[group.id] = tl.time();
   });
   `}gsap.killTweensOf('*');
   // A state's calls run on the frame after its press and later, on the press's own timeline, so one
