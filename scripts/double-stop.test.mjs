@@ -227,10 +227,11 @@ const DRAWN_TRANSFORM_PROBE = async () => {
 };
 
 /** Parts placed with style attributes: one no cue touches, one the entrance moves from its place,
- *  one GSAP only fades, one a design's builder widens, one update() moves and shows, one it unhides, one a state's call
- *  shows, one a later state's builder sizes, and a
- *  row the design's code builds at load. Put on air as an output does after a reload, and taken and
- *  reset. Runs in the browser. */
+ *  one GSAP only fades, one a design's builder widens, ones update() moves, eases and shows, ones a
+ *  state's call shows at once and later, one a later state's builder sizes, and a row the design's
+ *  code builds at load. Put on air as an output does after a reload, and taken and reset. Runs in
+ *  the browser.
+ */
 const OWN_INLINE_PROBE = async () => {
   const to = (a, b) => [{ time: 0, value: a }, { time: 0.4, value: b }];
   const template = {
