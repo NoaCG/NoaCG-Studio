@@ -26,6 +26,9 @@ export interface OperateCue {
   on?: boolean;
   rev?: string;
   timed?: boolean;
+  /** Its texts now, by field id and title, or why the page did not give them. An older page gives neither. */
+  texts?: Record<string, string>;
+  untold?: string;
 }
 
 export interface OperateControl {
@@ -41,7 +44,7 @@ export interface OperateControl {
 
 export interface OperateState {
   cues: OperateCue[];
-  onAir: Array<{ graphic: string; cue: string }>;
+  onAir: Array<{ graphic: string; cue: string; texts?: Record<string, string>; untold?: string }>;
   controls: OperateControl[];
 }
 
@@ -57,16 +60,21 @@ interface Standing {
 interface Remembered {
   id: string;
   name: string;
+  /** Without texts: they are the user's, and only the ids and revisions are needed for a press. */
   state?: OperateState;
+  /** When this machine last sent a press. */
+  pressedAt?: number;
 }
 
 const VERBS = ['take', 'retake', 'update', 'next', 'out'];
 const ALLOW_WAIT_MS = 120_000;
 const PRESS_WAIT_MS = 12_000;
+/** A graphic takes a moment to act on a press, and the page a moment to tell. */
+const SETTLE_MS = 2_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ENDED: Record<string, string> = {
-  stopped: 'The user pressed Stop. Do not ask again unless they want you to.',
+  stopped: 'The user pressed Stop. What was on stays on. Do not ask again unless they want you to.',
   refused: 'The user did not allow it.',
   agent: 'You stopped.',
   published: 'The production was published, and an agent operates only one that is not.',
@@ -95,7 +103,22 @@ async function remember(origin: string, value: Remembered): Promise<void> {
   await fs.writeFile(file(), JSON.stringify(all), { mode: 0o600 });
 }
 
+const withoutTexts = (state: OperateState): OperateState => ({
+  ...state,
+  cues: state.cues.map(({ texts: _texts, ...cue }) => cue),
+  onAir: state.onAir.map(({ texts: _texts, ...on }) => on),
+});
+
 // ── Words ───────────────────────────────────────────────────────────────────────────────────
+
+const UNTOLD: Record<string, string> = {
+  room: 'its texts are in `noacg productions`',
+  typed: 'its data is typed and not shown here',
+  live: 'its texts follow live data',
+};
+const textsText = ({ texts, untold }: { texts?: Record<string, string>; untold?: string }) =>
+  // The database keeps an object's keys by length, not in the order of the fields.
+  Object.entries(texts ?? {}).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })).map(([field, value]) => `${field}: "${value}"`).join(', ') || (UNTOLD[untold ?? ''] ?? '');
 
 /** How it stands, as text. Pure. */
 export function standingText(name: string, s: Standing): string {
@@ -107,13 +130,17 @@ export function standingText(name: string, s: Standing): string {
   if (!s.state) return lines.join('\n');
   const { cues, onAir, controls } = s.state;
   const labelOf = new Map(cues.map((c) => [c.id, c.label]));
-  lines.push(onAir.length ? `On: ${onAir.map((g) => `${g.graphic} with "${labelOf.get(g.cue) ?? 'a cue that is gone'}"`).join(', ')}` : 'No graphic is on.');
+  lines.push(onAir.length ? 'On:' : 'No graphic is on.');
+  for (const g of onAir) {
+    const showing = textsText(g);
+    lines.push(`- ${g.graphic} with "${labelOf.get(g.cue) ?? 'a cue that is gone'}"${showing && `${g.texts ? ', showing ' : ', '}${showing}`}`);
+  }
   lines.push(cues.length ? 'Cues:' : 'Cues: none');
   cues.forEach((c, i) => {
     const what = c.kind ? `${c.kind}, not for an agent` : (c.graphic ?? 'a graphic that is no longer in the production');
-    lines.push(`${i + 1}. ${c.label || '(no label)'} [${c.id}], ${what}${c.on ? ', on' : ''}${c.timed ? ', goes off by itself' : ''}`);
+    lines.push(`${i + 1}. ${c.label || '(no label)'} [${c.id}], ${what}${c.on ? ', on' : ''}${c.timed ? ', goes off by itself' : ''}${textsText(c) && `${c.texts ? ': ' : ', '}${textsText(c)}`}`);
   });
-  if (controls.length) lines.push('Controls of what is on:');
+  if (controls.length) lines.push('Controls of what is on. What they change, such as a score or an answer, stays in the cue or the production’s data after the rehearsal:');
   for (const c of controls) {
     const value = c.options ? ` <${c.options.join(' | ')}>` : c.args === 'step' ? ' <1 | -1>' : c.args === 'json' ? ' (its cue’s arguments, or --args <json>)' : '';
     lines.push(`- "${c.graphic}" ${c.id}${value}: ${c.label}${c.blocked ? `, not now: ${c.blocked}` : ''}`);
@@ -187,9 +214,9 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
     return ok ? EXIT_OK : EXIT_FINDINGS;
   };
   const post = (body: Record<string, unknown>) => postAsAgent<Record<string, unknown> & { refused?: string; message?: string }>(origin, key, 'operate', body);
-  const read = (id: string, press?: number) => getAsAgent<Standing>(origin, key, `operate?production=${encodeURIComponent(id)}${press === undefined ? '' : `&press=${press}`}`);
+  const read = (id: string, press?: number) => getAsAgent<Standing>(origin, key, `operate?production=${encodeURIComponent(id)}&${press === undefined ? 'texts=1' : `press=${press}`}`);
   const show = async (held: Remembered, s: Standing): Promise<number> => {
-    if (s.state) await remember(origin, { ...held, state: s.state });
+    if (s.state) await remember(origin, { ...held, state: withoutTexts(s.state) });
     return say(s.status === 'allowed', standingText(held.name, s), { production: { id: held.id, name: held.name }, ...s });
   };
 
@@ -213,7 +240,11 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
 
     const held = (await readAll())[origin];
     if (!held) return say(false, 'You have not asked to operate a production. Ask with `noacg operate ask "<name>"`; `noacg productions` lists them.');
-    if (verb === 'show') return await show(held, await read(held.id));
+    if (verb === 'show') {
+      const settled = (held.pressedAt ?? 0) + SETTLE_MS - Date.now();
+      if (settled > 0 && settled <= SETTLE_MS) await sleep(settled);
+      return await show(held, await read(held.id));
+    }
     if (verb === 'stop') {
       const { stopped } = await post({ do: 'stop', production: held.id });
       return say(true, stopped ? `You no longer operate "${held.name}". What is on stays on.` : `You were not operating "${held.name}".`);
@@ -247,6 +278,11 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
         await sleep(2_000);
         taken = await post(body);
       }
+      // The pass is over, or was never given: say which, since after Stop asking again is wrong.
+      if (taken.refused === 'no-pass') {
+        const now = await read(held.id).catch(() => null);
+        if (now?.status === 'ended') return say(false, standingText(held.name, now), { outcome: 'refused', refused: taken.refused, reason: now.reason });
+      }
       if (taken.refused) return say(false, String(taken.message), { outcome: 'refused', refused: taken.refused });
       n = Number(taken.n);
     } catch (e) {
@@ -265,6 +301,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       }
       const p = s.press;
       if (!p?.outcome) continue;
+      await remember(origin, { ...held, pressedAt: Date.now() });
       const what = p.label ? `${sent} ${p.label}` : sent;
       const words = p.outcome === 'ran' ? `${what}: done.${p.note ? ` ${p.note}` : ''}` : p.outcome === 'unknown' ? `${what}: ${unknown}` : `${what}: ${p.outcome}. ${p.note}`;
       return say(p.outcome === 'ran', s.status === 'ended' ? `${words} ${standingText(held.name, s)}` : words, { outcome: p.outcome, note: p.note, status: s.status });
