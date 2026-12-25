@@ -142,9 +142,17 @@ test('the production controller: preview shows the cue without airing it, Take a
 
   const zip = await JSZip.loadAsync(readFileSync(await (await downloading).path()));
   // Every launcher in it can be started, each graphic's own included (#4160).
-  const launchers = Object.values(zip.files).filter((f) => /start-controller\.(command|sh)$/.test(f.name));
-  expect(launchers).toHaveLength(4);
-  for (const launcher of launchers) expect(Number(launcher.unixPermissions) & 0o111, launcher.name).toBe(0o111);
+  const launchers = Object.values(zip.files).filter((f) => /\.(cmd|command|sh)$/.test(f.name));
+  // One "Start controller" for the production; the graphic's own says that it is for that alone.
+  expect(launchers.map((f) => f.name.replace(/^controller_show\//, '').replace(/^[^/]+\//, 'graphic/')).sort()).toEqual([
+    'Start controller.cmd', 'graphic/Start only this graphic.cmd', 'graphic/start-only-this-graphic.command',
+    'graphic/start-only-this-graphic.sh', 'start-controller.command', 'start-controller.sh',
+  ]);
+  const inner = Object.keys(zip.files).find((n) => n.endsWith('/Start only this graphic.cmd'))!;
+  const innerGuide = await zip.file(inner.replace(/[^/]+$/, 'GETTING-ON-AIR.md'))!.async('string');
+  expect(innerGuide).toContain('double-click **"Start only this graphic.cmd"**');
+  expect(innerGuide).not.toMatch(/Start controller|start-controller/);
+  for (const launcher of launchers.filter((f) => !f.name.endsWith('.cmd'))) expect(Number(launcher.unixPermissions) & 0o111, launcher.name).toBe(0o111);
   const files = new Map<string, string>();
   for (const n of Object.keys(zip.files)) {
     if (!zip.files[n].dir && /\.(html|json|md)$/.test(n)) {
