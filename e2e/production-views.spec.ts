@@ -170,12 +170,14 @@ test('Data opens on an overview of sources and values in the one vocabulary, and
 
   const data = await openWorkspace(page, 'data');
   const overview = data.getByTestId('data-overview');
-  // The source: what it is, who reads it and how often, checked versus changed, who follows it.
+  // The source: what it is, whether it works, checked versus changed, and how much of it fills what.
   const source = overview.getByTestId(/^data-source-s[0-9a-f]+$/);
-  await expect(source.locator('h4')).toHaveText('Sheet: Guests');
-  await expect(source.getByTestId('data-source-reader')).toHaveText('Read by another tab of this production, about every 5 s');
+  await expect(source.locator('h3')).toHaveText('Guests');
+  await expect(source.getByTestId('data-source-state')).toHaveText('✓ Works');
+  await expect(source.getByTestId('data-source-status')).toHaveAttribute('title', 'Read by another tab of this production, about every 5 s');
+  await expect(source.getByTestId('data-source-open')).toHaveAttribute('href', 'https://docs.google.com/spreadsheets/d/1NoaCGStubSheet0000000000/edit#gid=0');
   await expect(source.getByTestId('data-source-status')).toHaveText(/^checked \d+ s ago · changed \d+ s ago$/);
-  await expect(source.getByTestId('data-source-users')).toHaveText('Followed by Hairline');
+  await expect(source.getByTestId('data-source-users')).toHaveText('fills Hairline (2 of 2 values)');
   // Its value, by the name the Sheet gives it, and the graphic showing it.
   const name = overview.getByTestId(/^data-item-sheet\..*\.values\.Name$/);
   await expect(name).toContainText('Name');
@@ -184,6 +186,11 @@ test('Data opens on an overview of sources and values in the one vocabulary, and
   // A cell with a line break is read here, never typed into a one-line box that would flatten it.
   const lines = overview.getByTestId(/^data-item-sheet\..*\.values\.Title$/);
   await expect(lines.getByTestId('data-item-value')).toHaveText('2 lines: Chief … · edit it in the Sheet');
+
+  // What this production does not use is folded under it, and opens there.
+  await expect(data.getByTestId('data-api-card')).toBeHidden();
+  await data.locator('.pd-fold summary').filter({ hasText: 'Tables' }).click();
+  await expect(data.getByTestId('add-dataset')).toBeVisible();
 
   // The default surface speaks the one vocabulary.
   const words = await data.getByTestId('production-data').evaluate((el) => (el as HTMLElement).innerText);
@@ -209,7 +216,7 @@ test('Data opens on an overview of sources and values in the one vocabulary, and
 
   // Pause from the overview reaches the Playout line; Resume reads again.
   await source.getByTestId('data-source-pause').click();
-  await expect(source.getByTestId('data-source-reader')).toHaveText('Paused: not read until Resume');
+  await expect(source.getByTestId('data-source-state')).toHaveText('Paused');
   await expect(await openDataPanel(page)).toContainText('Sheet: Guests · paused');
   await source.getByTestId('data-source-pause').click();
   await expect(await openDataPanel(page)).toContainText('checked', { timeout: 10_000 });
