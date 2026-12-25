@@ -10,6 +10,8 @@
 // moment the pull request lands. scripts/live-paths.json records every path a live page has asked for
 // on main, and the build (scripts/live-paths.test.mjs) refuses a branch that stops answering one.
 //
+// What those routes must still answer is scripts/live-requests.test.mjs.
+//
 //   npm run check:live-paths              # print the paths, and what is wrong
 //   npm run check:live-paths -- --write   # record a path a live page now asks for
 //
@@ -91,23 +93,20 @@ export const newRemovals = (record, base) => record.removed.filter((r) => !base.
 const EMPTY = { paths: [], fonts: [], removed: [] };
 export const readPathRecord = (root = ROOT) => ({ ...EMPTY, ...JSON.parse(readFileSync(join(root, RECORD), 'utf8')) });
 
-/** Main's record; empty when main predates it. Throws when main cannot be read. */
-export function basePathRecord(root = ROOT) {
+/** `file` as main records it; `empty` when main predates it. Throws when main cannot be read. */
+export function mainRecord(file, empty, root = ROOT) {
   const git = (...args) => {
     const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
-    if (r.status !== 0) throw new Error(`cannot read origin/main's ${RECORD}: fetch origin main`);
+    if (r.status !== 0) throw new Error(`cannot read origin/main's ${file}: fetch origin main`);
     return r.stdout;
   };
-  return git('ls-tree', '--name-only', 'origin/main', '--', RECORD).trim() ? { ...EMPTY, ...JSON.parse(git('show', `origin/main:${RECORD}`)) } : EMPTY;
+  return git('ls-tree', '--name-only', 'origin/main', '--', file).trim() ? { ...empty, ...JSON.parse(git('show', `origin/main:${file}`)) } : empty;
 }
 
-/** Everything that refuses this checkout. Asks the network only when it removes a path. */
-export async function checkLivePaths(root = ROOT) {
-  const record = readPathRecord(root);
-  const base = basePathRecord(root);
-  const problems = pathProblems(checkoutTree(root), record, base);
-  const removals = newRemovals(record, base);
-  if (!removals.length) return problems;
+/** Why each declared removal, `{ path, unusedSince }`, may not land yet. Asks the network only when there is one. */
+export async function removalProblems(removals, root = ROOT) {
+  if (!removals.length) return [];
+  const problems = [];
   const repo = repository(root);
   const row = await readRunningVersions();
   const serving = await productionCommit().then((commit) => ({ commit }), (error) => ({ error: error.message }));
@@ -115,6 +114,13 @@ export async function checkLivePaths(root = ROOT) {
     for (const { check, why } of pathProof({ path, since: unusedSince }, { repo, row, serving })) problems.push(`${path} may not go yet (${check}): ${why}`);
   }
   return problems;
+}
+
+/** Everything that refuses this checkout. */
+export async function checkLivePaths(root = ROOT) {
+  const record = readPathRecord(root);
+  const base = mainRecord(RECORD, EMPTY, root);
+  return [...pathProblems(checkoutTree(root), record, base), ...await removalProblems(newRemovals(record, base), root)];
 }
 
 async function main(argv) {
