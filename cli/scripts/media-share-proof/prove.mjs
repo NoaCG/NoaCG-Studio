@@ -50,10 +50,11 @@ async function casparOver(root) {
   });
 }
 
+/** A Bridge of its own: its settings and files go in `home`, never among this computer's. */
 async function bridge(home) {
   const port = 48000 + Math.floor(Math.random() * 1000);
   const token = randomUUID();
-  const child = spawn(program, [...programArgs, '--no-open', '--quiet', '--port', String(port), '--token', token], { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, LOCALAPPDATA: home } });
+  const child = spawn(program, [...programArgs, '--no-open', '--quiet', '--port', String(port), '--token', token], { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, APPDATA: home, LOCALAPPDATA: home } });
   const ask = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, body && { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
   let health = null;
   for (let i = 0; i < 60 && !health; i++) {
@@ -75,7 +76,7 @@ const owner = (file) => new Promise((resolve, reject) => {
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.on('error', reject);
-  child.on('exit', () => resolve(out.trim().split('\\').at(-1)));
+  child.on('close', (code) => (code ? reject(new Error(`Get-Acl ended with ${code}`)) : resolve(out.trim().split('\\').at(-1))));
 });
 
 /** Whether the share itself can link files, which decides how the Bridge names a finished copy. */
