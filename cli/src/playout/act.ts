@@ -1,0 +1,94 @@
+// ONE ACTION ON ONE SLOT: `/act` from the action read (./action.ts) to the answer. What it does to the
+// slot's memory is said in ./slots.ts. Nothing here may import Node: a practice page acts by this same file
+// (docs/BRIDGE.md, "The files a practice page runs").
+
+import type { ActContext, ActResult, PlayoutAdapter } from './adapters/casparcgLogic.js';
+import { PLAYOUT_V, type AgentError, type BridgeWireReply, type PlayoutAction, type Target } from './protocol.js';
+import type { SlotMemoryBank } from './slots.js';
+
+export interface ActOn {
+  memory: SlotMemoryBank;
+  adapter: PlayoutAdapter;
+  target: Target;
+  /** How the target is named in the log. */
+  at: string;
+  log: (line: string) => void;
+}
+
+export async function actOnSlot({ memory, adapter, target, at, log }: ActOn, action: PlayoutAction, context: Pick<ActContext, 'vmixBridgePort' | 'receivedAt'> = {}): Promise<BridgeWireReply> {
+  const { slot } = action;
+  // An ending is changed only on the clip this Bridge put on air there: on somebody else's,
+  // or after this Bridge restarted, nothing is sent and nothing it runs moves. Asked of a
+  // fresh reading before the generation moves - the server may have switched the clip, or
+  // another client taken the layer, since the last one - and again in the slot's queue,
+  // behind whatever was sent first.
+  if (action.verb === 'ending' && slot.adapter === 'casparcg' && adapter.state) {
+    const fresh = await adapter.state(target, slot.channel);
+    if (!fresh.ok) return { ok: false, v: PLAYOUT_V, error: fresh.error };
+    memory.annotate(target, slot.channel, fresh.value);
+  }
+  const notOurs = (): AgentError | undefined =>
+    action.verb === 'ending' && !memory.plays(target, slot, action.item)
+      ? { hop: 'agent', code: 'refused', detail: `${action.item.name} is not the clip this NoaCG Bridge has on air there, so its ending was not changed. Take the cue again.` }
+      : undefined;
+  // Judged in the slot's queue, so a take from another browser that came first counts.
+  const another = (): AgentError | undefined =>
+    memory.ografMeansAnother(target, action)
+      ? { hop: 'target', code: 'not-found', detail: 'This graphic is no longer on the server. Another Take replaced it, so nothing was sent.' }
+      : undefined;
+  const early = notOurs();
+  if (early) {
+    log(`${at} ${action.verb} -> refused: not the clip this Bridge has on air`);
+    return { ok: false, v: PLAYOUT_V, error: early };
+  }
+  // Every action that changes what the clock shows - a Take, Out, Clear, Pause, Resume, a
+  // new sequence or a changed ending - moves the slot's generation BEFORE it is sent, so a
+  // reading that was already on its way reports the older number and the page can set it
+  // aside, and anything the runner planned before it is dropped unsent. Pause and Resume
+  // keep a running sequence, and so does a changed ending until the server accepts it. On an
+  // OGraf place Next moves it too: its reading carries the step.
+  const moves = action.verb !== 'update' && (action.verb !== 'next' || slot.adapter === 'ograf');
+  if (moves) memory.advance(target, slot, action.verb === 'pause' || action.verb === 'resume' || action.verb === 'ending');
+  let r: ActResult;
+  let instance: string | undefined;
+  try {
+    // One at a time per slot, behind whatever the runner is sending there. What waits behind
+    // the clip is read when the action's turn comes, not when it arrived, and what the
+    // answer leaves on the slot is recorded before the next command's turn.
+    r = await memory.serial(target, slot, async () => {
+      const refused = notOurs() ?? another();
+      const done: ActResult = refused ? { ok: false, error: refused } : await adapter.act(target, action, {
+        follower: memory.follower(target, slot),
+        ...(slot.adapter === 'ograf' ? { ograf: memory.ografHeld(target, slot) } : {}),
+        ...context,
+      });
+      instance = memory.acted(target, slot, action, done);
+      return done;
+    });
+  } finally {
+    // Answered or not, the action is no longer in flight: readings count it from here.
+    if (moves) memory.settled(target, slot);
+  }
+  log(`${at} ${action.verb} -> ${r.ok ? r.raw : `${r.error.code} ${r.error.raw ?? ''}`.trim()}${r.ok && r.value.warning ? ` (${r.value.warning})` : ''}`);
+  const generation = memory.generation(target, slot);
+  const held = slot.adapter === 'ograf' ? (r.ok ? r.value.ograf : r.ograf) : undefined;
+  return r.ok
+    ? {
+        ok: true,
+        v: PLAYOUT_V,
+        raw: r.raw,
+        generation,
+        session: memory.session,
+        ...(instance ? { instance } : {}),
+        ...(r.value.warning ? { warning: r.value.warning } : {}),
+        ...(held?.step !== undefined ? { step: held.step } : {}),
+        ...(held?.ended ? { ended: true as const } : {}),
+      }
+    : {
+        ok: false,
+        v: PLAYOUT_V,
+        error: r.error,
+        // What a failed press left on an OGraf place is told, so the page can say it at once.
+        ...(slot.adapter === 'ograf' ? { generation, session: memory.session, ...(instance ? { instance } : {}) } : {}),
+      };
+}

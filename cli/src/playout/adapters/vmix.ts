@@ -13,7 +13,8 @@ import { VMIX_BROWSER_LOAD_PROBLEM, VMIX_INPUT_KEY, vmixOverlayCount, type Agent
 import { DEFAULT_VMIX_PORT, VmixConnection, parseVmixXml, type VmixXml } from '../vmixTcp.js';
 import { newVmixBrowser, vmixOutputAddress, vmixOutputId, vmixOutputStore, vmixRedirectRequest, type VmixOutputStore } from '../vmixOutputs.js';
 import { createVmixMedia, VmixDeadline, VmixPublicationUncertain, type VmixMedia } from '../vmixMedia.js';
-import { createVmixPlayers, unsupportedPlayerAction, type VmixAction, type VmixActResult, type VmixLink } from '../vmixPlayers.js';
+import type { VmixAction } from '../action.js';
+import { createVmixPlayers, unsupportedPlayerAction, type VmixActResult, type VmixLink } from '../vmixPlayers.js';
 import type { VmixClock } from '../vmixClipTimer.js';
 import { readClipLength, type ClipLength } from '../vmixClipLength.js';
 import type { ActContext, ActResult, AdapterResult, PlayoutAdapter } from './casparcg.js';
