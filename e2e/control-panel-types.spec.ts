@@ -221,6 +221,44 @@ test('+1 min and -1 min move a running countdown\'s time left and never restart 
   await expect(clock).toHaveText('0:00');
 });
 
+test('presses made before the preview has loaded wait for it, in order (#4416)', async ({ page }) => {
+  await openControlPage(page, 'gt05', 'Control other countdown');
+  const other = new URL(page.url()).hash;
+  await openControlPage(page, 'gt05', 'Control early press');
+  const own = new URL(page.url()).hash;
+  const clock = page.frameLocator('iframe[title="Graphic preview"]').locator('.game-timer-clock');
+  // Leave and come back, pressing in the same task the buttons appear in: before any load event.
+  const reopenAndPress = async (testids: string[], thenOpen?: string) => {
+    await page.evaluate(() => { location.hash = '#/home'; });
+    await expect(page.getByTestId('graphic-control-page')).toHaveCount(0);
+    await page.evaluate(([hash, ids, next]) => new Promise<void>((resolve) => {
+      const seen = new MutationObserver(() => {
+        const buttons = ids.map((id) => document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`));
+        if (buttons.some((b) => !b)) return;
+        seen.disconnect();
+        buttons.forEach((b) => b!.click());
+        if (next) location.hash = next;
+        resolve();
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+      location.hash = hash;
+    }), [own, testids, thenOpen] as const);
+  };
+
+  await reopenAndPress(['control-play']);
+  await expect(clock).toHaveText(/^2:5\d$/, { timeout: 10_000 });
+
+  await reopenAndPress(['control-play', 'control-stop']);
+  await expectState(page, 'Off · Running');
+
+  // A press belongs to the graphic it was made on: the next one opens parked, not playing.
+  await reopenAndPress(['control-play'], other);
+  await expect(page).toHaveURL(new RegExp(`${other}$`));
+  await expectState(page, 'Enter · Running');
+  await page.waitForTimeout(2500);
+  await expect(clock).toHaveText('3:00');
+});
+
 test('an event fired with no entry selected keeps the values already on air', async ({ page }) => {
   // The payload's values live in an ENTRY on this surface, and a freshly saved graphic has
   // none. Building the payload from `values[key] ?? ''` therefore sent an empty string for

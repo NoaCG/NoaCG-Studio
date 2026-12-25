@@ -16,6 +16,8 @@ export interface AgentPress {
   control?: unknown;
   cue?: unknown;
   args?: unknown;
+  /** Set on a press made for a practice (docs/work-specs/practice-run/spec.md Q17). */
+  practice?: unknown;
 }
 
 export interface AgentResult {
@@ -34,6 +36,19 @@ export interface AgentState {
   cues: { id: string; label: string; graphic?: string; kind?: string; on?: true; rev?: string; timed?: true; texts?: Record<string, string>; untold?: 'room' | 'typed' | 'live' }[];
   onAir: { graphic: string; cue: string; texts?: Record<string, string>; untold?: 'room' | 'typed' | 'live' }[];
   controls: { graphic: string; id: string; label: string; cue: string; rev: string; options?: string[]; args?: 'step' | 'json'; blocked?: string }[];
+  /** Only a page that practises: there every cue and folder can be pressed, and nothing leaves the page. */
+  practice?: AgentPractice;
+}
+
+/** What a practice adds (docs/work-specs/practice-run/spec.md Q18). */
+export interface AgentPractice {
+  folders: { id: string; label: string; mode: 'manual' | 'through' | 'together'; rev: string; cues: string[]; on?: true; /** One by one: the cue its next press takes. */ next?: string }[];
+  /** The newest rows of what would have been sent, oldest first. */
+  rows: { n: number; at: string; cue: string; to: string; what: string; refused?: string; notes?: string[] }[];
+  /** What a person still does before the show is ready. */
+  open: string[];
+  /** The cues nobody has tried since the page opened, by id. */
+  untried: string[];
 }
 
 /** This database has no agent passes yet: do not ask again until the page is opened anew. */

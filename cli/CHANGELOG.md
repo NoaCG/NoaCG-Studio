@@ -22,6 +22,26 @@ internal names.
   fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
   answers with the same Mapping.
 
+## 0.18.0 - 2026-12-25
+
+This version lets your agent try a whole show, with clips, lights and sound, without any of it
+reaching your equipment.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+- Open the production in NoaCG and press Practice in its Setup menu, then ask your agent to run the
+  show. For a published show, NoaCG offers to practise a copy.
+
+What is new:
+
+- **Your agent can run every cue in a practice.** After you press Allow once, `noacg operate` takes clips,
+  device cues and whole folders too. On the ordinary page it still plays graphics only.
+- **It can tell you what is not ready.** `noacg operate` lists what each press would have sent and where, what was
+  refused and why, which cues are locked or have no file, and which cues nobody has tried. It cannot tell
+  whether a device or a file is really there.
+- End practice also ends your agent's permission. The ordinary page never goes on with it.
+
 ## 0.17.0 - 2026-12-25
 
 This version makes an agent's rehearsal of your show easier to trust: it reads what is on screen

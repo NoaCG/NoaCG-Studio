@@ -64,7 +64,8 @@ Read in the code at 1bd9fdb2, and tried there with pretend equipment (24 Decembe
   (`src/model/practicePage.ts`) keeps a practice page's in memory, so they end with the page, and gives its locks and
   channels names of their own. Live values and the audience's kept messages start as a copy of the show's. A Node test fails when a module of the production page
   uses storage, a lock or a channel directly outside a named list. Leaving or crashing leaves no owed message, no
-  SENT mark and no value behind.
+  SENT mark and no value behind. One exception: an agent's pass that a person stopped is remembered in the
+  browser (its id only), so a Stop the server did not hear holds in the next practice too and is told again.
 - **Q6, presses do not change the show.** In practice the three writers a press reaches (`writeCue`, `writeLive` and
   `learnt`, which saves clip lengths) go to a layer in memory. A typed draft starts from the stored cue, not from
   that layer, and only the fields the person typed are saved. So finding and fixing things in practice is kept, and
@@ -240,3 +241,10 @@ the owner asked that checks which do not need their judgement are done without t
   (`src/control/practiceStart.ts`). Two presses make one copy. A graphic of a published show does not hold it: its outputs
   carry on without the page, and nobody should take a logo off air to rehearse a copy. A graphic's own refused Take
   is said in the note line only.
+- Step 5, how it was built. The page's ways to clips, devices and folders exist only with the start check's proof
+  (`src/control/agentPractice.ts`), so an ordinary page has none to hand over. A practice page's id starts with
+  "practice", which the database keeps as the page that answers: no other kind of page goes on with the pass, and a
+  practice that is gone ends it after 15 minutes. No migration. The agent presses a folder by its own name: `take` starts
+  it, `next` is one press on a One-by-one folder. It is told what is not ready by name. A control's change does not stay
+  in the show, as for a person (Q6). For the record of presses nothing changed. The whole list is on the page; the agent reads the
+  newest 50 rows, and rows go only to a command that asks for them, since an older one would keep them on disk.
