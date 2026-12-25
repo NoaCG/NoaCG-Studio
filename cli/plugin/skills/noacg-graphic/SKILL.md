@@ -97,6 +97,7 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      machine, controls and runtime on a plain spine (design it); `--design <id>` gives a proven
      catalog composition to restyle, chosen by its look from `noacg types <id> --sheet designs.jpg`; `noacg scaffold --fields "Artist:text,Score:number,..."`
      gives a typeless graphic with exactly the fields you declare (the implicit lifecycle machine).
+     For upright video add `--resolution 1080x1920`; a package is 1920x1080 without it.
      `noacg scaffold --svg board.svg` imports SVG artwork the way the studio does: layer names
      decide the fields and behaviour. A vote board named `Question`, `Option 1`.., `Bar 1`..
      (drawn at FULL length) and `Vote count` gets the Question, Options and Vote count fields and

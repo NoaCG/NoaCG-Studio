@@ -277,7 +277,7 @@ test('only a server held to a folder offers to import an SVG', async () => {
   const held = await properties('--root', project);
   assert.deepEqual(held.filter((a) => !free.includes(a)), ['svg', 'as', 'fill']);
   await withServer([], async (call) => {
-    assert.match(said(await call({ command: 'scaffold', svg: path.join(project, 'board.svg'), out: path.join(project, 'fresh') })), /scaffold needs --type/);
+    assert.match(said(await call({ command: 'scaffold', svg: path.join(project, 'board.svg'), out: path.join(project, 'fresh') })), /Unrecognized key: "svg"/);
   });
 });
 

@@ -88,6 +88,7 @@ const EXPECTED_ARGUMENTS = {
   values: ['scaffold'],
   palette: ['scaffold'],
   font: ['scaffold'],
+  resolution: ['scaffold'],
   zone: ['scaffold'],
   bench: ['validate', 'save', 'pack'],
   houseContract: ['validate', 'save', 'pack'],
@@ -222,6 +223,17 @@ test('save takes one "path" or several "paths" as one delivery, and refuses a mi
     const unkeyed = await call(client, { command: 'save', paths: ['a', 'b'] });
     assert.equal(unkeyed.isError, true);
     assert.match(unkeyed.content[0].text, /noacg login/);
+  });
+});
+
+test('scaffold checks "resolution" as the terminal does, and an argument the tool does not have is refused by name', async () => {
+  await withServer(async (client) => {
+    const size = await call(client, { command: 'scaffold', type: 'lower-third', out: path.join(os.tmpdir(), 'noacg-never-made'), resolution: 'upright' });
+    assert.equal(size.isError, true);
+    assert.match(size.content[0].text, /--resolution expects WIDTHxHEIGHT, as 1080x1920, got "upright"/);
+    const unknown = await call(client, { command: 'docs', topic: 'contract', aspect: '9:16' });
+    assert.equal(unknown.isError, true);
+    assert.match(unknown.content[0].text, /aspect/);
   });
 });
 

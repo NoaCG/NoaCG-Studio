@@ -65,21 +65,22 @@ const ARGUMENTS = {
   svg: arg(z.string(), 'artwork .svg to import'),
   as: arg(z.string(), "with svg: what it is, e.g. quiz|score|vote|none"),
   fill: arg(z.boolean(), 'with svg: fill empty boxes from layer positions'),
-  name: arg(z.string(), 'graphic/production name'),
+  name: arg(z.string()),
   values: arg(texts()),
   palette: arg(z.string()),
   font: arg(z.string()),
   zone: arg(z.string()),
+  resolution: arg(z.string(), 'as 1080x1920'),
   bench: arg(z.boolean(), 'default true'),
   houseContract: arg(z.boolean(), 'editability'),
-  screenshots: arg(z.boolean(), 'designs | off/onair/stress + states | per event'),
+  screenshots: arg(z.boolean(), 'designs | stills + states | per event'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
-  data: arg(texts(), 'field values'),
+  data: arg(texts()),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
   at: arg(z.string(), 'since last op, as 4s'),
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
   topic: arg(z.string(), 'skill, or its topic'),
-  folder: arg(z.string(), 'library folder'),
+  folder: arg(z.string()),
   // A list of cues, or { cues, folders?, pins? } as the --rundown file takes (show-control-surfaces
   // AC-6): typed as a list or an object, and checked in full by `rundownInput`.
   rundown: arg(z.array(z.unknown()).or(z.looseObject({})), '[{graphic,label,values}] | {cues,…}'),
@@ -96,7 +97,7 @@ type ArgName = keyof typeof ARGUMENTS;
 /** Which verb reads which argument - the one source for the descriptions and the refusals. */
 const READS: Record<McpCommand, readonly ArgName[]> = {
   types: ['type', 'screenshots'],
-  scaffold: ['out', 'type', 'design', 'fields', 'svg', 'as', 'fill', 'name', 'values', 'palette', 'font', 'zone'],
+  scaffold: ['out', 'type', 'design', 'fields', 'svg', 'as', 'fill', 'name', 'values', 'palette', 'font', 'zone', 'resolution'],
   picture: ['file', 'path'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
@@ -109,12 +110,12 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
 const VERB_ABOUT: Record<McpCommand, string> = {
   types: 'graphic types',
   scaffold: 'write a package',
-  picture: 'image file into images/',
-  validate: 'gate + bench, regenerates it',
+  picture: 'file into images/',
+  validate: 'check, regenerate',
   inspect: 'operator surface',
   screenshot: 'one frame',
   docs: 'reference',
-  save: 'validate, deliver to library (+production)',
+  save: 'deliver to library (+production)',
   pack: 'graphics + rundown to Home',
 };
 
@@ -282,6 +283,7 @@ async function scaffold(input: Input): Promise<Result> {
   if (input.palette) argv.push(`--palette=${input.palette}`);
   if (input.font) argv.push(`--font=${input.font}`);
   if (input.zone) argv.push(`--zone=${input.zone}`);
+  if (input.resolution) argv.push(`--resolution=${input.resolution}`);
   const request = scaffoldRequestFrom(parseArgs(argv));
   if (!(await isEmptyDir(out))) return refuse(`${out} is not empty - scaffold into a new directory.`);
   const b = await bridge();
@@ -505,7 +507,8 @@ export async function runMcp(args: ParsedArgs, out: Out): Promise<number> {
         + (root ? ` Works only inside ${root}, where relative paths start.` : '')
         + (pictures.length ? ` picture also reads from ${pictures.join(', ')}.` : '')
         + (flags.saves ? '' : ' Cannot save to NoaCG: the user does that.'),
-      inputSchema: inputShape(offer),
+      // Strict: a name this tool does not have is refused by name, where a plain object drops it unsaid.
+      inputSchema: z.strictObject(inputShape(offer)),
     },
     // A throw - a usage error, an IO error, the bridge refusing - becomes a tool error carrying
     // the message; the SDK does that itself, so nothing is caught here.
