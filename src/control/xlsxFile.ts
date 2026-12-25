@@ -2,7 +2,8 @@
 // and links as a local file (issue #2184). The reading half is `parseXlsx` in fileSource.ts.
 //
 // Every cell, and every cell typed later in the same columns, is formatted as Text: Excel turns
-// "2-1" into a date and "007" into 7 otherwise, and that is what would go on air.
+// "2-1" into a date and "007" into 7 otherwise, and that is what would go on air. A number stored as
+// text gets a green warning triangle in Excel, so the sheet says to leave that check out.
 //
 // Node-importable: scripts/file-source.test.mjs reads its files back.
 
@@ -64,7 +65,7 @@ export async function xlsxFile(rows: string[][]): Promise<Uint8Array> {
   );
   zip.file(
     'xl/worksheets/sheet1.xml',
-    `${HEAD}<worksheet xmlns="${NS}/spreadsheetml/2006/main"><cols>${cols.join('')}</cols><sheetData>${data.join('')}</sheetData></worksheet>`,
+    `${HEAD}<worksheet xmlns="${NS}/spreadsheetml/2006/main"><cols>${cols.join('')}</cols><sheetData>${data.join('')}</sheetData><ignoredErrors><ignoredError sqref="A1:${columnName(width - 1)}1048576" twoDigitTextYear="1" numberStoredAsText="1"/></ignoredErrors></worksheet>`,
   );
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }

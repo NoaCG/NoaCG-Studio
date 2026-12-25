@@ -1107,6 +1107,8 @@ test('a starter workbook is read back exactly as it was written, and stays text 
   assert.equal((sheet.match(/<col /g) ?? []).length, 27);
   assert.equal((sheet.match(/ style="1"/g) ?? []).length, 27);
   assert.match(await zip.file('xl/styles.xml').async('string'), /<xf numFmtId="49"/);
+  // Its numbers are text on purpose, so Excel is told not to mark them, typed ones included.
+  assert.match(sheet, /<\/sheetData><ignoredErrors><ignoredError sqref="A1:AA1048576" twoDigitTextYear="1" numberStoredAsText="1"\/><\/ignoredErrors><\/worksheet>$/);
 
   // A control character would make the file unreadable; an empty graphic still gives a file.
   assert.deepEqual((await parseXlsx(await xlsxFile([['a\u0007b']]))).rows, [['ab']]);

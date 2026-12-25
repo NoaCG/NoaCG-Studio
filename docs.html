@@ -2087,6 +2087,26 @@ CG 1-20 STOP</code></pre>
             fields.
           </p>
 
+          <h3 id="data-file">A file on this computer</h3>
+          <p>
+            An Excel, CSV, text or JSON file can feed a graphic too. On the Playout tab, select a
+            cue of the graphic, press <strong>Connect data&hellip;</strong> and then <strong>Local
+            file&hellip;</strong>. This works in Chrome and Edge, and in Firefox on Windows with
+            <a href="/tools#bridge">NoaCG Bridge</a> 0.18 or later. The file is read while the
+            production page is open, and again each time it is saved.
+          </p>
+          <ul>
+            <li><strong>Close the workbook in Excel before you connect it.</strong> Windows does not
+              hand over a file that is open there. Once it is connected, open it again and work in
+              it as usual.</li>
+            <li><strong>In desktop Excel, turn AutoSave off and press Ctrl+S.</strong> A saved change
+              was on air in 4 to 6 seconds when we measured it.</li>
+            <li><strong>AutoSave with OneDrive took about two minutes</strong> for each change.</li>
+            <li><strong>Do not rely on Excel for the web during a show.</strong> In our test, changes
+              made there had not reached the file on the computer after three minutes. For edits in a
+              browser, use a Google Sheet.</li>
+          </ul>
+
           <h3 id="data-api">The Production Data API</h3>
           <p>
             For a timing system, a results service or your own scripts: push values into a
