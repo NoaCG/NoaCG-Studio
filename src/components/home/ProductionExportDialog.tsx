@@ -11,6 +11,9 @@ import { flushTeamProduction, teamSettleOwed } from '../../backend/teamProductio
 import { useModalGate } from '../spaceKey';
 import { measureExportAppearances } from './exportAppearances';
 import { cueAdjusted } from '../../control/exportAppearance';
+import { resolveBindings, type JsonObject } from '../../model/productionData';
+import { loadLiveData } from '../../model/productionState';
+import { fetchProductionData, productionDataKey } from '../../control/productionDataApi';
 
 /**
  * The production's TARGET PICKER (acceptance finding: "I wasn't able to choose the
@@ -32,6 +35,15 @@ const CONTROL_NOTE: Record<string, string> = {
   ograf: ' Controlled by your OGraf renderer.',
   liveos: ' Controlled by NetOn.Live.',
 };
+
+/** The data a production's connected fields show now: published, the server's; else this browser's.
+ *  Null when a published production's cannot be read here (no data key, or no answer). */
+async function connectedData(show: Show): Promise<JsonObject | null> {
+  if (!show.bindings || !show.hostedSlug) return loadLiveData(show.id, show.data);
+  const key = await productionDataKey(show.id).catch(() => null);
+  const state = key ? await fetchProductionData(key).catch(() => null) : null;
+  return state ? (state.data as JsonObject) : null;
+}
 
 export default function ProductionExportDialog({ show, onClose }: { show: Show; onClose: () => void }) {
   useModalGate(true);
@@ -58,9 +70,13 @@ export default function ProductionExportDialog({ show, onClose }: { show: Show; 
       // Place and size are measured as the package will load each graphic, then baked.
       const sent = await settledForExport();
       const notices = new Set<string>();
+      const settledScenes = offerSettled && settled;
+      const tree = settledScenes ? await connectedData(sent) : null;
+      if (settledScenes && !tree) notices.add('The connected values could not be read, so the settled files show each cue’s own text.');
       await downloadShowZipFor(sent, targetId, {
         appearances: await measureExportAppearances(sent, targetId),
-        settledScenes: offerSettled && settled,
+        settledScenes,
+        bound: tree ? resolveBindings(tree, sent.bindings) : undefined,
         onNotice: (line) => notices.add(line),
       });
       const label = EXPORT_TARGETS.find((t) => t.id === targetId)?.label ?? targetId;
