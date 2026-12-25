@@ -89,7 +89,8 @@ export class Workbench {
       model: this.#model() ?? null,
       later: project?.later ?? [],
       style: open && styleFrom(project.style),
-      state: talk?.state ?? null,
+      // A moment before and after the agent's own work, nothing else can begin yet.
+      state: open?.sending && talk.state === 'idle' ? 'working' : talk?.state ?? null,
       doing: talk?.doing ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
