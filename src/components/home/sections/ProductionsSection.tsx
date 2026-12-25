@@ -242,6 +242,8 @@ export default function ProductionsSection({
   const [commands, setCommands] = useState<Record<string, string | null>>({});
   const [stopError, setStopError] = useState<{ id: string; message: string } | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
+  /** "Stop anyway" (#4387): what the server said at the press, put to the person before it stops. */
+  const [stopAsk, setStopAsk] = useState<{ id: string; message: string } | null>(null);
   const publishedKey = productions.filter((p) => p.hostedSlug).map((p) => p.id).sort().join(',');
   const productionKey = productions.map((p) => p.id).sort().join(',');
   useEffect(() => {
@@ -260,12 +262,19 @@ export default function ProductionsSection({
     return () => { live = false; };
   }, [backendConfigured, user?.id, productionKey, publishedKey]);
   const isPublished = (r: Show) => (published ? published.has(r.id) : !!r.hostedSlug);
-  const stopPublishingPress = (r: Show) => {
+  const stopPublishingPress = (r: Show, agreed: string | null = null) => {
     setStopError(null);
+    setStopAsk(null);
     setStopping(r.id);
     void (async () => {
-      const { error } = await stopPublishing(r.id);
-      if (error) { setStopping(null); setStopError({ id: r.id, message: error }); return; }
+      const outcome = await stopPublishing(r.id, agreed)
+        .catch(() => ({ kind: 'refused' as const, message: 'Could not reach the server. Try again.' }));
+      if (outcome.kind !== 'stopped') {
+        setStopping(null);
+        if (outcome.kind === 'ask') setStopAsk({ id: r.id, message: outcome.message });
+        else setStopError({ id: r.id, message: outcome.message });
+        return;
+      }
       // The links stay on the server (migration 0040); this record stops claiming a publication.
       // The audience pair stays on it, as every unpublish leaves it: the join and presenter links
       // are the same ones the next publish reads back.
@@ -677,6 +686,13 @@ export default function ProductionsSection({
         </p>
       )}
       {stopError?.id === r.id && <p className="status-bad" role="alert" data-testid="stop-publishing-error">{stopError.message}</p>}
+      {stopAsk?.id === r.id && (
+        <div className="prod-card-stop" role="alert" data-testid="stop-publishing-ask">
+          <p>{stopAsk.message}</p>
+          <button className="destructive" onClick={() => stopPublishingPress(r, stopAsk.message)} data-testid="stop-publishing-anyway">Stop anyway</button>
+          <button onClick={() => setStopAsk(null)} data-testid="stop-publishing-cancel">Cancel</button>
+        </div>
+      )}
 
       {/* What is actually in it. Four is the strip's width, and the remainder is
           counted rather than dropped silently. */}
