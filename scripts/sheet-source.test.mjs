@@ -1486,4 +1486,9 @@ test('a board of names and figures reads a table, and still the keyed values it 
     const read = sheetContent('schedule', failed.rows, failed.noValue);
     assert.deepEqual([read.leaves, read.held], [{}, ['lines']], csv);
   }
+  // A first row that is no heading is still shown when the one after it failed.
+  for (const [csv, lines] of [['20:00,News\n21:00,#N/A\n', '20:00 | News'], ['Centre,31\nGreens,#N/A\n', 'Centre | 31']]) {
+    const failed = withoutErrors(parseDelimited(csv, ','), 'sheet');
+    assert.deepEqual(sheetContent('schedule', failed.rows, failed.noValue).leaves, { lines }, csv);
+  }
 });

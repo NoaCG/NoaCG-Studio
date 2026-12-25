@@ -399,7 +399,8 @@ function withoutLost(shape: ListAdapter, rows: string[][], lost: readonly NoValu
   // Credits that lost their names would show the roles alone.
   const nameless = shape === 'credits' && lost.some((c) => c.col > 0) && !shown.some((row) => !isBlank(row.slice(1)));
   // A table that lost every figure may still have its headings ("Party, Seats"), and no row under them.
-  const headingOnly = shape === 'schedule' && shown.length === 1 && shown[0] === rows.find((r) => !isBlank(r));
+  // A first row with a digit is a row: a time, or a figure.
+  const headingOnly = shape === 'schedule' && shown.length === 1 && shown[0] === rows.find((r) => !isBlank(r)) && !/\d/.test(shown[0].slice(0, 2).join(' '));
   return { rows: kept, hold: shown.length === 0 || nameless || headingOnly };
 }
 
