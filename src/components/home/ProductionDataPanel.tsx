@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   deletePath,
   flattenLeaves,
@@ -22,13 +22,17 @@ import { addGraphicToShow, fillsFields, ownSheetGraphics, preparedMessageField, 
 import { fieldDescriptors } from '../../control/controlModel';
 import { freeName } from '../../model/poolIdentity';
 import type { FieldDescriptor } from '../../model/fieldModel';
-import type { SourceStatusStore } from '../../control/sheetSource';
+import { fieldTable, tableCells } from '../../control/fieldTable';
+import type { SheetStatus, SourceStatusStore } from '../../control/sheetSource';
+import { FieldTable } from '../fields/FieldTable';
 import { fileAsk } from '../../control/fileSource';
+import { FEED_READ_MS } from '../../control/feedSource';
 import { FileAskButton, OwnReaderLine, ownSheetReaders, readerWords, statusWords, toggleSourcePause, useSourceStatus } from './SourcesLine';
 import { loadGraphics } from '../../model/library';
 import { ownReaderHolds, subscribeOwnReaderHolds } from '../../model/ownReaderHolds';
 import { stripLiveData } from '../../control/liveData';
 import { nameList } from './CueRundown';
+import { FillMore, fillsByName } from './FillMore';
 import { useDeferredEdits } from './useDeferredEdits';
 import { isApiPath } from '../../control/anotherSystem';
 
@@ -52,6 +56,7 @@ export default function ProductionDataPanel({
   setLiveData,
   resolved,
   sourceStatus,
+  onAir,
 }: {
   show: Show;
   setShows: (shows: Show[]) => void;
@@ -60,6 +65,8 @@ export default function ProductionDataPanel({
   resolved: ResolvedValues;
   /** What each source's reader last found (control/sheetSource.ts), for the overview. */
   sourceStatus: SourceStatusStore;
+  /** The graphics on air now, null while not known. */
+  onAir: ReadonlySet<string> | null;
 }) {
   const [newPath, setNewPath] = useState('');
   const [newValue, setNewValue] = useState('');
@@ -160,11 +167,8 @@ export default function ProductionDataPanel({
           (e2e/production-data.spec.ts). A second element wearing the same class would answer
           that measurement instead. */}
       <div className="pd-live-head">
-        <h2>Production data</h2>
-        <p className="hint">
-          The values, lists and Sheets this production uses, and the graphics that show them.
-          Change a value here and every graphic showing it follows, on air too.
-        </p>
+        <h2>Where the values come from</h2>
+        <p className="hint">A value changed here changes in every graphic that shows it, on air too.</p>
       </div>
 
       {/* ONE line, in the colour its own news deserves: a value that went nowhere must not arrive
@@ -180,6 +184,7 @@ export default function ProductionDataPanel({
         setShows={setShows}
         leaves={leaves}
         store={sourceStatus}
+        onAir={onAir}
         edits={{ ...edits, step }}
       />
 
@@ -419,34 +424,47 @@ interface ValueEdits {
   step: (path: string, by: number) => void;
 }
 
-/**
- * One value on the overview: its name, what it holds and who shows it. A scalar is typed into
- * here (the operator wins, D4: a Sheet value holds until its cell changes); a list is read here
- * and edited where it comes from, the Sheet or Advanced.
- */
-function OverviewValue({ leaf, name, users, list, connected, edits }: { leaf: DataLeaf; name: string; users: string[]; list: boolean; connected: boolean; edits: ValueEdits }) {
+/** The box of one value: typed into here, and the operator wins (D4: a Sheet value holds until its
+ *  cell changes). */
+function ValueBox({ leaf, name, edits }: { leaf: DataLeaf; name: string; edits: ValueEdits }) {
+  return (
+    <input
+      type="text"
+      value={edits.text(leaf.path, leaf.text)}
+      data-dirty={edits.dirty(leaf.path) || undefined}
+      onChange={(e) => edits.type(leaf.path, e.target.value)}
+      onBlur={edits.flush}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') edits.flush();
+      }}
+      aria-label={name}
+      data-testid="data-item-value"
+    />
+  );
+}
+
+/** A value of several lines, read and not edited: a one-line box would join them. */
+function LinesRead({ leaf, connected }: { leaf: DataLeaf; connected: boolean }) {
   const lines = leaf.text.split('\n');
+  return (
+    <span className="hint" data-testid="data-item-value">
+      {lines.length} line{lines.length === 1 ? '' : 's'}: {lines[0]}
+      {lines.length > 1 ? ' …' : ''}
+      {connected ? ' · edit it in the Sheet' : ' · edit it under Advanced'}
+    </span>
+  );
+}
+
+/** One value on the overview: its name, what it holds and who shows it. A list is read here and
+ *  edited where it comes from, the Sheet or Advanced. */
+function OverviewValue({ leaf, name, users, list, connected, edits }: { leaf: DataLeaf; name: string; users: string[]; list: boolean; connected: boolean; edits: ValueEdits }) {
   return (
     <div className="pd-live-row" data-testid={`data-item-${leaf.path}`}>
       <span className="pd-live-path">{name}</span>
       {list ? (
-        <span className="hint" data-testid="data-item-value">
-          {lines.length} line{lines.length === 1 ? '' : 's'}: {lines[0]}
-          {lines.length > 1 ? ' …' : ''}
-          {connected ? ' · edit it in the Sheet' : ' · edit it under Advanced'}
-        </span>
+        <LinesRead leaf={leaf} connected={connected} />
       ) : (
-        <input
-          value={edits.text(leaf.path, leaf.text)}
-          data-dirty={edits.dirty(leaf.path) || undefined}
-          onChange={(e) => edits.type(leaf.path, e.target.value)}
-          onBlur={edits.flush}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') edits.flush();
-          }}
-          aria-label={name}
-          data-testid="data-item-value"
-        />
+        <ValueBox leaf={leaf} name={name} edits={edits} />
       )}
       {typeof leaf.value === 'number' ? (
         <span className="pd-live-step">
@@ -467,38 +485,104 @@ function OverviewValue({ leaf, name, users, list, connected, edits }: { leaf: Da
   );
 }
 
-/** A source on the overview: what it is, who reads it and how often, checked versus changed,
- *  Pause, and the graphics that follow it (data-sources AC-9's source details). */
-function OverviewSource({ show, setShows, source, store, pool }: { show: Show; setShows: (shows: Show[]) => void; source: FieldShowSource; store: SourceStatusStore; pool: ReadonlySet<string> }) {
+/** Whether a source works, in a word or two; what fails is said beside it. */
+function sourceState(source: FieldShowSource, status: SheetStatus | undefined, now: number): { word: string; tone: string } {
+  if (source.paused || status?.state === 'paused') return { word: 'Paused', tone: 'hint' };
+  if (!status || status.state === 'waiting') return { word: 'Reading…', tone: 'hint' };
+  if (status.state === 'failing') return { word: 'Does not work', tone: 'status-bad' };
+  // Also when reads went quiet: a page in the background, and the server, read about once a minute.
+  const quiet = status.checkedAt !== null && now - status.checkedAt > 3 * (source.kind === 'feed' ? FEED_READ_MS : 60_000);
+  if (status.stale || quiet) return { word: 'Not up to date', tone: 'status-warn' };
+  if (status.problems.length > 0) return { word: 'Needs a look', tone: 'status-warn' };
+  return status.state === 'empty' ? { word: 'Empty', tone: 'status-warn' } : { word: '✓ Works', tone: 'status-ok' };
+}
+
+/** More values than this are folded under their source. */
+const VALUES_OPEN = 8;
+
+/** A source on the overview, one card: whether it works, which graphics it fills and how many of
+ *  their values arrive, Pause, and under it its values, in the table the graphic's titles name. */
+function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, row, edits }: {
+  show: Show;
+  setShows: (shows: Show[]) => void;
+  source: FieldShowSource;
+  store: SourceStatusStore;
+  onAir: ReadonlySet<string> | null;
+  pool: ReadonlySet<string>;
+  leaves: DataLeaf[];
+  row: (leaf: DataLeaf, key: string) => ReactNode;
+  edits: ValueEdits;
+}) {
   const { status, now } = useSourceStatus(store, source.id);
-  const graphics = [...new Set(sourcePaths(show.bindings, source.id).map((p) => p.graphic))].filter((g) => pool.has(g));
+  const state = sourceState(source, status, now);
+  const byPath = new Map(leaves.map((leaf) => [leaf.path, leaf]));
+  const follows = sourcePaths(show.bindings, source.id).filter((p) => pool.has(p.graphic));
+  const graphics = [...new Set(follows.map((p) => p.graphic))].map((graphic) => {
+    const fields = follows.filter((p) => p.graphic === graphic);
+    return { graphic, of: fields.length, arrive: fields.filter((p) => byPath.has(p.path)).length };
+  });
+  // One table, of the first graphic whose titles name one; every other value is a row under it.
+  const tables = graphics.flatMap(({ graphic }) => {
+    const bound = show.bindings?.[graphic] ?? {};
+    const fields = fieldDescriptors(show.graphics.find((g) => g.name === graphic)?.template.fields ?? [], { includeHidden: true });
+    const table = fieldTable(fields.filter((d) => byPath.has(bound[d.key]) && d.kind !== 'lines'));
+    return table ? [{ table, bound, label: (key: string) => fields.find((d) => d.key === key)?.label ?? key }] : [];
+  });
+  const shown = tables[0];
+  const inTable = new Set(shown ? tableCells(shown.table).flatMap((key) => (key ? [shown.bound[key]] : [])) : []);
+  const link = source.kind === 'sheet' && !source.config.published
+    ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(source.config.sheetId)}/edit${source.config.gid === null ? '' : `#gid=${encodeURIComponent(source.config.gid)}`}`
+    : null;
   return (
-    <div className="pd-bind-graphic-head" data-testid={`data-source-${source.id}`}>
-      <h4>{sourceKindWord(source)}: {source.label}</h4>
-      <span className="hint" data-testid="data-source-status">
-        {statusWords(source.paused, status, now, false)}
-        {status?.stale && !source.paused && <strong className="status-warn"> · stale</strong>}
-        {status?.state === 'failing' && status.fix && !source.paused && !fileAsk(status.error) && <span className="status-warn"> · {status.fix}</span>}
+    <section className="pd-source-card" data-testid={`data-source-${source.id}`}>
+      <div className="pd-source-head">
+        <h3>{source.label}</h3>
+        <span className="hint">{source.kind === 'sheet' ? 'Google Sheet' : sourceKindWord(source)}</span>
+        <span className="pd-source-actions">
+          <FileAskButton production={show.id} source={source} status={status} store={store} />
+          {link && <a href={link} target="_blank" rel="noreferrer" data-testid="data-source-open">Open sheet</a>}
+          <button type="button" onClick={() => toggleSourcePause(show, setShows, store, source)} data-testid="data-source-pause">
+            {source.paused ? 'Resume' : 'Pause'}
+          </button>
+        </span>
+      </div>
+      <p className="pd-source-state">
+        <strong className={state.tone} data-testid="data-source-state">{state.word}</strong>
         {!source.paused && status?.problems.map((p) => (
-          <span key={p} className="status-warn" data-testid="data-source-problem"> · {p}.</span>
+          <span key={p} className="status-warn" data-testid="data-source-problem">{p}.</span>
         ))}
-      </span>
-      <span className="hint" data-testid="data-source-reader">
-        {readerWords(source.paused, status, source.kind)}
-      </span>
-      <span className="hint" data-testid="data-source-users">
-        {graphics.length > 0 ? `Followed by ${graphics.join(', ')}` : 'No graphic follows it'}
-      </span>
-      <FileAskButton production={show.id} source={source} status={status} store={store} />
-      <button type="button" onClick={() => toggleSourcePause(show, setShows, store, source)} data-testid="data-source-pause">
-        {source.paused ? 'Resume' : 'Pause'}
-      </button>
-    </div>
+        {status?.state === 'failing' && status.fix && !source.paused && !fileAsk(status.error) && <span className="status-warn">{status.fix}</span>}
+        <span className="hint" title={readerWords(source.paused, status, source.kind)} data-testid="data-source-status">
+          {source.paused ? 'its values hold' : statusWords(source.paused, status, now, false)}
+        </span>
+        <span className="hint" data-testid="data-source-users">
+          {graphics.length > 0
+            ? `fills ${nameList(graphics.map((g) => `${g.graphic} (${g.arrive} of ${g.of} value${g.of === 1 ? '' : 's'})`))}`
+            : 'No graphic follows it'}
+        </span>
+      </p>
+      {fillsByName(source) && <FillMore show={show} setShows={setShows} source={source} store={store} onAir={onAir} />}
+      {leaves.length > 0 && (
+        <details open={leaves.length <= VALUES_OPEN} data-testid="data-source-values">
+          <summary>Values ({leaves.length})</summary>
+          {shown && (
+            <FieldTable
+              table={shown.table}
+              cell={(key) => {
+                const leaf = byPath.get(shown.bound[key])!;
+                return leaf.text.includes('\n') ? <LinesRead leaf={leaf} connected /> : <ValueBox leaf={leaf} name={shown.label(key)} edits={edits} />;
+              }}
+            />
+          )}
+          {leaves.filter((leaf) => !inTable.has(leaf.path)).map((leaf) => row(leaf, leaf.path.slice(sourcePrefix(source.id, source.kind).length + 1)))}
+        </details>
+      )}
+    </section>
   );
 }
 
 /**
- * THE DATA OVERVIEW (data-sources C1c, AC-9; sheet AC-9): every source with its reader, cadence,
+ * THE DATA OVERVIEW (data-sources C1c, AC-9; sheet AC-9): every source as a card with its state,
  * last checked and last changed, and Pause; every value under the source it comes from or as
  * local content, with the graphics showing it. Local content carries no freshness: nothing reads
  * it, so nothing about it can be late.
@@ -508,12 +592,14 @@ function DataOverview({
   setShows,
   leaves,
   store,
+  onAir,
   edits,
 }: {
   show: Show;
   setShows: (shows: Show[]) => void;
   leaves: DataLeaf[];
   store: SourceStatusStore;
+  onAir: ReadonlySet<string> | null;
   edits: ValueEdits;
 }) {
   // Only a Sheet tab or a feed holds values; a YouTube source feeds Messages alone.
@@ -545,12 +631,18 @@ function DataOverview({
   return (
     <div className="pd-bindings" data-testid="data-overview">
       {sources.map((source) => (
-        <div className="pd-bind-graphic" key={source.id}>
-          <OverviewSource show={show} setShows={setShows} source={source} store={store} pool={pool} />
-          {leaves
-            .filter((leaf) => isSourcePath(source.id, leaf.path))
-            .map((leaf) => row(leaf, leaf.path.slice(sourcePrefix(source.id, source.kind).length + 1)))}
-        </div>
+        <OverviewSource
+          key={source.id}
+          show={show}
+          setShows={setShows}
+          source={source}
+          store={store}
+          onAir={onAir}
+          pool={pool}
+          leaves={leaves.filter((leaf) => isSourcePath(source.id, leaf.path))}
+          row={row}
+          edits={edits}
+        />
       ))}
       {ownReaders.map((reader) => (
         <div className="pd-bind-graphic" key={`own:${reader.graphic}`}>

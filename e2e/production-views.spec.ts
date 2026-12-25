@@ -1,6 +1,6 @@
 // covers: src/components/home/{ProductionSetupMenu.tsx,useAudienceInbox.ts}
 // covers: src/components/home/ProductionPage.tsx
-// covers: src/components/home/{ProductionDataPanel,ProductionDataWorkspace,SourcesLine}.tsx
+// covers: src/components/home/{ProductionDataPanel,ProductionDataWorkspace,SourcesLine,FillMore}.tsx, src/control/fillMore.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/ProductionShell.tsx
 // covers: src/control/airState.ts, src/control/sessionWire.ts
@@ -170,12 +170,14 @@ test('Data opens on an overview of sources and values in the one vocabulary, and
 
   const data = await openWorkspace(page, 'data');
   const overview = data.getByTestId('data-overview');
-  // The source: what it is, who reads it and how often, checked versus changed, who follows it.
+  // The source: what it is, whether it works, checked versus changed, and how much of it fills what.
   const source = overview.getByTestId(/^data-source-s[0-9a-f]+$/);
-  await expect(source.locator('h4')).toHaveText('Sheet: Guests');
-  await expect(source.getByTestId('data-source-reader')).toHaveText('Read by another tab of this production, about every 5 s');
+  await expect(source.locator('h3')).toHaveText('Guests');
+  await expect(source.getByTestId('data-source-state')).toHaveText('✓ Works');
+  await expect(source.getByTestId('data-source-status')).toHaveAttribute('title', 'Read by another tab of this production, about every 5 s');
+  await expect(source.getByTestId('data-source-open')).toHaveAttribute('href', 'https://docs.google.com/spreadsheets/d/1NoaCGStubSheet0000000000/edit#gid=0');
   await expect(source.getByTestId('data-source-status')).toHaveText(/^checked \d+ s ago · changed \d+ s ago$/);
-  await expect(source.getByTestId('data-source-users')).toHaveText('Followed by Hairline');
+  await expect(source.getByTestId('data-source-users')).toHaveText('fills Hairline (2 of 2 values)');
   // Its value, by the name the Sheet gives it, and the graphic showing it.
   const name = overview.getByTestId(/^data-item-sheet\..*\.values\.Name$/);
   await expect(name).toContainText('Name');
@@ -184,6 +186,11 @@ test('Data opens on an overview of sources and values in the one vocabulary, and
   // A cell with a line break is read here, never typed into a one-line box that would flatten it.
   const lines = overview.getByTestId(/^data-item-sheet\..*\.values\.Title$/);
   await expect(lines.getByTestId('data-item-value')).toHaveText('2 lines: Chief … · edit it in the Sheet');
+
+  // What this production does not use is folded under it, and opens there.
+  await expect(data.getByTestId('data-api-card')).toBeHidden();
+  await data.locator('.pd-fold summary').filter({ hasText: 'Tables' }).click();
+  await expect(data.getByTestId('add-dataset')).toBeVisible();
 
   // The default surface speaks the one vocabulary.
   const words = await data.getByTestId('production-data').evaluate((el) => (el as HTMLElement).innerText);
@@ -209,8 +216,87 @@ test('Data opens on an overview of sources and values in the one vocabulary, and
 
   // Pause from the overview reaches the Playout line; Resume reads again.
   await source.getByTestId('data-source-pause').click();
-  await expect(source.getByTestId('data-source-reader')).toHaveText('Paused: not read until Resume');
+  await expect(source.getByTestId('data-source-state')).toHaveText('Paused');
   await expect(await openDataPanel(page)).toContainText('Sheet: Guests · paused');
   await source.getByTestId('data-source-pause').click();
   await expect(await openDataPanel(page)).toContainText('checked', { timeout: 10_000 });
+});
+
+// ONE SHEET, SEVERAL GRAPHICS: the sheet one graphic follows is offered to every other whose field
+// titles it names. One on air starts unticked, because connecting it changes it there at once.
+test('Fill more graphics connects the ones a sheet names, and one on air only when it is ticked', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.context().route(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[^/]+\/export/, (route) =>
+    route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\nTitle,Editor\nPlayer 1: name,Bo\nPlayer 1: club,"Home\nAway"\nPlayer 2: name,Cy\nPlayer 2: club,HIFK\nPlayer 3: name,Di\nPlayer 3: club,TPS\n' }),
+  );
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const id = await openProductionWithCurrent(page, 'Fill Night');
+  // The same design twice more: one stays off air, one is taken.
+  await page.evaluate(async (showId) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = shows.loadShows().find((s) => s.id === showId)!;
+    const { template } = show.graphics[0];
+    for (const name of ['Guest', 'Expert']) shows.addGraphicToShow(showId, { ...template, name });
+    await commitDurableWrites();
+  }, id);
+  await page.reload();
+  const cue = (name: string) => page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: name }).first().locator('.pd-cue-label');
+  await cue('Hairline').click();
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  await review.getByTestId('cue-connect-link').fill('https://docs.google.com/spreadsheets/d/1NoaCGStubSheet0000000000/edit#gid=0');
+  await review.getByTestId('cue-connect-read').click();
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(await openDataPanel(page)).toContainText('checked');
+  await page.keyboard.press('Escape');
+  await cue('Expert').click();
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Expert"]').locator('body');
+  await expect(air).toBeVisible();
+  await expect(air).not.toContainText('Ann Lee');
+
+  const data = await openWorkspace(page, 'data');
+  await data.getByTestId('data-fill-more').click();
+  const list = data.getByTestId('data-fill-list');
+  const guest = list.locator('label').filter({ hasText: 'Guest' });
+  const expert = list.locator('label').filter({ hasText: 'Expert' });
+  await expect(guest).toContainText('2 of 2 fields');
+  await expect(guest.getByRole('checkbox')).toBeChecked();
+  await expect(expert).toContainText('On air');
+  await expect(expert.getByRole('checkbox')).not.toBeChecked();
+  await list.getByTestId('data-fill').click();
+  await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Guest too.');
+  await expect(data.getByTestId('data-source-users')).toHaveText('fills Hairline (2 of 2 values) and Guest (2 of 2 values)');
+  await settleDurableWrites(data);
+  await cue('Guest').click();
+  await expect(page.getByTestId('cue-bound-f0')).toBeVisible();
+  await expect(air).not.toContainText('Ann Lee');
+
+  // Ticked by hand, the one on air follows as well. It was the last, and the note stays all the same.
+  await data.getByTestId('data-fill-more').click();
+  await expert.getByRole('checkbox').check();
+  await list.getByTestId('data-fill').click();
+  await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Expert too.');
+  await expect(data.getByTestId('data-fill-more')).toHaveCount(0);
+  await expect(air).toContainText('Ann Lee');
+
+  // A graphic whose titles name rows and columns shows its values as that table. A value of two lines
+  // is only read there: a one-line box would join them, and send that on air at the next edit.
+  await page.evaluate(async (showId) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = shows.loadShows().find((s) => s.id === showId)!;
+    const { template } = show.graphics[0];
+    const titles = [1, 2, 3].flatMap((n) => [`Player ${n}: name`, `Player ${n}: club`]);
+    shows.addGraphicToShow(showId, { ...template, name: 'Board', fields: titles.map((title, n) => ({ field: `f${n}`, ftype: 'textfield' as const, title, value: '' })) });
+    await commitDurableWrites();
+  }, id);
+  await data.getByTestId('data-fill-more').click();
+  await expect(list.locator('label').filter({ hasText: 'Board' })).toContainText('6 of 6 fields');
+  await list.getByTestId('data-fill').click();
+  await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Board too.');
+  const table = data.getByTestId('data-source-values').locator('table');
+  await expect(table.getByLabel('Player 2: club')).toHaveValue('HIFK');
+  await expect(table.locator('tr').filter({ hasText: 'Player 1' }).locator('span[data-testid="data-item-value"]')).toHaveText('2 lines: Home … · edit it in the Sheet');
 });

@@ -200,6 +200,7 @@ import { cueDataRows, hasSideFields, rowsForSide } from '../../control/cueData';
 import { groupCueFields } from '../../control/cueFieldGroups';
 import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, withPinnedItem, type ArrangeEntry, type PinnedItem, type ShowProfile } from '../../model/profile';
 import ProductionDataWorkspace from './ProductionDataWorkspace';
+import { useGraphicsOnAir } from './useGraphicsOnAir';
 import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
 import ProductionHostWorkspace from './ProductionHostWorkspace';
@@ -1120,6 +1121,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // at React's pace, and the reads after a wait (`liveCueRef`, `airedRef`) take the render's copy,
   // so a press, its checks and the modules it calls all see the one map the render drew. ──
   const liveCue = usePacedPart(session.air, liveCueOf);
+  const ownOnAir = useMemo(() => new Set(practised === null ? Object.keys(liveCue).filter((graphic) => liveCue[graphic]) : []), [liveCue]);
+  const graphicsOnAir = useGraphicsOnAir(id, ownOnAir);
   // A graphic plays in the page, so the practice's list has no row for it: only that it was tried.
   useEffect(() => {
     if (practised !== null) practiceList.took(Object.values(liveCue).filter((cueId) => !!cueId));
@@ -6683,6 +6686,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           resolved={resolved}
           dataKey={dataKey ?? null}
           sourceStatus={sourceStatus}
+          onAir={airKnown.current ? graphicsOnAir : null}
           publish={started || !inStudio ? null : { run: () => void publish(), unavailable: backendConfigured ? null : 'Publishing needs the cloud backend, and this build runs offline' }}
         />
         </AccountAuthoringGate>

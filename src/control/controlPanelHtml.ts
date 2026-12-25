@@ -544,6 +544,8 @@ GRAPHICS.forEach(function (g) {
   // such a cell counts from what air was sent (baseOf).
   var held = false;
   var cleared = {};
+  // Lists whose box holds rows that a button's press left staged: until they are sent, a button works from air.
+  var unsent = {};
   function sendsAsTyped() { return live() && !held; }
   // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
   var lists = {};
@@ -573,7 +575,7 @@ GRAPHICS.forEach(function (g) {
     rebuildFields();
     paintStaged();
   }
-  function baseOf(key) { return cleared[key] !== undefined ? lastSent[key] : state[key]; }
+  function baseOf(key) { return cleared[key] !== undefined || unsent[key] ? lastSent[key] : state[key]; }
   function sendUpdate() {
     // A COPY, not the live state object. log.sent keeps the message it was handed, so sending
     // the state object itself put a live reference into the transition history: a later edit rewrote
@@ -582,6 +584,7 @@ GRAPHICS.forEach(function (g) {
     for (var k in state) snapshot[k] = state[k];
     sendClocked({ t: 'update', data: snapshot });
     for (var uk in state) lastSent[uk] = state[uk];
+    unsent = {};
     held = false;
     paintStaged();
   }
@@ -975,10 +978,11 @@ GRAPHICS.forEach(function (g) {
       payload = payload || {};
       payload[key] = value;
       // Rows typed in an emptied list and not sent yet stay in its box, staged.
-      if (lists[key] && cleared[key] !== undefined && takenList(lists[key], cleared[key], state[key]) === state[key]) {
+      if (unsent[key] || (lists[key] && cleared[key] !== undefined && takenList(lists[key], cleared[key], state[key]) === state[key])) {
         var aired = String(lastSent[key]).split('\\n');
         var typed = String(state[key]).split('\\n').filter(function (line) { return aired.indexOf(line) === -1; });
         state[key] = typed.length > 0 ? restoredList(lists[key], value, typed.join('\\n')) : value;
+        unsent[key] = state[key] !== value;
       } else state[key] = value;
       delete cleared[key];
       if (repaint[key]) repaint[key]();
@@ -1090,7 +1094,7 @@ GRAPHICS.forEach(function (g) {
     function applyEntry(send) {
       var en = g.entries[parseInt(entrySel.value, 10)];
       if (!en) return;
-      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; } }
+      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; } }
       rebuildFields();
       if (send || sendsAsTyped()) sendUpdate(); else paintStaged();
     }
