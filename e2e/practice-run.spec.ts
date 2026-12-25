@@ -151,7 +151,7 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   await expect(page.getByTestId('pin-chip')).toHaveAttribute('data-live', 'true');
   await expect(page.getByTestId('program-auto')).toBeVisible();
   expect(await claims(page), 'nothing here is on air or sent').toEqual([]);
-  await page.keyboard.press('0');
+  await page.getByTestId('verb-out-all').click();
   for (const name of ['OPENER', 'Map vote', 'Strap']) await expect(cue(name)).not.toHaveClass(/on-air/);
 
   // Of all that the show keeps the typed name, and nothing a press did.
