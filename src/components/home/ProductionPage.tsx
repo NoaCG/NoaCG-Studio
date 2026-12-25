@@ -122,7 +122,7 @@ import type { FieldDescriptor } from '../../model/fieldModel';
 import { createSheetReader, connectedFields, createSourceStatusStore, latestWriter, pathValue, type SheetLease, type SheetReader, type SheetReaderOptions } from '../../control/sheetSource';
 import { FEED_LEASE_MS, createFeedReader } from '../../control/feedSource';
 import { collectionReads, createJsonReader, jsonLeaseMs, projectJson } from '../../control/jsonSource';
-import { currentMatchPath, pickMarks, pickOf } from '../../control/bracketAdapter';
+import { currentMatchPath, currentToSay, pickMarks, pickOf } from '../../control/bracketAdapter';
 import { readExternalRegistration, readFileSettings } from '../../control/externalSource';
 import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
@@ -2987,7 +2987,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                   fieldsOf,
                   registration,
                   collections: collectionReads(collectionsRef.current, sourceId),
-                  current: { pick: getPath(session.data.get().liveData, currentMatchPath(sourceId)), previous, fresh: freshPicks.take(sourceId) },
+                  current: currentToSay(!!hostedSlug, session.data.get(), sourceId, previous, freshPicks),
                 }),
             }),
           ] as const;

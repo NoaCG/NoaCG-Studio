@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { adaptBracket, pickMarks, readSourceAdapter, resolveCurrent, tieKey, tieLine, scoreOf, statusOf, CURRENT_MEMORY_KEY, forFields } = await import('../src/control/bracketAdapter.ts');
+const { adaptBracket, currentToSay, pickMarks, readSourceAdapter, resolveCurrent, tieKey, tieLine, scoreOf, statusOf, CURRENT_MEMORY_KEY, forFields } = await import('../src/control/bracketAdapter.ts');
 const { projectJson } = await import('../src/control/jsonSource.ts');
 const { nextReadState, initialStatus } = await import('../src/control/sheetSource.ts');
 const { readExternalRegistration } = await import('../src/control/externalSource.ts');
@@ -434,6 +434,29 @@ test('a pick is new only under the lease claim it was made under: a handover or 
   claim = 'tab-a:2';
   r = step(held, asList(later), marks.take('b1'));
   assert.equal(r.writes[`${PREFIX}.current.held`], 'true');
+});
+
+test('a page that has just reloaded says nothing about the current match until it has read the production’s data (#4420)', () => {
+  const marks = pickMarks(() => 'tab-a:1');
+  const step = (held, payload, published, data) =>
+    nextReadState(held, { ok: true, payload }, { sourceId: 'b1', shape: 'values', connected, project: (p, previous) => projectJson({ sourceId: 'b1', payload: p, bindings: BINDINGS, fieldsOf: (g) => FIELD_LIST[g] ?? null, registration, current: currentToSay(published, data, 'b1', previous, marks) }) }, 1_000, 'this');
+  const read = { liveData: { external: { b1: { currentMatchId: 'm3' } } }, treeRead: true };
+  const unread = { liveData: {}, treeRead: false };
+  const later = ROWS();
+  later[2].away.who = 'Elm';
+  let r = step({ snapshot: {}, content: null, status: initialStatus('this') }, asList(ROWS()), true, read);
+  r = step(r.next, asList(later), true, read);
+  assert.equal(r.writes[`${PREFIX}.current.held`], 'true');
+  // Reloaded: the feed answers before the data does. The held match stays held once it is read.
+  marks.mark('b1');
+  r = step(r.next, asList(later), true, unread);
+  assert.deepEqual(r.writes, {});
+  assert.equal(marks.take('b1'), true, 'a pick’s mark waits for a read that can use it');
+  r = step(r.next, asList(later), true, read);
+  assert.equal(r.writes[`${PREFIX}.current.b.name`], undefined);
+  assert.match(r.next.status.problems.join(), /now has other players/);
+  // Unpublished, the page's own data is the data from the start.
+  assert.ok(currentToSay(false, unread, 'b1', {}, marks));
 });
 
 test('a current match two rows disagree about is held, and the line says why', () => {
