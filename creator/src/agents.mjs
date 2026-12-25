@@ -34,13 +34,11 @@ export const AGENTS = {
     // run at the start without a question, also in a folder that came from somebody else.
     // And it tells of its thinking in short, as its own window does. It thinks no more or less by that.
     session: { _meta: { claudeCode: { options: { settingSources: ['user'], extraArgs: { 'thinking-display': 'summarized' } } } } },
-    asks: 'makes and changes graphics in this project without a question. It asks before it uses the web and before most commands on this computer. One that you allow can do anything your account can.',
-    autos: 'A command can do anything your account can, such as download files.',
+    asks: 'makes graphics without asking. It asks before it uses the web or runs most commands.',
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
       : 'A command that you allow can do everything your account can.',
-    // The line that always shows says the rest of it already.
-    more: `It runs simple commands that only read, such as a list of files, without asking.${process.platform === 'win32' ? ' Claude Code has no shell protection on Windows.' : ''}`,
+    more: `It runs simple commands that only read, such as a list of files, without asking. A command can do anything your account can, such as download files.${process.platform === 'win32' ? ' Claude Code has no shell protection on Windows.' : ''}`,
   },
   codex: {
     id: 'codex',
@@ -59,9 +57,8 @@ export const AGENTS = {
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
-    asks: 'makes and changes graphics in this project without a question, searches the web, and runs commands on this computer in its own sandbox. It asks before one leaves it, and that one can do anything your account can.',
-    autos: 'Its commands run in its own sandbox. One that leaves it can do anything your account can.',
-    unprotected: 'Codex holds its own commands in its sandbox. A command that you allow runs outside it.',
+    asks: 'makes graphics, searches the web and runs protected commands without asking. It asks before a command goes outside that protection.',
+    unprotected: 'Codex keeps its commands in a sandbox, which holds them back from the rest of your computer. A command that you allow runs outside it, and can do anything your account can.',
   },
   antigravity: {
     id: 'antigravity',
@@ -83,16 +80,15 @@ export const AGENTS = {
     picturesByConversation: true,
     // It took the smallest sizes that the check lets through for the sizes to use. The other two do not.
     advice: '- Television is watched from across a room and on phones. On the 1920 by 1080 picture, make names and headlines about 60 pixels or more, and the lines under them 34 or more. The size that the check lets through is the smallest that can be read, not a good one. Let a long text take a second line before it gets smaller. An opening, a closing screen and a list of results may fill the whole picture.',
-    asks: 'makes and changes graphics in this project without a question and searches the web. It asks before every command on this computer. One that you allow can do anything your account can.',
-    autos: 'Its commands run in its own sandbox. One that leaves it can do anything your account can.',
-    unprotected: 'Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
+    asks: 'makes graphics and searches the web without asking. It asks before every command.',
+    unprotected: 'A command that you allow can do anything your account can. Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
   },
 };
 
 /** What the window always says about an agent, and what it says when a person asks for more. */
 export const rules = (agent, auto = false) => ({
-  rules: auto ? `${agent.name} checks each step itself and asks you only when it needs to. ${agent.autos ?? ''}`.trim() : `${agent.name} ${agent.asks}`,
-  more: `${auto ? 'It can judge a step wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} It cannot save to your NoaCG library or run a show: that is always your own click.`.trim(),
+  rules: auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`,
+  more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} It cannot save to your NoaCG library or run a show: that is always your own click.`.trim(),
 });
 
 /** Inside the window, this program is Electron. With this it runs a script as Node does. */

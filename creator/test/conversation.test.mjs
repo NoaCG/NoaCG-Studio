@@ -461,10 +461,12 @@ test('what the program of an agent says about itself is not taken for the agent,
   const conversation = await talk();
   await conversation.send(agent, 'Tell me');
   assert.equal(last(conversation, 'agent').text, 'Told it.');
-  // What only a programmer reads stays one click away.
-  assert.deepEqual(conversation.entries.filter(({ type }) => type === 'warned').map(({ text, details }) => [text, details]), [['A tool did not start. noacg', undefined], ['Stand-in sent a warning', 'Plugin. invalid manifest in C:\\x\\plugin.json'], ['Stand-in skipped 2 settings that it does not know in its own settings file. That is not an error, and nothing here is affected.', 'Codex is ignoring 2 unrecognized configuration settings. user (config.toml)']]);
+  assert.deepEqual(conversation.entries.filter(({ type }) => type === 'warned').map(({ text, details }) => [text, details]), [['Stand-in could not start the NoaCG tools. Send your message again, and it tries once more.', 'A tool did not start. noacg']]);
+  // The rest is there for whoever looks for a fault, once each.
+  const notices = () => { try { return fs.readFileSync(path.join(path.dirname(conversation.file), 'notices.txt'), 'utf8').match(/Stand-in: \S+/g); } catch { return null; } };
+  await until(() => notices()?.length === 2);
   await new Promise((resolve) => { setTimeout(resolve, 250); });
-  assert.equal(conversation.entries.filter(({ note }) => note).length, 1);
+  assert.deepEqual(notices(), ['Stand-in: Plugin.', 'Stand-in: Codex']);
 });
 
 test('what an agent thinks is shown as it comes, and never as its answer', async () => {

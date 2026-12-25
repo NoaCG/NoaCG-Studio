@@ -448,3 +448,16 @@ Creator. A reader who did not know which was which compared the pictures, four t
   upright picture shows it small in the middle, so that needs a layout of its own.
 - Claude Code tells of its thinking in short when it is asked to (`--thinking-display`). It is shown as it
   comes. Codex does so by itself; not yet seen in the window.
+
+The build of that day on Windows, tried by an agent: Codex and Claude Code went through the whole round. Both
+worked on while the project was left, stopped in 0.6 seconds, and left no program behind. Antigravity was not
+tried, because Creator showed "Installed" beside a "Sign in" button and that was read as signed out. Antigravity
+does not tell how it is signed in. The list now says that the first message shows it. Changed after that round:
+
+- What stands above the picture belongs to the last message that changed that very graphic. A message that was
+  undone does not count, and the chat says "Undone" below it.
+- What an agent's program says about itself, such as a plugin or a setting of the person's own or its link to a
+  phone, goes to `notices.txt` beside the conversation. The chat shows a warning only when it is about the NoaCG
+  tools, a hook that stopped the agent, a conversation that got too long, or the limit of the plan.
+- The line beside the switch has one or two short sentences. What a command can do stands behind "More".
+- A question that was skipped keeps its words and says "Skipped".

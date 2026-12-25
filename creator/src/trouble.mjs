@@ -35,14 +35,16 @@ export function plainly(name, error) {
   return { kind, text: kind ? PLAIN[kind](name, said) : error.message, details: kind ? said : error.detail ?? '' };
 }
 
-/** A warning of the agent's program. Words for programmers stay one click away.
- *  @returns {{ text: string, details?: string, note?: true }} `note`: nothing went wrong, so it is said once */
+/** A warning of the agent's program, for the person only when it matters to the graphics or when they can
+ *  do something about it. Most are about the program itself: a setting, a plugin or a tool of the person's
+ *  own, its link to a phone. They look like a fault of the graphic, and the agent goes on without them.
+ *  One that ends a message comes as an error, not as a warning.
+ *  @returns {{ text: string, details?: string } | null} null: not for the chat */
 export function warning(name, said) {
-  // Codex says so at every start when its own settings file holds a name that it does not know.
-  const [, many] = /ignoring (\d+) unrecognized configuration settings?/i.exec(said) ?? [];
-  if (many) return { note: true, text: `${name} skipped ${many === '1' ? 'a setting' : `${many} settings`} that it does not know in its own settings file. That is not an error, and nothing here is affected.`, details: said };
-  // Its own link to a phone has a sign-in of its own, and the agent works without it.
-  if (/remote.control/i.test(said)) return { note: true, text: `${name} could not start its Remote Control, for working from a phone. Creator does not need it.`, details: said };
-  // Never told as a fault: the agent goes on. One that ends a message comes as an error.
-  return said.length > 160 || /[\\/{}_=<>`]|\w\.\w|\n/.test(said) ? { text: `${name} sent a warning`, details: said } : { text: said };
+  if (/remote.control/i.test(said)) return null;
+  if (/(^|[\s`'"([])noacg([\s`'")\].:,]|$)/.test(said)) return { text: `${name} could not start the NoaCG tools. Send your message again, and it tries once more.`, details: said };
+  if (/hook (blocked|stopped)/i.test(said)) return { text: `A hook in your own settings for ${name} stopped it.`, details: said };
+  if (/long (threads?|conversations?)|multiple compactions/i.test(said)) return { text: `This conversation is long, so ${name} can become less exact. Start a new one when it suits you. The graphics stay.`, details: said };
+  if (/\b(usage|plan|week(ly)?|hour(ly)?|session|\d+h)\b[^.]*\blimit/i.test(said)) return said.length > 160 ? { text: `${name} tells about the limit of your plan`, details: said } : { text: said };
+  return null;
 }

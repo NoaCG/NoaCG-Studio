@@ -6,6 +6,7 @@ import { drawStudio, startStudio } from './studio.mjs';
 
 const { creator } = window;
 const EYE = 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z';
+const UNDO = 'M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7';
 const PEN = 'm3 13 .7-3L11 2.7 13.3 5 6 12.3Z';
 const NOTE = 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM8 7.5v3.3M8 5v.1';
 const CHECK = 'm3 8.5 3.3 3.3L13 5';
@@ -98,6 +99,9 @@ const LOOKED = [
   ['never', 'Did not look at the result', true],
 ];
 
+/** Whether what a message changed was undone. What is older than the oldest step cannot be. */
+const undone = (entry) => entry.kept >= view.steps[0] && !view.steps.includes(entry.kept);
+
 function done(entry, open, last) {
   const name = agentName(entry.agent);
   const { changed = [], untouched = [], gone = [], checks = [] } = entry;
@@ -110,6 +114,7 @@ function done(entry, open, last) {
   if (changed.length) lines.push(did(PEN, `Changed ${listOf(changed.map(titleOf))}.${untouched.length ? ` Untouched: ${listOf(untouched.map(titleOf))}.` : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${listOf(gone)}.`));
   // One line for all when they fare alike, and else one for each kind.
+  if (undone(entry)) return make('div', { class: 'done' }, lines, did(UNDO, 'Undone'));
   const looks = changed.map((name) => [name, entry.looks ? entry.looks[name] ?? 'never' : entry.looked]);
   // And those of the message before, looked at in this one.
   for (const [name, look] of Object.entries(entry.looks ?? {})) if (!changed.includes(name)) looks.push([name, look]);
@@ -127,7 +132,10 @@ const more = (text) => make('details', {}, make('summary', {}, 'Details'), make(
 function asked(entry, open) {
   const { questions, answer } = entry;
   const card = (...parts) => make('div', { class: open ? 'question open' : 'question' }, open && make('strong', {}, 'Waiting for your answer'), make('div', {}, entry.text || `${agentName(entry.agent)} has a question`), ...parts);
-  if (!open) return card(answer?.length ? answer.map((one) => make('div', { class: 'did' }, questions.length > 1 ? `${one.question}: ${one.answer}` : one.answer)) : make('div', { class: 'did' }, 'Not answered'));
+  if (!open) {
+    const asks = questions.map(({ text }) => text || entry.text);
+    return card(asks.map((ask) => [ask !== entry.text && (asks.length > 1 || !entry.text) && make('div', {}, ask), make('div', { class: 'did' }, answer?.find((one) => one.question === ask)?.answer ?? 'Skipped')]).flat());
+  }
   const answers = Object.fromEntries(questions.map(({ id }) => [id, { picks: [], own: '' }]));
   const reply = () => act('reply', entry.id, answers);
   const atOnce = questions.length === 1 && !questions[0].many;
@@ -180,7 +188,7 @@ const DRAW = {
   noticed: (entry) => did(PEN, `${entry.late ? 'Changed after the stop' : 'Changed outside Creator'}: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),
   forgot: (entry) => did(WARN, `${agentName(entry.agent)} started a new conversation and does not know the earlier one`),
   trouble,
-  warned: (entry) => make('div', { class: 'done' }, did(entry.note ? NOTE : WARN, entry.details ? entry.text : `${agentName(entry.agent)}: ${entry.text}`), entry.details && more(entry.details)),
+  warned: (entry) => make('div', { class: 'done' }, did(WARN, entry.details ? entry.text : `${agentName(entry.agent)}: ${entry.text}`), entry.details && more(entry.details)),
 };
 const WORKING = { starting: 'Starting', working: 'Working', checking: 'Checking the graphics' };
 
@@ -192,8 +200,16 @@ function standing() {
   if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer in the chat`];
   if (WORKING[state]) return ['now', graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here`];
   if (!graphics.length || !last || last.type === 'person') return [];
-  if (last.type === 'trouble' || last.end !== 'end_turn') return ['bad', `Not finished. ${last.end === 'stopped' ? 'It was stopped' : `${name} stopped before the end`}`];
-  return last.checks?.some(({ ok }) => !ok) ? ['bad', 'Done, but the check found problems'] : ['good', 'Done'];
+  // What counts is the last message that changed the graphic on the picture. One that was undone does not.
+  const ends = entries.filter((one) => one.type === 'done' && !undone(one)).reverse();
+  if (!ends.length) return [];
+  const [newest] = ends;
+  // The chat tells that this message came to nothing.
+  if (newest.end !== 'end_turn' && !newest.changed?.length && newest === last) return [];
+  const about = ends.find(({ changed = [] }) => (together ? changed.length : changed.includes(shown))) ?? ends.find(({ end }) => end === 'end_turn');
+  if (!about) return [];
+  if (about.end !== 'end_turn' && about.changed?.length) return ['bad', `Not finished. ${about.end === 'stopped' ? 'It was stopped' : `${agentName(about.agent)} stopped before the end`}`];
+  return about.checks?.some(({ ok, graphic }) => !ok && (together || graphic === shown)) ? ['bad', 'Done, but the check found problems'] : ['good', 'Done'];
 }
 function drawState() {
   const [how, text] = standing();
@@ -226,7 +242,7 @@ function drawTalk() {
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry)]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
@@ -604,7 +620,7 @@ function drawAgents() {
   if (needed !== by('needed').contains(by('agents'))) { if (needed) by('needed').append(by('agents')); else by('toprivacy').before(by('agents')); }
   if (fresh('settings', view.agents, needed)) by('agents').replaceChildren(
     ...(needed ? [make('h2', {}, 'Install one of these to start')] : []),
-    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && one.signedIn !== true && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
+    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && one.signedIn !== true && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
     ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
   );
 }
@@ -646,8 +662,8 @@ function draw() {
     return;
   }
   drawTalk();
-  drawState();
   drawPicture();
+  drawState();
   drawStyle();
   const graphic = !together && view.graphics.find((one) => one.name === shown);
   by('which').hidden = !graphic;

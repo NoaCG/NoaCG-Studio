@@ -99,6 +99,8 @@ export class Workbench {
       cannot: idle ? stage.failed : [],
       ...await this.own.view(project),
       undo: idle && now > 0 ? steps[now].label : null,
+      // The changes that are in the project now, by their time. One that was undone is missing.
+      steps: steps.slice(0, now + 1).map(({ at }) => at),
       redo: idle && now >= 0 && now < steps.length - 1 ? steps[now + 1].label : null,
     };
   }

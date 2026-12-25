@@ -149,6 +149,8 @@ try {
   note(`- After Undo of "${undo}": ${(await view()).graphics.map((one) => one.name).join(', ')} (picture: ${await see('after Undo')})`);
   await say('the next message', 'Which graphics are in this project? Answer in one line.', { minutes: 5 });
 
+  // What the agent's program said about itself. The chat leaves it out.
+  for (const file of fs.readdirSync(path.join(out, 'data'), { recursive: true }).filter((one) => path.basename(one) === 'notices.txt')) note(`- Not shown in the chat: ${fs.readFileSync(path.join(out, 'data', file), 'utf8').trim()}`);
   note(`- The project: ${name}, last end "${(await last('done'))?.end}"`);
 } catch (error) {
   note(`\n## The test itself stopped\n${error.stack}`);

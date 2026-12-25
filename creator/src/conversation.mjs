@@ -113,6 +113,7 @@ export class Conversation {
   #speaking = null;
   /** The pictures that the chat has shown already. */
   #seen = new Set();
+  #noted = new Set();
   #sent = false;
   #refused = false;
   /** The agent said or did nothing since a no. */
@@ -209,7 +210,7 @@ export class Conversation {
       const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, about));
       const all = this.#graphics();
       const changed = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
-      this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step) });
+      this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...(step && { kept: step.at }) });
     } catch (error) {
       this.#trouble(agent, error);
     } finally {
@@ -489,9 +490,9 @@ export class Conversation {
       void this.#save().catch(() => {});
     } else if (event.type === 'notice') {
       const said = warning(agent.name, event.text);
+      if (!said) return this.#note(agent, event.text);
       // Codex says the same again when its program starts once more, also after its answer.
-      const since = said.note ? 0 : this.entries.findLastIndex((one) => one.type === 'person') + 1;
-      if (this.entries.slice(since).some((one) => one.type === 'warned' && one.agent === agent.id && one.text === said.text && (said.note || one.details === said.details))) return;
+      if (this.entries.slice(this.entries.findLastIndex((one) => one.type === 'person') + 1).some((one) => one.type === 'warned' && one.agent === agent.id && one.text === said.text && one.details === said.details)) return;
       this.#speaking = null;
       this.#add({ type: 'warned', agent: agent.id, ...said });
     } else if (event.type === 'request') {
@@ -507,6 +508,13 @@ export class Conversation {
     if (!picture) return;
     this.#seen.add(mark);
     this.#add({ type: 'made', agent: agent.id, picture });
+  }
+
+  /** What the program of an agent says about itself: not for the chat, but there when somebody looks for a fault. */
+  #note(agent, text) {
+    if (this.#noted.has(text)) return;
+    this.#noted.add(text);
+    fs.promises.appendFile(path.join(path.dirname(this.file), 'notices.txt'), `${new Date().toISOString()} ${agent.name}: ${text}\n`).catch(() => {});
   }
 
   #ask(request, about) {

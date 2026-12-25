@@ -268,16 +268,15 @@ test('only a sign-in with the subscription counts as signed in, and nothing else
   assert.equal(await readSignedIn(AGENTS.antigravity, process.execPath), null);
 });
 
-test('a setting that Codex does not know is no fault, and a real warning stays one', () => {
-  const said = 'Codex is ignoring 2 unrecognized configuration settings. Check for typos or deprecated settings.\n  user (C:\\Users\\x\\.codex\\config.toml): `a.b` is ignored.';
-  const { note, text, details } = warning('Codex', said);
-  assert.deepEqual([note, details], [true, said]);
-  assert.match(text, /^Codex skipped 2 settings that it does not know/);
-  assert.equal(warning('Codex', 'A tool did not start').note, undefined);
-  // As Claude Code said it on Windows while it worked with the subscription.
-  const remote = warning('Claude Code', 'Could not start Remote Control. Claude.ai login was rejected \u2014 run /login, then /remote-control');
-  assert.equal(remote.note, true);
-  assert.doesNotMatch(remote.text, /sign/i);
+test('what an agent says about its own program stays out of the chat, and what matters is told in plain words', () => {
+  for (const said of ['Codex is ignoring 2 unrecognized configuration settings. Check for typos or deprecated settings.\n  user (C:\\Users\\x\\.codex\\config.toml): `a.b` is ignored.',
+    // As Claude Code said it on Windows while it worked with the subscription.
+    'Could not start Remote Control. Claude.ai login was rejected \u2014 run /login, then /remote-control',
+    'Plugin. invalid manifest in C:\\Users\\x\\Documents\\NoaCG Creator\\Show\\plugin.json',
+    'MCP client for `github` failed to start']) assert.equal(warning('Codex', said), null, said);
+  assert.match(warning('Codex', 'MCP client for `noacg` failed to start').text, /could not start the NoaCG tools/);
+  assert.match(warning('Codex', 'Long threads and multiple compactions can cause the model to be less accurate.').text, /Start a new one/);
+  assert.match(warning('Codex', 'UserPromptSubmit hook blocked the prompt').text, /^A hook in your own settings/);
   assert.equal(warning('Claude Code', 'You have used 90% of your usage limit').text, 'You have used 90% of your usage limit');
 });
 

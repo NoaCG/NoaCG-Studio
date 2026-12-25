@@ -317,11 +317,11 @@ try {
   await window.keyboard.press('Escape');
 
   // Auto is on from the start. What the agent may do is always there to read, and one click changes it.
-  assert.match(await window.innerText('#rules'), /checks each step itself and asks you only when it needs to/);
+  assert.match(await window.innerText('#rules'), /works by itself. It asks only when a step looks risky/);
   await window.click('#ask');
   await until(() => window.getAttribute('#ask', 'aria-checked'), 'true');
   // It offers its models when its list is opened.
-  assert.match(await window.innerText('#rules'), /makes and changes graphics in this project without a question and asks before every command on this computer/);
+  assert.match(await window.innerText('#rules'), /makes graphics without asking. It asks before every command/);
   await window.click('#rules summary');
   await window.waitForSelector('#rules p:has-text("Its own settings can let it do more")');
   await window.click('#rules summary');
@@ -341,6 +341,13 @@ try {
   await window.waitForSelector('.agent:has-text("Blue")');
   await window.waitForSelector('.agent:has-text("small")');
   await until(() => window.locator('.later').count(), 0);
+
+  // A question that is skipped keeps its words.
+  await say('Ask me');
+  await window.click('.asks button:has-text("Skip"), .question.open button:has-text("Skip")');
+  await window.waitForSelector('.question:not(.open):has-text("Skipped")');
+  await until(async () => (await view()).state, 'idle');
+  await see('1e skipped');
 
   // A question waits, and the answer is no.
   const outside = path.join(root, 'outside.txt');
@@ -439,6 +446,22 @@ try {
   await say('Touch the lower third');
   await until(() => window.getAttribute('#strip button:has-text("Strap")', 'aria-pressed'), 'true');
   await until(async () => (await view()).state, 'idle');
+  // A message that was stopped halfway counts for the graphic that it changed, and only until it is undone.
+  const { stamp: touched } = (await view()).graphics.find((one) => one.name === 'lower-third');
+  await say('Touch the lower third and wait');
+  await until(async () => (await view()).graphics.find((one) => one.name === 'lower-third').stamp > touched, true);
+  await window.click('#stop');
+  await window.waitForSelector('#state.bad:has-text("Not finished. It was stopped")');
+  await see('3b stopped');
+  await window.click('#strip button:has-text("Reporter")');
+  await window.waitForSelector('#state.good:has-text("Done")');
+  await window.click('#strip button:has-text("Strap")');
+  await window.waitForSelector('#state.bad');
+  await until(() => window.isEnabled('#undo'), true);
+  await window.click('#undo');
+  await window.waitForSelector('#state.good:has-text("Done")');
+  await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone")');
+  await see('3c undone');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');
   // Each small picture shows something, and there is one for each graphic.
