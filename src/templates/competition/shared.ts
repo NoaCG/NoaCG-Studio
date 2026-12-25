@@ -209,6 +209,7 @@ var activeTl = null;
 function play() {
   if (activeTl) activeTl.kill();
   gsap.killTweensOf('*');
+  if (typeof noacgEndPresses === 'function') noacgEndPresses(true); // a press just made counts before the marks are cleared
   if (typeof compClearMarks === 'function') compClearMarks();
   if (typeof compRebuild === 'function') compRebuild();
   if (typeof compRepaint === 'function') compRepaint();

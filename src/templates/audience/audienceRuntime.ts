@@ -152,6 +152,8 @@ function audienceQueueStep(by) {
 }
 
 // audienceQueueNext() / audienceQueuePrev(): the two calls the machine's states fire.
+// A snap onto the state the queue already stands in does not repeat them.
+var noacgDataCalls = ['audienceQueueNext', 'audienceQueuePrev'];
 function audienceQueueNext() { audienceQueueStep(1); }
 function audienceQueuePrev() { audienceQueueStep(-1); }`;
 

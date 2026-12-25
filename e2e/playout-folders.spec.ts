@@ -3280,6 +3280,17 @@ test('a Companion cue is made by picking a button, presses it once on Take, and 
   await page.getByTestId('verb-take').click();
   await expect(row.getByTestId('cue-osc-refused')).toHaveAttribute('title', /now “Camera 1”, not “Logo off”/);
   expect(fake.companion).toHaveLength(1);
+  // With Companion gone too, the row wears two warnings and still shows its whole name (#4342).
+  const shown = fake.companionPages;
+  fake.companionPages = [];
+  await expect(row.getByTestId('cue-companion-warning')).toHaveText('NO COMPANION');
+  await expect(row.getByTestId('cue-osc-refused')).toBeVisible();
+  await expect.poll(() => row.getByTestId('select-cue').evaluate((label) => {
+    const name = label.querySelector('strong')!;
+    return name.scrollWidth <= name.clientWidth && name.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1;
+  }), 'the name is not cut').toBe(true);
+  fake.companionPages = shown;
+  await expect(row.getByTestId('cue-companion-warning')).toHaveText('RENAMED');
   await editor.getByTestId('companion-use-now').click();
   await expect(row.getByTestId('cue-companion-warning')).toHaveCount(0);
 

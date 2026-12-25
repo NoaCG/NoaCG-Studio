@@ -875,6 +875,9 @@ test('#1973: a still page whose face starts loading at its take is fitted again 
   });
   await call(page, { [field]: list }, 'play');
   expect(await page.evaluate(() => document.fonts.status), 'the take set the rows in the face, which is loading').toBe('loading');
+  // The take fits the page in the entrance's call at time 0, on the first tick after play(). On a
+  // busy machine that tick came after the count below, and read as a second fit for the landing.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fits: number }).__fits), 'the update and the take have each fitted the page').toBe(2);
   const early = await page.evaluate(() => [...document.querySelectorAll('.imported-design-credits-row')].map((el) => (el as SVGTextElement).getComputedTextLength()));
   // Three more updates while the face loads.
   for (let i = 0; i < 3; i++) await call(page, { [field]: list });

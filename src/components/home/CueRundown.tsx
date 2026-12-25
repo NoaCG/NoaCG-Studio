@@ -1161,6 +1161,11 @@ export default function CueRundown({
           const address = through ? folderSlotOf(through.folder) : ografItem ? (ografLive ? ografUpAt(ografLive, ografItem) : ografPlaceName(ografItem)) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
           const oscCue = isControlCue(cue);
           const companionWarns = oscCue ? companionWarning(cue, companionLooks) : null;
+          const deviceLocked = oscCue && !!readLocked(cue.control);
+          const sendTags = oscCue ? oscTags(oscMarks[cue.id], oscOwed.has(cue.id), deviceLocked || !!companionWarns) : [];
+          // Two state tags are all a device cue's row has room for beside its name (#4342): NOT TAKEN
+          // would repeat them, and the row's outline already says it is the selected one.
+          const deviceTagsFull = Number(deviceLocked) + Number(!!companionWarns) + sendTags.length > 1;
           const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
           const kind = oscCue
             ? { glyph: '⇢', tone: 'control', name: controlKindName(cue) }
@@ -1399,9 +1404,9 @@ export default function CueRundown({
                   LOADING
                 </span>
               )}
-              {oscCue && readLocked(cue.control) && <span className="pd-tag osc-warn" title="Nothing sends this cue until it is tested or allowed." data-testid="cue-lock">LOCKED</span>}
+              {deviceLocked && <span className="pd-tag osc-warn" title="Nothing sends this cue until it is tested or allowed." data-testid="cue-lock">LOCKED</span>}
               {companionWarns && <span className="pd-tag osc-warn" title={companionWarns.title} data-testid="cue-companion-warning">{companionWarns.text}</span>}
-              {oscCue && oscTags(oscMarks[cue.id], oscOwed.has(cue.id)).map((t) => (
+              {sendTags.map((t) => (
                 <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={t.title} data-testid={t.testid}>
                   {t.text}
                 </span>
@@ -1421,7 +1426,7 @@ export default function CueRundown({
                 >
                   UP
                 </span>
-              ) : miss ? (
+              ) : miss && !deviceTagsFull ? (
                 // A folder's Take did not put this cue on air: said on its own row, with why.
                 <span className="pd-tag miss" title={miss} aria-label={`Not taken: ${miss}`} data-testid="cue-take-miss">
                   NOT TAKEN
@@ -1432,7 +1437,7 @@ export default function CueRundown({
                 <span className="pd-tag off" title={!vmixItem && !vmixOn ? 'Switch CasparCG on in the Playout panel to take this cue.' : adapterOff} data-testid={vmixItem ? 'cue-vmix-off' : 'cue-caspar-off'}>
                   {vmixItem ? 'vMix off' : 'CasparCG off'}
                 </span>
-              ) : isPreviewed ? (
+              ) : isPreviewed && !deviceTagsFull ? (
                 <span className="pd-tag pvw">PVW</span>
               ) : stepNext.has(cue.id) ? (
                 // A One-by-one folder's next press takes this cue (docs/CLIP_PLAYBACK_PLAN.md §20.1).
