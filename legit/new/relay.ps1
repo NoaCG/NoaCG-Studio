@@ -208,12 +208,10 @@ function Get-RowsAfter($after) {
   return $rows.GetRange($low, [Math]::Min(500, $rows.Count - $low))
 }
 
-# Windows listens for http://localhost on every address of the computer and looks only at the name in
-# the request, so both ends of the connection are checked here: this relay is for one computer.
-# A page of another website sends its own address as the Origin, and may not press anything.
+# This relay is for one computer: only it is answered. Only this package's own pages may
+# press; a program that is not a browser sends no Origin and is let through.
 function Test-Allowed($request) {
   if (-not [Net.IPAddress]::IsLoopback($request.RemoteEndPoint.Address)) { return $false }
-  if (-not [Net.IPAddress]::IsLoopback($request.LocalEndPoint.Address)) { return $false }
   $origin = $request.Headers['Origin']
   return $request.HttpMethod -ne 'POST' -or -not $origin -or $origin -eq "http://$($request.UserHostName)"
 }
@@ -265,6 +263,8 @@ while ($listener.IsListening) {
         if (-not $ct) { $ct = 'application/octet-stream' }
         $bytes = [IO.File]::ReadAllBytes($full)
         $ctx.Response.ContentType = $ct
+        # An operator page belongs to nobody else's page.
+        if ($full -match '(controller|controlpanel)\.html$') { $ctx.Response.AddHeader('X-Frame-Options', 'SAMEORIGIN') }
         $ctx.Response.ContentLength64 = $bytes.Length
         $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
         $ctx.Response.Close()

@@ -165,10 +165,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def allowed(self):
-        """Only this computer connects: the socket listens on the loopback address alone. The name
-        in the request must be this computer's too, or another website could point its own name
-        here. A page of another website sends its own address as the Origin, and may not press
-        anything."""
+        """This relay is for one computer: the socket is on its loopback address, and the request
+        must name it. Only this package's own pages may press; a program that is not a browser
+        sends no Origin and is let through."""
         host = self.headers.get('Host') or ''
         if host.rsplit(':', 1)[0].lower() not in ('localhost', '127.0.0.1'):
             return False
@@ -207,6 +206,9 @@ class Handler(BaseHTTPRequestHandler):
             body = f.read()
         self.send_response(200)
         self.send_header('Content-Type', TYPES.get(ext, 'application/octet-stream'))
+        # An operator page belongs to nobody else's page.
+        if full.lower().endswith(('controller.html', 'controlpanel.html')):
+            self.send_header('X-Frame-Options', 'SAMEORIGIN')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)

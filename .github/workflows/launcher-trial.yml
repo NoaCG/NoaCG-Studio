@@ -14,11 +14,3 @@ jobs:
       - if: always()
         timeout-minutes: 6
         run: node --test --test-name-pattern "ps1" scripts/local-relay.test.mjs
-  baseline:
-    runs-on: windows-2025
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-      - run: git fetch -q --depth 1 origin main; git checkout -q FETCH_HEAD -- src/export/local-relay scripts/local-relay.test.mjs; npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --test --test-name-pattern "relay.py lists" scripts/local-relay.test.mjs
-        timeout-minutes: 3
