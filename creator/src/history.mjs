@@ -56,12 +56,18 @@ async function copy(from, to) {
 /** Replaces a file in one go, so that a stop in the middle leaves the old one. */
 export async function writeWhole(file, text) {
   const next = `${file}.${randomBytes(4).toString('hex')}.new`;
-  const handle = await fs.open(next, 'wx');
   try {
-    await handle.writeFile(text);
-    await handle.sync();
-  } finally { await handle.close(); }
-  await patiently(() => fs.rename(next, file));
+    const handle = await fs.open(next, 'wx');
+    try {
+      await handle.writeFile(text);
+      await handle.sync();
+    } finally { await handle.close(); }
+    await patiently(() => fs.rename(next, file));
+  } catch (error) {
+    // A full disk: half a file beside the graphic would be taken for a part of it.
+    await fs.rm(next, { force: true }).catch(() => {});
+    throw error;
+  }
 }
 
 /** What is different between two moments, by file name. */
@@ -77,6 +83,8 @@ const anyOf = ({ added, removed, changed }) => added.length + removed.length + c
 export class History {
   /** Changes that nobody told Creator about since the project was last open, or null. */
   noticed = null;
+  /** Work that Creator was closed in the middle of: `{ by, step }`, where `step` is null when it changed nothing. */
+  interrupted = null;
   #steps = [];
   #at = -1;
   /** What was going on, so that a stop in the middle can be made good at the next start. */
@@ -186,7 +194,7 @@ export class History {
       this.noticed = await this.#notice();
     } else if (this.#pending?.kind === 'turn') {
       const { label, by } = this.#pending;
-      await this.#keep({ label, by });
+      this.interrupted = { by, step: await this.#keep({ label, by }) };
     } else {
       this.noticed = await this.#notice();
     }
@@ -195,8 +203,10 @@ export class History {
   }
 
   async #notice() {
-    const step = await this.#keep({ label: 'Changed outside Creator', by: 'other' });
-    return step && { added: step.added, removed: step.removed, changed: step.changed };
+    // Work whose step could not be kept, as on a full disk, still has its own name.
+    const own = this.#pending?.kind === 'turn' && this.#pending;
+    const step = await this.#keep(own || { label: 'Changed outside Creator', by: 'other' });
+    return own || !step ? null : { added: step.added, removed: step.removed, changed: step.changed };
   }
 
   /** Keeps the project as it is now, when it differs from the step before. */
@@ -223,6 +233,7 @@ export class History {
     if (noticed || to < 0 || to >= this.#steps.length) return { moved: false, noticed, step: null };
     const [here, there] = [await this.#tree(this.#at), await this.#tree(to)];
     await this.#whole(there);
+    await this.#room(here, there);
     await this.#save({ kind: 'move', to, arriving: this.#arriving });
     try {
       await this.#apply(here, there);
@@ -358,6 +369,13 @@ export class History {
     for (const [name, file] of files) if (file.hash && !await this.#has(file)) throw new Error(`Creator's own copy of ${name} is missing`);
   }
 
+  /** Half of a move could not be taken back on a full disk. */
+  async #room(here, there) {
+    const { bavail, bsize } = await fs.statfs(this.project).catch(() => ({ bavail: Infinity, bsize: 1 }));
+    const more = [...there.files].filter(([name, file]) => file.size && !same(file, here.files.get(name))).reduce((sum, [, { size }]) => sum + size, 0);
+    if (more > bavail * bsize) throw Object.assign(new Error('The disk is full'), { code: 'ENOSPC' });
+  }
+
   async #putTree({ files, dirs }) {
     const text = JSON.stringify({ files: [...files].map(([name, { mark: _, ...file }]) => [name, file]), dirs: [...dirs] });
     const hash = createHash('sha256').update(text).digest('hex');
@@ -374,9 +392,9 @@ export class History {
   }
 
   async #save(pending = null) {
-    this.#pending = pending;
     await writeWhole(path.join(this.store, 'seen.json'), JSON.stringify([...this.#seen]));
     await writeWhole(path.join(this.store, 'history.json'), JSON.stringify({ version: 1, at: this.#at, pending, steps: this.#steps }));
+    this.#pending = pending;
   }
 
   /** Lets go of the oldest steps when they take too much space, and removes copies that no step needs

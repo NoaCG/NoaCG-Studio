@@ -9,6 +9,7 @@ import { noacg } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
+import { inWords } from '../src/trouble.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { clickAt, clickedMore, firstPlay, hearClicks, measure, panelLook, pressPanel, within } from './frames.mjs';
 import { materialActions } from './material.mjs';
@@ -202,7 +203,7 @@ export async function start(options = {}) {
   const answer = async (event, work, ...args) => {
     // Only the page itself, never a graphic in one of its frames.
     if (event.senderFrame !== webContents.mainFrame || !work) throw new Error('Refused');
-    try { return { value: await work(...args) ?? null }; } catch (error) { return { error: error.message }; }
+    try { return { value: await work(...args) ?? null }; } catch (error) { return { error: inWords(error) }; }
   };
   ipcMain.handle('do', (event, name, ...args) => answer(event, Object.hasOwn(actions, name) && actions[name], ...args));
   ipcMain.handle('take', (event, files) => answer(event, material.take, files));

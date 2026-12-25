@@ -12,6 +12,7 @@ import { writeWhole } from './history.mjs';
 import { Own } from './own.mjs';
 import { Projects } from './projects.mjs';
 import { styleFrom } from './style.mjs';
+import { inWords } from './trouble.mjs';
 
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
 const TYPEFACES = ['Anton', 'Archivo', 'Bebas Neue', 'Big Shoulders', 'DM Sans', 'IBM Plex Sans', 'Inter', 'JetBrains Mono', 'Libre Franklin', 'Manrope', 'Oswald', 'Outfit', 'Playfair Display', 'Saira', 'Sora', 'Source Serif 4', 'Space Grotesk'];
@@ -289,7 +290,7 @@ export class Workbench {
     if (history.noticed) this.#say('Files of this project were changed outside Creator. Undo takes that back.');
     await this.#follow(open);
     // Creator was closed before these were checked.
-    open.owed = new Set((project.unchecked ?? []).filter((name) => this.graphics.some((one) => one.name === name)));
+    open.owed = new Set([...project.unchecked ?? [], ...open.talk.interrupted].filter((name) => this.graphics.some((one) => one.name === name)));
     if (open.owed.size) this.#planCheck(open);
     this.onChange();
   }
@@ -401,9 +402,15 @@ export class Workbench {
 
   /** Keeps something with the open project. */
   remember(change) { return this.rememberFor(this.#need().project.id, change); }
-  rememberFor(id, change) {
-    Object.assign(this.#alive.get(id)?.project ?? {}, change);
-    return this.projects.update(id, change);
+  async rememberFor(id, change) {
+    const project = this.#alive.get(id)?.project ?? {};
+    const was = Object.fromEntries(Object.keys(change).map((key) => [key, project[key]]));
+    Object.assign(project, change);
+    try { return await this.projects.update(id, change); } catch (error) {
+      // Not kept, as on a full disk. A message that waits must not be lost by that.
+      for (const key of Object.keys(change)) if (project[key] === change[key]) project[key] = was[key];
+      throw error;
+    }
   }
 
   /** @param {{ look?: string, motion?: string }} change kept with the project, for the messages after it */
@@ -474,7 +481,10 @@ export class Workbench {
       if (open.talk.stopped) return last?.type === 'trouble' ? null : open.project.later.find((one) => one.instead) ?? null;
       return (last?.end ?? 'end_turn') === 'end_turn' && last?.type !== 'trouble' ? open.project.later[0] : null;
     };
-    for (let message; (message = next());) await this.#deliver(open, message);
+    for (let message; (message = next());) {
+      // It is not the message that was sent just now that failed. This one waits on.
+      try { await this.#deliver(open, message); } catch (error) { open.notice = inWords(error); return this.onChange(); }
+    }
   }
 
   async #deliver(open, message) {
@@ -490,11 +500,9 @@ export class Workbench {
       const waited = project.later?.includes(message);
       if (open.leaving) return void (waited || await this.#keep(open, message));
       if (waited) await this.rememberFor(project.id, { later: project.later.filter((one) => one !== message) });
-      if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id });
+      if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
       const brand = await this.own.brand(project);
       await talk.send(agent, text, { points, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#choices.auto, material });
-      // What the agent wrote down is the person's. One that they did not agree to stays so.
-      if (!brand || brand.agreed) await this.own.agree(project);
       const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
       // An answer is the best proof. Antigravity's program does not tell it in another way.
       if (end === 'end_turn' && this.#signedIn[agent.id] !== 'key') this.#knowSignedIn(agent.id, true);
@@ -502,8 +510,13 @@ export class Workbench {
       // The agent never got it, so it stays beside the message.
       if (last === 'person' && material) this.own.giveBack(material, project.id);
       for (const { graphic } of checks) open.owed.delete(graphic);
-      await this.#keepOwed(open);
       await this.#follow(open);
+      // The message is through, so a trouble in keeping these is told and does not bring it back.
+      try {
+        // What the agent wrote down is the person's. One that they did not agree to stays so.
+        if (!brand || brand.agreed) await this.own.agree(project);
+        await this.#keepOwed(open);
+      } catch (error) { if (talk.entries.at(-1).type !== 'trouble') open.notice = inWords(error); }
     } finally {
       open.sending = false;
       this.onChange();
@@ -670,7 +683,7 @@ export class Workbench {
       if (this.#open !== open) return;
       if (open.talk.state !== 'idle' || open.sending) return this.#say('Wait until the agent is done.');
       if (!keepNotice) open.notice = null;
-      try { await work(open); } catch (error) { this.#say(error.message); }
+      try { await work(open); } catch (error) { this.#say(inWords(error)); }
       this.onChange();
     };
     open.line = open.line.then(run);

@@ -121,6 +121,7 @@ const ENDS = {
   stopped: () => 'Stopped',
   refused: (name) => `${name} stopped at your no`,
   lost: (name) => `${name} is gone. Your next message starts it again.`,
+  interrupted: (name) => `Creator was closed before ${name} was done. What it had changed is kept`,
   timeout: (name) => `${name} took too long and was stopped`,
 };
 

@@ -13,6 +13,8 @@ import { commandOf } from './policy.mjs';
 import { styleNote } from './style.mjs';
 import { plainly, warning } from './trouble.mjs';
 
+/** How often the words of an agent are kept while it works. */
+const SAVE_AFTER = 3000;
 /** An agent may wait for an answer over night. Stopping it is a button, not a clock. */
 const LONGEST_TURN = 24 * 60 * 60_000;
 
@@ -118,6 +120,10 @@ export class Conversation {
   #refused = false;
   /** The agent said or did nothing since a no. */
   #silent = false;
+  /** The graphics that an agent had changed when Creator was closed in the middle of it. */
+  interrupted = [];
+  #saving = Promise.resolve();
+  #soon = null;
   #running = Promise.resolve();
   /** Ends the wait for an agent that is still starting. */
   #halt = Promise.withResolvers();
@@ -141,6 +147,21 @@ export class Conversation {
     Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, brought, useKey, shrink, onChange });
     this.#looks = new Looks(project);
     try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
+    this.#endOpen();
+  }
+
+  /** Creator was ended in the middle of a message, as by a power cut. */
+  #endOpen() {
+    const { by, step } = this.history.interrupted ?? {};
+    const last = this.entries.findLast(({ type }) => ['person', 'done', 'trouble'].includes(type));
+    if (last?.type !== 'person') return;
+    for (const entry of this.entries) if (entry.type === 'asked') entry.answer ??= [];
+    const all = this.#graphics();
+    this.interrupted = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
+    const agent = by ?? this.entries.findLast((entry) => entry.agent)?.agent;
+    this.entries.push({ id: randomUUID(), at: new Date().toISOString(), type: 'done', agent, end: 'interrupted', pictures: 0, checks: [], changed: this.interrupted, untouched: [], gone: [], ...(step && { kept: step.at }) });
+    // What was interrupted is known only this once.
+    void this.#save().catch(() => {});
   }
 
   /** The questions that are open now. */
@@ -200,11 +221,14 @@ export class Conversation {
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
+    const said = { type: 'person', text, ...(points.length && { points }), ...(material?.names.length && { given: material.names }) };
+    let told = false;
     try {
       const noticed = await this.history.notice();
       // An agent's program can finish what it had begun a moment after it was stopped.
       if (noticed) this.#add({ type: 'noticed', ...(this.#session && this.entries.at(-1)?.end === 'stopped' && { late: true }), ...noticed });
-      this.#add({ type: 'person', text, ...(points.length && { points }), ...(material?.names.length && { given: material.names }) });
+      this.#add(said);
+      told = true;
       await this.#save();
       const before = this.#graphics();
       const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, about));
@@ -212,16 +236,22 @@ export class Conversation {
       const changed = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
       this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...(step && { kept: step.at }) });
     } catch (error) {
-      this.#trouble(agent, error);
+      if (!told) this.#add(said);
+      this.#trouble(agent, error, this.#sent);
     } finally {
       this.#speaking = null;
       this.#set('idle');
     }
-    if (this.#sent) {
-      this.sessions = { ...this.sessions, [agent.id]: { id: this.#session.sessionId, tree: this.history.now } };
-      await this.remember(this.sessions);
+    try {
+      if (this.#sent) {
+        this.sessions = { ...this.sessions, [agent.id]: { id: this.#session.sessionId, tree: this.history.now } };
+        await this.remember(this.sessions);
+      }
+      await this.#save();
+    } catch (error) {
+      // The next message keeps it. Said once, and the message is not to be sent again for it.
+      if (this.entries.at(-1).type !== 'trouble') this.#trouble(agent, error, true);
     }
-    await this.#save();
   }
 
   /** @param {'allow'|'refuse'|object|null} answer for this one time; to a question of the agent's own the answers, or null for none */
@@ -545,23 +575,38 @@ export class Conversation {
   #add(entry) {
     const added = { id: randomUUID(), at: new Date().toISOString(), ...entry };
     this.entries.push(added);
+    this.#keepSoon();
     this.onChange();
     return added;
   }
 
   #tell(entry, more) {
     Object.assign(entry, more);
+    this.#keepSoon();
     this.onChange();
   }
 
-  #trouble(agent, error) {
+  /** @param {boolean} [through] the agent has the message, so it must not be offered to send it again */
+  #trouble(agent, error, through = false) {
     const { kind, text, details } = plainly(agent.name, error);
     // Its next message starts the program again, which then knows the new sign-in.
     if (kind === 'sign-in') this.restart();
-    this.#add({ type: 'trouble', agent: agent.id, text, ...(kind && { kind }), ...(details && { details }) });
+    this.#add({ type: 'trouble', agent: agent.id, text, ...(kind && !(through && kind === 'disk') && { kind }), ...(details && { details }) });
   }
 
-  #save() { return writeWhole(this.file, JSON.stringify(this.entries)); }
+  /** Also in the middle of the work: a power cut must not take the words with it. */
+  #keepSoon() {
+    if (this.state !== 'idle') this.#soon ??= setTimeout(() => void this.#save().catch(() => {}), SAVE_AFTER);
+  }
+
+  /** One after another, so that an older one never comes last. */
+  #save() {
+    clearTimeout(this.#soon);
+    this.#soon = null;
+    const saved = this.#saving.then(() => writeWhole(this.file, JSON.stringify(this.entries)));
+    this.#saving = saved.catch(() => {});
+    return saved;
+  }
 
   #graphics() {
     return graphicsIn(this.project);

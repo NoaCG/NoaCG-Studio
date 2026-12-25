@@ -9,30 +9,41 @@ const NAMED = {
 };
 /** ACP's own numbers: sign in first, and the one that both adapters use for a used up plan. */
 const CODES = { [-32000]: 'sign-in', [-32003]: 'limit' };
+const LIMIT = /usage limit|out of credit|credit balance|quota|billing|hit your (session|weekly|\w+) limit/i;
 const WORDS = [
-  [/usage limit|out of credit|credit balance|quota|billing|hit your (session|weekly|\w+) limit/i, 'limit'],
+  [/ENOSPC|EDQUOT|no space left on|not enough space on the disk|disk (is )?full/i, 'disk'],
+  [LIMIT, 'limit'],
   [/not (logged|signed) in|log ?in again|sign ?in|authenticat|subscription sign-in|\/login/i, 'sign-in'],
   [/prompt is too long|context (length|window)/i, 'long'],
   [/overloaded|rate.?limit|too many requests|\b(HTTP(\/[\d.]+)?|status( code)?|API error)\W{0,3}(429|5\d\d)\b/i, 'busy'],
   [/ECONNRE|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|fetch failed|network error|socket hang up/i, 'offline'],
 ];
+const FULL = 'The disk of this computer is full, so nothing can be saved. Make room on it, then try again.';
 const PLAIN = {
   limit: (name) => `The limit of your plan for ${name} is used up for now. The project is safe. Wait until the limit starts again, or go on with another agent.`,
   'sign-in': (name, said) => (said.includes('(api_key)') ? `${name} is signed in with a paid key now, not with your plan. Nothing was sent.` : `${name} is not signed in with your subscription.`),
   long: (name) => `This conversation has become too long for ${name}. Start a new one. The graphics stay.`,
   busy: (name) => `${name} is too busy at the moment. Try again in a minute.`,
+  disk: () => FULL,
   offline: (name) => `${name} cannot reach its servers. Check the internet connection.`,
 };
 
-/** @returns {{ kind: 'limit'|'sign-in'|'long'|'busy'|'offline'|null, text: string, details: string }} */
+/** What the computer refused, in plain words. Everything else has its own words already. */
+export function inWords(error) {
+  if (['ENOSPC', 'EDQUOT'].includes(error.code)) return FULL;
+  if (['EACCES', 'EPERM', 'EROFS'].includes(error.code)) return `This computer does not let Creator write here${error.path ? `: ${error.path}` : ''}. Another program can be using the file, or a protection of the system keeps the folder.`;
+  return error.message;
+}
+
+/** @returns {{ kind: 'limit'|'sign-in'|'long'|'busy'|'offline'|'disk'|null, text: string, details: string }} */
 export function plainly(name, error) {
   if (error.plain) return error.plain;
   const data = error.data ?? {};
   const info = data.codexErrorInfo;
   const said = [error.message, typeof data === 'string' ? data : data.details ?? data.message, error.detail].filter(Boolean).join('\n');
   // A used up plan also comes under the name of a short rush. Then only its words tell.
-  const kind = CODES[error.code] ?? (WORDS[0][0].test(said) ? 'limit' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
-  return { kind, text: kind ? PLAIN[kind](name, said) : error.message, details: kind ? said : error.detail ?? '' };
+  const kind = CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
+  return { kind, text: kind ? PLAIN[kind](name, said) : inWords(error), details: kind ? said : error.detail ?? '' };
 }
 
 /** A warning of the agent's program, for the person only when it matters to the graphics or when they can

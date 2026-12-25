@@ -9,6 +9,7 @@ import { setValues, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, kindOf, LINKS, materialNote, NOT_YET, usesOf } from './material.mjs';
 import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
+import { inWords } from './trouble.mjs';
 import { changedValues, fill, fromCsv, graphicAbout, placeOf, readLinks, readTable, sheetLink, toCsv, valuesFrom } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
@@ -335,7 +336,7 @@ export class Own {
           delete link.last;
           if (await setValues(folder, entry, values)) changed.push(graphic);
           if (kept.length) said.push(`${title} keeps what was changed by hand: ${list(kept)}.`);
-        } catch (error) { said.push(`${title} stays as it was. ${error.message}`); }
+        } catch (error) { said.push(`${title} stays as it was. ${inWords(error)}`); }
       }
       await writeWhole(path.join(await folderIn(project.folder), name), text);
       if (JSON.stringify(links) !== had) await this.#keepLinks(project, links);

@@ -1,6 +1,7 @@
 // What the window can do, without the window: a stand-in agent and a check that only renews a file.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import files from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -60,6 +61,16 @@ async function until(what) {
     assert.ok(left, 'it did not happen');
     await wait(20);
   }
+}
+/** Says yes to whatever is asked until the message is through. */
+async function answerAll(sent) {
+  let through = false;
+  void sent.finally(() => { through = true; }).catch(() => {});
+  while (!through) {
+    for (const id of (await bench.view()).waiting) bench.answer(id, 'allow');
+    await wait(20);
+  }
+  await sent;
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -458,4 +469,85 @@ test('an agent without its auto mode here says so in every project, also after a
   await bench.create('Weather');
   await bench.send('Hello');
   assert.equal(await missing(), false);
+});
+
+/** Every new file is refused, as on a full disk. */
+function fullDisk() {
+  const { open: real } = files;
+  files.open = async (file, flags, ...more) => {
+    if (flags === 'wx') throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    return real(file, flags, ...more);
+  };
+  return () => { files.open = real; };
+}
+const FULL = /^The disk of this computer is full/;
+
+test('a full disk is told in plain words, and nothing is lost by it', async () => {
+  const roomy = [];
+  let fills = false;
+  await open({ validate: async () => { if (fills) roomy.push(fullDisk()); return { ok: true, output: '' }; } });
+  try {
+    roomy.push(fullDisk());
+    // Before it is sent: it can be tried again.
+    await bench.send('Hello');
+    const [asked, told] = (await bench.view()).entries;
+    assert.deepEqual([asked.type, asked.text, told.type, told.kind], ['person', 'Hello', 'trouble', 'disk']);
+    assert.match(told.text, FULL);
+    // An edit and an undo change nothing.
+    await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+    assert.match((await bench.view()).notice, FULL);
+    assert.equal(read('strap', 'index.html'), PAGE);
+    assert.deepEqual(fs.readdirSync(path.join(project, 'strap')).sort(), ['css', 'index.html']);
+    roomy.pop()();
+    // In the middle of the work: the agent has the message, so it is not offered again.
+    fills = true;
+    await bench.setAuto(true);
+    const sent = bench.send('Make a lower third');
+    await answerAll(sent);
+    const { entries, notice } = await bench.view();
+    assert.deepEqual([entries.at(-2).type, entries.at(-1).type, entries.at(-1).kind, notice], ['done', 'trouble', undefined, null]);
+    assert.match(entries.at(-1).text, FULL);
+  } finally { for (const back of roomy.reverse()) back(); }
+  // The work gets its own name as soon as there is room again.
+  fills = false;
+  await bench.send('Hello again');
+  const { undo, entries } = await bench.view();
+  assert.equal(undo, 'Make a lower third');
+  assert.equal(entries.some(({ type }) => type === 'noticed'), false);
+});
+
+test('a message that waits is not lost when it cannot be kept', async () => {
+  await open();
+  const sent = bench.send('Explain in about 10 words');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  await bench.send('And then this');
+  const back = fullDisk();
+  try { await assert.rejects(bench.takeBack((await bench.view()).later[0].id)); } finally { back(); }
+  assert.equal((await bench.view()).later.length, 1);
+  await bench.stop();
+  await sent;
+});
+
+test('what an agent did before a power cut is there again, with its step and its check', async () => {
+  const id = await open();
+  const sent = bench.send('Touch the lower third and wait');
+  sent.catch(() => {});
+  const cut = bench;
+  fs.mkdirSync(path.join(project, 'lower-third'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'lower-third', 'strap.html'), PAGE);
+  await until(async () => { const { waiting } = await cut.view(); if (waiting.length) cut.answer(waiting[0], 'allow'); return read('lower-third', 'strap.html').includes('touched'); });
+  // The same folders in a new Creator, while the first one never ended.
+  bench = make();
+  await bench.findAgents();
+  await bench.open(id);
+  await bench.settled();
+  const { entries, undo, state } = await bench.view();
+  const last = entries.at(-1);
+  assert.deepEqual([last.type, last.end, last.agent, last.changed, state, undo], ['done', 'interrupted', 'stand-in', ['lower-third'], 'idle', 'Touch the lower third and wait']);
+  assert.ok(checked.includes('lower-third'));
+  // Said once.
+  await bench.close();
+  await bench.open(id);
+  assert.equal((await bench.view()).entries.filter(({ end }) => end === 'interrupted').length, 1);
+  await cut.end();
 });
