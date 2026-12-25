@@ -25,7 +25,7 @@ const WAYS = `
     fetch: () => fetch(at('fetch'), { mode: 'no-cors' }),
     post: () => fetch(at('post'), { mode: 'no-cors', method: 'POST', body: 'x' }),
     keepalive: () => fetch(at('keepalive'), { mode: 'no-cors', method: 'POST', body: 'x', keepalive: true }),
-    redirect: () => fetch(own + '/to?' + encodeURIComponent(at('redirect')), { mode: 'no-cors' }),
+    redirect: () => fetch(own + '/to' + new URL(at('redirect')).pathname, { mode: 'no-cors' }),
     xhr: () => { const x = new XMLHttpRequest(); x.open('POST', at('xhr')); x.send('x'); },
     beacon: () => navigator.sendBeacon(at('beacon'), 'x'),
     events: () => new EventSource(at('events')),
@@ -74,7 +74,8 @@ const listening = (server) => new Promise((resolve) => server.listen(0, '127.0.0
 /** Try every way in one browser: what arrived at the device, by page and by place. */
 export async function tryEveryWay(browser) {
   const { PROBE } = await import('../src/control/practiceSeal.ts');
-  const born = /<script>[\s\S]*?<\/script>/.exec(readFileSync(new URL('../app.html', import.meta.url), 'utf8'))?.[0] ?? '';
+  const html = readFileSync(new URL('../app.html', import.meta.url), 'utf8');
+  const born = html.slice(html.indexOf('<script>'), html.indexOf('</script>') + '</script>'.length);
   assert.match(born, /__noacgPractice/, 'app.html\'s first script decides whether a page practises');
 
   const arrived = new Set();
@@ -88,11 +89,9 @@ export async function tryEveryWay(browser) {
     socket.destroy();
   });
   const app = createServer((req, res) => {
-    const to = /^\/to\?(.*)$/.exec(req.url);
-    if (to) return res.writeHead(302, { location: decodeURIComponent(to[1]), 'access-control-allow-origin': '*' }).end();
+    if (req.url.startsWith('/to/')) return res.writeHead(302, { location: `${deviceAt}/${req.url.slice(4)}`, 'access-control-allow-origin': '*' }).end();
     res.setHeader('content-type', 'text/html');
-    const other = /^\/other\?(.*)$/.exec(req.url);
-    if (other) return res.end(`<!doctype html><script>fetch(${JSON.stringify(decodeURIComponent(other[1]))}, { mode: 'no-cors' })</script>`);
+    if (req.url.startsWith('/other?')) return res.end("<!doctype html><script>fetch(decodeURIComponent(location.search.slice(1)), { mode: 'no-cors' })</script>");
     res.end(`<!doctype html><html><head>${born}</head><body></body></html>`);
   });
   const [deviceAt, own] = await Promise.all([listening(device), listening(app)]);
