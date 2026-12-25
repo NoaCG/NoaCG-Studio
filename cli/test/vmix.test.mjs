@@ -24,12 +24,6 @@ import { parseVmixXml, VmixConnection } from '../dist/playout/vmixTcp.js';
 import { vmixOutputId, vmixOutputStore } from '../dist/playout/vmixOutputs.js';
 import { startFakeVmix } from './_fakeVmix.mjs';
 
-// Most of this file's time is tests waiting out the adapter's own settle times. Those that touch
-// nothing outside their own fake vMix (no mocked clock or file system, no fixed port) are declared
-// with `testBeside` and run several at once, at the end of the file; every other test runs alone.
-const beside = [];
-const testBeside = (name, options, fn) => { beside.push([name, options, fn]); };
-
 const OUTPUT = 'https://noacg.studio/output?production=abc123&name=vMix';
 const TITLE = 'Evening News';
 const item = { kind: 'url', name: OUTPUT, label: TITLE };
@@ -284,7 +278,7 @@ test('AC-1: nothing listening is not-running', async () => {
   }
 });
 
-testBeside('AC-1: a port that never greets is not-vmix within 3 s, and one that greets wrongly at once', async () => {
+test('AC-1: a port that never greets is not-vmix within 3 s, and one that greets wrongly at once', async () => {
   const silent = await startFakeVmix({ greeting: null });
   const wrong = await startFakeVmix({ greeting: 'HTTP/1.1 400 Bad Request' });
   try {
@@ -426,7 +420,7 @@ test('AC-4: only one Windows Bridge per data folder can control vMix, even on ot
 
 // ── AC-4: Put on air and Take off drive the output input ──────────────────────────────────
 
-testBeside('AC-4: Put on air adds the output as a Web Browser input, names it and puts it on the channel by key', async () => {
+test('AC-4: Put on air adds the output as a Web Browser input, names it and puts it on the channel by key', async () => {
   const fake = await startFakeVmix();
   fake.add('Colour', 'Colour');
   try {
@@ -493,7 +487,7 @@ testBeside('AC-4: Put on air adds the output as a Web Browser input, names it an
   }
 });
 
-testBeside('AC-4: Put on air waits for an input vMix adds a moment after its OK', async () => {
+test('AC-4: Put on air waits for an input vMix adds a moment after its OK', async () => {
   const fake = await startFakeVmix({ addDelayMs: 400, navigate: opensThrough(() => vmix) });
   const vmix = createVmixAdapter({ port: fake.port });
   try {
@@ -505,7 +499,7 @@ testBeside('AC-4: Put on air waits for an input vMix adds a moment after its OK'
   }
 });
 
-testBeside('AC-4: delayed XML still supplies the complete final observation after AddInput', async () => {
+test('AC-4: delayed XML still supplies the complete final observation after AddInput', async () => {
   const fake = await startFakeVmix({ xmlDelayMs: 180 });
   try {
     await withBridge(createVmixAdapter({ port: fake.port }), async post => {
@@ -519,7 +513,7 @@ testBeside('AC-4: delayed XML still supplies the complete final observation afte
   }
 });
 
-testBeside('AC-4: two productions put on air at once each get their own input, even when vMix adds them late', async () => {
+test('AC-4: two productions put on air at once each get their own input, even when vMix adds them late', async () => {
   const fake = await startFakeVmix({ addDelayMs: 300 });
   try {
     await withBridge(createVmixAdapter({ port: fake.port }), async (post) => {
@@ -534,7 +528,7 @@ testBeside('AC-4: two productions put on air at once each get their own input, e
   }
 });
 
-testBeside('#2292: a new Browser goes on the overlay only a settle time after it opened the output', async () => {
+test('#2292: a new Browser goes on the overlay only a settle time after it opened the output', async () => {
   let openedAt;
   let shownAt;
   const fake = await startFakeVmix({
@@ -561,7 +555,7 @@ testBeside('#2292: a new Browser goes on the overlay only a settle time after it
   }
 });
 
-testBeside('#2292: a new Browser that never opens the output is not put on the overlay', async () => {
+test('#2292: a new Browser that never opens the output is not put on the overlay', async () => {
   const fake = await startFakeVmix({ navigate: false });
   try {
     await withBridge(createVmixAdapter({ port: fake.port }), async (post) => {
@@ -600,7 +594,7 @@ test('AC-4: an output added and then not read back is uncertain, never unreachab
   }
 });
 
-testBeside('AC-4: a concurrent foreign Browser is ignored while the exact marker is delayed', async () => {
+test('AC-4: a concurrent foreign Browser is ignored while the exact marker is delayed', async () => {
   let manual;
   const addition = Promise.withResolvers();
   const fake = await startFakeVmix({
@@ -631,7 +625,7 @@ testBeside('AC-4: a concurrent foreign Browser is ignored while the exact marker
   }
 });
 
-testBeside('AC-4: generic OK and a sole foreign Browser cannot grant ownership', async () => {
+test('AC-4: generic OK and a sole foreign Browser cannot grant ownership', async () => {
   let alias;
   let manual;
   const fake = await startFakeVmix({
@@ -797,7 +791,7 @@ test('AC-4: malformed XML after a valid marked observation leaves no durable own
   }
 });
 
-testBeside('AC-4: incomplete Out readback leaves the result uncertain and sends no other function', async () => {
+test('AC-4: incomplete Out readback leaves the result uncertain and sends no other function', async () => {
   let afterOut = false;
   const fake = await startFakeVmix({
     hook(line) {
@@ -819,7 +813,7 @@ testBeside('AC-4: incomplete Out readback leaves the result uncertain and sends 
   }
 });
 
-testBeside('AC-4: overlay readback must still show the keyed Browser after In', async () => {
+test('AC-4: overlay readback must still show the keyed Browser after In', async () => {
   const fake = await startFakeVmix({
     transformXml: xml => fake.functions.some(fn => fn.name === 'OverlayInput8In') ? xml.replace('type="Browser"', 'type="Image"') : xml,
   });
@@ -855,7 +849,7 @@ test('AC-4: an occupied overlay with unrecognized XML content cannot be replaced
   }
 });
 
-testBeside('AC-4: an omitted other overlay cannot hide a Browser that went live during Load', async () => {
+test('AC-4: an omitted other overlay cannot hide a Browser that went live during Load', async () => {
   let hide = false;
   const fake = await startFakeVmix({
     hook(line) {
@@ -881,7 +875,7 @@ testBeside('AC-4: an omitted other overlay cannot hide a Browser that went live 
   }
 });
 
-testBeside('AC-4: a kept key identifies overlay occupancy and cannot verify a Browser source', async () => {
+test('AC-4: a kept key identifies overlay occupancy and cannot verify a Browser source', async () => {
   const fake = await startFakeVmix();
   try {
     await withBridge(createVmixAdapter({ port: fake.port }), async (post, base) => {
@@ -933,7 +927,7 @@ testBeside('AC-4: a kept key identifies overlay occupancy and cannot verify a Br
   }
 });
 
-testBeside('AC-4: a same-named input is never adopted, even when it is a Browser', async () => {
+test('AC-4: a same-named input is never adopted, even when it is a Browser', async () => {
   const fake = await startFakeVmix();
   const manual = fake.add('Browser', 'NoaCG Evening News');
   const image = fake.add('Image', 'NoaCG Evening News (2)');
@@ -957,7 +951,7 @@ testBeside('AC-4: a same-named input is never adopted, even when it is a Browser
   }
 });
 
-testBeside('AC-4: scoped state and Unload use the persisted key, and a missing key is replaced', async () => {
+test('AC-4: scoped state and Unload use the persisted key, and a missing key is replaced', async () => {
   const fake = await startFakeVmix();
   const dir = await mkdtemp(join(tmpdir(), 'noacg-vmix-output-'));
   const file = join(dir, 'vmix-outputs.json');
@@ -1011,7 +1005,7 @@ testBeside('AC-4: scoped state and Unload use the persisted key, and a missing k
 });
 
 
-testBeside('AC-4: a kept input that reappears during a replacement stops Load', async () => {
+test('AC-4: a kept input that reappears during a replacement stops Load', async () => {
   let restored;
   let reappear;
   const fake = await startFakeVmix({
@@ -1125,7 +1119,7 @@ test('AC-4: a kept Browser on the old HTTP port refuses Load, but can still be u
 });
 
 
-testBeside('AC-4: a dropped AddInput cannot grant ownership and retry uses a fresh address', async () => {
+test('AC-4: a dropped AddInput cannot grant ownership and retry uses a fresh address', async () => {
   let oldAlias;
   const fake = await startFakeVmix({
     hook(line, socket) {
@@ -1319,7 +1313,7 @@ test('a queued same-slot HTTP vMix action uses its original deadline', async t =
 });
 
 for (const verb of ['out', 'take']) {
-  testBeside('AC-4: a queued reading cannot interleave with the final ' + verb + ' check', async () => {
+  test('AC-4: a queued reading cannot interleave with the final ' + verb + ' check', async () => {
     let armed = false;
     let reads = 0;
     let finalReadAt;
@@ -1370,7 +1364,7 @@ for (const [problem, cause, code] of [
   ['Browser removed', /did not confirm the name/, 'uncertain'],
   ['Browser on another overlay', /Unload the Browser from vMix overlay 7/, 'refused'],
 ]) {
-  testBeside('AC-4: a prepared Load reports the Browser and preserves recovery after ' + problem, async () => {
+  test('AC-4: a prepared Load reports the Browser and preserves recovery after ' + problem, async () => {
     let browser;
     const fake = await startFakeVmix({
       hook(line) {
@@ -1412,7 +1406,7 @@ for (const [problem, cause, code] of [
   });
 }
 
-testBeside('a version-marked token only authorizes vMix /act and still needs the paired secret', async () => {
+test('a version-marked token only authorizes vMix /act and still needs the paired secret', async () => {
   const fake = await startFakeVmix();
   try {
     await withBridge(createVmixAdapter({ port: fake.port }), async post => {
@@ -1430,7 +1424,7 @@ testBeside('a version-marked token only authorizes vMix /act and still needs the
   }
 });
 
-testBeside('AC-4: failed storage cannot acquire or rename an output', async () => {
+test('AC-4: failed storage cannot acquire or rename an output', async () => {
   const fake = await startFakeVmix();
   const dir = await mkdtemp(join(tmpdir(), 'noacg-vmix-corrupt-'));
   const file = join(dir, 'vmix-outputs.json');
@@ -1463,7 +1457,7 @@ testBeside('AC-4: failed storage cannot acquire or rename an output', async () =
   }
 });
 
-testBeside("AC-4: Take off and Clear act only when the channel holds the output, with the channel's own Out or Off", async () => {
+test("AC-4: Take off and Clear act only when the channel holds the output, with the channel's own Out or Off", async () => {
   const fake = await startFakeVmix({ outDelayMs: 200, navigate: opensThrough(() => vmix) });
   const other = fake.add('Image', 'Sponsor bug');
   const vmix = createVmixAdapter({ port: fake.port });
@@ -1506,7 +1500,7 @@ testBeside("AC-4: Take off and Clear act only when the channel holds the output,
   }
 });
 
-testBeside('AC-4: a keyed Unload stays bound to the displayed Browser and overlay', async () => {
+test('AC-4: a keyed Unload stays bound to the displayed Browser and overlay', async () => {
   let moveOnRead = false;
   let reads = 0;
   let key;
@@ -1591,7 +1585,7 @@ test('every verb vMix cannot honour is refused before anything is sent', async (
   }
 });
 
-testBeside('a connection dropped mid-function answers uncertain, nothing is resent, and the next request reconnects', async () => {
+test('a connection dropped mid-function answers uncertain, nothing is resent, and the next request reconnects', async () => {
   let dropped = 0;
   const fake = await startFakeVmix({
     hook: (line, sock) => {
@@ -1665,7 +1659,7 @@ const invalidFunctionReplies = [
 ];
 
 for (const [fault, invalidReply] of invalidFunctionReplies) {
-  testBeside('AC-4: Load leaves placement uncertain after a FUNCTION reply with ' + fault, async () => {
+  test('AC-4: Load leaves placement uncertain after a FUNCTION reply with ' + fault, async () => {
     const fake = await startFakeVmix({
       hook(line, socket) {
         if (!line.startsWith('FUNCTION OverlayInput8In ')) return false;
@@ -1703,7 +1697,7 @@ for (const [fault, invalidReply] of invalidFunctionReplies) {
   });
 }
 
-testBeside('a function vMix never answers is uncertain after the reply wait, and a refusal is refused', async () => {
+test('a function vMix never answers is uncertain after the reply wait, and a refusal is refused', async () => {
   const fake = await startFakeVmix({
     hook: (line, sock) => {
       if (line.startsWith('FUNCTION OverlayInput8In')) return true; // silence
@@ -1745,7 +1739,7 @@ test('vMix closing reads not-running until it is back', async () => {
   }
 });
 
-testBeside('one connection serves every reading and every action, with subscription lines between replies', async () => {
+test('one connection serves every reading and every action, with subscription lines between replies', async () => {
   // As measured: an overlay line arrives before the FUNCTION OK of the call that caused it.
   const fake = await startFakeVmix({ actsAlways: true });
   fake.add('Image', 'Sponsor bug');
@@ -1795,7 +1789,7 @@ async function playerFixture(t, fakeOptions = {}, adapterOptions = {}, mediaOpti
   return { root, fake, adapter, target, player, take, media, setupFile };
 }
 
-testBeside('AC-8: Take configures one keyed player and its full list, then replaces without clearing it first', async t => {
+test('AC-8: Take configures one keyed player and its full list, then replaces without clearing it first', async t => {
   const selectedAtPlay = [];
   const loopAtSelect = [];
   const { fake, adapter, target, player, take, root } = await playerFixture(t, {
@@ -3642,7 +3636,7 @@ test('vMix an Out pressed behind a Take whose file does not open waits two secon
   assert.equal((await f.state()).producer, 'empty');
 });
 
-testBeside('vMix a file that opened leaves vMix the time it had, however long its length takes', async t => {
+test('vMix a file that opened leaves vMix the time it had, however long its length takes', async t => {
   const f = await timedFixture(t, { clipLength: (file, { answered }) => new Promise(() => answered()) });
   const pressed = Date.now();
   assert.equal((await f.take('clip A.mp4', { playback: { fadeIn: 0.5 } })).ok, true);
@@ -4260,9 +4254,4 @@ test('vMix Play next leaves alone a file the operator selected in vMix just befo
   assert.equal(f.clips().selectedIndex, 2);
   await f.advance(10_000);
   assert.deepEqual(f.sent(), []);
-});
-
-test('the tests that mostly wait, beside each other', { concurrency: 8 }, async (t) => {
-  assert.ok(beside.length > 40);
-  await Promise.all(beside.map((declared) => t.test(...declared.filter((x) => x !== undefined))));
 });
