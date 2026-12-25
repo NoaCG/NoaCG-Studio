@@ -140,6 +140,21 @@ test('a figure and its ring move together, and an Update off air is there at onc
   expect(await read(page)).toMatchObject({ figure: '71.4', ring: 28.6 });
 });
 
+test('on a Finnish board "1,234" glides as the whole number it reads as', async ({ page }) => {
+  await open(page, 'ig01');
+  const style = await page.evaluate(() => document.querySelector('[data-number-style]')!.id);
+  await update(page, { f0: '950', [style]: 'Finnish' });
+  await call(page, 'play');
+  await run(page, 4_000);
+  await update(page, { f0: '1,234' });
+  await run(page, 160);
+  const middle = Number((await read(page)).figure.replace(/[^0-9]/g, ''));
+  expect(middle).toBeGreaterThan(950);
+  expect(middle).toBeLessThan(1234);
+  await run(page, 1_200);
+  expect((await read(page)).figure).toBe('1,234');
+});
+
 test('an Update during the entrance finishes what it does not draw, and lands on a hidden page too', async ({ page }) => {
   // House Forecast's day cards arrive in the entrance and are nobody's row: they must still arrive.
   await open(page, 'ig37');
