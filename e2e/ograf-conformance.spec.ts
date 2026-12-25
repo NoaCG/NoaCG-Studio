@@ -648,6 +648,10 @@ test("a renderer page's own text and box rules do not reach the graphic (SPX 1.4
     await spxLikeHost(page, origin, rules);
     return page.evaluate(async () => {
       type Driver = HTMLElement & { load(p: unknown): Promise<unknown>; playAction(p: unknown): Promise<unknown> };
+      // A ticker scrolls on after an instant play: stop the clock its animation reads, so both
+      // measurements see the same moment and differ by layout alone.
+      const moment = Date.now();
+      Date.now = () => moment;
       const mod = await import(`${location.origin}/graphic.mjs`);
       customElements.define('spx-host-under-test', mod.default);
       const el = document.createElement('spx-host-under-test') as Driver;
