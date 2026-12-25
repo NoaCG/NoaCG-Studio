@@ -52,12 +52,15 @@ function lacks(want, got, at = 'the answer') {
   return Object.keys(want).map((k) => lacks(want[k], got[k], `${at}.${k}`)).find(Boolean) ?? null;
 }
 
+/** What an entry holds for good; only what the server's own side holds may follow the server. */
+const kept = (r) => [r.request, r.answer, r.scopes];
+
 /** What main promises that `mine` no longer does. */
 function broken(mine, main, livePaths) {
   const gone = new Set(mine.removed.map((r) => r.path));
   return main.requests
     .filter((r) => !gone.has(r.name) && livePaths.includes(pathOf(r)))
-    .filter((r) => !mine.requests.some((m) => m.name === r.name && isDeepStrictEqual([m.request, m.answer], [r.request, r.answer])))
+    .filter((r) => !mine.requests.some((m) => m.name === r.name && isDeepStrictEqual(kept(m), kept(r))))
     .map((r) => r.name);
 }
 
@@ -220,4 +223,7 @@ test('an entry edited or dropped is refused, unless it is declared or its path i
   assert.deepEqual(broken({ requests: rest, removed: [{ path: first.name, unusedSince: 'abc1234' }] }, record, paths), []);
   assert.deepEqual(broken({ ...record, requests: rest }, record, paths.filter((p) => p !== pathOf(first))), []);
   assert.deepEqual(brokenTool({ requests: tool.requests.slice(1), removed: [{ path: tool.requests[0].name }] }, tool), [tool.requests[0].name]);
+  // An installed tool's key was never allowed more than its login asked for.
+  const [asked, ...others] = tool.requests;
+  assert.deepEqual(brokenTool({ requests: [{ ...asked, scopes: [...(asked.scopes ?? []), 'another:scope'] }, ...others] }, tool), [asked.name]);
 });
