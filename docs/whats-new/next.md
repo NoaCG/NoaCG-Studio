@@ -12,6 +12,7 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 - Many values as a table: A graphic whose field titles name rows and columns, such as a bracket, shows its boxes as a table. Clear all empties it, and nothing changes on air until you press Update.
 - Lists as tables: A list box whose title names its columns, such as Results (home | score | away), shows as rows and columns. Paste cells from a spreadsheet straight into it.
 - A ready sheet: Data template gives the same table for Excel or Google Sheets, and Connect data finds every value by its name.
+- A clearer Data tab: Each connected sheet, file or feed is one card that says whether it works, which graphics it fills and how many of their values arrive.
 
 ## Graphics
 
