@@ -163,12 +163,9 @@
 .wz-request-answers { white-space: pre-wrap; overflow-wrap: anywhere; }
 .wz-request p.wz-community-error { color: var(--danger); }
 .wz-request-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.wz-request-field > span, .wz-request-field > legend { padding: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.wz-request-field > span { padding: 0; font-size: 14px; font-weight: 600; color: var(--text); }
 .wz-request-field small { font-size: 12px; font-weight: 400; color: var(--text-dim); }
 .wz-request textarea { width: 100%; box-sizing: border-box; padding: 9px 11px; font: inherit; font-size: 14px; line-height: 1.45; resize: vertical; }
-.wz-request-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.wz-request-kinds button { padding: 6px 11px; font-size: 13px; border-radius: 5px; background: none; }
-.wz-request-kinds button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .wz-request-deal { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; }
 .wz-request-deal p { font-size: 13px; }
 .wz-request-deal b { font-weight: 600; color: var(--text); }
