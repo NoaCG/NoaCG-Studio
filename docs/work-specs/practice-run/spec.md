@@ -240,3 +240,10 @@ the owner asked that checks which do not need their judgement are done without t
   (`src/control/practiceStart.ts`). Two presses make one copy. A graphic of a published show does not hold it: its outputs
   carry on without the page, and nobody should take a logo off air to rehearse a copy. A graphic's own refused Take
   is said in the note line only.
+- Step 5, how it was built. The page's ways to clips, devices and folders exist only with the start check's proof
+  (`src/control/agentPractice.ts`), so an ordinary page has none to hand over. A practice page's id starts with
+  "practice", which the database keeps as the page that answers: no other kind of page goes on with the pass, and a
+  practice that is gone ends it after 15 minutes. No migration. The agent presses a folder by its own name: `take` starts
+  it, `next` is one press on a One-by-one folder. It is told what is not ready by name. A control's change does not stay
+  in the show, as for a person (Q6). For the record of presses nothing changed. The whole list is on the page; the agent reads the
+  newest 50 rows, and rows go only to a command that asks for them, since an older one would keep them on disk.
