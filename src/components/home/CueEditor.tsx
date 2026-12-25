@@ -15,6 +15,9 @@ import { CueMessageFill, isMessageBodyField } from './ProductionAudienceWorkspac
 import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
+import { clearedCells, fieldTable } from '../../control/fieldTable';
+import { eventButtons } from '../../control/controlModel';
+import { FieldTable } from '../fields/FieldTable';
 import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
 import { serializeCsv } from '../../model/csv';
@@ -1749,6 +1752,31 @@ export default function CueEditor({
         '',
     ]),
   );
+  /** Rows and columns, where the graphic's titles say them (control/fieldTable.ts): the bands are then
+   *  what stands before the table, the table, and what stands after it. */
+  const table = useMemo(() => {
+    const here = new Set(fieldGroups.flatMap((g) => g.keys));
+    return fieldTable(descriptors.filter((d) => here.has(d.key)));
+  }, [descriptors, fieldGroups]);
+  const inTable: CueFieldGroup | null = table && { id: 'table', side: null, keys: [] };
+  const bands = table
+    ? [{ id: 'before', side: null, keys: table.before }, inTable!, { id: 'after', side: null, keys: table.after }].filter((g) => g === inTable || g.keys.length > 0)
+    : fieldGroups;
+  /** CLEAR ALL empties the table as if each cell were typed empty: it airs on Take or Update and never
+   *  by itself. Undo brings back what is still empty, for as long as this cue is not cleared again. */
+  const [cleared, setCleared] = useState<{ cueId: string; was: Record<string, string> } | null>(null);
+  const empty = table ? clearedCells(descriptors, table, eventButtons(poolGraphic.template.js)) : {};
+  const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
+  const clearTable = () => {
+    const keys = Object.keys(empty).filter((key) => !fixed(key) && valueNow(key) !== empty[key]);
+    if (keys.length === 0) return;
+    setCleared({ cueId: editingCue.id, was: Object.fromEntries(keys.map((key) => [key, valueNow(key)])) });
+    editDraft({ values: Object.fromEntries(keys.map((key) => [key, empty[key]])) });
+  };
+  const undoClear = () => {
+    editDraft({ values: Object.fromEntries(Object.entries(cleared!.was).filter(([key]) => valueNow(key) === empty[key])) });
+    setCleared(null);
+  };
   /** What a folded setup bar reads back: the words and figures the cue is set to, resolved the way
    *  the boxes resolve them (a bound field from the tree). Colours and pictures say nothing as
    *  text, so they stay out of it. */
@@ -1829,6 +1857,82 @@ export default function CueEditor({
             </button>
           </span>
         )}
+      </div>
+    );
+  };
+  /** The box of one field, in a band or in a cell of the table. */
+  const fieldBox = (key: string) => {
+    const d = descriptorByKey.get(key);
+    if (!d) return null;
+    // A BOUND field is not a cue value (plan §2.7): it takes the live tree's
+    // value at Take, at ✎ Update and in the preview, so an editable box here
+    // would show a number nothing will ever air. It reads out instead,
+    // wearing its path — the one override gesture is Unbind, on the Data tab.
+    const path = boundFields(selectedGraphic)[d.key];
+    const format = listFormatFor(poolGraphic, d.key);
+    // A LIVE CANDIDATE's field reads out like a bound one: its source corrects
+    // it, and Take and Update resolve it (E7.1).
+    if (candidate?.fields.has(d.key)) {
+      const shown = candidate.values[d.key] ?? '';
+      return (
+        <div className="field-row pd-field-bound" key={d.key} data-testid={`cue-candidate-${d.key}`}>
+          <div className="field-meta">
+            <label style={{ margin: 0 }}>
+              {d.key.toUpperCase()} · {d.label}
+            </label>
+            <span className="pd-bound-mark" title={candidate.label || candidate.mark}>
+              {candidate.mark ?? '🔗 Live candidate'}
+            </span>
+          </div>
+          {/* A list keeps its lines: an <input> would join them into one. */}
+          {format || d.kind === 'lines' ? (
+            <textarea aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} rows={3} readOnly tabIndex={-1} />
+          ) : (
+            <input aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} readOnly tabIndex={-1} />
+          )}
+        </div>
+      );
+    }
+    if (path) return boundRow(d, `${d.key.toUpperCase()} · ${d.label}`, path);
+    const field = (
+      <FieldRow
+        key={d.key}
+        descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
+        value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
+        onChange={(v) => editDraft({ values: { [d.key]: String(v) } })}
+        overflow={overflowSet.has(d.key)}
+        testIdPrefix="cue-field"
+        images={cueImages}
+        imageHint={
+          poolGraphic.type === 'picture'
+            ? 'Add pictures with Upload image…'
+            : "Add pictures in the graphic's Assets tab."
+        }
+      />
+    );
+    // A LIST FIELD offers "Fill from… Paste rows" (data-sources C1a). A standings
+    // board's two fields fill together, from its rows field.
+    if (editingCue && format?.main === d.key) {
+      return (
+        <div className="pd-field-with-fill" key={d.key}>
+          {field}
+          <CueRowsFill
+            key={editingCue.id}
+            format={format}
+            values={currentValues}
+            graphicName={poolGraphic.name}
+            onFill={(values) => editDraft({ values: Object.fromEntries(Object.entries(values).filter(([k]) => !fixed(k))) })}
+          />
+        </div>
+      );
+    }
+    // A MESSAGE BODY offers "Fill from…": paste or pick a message into this
+    // cue, through the same staging Messages uses (data-sources C0).
+    if (!editingCue || !isMessageBodyField(show, poolGraphic.id, d.key)) return field;
+    return (
+      <div className="pd-field-with-fill" key={d.key}>
+        {field}
+        <CueMessageFill show={show} setShows={setShows} cueId={editingCue.id} graphicId={poolGraphic.id} beforeFill={flushDraft} />
       </div>
     );
   };
@@ -2033,7 +2137,10 @@ export default function CueEditor({
             replaced={(key, label) => (bound[key] ? boundRow({ key, label }, label, bound[key]) : null)}
           />
         ) : (
-        fieldGroups.map((group) => {
+        bands.map((group) => {
+          if (group === inTable) {
+            return <FieldTable key="table" table={table!} cell={fieldBox} onClear={clearTable} onUndo={cleared?.cueId === editingCue.id ? undoClear : null} />;
+          }
           // WHAT THE OPERATOR IS LOOKING AT, in the same order the field boxes resolve it:
           // a bound field shows the live tree's value, an unset one its authored default.
           // Reading `editingView.values` alone would head a band "Side A" while the box
@@ -2051,81 +2158,7 @@ export default function CueEditor({
                 </span>
               )}
               <div className="pd-band-fields">
-                {group.keys.map((key) => {
-                  const d = descriptorByKey.get(key);
-                  if (!d) return null;
-                  // A BOUND field is not a cue value (plan §2.7): it takes the live tree's
-                  // value at Take, at ✎ Update and in the preview, so an editable box here
-                  // would show a number nothing will ever air. It reads out instead,
-                  // wearing its path — the one override gesture is Unbind, on the Data tab.
-                  const path = boundFields(selectedGraphic)[d.key];
-                  const format = listFormatFor(poolGraphic, d.key);
-                  // A LIVE CANDIDATE's field reads out like a bound one: its source corrects
-                  // it, and Take and Update resolve it (E7.1).
-                  if (candidate?.fields.has(d.key)) {
-                    const shown = candidate.values[d.key] ?? '';
-                    return (
-                      <div className="field-row pd-field-bound" key={d.key} data-testid={`cue-candidate-${d.key}`}>
-                        <div className="field-meta">
-                          <label style={{ margin: 0 }}>
-                            {d.key.toUpperCase()} · {d.label}
-                          </label>
-                          <span className="pd-bound-mark" title={candidate.label || candidate.mark}>
-                            {candidate.mark ?? '🔗 Live candidate'}
-                          </span>
-                        </div>
-                        {/* A list keeps its lines: an <input> would join them into one. */}
-                        {format || d.kind === 'lines' ? (
-                          <textarea aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} rows={3} readOnly tabIndex={-1} />
-                        ) : (
-                          <input aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} readOnly tabIndex={-1} />
-                        )}
-                      </div>
-                    );
-                  }
-                  if (path) return boundRow(d, `${d.key.toUpperCase()} · ${d.label}`, path);
-                  const field = (
-                    <FieldRow
-                      key={d.key}
-                      descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
-                      value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
-                      onChange={(v) => editDraft({ values: { [d.key]: String(v) } })}
-                      overflow={overflowSet.has(d.key)}
-                      testIdPrefix="cue-field"
-                      images={cueImages}
-                      imageHint={
-                        poolGraphic.type === 'picture'
-                          ? 'Add pictures with Upload image…'
-                          : "Add pictures in the graphic's Assets tab."
-                      }
-                    />
-                  );
-                  // A LIST FIELD offers "Fill from… Paste rows" (data-sources C1a). A standings
-                  // board's two fields fill together, from its rows field.
-                  if (editingCue && format?.main === d.key) {
-                    return (
-                      <div className="pd-field-with-fill" key={d.key}>
-                        {field}
-                        <CueRowsFill
-                          key={editingCue.id}
-                          format={format}
-                          values={currentValues}
-                          graphicName={poolGraphic.name}
-                          onFill={(values) => editDraft({ values: Object.fromEntries(Object.entries(values).filter(([k]) => !fixed(k))) })}
-                        />
-                      </div>
-                    );
-                  }
-                  // A MESSAGE BODY offers "Fill from…": paste or pick a message into this
-                  // cue, through the same staging Messages uses (data-sources C0).
-                  if (!editingCue || !isMessageBodyField(show, poolGraphic.id, d.key)) return field;
-                  return (
-                    <div className="pd-field-with-fill" key={d.key}>
-                      {field}
-                      <CueMessageFill show={show} setShows={setShows} cueId={editingCue.id} graphicId={poolGraphic.id} beforeFill={flushDraft} />
-                    </div>
-                  );
-                })}
+                {group.keys.map(fieldBox)}
               </div>
             </div>
           );
