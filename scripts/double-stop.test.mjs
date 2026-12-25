@@ -227,7 +227,8 @@ const DRAWN_TRANSFORM_PROBE = async () => {
 };
 
 /** Parts placed with style attributes: one no cue touches, one the entrance moves from its place,
- *  one GSAP only fades, one a design's builder widens, one update() moves and one it shows, and a
+ *  one GSAP only fades, one a design's builder widens, one update() moves and shows, one it unhides, one a state's call
+ *  shows, one a later state's builder sizes, and a
  *  row the design's code builds at load. Put on air as an output does after a reload, and taken and
  *  reset. Runs in the browser. */
 const OWN_INLINE_PROBE = async () => {
@@ -237,29 +238,38 @@ const OWN_INLINE_PROBE = async () => {
       + '<b id="moved" style="left:100px;top:60px">M</b><b id="faded" style="left:50px;top:90px;opacity:0.5">F</b>'
       + '<b id="grown" style="left:20px;top:120px;width:40px">G</b><b id="told" style="left:10px;top:150px">T</b>'
       + '<b id="shown" style="left:10px;top:180px;display:none">D</b><b id="bare">B</b>'
+      + '<b id="answer" style="left:10px;top:260px;display:none">A</b><b id="sized" style="left:10px;top:290px;width:300px">Z</b>'
       + '<svg style="left:0;top:200px" width="100" height="40"><rect id="ink" width="20" height="20" style="fill:rgb(1, 2, 3)"/></svg><div id="rows"></div></div>',
     css: '.probe { opacity: 0; --ink: rgb(9, 8, 7); } b, svg, i { position: absolute; }', fields: [], assets: [], fps: 25, settings: {}, resolution: { width: 800, height: 400 },
     js: window.NOACG_ANIM_RUNTIME.emitAnimRegion({ version: 2, root: '.probe', speed: 1, steps: [
       { name: 'In', duration: 0.4, ease: 'none', layers: { '#moved': { left: to('0px', '300px') }, '#faded': { opacity: to(0, 1) }, '#told': { y: to(20, 0) }, '#bare': { left: to('0px', '70px') } }, dynamics: [{ build: 'grow', target: '#grown', time: 0 }] },
+      { name: 'Reveal', duration: 0.4, ease: 'none', layers: {}, calls: [{ call: 'reveal', time: 0.1 }], dynamics: [{ build: 'size', target: '#sized', time: 0 }] },
       { name: 'Out', duration: 0.4, ease: 'none', layers: {} },
     ] })
+      + "\nfunction reveal() { document.getElementById('answer').style.display = 'block'; }"
+      + "\nfunction size(t) { return gsap.to(t, { keyframes: [{ width: 20, duration: 0.2 }, { width: 60, duration: 0.2 }] }); }"
       + "\nfunction grow(t) { return gsap.fromTo(t, { width: 0 }, { width: 90, duration: 0.4 }); }"
-      + "\nfunction update(data) { document.getElementById('told').style.left = data; document.getElementById('shown').style.display = ''; }"
+      + "\nfunction update(data) { document.getElementById('told').style.left = data; document.getElementById('told').style.visibility = data === '10px' ? 'hidden' : ''; document.getElementById('shown').style.display = ''; }"
       + "\nfunction buildRow() { document.getElementById('rows').innerHTML = '<i id=row style=left:77px;top:230px>R</i>'; }"
       + "\nif (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildRow); else buildRow();"
       + '\nfunction play() { return buildInTimeline(); }\nfunction stop() { return buildOutTimeline(); }\n',
   };
-  const read = (w) => Object.fromEntries(['still', 'moved', 'faded', 'grown', 'told', 'shown', 'bare', 'ink', 'row'].map((id) => {
+  const read = (w) => Object.fromEntries(['still', 'moved', 'faded', 'grown', 'told', 'shown', 'bare', 'ink', 'row', 'answer', 'sized'].map((id) => {
     const el = w.document.getElementById(id), c = w.getComputedStyle(el);
-    return [id, [c.left, c.top, c.width, c.display, c.opacity, c.backgroundColor, c.fill, c.getPropertyValue('--i')].join(' ')];
+    return [id, [c.left, c.top, c.width, c.display, c.visibility, c.opacity, c.backgroundColor, c.fill, c.getPropertyValue('--i')].join(' ')];
   }));
   const snapOn = (w) => w.noacgSnap(Object.assign({}, w.noacgCurrent, { [w.noacgMachine.groups[0].id]: w.noacgMachine.groups[0].defaultPath[0] }), { timers: false });
   let w = await window.__mountDesign(template);
   const drawn = read(w);
-  w.update('400px'); w.play(); w.__advance(1000);
+  w.update('10px'); w.play(); w.__advance(1000);
+  w.update('400px');
   const taken = read(w);
   snapOn(w); w.__advance(100);
   const snapped = read(w);
+  w.revealNextStep(); w.__advance(1000);
+  const revealed = read(w);
+  snapOn(w); w.__advance(100);
+  const back = read(w);
   w.noacgSnap(null); w.__advance(100);
   const rested = read(w);
   w.play(); w.__advance(1000);
@@ -279,7 +289,7 @@ const OWN_INLINE_PROBE = async () => {
     designs[id] = { before, after: place() };
   }
   document.getElementById('fx')?.remove();
-  return { drawn, taken, snapped, rested, parked, reloaded, designs };
+  return { drawn, taken, snapped, revealed, back, rested, parked, reloaded, designs };
 };
 
 /** A Take re-arms what a step after the entrance left (#3212). A judging graphic fades a "waiting"
@@ -500,10 +510,13 @@ for (const [road, name] of [['snap', "the graphic's own snap"], ['preview', "the
 }
 
 test('parts placed with style attributes stay in place when an output reloads or a snap comes (#4457)', () => {
-  const { drawn, taken, snapped, rested, parked, reloaded, designs } = runs.ownInline;
+  const { drawn, taken, snapped, revealed, back, rested, parked, reloaded, designs } = runs.ownInline;
   assert.match(taken.still, /^210px 30px .* rgb\(9, 8, 7\) .* 3$/, 'the part is placed by its style attribute');
   assert.match(taken.told, /^400px 150px /, 'update() moved a part');
   assert.deepEqual(snapped, taken, 'a snap on air moves nothing');
+  assert.match(revealed.answer, / block /, 'a call showed the answer');
+  assert.match(revealed.sized, /^10px 290px 60px /, 'a builder sized a part');
+  assert.deepEqual(back, taken, 'going back hides the answer again and undoes the builder');
   assert.deepEqual(reloaded, taken, 'neither does the output reloading');
   for (const [road, now] of [['the snap', rested], ["the preview's reset", parked]]) {
     for (const id of ['still', 'moved', 'faded', 'grown', 'bare', 'ink', 'row']) assert.equal(now[id], drawn[id], `${id}: ${road} rests it as it was drawn`);
