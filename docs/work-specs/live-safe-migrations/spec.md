@@ -308,8 +308,23 @@ show." So:
     proven drop still waits for `--allow`. Whether a proven cleanup may pass that guard is the
     owner's decision, due with the first removal.
 
-  Still to build: the anonymous floor read (for CI), and AC-7's run against an open renderer on the
-  staging project (AC-5's environment).
+  **The floor read as built (0199).** One public row, `running_versions`, written once a day by a
+  scheduled job and read by anyone with a plain select. A row, not a function that works it out when
+  asked, so a stranger's request costs one row and cannot show when a page opened. Where it differs
+  from the text above:
+  - It lists the distinct versions, not which is the oldest: that needs the repository, so the reader
+    works it out, and with it check 3. `complete` answers the rest of check 4, the same way the
+    dependency proof does.
+  - `builds` holds the web builds of check 3 and the sender builds of check 4 together, since both
+    must descend from the commit.
+  - Text without the shape of a commit id or a release number, and a list past its cap, read
+    `unknown`, which depends on everything: the reports are free text from anyone holding a slug.
+    So a stranger can hold a cleanup with a false report, never let one through.
+  - It is up to a day old. A reader holds on a row older than that, and adds the build the site
+    serves now, as check 3 does.
+
+  Still to build: the CI check that reads it (L11, AC-14), the old-build legs that take their builds
+  from it (L4), and AC-7's run against an open renderer on the staging project (AC-5's environment).
 - **L6. No gate reads activity.** Verified quiet is retired, by the owner's ruling of 2026-10-03.
   No db-push decision reads heartbeats, commands, what is on air or what is due, and no person is
   asked to say when. An *add* applies on landing; a *change* or *cleanup* applies when its proof
