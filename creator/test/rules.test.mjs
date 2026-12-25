@@ -274,6 +274,11 @@ test('a setting that Codex does not know is no fault, and a real warning stays o
   assert.deepEqual([note, details], [true, said]);
   assert.match(text, /^Codex skipped 2 settings that it does not know/);
   assert.equal(warning('Codex', 'A tool did not start').note, undefined);
+  // As Claude Code said it on Windows while it worked with the subscription.
+  const remote = warning('Claude Code', 'Could not start Remote Control. Claude.ai login was rejected \u2014 run /login, then /remote-control');
+  assert.equal(remote.note, true);
+  assert.doesNotMatch(remote.text, /sign/i);
+  assert.equal(warning('Claude Code', 'You have used 90% of your usage limit').text, 'You have used 90% of your usage limit');
 });
 
 test('the noacg command of an agent has no sign-in and can keep none', async () => {

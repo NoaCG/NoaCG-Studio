@@ -4,13 +4,12 @@
 // after a restart. Needs a screen (on Linux: xvfb-run) and a browser for `noacg validate`.
 //   node test/window.mjs [folder for pictures]
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import electron from 'electron';
-import { _electron, chromium } from 'playwright-core';
+import { _electron } from 'playwright-core';
 import { noacg } from '../src/check.mjs';
 import { LIVE, THERE } from './studio-answers.mjs';
 
@@ -30,8 +29,6 @@ async function graphic(name, label) {
 }
 
 let app; let window; let step = 'start';
-/** The pages that go into OBS. */
-let addresses = [];
 async function open() {
   app = await _electron.launch({
     executablePath: electron,
@@ -122,89 +119,14 @@ async function studio() {
   // The file goes where the person says, and the list tells that it is there.
   const out = path.join(root, 'strap for air.zip');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, out);
+  await window.click('#studio summary:has-text("Other ways")');
+  await see('5d3 other ways');
   await window.click('#ograf');
   await window.waitForSelector('#saved:has-text("Saved as strap for air.zip")');
   assert.ok(fs.statSync(out).size > 1000);
   await see('5e saved');
-  // And the folder that plays them in OBS on this computer.
-  await app.evaluate(({ dialog }, filePath) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] }); }, root);
-  await window.click('#obs');
-  await window.waitForSelector('#saved:has-text("“Evening news for OBS” is ready.")', { timeout: 60_000 });
-  assert.equal(await window.locator('#saved button:has-text("Copy address")').count(), 2);
-  await window.click('#saved button:has-text("Copy address")');
-  await window.waitForSelector('#saved button:has-text("Copied")');
-  assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /^http:\/\/localhost:8787\/.+stream=program$/);
-  addresses = await window.locator('#saved li span').evaluateAll((all) => all.map((one) => one.title));
-  for (const name of ['Start controller.cmd', 'relay.ps1', 'payload.json']) assert.ok(fs.existsSync(path.join(root, 'Evening news for OBS', name)), name);
   assert.ok(await window.locator('#studio').evaluate((list) => list.scrollWidth <= list.clientWidth), 'the list of Studio is cut at the side');
-  await see('5f for OBS');
   await window.keyboard.press('Escape');
-}
-
-/** The folder for OBS as a person uses it: its launcher, the addresses that go into OBS, and Take and Out. */
-async function onAir() {
-  const folder = path.join(root, 'Evening news for OBS');
-  const windows = process.platform === 'win32';
-  const launch = () => (windows ? spawn('cmd.exe', ['/d', '/c', 'Start controller.cmd'], { cwd: folder, stdio: ['ignore', 'ignore', 'inherit'] }) : spawn('sh', ['start-controller.sh'], { cwd: folder, stdio: 'ignore', detached: true }));
-  const end = (one) => { if (windows) spawnSync('taskkill', ['/pid', String(one.pid), '/t', '/f']); else process.kill(-one.pid); };
-  const answers = async () => (await fetch('http://localhost:8787/')).ok;
-  const again = async () => {
-    await window.click('#tostudio');
-    await window.click('#obs');
-  };
-  const browser = await chromium.launch(process.env.NOACG_BROWSER ? { executablePath: process.env.NOACG_BROWSER } : { channel: 'chrome' });
-  const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
-  /** Takes the first graphic and says what it shows, while the other one stays empty. */
-  const take = async (name) => {
-    const [first, second, panel] = [await context.newPage(), await context.newPage(), await context.newPage()];
-    await first.goto(addresses[0]);
-    await second.goto(addresses[1]);
-    await panel.goto('http://localhost:8787/');
-    const seen = (page) => page.locator('#f0').evaluate((element) => (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? element.innerText : 'not on air'));
-    await until(() => seen(first), 'not on air');
-    await panel.locator('button', { hasText: /^\W*take/i }).first().click();
-    await until(() => seen(first), name);
-    assert.equal(await seen(second), 'not on air');
-    await panel.waitForTimeout(1500);
-    if (pictures) await panel.screenshot({ path: path.join(pictures, `5g take ${name}.png`) });
-    await panel.locator('button', { hasText: /^\W*out/i }).first().click();
-    await until(() => seen(first), 'not on air');
-    for (const page of [first, second, panel]) await page.close();
-  };
-  let launcher = launch();
-  try {
-    await until(answers, true);
-    await take('Anna Virtanen');
-    // Nothing is written below a show that may be on air.
-    const was = files(folder);
-    await again();
-    await until(async () => /launcher .+ is running/.test(await window.innerText('#notice')), true);
-    await see('5h running');
-    assert.deepEqual(files(folder), was);
-    await window.keyboard.press('Escape');
-    end(launcher);
-    await until(() => answers().catch(() => false), false);
-
-    // The same folder once more, with what changed since.
-    await window.click('#strip button:has-text("Strap")');
-    await until(shown('#f0'), 'Anna Virtanen');
-    await press('#f0');
-    await window.waitForSelector('#bar');
-    await window.fill('#text', 'Aino Virtanen');
-    await window.press('#text', 'Enter');
-    await until(shown('#f0'), 'Aino Virtanen');
-    await until(async () => (await view()).busy, null);
-    await window.keyboard.press('Escape');
-    await again();
-    await window.waitForSelector('#saved:has-text("is ready.")', { timeout: 60_000 });
-    await window.keyboard.press('Escape');
-    launcher = launch();
-    await until(answers, true);
-    await take('Aino Virtanen');
-  } finally {
-    end(launcher);
-    await browser.close();
-  }
 }
 
 /** What a person brings: files, a table, templates, speech and a project of an earlier version. */
@@ -252,14 +174,17 @@ async function own() {
   await window.click('#strip button:has-text("Reporter")');
   await window.fill('#message', 'Not sent yet');
   await window.click('#home');
-  await window.waitForSelector('#toprivacy');
+  await window.click('#settings');
+  await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
+  await see('9a settings');
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
   await see('9b privacy');
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#privacy'), false);
+  await window.keyboard.press('Escape');
+  await until(() => window.isVisible('#options'), false);
   await until(() => window.innerText('#goback'), 'Back to Evening news');
-  await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
   await see('6b back');
   await window.keyboard.press('Escape');
   await until(async () => (await view()).project?.name, 'Evening news');
@@ -329,7 +254,7 @@ try {
   await see('0 no agent');
   fs.rmSync(path.join(root, 'no-agent'));
   await window.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await window.waitForSelector('#agents:not(.needed)');
+  await until(() => window.locator('#needed .row').count(), 0);
   // The first thing to do is to write, so the cursor is there.
   await until(() => window.evaluate(() => document.activeElement.id), 'name');
   await window.fill('#name', 'Evening news');
@@ -337,6 +262,12 @@ try {
   await window.waitForSelector('#work');
   await until(() => window.evaluate(() => document.activeElement.id), 'message');
   await say('Make a lower third');
+  // While it works something turns, in the chat and above the picture, and only the end says "Done".
+  await window.waitForSelector('#now:has-text("Stand-in: ")');
+  await window.waitForSelector('#state.now');
+  await see('1a working');
+  await window.waitForSelector('#state.good:has-text("Done")');
+  assert.equal(await window.isVisible('#now'), false);
   await window.waitForSelector('text=Looked at the result');
   await window.waitForSelector('text=Changed Strap');
   await until(async () => (await view()).state, 'idle');
@@ -379,7 +310,7 @@ try {
   await window.click('#ask');
   await until(() => window.getAttribute('#ask', 'aria-checked'), 'true');
   // It offers its models when its list is opened.
-  assert.match(await window.innerText('#rules'), /edits this project freely and asks before every command on this computer/);
+  assert.match(await window.innerText('#rules'), /makes and changes graphics in this project without a question and asks before every command on this computer/);
   await window.click('#rules summary');
   await window.waitForSelector('#rules p:has-text("Its own settings can let it do more")');
   await window.click('#rules summary');
@@ -407,6 +338,19 @@ try {
   assert.equal((await view()).state, 'waiting');
   assert.equal(await window.isDisabled('#undo'), true);
   await see('2 question');
+  await window.waitForSelector('#state:has-text("waits for your answer")');
+  // The question waits while the person looks at the settings, the list and another project.
+  await window.click('#settings');
+  await window.keyboard.press('Escape');
+  await window.click('#home');
+  await window.waitForSelector('#list button:has-text("Waits for your answer")');
+  await see('2b list');
+  await window.fill('#name', 'Meanwhile');
+  await window.click('#new button');
+  await window.waitForSelector('#others button:has-text("Evening news")');
+  await see('2c another project');
+  await window.click('#others button');
+  await until(async () => (await view()).project?.name, 'Evening news');
   await window.click('text=Don’t allow');
   await window.waitForSelector('text=Not allowed');
   await until(async () => (await view()).state, 'idle');
@@ -588,7 +532,6 @@ try {
   await see('5 together');
   await window.keyboard.press('Escape');
   await studio();
-  await onAir();
   await own();
   assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);

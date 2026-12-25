@@ -8,6 +8,7 @@ const { creator } = window;
 const EYE = 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z';
 const PEN = 'm3 13 .7-3L11 2.7 13.3 5 6 12.3Z';
 const NOTE = 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM8 7.5v3.3M8 5v.1';
+const CHECK = 'm3 8.5 3.3 3.3L13 5';
 const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
 
 let view = null;
@@ -36,7 +37,7 @@ async function told(work) {
 const titleOf = (name) => view.graphics.find((one) => one.name === name)?.title ?? name;
 const listOf = (names) => new Intl.ListFormat('en').format(names);
 const agentName = (id) => view.agents.find((one) => one.id === id)?.name ?? 'The agent';
-const did = (path, text, bad = false) => make('div', { class: bad ? 'did bad' : 'did' }, icon(path), make('span', {}, text));
+const did = (path, text, how = '') => make('div', { class: `did ${how === true ? 'bad' : how}` }, icon(path), make('span', {}, text));
 
 /** The little formatting that agents use in an answer. Nothing in it is ever run as HTML. */
 function formatted(text) {
@@ -97,6 +98,8 @@ function done(entry, open, last) {
   const { changed = [], untouched = [], gone = [], checks = [] } = entry;
   const bad = checks.filter((check) => !check.ok);
   const lines = [];
+  // Not while the check still runs, and an answer without a change needs it only until the next one.
+  if (entry.end === 'end_turn' && (last ? view.state === 'idle' : changed.length)) lines.push(did(CHECK, 'Done', 'good'));
   // What failed is told just above.
   if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
   if (changed.length) lines.push(did(PEN, `Changed ${listOf(changed.map(titleOf))}.${untouched.length ? ` Untouched: ${listOf(untouched.map(titleOf))}.` : ''}`));
@@ -170,7 +173,36 @@ const DRAW = {
   trouble,
   warned: (entry) => make('div', { class: 'done' }, did(entry.note ? NOTE : WARN, entry.details ? entry.text : `${agentName(entry.agent)}: ${entry.text}`), entry.details && more(entry.details)),
 };
-const WORKING = { starting: 'Starting', working: 'Working', waiting: null, checking: 'Checking the graphics' };
+const WORKING = { starting: 'Starting', working: 'Working', checking: 'Checking the graphics' };
+
+/** How it stands with the last message, for the picture: a first version must not look like the result. */
+function standing() {
+  const { state, entries, graphics } = view;
+  const last = entries.findLast(({ type }) => type === 'done' || type === 'trouble' || type === 'person');
+  const name = agentName((state === 'idle' ? last : null)?.agent ?? view.agent);
+  if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer in the chat`];
+  if (WORKING[state]) return ['now', graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here`];
+  if (!graphics.length || !last || last.type === 'person') return [];
+  if (last.type === 'trouble' || last.end !== 'end_turn') return ['bad', `Not finished. ${last.end === 'stopped' ? 'It was stopped' : `${name} stopped before the end`}`];
+  return last.checks?.some(({ ok }) => !ok) ? ['bad', 'Done, but the check found problems'] : ['good', 'Done'];
+}
+function drawState() {
+  const [how, text] = standing();
+  const now = by('now');
+  now.hidden = !WORKING[view.state];
+  now.className = 'now';
+  now.textContent = now.hidden ? '' : `${agentName(view.agent)}: ${((view.state === 'working' && view.doing) || WORKING[view.state]).toLowerCase()}`;
+  by('state').hidden = !text;
+  by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
+  by('starts').hidden = view.state !== 'idle';
+  if (!fresh('state', how, text)) return;
+  by('state').className = how ?? '';
+  by('state').replaceChildren(...({ good: [icon(CHECK)], bad: [icon(WARN)], ask: [icon(NOTE)] }[how] ?? []), text ?? '');
+}
+
+/** What an agent does in a project that is not on the screen. */
+const WORK = { working: ['now', 'Working'], waiting: ['ask', 'Waits for your answer'], done: ['good', 'Done'], failed: ['bad', 'Not finished'] };
+const workOf = (work) => make('span', { class: `work ${WORK[work][0]}` }, WORK[work][1]);
 
 const drawn = new Map();
 function drawTalk() {
@@ -200,7 +232,6 @@ function drawTalk() {
     place += 1;
   }
   while (talk.children[place]) talk.children[place].remove();
-  if (WORKING[view.state]) talk.append(make('div', { class: 'now' }, (view.state === 'working' && view.doing) || WORKING[view.state]));
   // What is written while the agent works. After a stop it waits until the person sends it.
   for (const { id, text, material } of view.later) {
     const back = async () => {
@@ -503,11 +534,16 @@ by('which').addEventListener('click', () => {
 
 function drawProjects() {
   if (fresh('list', view.projects)) by('list').replaceChildren(...view.projects.map((one) => make('li', {}, make('button', { onclick: () => act(one.missing ? 'find' : 'open', one.id) },
-    one.name, make('small', {}, one.missing ? 'Folder not found. Show where it is' : new Date(one.opened).toLocaleDateString())),
+    make('span', {}, one.name), make('small', {}, one.work ? workOf(one.work) : one.missing ? 'Folder not found. Show where it is' : new Date(one.opened).toLocaleDateString())),
     make('button', { class: 'quiet about', ariaLabel: `Rename or remove ${one.name}`, onclick: ({ currentTarget }) => openAbout(currentTarget, one.name, 'Take off the list', 'The folder with the graphics stays', (next) => act('renameproject', one.id, next), () => act('removeproject', one.id)) }, '⋯'))));
-  const needed = view.agents.length > 0 && !view.agent;
+}
+
+function drawAgents() {
+  const needed = view.agents.length > 0 && !view.agent && !view.project;
   by('agents').classList.toggle('needed', needed);
-  if (fresh('agents', view.agents)) by('agents').replaceChildren(
+  // Without one nothing can start, so it stands on the first screen then.
+  if (needed !== by('needed').contains(by('agents'))) { if (needed) by('needed').append(by('agents')); else by('toprivacy').before(by('agents')); }
+  if (fresh('settings', view.agents, needed)) by('agents').replaceChildren(
     ...(needed ? [make('h2', {}, 'Install one of these to start')] : []),
     ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && one.signedIn !== true && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
     ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
@@ -529,6 +565,9 @@ function draw() {
     by(id).disabled = !view[id];
     by(id).title = view[id] ?? '';
   }
+  const others = view.runs.filter(({ here, work }) => project && !here && work);
+  if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
+  drawAgents();
   const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
   by('notice').textContent = notice ?? '';
@@ -548,6 +587,7 @@ function draw() {
     return;
   }
   drawTalk();
+  drawState();
   drawPicture();
   drawStyle();
   const graphic = !together && view.graphics.find((one) => one.name === shown);
@@ -608,8 +648,8 @@ by('message').addEventListener('keydown', (event) => { if (event.key === 'Enter'
 by('stop').addEventListener('click', () => act('stop'));
 by('undo').addEventListener('click', () => act('undo'));
 by('redo').addEventListener('click', () => act('redo'));
-// The list of projects says what each agent needs.
-by('nobody').addEventListener('click', () => act('close'));
+by('nobody').addEventListener('click', () => by('options').showModal());
+by('settings').addEventListener('click', () => by('options').showModal());
 by('home').addEventListener('click', () => act('close'));
 by('goback').addEventListener('click', goBack);
 by('folder').addEventListener('click', () => act('folder'));

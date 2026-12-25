@@ -142,7 +142,7 @@ export class Own {
   /** The brand file as it is now is the person's own. */
   async agree(project = this.bench.project) {
     const brand = await this.brand(project);
-    if (brand && !brand.agreed) await this.bench.remember({ brands: [...project.brands ?? [], brand.mark].slice(-50) });
+    if (brand && !brand.agreed) await this.bench.rememberFor(project.id, { brands: [...project.brands ?? [], brand.mark].slice(-50) });
     return brand;
   }
 
@@ -177,7 +177,13 @@ export class Own {
     };
   }
 
-  giveBack({ given, ask }) {
+  /** @param {string} id of the project, which can be out of sight by now */
+  giveBack({ given, ask }, id) {
+    if (this.bench.project?.id !== id) {
+      const [there, asked] = this.#left.get(id) ?? [[], false];
+      this.#left.set(id, [[...given, ...there], asked || ask]);
+      return;
+    }
     this.#given = [...given, ...this.#given];
     this.#ask ||= ask;
     this.bench.onChange();

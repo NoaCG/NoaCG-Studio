@@ -204,11 +204,6 @@ of the wording with operators and newcomers.
   request. Unused files are found and cleaned up without touching a used one.
 - Export OGraf stays available.
   The NoaCG package can be downloaded from the menu.
-- "Folder for OBS" beside it makes a folder with every graphic and a launcher for this computer, without an
-  account, and shows the steps: start the launcher, then one Browser source per graphic in an OBS scene, each
-  with its address to copy. What such a folder cannot hold is named. It is written where the person says, and
-  again into the same folder when they choose that one. Tried on Linux with two graphics in a browser: Take
-  showed the right one and Out cleared it. Not tried in OBS or on Windows.
 - The person sets the order, folders and pins of the set in the summary, or asks the agent for them.
 - The result says "Added. Nothing is on air until you press Take." and has "Open in Studio".
 - The summary shows how much of the account's storage is used and what the set adds.

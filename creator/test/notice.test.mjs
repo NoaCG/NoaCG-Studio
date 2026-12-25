@@ -8,7 +8,7 @@ test('a message comes when the agent waits or is done and nobody looks, and the 
   const notices = new Notices({ show: (title) => { shown.push(title); return () => shown.push('gone'); }, awake: () => { awake += 1; return () => { awake -= 1; }; } });
   const now = (state, last, { looking = false, later = [] } = {}) => {
     shown = [];
-    notices.follow({ state, later, agents: [{ id: 'a', name: 'Codex' }], project: { name: 'News' }, entries: last ? [{ id: `${n += 1}`, agent: 'a', ...last }] : [] }, looking);
+    notices.follow({ agents: [{ id: 'a', name: 'Codex' }], runs: [{ id: 'other', name: 'Sports', state: 'idle', later: 0 }, { id: 'news', name: 'News', state, later: later.length, last: last && { id: `${n += 1}`, agent: 'a', ...last } }] }, looking);
     return [shown, awake];
   };
   assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }), [[], 0], 'an opened project is no news');

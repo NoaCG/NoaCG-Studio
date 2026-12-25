@@ -31,6 +31,9 @@ fs.rmSync(path.join(target, 'resources', 'default_app.asar'), { force: true });
 const app = path.join(target, 'resources', 'app');
 for (const name of ['app', 'src', 'package.json', 'package-lock.json', 'README.md']) fs.cpSync(path.join(root, name), path.join(app, name), { recursive: true });
 const windows = ['--omit=optional', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--os=win32', '--cpu=x64'];
+// A round with a signed-in agent, for somebody who tries this version. The program itself can run it.
+fs.mkdirSync(path.join(target, 'try'));
+fs.copyFileSync(path.join(root, 'test', 'window-agents.mjs'), path.join(target, 'try', 'window-agents.mjs'));
 npm(app, 'ci', ...windows);
 // The NoaCG tools of this repository, until the ones that the window needs are released.
 npm(cli, 'pack', '--silent', '--pack-destination', scratch);

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { dictation, presses, RECORD } from '../src/dictate.mjs';
+import { dictation, presses, RECORD, refused } from '../src/dictate.mjs';
 import { bring, brought, givenNote, keepTable, kindOf, materialNote, usesOf } from '../src/material.mjs';
 
 async function folders(t) {
@@ -77,9 +77,13 @@ test('one press starts the dictation that the computer has', () => {
   assert.equal(dictation({}, 'linux'), null);
   const sent = [];
   const koffi = (result) => () => ({ load: () => ({ func: () => (...all) => { sent.push(all); return result; } }) });
-  dictation({}, 'win32', koffi(4))();
+  dictation({}, 'win32', koffi(4), () => 'en-GB')();
   assert.deepEqual([sent[0][0], sent[0][2]], [4, 40]);
   const records = presses();
   assert.deepEqual([0, 1, 2, 3].map((i) => [records.readUInt32LE(i * RECORD), records.readUInt16LE(i * RECORD + 8), records.readUInt32LE(i * RECORD + 12)]), [[1, 0x5b, 0], [1, 0x48, 0], [1, 0x48, 2], [1, 0x5b, 2]]);
-  assert.throws(() => dictation({}, 'win32', koffi(0))(), /Windows key and H/);
+  assert.throws(() => dictation({}, 'win32', koffi(0), () => 'en-GB')(), /Windows key and H/);
+  // Windows 10 knows few languages, and Creator says what to do before Windows says no.
+  assert.match(refused('fi-FI', '10.0.19045'), /^Windows 10 cannot write down Finnish\. .*Windows key and Space/);
+  assert.match(refused('pt-PT', '10.0.19045'), /Portuguese/);
+  assert.deepEqual([refused('en-FI', '10.0.19045'), refused('fi-FI', '10.0.26100'), refused('', '10.0.19045')], [null, null, null]);
 });

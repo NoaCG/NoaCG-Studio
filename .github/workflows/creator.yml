@@ -120,6 +120,13 @@ jobs:
         run: |
           node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator"
           node test/window-package.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
+      - name: The trial with a signed-in agent starts, also without Node, and says that there is none here
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          export ELECTRON_RUN_AS_NODE=1
+          "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/NoaCG Creator/try/window-agents.mjs" "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/trial" codex || true
+          grep -q "The first screen: Claude Code | Claude Code is not installed" "$RUNNER_TEMP/trial/report.md"
+          grep -q "codex could not be chosen" "$RUNNER_TEMP/trial/report.md"
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:

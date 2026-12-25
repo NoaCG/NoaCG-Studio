@@ -41,7 +41,8 @@ export function warning(name, said) {
   // Codex says so at every start when its own settings file holds a name that it does not know.
   const [, many] = /ignoring (\d+) unrecognized configuration settings?/i.exec(said) ?? [];
   if (many) return { note: true, text: `${name} skipped ${many === '1' ? 'a setting' : `${many} settings`} that it does not know in its own settings file. That is not an error, and nothing here is affected.`, details: said };
-  const { kind, text } = plainly(name, { message: said });
-  if (kind) return { text, details: said };
+  // Its own link to a phone has a sign-in of its own, and the agent works without it.
+  if (/remote.control/i.test(said)) return { note: true, text: `${name} could not start its Remote Control, for working from a phone. Creator does not need it.`, details: said };
+  // Never told as a fault: the agent goes on. One that ends a message comes as an error.
   return said.length > 160 || /[\\/{}_=<>`]|\w\.\w|\n/.test(said) ? { text: `${name} sent a warning`, details: said } : { text: said };
 }

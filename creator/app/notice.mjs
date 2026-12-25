@@ -4,8 +4,8 @@
 const BUSY = ['starting', 'working', 'checking'];
 
 export class Notices {
-  #state = null;
-  #told = null;
+  /** By project: its state, and the last thing that was told of it. */
+  #known = new Map();
   #shown = null;
   #rest = null;
 
@@ -16,24 +16,29 @@ export class Notices {
    */
   constructor(system) { this.system = system; }
 
-  /** @param {object} view what the window shows now
+  /** @param {object} view what the window shows now, with every project where an agent is
    *  @param {boolean} looking whether the window is in front */
-  follow({ state, entries, agents, project, later }, looking) {
-    const busy = BUSY.includes(state);
+  follow({ runs, agents }, looking) {
+    const busy = runs.some(({ state }) => BUSY.includes(state));
     if (busy) this.#rest ??= this.system.awake();
     else { this.#rest?.(); this.#rest = null; }
     if (looking) this.seen();
-    const before = this.#state;
-    this.#state = state;
-    const last = entries.at(-1);
-    if (before === state || looking || !project) return;
+    for (const id of this.#known.keys()) if (!runs.some((run) => run.id === id)) this.#known.delete(id);
+    for (const run of runs) this.#one(run, agents, looking);
+  }
+
+  #one({ id, name: project, state, last, later }, agents, looking) {
+    const known = this.#known.get(id) ?? {};
+    const before = known.state;
+    this.#known.set(id, { ...known, state });
+    if (before === state || looking) return;
     const name = agents.find((one) => one.id === last?.agent)?.name ?? 'The agent';
-    if (state === 'waiting') return this.#show(last?.type === 'asked' ? `${name} has a question` : `${name} waits for your answer`, project.name);
-    if (state !== 'idle' || !before || last?.id === this.#told) return;
-    if (last?.type === 'trouble' || last?.end === 'failed' || last?.end === 'lost') this.#show(`${name} could not finish`, project.name);
+    if (state === 'waiting') return this.#show(last?.type === 'asked' ? `${name} has a question` : `${name} waits for your answer`, project);
+    if (state !== 'idle' || !before || last?.id === known.told) return;
+    if (last?.type === 'trouble' || last?.end === 'failed' || last?.end === 'lost') this.#show(`${name} could not finish`, project);
     // One that the person stopped is no news, and neither is one with a next message behind it.
-    else if (last?.type === 'done' && last.end !== 'stopped' && !later.length) this.#show(`${name} is done`, project.name);
-    this.#told = last?.id;
+    else if (last?.type === 'done' && last.end !== 'stopped' && !later) this.#show(`${name} is done`, project);
+    this.#known.set(id, { state, told: last?.id });
   }
 
   /** The person is back: an old message must not stay. */

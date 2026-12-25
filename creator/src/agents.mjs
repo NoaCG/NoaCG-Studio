@@ -33,7 +33,7 @@ export const AGENTS = {
     // Only the person's own settings. The ones in a project's folder can name commands, and those would
     // run at the start without a question, also in a folder that came from somebody else.
     session: { _meta: { claudeCode: { options: { settingSources: ['user'] } } } },
-    asks: 'edits this project freely. It asks before it uses the web and before most commands on this computer. One that you allow can do anything your account can.',
+    asks: 'makes and changes graphics in this project without a question. It asks before it uses the web and before most commands on this computer. One that you allow can do anything your account can.',
     autos: 'A command can do anything your account can, such as download files.',
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
@@ -58,7 +58,7 @@ export const AGENTS = {
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
-    asks: 'edits this project freely, searches the web and runs commands on this computer in its own sandbox. It asks before one leaves it, and that one can do anything your account can.',
+    asks: 'makes and changes graphics in this project without a question, searches the web, and runs commands on this computer in its own sandbox. It asks before one leaves it, and that one can do anything your account can.',
     autos: 'Its commands run in its own sandbox. One that leaves it can do anything your account can.',
     unprotected: 'Codex holds its own commands in its sandbox. A command that you allow runs outside it.',
   },
@@ -84,7 +84,7 @@ export const AGENTS = {
     picturesByConversation: true,
     // It took the smallest sizes that the check lets through for the sizes to use. The other two do not.
     advice: '- Television is watched from across a room and on phones. On the 1920 by 1080 picture, make names and headlines about 60 pixels or more, and the lines under them 34 or more. The size that the check lets through is the smallest that can be read, not a good one. Let a long text take a second line before it gets smaller. An opening, a closing screen and a list of results may fill the whole picture.',
-    asks: 'edits this project freely and searches the web. It asks before every command on this computer. One that you allow can do anything your account can.',
+    asks: 'makes and changes graphics in this project without a question and searches the web. It asks before every command on this computer. One that you allow can do anything your account can.',
     autos: 'Its commands run in its own sandbox. One that leaves it can do anything your account can.',
     unprotected: 'Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
   },

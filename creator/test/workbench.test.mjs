@@ -16,7 +16,7 @@ beforeEach(() => {
   checked = [];
 });
 afterEach(async () => {
-  await bench?.close();
+  await bench?.end();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -259,10 +259,10 @@ test('a message written after a stop goes out by itself, before what waited', as
   assert.deepEqual(later, []);
 });
 
-test('a message is not lost when its project is left just then, and a waiting one is sent by hand', async () => {
+test('a message is not lost when Creator is closed just then, and a waiting one is sent by hand', async () => {
   const id = await open({ checkAfter: 1 });
   const edit = bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
-  const left = bench.close();
+  const left = bench.end();
   await bench.send('Do not lose me').catch(() => {});
   await Promise.all([edit, left]);
   // The check after the edit has no project now. It comes when the project is opened again.
@@ -273,6 +273,53 @@ test('a message is not lost when its project is left just then, and a waiting on
   await bench.sendWaiting(later[0].id);
   const view = await bench.view();
   assert.deepEqual([view.later, view.entries.findLast(({ type }) => type === 'person').text], [[], 'Do not lose me']);
+});
+
+test('an agent works on while the person looks at the list or at another project, and the list tells how it went', async () => {
+  const id = await open();
+  const outside = path.join(root, 'outside.txt');
+  const sent = bench.send(`Write hello into the file ${outside}. It is outside`);
+  await bench.close();
+  const work = async () => (await bench.view()).projects.find((one) => one.id === id).work;
+  await until(async () => await work() === 'waiting');
+  await bench.create('Second');
+  await bench.send('Hello');
+  const second = await bench.view();
+  assert.deepEqual([second.project.name, second.entries.at(-1).end, second.runs.map(({ name, work, here }) => [name, work, here])], ['Second', 'end_turn', [['Evening news', 'waiting', false], ['Second', null, true]]]);
+  await bench.open(id);
+  const { waiting, state } = await bench.view();
+  assert.equal(state, 'waiting');
+  bench.answer(waiting[0], 'allow');
+  await bench.close();
+  await sent;
+  await until(async () => await work() === 'done');
+  assert.ok(fs.existsSync(outside));
+  // Seen now, so it is no news any more.
+  await bench.open(id);
+  assert.equal((await bench.view()).entries.at(-1).end, 'end_turn');
+  await bench.close();
+  assert.equal(await work(), null);
+});
+
+test('a message sent just before the project is left goes out, and what waits behind it too', async () => {
+  const id = await open();
+  const sent = [bench.send('One'), bench.send('Two')];
+  await bench.close();
+  await Promise.all(sent);
+  await bench.open(id);
+  const { entries, later } = await bench.view();
+  assert.deepEqual([entries.filter(({ type }) => type === 'person').map(({ text }) => text), later], [['One', 'Two'], []]);
+});
+
+test('a project that is taken off the list lets its agent go', async () => {
+  const id = await open();
+  const sent = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.close();
+  await bench.removeProject(id);
+  await sent;
+  const { projects, runs } = await bench.view();
+  assert.deepEqual([projects, runs], [[], []]);
 });
 
 test('a model is chosen for a project, and the agent keeps its own elsewhere', async () => {

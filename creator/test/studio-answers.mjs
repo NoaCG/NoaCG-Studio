@@ -4,7 +4,7 @@
 // Any other name is a new production.
 import fs from 'node:fs';
 import path from 'node:path';
-import { answerOf, Studio } from '../src/studio.mjs';
+import { Studio } from '../src/studio.mjs';
 
 export const THERE = 'Late show';
 export const LIVE = 'Live show';
@@ -16,8 +16,6 @@ export function studioAnswers(root) {
   return new Studio({
     scratch: path.join(root, 'data', 'studio'),
     answer: async ([command, ...args], { onLine } = {}) => {
-      // It needs no Studio.
-      if (command === 'pack') return answerOf([command, ...args]);
       if (command === 'whoami') return { ok: true, loggedIn: signedIn };
       if (command === 'login') { onLine('https://noacg.studio/app?agent=1'); signedIn = true; return { ok: true }; }
       if (command === 'productions') return args.length ? { ok: true, production: { graphics: [{ name: 'lower-third', fields: [{ id: 'f0', title: 'Name' }, { id: 'f9', title: 'Company' }] }] } } : { ok: true, productions: [{ name: 'Morning show', published: false }] };
