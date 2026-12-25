@@ -31,7 +31,8 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   // A button of the graphic that adds one to a score, as a machine would declare it.
   const goal = { event: 'goal', label: 'Goal', payload: [], adjust: { s1: 1 } };
   const fresh = { event: 'new', label: 'New game', payload: [], set: { s2: '0' } };
-  const withGoal = html.replace('"events":[]', `"events":${JSON.stringify([goal, fresh])}`).replace('"sections":[]', '"sections":[["Actions",[{"event":"goal","label":"Goal"},{"event":"new","label":"New game"}]]]');
+  const line = { event: 'line', label: 'Add line', payload: [], add: { f9: 'f0' } };
+  const withGoal = html.replace('"events":[]', `"events":${JSON.stringify([goal, fresh, line])}`).replace('"sections":[]', '"sections":[["Actions",[{"event":"goal","label":"Goal"},{"event":"new","label":"New game"},{"event":"line","label":"Add line"}]]]');
   expect(withGoal).not.toBe(html);
   const origin = 'http://field-table.local';
   const panel = await context.newPage();
@@ -129,6 +130,14 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   await list.getByLabel('Home, row 1').fill('F');
   await panel.getByRole('button', { name: '✎ Update' }).click();
   expect((await sent()).at(-1)!.data).toMatchObject({ f9: 'F |  | ', n2: 'Bo' });
+  // A button adds its line to the list air has, and what is typed and not sent stays in the box.
+  await panel.locator('#live').uncheck();
+  await list.getByLabel('Home, row 2').fill('New');
+  await panel.getByRole('button', { name: '⚡ Add line' }).click();
+  expect((await sent()).at(-1)).toMatchObject({ payload: { f9: 'F |  | \nTonight' } });
+  await expect(list.getByLabel('Home, row 2')).toHaveValue('Tonight');
+  await expect(list.getByLabel('Home, row 3')).toHaveValue('New');
+  await expect(list.locator('tbody tr')).toHaveCount(4);
 });
 
 test('the cue editor: Clear all empties the table and airs on Update alone', async ({ page }) => {
@@ -191,12 +200,10 @@ test('the cue editor: a list box as a table, pasted into from a spreadsheet', as
   await expect(list.getByLabel('Away, row 3')).toHaveValue('Flo');
   await expect(list.getByLabel('Home, row 4')).toHaveValue('F G');
   // Tab goes on to the next box of a row that has just been emptied under an empty one.
-  for (const cell of ['Home, row 4', 'Home, row 3', 'Away, row 3']) await list.getByLabel(cell).fill('');
-  await list.getByLabel('Home, row 4').fill('x');
-  await list.getByLabel('Home, row 4').fill('');
+  for (const cell of ['Home, row 4', 'Home, row 2', 'Score, row 2', 'Away, row 2', 'Away, row 3', 'Home, row 3']) await list.getByLabel(cell).fill('');
   await page.keyboard.press('Tab');
   await page.keyboard.type('9');
-  await expect(list.getByLabel('Score, row 4')).toHaveValue('9');
+  await expect(list.getByLabel('Score, row 3')).toHaveValue('9');
 });
 
 test('the exported controller: Clear all stages, another page’s send does not refill it, and Update airs it', async ({ page, context }) => {

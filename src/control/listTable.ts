@@ -72,7 +72,7 @@ export function listEdits(columns: number) {
     if (!kinds.some((kind, i) => kind !== '' && kinds.indexOf(kind) !== i)) return '';
     return textOf(lines.map((line) => {
       const name = cellsOf(line)[0];
-      return name === '' || heading(line) ? line : [name].concat(Array(columns - 1).fill('')).join(' | ');
+      return heading(line) ? line : name === '' ? '' : [name].concat(Array(columns - 1).fill('')).join(' | ');
     }));
   };
   return {

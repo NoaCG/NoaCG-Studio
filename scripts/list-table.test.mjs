@@ -76,6 +76,7 @@ for (const [name, make] of [['the module', listEdits], ['the page script', page(
     assert.equal(e.emptied('Arsenal | 3 | Bo\nArsenal | 1 | Di'), '');
     assert.equal(e.emptied('# Day 1\nAnn | 3 | Bo\n# Day 2\nCy | 1 | Di'), '');
     assert.equal(e.emptied('# Day 1\nM 1 | 3 | Bo\nM 2 | 1 | Di'), '# Day 1\nM 1 |  | \nM 2 |  | ');
+    assert.equal(e.emptied('QF 1 | Ann | 3\n | Bo | 2\nQF 2 | Cy | 3\n | Di | 1'), 'QF 1 |  | \n\nQF 2 |  | ');
     assert.equal(e.emptied(''), '');
   });
   test(`${name}: Undo gives a list back with what was typed since, never one row's score beside another's name`, () => {

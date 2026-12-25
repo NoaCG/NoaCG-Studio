@@ -975,8 +975,11 @@ GRAPHICS.forEach(function (g) {
       payload = payload || {};
       payload[key] = value;
       // Rows typed in an emptied list and not sent yet stay in its box, staged.
-      var typed = lists[key] && cleared[key] !== undefined && state[key] !== lastSent[key] && takenList(lists[key], cleared[key], state[key]) === state[key];
-      state[key] = typed ? restoredList(lists[key], value, state[key]) : value;
+      if (lists[key] && cleared[key] !== undefined && takenList(lists[key], cleared[key], state[key]) === state[key]) {
+        var aired = String(lastSent[key]).split('\\n');
+        var typed = String(state[key]).split('\\n').filter(function (line) { return aired.indexOf(line) === -1; });
+        state[key] = typed.length > 0 ? restoredList(lists[key], value, typed.join('\\n')) : value;
+      } else state[key] = value;
       delete cleared[key];
       if (repaint[key]) repaint[key]();
     }
