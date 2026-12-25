@@ -143,7 +143,11 @@ export async function start(options = {}) {
       cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: 'It stopped answering, for example because its code never comes to an end.' }))],
     };
   };
-  const watch = new Watch({ frames: () => webContents.mainFrame.frames, graphics: () => bench.graphics, onChange: tell });
+  const watch = new Watch({
+    frames: () => webContents.mainFrame.frames, graphics: () => bench.graphics, onChange: tell,
+    // The window has a process apart from every graphic. Were it ever the same one, a hung graphic is the smaller harm.
+    end: (pid) => { if (pid !== webContents.mainFrame.osProcessId) process.kill(pid); },
+  });
   void watch.run();
 
   const pages = () => webContents.mainFrame.frames.filter(living);

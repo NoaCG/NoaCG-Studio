@@ -227,8 +227,11 @@ try {
     if (await window.locator('#needed #agents').count()) await window.keyboard.press('Escape');
     const pressed = Date.now();
     await part.click();
-    const gone = await window.locator('#agents .row:has-text("Claude Code"):has-text("one more part")').waitFor({ state: 'detached', timeout: 150_000 }).then(() => true, () => false);
-    note(`- "Get it" beside Claude Code: ${gone ? `ready after ${Math.round((Date.now() - pressed) / 1000)} s` : 'NOT ready after 150 s'}. The row says: ${(await window.locator('#agents .row:has-text("Claude Code")').innerText()).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('the part for Claude Code')})`);
+    // Its row names what went wrong, so only the program knows whether the part is there.
+    const there = async () => !(await view()).agents.find((one) => one.id === id).part;
+    let gone = await there();
+    for (let left = 150; left && !gone && !await window.locator('#agents button:has-text("Try again")').count(); left -= 1) { await wait(1); gone = await there(); }
+    note(`- "Get it" beside Claude Code: ${gone ? `ready after ${Math.round((Date.now() - pressed) / 1000)} s` : 'NOT READY'}. The row says: ${(await window.locator('#agents .row:has-text("Claude Code")').innerText()).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('the part for Claude Code')})`);
   }
   if (await window.locator('#options[open]').count()) await window.keyboard.press('Escape');
   await act('agent', id);

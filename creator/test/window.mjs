@@ -113,9 +113,9 @@ const say = async (text) => { await until(async () => (await view()).state, 'idl
 const view = () => window.evaluate(() => window.creator.do('view'));
 const graphicFrame = () => window.frameLocator('#picture iframe');
 const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
-const until = async (what, wanted) => {
+const until = async (what, wanted, seconds = 25) => {
   let now;
-  for (const end = Date.now() + 25_000; Date.now() < end;) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
     now = await what().catch((error) => error.message);
     if (now === wanted) return;
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -743,11 +743,18 @@ try {
   const page = path.join(root, 'documents', here.project.name, ...['name', 'entry'].map((part) => here.graphics.find(({ title }) => title === 'Strap')[part]));
   const good = fs.readFileSync(page, 'utf8');
   fs.writeFileSync(page, good.replace('</body>', '<script>setTimeout(() => { for (;;); }, 300);</script></body>'));
-  // Playwright takes the end of the graphic's process for the end of the page, so this comes last.
-  for (let left = 120; left && !(await view().catch(() => null))?.cannot.length; left -= 1) await new Promise((resolve) => { setTimeout(resolve, 500); });
-  await window.waitForSelector('#strip .broken:has-text("Cannot be shown")');
-  assert.deepEqual((await view()).graphics.map(({ title }) => title), ['Reporter', 'Reporter upright']);
-  await see('4d stuck');
+  // Playwright takes the end of the graphic's process for the end of the page, and gives up what it waits
+  // for at that moment. So this comes last, and every look can be repeated.
+  await until(async () => (await view()).cannot.map(({ name }) => name).join(), here.graphics.find(({ title }) => title === 'Strap').name, 60);
+  await until(() => window.locator('#strip .broken:has-text("Cannot be shown")').count(), 1);
+  await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Reporter,Reporter upright');
+  await see('4d stuck').catch(() => see('4d stuck'));
+  // The program itself knows better whether its window is well, and that no graphic shares its process.
+  assert.deepEqual(await app.evaluate(async ({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows().find((one) => one.isVisible());
+    const graphics = webContents.mainFrame.frames.filter((frame) => { try { return frame.url.startsWith('http://127.0.0.1'); } catch { return false; } });
+    return [webContents.isCrashed(), await webContents.mainFrame.executeJavaScript('document.querySelectorAll("#strip .broken").length'), graphics.length > 0, graphics.some((frame) => frame.osProcessId === webContents.mainFrame.osProcessId)];
+  }), [false, 1, true, false]);
   fs.writeFileSync(page, good);
   await until(async () => (await view()).graphics.length, 3);
   await until(() => window.locator('#strip .broken').count(), 0);
