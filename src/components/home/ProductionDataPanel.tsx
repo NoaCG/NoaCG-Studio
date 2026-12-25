@@ -514,11 +514,12 @@ function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, ro
     const fields = follows.filter((p) => p.graphic === graphic);
     return { graphic, of: fields.length, arrive: fields.filter((p) => byPath.has(p.path)).length };
   });
-  // One table, of the first graphic whose titles name one; every other value is a row under it.
+  // One table, of the first graphic whose titles name one; every other value is a row under it. A value
+  // of several lines is a row too: a cell is one line, and an edit there would join them.
   const tables = graphics.flatMap(({ graphic }) => {
     const bound = show.bindings?.[graphic] ?? {};
     const fields = fieldDescriptors(show.graphics.find((g) => g.name === graphic)?.template.fields ?? [], { includeHidden: true });
-    const table = fieldTable(fields.filter((d) => byPath.has(bound[d.key]) && d.kind !== 'lines'));
+    const table = fieldTable(fields.filter((d) => d.kind !== 'lines' && byPath.get(bound[d.key])?.text.includes('\n') === false));
     return table ? [{ table, bound, label: (key: string) => fields.find((d) => d.key === key)?.label ?? key }] : [];
   });
   const shown = tables[0];

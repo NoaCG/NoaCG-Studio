@@ -227,7 +227,7 @@ test('Data opens on an overview of sources and values in the one vocabulary, and
 test('Fill more graphics connects the ones a sheet names, and one on air only when it is ticked', async ({ page }) => {
   test.setTimeout(60_000);
   await page.context().route(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[^/]+\/export/, (route) =>
-    route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\nTitle,Editor\n' }),
+    route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\nTitle,Editor\nPlayer 1: name,Bo\nPlayer 1: club,"Home\nAway"\nPlayer 2: name,Cy\nPlayer 2: club,HIFK\nPlayer 3: name,Di\nPlayer 3: club,TPS\n' }),
   );
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const id = await openProductionWithCurrent(page, 'Fill Night');
@@ -280,4 +280,24 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Expert too.');
   await expect(data.getByTestId('data-fill-more')).toHaveCount(0);
   await expect(air).toContainText('Ann Lee');
+
+  // A graphic whose titles name rows and columns shows its values as that table. A value of two lines
+  // is not a cell of it: a one-line box would join them, and send that on air at the next edit.
+  await page.evaluate(async (showId) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = shows.loadShows().find((s) => s.id === showId)!;
+    const { template } = show.graphics[0];
+    const titles = [1, 2, 3].flatMap((n) => [`Player ${n}: name`, `Player ${n}: club`]);
+    shows.addGraphicToShow(showId, { ...template, name: 'Board', fields: titles.map((title, n) => ({ field: `f${n}`, ftype: 'textfield' as const, title, value: '' })) });
+    await commitDurableWrites();
+  }, id);
+  await data.getByTestId('data-fill-more').click();
+  await expect(list.locator('label').filter({ hasText: 'Board' })).toContainText('6 of 6 fields');
+  await list.getByTestId('data-fill').click();
+  await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Board too.');
+  const values = data.getByTestId('data-source-values');
+  await expect(values.locator('table').getByLabel('Player 2: club')).toHaveValue('HIFK');
+  await expect(values.locator('table').getByLabel('Player 1: club')).toHaveCount(0);
+  await expect(values.getByTestId(/^data-item-sheet\..*\.Player 1: club$/).getByTestId('data-item-value')).toHaveText('2 lines: Home … · edit it in the Sheet');
 });
