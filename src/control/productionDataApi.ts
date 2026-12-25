@@ -25,7 +25,7 @@
 // capability the operator does not already have.
 
 import { showFetch } from '../backend/practiceGuard';
-import { getSupabase, NO_SESSION, sessionState } from '../backend/supabase';
+import { getSupabase, hasSession, NO_SESSION, sessionState } from '../backend/supabase';
 import { boundPressFailure, rpcFailure, type BoundPressFailure } from './failedSends';
 import type { PathWrite } from '../model/productionData';
 
@@ -223,7 +223,8 @@ function isRestoreChoice(value: unknown): value is RestoreBranchChoice {
  *  published, or a database that has not run 0100 yet (the card then offers no Pause). */
 export async function readAnotherSystem(showId: string): Promise<AnotherSystemState | null> {
   const sb = await getSupabase();
-  if (!sb) return null;
+  // Granted to accounts only: signed out, the server would refuse it and log an error (#2800).
+  if (!sb || !(await hasSession(sb))) return null;
   const { data, error } = await sb.from('control_shows').select('data_paused, data_received_at').eq('id', showId).maybeSingle();
   if (error || !data) return null;
   const row = data as { data_paused: boolean | null; data_received_at: string | null };

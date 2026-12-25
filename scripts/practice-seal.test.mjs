@@ -140,7 +140,7 @@ const ELSEWHERE = [
   'src/assets/graphicSound.ts', 'src/assets/graphicSoundRuntime.ts', 'src/assets/graphicSoundRuntimeV1.ts', 'src/assets/lottie.min.js', 'src/assets/soundBridge.ts',
   'src/control/controlPanelHtml.ts', 'src/control/hostedReceiver.ts', 'src/control/liveData.ts', 'src/control/localReceiver.ts',
   'src/control/matchClockPageJs.ts', 'src/control/productionControllerHtml.ts', 'src/control/receiverScript.ts',
-  'src/export/local-relay/relay.ps1', 'src/export/local-relay/relay.py', 'src/export/localControl.ts', 'src/export/onAirGuide.ts',
+  'src/export/dataFile.ts', 'src/export/local-relay/relay.ps1', 'src/export/local-relay/relay.py', 'src/export/localControl.ts', 'src/export/onAirGuide.ts',
   'src/export/showExport.ts', 'src/export/targets/htmlOverlay.ts', 'src/export/targets/ograf.ts', 'src/render/runtimeScript.ts',
   'src/validation/networkGuard.ts', 'src/validation/templateBench.ts',
 ];

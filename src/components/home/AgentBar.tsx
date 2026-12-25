@@ -6,6 +6,7 @@ import { createAgentSession, type AgentSession, type AgentView } from '../../con
 import { tabPageId } from '../../control/panelRelay';
 import { workerInterval } from '../../control/workerTicker';
 import { pageLocal } from '../../model/practicePage';
+import { plainCell } from '../../model/csv';
 import { useModalGate } from '../spaceKey';
 
 /**
@@ -169,8 +170,7 @@ export function AgentBar({ pass }: { pass: AgentPass }) {
   );
 }
 
-/** A spreadsheet reads a cell that starts like this as a formula. */
-const cell = (value: string) => `"${(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
+const cell = (value: string) => `"${plainCell(value).replace(/"/g, '""')}"`;
 
 function recordCsv(passes: AgentRecordPass[]): string {
   const rows = passes.flatMap((p) =>

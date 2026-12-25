@@ -29,8 +29,9 @@ const SEND_BYTES_PER_MS = 32;
  * follows keeps `NO_ANSWER_MS` for each silence, so a slow link still gets its megabytes.
  */
 export const RESOLVE_FIRST_BYTE_MS = 25_000;
-/** The resolve's reads, by path: the ones Prepare for Live and the output's boot wait on. */
-const RESOLVE_PATH = /^\/rest\/v1\/rpc\/control_output_(resolve|by_slug)$/;
+/** The reads something waits on, by path: Prepare for Live and the output's boot on the resolve's, and
+ *  every later read of a message inbox on the one under way (audience/inboxReader.ts). */
+const RESOLVE_PATH = /^\/rest\/v1\/rpc\/(control_output_(resolve|by_slug)|audience_changes)$/;
 
 /** What a request ended by that limit fails with, wherever it shows up in a longer message. */
 export const NOT_ANSWERED = 'The cloud did not answer.';

@@ -592,6 +592,9 @@ export interface Show {
    *  (docs/AUDIO_TIMELINE_LOUDNESS_PLAN.md §3.5). Absent = -23 (EBU R128). Changing it changes no
    *  level already set; Normalize all applies it. */
   loudnessTarget?: number;
+  /** ADDITIVE OPTIONAL (#974). Warn once Another system has sent nothing for this long, in ms
+   *  (control/feedQuiet.ts). Absent = never. It decides a warning alone, never what is on air. */
+  feedQuietMs?: number;
   /** THE OBS SCENES SWITCH (docs/work-specs/obs-scenes/spec.md D1, OS1a R2): folders may be OBS
    *  scenes, and a publish carries them (control/hostedControl.ts `OutputPayload.scenes`).
    *  ADDITIVE OPTIONAL: absent = off, and nothing about scenes shows or publishes. */
@@ -4222,6 +4225,16 @@ export function setShowLoudnessTarget(showId: string, target: number | null): Sh
     if ((show.loudnessTarget ?? null) === target) return false;
     if (target === null) delete show.loudnessTarget;
     else show.loudnessTarget = target;
+    return true;
+  });
+}
+
+/** How long Another system may be quiet before the warning; null for never. */
+export function setFeedQuiet(showId: string, ms: number | null): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if ((show.feedQuietMs ?? null) === ms) return false;
+    if (ms === null) delete show.feedQuietMs;
+    else show.feedQuietMs = ms;
     return true;
   });
 }

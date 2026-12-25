@@ -1980,7 +1980,7 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'File Show');
   // European Excel's CSV: a BOM and semicolons.
-  await saveLocalFile(page, '\uFEFFName;Value\nName;Ann Lee\nRole;Editor\n');
+  await saveLocalFile(page, '\uFEFFName;Value\nName;Ann Lee\nTitle;Editor\n');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
 
   // One pick: read, matched and linked, as the Sheet's one button does.
@@ -2001,19 +2001,21 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   await expect(card.locator('body')).toContainText('Ann Lee', { timeout: 12_000 });
   const stage = page.locator('[data-testid="program-stage"] [data-plays], [data-testid="program-stage"][data-plays]').first();
   const plays = await stage.getAttribute('data-plays');
-  await saveLocalFile(page, 'Name;Value\nName;Cy Dale\nRole;Editor\n');
+  await saveLocalFile(page, 'Name;Value\nName;Cy Dale\nTitle;Editor\n');
   await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
   expect(await stage.getAttribute('data-plays')).toBe(plays);
-  // A formula that failed holds its field and marks the cue, never airs (#4121).
-  await saveLocalFile(page, 'Name;Value\nName;#DIV/0!\nRole;Editor\n');
+  // A formula that failed never airs and marks the cue (#4121). Its field holds, and so does the one
+  // below that it had filled and left empty (#4316).
+  await saveLocalFile(page, 'Name;Value\nName;#DIV/0!\nTitle;\n');
   await expect(page.getByTestId('cue-data-mark')).toHaveAttribute('aria-label', 'Data problem: results.csv', { timeout: 12_000 });
   await expect(card.locator('body')).toContainText('Cy Dale');
+  await expect(card.locator('body')).toContainText('Editor');
 
   // Chrome asks again: the line says so with one click, the value holds, and Allow reads on.
   await page.evaluate(() => localStorage.setItem('e2e-file-permission', 'prompt'));
   const ask = line.getByTestId('source-file-ask');
   await expect(ask).toHaveText('Allow reading results.csv', { timeout: 12_000 });
-  await saveLocalFile(page, 'Name;Value\nName;Di Fox\nRole;Editor\n');
+  await saveLocalFile(page, 'Name;Value\nName;Di Fox\nTitle;Editor\n');
   await expect(card.locator('body')).toContainText('Cy Dale');
   await ask.click();
   await expect(card.locator('body')).toContainText('Di Fox', { timeout: 12_000 });

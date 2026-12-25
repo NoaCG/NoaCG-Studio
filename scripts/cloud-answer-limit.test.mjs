@@ -319,10 +319,10 @@ const passFor = (timers, ms) => {
   for (const [id, t] of [...timers]) if (t.ms <= ms) { timers.delete(id); t.fn(); }
 };
 
-test("the output's payload resolve gives up at the first-byte bound, while other reads keep the minute and more (#1063)", async () => {
+test("the output's payload resolve and the message inbox give up at the first-byte bound, while other reads keep the minute and more (#1063)", async () => {
   const { RESOLVE_FIRST_BYTE_MS } = await clientExports();
   assert.ok(RESOLVE_FIRST_BYTE_MS >= 15_000 && RESOLVE_FIRST_BYTE_MS <= 30_000, 'past the server’s own limits, well short of the minute');
-  for (const fn of ['control_output_resolve', 'control_output_by_slug']) {
+  for (const fn of ['control_output_resolve', 'control_output_by_slug', 'audience_changes']) {
     const { fetch, timers } = await clientFetch();
     const answer = fetch(`https://cloud.invalid/rest/v1/rpc/${fn}`, { method: 'POST', body: '{"p_output_slug":"s"}' });
     passFor(timers, RESOLVE_FIRST_BYTE_MS + 1);

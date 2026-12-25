@@ -36,6 +36,7 @@ import {
   type SheetRead,
   type WorkbookSheets,
   type SourceStatusStore,
+  type Cell,
   type NoValueCell,
 } from '../../control/sheetSource';
 import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../../control/feedSource';
@@ -204,9 +205,9 @@ function CueConnectedLine({ production, source, store, onDisconnect }: { product
  *  or Another system, which has nothing to read: its paths are offered from the fields (C5); or a
  *  connector's JSON sample (E5.2), read for the review and never applied. */
 type ConnectRead =
-  | { link: SheetLink; rows: string[][]; noValue?: NoValueCell[] }
+  | { link: SheetLink; rows: string[][]; noValue?: NoValueCell[]; blanks?: undefined }
   | { feed: string; rows: string[][] }
-  | { file: LocalFile; rows: string[][]; noValue?: NoValueCell[]; workbook?: WorkbookSheets }
+  | { file: LocalFile; rows: string[][]; noValue?: NoValueCell[]; blanks?: Cell[]; workbook?: WorkbookSheets }
   | { api: true }
   /** `file`: read from a file on this computer, not from an address. */
   | { json: string; sample: unknown; via?: 'agent' | 'hosted'; file?: LocalFile }
@@ -298,7 +299,8 @@ function CueConnectReview({
   const shape = reuse?.kind === 'sheet' || reuse?.kind === 'file' ? reuse.config.shape : sheetShapeFor(poolGraphic);
   const id = reuse?.id ?? sourceId;
   const rows = read && 'rows' in read ? read.rows : null;
-  const content = rows ? sheetContent(shape, rows, read && 'noValue' in read ? read.noValue : undefined) : null;
+  const flaws = read && 'noValue' in read ? read : null;
+  const content = rows ? sheetContent(shape, rows, flaws?.noValue, flaws?.blanks) : null;
   /** A new workbook's sheets, to choose from. A linked one keeps its sheet: another is another source. */
   const sheets = !reuse && read && 'workbook' in read && read.workbook ? { file: read.file, workbook: read.workbook } : null;
   /** A text file with nothing in it offers its value all the same, an empty one. */
@@ -542,7 +544,7 @@ function CueConnectReview({
     setChoices({});
     const workbook = 'workbook' in answer ? answer.workbook : undefined;
     if (answer.ok && 'payload' in answer) setRead({ json: file.name, sample: answer.payload, file });
-    else if (answer.ok) setRead({ file, rows: answer.rows, noValue: answer.noValue, workbook });
+    else if (answer.ok) setRead({ file, rows: answer.rows, noValue: answer.noValue, blanks: answer.blanks, workbook });
     else setRead({ error: answer.error, fix: answer.fix, ...(workbook ? { file, workbook } : {}) });
     // Two sheets of one workbook are two sources: each is named after its own.
     if (file.sheet === null && workbook && workbook.sheets.length > 1) setLabel((l) => (l === file.name ? sheetLabel(file.name, workbook.sheet) : l));
