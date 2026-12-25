@@ -864,6 +864,124 @@ var pressWrote = {};
 var typedHere = {};
 function sentTyped(id, data) {
   for (var k in typedHere[id] || {}) if (String((drafts[id] || {})[k]) === data[k]) delete typedHere[id][k];
+  keepTyped(id);
+}
+// WHAT WAS TYPED OUTLIVES THE PAGE (#4341): names typed before the show survive a reload and a
+// restart of the launcher. This browser keeps each value typed here, per package folder (the
+// relay's word for it), as { value, from, olds, log, row, unsent }:
+//   from       the prepared value it stood for: a new export that prepares the field differently wins;
+//   log, row   what it was typed after (log 0: before anything was sent): another value sent for the
+//              cue since then wins (judgeTyped);
+//   olds       what the cue held until then, which another page may send once more with the rest of it.
+// Only words are carried into a new show: a number, the clock, a choice and whatever a button of the
+// graphic moves are the STATE of the show they were typed in (#4158).
+var byHand = {};       // cueId -> field -> the entry of the value typed here
+var typedStore = null; // the key, once the relay has named its folder
+function isShowState(g, c) {
+  return c.kind === 'number' || (c.options || []).length > 0 || !!(g.clock && g.clock.field === c.key) || g.events.some(function (e) {
+    return [e.adjust, e.set, e.add, e.remove].some(function (moves) { return !!moves && has(moves, c.key); });
+  });
+}
+function readTyped() {
+  try { return JSON.parse(localStorage.getItem(typedStore) || '{}') || {}; } catch (e) { return {}; }
+}
+function noteTyped(cue, key, value, before) {
+  var mine = byHand[cue.id] || (byHand[cue.id] = {});
+  var was = mine[key];
+  var olds = was && (typedHere[cue.id] || {})[key] ? was.olds.slice(0, 1) : [before];
+  // A send of this page that the log has not shown yet is older than what is typed after it.
+  (wholeSent[cue.id] || []).slice(-3).forEach(function (w) { if (has(w.data, key)) olds.push(String(w.data[key])); });
+  // What another page put on air while this was being typed is older than the typing too.
+  var onAir = sentTo(cue.graphic, cue.id);
+  if (pgmLive[cue.graphic] === cue.id && has(onAir, key)) olds.push(plainValue(cue.graphic, key, onAir[key]));
+  mine[key] = { value: String(value), from: preparedValue(cue, key), olds: olds, log: logId, row: cursor, unsent: true };
+}
+// Another controller window writes here too, so the store is read again each time, and an entry
+// that is no longer this page's is left as it is: only the field typed just now replaces one (true:
+// every field typed here).
+function keepTyped(id, typedNow) {
+  if (!typedStore || !byHand[id]) return;
+  var all = readTyped();
+  var before = JSON.stringify(all);
+  var kept = all[id] || (all[id] = {});
+  for (var k in byHand[id]) {
+    var mine = byHand[id][k];
+    if (typedNow !== true && k !== typedNow && !(kept[k] && kept[k].value === mine.value)) { delete byHand[id][k]; continue; }
+    if (String((drafts[id] || {})[k]) !== mine.value) { delete byHand[id][k]; delete kept[k]; continue; }
+    mine.unsent = !!(typedHere[id] || {})[k];
+    kept[k] = mine;
+  }
+  var after = JSON.stringify(all);
+  if (after === before) return;
+  try { localStorage.setItem(typedStore, after); } catch (e) { /* full, or refused: it lasts as long as the page */ }
+}
+// The first row names the log of a show that had none; a new show's log is never put on older values.
+function nameLog(log) {
+  var first = !logId;
+  logId = log;
+  typedBack.forEach(function (t) { t.after = 0; });   // another log counts from its own first row
+  if (!first) return;
+  for (var id in byHand) {
+    for (var k in byHand[id]) if (!byHand[id][k].log) byHand[id][k].log = log;
+    keepTyped(id);
+  }
+}
+var typedBack = [];   // the restored values, judged against the log from then on
+function restoreTyped(folder) {
+  typedStore = 'noacg.controller.typed.' + (folder || '');
+  var all = readTyped();
+  PAYLOAD.cues.forEach(function (cue) {
+    // Typed before the relay answered: after everything it has.
+    for (var early in byHand[cue.id] || {}) { byHand[cue.id][early].log = logId; byHand[cue.id][early].row = cursor; }
+    keepTyped(cue.id, true);
+    var g = graphicByName(cue.graphic);
+    var back = {};
+    (g ? g.controls : []).forEach(function (c) {
+      var was = has(all, cue.id) && all[cue.id][c.key];
+      if (!was || typeof was.value !== 'string' || was.from !== preparedValue(cue, c.key)) return;
+      if (has(drafts[cue.id] || {}, c.key)) return;   // typed again already
+      if (was.log && was.log !== logId && isShowState(g, c)) return;
+      if ((c.options || []).length && !c.options.some(function (o) { return (o.value !== undefined ? o.value : o) === was.value; })) return;
+      back[c.key] = was.value;
+      (drafts[cue.id] || (drafts[cue.id] = {}))[c.key] = was.value;
+      (byHand[cue.id] || (byHand[cue.id] = {}))[c.key] = was;
+      if (was.unsent) (typedHere[cue.id] || (typedHere[cue.id] = {}))[c.key] = true;
+      typedBack.push({ cue: cue, key: c.key, entry: was, after: was.log === logId ? was.row : 0, met: false, gone: false });
+      if (!was.log) { was.log = logId; was.row = 0; }
+    });
+    keepTyped(cue.id);
+    if (editorCueId === cue.id) repaintFields(cue, back);
+  });
+}
+// One program row, folded in already: does air now hold another value for a restored field? One of
+// its old values sent again with the rest of a cue is not another, until the typed one has aired.
+function judgeTyped(air, row) {
+  var data = row.stream === 'preview' ? null : programData(row.msg || {});
+  if (!data) return;
+  var id = row.msg.cue || air.pgm[row.graphic];
+  typedBack.forEach(function (t) {
+    if (t.cue.id !== id || t.cue.graphic !== row.graphic || row.id <= t.after || !has(data, t.key)) return;
+    var value = plainValue(row.graphic, t.key, String(data[t.key]));
+    if (value === t.entry.value) { t.met = true; t.gone = false; }
+    else if (t.met || t.entry.olds.indexOf(value) === -1) t.gone = true;
+  });
+}
+function dropReplaced() {
+  typedBack = typedBack.filter(function (t) {
+    var id = t.cue.id;
+    var draft = drafts[id] || {};
+    var now = (byHand[id] || {})[t.key];
+    // Typed or pressed again here since. No entry at all: another window has typed over it.
+    if (String(draft[t.key]) !== t.entry.value || (now && now !== t.entry)) return false;
+    if (!t.gone) return true;
+    delete draft[t.key];
+    if (typedHere[id]) delete typedHere[id][t.key];
+    keepTyped(id);
+    var back = {};
+    back[t.key] = true;
+    if (editorCueId === id) repaintFields(t.cue, back);
+    return false;
+  });
 }
 // cueId -> this page's Takes and ✎ Updates of the cue to program, oldest first, less those that
 // failed: each its number, the values it sent, and the draft and the press-written figures as they
@@ -1170,6 +1288,7 @@ function keepPressed(cue, pressed, stamp, was) {
     wrote[k] = figures[k];
     if (typedHere[cue.id]) delete typedHere[cue.id][k];
   }
+  keepTyped(cue.id);
   if (editorCueId === cue.id) repaintFields(cue, figures);
 }
 function repaintFields(cue, figures) {
@@ -1676,6 +1795,7 @@ function applyRow(row) {
   // The last this row leaves of the cue on the layer: an Out clears its values, a Take replaces them.
   if (row.stream !== 'preview' && (m.t === 'stop' || (m.t === 'update' && m.cue && m.cue !== pgmLive[row.graphic]))) followAir(row.graphic);
   noteRow(row);
+  if (!bootLog && typedBack.length) { judgeTyped({ pgm: pgmLive }, row); dropReplaced(); }
   followClock(row);
   if (m.t !== 'cue') {
     if (m.t === 'update' || m.t === 'event') paintStack();
@@ -1701,6 +1821,7 @@ function readBoot(after, head) {
     followClock(row);
     bootLog.at = row.id;
     foldAir(bootLog.air, row);
+    judgeTyped(bootLog.air, row);
   }, function (at) {
     if (at < head) { setTimeout(function () { readBoot(at, head); }, 1000); return; }
     recoverAir();
@@ -1710,7 +1831,11 @@ function readBoot(after, head) {
 function recoverAir() {
   var boot = bootLog;
   bootLog = null;
-  boot.live.forEach(function (row) { if (row.id > boot.at) foldAir(boot.air, row); });
+  boot.live.forEach(function (row) {
+    if (row.id <= boot.at) return;
+    foldAir(boot.air, row);
+    judgeTyped(boot.air, row);
+  });
   rule.own(PAYLOAD.graphics.map(function (g) { return g.name; }), function () {
     for (var part in air) {
       for (var old in air[part]) delete air[part][old];
@@ -1720,6 +1845,7 @@ function recoverAir() {
       }
     }
   });
+  dropReplaced();
   followEvery();
   paint();
 }
@@ -1730,22 +1856,26 @@ function recoverAir() {
 // press that reached the log after its newer send of the field (rule.overtaken). Nor does what another
 // window sent for another cue, before it had read the Take here (sentFor, #4267). An imported clock's
 // field is the time the cue last sent: the wire holds the rest (withClocks). A cue off air keeps the
-// values it has: the prepared ones on a page just opened, as the log also holds earlier shows.
+// values it has: on a page just opened the prepared ones, as the log also holds earlier shows, and
+// what was typed in this browser (restoreTyped).
 var airMoved = false;   // a row was heard or a send answered since the cues last followed
 function followEvery() {
   if (bootLog) return;
   airMoved = false;
   for (var g in pgmLive) followAir(g);
 }
+// A value as a cue holds it: an imported clock's is the time the cue last sent.
+function plainValue(g, k, value) {
+  var clock = (graphicByName(g) || {}).clock;
+  if (!clock || !clock.events || k !== clock.field) return value;
+  var slots = clockSlots(value);
+  return slots ? slots.sent : clockPlain(value);
+}
 function followAir(g) {
   var cue = cueById(pgmLive[g]);
   if (bootLog || !cue) return;
   var clock = (graphicByName(g) || {}).clock;
-  var plain = function (k, value) {
-    if (!clock || !clock.events || k !== clock.field) return value;
-    var slots = clockSlots(value);
-    return slots ? slots.sent : clockPlain(value);
-  };
+  var plain = function (k, value) { return plainValue(g, k, value); };
   var aired = sentTo(g, cue.id);
   var draft = drafts[cue.id] || (drafts[cue.id] = {});
   var wrote = pressWrote[cue.id] || (pressWrote[cue.id] = {});
@@ -1760,6 +1890,7 @@ function followAir(g) {
     if (typed[k] || value === values[k] || rule.overtaken(g, k)) continue;
     kept[k] = draft[k] = wrote[k] = value;
   }
+  keepTyped(cue.id);
   if (editorCueId === cue.id) repaintFields(cue, kept);
 }
 // One read at a time: a slow answer beside a second read would apply the same rows twice. A read
@@ -1802,7 +1933,7 @@ function poll() {
       if (!data || !data.rows) return;
       var log = data.log || 0;
       var changed = (logId && log !== logId) || data.head < cursor;
-      logId = log;
+      if (log !== logId) nameLog(log);
       // Which clock row was followed last is counted in the old log's ids too.
       if (changed) { cursor = 0; clockRowAt = {}; return; }
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
@@ -2017,8 +2148,10 @@ function paintEditor() {
     // typed reached air letter by letter.
     var stage = function (val) {
       if (!drafts[cue.id]) drafts[cue.id] = {};
+      noteTyped(cue, c.key, val, cueValues(cue)[c.key]);
       drafts[cue.id][c.key] = val;
       (typedHere[cue.id] || (typedHere[cue.id] = {}))[c.key] = true;
+      keepTyped(cue.id, c.key);
       // Live-edit the PREVIEW: editing refreshes the PVW monitor without touching air. A cue
       // that is on both streams (the usual case after a Take) shows the staged version on PVW
       // and the aired one on PGM — which is what makes the pair worth having.
@@ -2187,6 +2320,7 @@ fetch('/relay/ping')
     relayOk = true;
     cursor = d.head || 0;
     logId = d.log || 0;
+    restoreTyped(d.folder);
     paint();
     readBoot(0, cursor);
     setTimeout(finishBootRead, 5000);
