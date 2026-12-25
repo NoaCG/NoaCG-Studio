@@ -1,5 +1,5 @@
-// covers: src/control/{fieldTable,fieldTablePageJs,controlPanelHtml,productionControllerHtml}.ts
-// covers: src/components/fields/FieldTable.tsx, src/components/home/CueEditor.tsx
+// covers: src/control/{fieldTable,fieldTablePageJs,listTable,controlPanelHtml,productionControllerHtml}.ts
+// covers: src/components/fields/{FieldTable,ListTable}.tsx, src/components/home/CueEditor.tsx
 // focus
 //
 // THE TABLE OF BOXES and its Clear all, on the three operator surfaces. The one promise that must
@@ -23,7 +23,7 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
       { field: `c${n}`, ftype: 'dropdown', title: `Match ${n}, home: kit`, value: 'red', items: [{ text: 'Red', value: 'red' }, { text: 'Blue', value: 'blue' }] },
     ];
     return renderControlPanelHtml(
-      { name: 'Results', js: '', html: '', assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Heading', value: 'Tonight' }, ...[1, 2, 3].flatMap(row)] } as never,
+      { name: 'Results', js: '', html: '', assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Heading', value: 'Tonight' }, { field: 'f9', ftype: 'textarea', title: 'Results (home | score | away)', value: 'Ann | 3 | Bo\nCy |  | Di' }, ...[1, 2, 3].flatMap(row)] } as never,
       null,
       {},
     );
@@ -56,7 +56,7 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   const first = panel.getByLabel('Match 1, home: name');
   const second = panel.getByLabel('Match 2, home: name');
   await expect(panel.locator('#live')).toBeChecked();
-  await panel.getByTestId('field-table-clear').click();
+  await table.getByTestId('field-table-clear').click();
   await expect(first).toHaveValue('');
   await expect(panel.getByLabel('Match 1, home: score')).toHaveValue('0');
   await expect(panel.getByLabel('Match 1, home: kit')).toContainText('Red');
@@ -71,34 +71,52 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   expect(await sent()).toEqual([{ t: 'event', event: 'goal', payload: { s1: '6' } }]);
 
   // Undo brings back what is still empty, and keeps what was typed.
-  await panel.getByTestId('field-table-undo').click();
+  await table.getByTestId('field-table-undo').click();
   await expect(second).toHaveValue('Team 2');
   await expect(first).toHaveValue('Ann');
   expect(await sent()).toHaveLength(1);
 
   // Two clears are one: the button still counts from air (6), and Undo gives everything back but
   // what was written in since, a nought set by a button too.
-  await panel.getByTestId('field-table-clear').click();
+  await table.getByTestId('field-table-clear').click();
   await first.fill('x');
-  await panel.getByTestId('field-table-clear').click();
+  await table.getByTestId('field-table-clear').click();
   await panel.getByRole('button', { name: '⚡ New game' }).click();
   await panel.getByRole('button', { name: '⚡ Goal' }).click();
   expect((await sent()).slice(1)).toEqual([
     { t: 'event', event: 'new', payload: { s2: '0' } },
     { t: 'event', event: 'goal', payload: { s1: '7' } },
   ]);
-  await panel.getByTestId('field-table-undo').click();
+  await table.getByTestId('field-table-undo').click();
   await expect(second).toHaveValue('Team 2');
   await expect(panel.getByLabel('Match 2, home: score')).toHaveValue('0');
   await expect(panel.getByLabel('Match 1, home: score')).toHaveValue('7');
 
   // Update is what puts an emptied table on air, whole, and Live goes on after it.
-  await panel.getByTestId('field-table-clear').click();
+  await table.getByTestId('field-table-clear').click();
   await panel.getByRole('button', { name: '✎ Update' }).click();
   expect((await sent()).map((m) => m.t)).toEqual(['event', 'event', 'event', 'update']);
   expect((await sent())[3].data).toMatchObject({ f0: 'Final', n1: '', n2: '', s1: '0', c1: 'red' });
   await second.fill('Bo');
   expect((await sent()).at(-1)!.data).toMatchObject({ n2: 'Bo' });
+
+  // A list whose title names its columns is a table as well, of the same text.
+  const list = panel.locator('.field[data-key="f9"]');
+  await expect(list.locator('thead th')).toHaveText(['Home', 'Score', 'Away']);
+  await list.getByLabel('Score, row 2').fill('1');
+  expect((await sent()).at(-1)!.data).toMatchObject({ f9: 'Ann | 3 | Bo\nCy | 1 | Di' });
+  await list.getByLabel('Home, row 3').pressSequentially('Eve Ek');
+  await expect(list.getByLabel('Home, row 3')).toBeFocused();
+  expect((await sent()).at(-1)!.data).toMatchObject({ f9: 'Ann | 3 | Bo\nCy | 1 | Di\nEve Ek |  | ' });
+  await list.getByLabel('Remove row 1').click();
+  expect((await sent()).at(-1)!.data).toMatchObject({ f9: 'Cy | 1 | Di\nEve Ek |  | ' });
+  const before = (await sent()).length;
+  await list.getByTestId('field-table-clear').click();
+  await expect(list.locator('tbody tr')).toHaveCount(1);
+  await list.getByLabel('Home, row 1').fill('F');
+  expect(await sent()).toHaveLength(before);
+  await panel.getByRole('button', { name: '✎ Update' }).click();
+  expect((await sent()).at(-1)!.data).toMatchObject({ f9: 'F |  | ', n2: 'Bo' });
 });
 
 test('the cue editor: Clear all empties the table and airs on Update alone', async ({ page }) => {
@@ -127,6 +145,40 @@ test('the cue editor: Clear all empties the table and airs on Update alone', asy
   await expect(air).not.toContainText('TUE');
 });
 
+test('the cue editor: a list box as a table, pasted into from a spreadsheet', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Forecast' });
+  await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { template } = useTemplateStore.getState();
+    const fields = template.fields.map((f) => (f.field === 'f0' ? { ...f, ftype: 'textarea' as const, title: 'Results (home | score | away)', value: 'Ann | 3 | Bo' } : f));
+    useTemplateStore.setState({ template: { ...template, fields } });
+  });
+  await openProductionWithCurrent(page, 'Results Night');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="House Forecast"]').locator('body');
+  await expect(air).toContainText('Ann | 3 | Bo');
+
+  const list = page.getByTestId('cue-field-f0');
+  await expect(list.locator('thead th')).toHaveText(['Home', 'Score', 'Away']);
+  await list.getByLabel('Home, row 2').evaluate((box) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Cy\t1\tDi\nEve\t\tFlo\n');
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(list.locator('tbody tr')).toHaveCount(4);
+  await page.getByTestId('verb-update').click();
+  await expect(air).toContainText('Eve |  | Flo');
+
+  const bar = page.getByTestId('field-table-clear').first();
+  await bar.click();
+  await expect(list.locator('tbody tr')).toHaveCount(1);
+  await page.waitForTimeout(1000); // the draft is saved by now, and air has not moved
+  await expect(air).toContainText('Ann | 3 | Bo');
+  await page.getByTestId('field-table-undo').click();
+  await expect(list.getByLabel('Away, row 3')).toHaveValue('Flo');
+});
+
 test('the exported controller: Clear all stages, another page’s send does not refill it, and Update airs it', async ({ page, context }) => {
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const files = await page.evaluate(async () => {
@@ -134,7 +186,9 @@ test('the exported controller: Clear all stages, another page’s send does not 
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const show = shows.createShowNamed('Weather');
-    shows.addGraphicToShow(show.id, { ...variantById('ig37')!.create({}), name: 'Forecast' });
+    const forecast = variantById('ig37')!.create({});
+    const fields = [...forecast.fields, { field: 'f99', ftype: 'textarea' as const, title: 'Results (home | score)', value: 'Ann | 3' }];
+    shows.addGraphicToShow(show.id, { ...forecast, fields, name: 'Forecast' });
     const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
     const out: Record<string, string> = {};
     for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) out[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
@@ -152,14 +206,20 @@ test('the exported controller: Clear all stages, another page’s send does not 
   const before = program();
   const name = ctl.getByLabel('Day 1 name');
   await expect(name).toHaveValue('TUE');
-  await ctl.getByTestId('field-table-clear').click();
+  await ctl.getByTestId('field-table').getByTestId('field-table-clear').click();
   await expect(name).toHaveValue('');
   await ctl.waitForTimeout(1000); // a poll or two of the log, which still holds the old values
   await expect(name).toHaveValue('');
   expect(program()).toBe(before);
-  await ctl.getByTestId('field-table-undo').click();
+  await ctl.getByTestId('field-table').getByTestId('field-table-undo').click();
   await expect(name).toHaveValue('TUE');
-  await ctl.getByTestId('field-table-clear').click();
+  await ctl.getByTestId('field-table').getByTestId('field-table-clear').click();
   await ctl.locator('#v-update').click();
   await expect.poll(() => (rows.filter((r) => r.stream === 'program').at(-1)!.msg as { data?: Record<string, string> }).data).toMatchObject({ f0: '3-DAY FORECAST', f1: '' });
+
+  const last = () => (rows.filter((r) => r.stream === 'program').at(-1)!.msg as { data?: Record<string, string> }).data;
+  await ctl.getByLabel('Home, row 2').pressSequentially('Bo Ek');
+  await ctl.getByLabel('Score, row 2').fill('2');
+  await ctl.locator('#v-update').click();
+  await expect.poll(last).toMatchObject({ f99: 'Ann | 3\nBo Ek | 2', f1: '' });
 });
