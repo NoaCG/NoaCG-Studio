@@ -27,6 +27,7 @@ import {
 import { renderControlPanelHtml } from '../../control/controlPanelHtml';
 import { composeDocument } from '../../preview/composeDocument';
 import {
+  FRAME_HOLD_CAP_MS,
   postPreviewCmd,
   PREVIEW_HELD_TYPE,
   PREVIEW_STATE_TYPE,
@@ -219,11 +220,17 @@ export default function GraphicControlPage({ id }: { id: string }) {
   // A PRESS THAT COMES BEFORE THE PREVIEW IS READY WAITS FOR IT (#4416). Nothing listens until the
   // document is up, and its load then parks it at the on-air pose, so a Play sent early was lost.
   // Presses are kept in order and sent after that settle, as if they had come a moment later.
-  const previewReady = useRef(false);
+  const previewReady = useRef<false | 'held' | 'loaded'>(false);
   const earlyPresses = useRef<PreviewCmd[]>([]);
+  const rebuiltAt = useRef(0);
   useLayoutEffect(() => {
     previewReady.current = false;
+    rebuiltAt.current = performance.now();
   }, [doc?.id, srcdoc]);
+  // Another graphic or entry is parked fresh, so what was pressed for the one before is over.
+  useLayoutEffect(() => {
+    earlyPresses.current = [];
+  }, [doc?.id, doc?.activeEntryId]);
   const press = (msg: PreviewCmd) => {
     if (previewReady.current) postCmd(msg);
     else earlyPresses.current.push(msg);
@@ -302,19 +309,23 @@ export default function GraphicControlPage({ id }: { id: string }) {
   }, [clearDemo, postCmd]);
 
   /** The preview's document can take commands: park it on air (or demo a motion just picked), then
-   *  send what was pressed meanwhile. Once per document: a load that comes after the document
-   *  already said a font was holding it must not park over what has been pressed since. */
-  const onPreviewReady = useCallback(() => {
-    if (previewReady.current) return;
-    previewReady.current = true;
+   *  send what was pressed meanwhile. `held`: a font still keeps the document from loading. It
+   *  says so once, no sooner than the cap, so an earlier word is from the document just replaced;
+   *  and the load that follows must not park over what has been pressed since. */
+  const onPreviewReady = useCallback((by: 'held' | 'loaded') => {
+    if (by === 'held' && performance.now() - rebuiltAt.current < FRAME_HOLD_CAP_MS) return;
+    const heldBefore = previewReady.current === 'held';
+    previewReady.current = by;
+    if (heldBefore) return;
     const demo = demoAfterLoad.current;
     demoAfterLoad.current = false;
     const waiting = earlyPresses.current;
     earlyPresses.current = [];
     if (demo && waiting.length === 0) return playMotionDemo();
+    clearDemo();
     postCmd({ cmd: 'settle', data: settleDataRef.current });
     waiting.forEach((msg) => postCmd(msg));
-  }, [playMotionDemo, postCmd]);
+  }, [clearDemo, playMotionDemo, postCmd]);
 
   // WHERE THE GRAPHIC IS, and which presses the machine would actually accept. Every other
   // operator surface (the editor's Rehearse panel, the event strip, the hosted page) polls the
@@ -335,7 +346,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
       if (ev.source !== iframeRef.current?.contentWindow) return;
       const msg = ev.data;
       if (!msg || typeof msg !== 'object') return;
-      if (msg.type === PREVIEW_HELD_TYPE) return onPreviewReady();
+      if (msg.type === PREVIEW_HELD_TYPE) return onPreviewReady('held');
       if (msg.type !== PREVIEW_STATE_TYPE) return;
       setMachineState(msg.state);
       // …and the same reply's other half: which values the graphic could not make fit (the
@@ -734,7 +745,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
               title="Graphic preview"
               srcDoc={srcdoc}
               sandbox="allow-scripts"
-              onLoad={onPreviewReady}
+              onLoad={() => onPreviewReady('loaded')}
               style={{
                 width: doc.template.resolution.width,
                 height: doc.template.resolution.height,
