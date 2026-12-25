@@ -16,6 +16,10 @@ its options is `None`, so give it one where an empty place is possible. Look at 
 every cell empty too: no lone "/" or "vs" may stay behind.
 
 A list whose length changes (standings, results) is better one list field than numbered fields.
+Name its columns in brackets at the end of its title, `Results (home | score | away)`, one to three words
+each: the operator then gets a table with rows to add, remove and paste from a spreadsheet. The value stays
+text, one row a line with `|` between the cells, so read it with every cell trimmed, and a missing or empty
+cell as no text.
 Leave out of the operator's fields what nobody changes in a show: fixed words, "best of", round names.
 
 ## 2. The sheet
