@@ -5,6 +5,7 @@
 // falling back to the SPX definition's defaults) and calls play(). The BroadcastChannel
 // control receiver + the bundled controlpanel.html let an operator drive it live.
 
+import { exceptDataFiles } from '../../model/dataFile';
 import JSZip from 'jszip';
 import type { SpxTemplate } from '../../model/types';
 import { composeSelfContainedHtml } from '../selfContained';
@@ -359,7 +360,7 @@ ${hasRealtimeControl(template.js) ? `- Remote control (enabled): this graphic al
 ## Data fields
 ${template.fields.map((f) => `- ${f.field} (${f.ftype}): ${f.title}`).join('\n') || '- (none)'}
 
-Everything is inlined — no other files are needed at playout.
+Everything is inlined — no other files are needed at playout${exceptDataFiles(template.html)}.
 `;
 }
 

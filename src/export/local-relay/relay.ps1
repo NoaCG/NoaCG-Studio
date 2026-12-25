@@ -165,7 +165,7 @@ $types = @{
   '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.gif' = 'image/gif'
   '.webp' = 'image/webp'; '.svg' = 'image/svg+xml'; '.avif' = 'image/avif'
   '.woff2' = 'font/woff2'; '.woff' = 'font/woff'; '.ttf' = 'font/ttf'; '.otf' = 'font/otf'
-  '.webm' = 'video/webm'; '.mp4' = 'video/mp4'; '.txt' = 'text/plain; charset=utf-8'
+  '.webm' = 'video/webm'; '.mp4' = 'video/mp4'; '.txt' = 'text/plain; charset=utf-8'; '.csv' = 'text/csv'
 }
 
 function Send-Json($ctx, $obj, $status) {

@@ -22,6 +22,23 @@ internal names.
   fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
   answers with the same Mapping.
 
+- Without a NoaCG account your graphics now go on air in OBS or vMix too. `noacg pack ./opener ./strap
+  --name "My show" --out ./show` writes the folder the website exports: double-click its launcher, and an
+  operator page opens with your rundown. The command prints the exact address and size for each Browser
+  source. It needs no internet. One graphic is enough, and a `.noacgpack.json` you made earlier can be
+  the input. `--out` with a name ending in `.json` still writes the package file; any other name is now a
+  folder. An account is only needed to control the show from another computer, or to keep it in NoaCG.
+
+- A package from `noacg scaffold` takes CasparCG's XML template data, as its FIELDS.md says. Before, the
+  server answered OK and the graphic went on air with its sample text. A package you made earlier gets
+  this from `noacg validate`.
+
+- A graphic can follow a spreadsheet. Save the sheet as a CSV file beside the graphic, and name it in the
+  graphic's `<head>`: `<meta name="noacg-data-file" content="results.csv" data-rows="f3">`. After
+  `noacg validate`, the package reads the file at every Play and Update and puts its rows in that field.
+  `data-header="f4"` puts the column headings after the first in another.
+  A missing or half-saved file leaves the last good rows on. It works in CasparCG, SPX, OBS and vMix.
+
 ## 0.15.0 - 2026-12-25
 
 This version is about your agent working with whole shows: it can see your productions, prepare a
