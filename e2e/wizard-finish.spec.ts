@@ -149,6 +149,7 @@ test('finish: the production door saves, pools with a seeded cue, and lands on t
 
 test('a graphic added to a rundown is selected, from the wizard and from the library list', async ({ page }) => {
   await page.goto('/app');
+  await awaitDurableReady(page);
   await page.evaluate(async () => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { createGraphic } = await __noacgImport('/src/model/library.ts');
