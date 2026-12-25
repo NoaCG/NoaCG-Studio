@@ -36,6 +36,7 @@ import { CONFIGURED_BACKEND, CONFIGURED_COVERAGE, CONFIGURED_FULL, CONFIGURED_SP
 import { COPY_PATH_FILE, copyEdit, scanScript, specsNaming } from './e2e-affected-copy.mjs';
 import { measured } from './measured.mjs';
 import { EXTRA as REGISTRY_EXTRA } from './e2e-module-registry.mjs';
+import { DEPLOYED_BRIDGE_FILES } from './deploy-affecting-paths.mjs';
 import {
   budgetMinutes,
   predictShardMinutes,
@@ -1278,6 +1279,11 @@ export function checkoutSourceGraph() {
       files.add(file);
       if (/\.(m?[jt]sx?|css)$/.test(file)) sources.set(file, readCheckout(file) ?? '');
     }
+  }
+  // NoaCG Bridge's own rules, which a practice page runs too: modules with imports of their own.
+  for (const file of DEPLOYED_BRIDGE_FILES) {
+    files.add(file);
+    sources.set(file, readCheckout(file) ?? '');
   }
   // The files outside src/ and api/ a source module imports: the e2e registry's EXTRA modules
   // (scripts/e2e-module-registry.mjs), the env probe. Each is a leaf, so knowing it exists is enough.
