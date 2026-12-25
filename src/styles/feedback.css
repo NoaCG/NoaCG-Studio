@@ -173,6 +173,20 @@
 /* The bindings table: field on the left, path in the middle, what it is ACTUALLY showing on the
    right - so a mistyped path reads as a blank here instead of as a mystery on air. */
 .pd-bindings { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+/* ONE CARD FOR EACH CONNECTED SHEET, FILE OR FEED: what it is, whether it works, what it fills. */
+.pd-source-card { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-2); }
+.pd-source-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pd-source-head h3 { font-size: 15px; overflow-wrap: anywhere; }
+.pd-source-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.pd-source-actions a { padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-3); color: var(--text); font-size: 13px; text-decoration: none; }
+.pd-source-actions a:hover { border-color: var(--accent); }
+.pd-source-state { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 6px 0 0; font-size: 13px; }
+.pd-source-card details { margin-top: 8px; }
+.pd-source-card summary, .pd-fold > summary { cursor: pointer; font-size: 13px; }
+.pd-source-card .ctl-table { margin: 8px 0; }
+/* A part of the tab this production does not use. Its summary carries the name. */
+.pd-fold { max-width: 1200px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.pd-fold h2 { display: none; }
 .pd-bindings h3 { margin: 0; font-size: 14px; }
 .pd-bindings h4 { margin: 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 /* The two "Bind all by title" buttons (AC-8): one for the whole production, one per graphic.

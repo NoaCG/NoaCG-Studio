@@ -5,6 +5,7 @@ import {
   addDatasetRow,
   addShowDataset,
   datasetPreset,
+  fillsFields,
   removeDatasetColumn,
   removeDatasetRow,
   removeShowDataset,
@@ -25,7 +26,7 @@ import ProductionDataPanel from './ProductionDataPanel';
 import { datasetMatches } from '../../control/cueData';
 import { fieldDescriptors } from '../../control/controlModel';
 import type { SourceStatusStore } from '../../control/sheetSource';
-import { apiDestinations, exampleCurl, examplePatch, senderExample } from '../../control/anotherSystem';
+import { apiDestinations, exampleCurl, examplePatch, isApiPath, senderExample } from '../../control/anotherSystem';
 import {
   readAnotherSystem, readAnotherSystemRestoreChoices, restoreAnotherSystemBranch, setAnotherSystemPaused,
   type AnotherSystemState, type RestoreBranchChoice,
@@ -97,6 +98,9 @@ export default function ProductionDataWorkspace({
    *  here, not per card, so arming in one table takes back an arm left in another. */
   const [armed, setArmed] = useState<{ datasetId: string; target: string } | null>(null);
   const datasets = show.datasets ?? [];
+  // Once a sheet fills the graphics, what this production does not use is folded under it.
+  const connected = (show.sources ?? []).some(fillsFields);
+  const usesAnotherSystem = Object.values(show.bindings ?? {}).some((fields) => Object.values(fields).some(isApiPath));
 
   /**
    * IMPORT a CSV/TSV/JSON file as a new table (Phase 7). The file's header row becomes the
@@ -225,41 +229,56 @@ export default function ProductionDataWorkspace({
         resolved={resolved}
         sourceStatus={sourceStatus}
       />
-      <AnotherSystemCard key={show.id} show={show} setShows={setShows} dataKey={dataKey} publish={publish} />
-      <div className="pd-data-head">
-        <h2>Tables</h2>
-        <p className="hint">
-          Tables this production owns — a question bank, a line-up, a roster. On the Playout tab,
-          a cue whose field titles match a table's column names can load any row — into PREVIEW,
-          never straight to air.
-        </p>
-        {datasets.length > 0 && actions}
-      </div>
+      <Fold when={connected && !usesAnotherSystem} title="Another system" hint="A results service or your own script">
+        <AnotherSystemCard key={show.id} show={show} setShows={setShows} dataKey={dataKey} publish={publish} />
+      </Fold>
+      <Fold when={connected && datasets.length === 0} title="Tables" hint="Question banks, line-ups and other rows to load into a cue">
+        <div className="pd-data-head">
+          <h2>Tables</h2>
+          <p className="hint">
+            Tables this production owns — a question bank, a line-up, a roster. On the Playout tab,
+            a cue whose field titles match a table's column names can load any row — into PREVIEW,
+            never straight to air.
+          </p>
+          {datasets.length > 0 && actions}
+        </div>
 
-      {importNote && (
-        <p
-          className={importNote.startsWith('✓') ? 'status-ok pd-data-note' : 'status-bad pd-data-note'}
-          data-testid="import-note"
-        >
-          {importNote}
-        </p>
-      )}
+        {importNote && (
+          <p
+            className={importNote.startsWith('✓') ? 'status-ok pd-data-note' : 'status-bad pd-data-note'}
+            data-testid="import-note"
+          >
+            {importNote}
+          </p>
+        )}
 
-      {datasets.length === 0 && <EmptyState show={show} actions={actions} />}
+        {datasets.length === 0 && <EmptyState show={show} actions={actions} />}
 
-      {datasets.map((ds) => (
-        <DatasetCard
-          key={ds.id}
-          show={show}
-          dataset={ds}
-          setShows={setShows}
-          armed={armed?.datasetId === ds.id ? armed.target : null}
-          setArmed={(target) =>
-            setArmed((a) => (target !== null ? { datasetId: ds.id, target } : a?.datasetId === ds.id ? null : a))
-          }
-        />
-      ))}
+        {datasets.map((ds) => (
+          <DatasetCard
+            key={ds.id}
+            show={show}
+            dataset={ds}
+            setShows={setShows}
+            armed={armed?.datasetId === ds.id ? armed.target : null}
+            setArmed={(target) =>
+              setArmed((a) => (target !== null ? { datasetId: ds.id, target } : a?.datasetId === ds.id ? null : a))
+            }
+          />
+        ))}
+      </Fold>
     </section>
+  );
+}
+
+/** A part of this tab, folded behind its name while it is not used. */
+function Fold({ when, title, hint, children }: { when: boolean; title: string; hint: string; children: ReactNode }) {
+  if (!when) return <>{children}</>;
+  return (
+    <details className="pd-fold">
+      <summary><strong>{title}</strong> <span className="hint">{hint}</span></summary>
+      {children}
+    </details>
   );
 }
 
