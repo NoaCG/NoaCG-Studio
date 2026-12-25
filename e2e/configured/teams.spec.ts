@@ -29,6 +29,8 @@
 // covers: src/backend/username.ts, src/components/teams/useNamedMembers.ts
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
 // covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
+// ONE READ FOR A PAGE'S TEAMS (#4318): the describe before it.
+// covers: supabase/migrations/0192_team_overview.sql
 
 import { publishProduction } from '../_publish';
 import { closeScene, isLocalStack, lastTexts, openProduction, openScene, pageCues, run, serverState, setSwitch, type Scene } from './_five';
@@ -1471,6 +1473,59 @@ test.describe('team designs: one copy of each design per production', () => {
   });
 });
 
+/** A signed-in client without a page. */
+async function signedInClient(email: string, password: string): Promise<{ sb: SupabaseClient; userId: string }> {
+  // The build mark this build's pages send (src/backend/supabase.ts), so 0115's guard admits the writes.
+  const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1' } } });
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return { sb, userId: data.user.id };
+}
+
+// team_overview (0192) must answer exactly what the policies let each account read with a plain select,
+// in every relation a person can have to a team.
+test.describe('the one read of a page\'s teams', () => {
+  test.skip(!haveCreds || !haveTeammateCreds, 'needs the configured account and its teammate');
+
+  test('answers each account the rows its plain selects do: owner, member, outsider, left, signed out', async () => {
+    const [{ sb: anna, userId: annaId }, { sb: ben, userId: benId }] = await Promise.all([signedInClient(E2E_EMAIL, E2E_PASSWORD), signedInClient(E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD)]);
+    /** Both reads agree; answers what this account sees of the team under test. */
+    const seen = async (sb: SupabaseClient, team: string) => {
+      const [overview, teams, members, productions] = await Promise.all([
+        sb.rpc('team_overview'),
+        sb.from('teams').select('id, name, join_code, owner_id, created_at').order('created_at'),
+        sb.from('team_members').select('team_id, user_id, display_name, role, joined_at').order('joined_at'),
+        sb.from('team_productions').select('id, team_id, updated_at, updated_by').order('created_at'),
+      ]);
+      for (const answer of [overview, teams, members, productions]) expect(answer.error).toBeNull();
+      expect(overview.data).toEqual({ teams: teams.data, members: members.data, productions: productions.data });
+      const held = overview.data as { teams: { id: string }[]; members: { team_id: string }[]; productions: { team_id: string }[] };
+      return [held.teams.filter((t) => t.id === team).length, held.members.filter((m) => m.team_id === team).length, held.productions.filter((p) => p.team_id === team).length];
+    };
+    const { data: made, error } = await anna.from('teams').insert({ name: `E2E team 4318 ${Date.now()}` }).select('id, join_code').single();
+    expect(error).toBeNull();
+    const team = made as { id: string; join_code: string };
+    try {
+      // An owner whose own join failed still sees the team; nobody else does.
+      expect(await seen(anna, team.id)).toEqual([1, 0, 0]);
+      expect(await seen(ben, team.id)).toEqual([0, 0, 0]);
+      expect((await anna.rpc('team_join', { p_code: team.join_code, p_display_name: 'Anna' })).error).toBeNull();
+      expect((await anna.from('team_productions').insert({ id: crypto.randomUUID(), team_id: team.id, doc: { name: 'Seed' }, updated_by: annaId })).error).toBeNull();
+      expect(await seen(anna, team.id)).toEqual([1, 1, 1]);
+      expect(await seen(ben, team.id)).toEqual([0, 0, 0]);
+      expect((await ben.rpc('team_join', { p_code: team.join_code, p_display_name: 'Ben' })).error).toBeNull();
+      expect(await seen(ben, team.id)).toEqual([1, 2, 1]);
+      expect((await ben.from('team_members').delete().eq('team_id', team.id).eq('user_id', benId)).error).toBeNull();
+      expect(await seen(ben, team.id)).toEqual([0, 0, 0]);
+      expect(await seen(anna, team.id)).toEqual([1, 1, 1]);
+      const signedOut = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false } });
+      expect((await signedOut.rpc('team_overview')).error?.code).toBe('42501');
+    } finally {
+      await anna.from('teams').delete().eq('id', team.id);
+    }
+  });
+});
+
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, docs/work-specs/live-publishing/evidence/fix-2615.md).
 // The real functions of 0124 on the stack, two accounts writing random edits over compare-and-swap,
 // and a reader holding older versions. The oracle is G4's own `diff` (src/backend/unitPatch.ts), not
@@ -1481,14 +1536,7 @@ test.describe('a refused team save reads only what changed', () => {
 
   test('random edits by two writers: every read rebuilds the record and names only what changed', async () => {
     test.setTimeout(60_000);
-    const client = async (email: string, password: string): Promise<{ sb: SupabaseClient; userId: string }> => {
-      // The build mark this build's pages send (src/backend/supabase.ts), so 0115's guard admits the writes.
-      const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1' } } });
-      const { data, error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      return { sb, userId: data.user.id };
-    };
-    const [{ sb: anna, userId: annaId }, { sb: ben }] = await Promise.all([client(E2E_EMAIL, E2E_PASSWORD), client(E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD)]);
+    const [{ sb: anna, userId: annaId }, { sb: ben }] = await Promise.all([signedInClient(E2E_EMAIL, E2E_PASSWORD), signedInClient(E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD)]);
     const { data: made, error: teamError } = await anna.from('teams').insert({ name: `E2E team 2615 ${Date.now()}` }).select('id, join_code').single();
     expect(teamError).toBeNull();
     const team = made as { id: string; join_code: string };
