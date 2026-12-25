@@ -1039,12 +1039,27 @@ so the productions list now helps without taking anything down by itself:
   slug back, so a synced record cannot tell a stop on one device from a republish on another.
 - **The quiet mark.** Unused for 30 days, that line turns amber ("Not used for 45 days"). No
   reminder, no prompt.
-- **Stop publishing**, in the card's menu wherever Delete is offered: one press removes the
-  publication and keeps the addresses, so the next publish gets the same four links. It is refused
-  while the output reported in the last day ("Its output reported in the last day, so it may
-  still be on air."). The heartbeat is read fresh at the press; an output that reports in the one
-  round trip between that read and the delete loses its publication, accepted because the press
-  is the owner's own decision. In a team, only its owner may stop it (0054).
+- **Stop publishing**, in the card's menu wherever Delete is offered, removes the publication and
+  keeps the addresses, so the next publish gets the same four links. In a team, only its owner may
+  (0054). Everything it judges is read from the server at the press (#4387):
+
+  | The server says | The press |
+  | --- | --- |
+  | No output has reported for a day, or none ever did | Stops at once |
+  | An output reported in the last 7.5 minutes | Refused: possible once every output has been closed for 8 minutes |
+  | None reports, and a graphic is on air | Refused: possible after All out, or a day after the last report |
+  | None reports, and nothing is on air | Asks, with "Stop anyway" |
+  | None reports, and what is on air could not be read | Asks, and says it could not check |
+  | No server time | Refused inside the day: minutes are never judged by the browser's clock |
+
+  "On air" is any layer with a cue in `live_cue` or any head with `on`, both from
+  `control_show_resolve`. What plays on a CasparCG, vMix, OBS or OGraf server is not on that record,
+  and stopping sends it nothing. The server's time is `at` from `control_cue_arms_for`. The question names
+  the last report and says that an output that lost its connection can still show a graphic: it does
+  not report, and nothing here can know. "Stop anyway" reads everything again, and asks again if the
+  answer got worse. The delete names the heartbeat it was decided on, so an output that reports in
+  between keeps its publication. 7.5 minutes and not 5, because an output with no command for a day
+  reports only every 5 minutes (`src/output/checkin.ts`).
   (`src/control/publishedUse.ts` holds the rules, `src/control/publishedTidy.ts` the reads.)
 
 **When to revisit.** If `control_shows` passes about 1 GB or 2,000 rows, consider an automatic

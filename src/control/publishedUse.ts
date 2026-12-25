@@ -4,16 +4,23 @@
  * A publication stays up until its owner takes it down (docs/CLOUD_PLAYOUT.md, "Publication
  * lifecycle"), so the productions list says when each one was last used and marks the ones nobody
  * has used for a month. Nothing here takes anything down: "Stop publishing" is a press, and it is
- * refused while an output may still be on air.
+ * refused while an output may still be on air, or asked about once when nothing says one is (#4387).
  *
- * Pure, so the three rules are proven in Node (scripts/published-use.test.mjs).
+ * Pure, so the rules are proven in Node (scripts/published-use.test.mjs).
  */
+
+import { readLiveCue } from './liveCue.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Unused this long, a published production gets its quiet mark. */
 export const UNUSED_DAYS = 30;
-/** An output that reported this recently may be on air: Stop publishing is refused. */
+/** With no report for this long, Stop publishing goes ahead without a question. */
 export const ON_AIR_WINDOW_MS = DAY_MS;
+/** With no report for this long, no output is reporting. An output beats every minute, and only every
+ *  5 minutes once it has had no command for a day (output/checkin.ts): at five minutes flat a
+ *  connected, waiting output would read as gone between two beats. The longest gap of a healthy one
+ *  is 6 min 20 s, and this is livePath.ts OUTPUT_FRESH_MS. */
+export const OUTPUT_SILENT_MS = 7.5 * 60_000;
 
 /** What says a published production was used: the output's heartbeat (`output_seen_at`), the
  *  newest row of its command log, and its last publication. */
@@ -69,11 +76,71 @@ export function isUnused(last: string | null | undefined, now: number): boolean 
   return days !== null && days >= UNUSED_DAYS;
 }
 
-/** Why Stop publishing is refused, or null when it may go ahead. */
-export function stopRefusal(outputSeenAt: string | null | undefined, now: number): string | null {
-  const t = time(outputSeenAt);
-  if (t === null || now - t >= ON_AIR_WINDOW_MS) return null;
-  return 'Its output reported in the last day, so it may still be on air.';
+/** What the server says is on air: `unknown` when it could not be read. */
+export type OnAirSays = 'nothing' | 'something' | 'unknown';
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** What `control_show_resolve` answered, as one word. `live_cue` holds the cue on each
+ *  layer of the output; `graphics` holds the heads, whose `on` also covers a graphic played with no
+ *  cue. A shape this cannot read is `unknown`, never `nothing`. What plays on a CasparCG, vMix, OBS
+ *  or OGraf server is not on the server's record at all, and stopping sends it nothing. */
+export function onAirFrom(answer: unknown): OnAirSays {
+  if (!isObject(answer)) return 'unknown';
+  const { live_cue: cue, graphics } = answer;
+  // An instance with no command sequence yet keeps no heads, and one with no cue taken sends null.
+  if (!isObject(graphics) || cue === undefined || (cue !== null && !isObject(cue))) return 'unknown';
+  if (isObject(cue) && typeof cue.v === 'number' && cue.v >= 2 && !isObject(cue.layers)) return 'unknown';
+  if (Object.values(graphics).some((g) => isObject(g) && g.on === true)) return 'something';
+  return Object.keys(readLiveCue(cue)).length ? 'something' : 'nothing';
+}
+
+/** What the server said at the press. */
+export interface StopFacts {
+  outputSeenAt: string | null | undefined;
+  onAir: OnAirSays;
+  /** The server's clock, or null when it did not answer. The heartbeat is the server's time, so a
+   *  silence of minutes is never judged by this computer's clock, which may be wrong. */
+  serverNow: number | null;
+}
+
+export type StopVerdict =
+  | { kind: 'go' }
+  | { kind: 'refused'; message: string }
+  /** No output reports and nothing is known to be on air: the person decides. */
+  | { kind: 'ask'; onAir: 'nothing' | 'unknown'; message: string };
+
+/** "14:05", or "tomorrow at 14:05": every time named here is less than a day away. */
+function clockText(at: number, now: number): string {
+  const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(at).toDateString() === new Date(now).toDateString() ? time : `${at > now ? 'tomorrow' : 'yesterday'} at ${time}`;
+}
+
+/** Whether Stop publishing goes ahead, is refused, or is asked about. Every refusal says when
+ *  stopping becomes possible. `localNow` decides the one-day rule only where the server gave no time. */
+export function stopVerdict({ outputSeenAt, onAir, serverNow }: StopFacts, localNow: number): StopVerdict {
+  const seen = time(outputSeenAt);
+  const now = serverNow ?? localNow;
+  if (seen === null || now - seen >= ON_AIR_WINDOW_MS) return { kind: 'go' };
+  const free = clockText(seen + ON_AIR_WINDOW_MS, now);
+  if (serverNow === null) {
+    return { kind: 'refused', message: `Could not check whether it is on air. Try again. If that keeps failing, you can stop publishing from ${free}, when no output has reported for a day.` };
+  }
+  if (now - seen < OUTPUT_SILENT_MS) {
+    return { kind: 'refused', message: `Its output reported at ${clockText(seen, now)}, so it may be on air. You can stop publishing once every output has been closed for ${Math.ceil(OUTPUT_SILENT_MS / 60_000)} minutes.` };
+  }
+  if (onAir === 'something') {
+    return { kind: 'refused', message: `The server has a graphic on air. Press All out in the production, and then you can stop publishing. Otherwise you can from ${free}.` };
+  }
+  const known = onAir === 'nothing' ? 'and the server has nothing on air.' : 'but NoaCG could not check whether a graphic is on air.';
+  return {
+    kind: 'ask',
+    onAir,
+    message:
+      `No output has reported since ${clockText(seen, now)}, ${known} ` +
+      'An output that lost its connection can still show a graphic, and after this you cannot take it off from NoaCG. ' +
+      'The output, join and presenter links stop working until you publish again.',
+  };
 }
 
 /** Calendar days between `iso` and `now` in this browser's time zone: yesterday at 23:00 is
