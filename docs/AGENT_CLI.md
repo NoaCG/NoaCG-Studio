@@ -660,7 +660,8 @@ by a factor.
 Since then the one tool has grown with its verbs. Measured 2026-10-02 the same way (the rendered
 `tools/list` object, in characters): 2,771 with `pack`, and 3,109 once `screenshot` took `events`,
 `at` and `background` and `validate` took `background`, about 750 tokens at the ratio measured
-above (not re-tokenized). The ceiling in `cli/test/mcp.test.mjs` moved from 2,800 to 3,400 with it. On 2026-12-23 `screenshot` took `screenshots` (a frame per press)
+above (not re-tokenized). The ceiling moved from 2,800 to 3,400 with it; since 2026-12-24 it warns instead of failing
+(`cli/scripts/tool-schema-size.mjs`). On 2026-12-23 `screenshot` took `screenshots` (a frame per press)
 under the same ceiling: five words went from the verb list, and the schema is 3,390 characters.
 
 On 2026-10-14 the command went: the plugin's skill copy is named `graphic`, which Claude Code

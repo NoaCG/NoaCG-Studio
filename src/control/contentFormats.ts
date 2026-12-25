@@ -424,8 +424,14 @@ export function scalarFields(graphic: GraphicShape, descriptors: FieldDescriptor
 }
 
 /** The data template, filled with the values the cue holds now (its defaults where unset). */
+export function scalarTemplateRows(fields: FieldDescriptor[], values: Record<string, string>): string[][] {
+  return [[...SCALAR_HEADER], ...fields.map((d) => [d.key, d.label, values[d.key] ?? String(d.defaultValue ?? '')])];
+}
+
+/** The data template as a CSV file. */
 export function scalarTemplateCsv(fields: FieldDescriptor[], values: Record<string, string>): string {
-  return serializeCsv([...SCALAR_HEADER], fields.map((d) => [d.key, d.label, values[d.key] ?? String(d.defaultValue ?? '')]));
+  const [head, ...rows] = scalarTemplateRows(fields, values);
+  return serializeCsv(head, rows);
 }
 
 /** One diagnosis of a data template; `row` is the file's own row number, 1-based. */
@@ -490,15 +496,38 @@ export function parseScalarCsv(text: string, fields: FieldDescriptor[]): { value
   return { values, problems };
 }
 
+/** How spreadsheets write a number, each with the mark that groups its thousands. */
+const NUMBER_FORMS: [RegExp, RegExp | null][] = [
+  [/^\d+(?:\.\d+)?$/, null], // 39.4
+  [/^(?![1-9]\d{0,2},\d{3}$)\d+,\d+$/, null], // 39,4
+  [/^[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/, /[ \u00a0\u202f]/g], // 1 234,5
+  [/^[1-9]\d{0,2}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})$/, /,/g], // 1,234.5
+  [/^[1-9]\d{0,2}(?:(?:\.\d{3})+,\d+|(?:\.\d{3}){2,})$/, /\./g], // 1.234,5
+];
+
+/**
+ * A cell as the text of a plain number ("39.4"), or null when it is none. A spreadsheet exports a
+ * number the way it shows it, in its own language and with its percent sign. A lone comma before
+ * exactly three digits ("1,234") is a thousand in English and a decimal in Finnish, so it is refused.
+ */
+function numberText(raw: string): string | null {
+  const text = raw.trim();
+  if (Number.isFinite(Number(text))) return text;
+  const minus = /^[-\u2212]/.test(text);
+  const digits = text.slice(/^[-+\u2212]/.test(text) ? 1 : 0, text.endsWith('%') ? -1 : undefined).trim();
+  const form = NUMBER_FORMS.find(([reads]) => reads.test(digits));
+  if (!form) return null;
+  const plain = (form[1] ? digits.replace(form[1], '') : digits).replace(',', '.');
+  return minus ? `-${plain}` : plain;
+}
+
 /** The value a field takes from a cell, or null when its type cannot hold it. Empty clears.
  *  Shared with the Sheet reader (sheetSource.ts), so a Sheet cell and a template row read alike. */
 export function valueFor(field: FieldDescriptor, raw: string): string | null {
   if (raw.trim() === '') return '';
   switch (field.kind) {
-    case 'number': {
-      const n = Number(raw.trim());
-      return Number.isFinite(n) ? raw.trim() : null;
-    }
+    case 'number':
+      return numberText(raw);
     case 'toggle': {
       const v = raw.trim().toLowerCase();
       if (v === '1' || v === 'true') return '1';

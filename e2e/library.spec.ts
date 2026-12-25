@@ -7,7 +7,7 @@
 // named after the wizard stayed green.
 // covers: src/components/wizard/**, !src/components/wizard/import/**
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
-// covers: src/model/accountProfile.ts
+// covers: src/model/accountProfile.ts, src/app/pageTitle.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, finishIntoNewEditor, openWorkingGraphicInEditor } from './_create';
@@ -379,13 +379,26 @@ test('the control panel says what an ENTRY is, and pools the graphic into a prod
   await expect(page.getByTestId('production-page')).toBeVisible();
   await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(1);
 
+  // Every page names its own tab, and a renamed production renames it.
+  await expect(page).toHaveTitle('Cup Final - NoaCG Studio');
+  await page.getByTestId('production-name').click();
+  await page.getByTestId('production-name-input').fill('Semi Final');
+  await page.getByTestId('production-name-input').press('Enter');
+  await expect(page).toHaveTitle('Semi Final - NoaCG Studio');
+  await page.getByTestId('production-name').click();
+  await page.getByTestId('production-name-input').fill('Cup Final');
+  await page.getByTestId('production-name-input').press('Enter');
+
   // Back on the panel, the SAME picker now offers that production and marks the graphic as
   // already in it — the door is the shared component, not a second implementation.
   await page.goBack();
   await expect(page.getByTestId('graphic-control-page')).toBeVisible();
+  await expect(page).toHaveTitle('Cup Final Strap - NoaCG Studio');
   await page.getByTestId('control-add-production').click();
   await expect(page.getByTestId('control-production-menu')).toContainText('Cup Final');
   await expect(page.getByTestId('control-production-menu')).toContainText('in it');
+  await page.goBack();
+  await expect(page).toHaveTitle('Graphics - NoaCG Studio');
 });
 
 test('switching entries re-settles the SAME preview document instead of reloading it', async ({ page }) => {

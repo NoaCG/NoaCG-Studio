@@ -287,5 +287,6 @@ calls with `--plan`. On 2026-10-02 `--live` ran them against a real OBS 32.2.1 w
 above was answered as the spec expects, a `msgs` array arrived whole and in order, the marker was
 read from a loopback page and from a local file, and a wrong password closed with 4009. What
 differed from the spec as first written is in "What real OBS answers" above and in the status
-codes line. Still owed: AC-7's round through the built Bridge and the page, macOS and Linux, and
-the `global.ini` fallback on an older obs-websocket.
+codes line. On 2026-12-24 AC-7's round ran through the built Bridge and the page in OBS 32.0.4 on
+Linux (`docs/OBS_ON_A_REAL_HOST.md`, section 13). Still owed: Windows and macOS through the page,
+and the `global.ini` fallback on an older obs-websocket.

@@ -816,7 +816,7 @@ test('shellCommands reads each simple command: words, expansions, nested text, s
     ['echo', '$(ls a)', '`pwd`'], ['ls', 'a'], ['pwd'], ['bash', '-lc', 'cat b'], ['cat', 'b'],
   ]);
   assert.deepEqual(read("cat <<A - <<'B'\none\nA\ntwo\nB\nls").map(({ words, heredocs }) => [words[0], heredocs]), [
-    ['cat', [{ body: 'one', quoted: false }, { body: 'two', quoted: true }]],
+    ['cat', [{ tag: 'A', body: 'one', quoted: false }, { tag: 'B', body: 'two', quoted: true }]],
     ['ls', []],
   ]);
 });

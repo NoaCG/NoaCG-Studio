@@ -525,7 +525,8 @@ export function compileOutputs(rules, owned = new Set()) {
 }
 
 /**
- * The kernel's cost, and the problem when it is over budget.
+ * The kernel's cost, and the note when it is over budget. A note, not a problem: the change lands
+ * and an issue is kept (scripts/growth-note.mjs).
  *
  * Separated from `compileOutputs` because the budget is a judgement about what belongs in every
  * session's first tokens, not part of rendering: a caller that only wants the files should not
@@ -533,14 +534,12 @@ export function compileOutputs(rules, owned = new Set()) {
  */
 export function kernelBudget(outputs) {
   const bytes = Buffer.byteLength(outputs.get(KERNEL_OUTPUT) ?? '', 'utf8');
-  const problems = bytes > KERNEL_MAX_BYTES
-    ? [
-      `${KERNEL_OUTPUT} is ${bytes} bytes against a ceiling of ${KERNEL_MAX_BYTES}. It is the one ` +
+  const note = bytes > KERNEL_MAX_BYTES
+    ? `${KERNEL_OUTPUT} is ${bytes} bytes against a ceiling of ${KERNEL_MAX_BYTES}. It is the one ` +
         'compiled file with no `paths:` scope, so every session pays for it before touching ' +
-        'anything. Give the widest rule in it a scope, or retire it.',
-    ]
-    : [];
-  return { bytes, max: KERNEL_MAX_BYTES, problems };
+        'anything. Give the widest rule in it a scope, or retire it.'
+    : null;
+  return { bytes, max: KERNEL_MAX_BYTES, note };
 }
 
 /**

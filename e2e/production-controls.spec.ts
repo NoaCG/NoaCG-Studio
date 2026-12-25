@@ -424,6 +424,89 @@ test('a refused resolve is asked again, so the page keeps its order: no mark, an
   expect(sendsSeq(), 'the Take went on the numbered road').toBeGreaterThan(0);
 });
 
+test('unpublished and published again on an open page: PROGRAM shows what a teammate took before this page read air (#4135)', async ({ page }) => {
+  test.setTimeout(90_000);
+  let liveCue = {};
+  let answered = 0;
+  await publishedPage(page, (rpc, fixture) => {
+    if (rpc !== 'control_show_resolve') return null;
+    answered += 1;
+    return { status: 200, body: { ...(fixture as object), live_cue: liveCue } };
+  });
+  // The first publication's boot found nothing on air.
+  const plays = page.getByTestId('program-stage');
+  await expect(plays).toHaveAttribute('data-plays', '0');
+  const cue = await page.evaluate(async () => {
+    const { loadShows, setShowHostedSlug } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.hostedSlug)!;
+    setShowHostedSlug(show.id, undefined);
+    return { showId: show.id, cueId: show.cues![0].id };
+  });
+  await expect(page.getByTestId('program-monitor-name')).toHaveText('PROGRAM · NOT PUBLISHED');
+  liveCue = { v: 2, layers: { 'Guest Strap': { cue: cue.cueId } } };
+  const before = answered;
+  await page.evaluate(async (id) => {
+    const { setShowHostedSlug } = await __noacgImport('/src/model/shows.ts');
+    setShowHostedSlug(id, 'status-slug');
+  }, cue.showId);
+  await expect.poll(() => answered).toBeGreaterThan(before);
+  // Rebuilt from the second answer: one entrance.
+  await expect(plays).toHaveAttribute('data-plays', '1');
+});
+
+test('published again, a scene card is rebuilt once, from the new answer, never first from what it held before (#4135)', async ({ page }) => {
+  test.setTimeout(90_000);
+  let answer: Record<string, unknown> = {};
+  let answered = 0;
+  await publishedPage(page, (rpc, fixture) => {
+    if (rpc !== 'control_show_resolve') return null;
+    answered += 1;
+    return { status: 200, body: { ...(fixture as object), ...answer } };
+  });
+  const publish = (slug: string | undefined) =>
+    page.evaluate(async (to) => {
+      const { loadShows, setShowHostedSlug } = await __noacgImport('/src/model/shows.ts');
+      setShowHostedSlug(loadShows()[0].id, to);
+    }, slug);
+  // The rundown's one graphic becomes an OBS scene of its own, and the published output carries it.
+  const seeded = await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
+    const { stampPayload } = await __noacgImport('/src/control/payloadVersion.ts');
+    const show = m.loadShows()[0];
+    const cue = show.cues![0].id;
+    const { folderId, error } = m.addFolderFromSelection(show.id, [cue], 'Desk');
+    if (!folderId) throw new Error(error ?? 'no folder');
+    m.setFolderObsScene(show.id, folderId, true);
+    m.setShowObsScenes(show.id, true);
+    const output = await buildOutputPayload(m.loadShows()[0]);
+    output.ver = await stampPayload(output, null);
+    return { cue, output };
+  });
+  answer = { output: seeded.output };
+  await publish(undefined);
+  let before = answered;
+  await publish('status-slug');
+  await expect.poll(() => answered).toBeGreaterThan(before);
+  const stage = page.getByTestId('mv-card').first().getByTestId('mv-stage');
+  await expect(stage).toHaveAttribute('data-plays', '0');
+
+  // Unpublished the card has no stage, so a Take reaches none.
+  await publish(undefined);
+  await expect(stage).toHaveCount(0);
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+
+  answer = { ...answer, live_cue: { v: 2, layers: { 'Guest Strap': { cue: seeded.cue } } } };
+  before = answered;
+  await publish('status-slug');
+  await expect.poll(() => answered).toBeGreaterThan(before);
+  await expect(stage).toHaveAttribute('data-plays', '1');
+  // The page's paced reads of its session have passed: no second rebuild was waiting.
+  await page.waitForTimeout(1_000);
+  await expect(stage).toHaveAttribute('data-plays', '1');
+});
+
 test('a press made before the resolve answers is not sent by row id (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
   const outage = { status: 503, body: { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.', details: null, hint: null } };
@@ -1341,7 +1424,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   const goalA = ctl.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' });
   await goalA.click();
   await expect.poll(() => programEvents().length).toBe(1);
-  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' } });
+  const cue = (rows.findLast((r) => (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
+  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue });
   await expect(air.locator('#f1')).toHaveText('1', { timeout: 10_000 });
   // The box moved with the press, and the second goal counts from it.
   await expect(ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]')).toHaveValue('1');
@@ -1450,11 +1534,12 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   let before = rows.length;
   await goalA.click();
   await expect.poll(() => program(before).length).toBe(1);
-  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' } });
+  const cue = (rows.findLast((r) => (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue });
   await expect(f1).toHaveValue('1');
   await f3Row.locator('button.step', { hasText: '+' }).click();
   await expect.poll(() => program(before).length).toBe(2);
-  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' } });
+  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' }, cue });
   await expect(f3Row.locator('input[type="number"]')).toHaveValue('1');
 
   // A press whose send fails writes nothing into the cue: its box keeps the aired figure,
@@ -1497,7 +1582,7 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   expect(program(before), 'the second press waits for the first').toEqual([]);
   await letPass(ctl, 7_000);
   await expect.poll(() => program(before).length).toBe(1);
-  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' } });
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' }, cue });
   await expect(f1).toHaveValue('4');
   await ctl.locator('#v-update').click();
   await expect.poll(() => program(before).length).toBe(2);
@@ -2963,9 +3048,10 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await held[0].abort();
   await expect.poll(() => held.length).toBe(2);
   // The figures the two sends carry: the first failed, so each counts from air.
+  const cue = (program().findLast((r) => r.graphic === 'House Score' && (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
   expect(held.map((r) => (r.request().postDataJSON() as { items: { msg: unknown }[] }).items[0].msg)).toEqual([
-    { t: 'update', data: { f3: '2' } },
-    { t: 'update', data: { f3: '2' } },
+    { t: 'update', data: { f3: '2' }, cue },
+    { t: 'update', data: { f3: '2' }, cue },
   ]);
   await held[1].abort();
   await expect.poll(() => failures).toBe(2);
@@ -3095,25 +3181,21 @@ test('the EXPORTED controller draws ⚡ buttons and pick options from the produc
   await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
   await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
 
-  // Another cue of the graphic selected while this one holds its layer: a press there would be
-  // refused, so every control is greyed and says so; the pick still reads the option on air.
+  // Another cue of the graphic selected while this one holds its layer: the controls read and press
+  // the one on air, as on the production page.
   await ctl.locator('.cue', { hasText: 'Question 2' }).click();
-  const other = 'Another cue of this graphic is on air. Take this cue first.';
-  await expect.poll(drawn).toEqual([
-    ...pinnedOff,
-    `A | true | ${other} | false`,
-    `B | true | ${other} | true`,
-    ...['⚡ Lock it in', '⚡ Reveal choice', '⚡ Reveal correct', '⚡ Audience result'].map((t) => `${t} | true | ${other} | `),
-  ]);
+  await expect(ctl.locator('#ed-name')).toHaveText('Question 2');
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Reveal choice', 'Reveal correct', 'Audience result'])]);
 
   // Locked: what the graphic now takes reads pressable, the rest grey. A grey button still sends,
   // since the output may stand somewhere this page cannot see (NoaCG Bridge moves it off the log).
-  await ctl.locator('.cue', { hasText: 'Question 1' }).click();
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Lock it in' }).click();
   await expect.poll(drawn).toEqual([...pinnedOff, ...quiz(['false', 'true'], ['Select answer', 'Lock it in', 'Reveal choice', 'Audience result'])]);
   const greyPress = rows.length;
+  const question1 = (rows.findLast((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
   await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Audience result' }).click({ force: true });
-  await expect.poll(() => rows.slice(greyPress).map((r) => r.msg)).toMatchObject([{ t: 'event', event: 'audience' }]);
+  await expect.poll(() => rows.slice(greyPress).map((r) => r.msg)).toMatchObject([{ t: 'event', event: 'audience', cue: question1 }]);
+  await ctl.locator('.cue', { hasText: 'Question 1' }).click();
   // A group a timer moves is not judged: the log holds no timer, so the monitor's may run late.
   await ctl.evaluate(() => {
     const frames = (window as unknown as { stageFrames: { program: Record<string, HTMLIFrameElement> } }).stageFrames;

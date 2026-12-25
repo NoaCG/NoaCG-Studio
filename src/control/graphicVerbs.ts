@@ -394,7 +394,8 @@ export interface GraphicVerbs {
    *  own buttons ignore it, since the note line already says it. */
   update: (sel: VerbSelection) => Promise<PressDone>;
   /** A running vote's counts to the layer holding its result cue, as a fields-only update; true once
-   *  it reached the output (control/resultFollow.ts, #3423). `mark`: the round and its vote total;
+   *  it reached the output with no other screen's figure heard over it meanwhile
+   *  (control/resultFollow.ts, #3423, #4281). `mark`: the round and its vote total;
    *  a reading with fewer votes than one already sent or heard on the layer is not sent (#3467). */
   followFigures: (cueId: string, values: Record<string, string>, mark: VoteMark) => Promise<boolean>;
   /** A live press answers what it came to, for a panel's key (control/panelActions.ts); the
@@ -763,6 +764,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (mark) heardVote(graphic, mark);
     }
     for (const { graphic, msg } of others) {
+      const out = followsOut.get(graphic);
+      const said = out && figuresOf(msg);
+      if (said && Object.entries(out.data).some(([key, value]) => said[key] !== undefined && said[key] !== value)) out.replaced = true;
       const airing = session.air.get().liveCue[graphic];
       if (msg.t === 'cue') {
         // The log hands a Take over row by row: what its update sent belongs to the cue named now.
@@ -1089,6 +1093,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const top = voteTop.get(graphic);
     if (!top || top.round !== mark.round || behindMark(mark, top)) voteTop.set(graphic, mark);
   };
+  /** Per graphic, the vote follow still out, and whether another screen's figure was heard over it. */
+  const followsOut = new Map<string, { data: Record<string, string>; replaced: boolean }>();
   const behindTop = (graphic: string, mark: VoteMark) => behindMark(voteTop.get(graphic), mark);
   /** A SAVE ANOTHER PRODUCTION PAGE ANNOUNCED is pulled before a press reads its values, so a key
    *  fixed on a phone is what Reveal sends (control/cueShare.ts, #783). Bounded by the module. */
@@ -1307,10 +1313,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (holding(graphic) !== cueId || boardMoved.has(graphic) || behindTop(graphic, mark)) return false;
       if (io.now() - (stepAt.get(graphic) ?? -Infinity) < FOLLOW_STEP_MS) return false;
       const s = sender();
-      const sent = await behind([graphic], sendWith({ ...s, note: () => {} }, [[{ graphic, msg: { t: 'update', data, vote: mark } }]], 'Update'));
+      const out = { data, replaced: false };
+      followsOut.set(graphic, out);
+      const sent = await behind([graphic], sendWith({ ...s, note: () => {} }, [[{ graphic, msg: { t: 'update', data, vote: mark } }]], 'Update')).finally(() => followsOut.delete(graphic));
       const landed = sent.ok && reachedOutput(sent, graphic);
       if (landed) heardVote(graphic, mark);
-      return landed;
+      return landed && !out.replaced;
     });
   };
   /**
