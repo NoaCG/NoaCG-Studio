@@ -1,10 +1,12 @@
 // Starts a person's own agent for a project, with the NoaCG tools.
 import { spawn } from 'node:child_process';
-import { agentEnv, AS_NODE, findAgent, hasKey, launch, noacgEntry, noLibrary } from './agents.mjs';
+import { agentEnv, AS_NODE, findAgent, hasKey, launch, noacgEntry, noLibrary, packageVersion } from './agents.mjs';
 import { AgentSession } from './session.mjs';
 
 /** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string }>} `note` is no reason not to use it */
 export async function look(agent) {
+  // scripts/package-window.mjs can leave out the part that an agent is connected through.
+  if (agent.adapter && !packageVersion(agent.adapter)) return { id: agent.id, name: agent.name, version: null, file: null, problem: 'Not in this version of Creator yet', note: null, hasKey: false, help: '' };
   const found = await findAgent(agent);
   return {
     id: agent.id,

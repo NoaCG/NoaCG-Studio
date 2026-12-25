@@ -76,7 +76,8 @@ jobs:
       - name: Make the folder and the installer
         working-directory: creator
         run: |
-          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator"
+          # Claude Code comes in when Anthropic has answered. Then this flag goes, and nothing else.
+          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" ../cli --without-claude
           node scripts/package-installer.mjs "$RUNNER_TEMP/NoaCG Creator" "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v5
         with:

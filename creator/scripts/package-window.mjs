@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Makes a folder for Windows with the window in it: nothing to install, only to double-click.
-//   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli]
+//   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli] [--without-claude]
+// Claude Code is connected through a part of Anthropic's that is not open source. With --without-claude
+// nothing of Anthropic's goes out, and the window says that Claude Code is not in this version yet.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,8 +12,9 @@ import { name as nameProgram } from './icon.mjs';
 import { licences } from './licences.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const target = process.argv[2] && path.resolve(process.argv[2]);
-const cli = path.resolve(process.argv[3] ?? path.join(root, '..', 'cli'));
+const [folder, tools] = process.argv.slice(2).filter((one) => one !== '--without-claude');
+const target = folder && path.resolve(folder);
+const cli = path.resolve(tools ?? path.join(root, '..', 'cli'));
 if (!target || fs.existsSync(target)) {
   console.error('Usage: node scripts/package-window.mjs <new folder> [folder of @noacg/cli]');
   process.exit(2);
@@ -57,6 +60,7 @@ for (const name of ['koffi', '@koromix/koffi-win32-x64']) {
 fs.rmSync(scratch, { recursive: true, force: true });
 // Links, which a zip for Windows cannot hold.
 fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });
+if (process.argv.includes('--without-claude')) for (const name of ['@anthropic-ai', '@agentclientprotocol/claude-agent-acp']) fs.rmSync(path.join(app, 'node_modules', name), { recursive: true });
 fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));
 // Descriptions of types and maps to sources never run, and they are half of all files.
@@ -68,7 +72,7 @@ fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   'Double-click "NoaCG Creator.exe". Windows may say that it does not know the program: choose',
   '"More info", then "Run anyway".',
   '',
-  'You need Claude Code, Codex or Antigravity on this computer, signed in to your own account.',
+  `You need ${process.argv.includes('--without-claude') ? '' : 'Claude Code, '}Codex or Antigravity on this computer, signed in to your own account.`,
   'Your messages use your own subscription.',
   '',
   'Your projects are ordinary folders in Documents, in "NoaCG Creator".',
