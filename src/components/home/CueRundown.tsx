@@ -27,6 +27,7 @@ import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
 import { libraryKind } from '../../model/foreignPackage';
+import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
 import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
 import { folderMode, placeRefusal, throughPlayer, type Movable, type Place } from '../../model/showFolders';
@@ -809,7 +810,7 @@ export default function CueRundown({
         // Armed from the + Add menu too, so the question is brought into view where it is asked.
         if (drops && drops !== addArmed) { setAddArmed(drops); libraryPick.current?.scrollIntoView({ block: 'nearest' }); return; }
         setAddArmed(null);
-        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId ?? undefined }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
+        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId ?? undefined }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick(''); if (result.cueId) selectCue(result.cueId);
       }
       else { libraryPick.current?.scrollIntoView({ block: 'nearest' }); libraryPick.current?.focus(); }
     } },
@@ -1798,7 +1799,7 @@ export default function CueRundown({
           lives in the row's ⋯ menu, so the rundown is the only list (§5). */}
       <div className="pd-rail-foot" inert={!authoring}>
         <div className="row">
-          <select ref={libraryPick} aria-label="Add a graphic from your library" value={addPick} onChange={(e) => setAddPick(e.target.value)} data-testid="add-graphic-pick">
+          <select ref={libraryPick} aria-label="Add a graphic from your library" value={addPick} onChange={(e) => setAddPick(e.target.value)} onFocus={checkCloudSoon} onPointerDown={checkCloudSoon} data-testid="add-graphic-pick">
             <option value="">Add a graphic from your library…</option>
             {libraryNewestFirst.map((g) => (
               <option key={g.id} value={g.id}>{g.name}</option>

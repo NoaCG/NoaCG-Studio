@@ -147,6 +147,43 @@ test('finish: the production door saves, pools with a seeded cue, and lands on t
   expect(state.hasLook).toBe(true);
 });
 
+test('a graphic added to a rundown is selected, from the wizard and from the library list', async ({ page }) => {
+  await page.goto('/app');
+  await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { createShowNamedChecked, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+    const { show } = createShowNamedChecked('Friday Show');
+    addGraphicToShow(show.id, { ...variantById('lt01')!.create({}), name: 'Opening' });
+    createGraphic(variantById('lt01')!.create({}), { name: 'From library' });
+  });
+  await settleDurableWrites(page);
+  const selected = page.getByTestId('cue-list').locator('.pd-cue.selected');
+
+  await page.goto('/app#/new');
+  await page.locator('[data-entry="template"]').click();
+  await pickDesign(page, 'Hairline');
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Next →' }).click();
+  // Friday Show, the only production, is already picked.
+  await page.getByTestId('wz-finish-name').fill('Guest Strap');
+  await addToProductionFromFinish(page);
+  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(2, { timeout: 20_000 });
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toContainText('Guest Strap');
+
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'From library' });
+  await page.getByTestId('add-graphic').click();
+  await expect(selected).toContainText('From library');
+
+  // Adding again updates the graphic and brings no cue, so the selection stays where it is.
+  await page.getByTestId('cue-list').locator('.pd-cue', { hasText: 'Opening' }).click();
+  await expect(selected).toContainText('Opening');
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'From library' });
+  await page.getByTestId('add-graphic').click();
+  await expect(page.getByTestId('add-graphic-pick')).toHaveValue('');
+  await expect(selected).toContainText('Opening');
+});
+
 // ── LEAVING THE WIZARD ON PURPOSE ────────────────────────────────────────────────────────
 // Two halves of one bad minute the owner walked into on 2026-09-02; the half still to build is
 // scoped in https://github.com/NoaCG/NoaCG-Studio/blob/745c6f2dcd9ce5e82cc6655c652e08f0568800fd/docs/backlog/back-to-the-wizard.md.

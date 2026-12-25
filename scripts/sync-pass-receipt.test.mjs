@@ -79,6 +79,18 @@ test('a completed read with an unrelated apply failure still answers its caller'
   assert.equal(h.api.getSyncState().phase, 'error');
 });
 
+test('opening a library list looks in the cloud without a window focus, and never beside a running pass', async () => {
+  const h = controller();
+  h.api.checkCloudSoon(); await tick();
+  assert.equal(h.passes.length, 1);
+  h.api.checkCloudSoon(); await tick();
+  assert.equal(h.passes.length, 1);
+  h.passes[0].resolve(result()); await tick();
+  h.api.checkCloudSoon(); await tick();
+  assert.equal(h.passes.length, 2);
+  h.passes[1].resolve(result()); await tick();
+});
+
 test('a pass superseded by an account change cannot report completion', async () => {
   const h = controller(), answer = h.api.syncNow();
   await tick(); h.signOut(); h.passes[0].resolve(result());
