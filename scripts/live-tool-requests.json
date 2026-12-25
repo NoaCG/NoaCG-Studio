@@ -1,0 +1,1846 @@
+{
+  "database": { "users": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" }, "storage_quotas": { "per_owner_bytes": 52428800 } },
+  "requests": [
+    {
+      "name": "log in",
+      "sentBy": "0.2.0 and later",
+      "request": { "method": "POST", "url": "/api/me/agent-keys", "body": { "action": "redeem", "code": "code", "verifier": "verifier" } },
+      "answer": {
+        "status": 201,
+        "body": {
+          "key": "/^noacg_ak_[0-9a-f]{64}$/",
+          "id": "55555555-5555-4555-8555-555555555555",
+          "name": "Laptop",
+          "prefix": "noacg_ak_abc123…",
+          "scopes": [ "graphics:create" ],
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "lastUsedAt": null,
+          "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+          "deployment": "https://noacg.test"
+        }
+      },
+      "database": {
+        "agent_code_consume": [
+          {
+            "user_id": "44444444-4444-4444-8444-444444444444",
+            "name": "Laptop",
+            "scopes": [ "graphics:create" ],
+            "challenge": "88c9eae68eb300b2971a2bec9e5a26ff4179fd661d6b7d861e4c6557b9aaee14"
+          }
+        ],
+        "agent_keys": {
+          "id": "55555555-5555-4555-8555-555555555555",
+          "user_id": "44444444-4444-4444-8444-444444444444",
+          "name": "Laptop",
+          "prefix": "noacg_ak_abc123…",
+          "scopes": [ "graphics:create" ],
+          "created_at": "2026-12-01T10:00:00.000Z",
+          "last_used_at": null,
+          "revoked_at": null
+        }
+      }
+    },
+    {
+      "name": "read the key and its account",
+      "sentBy": "0.2.0 and later",
+      "scopes": [ "graphics:create" ],
+      "request": { "method": "GET", "url": "/api/me/agent-keys", "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      "answer": {
+        "status": 200,
+        "body": {
+          "key": {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "name": "Laptop",
+            "prefix": "noacg_ak_abc123…",
+            "scopes": [ "graphics:create" ],
+            "createdAt": "2026-12-01T10:00:00.000Z",
+            "lastUsedAt": "2026-12-01T10:00:00.000Z"
+          },
+          "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+          "deployment": "https://noacg.test",
+          "improve": true
+        }
+      },
+      "database": {
+        "agent_keys": {
+          "id": "55555555-5555-4555-8555-555555555555",
+          "user_id": "44444444-4444-4444-8444-444444444444",
+          "name": "Laptop",
+          "prefix": "noacg_ak_abc123…",
+          "scopes": [ "graphics:create" ],
+          "created_at": "2026-12-01T10:00:00.000Z",
+          "last_used_at": "2026-12-01T10:00:00.000Z",
+          "revoked_at": null
+        },
+        "improvement_consent_on": true
+      }
+    },
+    {
+      "name": "log out",
+      "sentBy": "0.2.0 and later",
+      "scopes": [ "graphics:create" ],
+      "request": { "method": "DELETE", "url": "/api/me/agent-keys", "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      "answer": { "status": 200, "body": { "revoked": true } },
+      "database": { "agent_keys": { "id": "55555555-5555-4555-8555-555555555555" } },
+      "reaches": { "agent_keys": "id=eq.55555555-5555-4555-8555-555555555555" }
+    },
+    {
+      "name": "save a graphic, without an operation",
+      "sentBy": "0.2.0 to 0.11.0",
+      "scopes": [ "graphics:create" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/graphics",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "body": {
+          "version": 1,
+          "id": "11111111-1111-4111-8111-111111111111",
+          "name": "Strap",
+          "type": "lower-third",
+          "packageId": null,
+          "template": {
+            "name": "Strap",
+            "type": "lower-third",
+            "resolution": { "width": 1920, "height": 1080 },
+            "fps": 50,
+            "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+            "css": "",
+            "js": "",
+            "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+            "settings": {},
+            "assets": [],
+            "layers": []
+          },
+          "entries": [],
+          "activeEntryId": null,
+          "aiSpec": null,
+          "aiThread": null,
+          "folder": "Sports",
+          "origin": { "tool": "noacg-cli", "version": "0.2.0" },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "id": "/^[0-9a-f-]{36}$/",
+          "url": "/^https:.*#.graphic.[0-9a-f-]{36}$/",
+          "receipt": {
+            "version": 1,
+            "operationId": "/^[0-9a-f-]{36}$/",
+            "deployment": "https://noacg.test",
+            "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+            "destination": "library",
+            "state": "saved",
+            "resources": [ { "kind": "graphic", "id": "/^[0-9a-f-]{36}$/", "state": "saved", "link": "/^https:.*#.graphic.[0-9a-f-]{36}$/" } ],
+            "link": "/^https:.*#.graphic.[0-9a-f-]{36}$/",
+            "nextAction": null,
+            "verified": false,
+            "checkedAt": "/^\\d{4}-/"
+          }
+        }
+      },
+      "database": {},
+      "reaches": { "documents": { "user_id": "44444444-4444-4444-8444-444444444444", "kind": "graphic", "name": "Strap" } }
+    },
+    {
+      "name": "send a package, without an operation",
+      "sentBy": "0.4.2 to 0.11.0",
+      "scopes": [ "graphics:create" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/packages",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.4.2" },
+        "body": {
+          "format": "noacg-pack",
+          "version": 1,
+          "name": "News pack",
+          "description": "One graphic for news",
+          "graphics": [
+            {
+              "name": "Strap",
+              "type": "lower-third",
+              "layer": 20,
+              "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+              "css": "",
+              "js": "",
+              "resolution": { "width": 1920, "height": 1080 },
+              "fps": 50
+            }
+          ],
+          "cues": [ { "graphic": "Strap", "label": "Anna", "values": { "f0": "Anna" } } ]
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "url": "https://noacg.test/app#/home/productions/11111111-1111-4111-8111-111111111111",
+          "receipt": {
+            "version": 1,
+            "operationId": "/^[0-9a-f-]{36}$/",
+            "deployment": "https://noacg.test",
+            "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+            "destination": "home",
+            "state": "pending_install",
+            "resources": [
+              {
+                "kind": "package",
+                "id": "11111111-1111-4111-8111-111111111111",
+                "state": "pending_install",
+                "link": "https://noacg.test/app#/home/productions/11111111-1111-4111-8111-111111111111"
+              }
+            ],
+            "link": "https://noacg.test/app#/home/productions/11111111-1111-4111-8111-111111111111",
+            "nextAction": "/./",
+            "verified": false,
+            "checkedAt": "/^\\d{4}-/"
+          }
+        }
+      },
+      "database": { "agent_packages": { "id": "11111111-1111-4111-8111-111111111111" } },
+      "reaches": { "agent_packages": { "user_id": "44444444-4444-4444-8444-444444444444", "name": "News pack", "graphic_count": 1 } }
+    },
+    {
+      "name": "share a package for review",
+      "sentBy": "0.10.1 and later",
+      "scopes": [ "graphics:create" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/community-packs",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.10.1" },
+        "body": {
+          "name": "News pack",
+          "description": "One graphic for news",
+          "author": "Maker",
+          "license": "cc-by-4.0",
+          "pack": {
+            "format": "noacg-pack",
+            "version": 1,
+            "name": "News pack",
+            "description": "One graphic for news",
+            "graphics": [
+              {
+                "name": "Strap",
+                "type": "lower-third",
+                "layer": 20,
+                "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                "css": "",
+                "js": "",
+                "resolution": { "width": 1920, "height": 1080 },
+                "fps": 50
+              }
+            ]
+          }
+        }
+      },
+      "answer": { "status": 201, "body": { "id": "11111111-1111-4111-8111-111111111111", "state": "in_review" } },
+      "database": { "community_pack_submit_for": "11111111-1111-4111-8111-111111111111" },
+      "reaches": { "community_pack_submit_for": { "p_uid": "44444444-4444-4444-8444-444444444444", "p_name": "News pack", "p_author": "Maker" } }
+    },
+    {
+      "name": "send a package",
+      "sentBy": "0.12.0 and later",
+      "scopes": [ "graphics:create", "productions:create" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/packages",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.12.0", "x-noacg-operation": "22222222-2222-4222-8222-222222222222" },
+        "body": {
+          "format": "noacg-pack",
+          "version": 1,
+          "name": "News pack",
+          "description": "One graphic for news",
+          "graphics": [
+            {
+              "name": "Strap",
+              "type": "lower-third",
+              "layer": 20,
+              "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+              "css": "",
+              "js": "",
+              "resolution": { "width": 1920, "height": 1080 },
+              "fps": 50,
+              "origin": { "tool": "noacg-cli", "version": "0.12.0", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624" }
+            }
+          ],
+          "cues": [ { "graphic": "Strap", "label": "Anna", "values": { "f0": "Anna" } } ]
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "url": "https://noacg.test/app#/home/productions/11111111-1111-4111-8111-111111111111",
+          "receipt": {
+            "version": 1,
+            "operationId": "22222222-2222-4222-8222-222222222222",
+            "deployment": "https://noacg.test",
+            "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+            "destination": "home",
+            "state": "pending_install",
+            "resources": [
+              {
+                "kind": "package",
+                "id": "11111111-1111-4111-8111-111111111111",
+                "state": "pending_install",
+                "link": "https://noacg.test/app#/home/productions/11111111-1111-4111-8111-111111111111"
+              }
+            ],
+            "link": "https://noacg.test/app#/home/productions/11111111-1111-4111-8111-111111111111",
+            "nextAction": "/./",
+            "verified": false,
+            "checkedAt": "/^\\d{4}-/"
+          }
+        }
+      },
+      "database": { "agent_packages": { "id": "11111111-1111-4111-8111-111111111111" } },
+      "reaches": {
+        "agent_packages": { "user_id": "44444444-4444-4444-8444-444444444444", "name": "News pack", "graphic_count": 1 },
+        "agent_deliveries": { "operation_id": "22222222-2222-4222-8222-222222222222", "key_id": "55555555-5555-4555-8555-555555555555", "kind": "package" }
+      }
+    },
+    {
+      "name": "read a delivery back",
+      "sentBy": "0.12.0 and later",
+      "scopes": [ "graphics:create", "productions:create" ],
+      "request": { "method": "GET", "url": "/api/me/deliveries?id=22222222-2222-4222-8222-222222222222", "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      "answer": {
+        "status": 200,
+        "body": {
+          "receipt": {
+            "version": 1,
+            "operationId": "22222222-2222-4222-8222-222222222222",
+            "deployment": "https://noacg.test",
+            "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+            "destination": "library",
+            "state": "saved",
+            "resources": [ { "kind": "graphic", "id": "11111111-1111-4111-8111-111111111111", "state": "saved", "link": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" } ],
+            "link": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111",
+            "nextAction": null,
+            "verified": true,
+            "checkedAt": "/^\\d{4}-/"
+          }
+        }
+      },
+      "database": {
+        "agent_deliveries": [
+          {
+            "operation_id": "22222222-2222-4222-8222-222222222222",
+            "user_id": "44444444-4444-4444-8444-444444444444",
+            "key_id": "55555555-5555-4555-8555-555555555555",
+            "kind": "graphic",
+            "resource_id": "11111111-1111-4111-8111-111111111111",
+            "state": "saved",
+            "production_id": null,
+            "position": 0,
+            "created_at": "2026-12-01T10:00:00.000Z",
+            "updated_at": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "documents": { "id": "11111111-1111-4111-8111-111111111111" }
+      }
+    },
+    {
+      "name": "save graphics",
+      "sentBy": "0.12.0 and later",
+      "scopes": [ "graphics:create", "productions:create" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/graphic-sets",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.12.0", "x-noacg-operation": "22222222-2222-4222-8222-222222222222" },
+        "body": {
+          "graphics": [
+            {
+              "version": 1,
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Strap",
+              "type": "lower-third",
+              "packageId": null,
+              "template": {
+                "name": "Strap",
+                "type": "lower-third",
+                "resolution": { "width": 1920, "height": 1080 },
+                "fps": 50,
+                "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                "css": "",
+                "js": "",
+                "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                "settings": {},
+                "assets": [],
+                "layers": []
+              },
+              "entries": [],
+              "activeEntryId": null,
+              "aiSpec": null,
+              "aiThread": null,
+              "folder": "Sports",
+              "origin": { "tool": "noacg-cli", "version": "0.12.0", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624" },
+              "createdAt": "2026-01-01T00:00:00.000Z",
+              "updatedAt": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "operationId": "22222222-2222-4222-8222-222222222222",
+          "replayed": false,
+          "graphics": [ { "id": "11111111-1111-4111-8111-111111111111", "name": "Strap", "url": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" } ],
+          "receipt": {
+            "version": 1,
+            "operationId": "22222222-2222-4222-8222-222222222222",
+            "deployment": "https://noacg.test",
+            "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+            "destination": "library",
+            "state": "saved",
+            "resources": [ { "kind": "graphic", "id": "11111111-1111-4111-8111-111111111111", "state": "saved", "link": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" } ],
+            "link": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111",
+            "nextAction": null,
+            "verified": false,
+            "checkedAt": "/^\\d{4}-/"
+          }
+        }
+      },
+      "database": { "agent_deliver_graphics": { "outcome": "created", "ids": [ "11111111-1111-4111-8111-111111111111" ] } },
+      "reaches": {
+        "agent_deliver_graphics": { "p_user_id": "44444444-4444-4444-8444-444444444444", "p_key_id": "55555555-5555-4555-8555-555555555555", "p_operation_id": "22222222-2222-4222-8222-222222222222" }
+      }
+    },
+    {
+      "name": "save graphics as a new production",
+      "sentBy": "0.12.0 and later",
+      "scopes": [ "graphics:create", "productions:create" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/graphic-sets",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.12.0", "x-noacg-operation": "22222222-2222-4222-8222-222222222222" },
+        "body": {
+          "graphics": [
+            {
+              "version": 1,
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Strap",
+              "type": "lower-third",
+              "packageId": null,
+              "template": {
+                "name": "Strap",
+                "type": "lower-third",
+                "resolution": { "width": 1920, "height": 1080 },
+                "fps": 50,
+                "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                "css": "",
+                "js": "",
+                "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                "settings": {},
+                "assets": [],
+                "layers": []
+              },
+              "entries": [],
+              "activeEntryId": null,
+              "aiSpec": null,
+              "aiThread": null,
+              "origin": { "tool": "noacg-cli", "version": "0.12.0", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624" },
+              "createdAt": "2026-01-01T00:00:00.000Z",
+              "updatedAt": "2026-01-01T00:00:00.000Z"
+            }
+          ],
+          "production": { "name": "News", "layers": [ 20 ], "cues": [ { "graphic": "Strap", "label": "Anna", "values": { "f0": "Anna" }, "note": "Smile" } ] }
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "operationId": "22222222-2222-4222-8222-222222222222",
+          "replayed": false,
+          "graphics": [ { "id": "11111111-1111-4111-8111-111111111111", "name": "Strap", "url": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" } ],
+          "production": { "id": "33333333-3333-4333-8333-333333333333", "name": "News", "url": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333" },
+          "receipt": {
+            "version": 1,
+            "operationId": "22222222-2222-4222-8222-222222222222",
+            "deployment": "https://noacg.test",
+            "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+            "destination": "production",
+            "state": "saved",
+            "resources": [
+              { "kind": "graphic", "id": "11111111-1111-4111-8111-111111111111", "state": "saved", "link": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" },
+              { "kind": "production", "id": "33333333-3333-4333-8333-333333333333", "state": "saved", "link": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333" }
+            ],
+            "link": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333",
+            "nextAction": null,
+            "verified": false,
+            "checkedAt": "/^\\d{4}-/"
+          }
+        }
+      },
+      "database": {
+        "team_productions": [],
+        "team_members": [],
+        "agent_deliveries": [],
+        "documents": [],
+        "agent_deliver_production": { "outcome": "created", "ids": [ "11111111-1111-4111-8111-111111111111" ], "production": "33333333-3333-4333-8333-333333333333" }
+      },
+      "reaches": {
+        "agent_deliver_production": {
+          "p_operation_id": "22222222-2222-4222-8222-222222222222",
+          "p_production": { "name": "News", "body": { "cues": [ { "label": "Anna", "values": { "f0": "Anna" }, "note": "Smile" } ] } }
+        }
+      }
+    },
+    {
+      "name": "plan a save into a new production",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/delivery-plan",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.14.0" },
+        "body": {
+          "graphics": [ { "name": "Strap", "type": "lower-third", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624" } ],
+          "production": { "name": "News", "layers": [ 20 ], "cues": [ { "graphic": "Strap", "label": "Anna", "values": { "f0": "Anna" }, "note": "Smile" } ] },
+          "files": []
+        }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "graphics": [ { "name": "Strap", "action": "add", "poolName": "Strap", "layer": 20 } ],
+          "cues": [ { "graphic": "Strap", "label": "Anna" } ],
+          "cuesLeftOut": 0,
+          "folders": [],
+          "pins": [],
+          "storage": { "used": 0, "limit": 52428800, "adds": 0 },
+          "production": { "name": "News", "isNew": true }
+        }
+      },
+      "database": { "team_productions": [], "team_members": [], "agent_deliveries": [], "documents": [], "list": [] }
+    },
+    {
+      "name": "add graphics to a production",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/graphic-sets",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.14.0", "x-noacg-operation": "22222222-2222-4222-8222-222222222222" },
+        "body": {
+          "graphics": [
+            {
+              "version": 1,
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Strap",
+              "type": "lower-third",
+              "packageId": null,
+              "template": {
+                "name": "Strap",
+                "type": "lower-third",
+                "resolution": { "width": 1920, "height": 1080 },
+                "fps": 50,
+                "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                "css": "",
+                "js": "",
+                "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                "settings": {},
+                "assets": [],
+                "layers": []
+              },
+              "entries": [],
+              "activeEntryId": null,
+              "aiSpec": null,
+              "aiThread": null,
+              "origin": { "tool": "noacg-cli", "version": "0.14.0", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624" },
+              "createdAt": "2026-01-01T00:00:00.000Z",
+              "updatedAt": "2026-01-01T00:00:00.000Z"
+            }
+          ],
+          "production": { "name": "News", "cues": [ { "graphic": "Strap", "label": "Anna", "duration": 8 } ], "first": true }
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "operationId": "22222222-2222-4222-8222-222222222222",
+          "replayed": false,
+          "graphics": [ { "id": "11111111-1111-4111-8111-111111111111", "name": "Strap", "url": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" } ],
+          "production": { "id": "33333333-3333-4333-8333-333333333333", "name": "News", "url": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333", "added": true },
+          "receipt": {
+            "version": 1,
+            "operationId": "22222222-2222-4222-8222-222222222222",
+            "deployment": "https://noacg.test",
+            "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+            "destination": "production",
+            "state": "saved",
+            "resources": [
+              { "kind": "graphic", "id": "11111111-1111-4111-8111-111111111111", "state": "saved", "link": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" },
+              {
+                "kind": "production",
+                "id": "33333333-3333-4333-8333-333333333333",
+                "state": "saved",
+                "link": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333",
+                "added": true
+              }
+            ],
+            "link": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333",
+            "nextAction": null,
+            "verified": false,
+            "checkedAt": "/^\\d{4}-/"
+          }
+        }
+      },
+      "database": {
+        "team_productions": [],
+        "team_members": [],
+        "agent_deliveries": [],
+        "documents": [
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "kind": "show",
+            "name": "News",
+            "updated_at": "2026-12-01T10:00:00.000Z",
+            "body": {
+              "version": 1,
+              "id": "33333333-3333-4333-8333-333333333333",
+              "name": "News",
+              "graphics": [
+                {
+                  "id": "p1",
+                  "name": "Strap",
+                  "type": "lower-third",
+                  "layer": 20,
+                  "graphicId": "11111111-1111-4111-8111-111111111111",
+                  "template": {
+                    "name": "Strap",
+                    "type": "lower-third",
+                    "resolution": { "width": 1920, "height": 1080 },
+                    "fps": 50,
+                    "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                    "css": "",
+                    "js": "",
+                    "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                    "settings": {},
+                    "assets": [],
+                    "layers": []
+                  }
+                }
+              ],
+              "cues": [ { "id": "c1", "sourceId": "p1", "label": "Ben", "values": { "f0": "Ben" } } ],
+              "createdAt": "2026-12-01T10:00:00.000Z",
+              "updatedAt": "2026-12-01T10:00:00.000Z"
+            }
+          }
+        ],
+        "agent_deliver_into_production": { "outcome": "created", "ids": [ "11111111-1111-4111-8111-111111111111" ], "production": "33333333-3333-4333-8333-333333333333", "added": true }
+      },
+      "reaches": { "agent_deliver_into_production": { "p_operation_id": "22222222-2222-4222-8222-222222222222", "p_production": { "id": "33333333-3333-4333-8333-333333333333", "first": true } } }
+    },
+    {
+      "name": "plan an update of a production",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/delivery-plan",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.14.0" },
+        "body": {
+          "graphics": [ { "name": "Strap", "type": "lower-third", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624" } ],
+          "production": { "name": "News" },
+          "repeat": "update",
+          "files": []
+        }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "graphics": [
+            {
+              "name": "Strap",
+              "graphicId": "11111111-1111-4111-8111-111111111111",
+              "same": false,
+              "poolName": "Strap",
+              "layer": 20,
+              "action": "update",
+              "url": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111"
+            }
+          ],
+          "cues": [],
+          "cuesLeftOut": 0,
+          "folders": [],
+          "pins": [],
+          "storage": { "used": 0, "limit": 52428800, "adds": 0 },
+          "production": { "id": "33333333-3333-4333-8333-333333333333", "url": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333", "name": "News", "isNew": false }
+        }
+      },
+      "database": {
+        "team_productions": [],
+        "team_members": [],
+        "agent_deliveries": [],
+        "documents": [
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "kind": "show",
+            "name": "News",
+            "updated_at": "2026-12-01T10:00:00.000Z",
+            "body": {
+              "version": 1,
+              "id": "33333333-3333-4333-8333-333333333333",
+              "name": "News",
+              "graphics": [
+                {
+                  "id": "p1",
+                  "name": "Strap",
+                  "type": "lower-third",
+                  "layer": 20,
+                  "graphicId": "11111111-1111-4111-8111-111111111111",
+                  "template": {
+                    "name": "Strap",
+                    "type": "lower-third",
+                    "resolution": { "width": 1920, "height": 1080 },
+                    "fps": 50,
+                    "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                    "css": "",
+                    "js": "",
+                    "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                    "settings": {},
+                    "assets": [],
+                    "layers": []
+                  }
+                }
+              ],
+              "cues": [ { "id": "c1", "sourceId": "p1", "label": "Ben", "values": { "f0": "Ben" } } ],
+              "createdAt": "2026-12-01T10:00:00.000Z",
+              "updatedAt": "2026-12-01T10:00:00.000Z"
+            }
+          },
+          {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "kind": "graphic",
+            "name": "Strap",
+            "type": "lower-third",
+            "origin": { "tool": "noacg-cli", "version": "0.14.0", "item": "0000000000000000000000000000000000000000000000000000000000000000" },
+            "createdAt": "2026-12-01T10:00:00.000Z",
+            "updatedAt": "2026-12-01T10:00:00.000Z",
+            "template": {
+              "name": "Strap",
+              "type": "lower-third",
+              "resolution": { "width": 1920, "height": 1080 },
+              "fps": 50,
+              "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+              "css": "",
+              "js": "",
+              "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+              "settings": {},
+              "assets": [],
+              "layers": []
+            },
+            "body": {
+              "type": "lower-third",
+              "template": {
+                "name": "Strap",
+                "type": "lower-third",
+                "resolution": { "width": 1920, "height": 1080 },
+                "fps": 50,
+                "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                "css": "",
+                "js": "",
+                "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                "settings": {},
+                "assets": [],
+                "layers": []
+              }
+            }
+          }
+        ],
+        "list": []
+      }
+    },
+    {
+      "name": "save a new version of a graphic",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/graphic-replace",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.14.0", "x-noacg-operation": "22222222-2222-4222-8222-222222222222" },
+        "body": {
+          "replace": "11111111-1111-4111-8111-111111111111",
+          "graphic": {
+            "version": 1,
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Strap",
+            "type": "lower-third",
+            "packageId": null,
+            "template": {
+              "name": "Strap",
+              "type": "lower-third",
+              "resolution": { "width": 1920, "height": 1080 },
+              "fps": 50,
+              "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+              "css": "",
+              "js": "",
+              "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+              "settings": {},
+              "assets": [],
+              "layers": []
+            },
+            "entries": [],
+            "activeEntryId": null,
+            "aiSpec": null,
+            "aiThread": null,
+            "origin": { "tool": "noacg-cli", "version": "0.14.0", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624" },
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z"
+          }
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "operationId": "22222222-2222-4222-8222-222222222222",
+          "replayed": false,
+          "graphic": { "id": "11111111-1111-4111-8111-111111111111", "name": "Strap", "url": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" },
+          "productions": [ { "id": "33333333-3333-4333-8333-333333333333", "name": "News", "url": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333" } ],
+          "dropped": [ "f1" ]
+        }
+      },
+      "database": {
+        "documents": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "kind": "graphic",
+          "name": "Strap",
+          "type": "lower-third",
+          "origin": { "tool": "noacg-cli", "version": "0.14.0", "item": "0000000000000000000000000000000000000000000000000000000000000000" },
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "template": {
+            "name": "Strap",
+            "type": "lower-third",
+            "resolution": { "width": 1920, "height": 1080 },
+            "fps": 50,
+            "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+            "css": "",
+            "js": "",
+            "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+            "settings": {},
+            "assets": [],
+            "layers": []
+          },
+          "body": {
+            "type": "lower-third",
+            "template": {
+              "name": "Strap",
+              "type": "lower-third",
+              "resolution": { "width": 1920, "height": 1080 },
+              "fps": 50,
+              "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+              "css": "",
+              "js": "",
+              "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+              "settings": {},
+              "assets": [],
+              "layers": []
+            }
+          }
+        },
+        "agent_replace_graphic": {
+          "outcome": "replaced",
+          "name": "Strap",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "productions": [ { "id": "33333333-3333-4333-8333-333333333333", "name": "News" } ],
+          "dropped": [ "f1" ]
+        }
+      },
+      "reaches": { "agent_replace_graphic": { "p_operation_id": "22222222-2222-4222-8222-222222222222", "p_graphic_id": "11111111-1111-4111-8111-111111111111" } }
+    },
+    {
+      "name": "save a new version of an unedited graphic",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/graphic-replace",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.14.0", "x-noacg-operation": "22222222-2222-4222-8222-222222222222" },
+        "body": {
+          "replace": "11111111-1111-4111-8111-111111111111",
+          "graphic": {
+            "version": 1,
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Strap",
+            "type": "lower-third",
+            "packageId": null,
+            "template": {
+              "name": "Strap",
+              "type": "lower-third",
+              "resolution": { "width": 1920, "height": 1080 },
+              "fps": 50,
+              "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+              "css": "",
+              "js": "",
+              "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+              "settings": {},
+              "assets": [],
+              "layers": []
+            },
+            "entries": [],
+            "activeEntryId": null,
+            "aiSpec": null,
+            "aiThread": null,
+            "origin": { "tool": "noacg-cli", "version": "0.14.0", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624" },
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z"
+          },
+          "unedited": true
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "operationId": "22222222-2222-4222-8222-222222222222",
+          "replayed": false,
+          "graphic": { "id": "11111111-1111-4111-8111-111111111111", "name": "Strap", "url": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" },
+          "productions": [ { "id": "33333333-3333-4333-8333-333333333333", "name": "News", "url": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333" } ],
+          "dropped": []
+        }
+      },
+      "database": {
+        "documents": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "kind": "graphic",
+          "name": "Strap",
+          "type": "lower-third",
+          "origin": { "tool": "noacg-cli", "version": "0.14.0", "item": "0000000000000000000000000000000000000000000000000000000000000000" },
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "template": {
+            "name": "Strap",
+            "type": "lower-third",
+            "resolution": { "width": 1920, "height": 1080 },
+            "fps": 50,
+            "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+            "css": "",
+            "js": "",
+            "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+            "settings": {},
+            "assets": [],
+            "layers": []
+          },
+          "body": {
+            "type": "lower-third",
+            "template": {
+              "name": "Strap",
+              "type": "lower-third",
+              "resolution": { "width": 1920, "height": 1080 },
+              "fps": 50,
+              "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+              "css": "",
+              "js": "",
+              "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+              "settings": {},
+              "assets": [],
+              "layers": []
+            }
+          }
+        },
+        "agent_replace_graphic": {
+          "outcome": "replaced",
+          "name": "Strap",
+          "updatedAt": "2026-12-01T10:00:00.000Z",
+          "productions": [ { "id": "33333333-3333-4333-8333-333333333333", "name": "News" } ],
+          "dropped": []
+        }
+      },
+      "reaches": { "agent_replace_graphic": { "p_operation_id": "22222222-2222-4222-8222-222222222222", "p_graphic_id": "11111111-1111-4111-8111-111111111111" } }
+    },
+    {
+      "name": "ask which files to send",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/media",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.14.0" },
+        "body": { "files": [ { "file": "b5d2d68fa66712961c1921f4a1cf54ae9ae4903648d68feff0ad64cc15420343", "type": "image/png", "bytes": 3000000 } ] }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "files": [
+            {
+              "file": "b5d2d68fa66712961c1921f4a1cf54ae9ae4903648d68feff0ad64cc15420343",
+              "data": "spx-storage:44444444-4444-4444-8444-444444444444/s256-b5d2d68fa66712961c1921f4a1cf54ae9ae4903648d68feff0ad64cc15420343",
+              "missing": [ 0 ]
+            }
+          ],
+          "partBytes": 4000000,
+          "storage": { "used": 0, "limit": 52428800 }
+        }
+      },
+      "database": { "list": [] }
+    },
+    {
+      "name": "send a file",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/media?file=b5d2d68fa66712961c1921f4a1cf54ae9ae4903648d68feff0ad64cc15420343&type=image%2Fpng&bytes=3000000&part=0",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.14.0" },
+        "body": { "bytes": 3000000 }
+      },
+      "answer": { "status": 201, "body": { "stored": true } },
+      "database": { "list": [], "object": { "Id": "x", "Key": "x" } }
+    },
+    {
+      "name": "save a graphic with a sent file",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/graphic-sets",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.14.0", "x-noacg-operation": "22222222-2222-4222-8222-222222222222" },
+        "body": {
+          "graphics": [
+            {
+              "version": 1,
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Strap",
+              "type": "lower-third",
+              "packageId": null,
+              "template": {
+                "name": "Strap",
+                "type": "lower-third",
+                "resolution": { "width": 1920, "height": 1080 },
+                "fps": 50,
+                "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                "css": "",
+                "js": "",
+                "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                "settings": {},
+                "assets": [ { "path": "images/a.png", "data": "spx-storage:44444444-4444-4444-8444-444444444444/s256-b5d2d68fa66712961c1921f4a1cf54ae9ae4903648d68feff0ad64cc15420343" } ],
+                "layers": []
+              },
+              "entries": [],
+              "activeEntryId": null,
+              "aiSpec": null,
+              "aiThread": null,
+              "origin": { "tool": "noacg-cli", "version": "0.14.0", "item": "3bcf2ed2909b0032322462f48c80a83d6bdb967803b10f7aec3420cf1d979527" },
+              "createdAt": "2026-01-01T00:00:00.000Z",
+              "updatedAt": "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "operationId": "22222222-2222-4222-8222-222222222222",
+          "replayed": false,
+          "graphics": [ { "id": "11111111-1111-4111-8111-111111111111", "name": "Strap", "url": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" } ],
+          "receipt": {
+            "version": 1,
+            "operationId": "22222222-2222-4222-8222-222222222222",
+            "deployment": "https://noacg.test",
+            "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+            "destination": "library",
+            "state": "saved",
+            "resources": [ { "kind": "graphic", "id": "11111111-1111-4111-8111-111111111111", "state": "saved", "link": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" } ],
+            "link": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111",
+            "nextAction": null,
+            "verified": false,
+            "checkedAt": "/^\\d{4}-/"
+          }
+        }
+      },
+      "database": {
+        "info": { "id": "x", "name": "s256-b5d2d68fa66712961c1921f4a1cf54ae9ae4903648d68feff0ad64cc15420343", "metadata": { "short": "abc" } },
+        "agent_deliver_graphics": { "outcome": "created", "ids": [ "11111111-1111-4111-8111-111111111111" ] }
+      },
+      "reaches": { "agent_deliver_graphics": { "p_operation_id": "22222222-2222-4222-8222-222222222222" } }
+    },
+    {
+      "name": "read the profile",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": { "method": "GET", "url": "/api/me/profile", "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "headers": { "x-noacg-cli-version": "0.14.0" } },
+      "answer": {
+        "status": 200,
+        "body": {
+          "mode": "just-do-it",
+          "modeChosen": true,
+          "defaultBrand": { "id": "b1", "name": "House" },
+          "brands": [ { "id": "b1", "name": "House", "notes": "Calm", "colors": { "accent": "#ff0000" }, "font": "inter" } ],
+          "favourites": [ { "id": "11111111-1111-4111-8111-111111111111", "name": "My look", "type": "lower-third", "note": "For news" } ]
+        }
+      },
+      "database": {
+        "documents": [
+          {
+            "kind": "profile",
+            "body": { "version": 1, "mode": "just-do-it", "defaultBrandId": "b1", "favourites": [ { "graphicId": "11111111-1111-4111-8111-111111111111", "note": "For news" } ] }
+          },
+          { "kind": "look", "id": "b1", "name": "House", "palette": { "accent": "#ff0000" }, "fontId": "inter", "customFont": null, "logo": null, "notes": "Calm" },
+          {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "kind": "graphic",
+            "name": "My look",
+            "type": "lower-third",
+            "origin": { "tool": "noacg-cli", "version": "0.14.0", "item": "0000000000000000000000000000000000000000000000000000000000000000" },
+            "createdAt": "2026-12-01T10:00:00.000Z",
+            "updatedAt": "2026-12-01T10:00:00.000Z",
+            "template": {
+              "name": "Strap",
+              "type": "lower-third",
+              "resolution": { "width": 1920, "height": 1080 },
+              "fps": 50,
+              "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+              "css": "",
+              "js": "",
+              "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+              "settings": {},
+              "assets": [],
+              "layers": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "copy a favourite graphic",
+      "sentBy": "0.14.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/profile?favourite=My%20look",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.14.0" }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "graphic": { "id": "11111111-1111-4111-8111-111111111111", "name": "My look", "type": "lower-third", "note": "For news" },
+          "template": {
+            "name": "Strap",
+            "type": "lower-third",
+            "resolution": { "width": 1920, "height": 1080 },
+            "fps": 50,
+            "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+            "css": "",
+            "js": "",
+            "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+            "settings": {},
+            "assets": [],
+            "layers": []
+          }
+        }
+      },
+      "database": {
+        "documents": [
+          {
+            "kind": "profile",
+            "body": { "version": 1, "mode": "just-do-it", "defaultBrandId": "b1", "favourites": [ { "graphicId": "11111111-1111-4111-8111-111111111111", "note": "For news" } ] }
+          },
+          { "kind": "look", "id": "b1", "name": "House", "palette": { "accent": "#ff0000" }, "fontId": "inter", "customFont": null, "logo": null, "notes": "Calm" },
+          {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "kind": "graphic",
+            "name": "My look",
+            "type": "lower-third",
+            "origin": { "tool": "noacg-cli", "version": "0.14.0", "item": "0000000000000000000000000000000000000000000000000000000000000000" },
+            "createdAt": "2026-12-01T10:00:00.000Z",
+            "updatedAt": "2026-12-01T10:00:00.000Z",
+            "template": {
+              "name": "Strap",
+              "type": "lower-third",
+              "resolution": { "width": 1920, "height": 1080 },
+              "fps": 50,
+              "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+              "css": "",
+              "js": "",
+              "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+              "settings": {},
+              "assets": [],
+              "layers": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "list the productions",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": { "method": "GET", "url": "/api/me/productions", "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "headers": { "x-noacg-cli-version": "0.15.0" } },
+      "answer": {
+        "status": 200,
+        "body": {
+          "productions": [
+            {
+              "id": "33333333-3333-4333-8333-333333333333",
+              "name": "News",
+              "updatedAt": "2026-12-01T10:00:00.000Z",
+              "published": true,
+              "publishedAt": "2026-12-01T10:00:00.000Z",
+              "outputSeenAt": "2026-12-01T10:00:00.000Z",
+              "onAir": [ "Strap" ]
+            }
+          ],
+          "onAirNote": "/./"
+        }
+      },
+      "database": {
+        "team_members": [],
+        "team_productions": [],
+        "documents": [
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "kind": "show",
+            "name": "News",
+            "updated_at": "2026-12-01T10:00:00.000Z",
+            "body": {
+              "version": 1,
+              "id": "33333333-3333-4333-8333-333333333333",
+              "name": "News",
+              "graphics": [
+                {
+                  "id": "p1",
+                  "name": "Strap",
+                  "type": "lower-third",
+                  "layer": 20,
+                  "graphicId": "11111111-1111-4111-8111-111111111111",
+                  "template": {
+                    "name": "Strap",
+                    "type": "lower-third",
+                    "resolution": { "width": 1920, "height": 1080 },
+                    "fps": 50,
+                    "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                    "css": "",
+                    "js": "",
+                    "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                    "settings": {},
+                    "assets": [],
+                    "layers": []
+                  }
+                }
+              ],
+              "cues": [ { "id": "c1", "sourceId": "p1", "label": "Ben", "values": { "f0": "Ben" } } ],
+              "createdAt": "2026-12-01T10:00:00.000Z",
+              "updatedAt": "2026-12-01T10:00:00.000Z"
+            },
+            "version": 1,
+            "graphics": [
+              {
+                "id": "p1",
+                "name": "Strap",
+                "type": "lower-third",
+                "layer": 20,
+                "graphicId": "11111111-1111-4111-8111-111111111111",
+                "template": {
+                  "name": "Strap",
+                  "type": "lower-third",
+                  "resolution": { "width": 1920, "height": 1080 },
+                  "fps": 50,
+                  "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                  "css": "",
+                  "js": "",
+                  "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                  "settings": {},
+                  "assets": [],
+                  "layers": []
+                }
+              }
+            ],
+            "cues": [ { "id": "c1", "sourceId": "p1", "label": "Ben", "values": { "f0": "Ben" } } ],
+            "createdAt": "2026-12-01T10:00:00.000Z",
+            "updatedAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "control_shows": [
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "owner_id": "44444444-4444-4444-8444-444444444444",
+            "team_id": null,
+            "output_seen_at": "2026-12-01T10:00:00.000Z",
+            "publishedAt": "2026-12-01T10:00:00.000Z",
+            "live_cue": { "v": 2, "layers": { "Strap": { "cue": "c1" } } },
+            "live": { "Strap": { "at": "2026-12-01T10:00:00.000Z", "data": { "f0": "Ben" } } }
+          }
+        ],
+        "control_heads": []
+      }
+    },
+    {
+      "name": "read one production",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/productions?id=33333333-3333-4333-8333-333333333333",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "production": {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "name": "News",
+            "updatedAt": "2026-12-01T10:00:00.000Z",
+            "published": true,
+            "publishedAt": "2026-12-01T10:00:00.000Z",
+            "outputSeenAt": "2026-12-01T10:00:00.000Z",
+            "graphics": [ { "id": "p1", "name": "Strap", "type": "lower-third", "layer": 20, "fields": [ { "id": "f0", "title": "Name", "type": "textfield" } ] } ],
+            "rundown": [ { "id": "c1", "label": "Ben", "kind": "graphic", "graphic": "Strap", "values": { "f0": "Ben" } } ],
+            "onAir": [ { "graphic": "Strap", "cue": { "id": "c1", "label": "Ben" }, "showing": { "f0": "Ben" }, "reportedAt": "2026-12-01T10:00:00.000Z" } ],
+            "onAirNote": "/./"
+          }
+        }
+      },
+      "database": {
+        "team_members": [],
+        "team_productions": [],
+        "documents": [
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "kind": "show",
+            "name": "News",
+            "updated_at": "2026-12-01T10:00:00.000Z",
+            "body": {
+              "version": 1,
+              "id": "33333333-3333-4333-8333-333333333333",
+              "name": "News",
+              "graphics": [
+                {
+                  "id": "p1",
+                  "name": "Strap",
+                  "type": "lower-third",
+                  "layer": 20,
+                  "graphicId": "11111111-1111-4111-8111-111111111111",
+                  "template": {
+                    "name": "Strap",
+                    "type": "lower-third",
+                    "resolution": { "width": 1920, "height": 1080 },
+                    "fps": 50,
+                    "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                    "css": "",
+                    "js": "",
+                    "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                    "settings": {},
+                    "assets": [],
+                    "layers": []
+                  }
+                }
+              ],
+              "cues": [ { "id": "c1", "sourceId": "p1", "label": "Ben", "values": { "f0": "Ben" } } ],
+              "createdAt": "2026-12-01T10:00:00.000Z",
+              "updatedAt": "2026-12-01T10:00:00.000Z"
+            },
+            "version": 1,
+            "graphics": [
+              {
+                "id": "p1",
+                "name": "Strap",
+                "type": "lower-third",
+                "layer": 20,
+                "graphicId": "11111111-1111-4111-8111-111111111111",
+                "template": {
+                  "name": "Strap",
+                  "type": "lower-third",
+                  "resolution": { "width": 1920, "height": 1080 },
+                  "fps": 50,
+                  "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                  "css": "",
+                  "js": "",
+                  "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                  "settings": {},
+                  "assets": [],
+                  "layers": []
+                }
+              }
+            ],
+            "cues": [ { "id": "c1", "sourceId": "p1", "label": "Ben", "values": { "f0": "Ben" } } ],
+            "createdAt": "2026-12-01T10:00:00.000Z",
+            "updatedAt": "2026-12-01T10:00:00.000Z"
+          }
+        ],
+        "control_shows": [
+          {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "owner_id": "44444444-4444-4444-8444-444444444444",
+            "team_id": null,
+            "output_seen_at": "2026-12-01T10:00:00.000Z",
+            "publishedAt": "2026-12-01T10:00:00.000Z",
+            "live_cue": { "v": 2, "layers": { "Strap": { "cue": "c1" } } },
+            "live": { "Strap": { "at": "2026-12-01T10:00:00.000Z", "data": { "f0": "Ben" } } }
+          }
+        ],
+        "control_heads": []
+      }
+    },
+    {
+      "name": "plan a save of a whole show",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/delivery-plan",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" },
+        "body": {
+          "graphics": [
+            { "name": "Strap", "type": "lower-third", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624", "fields": [ "f0" ], "sheetFields": { "f0": [ "values" ] } }
+          ],
+          "production": {
+            "name": "Gala",
+            "cues": [
+              { "graphic": "Strap", "label": "Anna" },
+              { "label": "Lights", "osc": { "device": "Desk", "address": "/cue/go" } },
+              { "label": "Film", "clip": { "name": "Film", "kind": "clip" } }
+            ],
+            "devices": [ { "name": "Desk", "host": "192.168.1.40", "port": 8000 } ],
+            "sheets": [ { "name": "results", "link": "https://docs.google.com/spreadsheets/d/abcdefghijklmnopqrstuvwxyz/edit#gid=0", "shape": "values" } ],
+            "folders": [ { "name": "Top", "cues": [ "Anna", "Film" ], "mode": "together" } ],
+            "pins": [ { "cue": "Lights" }, { "folder": "Top" } ],
+            "data": { "match": { "home": 0 } },
+            "bindings": { "Strap": { "f0": "sheet.results.values.score" } }
+          },
+          "files": []
+        }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "graphics": [ { "name": "Strap", "action": "add", "poolName": "Strap", "layer": 20 } ],
+          "cues": [ { "graphic": "Strap", "label": "Anna" }, { "label": "Film", "needs": "file" }, { "label": "Lights", "needs": "approval" } ],
+          "cuesLeftOut": 0,
+          "folders": [ { "name": "Top", "cues": [ "Anna", "Film" ], "mode": "together" } ],
+          "pins": [ { "cue": "Lights" }, { "folder": "Top" } ],
+          "bound": { "fields": 1, "graphics": 1 },
+          "storage": { "used": 0, "limit": 52428800, "adds": 0 },
+          "production": { "name": "Gala", "isNew": true }
+        }
+      },
+      "database": { "team_productions": [], "team_members": [], "agent_deliveries": [], "documents": [], "list": [] }
+    },
+    {
+      "name": "save a whole show",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/graphic-sets",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0", "x-noacg-operation": "22222222-2222-4222-8222-222222222222" },
+        "body": {
+          "graphics": [
+            {
+              "version": 1,
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Strap",
+              "type": "lower-third",
+              "packageId": null,
+              "template": {
+                "name": "Strap",
+                "type": "lower-third",
+                "resolution": { "width": 1920, "height": 1080 },
+                "fps": 50,
+                "html": "<script>window.SPXGCTemplateDefinition = {};</script>",
+                "css": "",
+                "js": "",
+                "fields": [ { "field": "f0", "ftype": "textfield", "title": "Name", "value": "" } ],
+                "settings": {},
+                "assets": [],
+                "layers": []
+              },
+              "entries": [],
+              "activeEntryId": null,
+              "aiSpec": null,
+              "aiThread": null,
+              "origin": { "tool": "noacg-cli", "version": "0.15.0", "item": "a7b643eb861c6c4e8b490c6439a501b7cb43c04d1a2662226abc4a7f4774e624" },
+              "createdAt": "2026-01-01T00:00:00.000Z",
+              "updatedAt": "2026-01-01T00:00:00.000Z"
+            }
+          ],
+          "production": {
+            "name": "Gala",
+            "cues": [
+              { "graphic": "Strap", "label": "Anna" },
+              { "label": "Lights", "osc": { "device": "Desk", "address": "/cue/go" } },
+              { "label": "Film", "clip": { "name": "Film", "kind": "clip" } }
+            ],
+            "devices": [ { "name": "Desk", "host": "192.168.1.40", "port": 8000 } ],
+            "sheets": [ { "name": "results", "link": "https://docs.google.com/spreadsheets/d/abcdefghijklmnopqrstuvwxyz/edit#gid=0", "shape": "values" } ],
+            "folders": [ { "name": "Top", "cues": [ "Anna", "Film" ], "mode": "together" } ],
+            "pins": [ { "cue": "Lights" }, { "folder": "Top" } ],
+            "data": { "match": { "home": 0 } },
+            "bindings": { "Strap": { "f0": "sheet.results.values.score" } }
+          },
+          "brief": "A news show"
+        }
+      },
+      "answer": {
+        "status": 201,
+        "body": {
+          "operationId": "22222222-2222-4222-8222-222222222222",
+          "replayed": false,
+          "graphics": [ { "id": "11111111-1111-4111-8111-111111111111", "name": "Strap", "url": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" } ],
+          "production": { "id": "33333333-3333-4333-8333-333333333333", "name": "Gala", "url": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333" },
+          "receipt": {
+            "version": 1,
+            "operationId": "22222222-2222-4222-8222-222222222222",
+            "deployment": "https://noacg.test",
+            "account": { "id": "44444444-4444-4444-8444-444444444444", "email": "maker@example.test" },
+            "destination": "production",
+            "state": "saved",
+            "resources": [
+              { "kind": "graphic", "id": "11111111-1111-4111-8111-111111111111", "state": "saved", "link": "https://noacg.test/app#/graphic/11111111-1111-4111-8111-111111111111" },
+              { "kind": "production", "id": "33333333-3333-4333-8333-333333333333", "state": "saved", "link": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333" }
+            ],
+            "link": "https://noacg.test/app#/production/33333333-3333-4333-8333-333333333333",
+            "nextAction": null,
+            "verified": false,
+            "checkedAt": "/^\\d{4}-/"
+          },
+          "brief": "kept"
+        }
+      },
+      "database": {
+        "team_productions": [],
+        "team_members": [],
+        "agent_deliveries": [],
+        "documents": [],
+        "improvement_consent_on": true,
+        "agent_review_items": { "id": "r1" },
+        "agent_deliver_production": { "outcome": "created", "ids": [ "11111111-1111-4111-8111-111111111111" ], "production": "33333333-3333-4333-8333-333333333333" }
+      },
+      "reaches": { "agent_deliver_production": { "p_production": { "name": "Gala" } }, "agent_review_items": { "operation_id": "22222222-2222-4222-8222-222222222222", "brief": "A news show" } }
+    },
+    {
+      "name": "ask to operate a production",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" },
+        "body": { "do": "ask", "production": "News" }
+      },
+      "answer": { "status": 200, "body": { "production": { "id": "33333333-3333-4333-8333-333333333333", "name": "News" }, "status": "asked" } },
+      "database": {
+        "team_members": [],
+        "documents": [ { "id": "33333333-3333-4333-8333-333333333333", "kind": "show", "updated_at": "2026-12-01T10:00:00.000Z", "name": "News" } ],
+        "agent_pass_ask": { "status": "asked" }
+      },
+      "reaches": { "agent_pass_ask": { "p_user": "44444444-4444-4444-8444-444444444444", "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333" } }
+    },
+    {
+      "name": "read how operating stands, without texts",
+      "sentBy": "0.15.0 to 0.16.0",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1" } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "database": {
+        "agent_pass_read": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [ { "n": 1, "at": "10:00:00", "cue": "c2", "to": "Desk", "what": "/cue/go" } ], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": null } }
+    },
+    {
+      "name": "read how operating stands, with texts",
+      "sentBy": "0.17.0",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&texts=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.17.0" }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "database": {
+        "agent_pass_read": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [ { "n": 1, "at": "10:00:00", "cue": "c2", "to": "Desk", "what": "/cue/go" } ], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": null } }
+    },
+    {
+      "name": "read how operating stands, with texts and rows",
+      "sentBy": "0.18.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&texts=1&rows=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.18.0" }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [ { "n": 1, "at": "10:00:00", "cue": "c2", "to": "Desk", "what": "/cue/go" } ], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "database": {
+        "agent_pass_read": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [ { "n": 1, "at": "10:00:00", "cue": "c2", "to": "Desk", "what": "/cue/go" } ], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": null } }
+    },
+    {
+      "name": "read how operating stands, knowing of shows on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&texts=1&rows=1&air=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [ { "n": 1, "at": "10:00:00", "cue": "c2", "to": "Desk", "what": "/cue/go" } ], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "database": {
+        "agent_pass_read": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [ { "n": 1, "at": "10:00:00", "cue": "c2", "to": "Desk", "what": "/cue/go" } ], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": null } }
+    },
+    {
+      "name": "press a cue",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" },
+        "body": { "do": "press", "production": "33333333-3333-4333-8333-333333333333", "verb": "take", "target": "c1", "press": { "rev": "r1" } }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_pass_press": { "n": 1 } },
+      "reaches": {
+        "agent_pass_press": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_verb": "take", "p_target": "c1", "p_press": { "rev": "r1" } }
+      }
+    },
+    {
+      "name": "press a control",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" },
+        "body": {
+          "do": "press",
+          "production": "33333333-3333-4333-8333-333333333333",
+          "verb": "action",
+          "target": "Score",
+          "press": { "control": "step:f1", "cue": "c9", "rev": "k3", "args": { "delta": 1 } }
+        }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_pass_press": { "n": 1 } },
+      "reaches": { "agent_pass_press": { "p_verb": "action", "p_target": "Score", "p_press": { "control": "step:f1", "cue": "c9", "rev": "k3", "args": { "delta": 1 } } } }
+    },
+    {
+      "name": "take everything out",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" },
+        "body": { "do": "press", "production": "33333333-3333-4333-8333-333333333333", "verb": "all-out", "target": "" }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_pass_press": { "n": 1 } },
+      "reaches": { "agent_pass_press": { "p_verb": "all-out", "p_target": "", "p_press": null } }
+    },
+    {
+      "name": "press a cue in a practice",
+      "sentBy": "0.18.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.18.0" },
+        "body": { "do": "press", "production": "33333333-3333-4333-8333-333333333333", "verb": "take", "target": "c1", "press": { "rev": "r1", "practice": true } }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_pass_press": { "n": 1 } },
+      "reaches": { "agent_pass_press": { "p_verb": "take", "p_target": "c1", "p_press": { "rev": "r1", "practice": true } } }
+    },
+    {
+      "name": "press a control in a practice",
+      "sentBy": "0.18.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.18.0" },
+        "body": {
+          "do": "press",
+          "production": "33333333-3333-4333-8333-333333333333",
+          "verb": "action",
+          "target": "Score",
+          "press": { "control": "step:f1", "cue": "c9", "rev": "k3", "args": { "delta": 1 }, "practice": true }
+        }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_pass_press": { "n": 1 } },
+      "reaches": { "agent_pass_press": { "p_verb": "action", "p_press": { "control": "step:f1", "practice": true } } }
+    },
+    {
+      "name": "take everything out in a practice",
+      "sentBy": "0.18.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.18.0" },
+        "body": { "do": "press", "production": "33333333-3333-4333-8333-333333333333", "verb": "all-out", "target": "", "press": { "practice": true } }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_pass_press": { "n": 1 } },
+      "reaches": { "agent_pass_press": { "p_verb": "all-out", "p_press": { "practice": true } } }
+    },
+    {
+      "name": "read what came of a press",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&press=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" }
+      },
+      "answer": { "status": 200, "body": { "status": "allowed", "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },
+      "database": { "agent_pass_read": { "status": "allowed", "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": 1 } }
+    },
+    {
+      "name": "read what came of a press, knowing of shows on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&press=1&air=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" }
+      },
+      "answer": { "status": 200, "body": { "status": "allowed", "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },
+      "database": { "agent_pass_read": { "status": "allowed", "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": 1 } }
+    },
+    {
+      "name": "stop operating",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" },
+        "body": { "do": "stop", "production": "33333333-3333-4333-8333-333333333333" }
+      },
+      "answer": { "status": 200, "body": { "stopped": true } },
+      "database": { "agent_pass_stop": { "stopped": true } },
+      "reaches": { "agent_pass_stop": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333" } }
+    }
+  ]
+}

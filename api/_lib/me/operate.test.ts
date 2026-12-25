@@ -123,3 +123,24 @@ test('texts go only to a command that asks for them: an older one would keep the
   assert.deepEqual(await told({ texts: '1', rows: '1' }), practice);
   for (const query of [{ texts: '1' }, {}]) assert.deepEqual(await told(query as Record<string, string>), { ...practice, rows: [] });
 });
+
+test('on air has functions of its own, taken only when the command says so', async () => {
+  const { calls, send, keyId } = await rig({ n: 1 });
+  await send('POST', { do: 'ask', production: NEWS, air: true });
+  await send('POST', { do: 'press', production: NEWS, verb: 'out', target: 'c1', air: true });
+  for (const air of [false, 'true', 1, undefined]) await send('POST', { do: 'press', production: NEWS, verb: 'out', air });
+  assert.deepEqual(calls[0], ['agent_air_ask', { p_user: USER, p_key: keyId, p_production: NEWS }]);
+  assert.deepEqual(calls.map(([fn]) => fn), ['agent_air_ask', 'agent_air_press', ...Array(4).fill('agent_pass_press')]);
+});
+
+test('a command that does not know of air is told to update, never that it rehearses', async () => {
+  const { send } = await rig({ status: 'allowed', page: true, air: true });
+  const old = await send('GET', { production: NEWS, texts: '1', rows: '1' });
+  assert.equal(old.status, 409);
+  assert.match(old.body.error.message, /on air.*Update it/);
+  assert.equal((await send('GET', { production: NEWS, air: '1' })).body.air, true);
+  const over = await rig({ status: 'ended', reason: 'stopped', air: true });
+  assert.equal((await over.send('GET', { production: NEWS })).body.reason, 'stopped');
+  const rehearsal = await rig({ status: 'allowed', page: true, air: false });
+  assert.equal((await rehearsal.send('GET', { production: NEWS })).status, 200);
+});

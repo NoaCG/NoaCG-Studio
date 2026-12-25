@@ -222,3 +222,47 @@ test('a press that is only paced waits its turn and runs once', { timeout: 30_00
     await w.close();
   }
 });
+
+test('on air is asked for in so many words, said first, and carried by every press', async () => {
+  let pass = { status: 'allowed', page: true, air: true, state: { ...STATE, onAir: [{ graphic: 'Name', cue: 'c1', step: 'x3' }], air: { known: true, output: true } } };
+  let noPage = false;
+  const w = await world((method, body, query) => {
+    if (body?.do === 'ask') return [200, { production: NEWS, status: 'asked' }];
+    if (body?.do === 'press') return [200, noPage ? { refused: 'no-page', message: 'No open production page answers.' } : { n: 1 }];
+    if (query.has('press')) return [200, { ...pass, press: { n: 1, outcome: 'ran', note: '', label: 'Anna' } }];
+    return [200, pass];
+  });
+  const presses = () => w.seen.filter((s) => s.do === 'press');
+  try {
+    const asked = await w.run('ask', '--on-air', 'Evening news');
+    assert.match(asked.stdout, /^You operate "Evening news" ON AIR: viewers see what you press\./);
+    assert.doesNotMatch(asked.stdout, /rehears|nothing goes on air/i);
+    assert.deepEqual(w.seen[0], { do: 'ask', production: 'Evening news', air: true });
+    assert.ok(w.seen.filter((s) => !s.do).every((s) => s.air === '1'), 'every read says that this command knows of air');
+    await w.run('next', 'Anna');
+    await w.run('all-out');
+    assert.deepEqual(presses().map((p) => [p.verb, p.air, p.press]), [['next', true, { rev: 'r1', step: 'x3' }], ['all-out', true, undefined]]);
+    noPage = true;
+    assert.match((await w.run('out', 'Anna')).stdout, /bring that tab back/);
+    noPage = false;
+    // Read again as a rehearsal's pass, nothing is meant for air any more.
+    pass = allowed({ air: false });
+    await w.run();
+    await w.run('out', 'Anna');
+    assert.equal(presses().at(-1).air, undefined);
+    assert.equal((await w.run('ask', 'Evening news')).code, 0);
+    assert.deepEqual(w.seen.filter((s) => s.do === 'ask').at(-1), { do: 'ask', production: 'Evening news' });
+  } finally {
+    await w.close();
+  }
+});
+
+test('on air it says when the page has lost its link, when nothing shows it, and why it ended', () => {
+  const on = (air, over = {}) => standingText('News', allowed({ air: true, state: { ...STATE, air, ...over } }));
+  assert.doesNotMatch(on({ known: true, output: true }), /lost its live link|No output answers/);
+  assert.match(on({ known: false, output: true }), /lost its live link.*Only out and all-out work/);
+  assert.match(on({ known: false, output: true }, { onAir: [] }), /when the page last knew/);
+  assert.match(on({ known: true, output: false }), /No output answers/);
+  assert.match(on({ known: true, output: true }), /after the show/);
+  assert.match(standingText('News', { status: 'ended', reason: 'unpublished', air: true }), /no longer published/);
+});

@@ -112,6 +112,9 @@ const SUBSET_WITH_CATALOG = { mode: 'subset', specs: ['sports.spec.ts'], catalog
 // cicd-followup cf12: a product change plans the critical journeys beside its own selection, so an
 // exact plan over the real headers is its own specs plus CRITICAL.
 const withCritical = (specs) => [...new Set([...specs, ...CRITICAL])].sort();
+/** What the CLI answers for `specs`: a journey in quarantine leaves the blocking list by the
+ *  store's rule and is named beside it, so quarantining one never turns this file red. */
+const splitByStore = (specs) => splitQuarantined(specs, quarantinedSpecs(readQuarantine()));
 
 test('a deleted spec plans nothing, and a spec still on disk is planned', () => {
   // A branch that deletes a spec lists it in its diff like any other change. Planning the name
@@ -834,7 +837,9 @@ test('a merge commit plans from the fork point, so the catalog gate is not skipp
     git('commit', '-m', 'tweak the legal page');
     const fresh = plan('--json', '--integration', landed);
     assert.equal(fresh.base, landed, 'an inherited merge is not this branch\'s integration');
-    assert.deepEqual(fresh.specs, withCritical(['legal.spec.ts', 'public-chrome-baseline.spec.ts']));
+    const expected = splitByStore(withCritical(['legal.spec.ts', 'public-chrome-baseline.spec.ts']));
+    assert.deepEqual(fresh.specs, expected.blocking);
+    assert.deepEqual(fresh.quarantined, expected.quarantined);
     assert.equal(fresh.catalog, false);
   } finally {
     rmSync(repo, { recursive: true, force: true, maxRetries: 5 });
@@ -1681,8 +1686,10 @@ test('--files maps a covered path through the same index a ref diff would use', 
   );
   const direct = planFor(['src/legal.css']);
   assert.equal(out.mode, 'subset');
-  assert.deepEqual(out.specs, direct.specs);
-  assert.deepEqual(out.specs, withCritical(['legal.spec.ts', 'public-chrome-baseline.spec.ts']));
+  assert.deepEqual(out.specs, splitByStore(direct.specs).blocking);
+  const expected = splitByStore(withCritical(['legal.spec.ts', 'public-chrome-baseline.spec.ts']));
+  assert.deepEqual(out.specs, expected.blocking);
+  assert.deepEqual(out.quarantined, expected.quarantined);
   assert.equal(out.base, null, '--files has no diff base to report');
 });
 

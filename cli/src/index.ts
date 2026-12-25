@@ -149,12 +149,13 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   productions [<name|id>]        The user's productions and what is on air in each. With one: its
                                  graphics, its rundown with every cue's texts, and what is on air.
                                  It only reads: nothing here plays, stops or publishes.
-  operate [ask <name|id> | take|retake|update|next|out <cue> | action <graphic> <control> [value]
+  operate [ask <name|id> [--on-air] | take|retake|update|next|out <cue> | action <graphic> <control> [value]
            | all-out | stop]
                                  Play a rehearsal of a production the user has open and has not
-                                 published. ask waits until they press Allow on that page, once for
-                                 the whole rehearsal. Alone it says how it stands: the cues, what is
-                                 on and its controls. A cue edited since you looked is refused.
+                                 published, or with ask --on-air a published one, which viewers see.
+                                 ask waits until they press Allow on that page, once for the whole
+                                 show. Alone it says how it stands: the cues, what is on and its
+                                 controls. A cue edited since you looked is refused.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--plan] [--update | --again]
