@@ -579,7 +579,9 @@ export class Workbench {
         open.owed.clear();
         await this.#keepOwed(open);
       } else if (open.owed.size) this.#planCheck(open);
+      const before = this.graphics.map(({ name }) => name);
       await this.#follow(open);
+      if (moved) await this.own.stepped(before, this.graphics.map(({ name }) => name));
       // The check after this edit may not have run before it was undone.
       if (way === 'redo' && moved && step.by === 'person' && history.steps.at(-1).now) {
         for (const name of graphicsWith(step.changed, this.graphics.map((one) => one.name))) open.owed.add(name);

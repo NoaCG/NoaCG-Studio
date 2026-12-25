@@ -64,7 +64,7 @@ function repository(place) {
   return shared ? [own, path.resolve(own, shared)] : [own];
 }
 
-/** The settings and hooks of Git that can start programs here, in the folder of each graphic too.
+/** The settings and hooks of Git that can start programs here, in every folder of the project too.
  *  @returns {{ files: string[], mark: string } | null} like `brought` */
 export function broughtForGit(project) {
   const files = [];
@@ -86,6 +86,12 @@ export function broughtForGit(project) {
   };
   const real = fs.realpathSync.native(project);
   for (let at = real; !look(at) && path.dirname(at) !== at;) at = path.dirname(at);
-  for (const entry of fs.readdirSync(real, { withFileTypes: true })) if (entry.name !== '.git' && isDir(path.join(real, entry.name))) look(path.join(real, entry.name));
+  const walk = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    // A link leads out of the project, or to a folder that is looked at anyway.
+    for (const entry of entries) if (entry.isDirectory() && entry.name !== '.git') { look(path.join(dir, entry.name)); walk(path.join(dir, entry.name)); }
+  };
+  walk(real);
   return files.length ? { files, mark: mark.digest('hex') } : null;
 }

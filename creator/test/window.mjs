@@ -718,20 +718,6 @@ try {
   await until(() => window.locator('#strip .broken').count(), 0);
   await until(async () => (await view()).state, 'idle');
 
-  // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.
-  await window.click('#strip button:has-text("Strap")');
-  const page = path.join(strap, fs.readdirSync(strap).find((one) => /strap.*\.html$/.test(one)));
-  const good = fs.readFileSync(page, 'utf8');
-  fs.writeFileSync(page, good.replace('</body>', '<script>setTimeout(() => { for (;;); }, 300);</script></body>'));
-  // Playwright takes the end of the graphic's process for the end of the page, and gives up what it is doing.
-  for (let left = 120; left && !(await view().catch(() => null))?.cannot.length; left -= 1) await new Promise((resolve) => { setTimeout(resolve, 500); });
-  await window.waitForSelector('#strip .broken:has-text("Cannot be shown")');
-  assert.deepEqual((await view()).graphics.map(({ title }) => title), ['Reporter']);
-  await see('4d stuck');
-  fs.writeFileSync(page, good);
-  await until(async () => (await view()).graphics.length, 2);
-  await until(() => window.locator('#strip .broken').count(), 0);
-
   // All together: the one in front is clicked, and its own fields come.
   await window.click('#strip button:has-text("Both together")');
   await until(() => window.locator('#picture iframe').count(), 2);
@@ -749,6 +735,19 @@ try {
   await own();
   await versions();
   await upright();
+  // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.
+  await window.click('#strip button:has-text("Strap")');
+  const page = path.join(strap, fs.readdirSync(strap).find((one) => /strap.*\.html$/.test(one)));
+  const good = fs.readFileSync(page, 'utf8');
+  fs.writeFileSync(page, good.replace('</body>', '<script>setTimeout(() => { for (;;); }, 300);</script></body>'));
+  // Playwright takes the end of the graphic's process for the end of the page, so this comes last.
+  for (let left = 120; left && !(await view().catch(() => null))?.cannot.length; left -= 1) await new Promise((resolve) => { setTimeout(resolve, 500); });
+  await window.waitForSelector('#strip .broken:has-text("Cannot be shown")');
+  assert.deepEqual((await view()).graphics.map(({ title }) => title), ['Reporter']);
+  await see('4d stuck');
+  fs.writeFileSync(page, good);
+  await until(async () => (await view()).graphics.length, 2);
+  await until(() => window.locator('#strip .broken').count(), 0);
   assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);
   await app.close();

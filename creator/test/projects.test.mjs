@@ -357,6 +357,11 @@ test('a folder that holds more than a project is refused', async () => {
   for (const wrong of [root, path.join(root, 'home'), path.dirname(folder), path.join(root, 'data'), path.join(root, 'data', id)]) await assert.rejects(projects.adopt(wrong), /only this project/, wrong);
   await assert.rejects(projects.adopt(path.join(folder, 'strap')), /inside one another/);
   assert.equal((await projects.adopt(project)).name, 'Campus News');
+  // The spreadsheets of all projects are kept beside them.
+  assert.equal(path.basename((await projects.create('spreadsheets')).folder), 'spreadsheets 2');
+  const shared = path.join(projects.documents, 'Spreadsheets');
+  fs.mkdirSync(shared, { recursive: true });
+  await assert.rejects(projects.adopt(shared), /spreadsheets of all your projects/);
 });
 
 test('a folder that is too large is refused before anything of it is copied', async () => {

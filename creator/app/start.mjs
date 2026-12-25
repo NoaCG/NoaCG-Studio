@@ -18,7 +18,7 @@ import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
 import { closed, Thumbnails } from './thumbnails.mjs';
-import { apart, Watch } from './watch.mjs';
+import { apart, living, Watch } from './watch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ORIGIN = 'noacg-creator://app';
@@ -146,13 +146,14 @@ export async function start(options = {}) {
   const watch = new Watch({ frames: () => webContents.mainFrame.frames, graphics: () => bench.graphics, onChange: tell });
   void watch.run();
 
+  const pages = () => webContents.mainFrame.frames.filter(living);
   const frame = (name) => {
     const one = bench.graphics.find((graphic) => graphic.name === name);
-    return one && webContents.mainFrame.frames.find((child) => child.url.split('?')[0] === `${one.origin}/${encodeURIComponent(one.entry)}`);
+    return one && pages().find((child) => child.url.split('?')[0] === `${one.origin}/${encodeURIComponent(one.entry)}`);
   };
   const run = (child, code) => child?.executeJavaScript(code).catch(() => null) ?? null;
 
-  const panelOf = (name) => webContents.mainFrame.frames.find((child) => child.url.startsWith(`${bench.graphics.find((one) => one.name === name)?.origin}/controlpanel.html`));
+  const panelOf = (name) => pages().find((child) => child.url.startsWith(`${bench.graphics.find((one) => one.name === name)?.origin}/controlpanel.html`));
   const material = materialActions({ bench, window, ...options.material });
   const studio = studioActions({
     bench, scratch: path.join(data, 'studio'), onChange: tell, open: (url) => shell.openExternal(url),
@@ -239,7 +240,7 @@ export async function start(options = {}) {
   // came last would put the old values back.
   let looks = Promise.resolve();
   const passOn = async () => {
-    for (const child of webContents.mainFrame.frames) {
+    for (const child of pages()) {
       const one = bench.graphics.find(({ origin }) => child.url.startsWith(`${origin}/`));
       if (!one) continue;
       if (child.url.startsWith(`${one.origin}/controlpanel.html`)) void run(child, panelLook(await bench.valuesOf(one.name).catch(() => ({}))));

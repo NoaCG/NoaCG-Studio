@@ -362,7 +362,7 @@ export class Conversation {
         }
       } catch (error) {
         // An error in place of an answer, such as a used up limit. What was changed before it stays.
-        if (!error.sent) throw error;
+        if (!error.sent) { this.#newest = null; throw error; }
         this.#sent = true;
         this.#trouble(agent, error);
         end = 'failed';

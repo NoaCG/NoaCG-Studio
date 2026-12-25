@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Watch } from '../app/watch.mjs';
 
 const forEver = () => new Promise(() => {});
-const page = (origin, pid, answer) => ({ url: `${origin}/index.html`, osProcessId: pid, executeJavaScript: answer });
+const page = (origin, pid, answer) => ({ url: `${origin}/index.html`, osProcessId: pid, isDestroyed: () => false, executeJavaScript: answer });
 
 test('only the graphic that is stuck is ended, and only after several tries', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -25,5 +25,21 @@ test('only the graphic that is stuck is ended, and only after several tries', as
   await look();
   assert.deepEqual(ended, [20]);
   graphics[1].stamp = 1;
+  assert.equal(watch.stuck(graphics[1]), false);
+});
+
+test('a graphic whose process ended by itself is out too, and the others are still watched', async () => {
+  const [gone, good] = ['http://127.0.0.1:1', 'http://127.0.0.1:2'];
+  const graphics = [{ name: 'a', origin: gone, stamp: 0 }, { name: 'b', origin: good, stamp: 0 }];
+  const dead = { isDestroyed: () => false, get url() { throw new Error('Render frame was disposed'); } };
+  let frames = [page(gone, 10, async () => true)];
+  const watch = new Watch({ graphics: () => graphics, onChange: () => {}, end: () => assert.fail('it ended already'), frames: () => frames });
+  await watch.look();
+  frames = [dead, page(good, 20, async () => true)];
+  for (let i = 0; i < 4; i += 1) await watch.look();
+  assert.deepEqual(graphics.map((one) => watch.stuck(one)), [true, false]);
+  // One that is not on the picture has no page either, and nothing is wrong with it.
+  frames = [];
+  for (let i = 0; i < 5; i += 1) await watch.look();
   assert.equal(watch.stuck(graphics[1]), false);
 });

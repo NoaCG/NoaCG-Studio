@@ -20,7 +20,7 @@ const LOOK = `
   :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
   .events { flex:1 1 100%; }
   .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
-  .actions { padding:0; }
+  .actions { padding:8px 0 2px; position:sticky; bottom:0; z-index:1; background:var(--bg); flex:1 1 100%; }
   .actions button { min-height:39px; padding:8px 16px; }
   .actions .primary { flex:none; background:transparent; border-color:#5a4620; color:var(--accent); font-weight:600; }
 `;

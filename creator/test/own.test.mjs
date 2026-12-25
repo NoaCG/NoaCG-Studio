@@ -258,15 +258,15 @@ test('what an agent connected is refreshed too', async () => {
 });
 
 /** A graphic that an agent made with a value of its own in every box. */
-async function bracket() {
+async function bracket(folder = 'bracket') {
   const fields = ['Title', ...['Semi-final 1', 'Semi-final 2', 'Final'].flatMap((match) => ['upper', 'lower'].flatMap((place) => ['name', 'score'].map((column) => `${match}, ${place}: ${column}`)))]
     .map((title, i) => ({ field: `f${i}`, ftype: 'textfield', title, value: i ? '' : 'Playoffs' }));
-  fs.mkdirSync(path.join(project, 'bracket', 'css'), { recursive: true });
-  fs.writeFileSync(path.join(project, 'bracket', 'css', 'template.css'), '');
-  fs.writeFileSync(path.join(project, 'bracket', 'index.html'), `<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: fields })};</script></head><body>${fields.map(({ field, value }) => `<b id="${field}">${value}</b>`).join('')}</body></html>`);
+  fs.mkdirSync(path.join(project, folder, 'css'), { recursive: true });
+  fs.writeFileSync(path.join(project, folder, 'css', 'template.css'), '');
+  fs.writeFileSync(path.join(project, folder, 'index.html'), `<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = ${JSON.stringify({ DataFields: fields })};</script></head><body>${fields.map(({ field, value }) => `<b id="${field}">${value}</b>`).join('')}</body></html>`);
   await bench.create('Other');
   await bench.open((await bench.projects.list()).find(({ name }) => name === 'News').id);
-  return 'bracket';
+  return folder;
 }
 
 test('a graphic with many values is filled from one spreadsheet', async () => {
@@ -321,6 +321,71 @@ test('such a spreadsheet finds its graphic when it is brought, also as a Google 
   assert.deepEqual((await bench.view()).tables, []);
   await bench.own.add([file('other.csv', csv.replaceAll('Semi-final', 'Heat'))]);
   assert.match((await bench.view()).notice, /made for another graphic/);
+});
+
+test('a spreadsheet of values goes to the graphic it was made for, not to one that shares a title', async () => {
+  const [strap] = await graphics();
+  const page = path.join(project, strap, 'index.html');
+  fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replaceAll('"title":"Name"', '"title":"Title"').replace(/,\{"field":"f1"[^}]*\}/, ''));
+  const one = await bracket();
+  const { file: at } = await bench.own.sheetFor(one);
+  const csv = toCsv((await readTable({ file: at })).rows).replace('Playoffs', 'Finals');
+  const before = await values(strap);
+  await bench.own.add([file('shared.csv', csv)]);
+  assert.deepEqual([(await values(one)).f0, await values(strap)], ['Finals', before]);
+  // Pasted, it has no place, and the connection from before stays.
+  const pasted = file('pasted.csv', csv.replace('Finals', 'Pasted'));
+  await bench.own.add([pasted], [pasted]);
+  assert.equal((await values(one)).f0, 'Pasted');
+  assert.equal((await bench.own.rows(one)).sheet.label, 'shared.csv');
+  // Two that are alike: only the person knows. One that has the spreadsheet already is asked first.
+  const two = await bracket('second-bracket');
+  await bench.own.add([file('new.csv', csv)]);
+  assert.match((await bench.view()).notice, /fits bracket and second-bracket/);
+  await bench.own.add([file('shared.csv', csv.replace('Finals', 'Shared'))]);
+  assert.deepEqual([(await values(one)).f0, (await values(two)).f0], ['Shared', 'Playoffs']);
+});
+
+test('what a person writes by hand stays until the spreadsheet says something new', async () => {
+  const one = await bracket();
+  const { file: at } = await bench.own.sheetFor(one);
+  const { rows } = await readTable({ file: at });
+  const save = async (name, score) => fs.writeFileSync(at, await xlsxFile(rows.map((row) => (row[0] === 'Final, Upper' ? [row[0], name, score] : row))));
+  const [name, score] = ['f9', 'f10'];
+  await save('Seral', '1');
+  await bench.own.refreshFrom(one);
+  await bench.setText({ graphic: one, selector: `#${name}`, text: 'Seral!' });
+  await bench.setText({ graphic: one, selector: `#${name}`, text: 'Serral' });
+  await save('Seral', '2');
+  await bench.own.refreshFrom(one);
+  await bench.settled();
+  assert.deepEqual([(await values(one))[name], (await values(one))[score]], ['Serral', '2']);
+  assert.match((await bench.view()).notice, /Changed by hand, so it stays: Final, upper: name/);
+  await save('Maru', '2');
+  await bench.own.refreshFrom(one);
+  assert.equal((await values(one))[name], 'Maru');
+});
+
+test('a spreadsheet goes with its graphic when that is removed, and comes back with it', async () => {
+  const one = await bracket();
+  const { file: at } = await bench.own.sheetFor(one);
+  await bench.removeGraphic(one);
+  assert.deepEqual((await bench.view()).sheets, []);
+  await bench.undo();
+  assert.equal((await bench.own.rows(one)).sheet.label, path.basename(at));
+  await bench.redo();
+  // Another one with that name is not filled from it.
+  await bracket();
+  assert.deepEqual(await bench.own.rows(one), { many: true });
+});
+
+test('a spreadsheet of the person\'s own that is not there now is not replaced by a new one', async () => {
+  const one = await bracket();
+  const { file: made } = await bench.own.sheetFor(one);
+  const mine = file('stick/bracket.xlsx', fs.readFileSync(made));
+  await bench.own.add([mine]);
+  fs.rmSync(mine);
+  await assert.rejects(bench.own.sheetFor(one), /bracket\.xlsx is not where it was/);
 });
 
 test('a Google Sheet is read from its link', async () => {

@@ -50,6 +50,14 @@ FunctionEnd
 !insertmacro closed ""
 !insertmacro closed "un."
 
+; Whatever folder is named on the command line, or the uninstaller is started from: only ours is ever emptied.
+Function .onInit
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
+FunctionEnd
+Function un.onInit
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${NAME}"
+FunctionEnd
+
 Section
   Call closed
   ; Whole, so that no file of an older version stays between the new ones.

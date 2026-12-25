@@ -15,11 +15,16 @@ export function apart(session) {
   session.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, ({ responseHeaders }, done) => done({ responseHeaders: { ...responseHeaders, 'Origin-Agent-Cluster': ['?1'] } }));
 }
 
+/** A page whose process died stays in the list, and even its address cannot be asked for. */
+export const living = (frame) => { try { return !frame.isDestroyed() && Boolean(frame.url); } catch { return false; } };
+
 export class Watch {
   /** By address: how often it did not answer in a row. */
   #silent = new Map();
   /** By address: the state of its files when it was stuck. */
   #stuck = new Map();
+  /** The addresses that had a living page. */
+  #shown = new Set();
   #closed = false;
 
   /** @param {{ frames: () => object[], graphics: () => object[], end?: (pid: number) => void, onChange: () => void }} options */
@@ -43,16 +48,24 @@ export class Watch {
     for (const map of [this.#silent, this.#stuck]) for (const origin of map.keys()) if (!graphics.some((one) => one.origin === origin)) map.delete(origin);
     await Promise.all(graphics.filter((one) => !this.stuck(one)).map(async (one) => {
       const { origin, stamp } = one;
-      const own = this.frames().filter((frame) => frame.url.startsWith(`${origin}/`));
-      // It counts once however many of its pages are silent, and one that answers clears it: they share a process.
-      const answers = !own.length || await Promise.race([Promise.any(own.map((frame) => frame.executeJavaScript('true'))).catch(() => true), later(PATIENCE).then(() => false)]);
+      const frames = this.frames();
+      const alive = frames.filter(living);
+      const own = alive.filter((frame) => frame.url.startsWith(`${origin}/`));
+      if (own.length) this.#shown.add(origin);
+      // A dead one does not tell its address any more. It is the graphic that was there and is not.
+      const died = !own.length && alive.length < frames.length && this.#shown.has(origin);
+      const answers = own.length
+        // It counts once however many of its pages are silent, and one that answers clears it: they share a process.
+        ? await Promise.race([Promise.any(own.map((frame) => frame.executeJavaScript('true'))).catch(() => true), later(PATIENCE).then(() => false)])
+        : !died;
       if (answers) { this.#silent.delete(origin); return; }
       const times = (this.#silent.get(origin) ?? 0) + 1;
       this.#silent.set(origin, times);
       if (times < TRIES) return;
       this.#silent.delete(origin);
       this.#stuck.set(origin, stamp);
-      try { this.end(own[0].osProcessId); } catch { /* it ended by itself */ }
+      this.#shown.delete(origin);
+      try { if (own.length) this.end(own[0].osProcessId); } catch { /* it ended by itself */ }
       this.onChange();
     }));
   }

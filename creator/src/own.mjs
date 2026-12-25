@@ -8,7 +8,7 @@ import path from 'node:path';
 import { setValues, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
-import { folderName } from './projects.mjs';
+import { folderName, SPREADSHEETS } from './projects.mjs';
 import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
 import { changedValues, fill, fromCsv, graphicAbout, isValueSheet, manyValues, placeOf, readLinks, readTable, sheetLink, sheetValues, toCsv, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
@@ -258,10 +258,13 @@ export class Own {
     const { folder, entry } = this.bench.graphic(graphic);
     const before = await valuesOf(folder, entry);
     await write();
-    const links = await this.#links(project);
-    if (!links[graphic]) return;
     const wrote = Object.entries(await valuesOf(folder, entry)).filter(([field, value]) => value !== before[field]);
     if (!wrote.length) return;
+    const sheet = this.bench.project?.sheets?.[graphic];
+    // With what stood there before: once the spreadsheet says something else, that is the newer word.
+    if (sheet) await this.#keepSheet(graphic, { ...sheet, hand: { ...sheet.hand, ...Object.fromEntries(wrote.map(([field, value]) => [field, { wrote: String(value), over: sheet.hand?.[field]?.over ?? String(before[field] ?? '') }])) } });
+    const links = await this.#links(project);
+    if (!links[graphic]) return;
     links[graphic].hand = { ...links[graphic].hand, ...Object.fromEntries(wrote.map(([field, value]) => [field, String(value)])) };
     await this.#keepLinks(project, links);
   }
@@ -301,7 +304,7 @@ export class Own {
     return { file };
   }
 
-  get #spreadsheets() { return path.join(this.bench.projects.documents, 'Spreadsheets'); }
+  get #spreadsheets() { return path.join(this.bench.projects.documents, SPREADSHEETS); }
 
   /** A spreadsheet of the person's own. It never takes the place of another one. */
   async #newFile(title, rows) {
@@ -326,6 +329,8 @@ export class Own {
     if (now && !another) {
       if (now.sheet) return { url: pageOf(now.sheet) };
       if (await fs.stat(now.file).catch(() => null)) return { file: now.file };
+      // A colleague may still write into it. A new one in its place would go unnoticed.
+      if (path.dirname(now.file) !== this.#spreadsheets) throw new Error(`${path.basename(now.file)} is not where it was. Add it again, or press "New spreadsheet".`);
     }
     const { folder, entry } = this.bench.graphic(graphic);
     const { title } = this.bench.graphics.find((one) => one.name === graphic);
@@ -353,10 +358,18 @@ export class Own {
     const said = [];
     await this.bench.step(`Refreshed ${label}`, async () => {
       const { folder, entry } = this.bench.graphic(graphic);
-      const { values, missing, problems } = await sheetValues(await graphicAbout(folder, entry), read);
+      const about = await graphicAbout(folder, entry);
+      const { values, missing, problems } = await sheetValues(about, read);
+      const now = await valuesOf(folder, entry);
+      const { hand = {}, ...before } = this.bench.project.sheets?.[graphic] ?? {};
+      const kept = Object.entries(hand).filter(([field, { wrote, over }]) => String(now[field] ?? '') === wrote && values[field] === over);
+      for (const [field] of kept) delete values[field];
+      if (kept.length) said.push(`Changed by hand, so it stays: ${list(kept.map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field))}.`);
       if (missing.length) said.push(`Not in the spreadsheet: ${list(missing.length > 4 ? [...missing.slice(0, 3), `${missing.length - 3} more`] : missing)}. They stay as they were. "New spreadsheet" makes one with every value.`);
       said.push(...problems.map((one) => `${one}.`));
-      await this.#keepSheet(graphic, { ...(file ? { file } : { sheet }), label, ...(missing.length && { old: true }) });
+      // One that was pasted has no place to read it from again. Then the one from before stays.
+      const from = file ? { file, label } : sheet ? { sheet, label } : before.label && { ...before, old: undefined };
+      if (from) await this.#keepSheet(graphic, { ...from, ...(missing.length && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) });
       if (await setValues(folder, entry, values)) return [graphic];
       if (!said.length) said.push(`Nothing new in ${label}.`);
       return [];
@@ -366,15 +379,27 @@ export class Own {
 
   /** The person brings such a spreadsheet, as a file or as a Google Sheet. It goes to the graphic that it was made for. */
   async #connect(project, read, source) {
-    for (const { name } of this.bench.graphics) {
+    const sheets = project.sheets ?? {};
+    const same = ({ file, sheet } = {}) => (source.sheet ? sheet?.sheetId === source.sheet.sheetId && sheet.gid === source.sheet.gid : Boolean(source.file && file) && path.relative(file, source.file) === '');
+    const titles = (rows) => rows.map(([first = '']) => first.trim().toLowerCase()).filter(Boolean);
+    const all = titles(read.rows);
+    const fits = [];
+    for (const { name, title } of this.bench.graphics) {
       const { folder, entry } = this.bench.graphic(name);
-      const { values, missing } = await sheetValues(await graphicAbout(folder, entry), read);
-      if (missing.length || !Object.keys(values).length) continue;
-      this.#here(project);
-      await this.#fillFrom(name, read, { ...source, label: read.name });
-      return;
+      const about = await graphicAbout(folder, entry);
+      const { values, missing } = await sheetValues(about, read);
+      const known = titles(valueRows(about));
+      const used = all.filter((one) => known.includes(one)).length;
+      // A small graphic with a "Title" finds one in every spreadsheet, and knows none of its other rows.
+      if (!missing.length && Object.keys(values).length && used * 2 >= all.length) fits.push({ name, title, used });
     }
-    throw new Error(`${read.name} was made for another graphic, or this one has other values by now.`);
+    const most = Math.max(...fits.map(({ used }) => used));
+    const best = fits.filter(({ used }) => used === most);
+    const mine = fits.find(({ name }) => same(sheets[name])) ?? (best.length === 1 ? best[0] : null);
+    if (!mine && best.length) throw new Error(`${read.name} fits ${list(best.map(({ name, title }) => (best.some((one) => one.name !== name && one.title === title) ? name : title)))}. Keep one of them, then add it again.`);
+    if (!mine) throw new Error(`${read.name} was made for another graphic, or this one has other values by now.`);
+    this.#here(project);
+    await this.#fillFrom(mine.name, read, { ...source, label: read.name });
   }
 
   /** Reads a table again from where it came from. */
@@ -483,16 +508,38 @@ export class Own {
   /** A graphic was removed: one with its name later does not take over its table. Called inside that step.
    *  @param {string} folder of the project */
   async forget(folder, graphic) {
+    await this.#setAside(folder, [graphic]);
     const links = await this.#links({ folder });
     if (!Object.hasOwn(links, graphic)) return;
     delete links[graphic];
     await this.#keepLinks({ folder }, links);
   }
 
+  /** The spreadsheets of graphics that are gone wait beside the others: Undo can bring a graphic back. */
+  async #setAside(folder, graphics) {
+    const { project } = this.bench;
+    const gone = graphics.filter((name) => project?.folder === folder && project.sheets?.[name]);
+    if (!gone.length) return;
+    const [sheets, aside] = [{ ...project.sheets }, { ...project.aside }];
+    for (const name of gone) { aside[name] = sheets[name]; delete sheets[name]; }
+    await this.bench.remember({ sheets, aside });
+  }
+
+  /** After Undo or Redo: the names of the graphics before it and now. */
+  async stepped(before, now) {
+    const { project } = this.bench;
+    await this.#setAside(project.folder, before.filter((name) => !now.includes(name)));
+    const back = now.filter((name) => !before.includes(name) && project.aside?.[name] && !project.sheets?.[name]);
+    if (back.length) await this.bench.remember({ sheets: { ...project.sheets, ...Object.fromEntries(back.map((name) => [name, project.aside[name]])) } });
+  }
+
   /** A graphic got another folder, and its table goes with it. Called inside that step. */
   async moved(folder, from, to) {
     const { project } = this.bench;
-    if (project?.folder === folder && project.sheets?.[from]) await this.#keepSheet(to, project.sheets[from]);
+    if (project?.folder === folder && project.sheets?.[from]) {
+      await this.#keepSheet(to, project.sheets[from]);
+      await this.#setAside(folder, [from]);
+    }
     const links = await this.#links({ folder });
     if (!Object.hasOwn(links, from)) return;
     links[to] = links[from];

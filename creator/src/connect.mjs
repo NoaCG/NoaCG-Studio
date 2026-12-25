@@ -12,7 +12,7 @@ export async function look(agent) {
   // scripts/package-window.mjs can leave out the part that an agent is connected through.
   if (agent.adapter && !packageVersion(agent.adapter)) return { id: agent.id, name: agent.name, version: null, file: null, problem: 'Not in this version of Creator yet', note: null, hasKey: false, help: '' };
   const found = await findAgent(agent);
-  const part = Boolean(agent.part && found && found.fit !== 'older' && found.fit !== 'broken' && !hasPart());
+  const part = Boolean(agent.part && found?.file && found.fit !== 'older' && !hasPart());
   return {
     id: agent.id,
     name: agent.name,

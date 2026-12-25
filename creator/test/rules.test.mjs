@@ -341,6 +341,14 @@ test('settings of Git that can start a program are named, and those of an ordina
   fs.writeFileSync(hook, 'x');
   assert.deepEqual(broughtForGit(inner).files, [hook]);
   fs.rmSync(hook);
+  // One that lies deeper.
+  const deep = path.join(inner, 'graphics', 'second');
+  fs.mkdirSync(deep, { recursive: true });
+  git(deep, 'init', '-q');
+  assert.equal(broughtForGit(inner), null);
+  git(deep, 'config', 'core.fsmonitor', 'x');
+  assert.deepEqual(broughtForGit(inner).files, [path.join(deep, '.git', 'config')]);
+  fs.rmSync(path.join(inner, 'graphics'), { recursive: true });
   // A graphic with a repository of its own, whose settings are somewhere else.
   git(graphic, 'init', '-q', '--separate-git-dir', path.join(top, 'elsewhere'));
   assert.equal(broughtForGit(inner), null);
