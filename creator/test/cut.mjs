@@ -73,11 +73,17 @@ async function cut(id, when) {
     const now = await programs();
     left = its.filter((one) => now.some(({ pid, born }) => pid === one.pid && born === one.born));
   }
+  // A program whose own starter ended first belongs to nobody, and Windows still tells when it began.
+  const more = process.platform === 'win32' ? (await programs()).filter(({ pid, born, name }) => born >= since && !left.some((one) => one.pid === pid) && !/^(powershell|conhost|WmiPrvSE|dllhost|svchost)\.exe$/i.test(name)) : [];
+  console.log(`${AGENTS[id].name}, ${when}: ${its.length} programs (${its.map(({ name }) => name).join(', ')}), ${left.length ? `LEFT: ${left.map(({ name }) => name).join(', ')}` : 'all ended'}${more.length ? `. Begun since then and still there: ${more.map(({ name, pid, parent }) => `${name} ${pid} of ${parent}`).join(', ')}` : ''}`);
   // Those that this test started, and nothing else.
   for (const { pid } of left) try { process.kill(pid, 'SIGKILL'); } catch { /* gone just now */ }
   model.close();
-  fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 300 });
-  console.log(`${AGENTS[id].name}, ${when}: ${its.length} programs (${its.map(({ name }) => name).join(', ')}), ${left.length ? `LEFT: ${left.map(({ name }) => name).join(', ')}` : 'all ended'}`);
+  // Windows does not remove a folder that a program still works in.
+  try { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (error) {
+    console.log(`Its folder is still in use: ${error.code}`);
+    return false;
+  }
   return left.length === 0;
 }
 
