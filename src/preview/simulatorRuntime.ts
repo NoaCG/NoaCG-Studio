@@ -46,6 +46,8 @@ export interface SimTimeline {
 /** The template globals the simulator drives — the SPX contract, the house builder contract,
  *  and the state-machine (v2 interpreter) surface — plus the simulator's own window-scoped state. */
 export type SimWindow = Window & {
+  /** Clear one element as the emitted runtime's own reset does (animRuntime.ts). */
+  noacgClear?: (element: Element) => void;
   update?: (data: string) => void;
   play?: () => void;
   stop?: () => void;
@@ -119,7 +121,13 @@ export function resetGraphicInline(w: SimWindow): void {
   // takes the attribute its markup placed it with. The emitted runtime notes that attribute while
   // GSAP is not holding it and puts it back after its own reset (animRuntime.ts noacgClear); this
   // is the same rule on the same note, so the two resets agree on one document.
+  // Where the document carries that reset, it is used: it also keeps the styles the markup gives.
+  const { noacgClear } = w;
   for (const el of [root, ...root.querySelectorAll('*')]) {
+    if (typeof noacgClear === 'function') {
+      noacgClear(el);
+      continue;
+    }
     const noted = el as Element & { _gsap?: { uncache?: number }; __noacgDrawn?: string | null; style?: CSSStyleDeclaration };
     const svg = !!(el as Partial<SVGElement>).ownerSVGElement;
     const cache = noted._gsap;
