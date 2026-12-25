@@ -18,7 +18,7 @@
 // (e2e/auth.spec.ts pins that) and the inbox is the local one.
 
 import { test, expect } from '@playwright/test';
-import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from './_create';
+import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { simulateArrivals } from './_interaction';
 import { openDataPanel, expectPlayoutStillOpen, openWorkspace } from './_workspace';
 import { settleDurableWrites } from './_durable';
