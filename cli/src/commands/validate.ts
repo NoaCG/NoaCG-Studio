@@ -24,8 +24,8 @@ import { readRundown, rundownProblem, type RundownInput } from '../rundown.js';
 
 const STATE_WORD: Record<string, string> = { pass: 'PASS', warn: 'WARN', fail: 'FAIL', untested: 'UNTESTED' };
 /** How far the long-text check goes. Said beside its verdict: sessions read the bare PASS as "a long
- *  time or title anywhere in a list line fits" (#769). */
-const STRESS_REACH = ' (in a list line: names and titles, not times or codes)';
+ *  time or title anywhere in a list line fits", and only its last part had been tried (#769). */
+const STRESS_REACH = ' (in a list, the last part of each line)';
 
 export function describeValidation(v: BridgeValidation): string {
   const lines: string[] = [];

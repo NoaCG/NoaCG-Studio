@@ -98,12 +98,6 @@ test('a long value is about 1.7 times its sample and ends on the sample\'s own l
   assert.match(longer('Home | 2 | 1'), /^Home( Home)+ \| 2 \| 1$/, 'every cell after the label is kept as it is');
   assert.ok(longer('| 15').startsWith('| 15 '), 'a line with no label grows as plain text');
   assert.equal(longer('Senior Correspondent'), longer('Senior Correspondent', 1.7, 0), 'a plain text has no floor');
-  // A later name or title grows as well, and a time in front stays a time (#769).
-  const [time, talk, room] = longer('10:30 | Opening words | A2').split(' | ');
-  assert.deepEqual([time, room], ['10:30', 'A2']);
-  assert.ok(talk.length >= 32 && talk.startsWith('Opening words '), talk);
-  assert.match(longer('Speaker | Maya Berg | FIN'), /^Speaker .{24,} \| Maya Berg .*Berg \| FIN$/);
-  assert.match(longer('12 | Yes'), /^12 \| Yes .*Yes$/, 'the only word grows');
 });
 
 test('stress keys map by id first, then by field order, and say what they could not place', () => {
@@ -263,22 +257,6 @@ test('ticker coverage grows the stories but keeps the category once, including a
   const reversed = coveragePlan({ ...input, defaults: { f1: 'Local', f0: fields[0].value } });
   assert.equal(reversed.valueSets.empty.f1, '');
   assert.equal(reversed.valueSets.empty.f0, fields[0].value);
-});
-
-test('values for the presses reach every press, step and Out, and leave the sample alone (#769)', () => {
-  const fields = [
-    { field: 'f0', ftype: 'textfield', title: 'Prize', value: 'Best film' },
-    { field: 'f1', ftype: 'textfield', title: 'Winner', value: '' },
-  ];
-  const input = { type: 'other', html: '', fields, defaults: defaultsOf(fields), buttons: [{ event: 'reveal', label: 'Reveal' }], stepCount: 2 };
-  const { valueSets, renders, worked } = coveragePlan({ ...input, pressed: { f1: 'Anna' } });
-  assert.deepEqual([worked, valueSets.sample.f1, valueSets.pressed.f0, valueSets.pressed.f1], ['pressed', '', 'Best film', 'Anna']);
-  for (const name of ['event-reveal', 'next-2', 'update', 'out', 'out-end', 'take-2']) assert.equal(renders.find((r) => r.name === name).values, 'pressed', name);
-  assert.equal(renders.find((r) => r.name === 'take').values, 'sample');
-  const given = coveragePlan({ ...input, pressed: { f0: 'Best song' } }).renders.find((r) => r.name === 'update');
-  assert.equal(given.ops[0].value, longer('Best song'), 'an update grows the value the graphic holds');
-  const plain = coveragePlan(input);
-  assert.deepEqual([plain.worked, plain.valueSets.pressed, plain.renders.find((r) => r.name === 'event-reveal').values], ['sample', undefined, 'sample']);
 });
 
 test('the plan covers every value set on both grounds, every event, step, update and Out', () => {

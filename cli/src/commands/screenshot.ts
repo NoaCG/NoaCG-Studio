@@ -138,7 +138,7 @@ async function pressEach(
     const sheets: string[] = [];
     for (const [i, sheet] of shot.sheets.entries()) sheets.push(await write(i ? `presses-${i + 1}.jpg` : 'presses.jpg', sheet));
     await fs.writeFile(path.join(dir, RUN_FILE), `${JSON.stringify({ files }, null, 2)}\n`);
-    out.result({ ok: !shot.notRun.length, sheets, presses, notTested: shot.notRun, ...(shot.stopped ? { stopped: shot.stopped } : {}), notAsked: shot.notAsked, ...(pictures.length || shot.warnings.length ? { notes: [...pictures, ...shot.warnings] } : {}) });
+    out.result({ ok: !shot.notRun.length, sheets, presses, notTested: shot.notRun, ...(shot.stopped ? { stopped: shot.stopped } : {}), notAsked: shot.notAsked, ...(pictures.length ? { notes: pictures } : {}) });
     out.say(`Side by side: ${sheets.join(', ')}. Each frame in full size: ${dir}`);
     for (const line of describePresses(shot, 'Press them in another run; each run starts from a new Take.')) out.say(line);
     return shot.notRun.length ? EXIT_FINDINGS : EXIT_OK;

@@ -1268,21 +1268,6 @@ export function describeSequence(shot: SequenceShot): string[] {
   return lines;
 }
 
-/** What `validate` warns about the pressed buttons, in its own words: a press that counts a text
- *  as a number still draws something, and a frame that shows it said nothing (#4194). */
-async function buttonWarnings(bridge: BridgeClient, template: SpxTemplate, ops: FrameOp[]): Promise<string[]> {
-  const pressed = [...new Set(ops.flatMap((op) => (op.kind === 'event' ? [op.event] : [])))];
-  if (!pressed.length) return [];
-  let merged;
-  try {
-    ({ merged } = await bridge.validate((await bridge.normalize(template)).template, { bench: false }));
-  } catch (e) {
-    // The pictures are made: they are worth more than what could be said about them.
-    return [`What validate says of these buttons could not be read (${e instanceof Error ? e.message.split('\n')[0] : String(e)}).`];
-  }
-  return merged.warnings.map((w) => w.message).filter((m) => pressed.some((event) => m.startsWith(`Machine controls: "${event}" `) || m.startsWith(`Machine controls: the "${event}" label `)));
-}
-
 /** A Take with the state's data (and `values` over it), then the caller's ops, shot `atMs` after
  *  the last of them - the operator sequence `screenshot` renders. */
 export async function shootEvents(
@@ -1294,7 +1279,7 @@ export async function shootEvents(
   const inspection = await bridge.inspect({ template });
   const ops = parseOps(opts.events, inspection.buttons, template.fields.map((f) => f.field), opts.args.event);
   const data = { ...(await bridge.stateData(template, opts.state)), ...(opts.values ?? {}) };
-  const shot = await shootSequence(bridge.origin, await bridge.compose(template, 'off'), outPath, {
+  return shootSequence(bridge.origin, await bridge.compose(template, 'off'), outPath, {
     ...opts,
     width: template.resolution.width,
     height: template.resolution.height,
@@ -1303,7 +1288,6 @@ export async function shootEvents(
     ops,
     buttons: inspection.buttons,
   });
-  return { ...shot, notes: [...await buttonWarnings(bridge, template, ops), ...shot.notes] };
 }
 
 // ── Every action, pressed ─────────────────────────────────────────────────────
@@ -1330,8 +1314,6 @@ export interface PressedShots {
   stopped?: string;
   /** The graphic's own actions that were not asked for. */
   notAsked: string[];
-  /** What `validate` warns about the pressed buttons. */
-  warnings: string[];
 }
 
 /**
@@ -1380,7 +1362,6 @@ export async function shootPresses(
   }
   const steps = inspection.steps.count > 1 || inspection.steps.count === -1;
   return {
-    warnings: await buttonWarnings(bridge, template, asked),
     presses: ran,
     sheets,
     notRun,
@@ -1400,7 +1381,6 @@ export function describePresses(shot: PressedShots, more: string): string[] {
     ];
     return `${i + 1}. ${short(p.op, 80)}${did.length ? `: ${did.join('; ')}` : ''}`;
   });
-  for (const warning of shot.warnings) lines.push(`Note: ${warning}`);
   if (shot.notRun.length) lines.push(`NOT TESTED, ${shot.stopped === 'time' ? 'the time for one answer ran out' : shot.stopped}: ${shot.notRun.map((op) => short(op, 80)).join(', ')}. ${more}`);
   if (shot.notAsked.length) lines.push(`Not asked for, so not tested: ${shot.notAsked.join(', ')}.`);
   return lines;
