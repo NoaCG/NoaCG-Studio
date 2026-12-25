@@ -172,6 +172,41 @@ test('how it stands gives the texts of the cues, and of what is on as it was sen
   assert.match(standingText('News', allowed()), /On:\n- Name with "Anna"\nCues:\n1\. Anna \[c1\], Name, on\n/);
 });
 
+test('a practice shows every cue, the folders and what came of it, and its presses say what they were made for', async () => {
+  const practice = {
+    folders: [{ id: 'f1', label: 'Opening', mode: 'manual', rev: 'r9', cues: ['c3', 'c2'], next: 'c3' }],
+    rows: [{ n: 1, at: '2026-12-25T12:00:05.000Z', cue: 'Lights', to: '10.0.0.9', what: 'POST ROWTEXT', notes: ['Locked in the show'] }, { n: 2, at: '2026-12-25T12:00:06.000Z', cue: 'Intro', to: '', what: '', refused: 'no file.' }],
+    open: ['Lights is locked until a person tests or allows it'],
+    untried: ['c2'],
+  };
+  const w = await world((method, body, query) => {
+    if (body?.do === 'ask') return [200, { production: NEWS, status: 'allowed' }];
+    if (body) return [200, { n: 1 }];
+    return [200, query.has('press') ? { status: 'allowed', page: true, press: { n: 1, outcome: 'ran', note: 'It took Intro.', label: 'Opening' } } : allowed({ state: { ...STATE, practice } })];
+  });
+  try {
+    const { stdout } = await w.run('ask', NEWS.id);
+    for (const line of [
+      'You operate a practice of "Evening news": every cue can be pressed, and nothing reaches any equipment.',
+      '3. Intro [c3], server item',
+      '- Opening [f1], one cue at each take or next, next: "Intro": "Intro", "Ben"',
+      '- 12:00:05 Lights | 10.0.0.9 | POST ROWTEXT | Locked in the show',
+      '- 12:00:06 Intro | refused: no file.',
+      '- Lights is locked until a person tests or allows it',
+      'Not tried yet: "Ben"',
+    ]) assert.ok(stdout.split('\n').includes(line), `${line}\n---\n${stdout}`);
+    assert.doesNotMatch(await readFile(path.join(w.dir, 'operate.json'), 'utf8'), /ROWTEXT/);
+    assert.deepEqual(await w.run('next', 'opening'), { code: 0, stdout: 'next Opening: done. It took Intro.' });
+    await w.run('all-out');
+    assert.deepEqual(w.seen.filter((s) => s.do === 'press').map((s) => [s.verb, s.target, s.press]), [
+      ['next', 'f1', { rev: 'r9', practice: true }],
+      ['all-out', '', { practice: true }],
+    ]);
+  } finally {
+    await w.close();
+  }
+});
+
 test('a press that is only paced waits its turn and runs once', { timeout: 30_000 }, async () => {
   let presses = 0;
   const w = await world((method, body, query) => {

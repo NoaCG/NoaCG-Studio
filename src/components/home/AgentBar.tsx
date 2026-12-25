@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { saveAs } from 'file-saver';
 import { AgentPassUnavailable, agentPassDoor, type AgentRecordPass } from '../../backend/agentPass';
 import { agentState, runAgentPress, type AgentPage } from '../../control/agentOperate';
-import { createAgentSession, type AgentSession, type AgentView } from '../../control/agentSession';
-import { tabPageId } from '../../control/panelRelay';
+import { createAgentSession, practicePageId, type AgentSession, type AgentView } from '../../control/agentSession';
+import { pageId, tabPageId } from '../../control/panelRelay';
 import { workerInterval } from '../../control/workerTicker';
-import { pageLocal } from '../../model/practicePage';
+import { pageLocal, practised } from '../../model/practicePage';
 import { plainCell } from '../../model/csv';
 import { useModalGate } from '../spaceKey';
 
@@ -41,7 +41,7 @@ const NO_VIEW: AgentView = { at: 'none' };
 export interface AgentPass {
   view: AgentView;
   allow: () => void;
-  stop: (reason?: 'stopped' | 'refused') => void;
+  stop: (reason?: 'stopped' | 'refused') => Promise<void>;
   dismiss: () => void;
   /** Publish was pressed. */
   beforePublish: () => Promise<void>;
@@ -63,7 +63,7 @@ export function useAgentPass({ production, enabled, looks }: { production: strin
     const s = createAgentSession({
       door: agentPassDoor,
       production,
-      page: tabPageId(`agent:${production}`),
+      page: practised === null ? tabPageId(`agent:${production}`) : practicePageId(pageId()),
       now: () => performance.now(),
       run: (press) => runAgentPress(press, page.current!()),
       state: () => agentState(page.current!()),
@@ -101,7 +101,7 @@ export function useAgentPass({ production, enabled, looks }: { production: strin
   return {
     view,
     allow: useCallback(() => void session.current?.allow(), []),
-    stop: useCallback((reason) => void session.current?.stop(reason), []),
+    stop: useCallback((reason) => session.current?.stop(reason) ?? Promise.resolve(), []),
     dismiss: useCallback(() => session.current?.dismiss(), []),
     beforePublish: useCallback(() => session.current?.beforePublish() ?? Promise.resolve(), []),
     feed: (next) => {
@@ -139,8 +139,9 @@ export function AgentBar({ pass }: { pass: AgentPass }) {
       {view.at === 'asked' && (
         <>
           <span>
-            asks to operate this production. It will take, change and remove graphics without asking each time, until you press Stop.
-            Nothing goes on air, because the production is not published.
+            {practised === null
+              ? 'asks to operate this production. It will take, change and remove graphics without asking each time, until you press Stop. Nothing goes on air, because the production is not published.'
+              : 'asks to operate this practice. It will run every cue without asking each time, until you press Stop. Nothing reaches your equipment.'}
           </span>
           <div className="spacer" />
           <button onClick={() => pass.stop('refused')} data-testid="agent-refuse">Don’t allow</button>

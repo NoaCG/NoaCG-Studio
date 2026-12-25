@@ -55,6 +55,12 @@ To play it for them, `noacg operate ask "<name>"`: it works while the production
 published, once they press Allow there. `noacg operate` shows the cues, what is up with its texts, and the controls, then
 `noacg operate take "<cue>"` and so on; read again after a refusal, and never repeat an unknown press.
 Scores and answers you change stay in the show: name them at the end, to set back before air.
+Clips, lights, sound and other device cues are refused there, since that page reaches real equipment.
+To try the WHOLE show, ask the user to press Setup, Practice on the production page (a published one offers
+a copy; ask for that copy by its name), then ask in the same way. In a practice you can press every cue and folder, and nothing
+reaches any equipment. Run it in order, then read `noacg operate`: it lists what each press would have
+sent, what was refused and why, what is not ready and which cues nobody tried. Report those by name. It
+cannot tell whether a device, file or button is really there, so never say that it is.
 
 **Offer a start.** When the user has not said what to make (or asks what NoaCG can do), ask with
 these three example briefs, then the line under them, in the user's language:

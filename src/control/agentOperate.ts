@@ -1,7 +1,8 @@
 // AN AGENT'S PRESS ON THIS PAGE (docs/work-specs/agent-operation/spec.md R6 to R10): what the page
 // tells the agent it may press, and how a press is judged and run.
 //
-// REHEARSAL ONLY, AND GRAPHICS ONLY. This is a way of its own to the graphic verbs, never the page's
+// REHEARSAL ONLY, AND GRAPHICS ONLY, except on a page that practises, whose seal lets nothing out: there
+// `practice` carries the page's own ways to every cue (./agentPractice.ts). Everywhere else this is a way of its own to the graphic verbs, never the page's
 // Take, Out or All out dispatch: those also reach NoaCG Bridge, OBS, vMix, CasparCG and the device
 // cues. `AgentPage` hands over nothing that does, and `published` is asked again at every press.
 //
@@ -22,6 +23,8 @@ import type { JsonValue } from '../model/productionData';
 import { canonicalJson } from '../model/ografTyped.ts';
 import { contentHash } from '../model/contentHash.ts';
 import { liveSelection } from './liveControls.ts';
+import { folderRevision, practiceRevision, practiceState, practiseAllOut, practiseCue, practiseFolder, type PracticeDoor } from './agentPractice.ts';
+import { practiceWords } from './practiceWords.ts';
 import { ACTIONS_PROTOCOL, ACTION_VERB, judgeAction, readActionPress } from './panelActions.ts';
 
 /** What a press may touch, read from the page as it is when the press runs. */
@@ -43,6 +46,8 @@ export interface AgentPage {
   /** Graphics the page's own All out leaves up (the production's OBS scenes). */
   allOutKeeps: ReadonlySet<string>;
   verbs: Pick<GraphicVerbs, 'takeGraphic' | 'outGraphic' | 'update' | 'next'>;
+  /** Only a page that practises has these. */
+  practice?: PracticeDoor;
 }
 
 const KIND_WORDS = { graphic: 'graphic', server: 'server item', control: 'device cue' } as const;
@@ -52,6 +57,10 @@ export function cueRevision(cue: ShowCue): string {
   const holds = [cue.sourceId, cue.values, cue.typed ?? null, cue.adjust ?? null, cue.selection ?? null, cue.auto ?? null];
   return contentHash(canonicalJson(JSON.parse(JSON.stringify(holds)) as JsonValue));
 }
+
+/** A cue's revision as this page's agent reads it: a clip's or a device cue's only where it can be pressed. */
+const revisionIn = (page: AgentPage) => (cue: ShowCue): string =>
+  isGraphicCue(cue) || !page.practice ? cueRevision(cue) : practiceRevision(cue, page.practice.itemOf(cue));
 
 const controlRevision = (c: PanelCapability): string => contentHash(JSON.stringify([c.kind, c.args]));
 
@@ -95,7 +104,10 @@ export function agentState(page: AgentPage): AgentState {
   return {
     v: 1,
     cues: page.cues.map((cue) => {
-      if (!isGraphicCue(cue)) return { id: cue.id, label: cue.label, kind: KIND_WORDS[cueKind(cue)] };
+      if (!isGraphicCue(cue)) {
+        const kind = { id: cue.id, label: cue.label, kind: KIND_WORDS[cueKind(cue)] };
+        return page.practice ? { ...kind, rev: revisionIn(page)(cue), ...(page.practice.up(cue) ? { on: true as const } : {}) } : kind;
+      }
       const graphic = page.graphicOf(cue);
       const ends = readAuto(cue);
       return {
@@ -124,6 +136,7 @@ export function agentState(page: AgentPage): AgentState {
           }))
         : [],
     ),
+    ...(page.practice ? { practice: practiceState(page.practice, page.cues, revisionIn(page), shortText) } : {}),
   };
 }
 
@@ -133,8 +146,16 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 export async function runAgentPress(press: AgentPress, page: AgentPage): Promise<AgentResult> {
   let label = '';
   const said = (outcome: AgentResult['outcome'], note = ''): AgentResult => ({ n: press.n, outcome, note, label });
+  // Nothing was sent and nothing is on air here, and the note says so.
+  const worded = (note: string) => practiceWords(note, [...page.cues.map((c) => c.label), ...(page.practice?.folders ?? []).map((f) => f.name)]);
   try {
     if (page.published) return said('refused', 'The production is published.');
+    // A practice's pass and its presses end with it (docs/work-specs/practice-run/spec.md Q17).
+    if (press.practice !== undefined && !page.practice) return said('refused', 'That press was made for a practice, and this page is not one. Read it again.');
+    if (press.verb === 'all-out' && page.practice) {
+      const done = await practiseAllOut(page.practice, page.cues);
+      return said(done.outcome, worded(done.note));
+    }
     if (press.verb === 'all-out') {
       const up = Object.keys(page.liveCue).filter((g) => page.liveCue[g] && !page.allOutKeeps.has(g));
       if (up.length === 0) return said('ran', 'No graphic was up.');
@@ -154,9 +175,22 @@ export async function runAgentPress(press: AgentPress, page: AgentPage): Promise
       return said(done.outcome === 'accepted' ? 'ran' : done.outcome, done.note);
     }
 
+    const folder = page.practice?.folders.find((f) => f.id === press.target);
+    if (page.practice && folder) {
+      label = folder.name;
+      const members = page.practice.membersOf(folder);
+      if (press.verb !== 'out' && members.some((c) => page.typing(c.id))) return said('refused', 'Somebody is typing in one of its cues.');
+      const done = await practiseFolder(page.practice, press, folder, folderRevision(folder, members.map((c) => ({ id: c.id, rev: revisionIn(page)(c), delayMs: c.delayMs }))));
+      return said(done.outcome, worded(done.note));
+    }
     const cue = page.cues.find((c) => c.id === press.target);
     if (!cue) return said('refused', 'That cue is no longer in the rundown.');
     label = cue.label;
+    if (page.practice && !isGraphicCue(cue)) {
+      if (press.verb !== 'out' && page.typing(cue.id)) return said('refused', 'Somebody is typing in this cue.');
+      const done = await practiseCue(page.practice, press, cue, revisionIn(page)(cue));
+      return said(done.outcome, worded(done.note));
+    }
     if (!isGraphicCue(cue)) return said('refused', `An agent operates graphics only, and this is a ${KIND_WORDS[cueKind(cue)]}.`);
     const graphic = page.graphicOf(cue);
     if (!graphic) return said('refused', 'Its graphic is no longer in the production.');

@@ -2,7 +2,7 @@
 //
 //   ask "<name>"   the user presses Allow on the production page; then the presses below work
 //   (nothing)      how it stands: the cues, what is on, and the controls of what is on
-//   take | retake | update | next | out <cue>, action <graphic> <control> [value], all-out, stop
+//   take | retake | update | next | out <cue or, in a practice, folder>, action <graphic> <control> [value], all-out, stop
 //
 // It talks to `/api/me/operate`, which only asks, presses and stops: nothing here can allow. A press
 // says which revision of the cue or control was read, kept beside the login from the last time this
@@ -46,6 +46,16 @@ export interface OperateState {
   cues: OperateCue[];
   onAir: Array<{ graphic: string; cue: string; texts?: Record<string, string>; untold?: string }>;
   controls: OperateControl[];
+  /** Only when the page practises: nothing reaches any equipment there, so clips, device cues and folders
+   *  can be pressed too. */
+  practice?: OperatePractice;
+}
+
+interface OperatePractice {
+  folders: Array<{ id: string; label: string; mode: 'manual' | 'through' | 'together'; rev: string; cues: string[]; on?: boolean; next?: string }>;
+  rows: Array<{ n: number; at: string; cue: string; to: string; what: string; refused?: string; notes?: string[] }>;
+  open: string[];
+  untried: string[];
 }
 
 interface Standing {
@@ -107,6 +117,7 @@ const withoutTexts = (state: OperateState): OperateState => ({
   ...state,
   cues: state.cues.map(({ texts: _texts, ...cue }) => cue),
   onAir: state.onAir.map(({ texts: _texts, ...on }) => on),
+  ...(state.practice ? { practice: { ...state.practice, rows: [] } } : {}),
 });
 
 // ── Words ───────────────────────────────────────────────────────────────────────────────────
@@ -120,12 +131,25 @@ const textsText = ({ texts, untold }: { texts?: Record<string, string>; untold?:
   // The database keeps an object's keys by length, not in the order of the fields.
   Object.entries(texts ?? {}).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })).map(([field, value]) => `${field}: "${value}"`).join(', ') || (UNTOLD[untold ?? ''] ?? '');
 
+const FOLDER_MODES = { manual: 'one cue at each take or next', through: 'plays its clips one after another', together: 'starts all of its cues' } as const;
+
+/** What the practice came to: what would have been sent, what is still open and what nobody tried. */
+function practiceLines(p: OperatePractice, labelOf: ReadonlyMap<string, string>): string[] {
+  return [
+    p.rows.length ? 'Would have been sent, the newest last. It does not say that a device, a file or a button is there:' : 'Nothing would have been sent yet.',
+    ...p.rows.map((r) => `- ${r.at.slice(11, 19)} ${[r.cue, r.to, r.what].filter(Boolean).join(' | ')}${r.refused ? ` | refused: ${r.refused}` : ''}${r.notes?.length ? ` | ${r.notes.join(', ')}` : ''}`),
+    ...(p.open.length ? ['Not ready, for the user to do:', ...p.open.map((o) => `- ${o}`)] : []),
+    p.untried.length ? `Not tried yet: ${p.untried.map((id) => `"${labelOf.get(id) ?? id}"`).join(', ')}` : 'Every cue was tried.',
+  ];
+}
+
 /** How it stands, as text. Pure. */
 export function standingText(name: string, s: Standing): string {
   if (s.status === 'none') return `You have not asked to operate "${name}". ${askAgain(name)}`;
   if (s.status === 'ended') return `You no longer operate "${name}". ${ENDED[s.reason ?? ''] ?? ''}`.trim();
   if (s.status === 'asked') return `Waiting: the user has to press Allow on the open production page of "${name}".`;
-  const lines = [`You operate "${name}", as a rehearsal: nothing goes on air.`];
+  const practice = s.state?.practice;
+  const lines = [practice ? `You operate a practice of "${name}": every cue can be pressed, and nothing reaches any equipment.` : `You operate "${name}", as a rehearsal: nothing goes on air.`];
   if (!s.page) lines.push('No open production page answers now. Ask the user to open the production.');
   if (!s.state) return lines.join('\n');
   const { cues, onAir, controls } = s.state;
@@ -137,14 +161,19 @@ export function standingText(name: string, s: Standing): string {
   }
   lines.push(cues.length ? 'Cues:' : 'Cues: none');
   cues.forEach((c, i) => {
-    const what = c.kind ? `${c.kind}, not for an agent` : (c.graphic ?? 'a graphic that is no longer in the production');
+    const what = c.kind ? (practice ? c.kind : `${c.kind}, not for an agent`) : (c.graphic ?? 'a graphic that is no longer in the production');
     lines.push(`${i + 1}. ${c.label || '(no label)'} [${c.id}], ${what}${c.on ? ', on' : ''}${c.timed ? ', goes off by itself' : ''}${textsText(c) && `${c.texts ? ': ' : ', '}${textsText(c)}`}`);
   });
-  if (controls.length) lines.push('Controls of what is on. What they change, such as a score or an answer, stays in the cue or the production’s data after the rehearsal:');
+  if (practice?.folders.length) lines.push('Folders. Take or next a folder instead of its cues to run it as the show does:');
+  for (const f of practice?.folders ?? []) {
+    lines.push(`- ${f.label || '(no name)'} [${f.id}], ${FOLDER_MODES[f.mode]}${f.on ? ', on' : ''}${f.next ? `, next: "${labelOf.get(f.next) ?? 'a cue that is gone'}"` : ''}: ${f.cues.map((id) => `"${labelOf.get(id) ?? 'a cue that is gone'}"`).join(', ')}`);
+  }
+  if (controls.length) lines.push(practice ? 'Controls of what is on. What they change does not stay in the show:' : 'Controls of what is on. What they change, such as a score or an answer, stays in the cue or the production’s data after the rehearsal:');
   for (const c of controls) {
     const value = c.options ? ` <${c.options.join(' | ')}>` : c.args === 'step' ? ' <1 | -1>' : c.args === 'json' ? ' (its cue’s arguments, or --args <json>)' : '';
     lines.push(`- "${c.graphic}" ${c.id}${value}: ${c.label}${c.blocked ? `, not now: ${c.blocked}` : ''}`);
   }
+  if (practice) lines.push(...practiceLines(practice, labelOf));
   return lines.join('\n');
 }
 
@@ -214,7 +243,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
     return ok ? EXIT_OK : EXIT_FINDINGS;
   };
   const post = (body: Record<string, unknown>) => postAsAgent<Record<string, unknown> & { refused?: string; message?: string }>(origin, key, 'operate', body);
-  const read = (id: string, press?: number) => getAsAgent<Standing>(origin, key, `operate?production=${encodeURIComponent(id)}&${press === undefined ? 'texts=1' : `press=${press}`}`);
+  const read = (id: string, press?: number) => getAsAgent<Standing>(origin, key, `operate?production=${encodeURIComponent(id)}&${press === undefined ? 'texts=1&rows=1' : `press=${press}`}`);
   const show = async (held: Remembered, s: Standing): Promise<number> => {
     if (s.state) await remember(origin, { ...held, state: withoutTexts(s.state) });
     return say(s.status === 'allowed', standingText(held.name, s), { production: { id: held.id, name: held.name }, ...s });
@@ -253,7 +282,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
     let target = '';
     let press: Record<string, unknown> | undefined;
     if (VERBS.includes(verb)) {
-      const cue = pickCue(held.state?.cues ?? [], words.join(' '));
+      const cue = pickCue([...(held.state?.cues ?? []), ...(held.state?.practice?.folders ?? [])], words.join(' '));
       if (typeof cue === 'string') return say(false, cue);
       [target, press] = [cue.id, { rev: cue.rev }];
     } else if (verb === 'action') {
@@ -271,7 +300,9 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
     const unknown = 'It is not known whether it ran. Look with `noacg operate` before you press again.';
     let n: number;
     try {
-      const body = { do: 'press', production: held.id, verb: sent, target, ...(press ? { press } : {}) };
+      // A press made for a practice says so: an ordinary page then refuses it, whatever it is.
+      const made = held.state?.practice ? { ...press, practice: true } : press;
+      const body = { do: 'press', production: held.id, verb: sent, target, ...(made ? { press: made } : {}) };
       let taken = await post(body);
       // Not taken, only paced: a run of commands waits its turn rather than failing.
       for (let left = 5; taken.refused === 'slow-down' && left; left -= 1) {

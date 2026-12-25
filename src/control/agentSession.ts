@@ -35,6 +35,12 @@ export interface AgentSessionIo {
   changed: (view: AgentView) => void;
 }
 
+/** A practice page's own id: a pass allowed there is never continued by an ordinary page, nor the other way
+ *  round (docs/work-specs/practice-run/spec.md Q17). The database keeps the id of the page that answers. */
+const PRACTICE = 'practice';
+export const practicePageId = (random: string): string => (PRACTICE + random).slice(0, 16);
+const practises = (page: string | null) => !!page?.startsWith(PRACTICE);
+
 /** How often a page asks whether an agent asks. */
 export const LOOK_MS = 15_000;
 /** An answer that took longer than this brings no press. */
@@ -140,7 +146,7 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
       show({ at: 'asked', agent: seen.agent });
       return;
     }
-    const here = seen.page === io.page || !seen.answered;
+    const here = seen.page === io.page || (!seen.answered && practises(seen.page) === practises(io.page));
     start(seen.id, seen.agent, here);
     if (here) nextAt = 0;
   };
@@ -240,9 +246,9 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
         // Stop or Publish may have come meanwhile.
         if (stopped(id)) return;
         if (allowed) {
-          start(id, name, true);
           activeAt = io.now();
-          nextAt = 0;
+          // Read again whose it is: another page may have been let in while this one still showed the ask.
+          await lookNow().catch((e) => { nextAt = 0; throw e; });
         } else {
           pass = null;
           show({ at: 'ended', agent: name, reason: 'lapsed' });
