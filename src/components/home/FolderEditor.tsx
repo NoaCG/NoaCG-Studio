@@ -4,6 +4,7 @@ import { folderMode, MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../../model/
 import { folderName } from '../../model/rundownRows';
 import { NEEDS, offerBlocked, effectiveEnd, type PlaybackAbility } from '../../control/cuePlayback';
 import { folderAirWords, folderChildren, type FolderAir } from '../../control/folderAir';
+import { said } from '../../control/practiceWords';
 import { channelLabel, slotAddress, type PlayoutSettings } from '../../control/playoutLink';
 import type { VmixPlayerSlot } from '../../control/playoutProtocol';
 import { useDeferredEdits } from './useDeferredEdits';
@@ -278,14 +279,14 @@ export default function FolderEditor({
         {children.map((c) => (
           <li key={c.id} data-outcome={c.outcome} data-testid="folder-child">
             <span className="pd-folder-where-cue">{c.label}</span>
-            {c.outcome === 'air' && <span className="pd-tag air">ON AIR</span>}
+            {c.outcome === 'air' && <span className="pd-tag air">{said('ON AIR')}</span>}
             {c.outcome === 'up' && (
               <span className="pd-tag up" title="Up on this page only: the production is not published.">
                 UP
               </span>
             )}
             {c.outcome === 'offProgram' && <span className="pd-tag off">Scene not on program</span>}
-            {c.outcome === 'unsure' && <span className="pd-tag unsent" title="Look at the output.">May be on air</span>}
+            {c.outcome === 'unsure' && <span className="pd-tag unsent" title="Look at the output.">{said('May be on air')}</span>}
             {c.outcome === 'miss' && (
               <span className="pd-tag miss" title={c.why} data-testid="folder-child-miss">
                 NOT TAKEN

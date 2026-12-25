@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { useNow } from './ClipClock';
+import { said } from '../../control/practiceWords';
 import type { CueAuto, CueEnd } from '../../model/shows';
 import {
   AFTER_MAX_S,
@@ -46,7 +47,7 @@ export function RowAutoChip({ auto, arm, onToggle, onClear }: { auto: CueAuto | 
   if (!arm) {
     if (!auto) return null;
     return (
-      <span className="pd-auto" title={`Ends by itself ${lengthWords(auto.after)} after it is on air: ${END_WORDS[auto.then]}`} data-testid="cue-auto">
+      <span className="pd-auto" title={said(`Ends by itself ${lengthWords(auto.after)} after it is on air: ${END_WORDS[auto.then]}`)} data-testid="cue-auto">
         {lengthWords(auto.after)} → {END_SHORT[auto.then]}
       </span>
     );
@@ -111,7 +112,7 @@ export function ProgramAutoChip({ arm, label, onToggle, onManual }: { arm: LaneA
       <button onClick={onToggle} title={held ? 'Resume the countdown (H)' : 'Hold the countdown (H)'} data-testid="program-auto-hold">
         {held ? 'Resume' : 'Hold'}
       </button>
-      <button onClick={onManual} title={`Drop the timed end for this airing: ${label} stays on air until you take it off`} data-testid="program-auto-manual">
+      <button onClick={onManual} title={said(`Drop the timed end for this airing: ${label} stays on air until you take it off`, [label])} data-testid="program-auto-manual">
         Manual
       </button>
     </span>
@@ -170,7 +171,7 @@ export function CueEndsRow({
           {auto && (
             <>
               <label className={`pd-field pd-cue-ends-after${bad ? ' pd-field-over' : ''}`}>
-                <span>Seconds on air</span>
+                <span>{said('Seconds on air')}</span>
                 <input
                   type="number"
                   min={AFTER_MIN_S}

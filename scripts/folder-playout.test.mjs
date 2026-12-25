@@ -1087,6 +1087,21 @@ const osc = (id, folderId, out = { address: '/back', args: [] }) => ({
 });
 const oscLog = (r) => r.log.filter((l) => l.startsWith('osc '));
 
+test('On Out: every message of an Out counts as under way until the last one is answered', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: [osc('lights', 'A'), osc('smoke', 'A')] });
+  await r.fp.take(TOGETHER);
+  assert.deepEqual([...r.fp.outsUnderWay()], []);
+  r.hold();
+  const out = r.fp.out(TOGETHER);
+  assert.deepEqual([...r.fp.outsUnderWay()], ['lights', 'smoke'], 'the folder owes neither any more, and neither has gone');
+  r.answer('out lights');
+  await new Promise((go) => setImmediate(go));
+  assert.deepEqual([...r.fp.outsUnderWay()], ['smoke']);
+  r.answer('out smoke');
+  await out;
+  assert.deepEqual([...r.fp.outsUnderWay()], []);
+});
+
 test('On Out: an All-together folder\'s Out sends the On Out of each OSC cue its Take sent, once', async () => {
   const r = folderRig({ folders: [TOGETHER], cues: [graphic('strap', 'A'), osc('lights', 'A'), osc('plain', 'A', null)] });
   await r.fp.take(TOGETHER);

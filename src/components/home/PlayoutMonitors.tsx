@@ -23,6 +23,8 @@ import Multiview, { type CardOuts, type MultiviewHandle } from './Multiview';
 import type { MultiviewCard } from '../../control/multiview';
 import type { OutputPayload } from '../../control/hostedControl';
 import { composeDocument } from '../../preview/composeDocument';
+import { said } from '../../control/practiceWords';
+import { practised } from '../../model/practicePage';
 
 /** A graphic PREVIEW draws beside its cue (issue #3381): one that would be up with it once taken. */
 export interface PreviewCompanionFrame {
@@ -507,7 +509,7 @@ export default function PlayoutMonitors({
     const names = serverLayers.filter((l) => !!l.unsure === unsure).map((l) => l.label);
     return names.length ? [`${says}: ${names.join(' · ')}`] : [];
   };
-  const serverUp = [...serverNames('On the server', false), ...serverNames('May be on air', true)].join('. ') || undefined;
+  const serverUp = [...serverNames('On the server', false), ...serverNames(said('May be on air'), true)].join('. ') || undefined;
   const serverBadge = serverLayers.length > 0 && (
     <span
       className={`pd-layer-badge pd-server-badge${serverLayers.some((l) => l.where) ? ' pd-server-badge--named' : ''}`}
@@ -681,7 +683,7 @@ export default function PlayoutMonitors({
           <h2>
             <span className="pd-dot" aria-hidden="true" />
             <span className="pd-monitor-name" data-testid="program-monitor-name">
-              {live ? 'PROGRAM · ON AIR' : 'PROGRAM · NOT PUBLISHED'}
+              {practised !== null ? 'PROGRAM · PRACTICE' : live ? 'PROGRAM · ON AIR' : 'PROGRAM · NOT PUBLISHED'}
             </span>
             {/* The names can run past the monitor's width and end in an ellipsis, so the title
                 carries them whole. The badge names EVERY live layer, in the names' order: with a
@@ -691,7 +693,7 @@ export default function PlayoutMonitors({
             <span className="pd-what" title={liveLayers.map((l) => `${l.label} (layer ${l.layer})`).join(', ')}>
               {liveLayers.length > 0
                 ? `${live && !graphicsAir ? 'up here: ' : ''}${liveLayers.map((l) => l.label).join(' · ')}`
-                : serverLayers.length > 0 ? '' : 'nothing on air'}
+                : serverLayers.length > 0 ? '' : said('nothing on air')}
             </span>
             {liveLayers.length > 0 && (
               <span className="pd-layer-badge">{liveLayers.map((l) => `L${l.layer}`).join(' · ')}</span>

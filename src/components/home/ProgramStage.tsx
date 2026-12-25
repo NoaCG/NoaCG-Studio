@@ -4,6 +4,7 @@ import { lookImportedFace } from '../../control/productionLook';
 import PayloadStage, { type PayloadStageHandle } from './PayloadStage';
 import type { GraphicDoc } from '../../model/library';
 import type { Show } from '../../model/shows';
+import { said } from '../../control/practiceWords';
 
 /**
  * The in-app PROGRAM monitor: a PayloadStage over the production's own output payload, built
@@ -93,7 +94,7 @@ const ProgramStage = forwardRef<
         payload={payload}
         faceAsset={faceAsset}
         error={error}
-        emptyLabel={empty ? (emptyLabel ?? 'Nothing on air') : undefined}
+        emptyLabel={empty ? (emptyLabel ?? said('Nothing on air')) : undefined}
         onState={onState}
         onWaits={onWaits}
         onReady={onReady}

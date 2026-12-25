@@ -252,6 +252,7 @@ test('only named modules know a local address or open a socket', () => {
     'src/components/PlayoutSettingsPanel.tsx': 'the examples in the address boxes',
     'src/components/home/CompanionCueEditor.tsx': 'the help text',
     'src/control/playoutLink.ts': 'the Bridge\'s own address and pairing, behind the door',
+    'src/control/practiceList.ts': 'the word, so that it does not count as a name to look up',
     'src/control/practiceSeal.ts': 'the start check',
     'src/model/controlCue.ts': 'Companion\'s address as the Bridge reaches it',
   }, 'This module names a local address. Reach equipment through playoutLink.ts callBridge.');
@@ -272,7 +273,7 @@ test('only callBridge reaches the Bridge, and only an ordinary page\'s door is f
   assert.deepEqual(code(both[0]).filter((line) => /\bfetch\(/.test(line)).map((line) => line.trim()), ['fetch: (url, init) => fetch(url, init),'], 'but the page\'s one, for the reader of data sources');
   const pretend = [
     'src/control/pretendBridge.ts', 'src/control/pretendStudio.ts', 'src/control/pretendCaspar.ts', 'src/control/practiceStudio.ts',
-    'src/control/practiceCues.ts', 'src/control/practiceLayer.ts', ...DEPLOYED_BRIDGE_FILES,
+    'src/control/practiceCues.ts', 'src/control/practiceLayer.ts', 'src/control/practiceList.ts', ...DEPLOYED_BRIDGE_FILES,
   ];
   for (const file of pretend) assert.doesNotMatch(code(file).join('\n'), /\bfetch\b|import\(|WebSocket|new Image|XMLHttpRequest|sendBeacon|from 'node:/, `${file} can make no request`);
 });

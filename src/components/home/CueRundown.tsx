@@ -53,7 +53,7 @@ import { obsSetUp } from '../../control/obsCues';
 import { ografAirWords, ografSetUp, ografSure, ografUpAt } from '../../control/ografCues';
 import { isOgrafItem, ografGraphicName, ografPlaceName } from '../../model/ografItem';
 import type { LiveCueMap } from '../../control/hostedControl';
-import { serverCueOffRefusal } from '../../control/takeBlockers';
+import { notInPractice, serverCueOffRefusal } from '../../control/takeBlockers';
 import { serverCueLive, THROUGH_END, type ThroughRole } from '../../control/serverPlayout';
 import type { ServerOwnership, ServerTiming, StorePart } from '../../control/serverPlayoutStore';
 import { namesItem } from '../../control/serverState';
@@ -77,12 +77,13 @@ import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { keptWrite } from '../../model/keptWrite';
-import { showOpen } from '../../model/showOpen.ts';
+import { openParts, showOpen } from '../../model/showOpen.ts';
 import { isControlCue, isGraphicCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
+import { said } from '../../control/practiceWords';
 
 /** "A, B and C" — a warning an operator reads under pressure has to be a sentence. */
 export function nameList(names: string[]): string {
@@ -471,11 +472,7 @@ export default function CueRundown({
   const open = useMemo(() => showOpen(cues, show.oscDestinations), [cues, show.oscDestinations]);
   /** Nothing is allowed from a practice page. */
   const lockedToReview = practised === null ? open.locked.length : 0;
-  const openParts = [
-    ...(open.files.length ? [{ key: 'files', cueId: open.files[0], text: `${open.files.length} ${open.files.length === 1 ? 'cue' : 'cues'} without a file` }] : []),
-    ...open.devices.map((d) => ({ key: `device-${d.cueId}`, cueId: d.cueId, text: `${d.name} has no address` })),
-    ...(open.outputs.length ? [{ key: 'outputs', cueId: open.outputs[0], text: `${open.outputs.length} MIDI ${open.outputs.length === 1 ? 'cue' : 'cues'} without an output` }] : []),
-  ];
+  const parts = openParts(open);
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
   const wordFields = useMemo(() => {
@@ -1006,10 +1003,10 @@ export default function CueRundown({
         </div>
       </div>
 
-      {(lockedToReview > 0 || openParts.length > 0) && authoring && (
+      {(lockedToReview > 0 || parts.length > 0) && authoring && (
         <div className="pd-locked-line" data-testid="locked-line">
           {lockedToReview > 0 && <button type="button" onClick={reviewLocked} data-testid="locked-review">{lockedToReview} locked {lockedToReview === 1 ? 'cue' : 'cues'}: Review…</button>}
-          {openParts.map((p) => <button key={p.key} type="button" onClick={() => goTo(p.cueId)} data-testid="open-part">{p.text}</button>)}
+          {parts.map((p) => <button key={p.key} type="button" onClick={() => goTo(p.cueId)} data-testid="open-part">{p.text}</button>)}
         </div>
       )}
 
@@ -1389,11 +1386,11 @@ export default function CueRundown({
                 <span
                   className="pd-tag unsent"
                   title={
-                    started || playoutItem
+                    (started || playoutItem) && practised === null
                       ? 'Edited since it was sent: air still shows the old values. Select it and press ✎ Update to send the edit.'
                       : 'Edited since it was taken: PROGRAM still shows the old values. Select it and press ✎ Update.'
                   }
-                  aria-label="Edited, not sent"
+                  aria-label={practised === null ? 'Edited, not sent' : 'Edited'}
                   data-testid="cue-unsent-mark"
                 >
                   EDITED
@@ -1407,12 +1404,12 @@ export default function CueRundown({
               {deviceLocked && <span className="pd-tag osc-warn" title="Nothing sends this cue until it is tested or allowed." data-testid="cue-lock">LOCKED</span>}
               {companionWarns && <span className="pd-tag osc-warn" title={companionWarns.title} data-testid="cue-companion-warning">{companionWarns.text}</span>}
               {sendTags.map((t) => (
-                <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={t.title} data-testid={t.testid}>
-                  {t.text}
+                <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={said(t.title)} data-testid={t.testid}>
+                  {said(t.text)}
                 </span>
               ))}
               {cueAirs ? (
-                <span className="pd-tag air" data-testid={ografSays ? 'cue-ograf-air' : undefined}>{ografSays ?? 'ON AIR'}</span>
+                <span className="pd-tag air" data-testid={ografSays ? 'cue-ograf-air' : undefined}>{said(ografSays ?? 'ON AIR')}</span>
               ) : ografSays ? (
                 <span className="pd-tag unsent pd-tag--two-line" title="Look at the output. Take, Out and All out still reach it." data-testid="cue-ograf-air">{ografSays}</span>
               ) : offProgram ? (
@@ -1428,9 +1425,11 @@ export default function CueRundown({
                 </span>
               ) : miss && !deviceTagsFull ? (
                 // A folder's Take did not put this cue on air: said on its own row, with why.
-                <span className="pd-tag miss" title={miss} aria-label={`Not taken: ${miss}`} data-testid="cue-take-miss">
+                <span className="pd-tag miss" title={said(miss)} aria-label={said(`Not taken: ${miss}`)} data-testid="cue-take-miss">
                   NOT TAKEN
                 </span>
+              ) : adapterOff && practised !== null && notInPractice(playoutItem) ? (
+                <span className="pd-tag off pd-tag--two-line" title={adapterOff} data-testid="cue-not-in-practice">Not in practice yet</span>
               ) : adapterOff && ografItem ? (
                 <span className="pd-tag off" title={adapterOff} data-testid="cue-ograf-off">{ografReady ? 'No place' : 'Not set up'}</span>
               ) : adapterOff ? (
