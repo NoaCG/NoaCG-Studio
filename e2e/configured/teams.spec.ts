@@ -29,7 +29,7 @@
 // covers: src/backend/username.ts, src/components/teams/useNamedMembers.ts
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
 // covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
-// covers: supabase/migrations/0189_team_designs_unnamed_at.sql, supabase/migrations/0190_team_designs_prune.sql
+// covers: supabase/migrations/0194_team_designs_unnamed_at.sql, supabase/migrations/0195_team_designs_prune.sql
 // ONE READ FOR A PAGE'S TEAMS (#4318): the describe before it.
 // covers: supabase/migrations/0192_team_overview.sql
 
@@ -1641,7 +1641,7 @@ test.describe('a refused team save reads only what changed', () => {
   });
 });
 
-// WHAT KEEPS THE STORED DESIGNS IN BOUNDS (#2648, migration 0190), against the real function: a put
+// WHAT KEEPS THE STORED DESIGNS IN BOUNDS (#2648, migration 0195), against the real function: a put
 // removes what its production's record has not named for a day, never what it names, and refuses only
 // a production whose named designs are above the ceiling.
 test.describe('the stored designs of a team production', () => {

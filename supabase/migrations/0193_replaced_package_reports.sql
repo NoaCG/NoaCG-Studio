@@ -55,7 +55,7 @@ begin
   select h.seq, h.epoch, h.live->p_graphic into v_prev, v_epoch, v_was from public.control_heads h where h.show_id = v_show for update;
   perform set_config('lock_timeout', '250ms', true);
 
-  -- 0188: a foreign package's late word. `replaced` is read before this report adds to it, as the
+  -- 0193: a foreign package's late word. `replaced` is read before this report adds to it, as the
   -- page's own fold does (src/control/ografOutcome.ts `acceptOutcome`).
   v_replaced := case when jsonb_typeof(v_was->'replaced') = 'array' then v_was->'replaced' else '[]'::jsonb end;
   if jsonb_typeof(p_state->'ograf') = 'object' and p_state->'ograf'->>'i' ~ '^[0-9a-f]{1,32}$' then
@@ -104,7 +104,7 @@ grant execute on function public.control_output_report_seq(text, text, jsonb, js
 do $$
 declare
   v_user uuid := gen_random_uuid();
-  v_show uuid := '00000000-0188-4000-8000-000000000188';
+  v_show uuid := '00000000-0193-4000-8000-000000000193';
   v_slug text;
   v_live jsonb;
   v_rows int;
@@ -112,22 +112,22 @@ declare
 begin
   if not has_function_privilege('anon', 'public.control_output_report_seq(text,text,jsonb,jsonb,bigint,bigint,uuid)', 'execute')
      or not has_function_privilege('authenticated', 'public.control_output_report_seq(text,text,jsonb,jsonb,bigint,bigint,uuid)', 'execute') then
-    raise exception '0188 self-check failed: the output lost its grant';
+    raise exception '0193 self-check failed: the output lost its grant';
   end if;
   begin
     begin
       insert into auth.users (id, instance_id, aud, role, email)
-      values (v_user, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '0188-self-check@noacg.invalid');
+      values (v_user, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '0193-self-check@noacg.invalid');
     exception when others then
-      raise notice '0188 self-check: no throwaway account could be made (%), skipping the behavioural half', sqlerrm;
+      raise notice '0193 self-check: no throwaway account could be made (%), skipping the behavioural half', sqlerrm;
       return;
     end;
-    insert into public.control_shows (id, owner_id, title) values (v_show, v_user, '0188 self-check')
+    insert into public.control_shows (id, owner_id, title) values (v_show, v_user, '0193 self-check')
       returning output_slug into v_slug;
     insert into public.control_heads (show_id) values (v_show);
     if public.feature_denied_for(v_user, 'control.hosted') then
-      raise notice '0188 self-check: hosted control is switched off on this instance, skipping the behavioural half';
-      raise exception '0188 self-check passed';
+      raise notice '0193 self-check: hosted control is switched off on this instance, skipping the behavioural half';
+      raise exception '0193 self-check passed';
     end if;
 
     -- Instance a1, then b2 which replaced it, then c3 which replaced b2.
@@ -136,7 +136,7 @@ begin
     select h.live, h.seq into v_live, v_seq from public.control_heads h where h.show_id = v_show;
     select count(*) into v_rows from public.control_events e where e.show_id = v_show;
     if v_live #>> '{Package,state,ograf,i}' <> 'c3' or v_live #> '{Package,replaced}' <> '["b2"]'::jsonb or v_rows <> 2 then
-      raise exception '0188 self-check failed: the replaced instance was not kept (%)', v_live;
+      raise exception '0193 self-check failed: the replaced instance was not kept (%)', v_live;
     end if;
 
     -- b2 late, naming a1: refused, no row and no number; a1 is refused from then on too.
@@ -146,7 +146,7 @@ begin
        or (select h.live #> '{Package,replaced}' from public.control_heads h where h.show_id = v_show) <> '["b2","a1"]'::jsonb
        or (select h.seq from public.control_heads h where h.show_id = v_show) <> v_seq
        or (select count(*) from public.control_events e where e.show_id = v_show) <> v_rows then
-      raise exception '0188 self-check failed: a late report was stored';
+      raise exception '0193 self-check failed: a late report was stored';
     end if;
 
     -- The current instance reports on, and another output's instance, with the list kept.
@@ -154,7 +154,7 @@ begin
     perform public.control_output_report_seq(v_slug, 'Package', '{"f0":"new"}', '{"ograf":{"i":"d4","on":true}}', null, null, null);
     select h.live into v_live from public.control_heads h where h.show_id = v_show;
     if v_live #>> '{Package,state,ograf,i}' <> 'd4' or v_live #> '{Package,replaced}' <> '["b2","a1"]'::jsonb then
-      raise exception '0188 self-check failed: a current report was refused (%)', v_live;
+      raise exception '0193 self-check failed: a current report was refused (%)', v_live;
     end if;
 
     -- A NoaCG graphic's report is stored exactly as before, a package's odd ids never kept.
@@ -164,11 +164,11 @@ begin
     select h.live into v_live from public.control_heads h where h.show_id = v_show;
     if (v_live->'Card') - 'at' <> '{"data":{"f0":"x"},"state":{"groups":{}},"event":7}'::jsonb
        or v_live->'Odd' ? 'replaced' or not v_live ? 'None' then
-      raise exception '0188 self-check failed: an ordinary report changed (%)', v_live;
+      raise exception '0193 self-check failed: an ordinary report changed (%)', v_live;
     end if;
 
-    raise exception '0188 self-check passed';
+    raise exception '0193 self-check passed';
   exception when others then
-    if sqlerrm <> '0188 self-check passed' then raise; end if;
+    if sqlerrm <> '0193 self-check passed' then raise; end if;
   end;
 end $$;

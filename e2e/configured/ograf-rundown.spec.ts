@@ -15,7 +15,7 @@
 // covers: src/control/hostedControl.ts, src/backend/productionOgraf.ts, api/_lib/outputOgraf.ts, api/output/assets.ts
 // covers: supabase/migrations/0105_output_ograf_files.sql, src/components/home/PlayoutMonitors.tsx
 // covers: src/control/ografRecovery.ts, src/components/home/CueAdjust.tsx, src/components/home/OgrafSteps.tsx
-// covers: supabase/migrations/0166_step_command.sql, supabase/migrations/0188_replaced_package_reports.sql
+// covers: supabase/migrations/0166_step_command.sql, supabase/migrations/0193_replaced_package_reports.sql
 //
 // RESTART AND TRUTHFUL RECOVERY (E3.2b, AC-3) and the foreign frame adjust (playout adjustments
 // AC-10's foreign case), the second test: an output that reloads after a newer NoaCG graphic's report
@@ -377,7 +377,7 @@ test('a foreign package comes back from an output reload as far as its answers p
   await expect(confirmed).toHaveAttribute('data-tone', 'unknown');
   expect((await commands(showId)).length, 'a reload writes no command').toBe(sent);
 
-  // A REPORT THE REPLACED INSTANCE STILL HAD ON ITS WAY lands now, and is not stored (0188).
+  // A REPORT THE REPLACED INSTANCE STILL HAD ON ITS WAY lands now, and is not stored (0193).
   await output.evaluate(
     async ({ slug, i }) => {
       const { controlOutputReportSeq } = await __noacgImport('/src/control/hostedControl.ts');

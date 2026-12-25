@@ -1,10 +1,10 @@
 -- live-path add: a nullable column team_production_designs.unnamed_at, empty for every design
 --
 -- SINCE WHEN NO RECORD NAMES A TEAM DESIGN, the schema (#2648). What fills and reads it, and why, is
--- the next file, 0190. This one is small and alone because it locks a table team saves read, so it
+-- the next file, 0195. This one is small and alone because it locks a table team saves read, so it
 -- must end on a short timeout (supabase/AGENTS.md).
 --
--- No default, so no row is rewritten; no function reads it before 0190, and the table stays closed
+-- No default, so no row is rewritten; no function reads it before 0195, and the table stays closed
 -- to clients (0126).
 --
 -- Revert: restore 0126's team_designs_put, then drop the column in a later migration.

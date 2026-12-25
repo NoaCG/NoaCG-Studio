@@ -7,7 +7,7 @@
 -- edit until the production was deleted. It only ever grows in team_designs_put, so that is where
 -- it is kept in bounds, for that production alone:
 --
---   * a design the stored record does not name is dated (`unnamed_at`, 0189) at the next put, and removed
+--   * a design the stored record does not name is dated (`unnamed_at`, 0194) at the next put, and removed
 --     at the first put a day later. A design the record names is never removed;
 --   * above 200 MB in one production that day is ten minutes, still long enough for a save sent as
 --     several puts to name what the first of them stored;
@@ -77,7 +77,7 @@ begin
     on conflict (production_id, name) do update set unnamed_at = null where d.unnamed_at is not null;
   end loop;
 
-  -- 0190: the cleaning (header). The row lock first, then the record as it stands under it.
+  -- 0195: the cleaning (header). The row lock first, then the record as it stands under it.
   select p.doc into v_doc from public.team_productions p where p.id = p_id for no key update skip locked;
   if v_doc is not null then
     -- What stays: the designs the record names and the ones just put, which the save after this names.
@@ -121,6 +121,6 @@ do $$
 begin
   if has_function_privilege('anon', 'public.team_designs_put(uuid, jsonb)', 'execute')
      or not has_function_privilege('authenticated', 'public.team_designs_put(uuid, jsonb)', 'execute') then
-    raise exception '0190: team_designs_put has the wrong grants';
+    raise exception '0195: team_designs_put has the wrong grants';
   end if;
 end $$;

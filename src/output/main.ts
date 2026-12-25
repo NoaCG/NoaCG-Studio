@@ -216,7 +216,7 @@ async function boot(): Promise<void> {
   // THE INSTANCES THIS TAB'S PREVIOUS DOCUMENT HAD MOUNTED (E3.2b, AC-3): a package mounted again
   // here names the one it replaced, so a report that old instance still had on its way when the
   // output reloaded is refused, by the pages (control/ografOutcome.ts `acceptOutcome`) and where it
-  // is stored (migration 0188). Read before anything is awaited: a duplicated tab drops its copy here,
+  // is stored (migration 0193). Read before anything is awaited: a duplicated tab drops its copy here,
   // before it could reload itself and take the copy for its own.
   const instancesKey = `noacg-ograf-instances:${outputSlug}`;
   const ografReplaced = keptInstances(instancesKey);
