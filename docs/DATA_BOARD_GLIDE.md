@@ -16,8 +16,8 @@ saved graphic, and a show on air when this deploys, keep the code they have.
    is read before anything is written, in the number style the board had then.
 3. A figure counts only when the text around the number is unchanged. "7 SHORT" to "+2 OVER" changes
    at once, and so does a figure that was empty or becomes empty. Labels and headings never count,
-   nor does a text with two numbers (a time, "2 / 4"), nor a year typed into a key figure. Which
-   elements are figures is a fixed list per family.
+   nor does a text with two numbers (a time, "2 / 4"), a name with a number in it ("Q1", "COP30"),
+   nor a year typed into a key figure. Which elements are figures is a fixed list per family.
 4. Rows are matched by their name (a repeated name by its order among the same names). A row whose
    place changed travels from where it is drawn to its new place. A new row fades in where it
    belongs and its bar grows from zero. A removed row is gone at once. A row whose name is new in

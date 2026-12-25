@@ -54,8 +54,9 @@ var glideNow = null;               // the glide on screen, if one is running
 var glideEntrance = null;          // the counts and growth of an entrance still playing
 
 // glideNumber(): the one number in a figure's text and what stands around it, or null when the
-// text holds none or several ("2 / 4", "21:30"). Finnish and Swedish boards still read "1,234" as a
-// whole number, as the bars beside it do: only a comma that cannot group thousands is a decimal.
+// text holds none or several ("2 / 4", "21:30"), or a name with a number in it ("Q1", "COP30").
+// Finnish and Swedish boards still read "1,234" as a whole number, as the bars beside it do: only a
+// comma that cannot group thousands is a decimal.
 function glideNumber(text) {
   var nordic = ${b.nordic ?? 'false'};
   var found = String(text).match(nordic
@@ -63,6 +64,7 @@ function glideNumber(text) {
     : /[-+]?\\d+(?:[, \\u00a0\\u202f]\\d{3}(?!\\d))*(?:\\.\\d+)?/g);
   if (!found || found.length !== 1) return null;
   var run = found[0], at = String(text).indexOf(run);
+  if (/[A-Za-z\\u00c0-\\u1fff]/.test(text.charAt(at - 1))) return null;
   var group = /\\d([, \\u00a0\\u202f])\\d{3}/.exec(run);
   // In Finnish style a comma that does not group whole threes is the decimal one.
   if (group && nordic && group[1] === ',' && !/^[-+]?[1-9]\\d{0,2}(?:,\\d{3})+(?:\\.\\d+)?$/.test(run)) group = null;
