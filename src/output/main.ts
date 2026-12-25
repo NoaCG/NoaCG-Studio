@@ -36,6 +36,8 @@ import {
   clockRowEffect,
   clockSpecFromHtml,
   clockValueAfterUpdate,
+  declaredClocksEffect,
+  declaredClocksFromHtml,
   rowInstant,
   speakingClockAfterUpdate,
   speakingClockRowEffect,
@@ -366,7 +368,7 @@ async function boot(): Promise<void> {
     design: (graphic) => swapper.design(graphic),
     placeOn: (graphic, look, values) => {
       const design = swapper.design(graphic);
-      const clocks = clockFieldsOf(clockSpecs.get(graphic), speakingClocks.get(graphic));
+      const clocks = clockFieldsOf(clockSpecs.get(graphic), speakingClocks.get(graphic), declaredClocks.get(graphic));
       return placeOnDesign(look, design, Object.keys(values).length > 0 ? values : (heldData(graphic) ?? {}), boxed.get(graphic)?.[design] ?? [], clocks);
     },
     // A scene link draws every Take settled (OS1a R9): no entrance frame on OBS preview or program.
@@ -701,7 +703,7 @@ async function boot(): Promise<void> {
       offAirFrom.delete(graphic);
       bootUnloaded.delete(graphic);
       if (bootHidden.has(graphic)) flagWithoutFrame.add(graphic);
-      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed] as Map<string, unknown>[]) map.delete(graphic);
+      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, declaredClocks, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed] as Map<string, unknown>[]) map.delete(graphic);
       for (const set of [released, touched, liveGraphics, commanded, forcedReports, changedReports]) set.delete(graphic);
       clearTimeout(reportTimers.get(graphic));
       reportTimers.delete(graphic);
@@ -1088,6 +1090,8 @@ async function boot(): Promise<void> {
   // replay and came back at the allowance. Which of the two is running is not asked of the
   // machine; the stamp itself carries it (control/matchClockWire.ts).
   const speakingClocks = new Map<string, SpeakingClockPair>();
+  // …and every other clock the graphic declares (#769), each with events of its own.
+  const declaredClocks = new Map<string, ClockSpec[]>();
   /** What clocks a graphic's body runs: read again whenever a new body takes over. */
   function learnClocks(spec: { key: string; html: string; js: string }): void {
     const clock = clockSpecFromHtml(spec.html, spec.js);
@@ -1096,6 +1100,9 @@ async function boot(): Promise<void> {
     const speaking = speakingClocksFromHtml(spec.html);
     if (speaking) speakingClocks.set(spec.key, speaking);
     else speakingClocks.delete(spec.key);
+    const declared = declaredClocksFromHtml(spec.html);
+    if (declared.length > 0) declaredClocks.set(spec.key, declared);
+    else declaredClocks.delete(spec.key);
   }
   for (const spec of payload.graphics) learnClocks(spec);
   // WHICH row moves the clock, to what, and in which order is `clockRowEffect` — pure, in
@@ -1216,6 +1223,7 @@ async function boot(): Promise<void> {
       // every Take mid-debate re-sends "05:00" over a speech that has moved on (#2161).
       const pair = speakingClocks.get(row.graphic);
       if (pair) { keepOrigin(pair.fieldA, speakingClockAfterUpdate); keepOrigin(pair.fieldB, speakingClockAfterUpdate); }
+      for (const other of declaredClocks.get(row.graphic) ?? []) keepOrigin(other.field);
       mergedData.set(row.graphic, merged);
       // AND THE STAGE IS SENT WHAT WE NOW HOLD, not what the row carried. The template runs its
       // own guard against a resend, but it can only compare the value it last RECEIVED — and
@@ -1252,6 +1260,9 @@ async function boot(): Promise<void> {
     const pairEffect = speaking
       ? speakingClockRowEffect(row, speaking, mergedData.get(row.graphic), rowNow)
       : null;
+    const declared = declaredClocks.get(row.graphic);
+    const declaredEffect = declared ? declaredClocksEffect(row, declared, mergedData.get(row.graphic), rowNow, effect?.press) : null;
+    if (declaredEffect && Object.keys(declaredEffect.before).length > 0) applyClock(row.graphic, declaredEffect.before);
     if (clock && effect?.when === 'before') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'before') applyClock(row.graphic, pairEffect.values);
     // An EVENT carries WHEN it happened, from the row's own server time — the same instant every
@@ -1276,6 +1287,7 @@ async function boot(): Promise<void> {
     if (road) live.applied(road, incoming, receivedAt);
     if (clock && effect?.when === 'after') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'after') applyClock(row.graphic, pairEffect.values);
+    if (declaredEffect && Object.keys(declaredEffect.after).length > 0) applyClock(row.graphic, declaredEffect.after);
   };
 
 
@@ -1619,7 +1631,7 @@ async function boot(): Promise<void> {
       if (hold.rows.length > HELD_PER_GRAPHIC || excess > 0) {
         // Within both limits: this graphic's own, and what the output's total leaves it.
         const limit = excess > 0 ? Math.min(HELD_PER_GRAPHIC, hold.rows.length - excess) : HELD_PER_GRAPHIC;
-        const room = compact(hold.rows, Math.max(0, limit), clockSpecs.has(graphic) || speakingClocks.has(graphic));
+        const room = compact(hold.rows, Math.max(0, limit), clockSpecs.has(graphic) || speakingClocks.has(graphic) || declaredClocks.has(graphic));
         if (room) hold.rows = room;
         else giveUpOn(graphic, 'limit');
       }

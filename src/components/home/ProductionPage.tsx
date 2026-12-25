@@ -3806,7 +3806,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     fastEvent: (graphic) => fastEventGraphicsRef.current.has(graphic),
     // An imported duration's Take and a running clock's correction go slow, stamped by their row
     // (#1886): judged against the clock as this page's PROGRAM holds it.
-    serverInstant: (item) => needsServerInstant(clockSpecsRef.current.clocks.get(item.graphic), item.msg, session.air.get().clocks[item.graphic]),
+    serverInstant: (item) => {
+      const { clocks, declared } = clockSpecsRef.current;
+      const air = session.air.get();
+      return needsServerInstant(clocks.get(item.graphic), item.msg, air.clocks[item.graphic]) ||
+        !!declared?.get(item.graphic)?.some((clock) => needsServerInstant(clock, item.msg, air.speaking[item.graphic]?.[clock.field]));
+    },
     debts: () => sendDebts.current,
     stop: sessionStop.signal,
     outputUsable: () => usableOutputRef.current,

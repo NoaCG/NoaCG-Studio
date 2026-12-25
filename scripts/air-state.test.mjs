@@ -490,6 +490,39 @@ function debateMonitor() {
 }
 const MINUTE = 60_000;
 
+// A MATCH CLOCK AND A SHOT CLOCK (#769), each held under its own field.
+const SHOT = { field: 'f7', countsDown: true, seed: '0:24', resetTo: '0:24', on: { start: ['shotStart'], stop: ['shotStop', 'clockStop'], reset: ['shotReset'] } };
+const TWO = { clocks: new Map([['score', MATCH]]), pairs: new Map(), declared: new Map([['score', [SHOT]]]) };
+const TWO_CUE = { f1: '88', f5: '10:00', f7: '0:24' };
+const press = (event, seconds) => ({ graphic: 'score', msg: { t: 'event', event }, created_at: new Date(T + seconds * 1000).toISOString() });
+
+test('#769: on the monitor a declared clock keeps its own time beside the match clock, through a resend', () => {
+  const { air, out } = programItems(NO_AIR, [update('score', TWO_CUE), press('clockStart', 0), press('shotStart', 10), update('score', { ...TWO_CUE, f1: '90' })], TWO, T);
+  assert.deepEqual(out.map((i) => i.msg.event ?? i.msg.data), [
+    TWO_CUE,
+    { f5: `10:00@${T}/10:00/10:00` }, 'clockStart',
+    { f7: `0:24@${T + 10_000}/0:24/0:24` }, 'shotStart',
+    { f1: '90', f5: `10:00@${T}/10:00/10:00`, f7: `0:24@${T + 10_000}/0:24/0:24` },
+  ]);
+  const alone = programItems(air, [press('shotStop', 15)], TWO, T);
+  assert.equal(alone.air.speaking.score.f7, '0:19@/0:24/0:24');
+  assert.equal(alone.air.clocks.score, air.clocks.score, 'the match clock runs on');
+  const both = programItems(air, [press('clockStop', 15)], TWO, T).air;
+  assert.deepEqual([both.clocks.score, both.speaking.score.f7], ['9:45@/10:00/10:00', '0:19@/0:24/0:24']);
+  assert.deepEqual(heldClockData({ ...TWO_CUE }, 'score', air, TWO), { f1: '88', f5: `10:00@${T}/10:00/10:00`, f7: `0:24@${T + 10_000}/0:24/0:24` }, 'a rebuilt stage gets both');
+});
+
+test('#769: a page opened on air or off takes every clock from the report', () => {
+  const data = { f1: '88', f5: `10:00@${T}/10:00/10:00`, f7: `0:24@${T + 10_000}/0:24/0:24` };
+  const live = { score: { data, state: null } };
+  const on = seedFromResolve(NO_AIR, { liveCue: { score: 'c1' }, live }, [], airAtRequest(NO_AIR), [], TWO);
+  assert.deepEqual([on.clocks.score, on.speaking.score], [data.f5, { f7: data.f7 }]);
+  assert.deepEqual(on.aired.score, TWO_CUE, 'the record keeps the plain times');
+  assert.deepEqual(offAirClockGraphics({ liveCue: {}, live }, TWO), ['score']);
+  const off = seedOffAirClocks(NO_AIR, { live }, { graphics: ['score'], rows: [press('clockStop', 15)] }, airAtRequest(NO_AIR), TWO, T);
+  assert.deepEqual([off.clocks.score, off.speaking.score], ['9:45@/10:00/10:00', { f7: '0:19@/0:24/0:24' }]);
+});
+
 test('#2161: on the monitor a resend leaves a waiting speaker\'s banked time and a running clock where they stand', () => {
   const m = debateMonitor();
   m.update(0);
