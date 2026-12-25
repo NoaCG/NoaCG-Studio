@@ -13,6 +13,8 @@
 // It is one tween over a plain object, outside the ANIMATION region and outside the entrance and
 // exit timelines, so an Out never cuts it short and the machine never waits for it.
 
+import { GLIDE_MAX_SECONDS, GLIDE_SECONDS } from '../../blocks/valueGlideTiming';
+
 /** What a board family tells the glide about its markup. Selectors, all optional but `root`. */
 export interface GlideBoard {
   /** The graphic's root: the glide runs only while it is visible. */
@@ -37,13 +39,6 @@ export interface GlideBoard {
   /** JS expression: does the board print figures the Finnish/Swedish way? */
   nordic?: string;
 }
-
-/** How long a glide takes at speed 1, and the longest it may take at a slow speed. */
-export const GLIDE_SECONDS = 0.8;
-export const GLIDE_MAX_SECONDS = 1.1;
-
-/** Does this template's code glide on Update? A graphic saved before the glide existed does not. */
-export const usesValueGlide = (js: string): boolean => js.includes('var glideSeconds = ');
 
 export function valueGlideJs(b: GlideBoard): string {
   return `// ---- The value glide: an Update on air moves to the new values ----

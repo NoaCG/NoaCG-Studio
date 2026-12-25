@@ -3,6 +3,7 @@ import { APPEARANCE_RUNTIME_JS } from '../../control/appearanceRuntime';
 import { isIdentity, type AppliedAppearance } from '../../control/cueAdjust';
 import { hasLoopRuntime, prepareOutRuntime, preparePlacedTextOutput } from '../../blocks/animMigration';
 import { authoredCueEnd } from '../../blocks/animLoopTiming';
+import { GLIDE_MAX_SECONDS, GLIDE_SECONDS, usesValueGlide } from '../../blocks/valueGlideTiming';
 import { lifecyclePair } from '../../blocks/animMachine';
 import { upgradeFontCss } from '../../model/fonts';
 // OGraf export: packages the template as an EBU OGraf v1 Graphic — a manifest
@@ -13,7 +14,6 @@ import { upgradeFontCss } from '../../model/fonts';
 
 import JSZip from 'jszip';
 import gsapSource from '../../assets/gsap.min.js?raw';
-import { GLIDE_MAX_SECONDS, GLIDE_SECONDS, usesValueGlide } from '../../templates/shared/valueGlide';
 import { flexGapShimSource } from '../../assets/flexGapSupport';
 import { expandInset } from '../../assets/cssCompat';
 import { EVERY_FILE, PICTURE_EXTENSIONS, timedOutMs } from '../../model/spxDefinition';
