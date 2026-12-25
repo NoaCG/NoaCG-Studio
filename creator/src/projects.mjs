@@ -19,6 +19,9 @@ export function folderName(name) {
   return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(plain) ? `${plain} project` : plain || 'Untitled';
 }
 
+/** Beside the projects: the spreadsheets that a person fills in. It is no project itself. */
+export const SPREADSHEETS = 'Spreadsheets';
+
 /** Undo keeps a copy of everything in the project's folder. */
 const MOST = 1024 ** 3;
 const MOST_FILES = 20_000;
@@ -69,7 +72,9 @@ export class Projects {
     await fs.mkdir(this.documents, { recursive: true });
     const wanted = folderName(name);
     for (let n = 1; ; n += 1) {
-      const folder = path.join(this.documents, n === 1 ? wanted : `${wanted} ${n}`);
+      const own = n === 1 ? wanted : `${wanted} ${n}`;
+      if (own.toLowerCase() === SPREADSHEETS.toLowerCase()) continue;
+      const folder = path.join(this.documents, own);
       try {
         await fs.mkdir(folder);
       } catch (error) {
@@ -146,6 +151,7 @@ export class Projects {
     if ([home, data, documents].some((place) => holds(folder, place)) || holds(data, folder)) {
       throw new Error('Choose a folder that holds only this project');
     }
+    if (path.relative(path.join(documents, SPREADSHEETS), folder) === '') throw new Error('This folder holds the spreadsheets of all your projects');
     const others = (await this.list({ removed: true })).filter((one) => one.id !== besides);
     const known = others.find((one) => path.relative(one.folder, folder) === '');
     // One that was taken off the list comes back by this, so it is looked at like a new one.

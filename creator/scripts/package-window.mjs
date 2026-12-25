@@ -1,8 +1,11 @@
 #!/usr/bin/env node
-// Makes a folder for Windows with the window in it: nothing to install, only to double-click.
-//   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli] [--without-claude]
-// Claude Code is connected through a part of Anthropic's that is not open source. With --without-claude
-// nothing of Anthropic's goes out, and the window says that Claude Code is not in this version yet.
+// Makes a folder with the window in it: nothing to install, only to double-click.
+//   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli] [--without-claude] [--for=linux-x64]
+// It is for Windows unless --for names another system: linux-x64, darwin-arm64 or darwin-x64. Those for a Mac
+// can only be made on one, because a Mac starts nothing without a signature, and only its own tool makes one.
+// Claude Code is connected through a part of Anthropic's that is not open source. It never goes along: the
+// window gets it from npm when a person asks for it (src/part.mjs). With --without-claude the window says that
+// Claude Code is not in this version yet.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +15,10 @@ import { name as nameProgram } from './icon.mjs';
 import { licences } from './licences.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const [folder, tools] = process.argv.slice(2).filter((one) => one !== '--without-claude');
+const [folder, tools] = process.argv.slice(2).filter((one) => !one.startsWith('--'));
+const [system, processor] = (process.argv.find((one) => one.startsWith('--for='))?.slice(6) ?? 'win32-x64').split('-');
+const windows = system === 'win32';
+const mac = system === 'darwin';
 const target = folder && path.resolve(folder);
 const cli = path.resolve(tools ?? path.join(root, '..', 'cli'));
 if (!target || fs.existsSync(target)) {
@@ -27,28 +33,35 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-package-'));
 const installer = path.join(root, 'node_modules', '.electron-for-windows');
 fs.rmSync(installer, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'node_modules', 'electron'), installer, { recursive: true, filter: (name) => !/^(dist|path\.txt)$/.test(path.relative(path.join(root, 'node_modules', 'electron'), name).split(path.sep)[0]) });
-execFileSync(process.execPath, [path.join(installer, 'install.js')], { stdio: 'inherit', env: { ...process.env, ELECTRON_INSTALL_PLATFORM: 'win32', ELECTRON_INSTALL_ARCH: 'x64' } });
-fs.cpSync(path.join(installer, 'dist'), target, { recursive: true });
+execFileSync(process.execPath, [path.join(installer, 'install.js')], { stdio: 'inherit', env: { ...process.env, ELECTRON_INSTALL_PLATFORM: system, ELECTRON_INSTALL_ARCH: processor } });
+// A Mac's program holds links to its own parts, which have to stay as they are.
+fs.cpSync(path.join(installer, 'dist'), target, { recursive: true, verbatimSymlinks: true });
 fs.rmSync(installer, { recursive: true, force: true });
-fs.renameSync(path.join(target, 'electron.exe'), path.join(target, 'NoaCG Creator.exe'));
-nameProgram(path.join(target, 'NoaCG Creator.exe'), JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version);
+const { version: ours } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const bundle = path.join(target, 'NoaCG Creator.app');
+if (windows) {
+  fs.renameSync(path.join(target, 'electron.exe'), path.join(target, 'NoaCG Creator.exe'));
+  nameProgram(path.join(target, 'NoaCG Creator.exe'), ours);
+} else if (mac) nameBundle();
+else fs.renameSync(path.join(target, 'electron'), path.join(target, 'noacg-creator'));
 fs.renameSync(path.join(target, 'LICENSE'), path.join(target, 'LICENSE.electron.txt'));
-fs.rmSync(path.join(target, 'resources', 'default_app.asar'), { force: true });
+const resources = mac ? path.join(bundle, 'Contents', 'Resources') : path.join(target, 'resources');
+fs.rmSync(path.join(resources, 'default_app.asar'), { force: true });
 
-const app = path.join(target, 'resources', 'app');
+const app = path.join(resources, 'app');
 for (const name of ['app', 'src', 'package.json', 'package-lock.json', 'README.md']) fs.cpSync(path.join(root, name), path.join(app, name), { recursive: true });
-const windows = ['--omit=optional', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--os=win32', '--cpu=x64'];
+const options = ['--omit=optional', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', `--os=${system}`, `--cpu=${processor}`];
 // A round with a signed-in agent, for somebody who tries this version. The program itself can run it.
 fs.mkdirSync(path.join(target, 'try'));
 fs.copyFileSync(path.join(root, 'test', 'window-agents.mjs'), path.join(target, 'try', 'window-agents.mjs'));
-npm(app, 'ci', ...windows);
+npm(app, 'ci', ...options);
 // The NoaCG tools of this repository, until the ones that the window needs are released.
 npm(cli, 'pack', '--silent', '--pack-destination', scratch);
-npm(app, 'install', '--no-save', '--no-package-lock', ...windows, path.join(scratch, fs.readdirSync(scratch)[0]));
+npm(app, 'install', '--no-save', '--no-package-lock', ...options, path.join(scratch, fs.readdirSync(scratch).find((name) => name.endsWith('.tgz'))));
 // Windows' voice typing is started through koffi. It is optional, because only Windows needs it, and npm
 // installs its ready part only on the system that it is for. So both are unpacked here.
 const { packages } = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
-for (const name of ['koffi', '@koromix/koffi-win32-x64']) {
+for (const name of windows ? ['koffi', '@koromix/koffi-win32-x64'] : []) {
   const { version, integrity } = packages[`node_modules/${name}`];
   const [packed] = Object.values(JSON.parse(npm(scratch, 'pack', '--json', `${name}@${version}`)));
   if (packed.integrity !== integrity) throw new Error(`${name} is not the file that package-lock.json names`);
@@ -60,13 +73,14 @@ for (const name of ['koffi', '@koromix/koffi-win32-x64']) {
 fs.rmSync(scratch, { recursive: true, force: true });
 // Links, which a zip for Windows cannot hold.
 fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });
-if (process.argv.includes('--without-claude')) for (const name of ['@anthropic-ai', '@agentclientprotocol/claude-agent-acp']) fs.rmSync(path.join(app, 'node_modules', name), { recursive: true });
+// Anthropic's own part is not free software and never goes along: a person gets it from npm (src/part.mjs).
+for (const name of process.argv.includes('--without-claude') ? ['@anthropic-ai', '@agentclientprotocol/claude-agent-acp'] : ['@anthropic-ai/claude-agent-sdk']) fs.rmSync(path.join(app, 'node_modules', name), { recursive: true });
 fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));
 // Descriptions of types and maps to sources never run, and they are half of all files.
 for (const file of fs.readdirSync(path.join(app, 'node_modules'), { recursive: true })) if (/\.(d\.[cm]?ts|map)$/.test(file)) fs.rmSync(path.join(app, 'node_modules', file));
 
-fs.writeFileSync(path.join(target, 'Read me first.txt'), [
+if (windows) fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   'NoaCG Creator, a trial version',
   '',
   'Double-click "NoaCG Creator.exe". Windows may say that it does not know the program: choose',
@@ -82,4 +96,23 @@ fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   'in %APPDATA%.',
   '',
 ].join('\r\n'));
+// After the last change to it. This signature names nobody: it only says that the parts belong together.
+if (mac) execFileSync('codesign', ['--force', '--deep', '--sign', '-', bundle], { stdio: 'inherit' });
 console.log(target);
+
+/** Electron's program for the Mac under Creator's name, version and icon. */
+function nameBundle() {
+  fs.renameSync(path.join(target, 'Electron.app'), bundle);
+  const contents = path.join(bundle, 'Contents');
+  fs.renameSync(path.join(contents, 'MacOS', 'Electron'), path.join(contents, 'MacOS', 'NoaCG Creator'));
+  const set = (key, value) => execFileSync('plutil', ['-replace', key, '-string', value, path.join(contents, 'Info.plist')]);
+  for (const [key, value] of Object.entries({
+    CFBundleName: 'NoaCG Creator', CFBundleDisplayName: 'NoaCG Creator', CFBundleExecutable: 'NoaCG Creator', CFBundleIdentifier: 'studio.noacg.creator',
+    CFBundleShortVersionString: ours.split('-')[0], CFBundleVersion: ours.split('-')[0], CFBundleIconFile: 'creator.icns',
+    NSDocumentsFolderUsageDescription: 'Your projects are kept in Documents, in "NoaCG Creator".',
+  })) set(key, value);
+  const pictures = path.join(scratch, 'creator.iconset');
+  fs.mkdirSync(pictures);
+  for (const [name, size] of [['16x16', 16], ['16x16@2x', 32], ['32x32', 32], ['32x32@2x', 64], ['128x128', 128], ['128x128@2x', 256], ['256x256', 256]]) execFileSync('sips', ['-z', String(size), String(size), path.join(root, 'app', 'ui', 'icon.png'), '--out', path.join(pictures, `icon_${name}.png`)], { stdio: 'ignore' });
+  execFileSync('iconutil', ['-c', 'icns', pictures, '-o', path.join(contents, 'Resources', 'creator.icns')]);
+}

@@ -49,7 +49,7 @@ function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [] }, changed)
     left.length > 0 && line(`Not added, since the production exists already: ${left.join(', ').toLowerCase()}`),
     storage && storage.used + storage.adds > 0.8 * storage.limit && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
     view.cannot.length > 0 && line(`${list(view.cannot.map(({ name }) => `“${name}”`))} cannot be shown and ${view.cannot.length > 1 ? 'are' : 'is'} not added`, { class: 'bad' }),
-    only && line('This production is published, so its graphics are not changed from here. They can be added again as new.'),
+    only && line('This production is published, so its graphics are not changed from here. They can be added again as new, or stop publishing it in Studio first and then add them here.'),
     stop && line(error, { class: 'bad' }),
     stop && ['published', 'unknown'].includes(reason) && make('div', { class: 'row' }, again, reason === 'unknown' && action('Sign in again', signIn, false)),
     !stop && make('div', { class: 'row' }, ask

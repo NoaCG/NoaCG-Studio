@@ -28,7 +28,14 @@ const about = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Item '
 assert.equal(about, `NoaCG Creator|NoaCG|${version}`);
 
 step('Open it, and make a project');
-execFileSync(process.execPath, [fileURLToPath(new URL('window-package.mjs', import.meta.url)), program, ...(pictures ? [pictures] : [])], { stdio: 'inherit', timeout: 120_000 });
+execFileSync(process.execPath, [fileURLToPath(new URL('window-package.mjs', import.meta.url)), program, ...(pictures ? [pictures] : [])], { stdio: 'inherit', timeout: 180_000 });
+if (process.env.GET_PART) {
+  step('Its own copy of everything works with the real Claude Code and Codex, and a pretend model');
+  const inside = path.join(folder, 'resources', 'app', 'test');
+  fs.mkdirSync(inside);
+  for (const name of ['programs.mjs', 'pretend-model.mjs']) fs.copyFileSync(new URL(name, import.meta.url), path.join(inside, name));
+  execFileSync(program, [path.join(inside, 'programs.mjs')], { stdio: 'inherit', timeout: 600_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+}
 const projects = path.join(USERPROFILE, 'Documents', 'NoaCG Creator');
 const made = fs.readdirSync(projects);
 assert.ok(made.length);

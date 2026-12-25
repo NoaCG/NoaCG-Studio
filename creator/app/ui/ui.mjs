@@ -116,10 +116,13 @@ function formatted(text) {
         list = null;
         continue;
       }
-      const item = /^\s*(?:[-*•]|\d+\.)\s+(.*)/.exec(line);
+      const item = /^\s*(?:[-*•]|(\d+)\.)\s+(.*)/.exec(line);
       if (!item) { list = null; out.push(make('p', {}, words(line.replace(/^#+\s*/, '')))); continue; }
-      if (!list) out.push(list = make('ul'));
-      list.append(make('li', {}, words(item[1])));
+      const [, number, said] = item;
+      const kind = number ? 'OL' : 'UL';
+      if (list?.tagName !== kind) out.push(list = make(kind));
+      // Its own number: empty lines between the steps would start each one at 1.
+      list.append(make('li', number ? { value: number } : {}, words(said)));
     }
   }
   return out;
@@ -676,7 +679,7 @@ function drawAgent() {
   by('agent').textContent = chosen?.name ?? one.name;
   by('agent').title = [one.name, chosen?.name].filter(Boolean).join(' · ');
   by('who').replaceChildren(
-    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
+    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note, part }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, part ? make('button', { type: 'button', class: 'quiet', onclick: () => { by('who').hidePopover(); by('settings').click(); } }, 'Get it ready') : (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
       // Away from "New conversation", and only for one that may need it.
       one.signedIn !== true && signInButton(agent)),
     ...(one.hasKey ? [make('fieldset', {}, make('legend', {}, 'Pays with'), [['My plan', false], ['My API key, for every message', true]].map(([name, key]) => make('label', {}, make('input', { type: 'radio', name: 'key', checked: one.key === key, onchange: () => act('key', agent, key) }), name)))] : []),
@@ -728,7 +731,7 @@ function drawAgents() {
   if (needed !== by('needed').contains(by('agents'))) { if (needed) by('needed').append(by('agents')); else by('heard').before(by('agents')); }
   if (fresh('settings', view.agents, needed, signing)) by('agents').replaceChildren(
     ...(needed ? [make('h2', {}, 'Creator works with an AI agent of your own'), view.agents.some((one) => one.help) && make('p', {}, 'Install one of these. On its page, take the one for the terminal, and come back here')] : []),
-    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', { class: !one.problem && one.signedIn === true ? 'good' : '' }, !one.problem && one.signedIn === true && icon(CHECK), signing === one.id ? GO_ON : (one.help && one.needs ? `${one.problem}. ${one.needs}` : one.problem) ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && one.signedIn !== true && signInButton(one.id))),
+    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', { class: !one.problem && one.signedIn === true ? 'good' : '' }, !one.problem && one.signedIn === true && icon(CHECK), signing === one.id ? GO_ON : (one.help && one.needs ? `${one.problem}. ${one.needs}` : one.problem) ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), one.part && make('button', { onclick: ({ target }) => { target.disabled = true; target.textContent = 'Getting it'; void act('getpart', one.id).then(() => { if (!own) return; target.disabled = false; target.textContent = 'Try again'; target.parentElement.querySelector('small').textContent = own; }); } }, 'Get it'), !one.problem && one.signedIn !== true && signInButton(one.id))),
     ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
   );
 }

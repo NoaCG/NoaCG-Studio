@@ -42,6 +42,7 @@ needs except the agents. `scripts/package-installer.mjs` makes the installer fro
 | `src/form.mjs` | An agent's own question to the person, and the answer in its form |
 | `src/trouble.mjs` | What went wrong with an agent, in plain words |
 | `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |
+| `src/part.mjs`, `src/part-hook.mjs` | Gets Anthropic's own part for Claude Code from npm when a person asks for it, and shows it to the adapter |
 | `src/looks.mjs` | Which graphic the agent saw a picture of |
 | `src/programs.mjs` | Ends every program that an agent left running |
 | `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git |

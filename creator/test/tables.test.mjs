@@ -99,6 +99,8 @@ test('the row is found again when the table was sorted anew, and not guessed whe
   const held = { f0: 'Lee Taylor', f1: 'Forward' };
   assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, link, held), { values: { f0: 'Lee Taylor-Jones' }, kept: [] });
   assert.deepEqual(changedValues(PLAYERS, PLAYERS, STRAP, link, held), { values: {}, kept: [] });
+  // Its row is gone: with a list beside it that is told too.
+  assert.throws(() => changedValues(PLAYERS, PLAYERS.slice(0, 1).concat([['99', 'Cara', 'Host']]), STRAP, { ...link, lists: { f9: '{x}' } }, held), /Choose a row again/);
   // What a person wrote in the graphic stays, whether the table changed there or not.
   const mine = (hand) => ({ ...link, hand });
   assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, mine({ f1: 'Captain' }), { ...held, f1: 'Captain' }), { values: { f0: 'Lee Taylor-Jones' }, kept: [] });

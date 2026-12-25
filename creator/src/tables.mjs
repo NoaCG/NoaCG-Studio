@@ -200,7 +200,7 @@ export function valuesFrom(rows, about, link) {
   const place = placeOf(rows, link.row);
   const row = each.find((one) => one.place === place);
   // A graphic that only lists the table has no row of its own, even when the note names one.
-  if (!row && link.lists && !link.columns) return values;
+  if (!row && link.lists && !link.columns && (!link.row || !Object.keys(each[0].values).length)) return values;
   if (!row) throw new Error(`"${link.row?.value ?? 'The chosen row'}" is not one row of the table any more. Choose a row again.`);
   return { ...values, ...row.values };
 }

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { partArgs, partEnv } from './part.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -24,6 +25,8 @@ export const AGENTS = {
     auto: 'auto',
     keys: /^(ANTHROPIC_|CLAUDE_CODE_USE_|AWS_BEARER_TOKEN_BEDROCK$)/i,
     adapter: '@agentclientprotocol/claude-agent-acp',
+    // Its adapter needs a part of Anthropic's (part.mjs).
+    part: true,
     pathVar: 'CLAUDE_CODE_EXECUTABLE',
     // Git's settings in a folder can name programs, and "git status" is one of the commands it runs by itself.
     usesGit: true,
@@ -236,7 +239,7 @@ export function launch(agent, file, project, env = agentEnv().env) {
   const manifest = require.resolve(`${agent.adapter}/package.json`);
   const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const entry = path.join(path.dirname(manifest), typeof bin === 'string' ? bin : Object.values(bin)[0]);
-  const start = { file: process.execPath, args: [entry], options: {}, env: { ...AS_NODE, [agent.pathVar]: file }, notes: [] };
+  const start = { file: process.execPath, args: [...(agent.part ? partArgs() : []), entry], options: {}, env: { ...AS_NODE, ...(agent.part && partEnv()), [agent.pathVar]: file }, notes: [] };
   if (agent.id === 'codex') {
     start.env.INITIAL_AGENT_MODE = agent.mode;
     const protection = codexProtection(env);

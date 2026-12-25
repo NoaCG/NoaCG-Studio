@@ -16,15 +16,10 @@ on:
       - '!cli/src/playout/**'
       - 'cli/package.json'
       - 'cli/package-lock.json'
-      - 'src/control/contentFormats.ts'
-      - 'src/control/cueSheet.ts'
-      - 'src/control/fileSource.ts'
-      - 'src/control/quizSheet.ts'
-      - 'src/control/sheetCues.ts'
-      - 'src/control/sheetSource.ts'
-      - 'src/model/csv.ts'
-      - 'src/model/wizard.ts'
+      - 'src/control/**'
+      - 'src/model/**'
       - 'src/templates/packs.ts'
+      - 'src/templates/types/**'
 
 concurrency:
   group: creator-${{ github.ref }}

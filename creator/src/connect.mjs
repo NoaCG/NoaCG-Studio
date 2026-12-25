@@ -1,19 +1,25 @@
 // Starts a person's own agent for a project, with the NoaCG tools.
 import { spawn } from 'node:child_process';
+import { hasPart } from './part.mjs';
 import { agentEnv, AS_NODE, findAgent, hasKey, launch, noacgEntry, noLibrary, packageVersion } from './agents.mjs';
 import { AgentSession } from './session.mjs';
 
-/** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string }>} `note` is no reason not to use it */
+/** What a person reads before they get it: where it comes from and whose terms it has. */
+const PART = 'Needs one more part, about 1 MB. Creator downloads it from npm, where Anthropic publishes it under its own terms';
+
+/** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string, part: boolean }>} `note` is no reason not to use it */
 export async function look(agent) {
   // scripts/package-window.mjs can leave out the part that an agent is connected through.
   if (agent.adapter && !packageVersion(agent.adapter)) return { id: agent.id, name: agent.name, version: null, file: null, problem: 'Not in this version of Creator yet', note: null, hasKey: false, help: '' };
   const found = await findAgent(agent);
+  const part = Boolean(agent.part && found?.file && found.fit !== 'older' && !hasPart());
   return {
     id: agent.id,
     name: agent.name,
     version: found?.version ?? null,
     file: found?.file ?? null,
-    problem: !found ? `${agent.name} is not installed` : found.fit === 'older' ? `${agent.name} ${found.version} is too old for Creator. Update it in a terminal with: ${agent.update}` : found.fit === 'broken' ? `${agent.name} is on this computer, but it does not start. Run "${agent.command}" in a terminal to see why` : null,
+    problem: !found ? `${agent.name} is not installed` : found.fit === 'older' ? `${agent.name} ${found.version} is too old for Creator. Update it in a terminal with: ${agent.update}` : found.fit === 'broken' ? `${agent.name} is on this computer, but it does not start. Run "${agent.command}" in a terminal to see why` : part ? PART : null,
+    part,
     note: found?.fit === 'newer' ? `Version ${found.version} is newer than Creator was tried with. If something does not work, look for a new Creator.` : null,
     hasKey: hasKey(agent),
     help: found ? '' : agent.install,
