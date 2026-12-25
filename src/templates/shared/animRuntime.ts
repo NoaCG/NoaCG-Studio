@@ -99,7 +99,7 @@ function noacgWholeEase(text) {
 }
 function noacgBuildExit(step, interrupted, silent, early) {
   noacgNoteAllDrawn();
-  noacgNoteTracks(step);
+  noacgNoteCueStyles(step);
   var speed = NOACG_ANIM.speed || 1;
   // Out's first "carried" seconds finish the motion of the cue before it, which Set Out cut
   // mid-motion; the exit proper starts after them. Out pressed at an earlier step never reached
@@ -263,7 +263,7 @@ function noacgRestoreRest() {
 function buildStepTimeline(index) {
   noacgNoteAllDrawn();
   var step = typeof index === 'number' ? NOACG_ANIM.steps[index] : index;
-  noacgNoteTracks(step);
+  noacgNoteCueStyles(step);
   var speed = NOACG_ANIM.speed || 1;
   if (noacgLaterStep) noacgNoteStepRest(step);
   var tl = gsap.timeline(${loopCode("step.loops ? { smoothChildTiming: true } : undefined")});
@@ -749,6 +749,11 @@ function noacgEndPresses(taking) {
   if (!taking || !noacgStyleHeld) return;
   noacgStyleHeld = false;
   gsap.set(NOACG_ANIM.root, { clearProps: 'opacity,transform,clipPath' });
+  document.querySelectorAll(NOACG_ANIM.root).forEach(function (root) {
+    ['transform', 'clip-path'].forEach(function (css) {
+      if (root.__noacgMarkup && root.__noacgMarkup.values[css]) root.style.setProperty(css, root.__noacgMarkup.values[css]);
+    });
+  });
 }
 
 // A timer transition arms when its state's entry timeline SETTLES (a tl.call at the authored
@@ -1163,44 +1168,63 @@ function noacgNoteAllDrawn() {
 }
 // Capability: markup-style-v1. A design may place an element with a style attribute in its markup,
 // and the clear took that too: a board placed that way fell into the corner at the first reset. So
-// the markup's own styles are noted once, before anything plays, and the reset puts them back. Not
-// one the design's code has changed since, a logo shown once it has a picture: that is cleared as
-// before, unless a cue's keyframes write it, or it is a transform and GSAP holds the element's.
+// the inline styles an element has as the page has loaded, its markup's and what the design's own
+// load code wrote, are noted before anything plays, and the reset puts them back. Not one the
+// design's code changed since, a logo shown once it has a picture: that is cleared as before.
+var noacgMarkupNoted = false;
 function noacgNoteMarkup() {
   if (noacgMarkupNoted || document.readyState === 'loading' || !document.querySelector(NOACG_ANIM.root)) return;
   noacgMarkupNoted = true;
-  document.querySelectorAll(NOACG_ANIM.root + ', ' + NOACG_ANIM.root + ' [style]').forEach(function (element) {
-    if (!element.style || !element.style.length) return;
+  var note = function (element) {
+    if (!element.style || !element.style.length || element.__noacgMarkup) return;
     var values = {};
     for (var i = 0; i < element.style.length; i++) values[element.style[i]] = element.style.getPropertyValue(element.style[i]);
-    element.__noacgMarkup = { text: element.style.cssText, values: values, tracks: [] };
+    // cues: what cues write here. own: the ones of them the design's code had changed before.
+    element.__noacgMarkup = { text: element.style.cssText, values: values, cues: {}, own: {} };
+  };
+  document.querySelectorAll(NOACG_ANIM.root + ', ' + NOACG_ANIM.root + ' [style]').forEach(note);
+  // A press-revealed layer may sit outside the root, and the reset clears it too.
+  NOACG_ANIM.steps.forEach(function (step) {
+    (step.reveals || []).forEach(function (selector) { document.querySelectorAll(selector).forEach(note); });
   });
 }
-var noacgMarkupNoted = false;
 noacgNoteMarkup();
 if (document.addEventListener) document.addEventListener('DOMContentLoaded', noacgNoteMarkup);
-function noacgNoteTracks(step) {
+// What a step writes on the noted elements, taken before its first write: a value that is not the
+// noted one by then is the design's own, whatever the cue makes of it later.
+function noacgNoteCueStyles(step) {
   noacgNoteMarkup();
-  Object.keys(step.layers || {}).forEach(function (selector) {
+  var note = function (selector, props) {
     document.querySelectorAll(selector).forEach(function (element) {
-      if (!element.__noacgMarkup) return;
-      Object.keys(step.layers[selector]).forEach(function (prop) {
+      var markup = element.__noacgMarkup;
+      if (!markup) return;
+      props.forEach(function (prop) {
         ((gsap.plugins.css && gsap.plugins.css.aliases[prop]) || prop).split(',').forEach(function (channel) {
-          var css = channel.indexOf('--') === 0 ? channel : channel.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
-          if (element.__noacgMarkup.tracks.indexOf(css) < 0) element.__noacgMarkup.tracks.push(css);
+          var name = channel.indexOf('--') === 0 ? channel : channel.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+          Object.keys(markup.values).forEach(function (css) {
+            // A keyframed shorthand (padding) writes its longhands.
+            if (markup.cues[css] || css !== name && css.indexOf(name + '-') !== 0) return;
+            markup.cues[css] = true;
+            markup.own[css] = element.style.getPropertyValue(css) !== markup.values[css];
+          });
         });
       });
     });
-  });
+  };
+  Object.keys(step.layers || {}).forEach(function (selector) { note(selector, Object.keys(step.layers[selector])); });
+  (step.hides || []).forEach(function (selector) { note(selector, ['opacity']); });
+  Object.keys(step.spans || {}).forEach(function (selector) { note(selector, ['visibility']); });
 }
+// Read before the clear, run after it. GSAP holds a transform it has written since the last clear.
 function noacgMarkupStyle(element) {
   var markup = element.__noacgMarkup;
   if (!markup) return null;
+  var cache = element._gsap;
+  var held = cache && 'x' in cache && !cache.uncache;
   var gone = Object.keys(markup.values).filter(function (css) {
+    if (markup.own[css]) return true;
     if (element.style.getPropertyValue(css) === markup.values[css]) return false;
-    if (/^(transform|transform-origin|translate|rotate|scale)$/.test(css)) return !element._gsap || !('x' in element._gsap);
-    // A keyframed shorthand (padding) writes its longhands.
-    return !markup.tracks.some(function (track) { return css === track || css.indexOf(track + '-') === 0; });
+    return /^(transform|transform-origin|translate|rotate|scale)$/.test(css) ? !held : !markup.cues[css];
   });
   return function () {
     element.style.cssText = markup.text;

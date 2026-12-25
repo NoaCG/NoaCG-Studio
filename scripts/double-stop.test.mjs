@@ -270,6 +270,47 @@ const MARKUP_STYLE_PROBE = async () => {
   return results;
 };
 
+/** Where that note must give way, and what lies at its edge. `sent` is moved and `shown` is lit by the
+ *  design's own code when a logo arrives: both stay so through later resets and data without the logo,
+ *  though Out fades `shown`. `dim` keeps the opacity its markup gives when Out hides it. `extra` is
+ *  revealed by a step and lies outside the root, and the root is placed by a transform that a push
+ *  takes over. Runs in the browser. */
+const MARKUP_STYLE_EDGES_PROBE = async () => {
+  const fade = [{ time: 0, value: 1 }, { time: 0.3, value: 0 }];
+  const steps = [
+    { name: 'In', duration: 0.3, ease: 'none', layers: {} },
+    { name: 'More', duration: 0.3, ease: 'none', reveals: ['#extra'], layers: {} },
+    { name: 'Out', duration: 0.3, ease: 'none', hides: ['#dim'], layers: { '#shown': { opacity: fade } } },
+  ];
+  const machine = { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'more', 'out'],
+    states: [{ id: 'off' }, { id: 'in' }, { id: 'more' }, { id: 'out' }, { id: 'b', timeline: { name: 'B', duration: 0.3, ease: 'none', layers: {} } }],
+    transitions: [{ from: 'in', to: 'b', trigger: 'operator', event: 'go', style: 'push' }, { from: 'b', to: 'in', trigger: 'operator', event: 'back', style: 'fade' }] }] };
+  const w = await window.__mountDesign({
+    html: '<div class="probe" style="transform:translate(40px,20px)"><div id="sent" style="transform:translateX(-900px)">A</div>'
+      + '<div id="shown" style="opacity:0">B</div><div id="dim" style="opacity:0.4">C</div></div><div id="extra" style="position:absolute;left:210px;top:120px">D</div>',
+    css: '.probe { opacity: 0; }', fields: [], assets: [], fps: 25, settings: {}, resolution: { width: 800, height: 400 },
+    js: window.NOACG_ANIM_RUNTIME.emitAnimRegion({ version: 2, root: '.probe', speed: 1, steps, machine })
+      + '\nfunction update(data) { if (!JSON.parse(data).logo) return; document.getElementById("sent").style.transform = "none"; document.getElementById("shown").style.opacity = "1"; }'
+      + '\nfunction play() { return buildInTimeline(); }\nfunction next() { return revealNextStep(); }\nfunction stop() { return buildOutTimeline(); }\n',
+  });
+  const css = (id) => w.getComputedStyle(w.document.getElementById(id));
+  const shift = (el) => (/matrix\(([^)]+)/.exec(w.getComputedStyle(el).transform)?.[1] ?? '1, 0, 0, 1, 0, 0').split(', ').slice(4).join(' ');
+  const seen = {};
+  const read = (when) => { seen[when] = { sent: shift(w.document.getElementById('sent')).split(' ')[0], shown: css('shown').opacity, dim: css('dim').opacity, extra: css('extra').left, root: shift(w.document.querySelector('.probe')) }; };
+  const settle = () => { w.noacgSnap(Object.assign({}, w.noacgCurrent)); w.update('{}'); };
+  w.update('{"logo":1}');
+  w.play(); w.__advance(1000); read('Take');
+  settle(); settle(); read('reloaded twice');
+  for (const event of ['go', 'back', 'go', 'back']) { w.noacgDispatch(event); w.__advance(2000); }
+  read('styled changes');
+  w.next(); w.__advance(1000); settle(); read('revealed, reloaded');
+  w.stop(); w.__advance(1000); w.noacgSnap(null);
+  w.play(); w.__advance(1000); settle(); read('second Take, reloaded');
+  w.noacgDispatch('go'); w.__advance(150); w.play(); w.__advance(1000); read('Take during a push');
+  document.getElementById('fx')?.remove();
+  return seen;
+};
+
 /** A Take re-arms what a step after the entrance left (#3212). A judging graphic fades a "waiting"
  *  placeholder out as each score lands; after the reveals, Out and a second Take its slots aired
  *  empty. Here a step hides one layer, turns a second the entrance only slides, fades a third
@@ -390,7 +431,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   for (const id of SAVED_BEFORE_FIX) {
     if (ids.includes(id)) saved.push({ ...(await run(id, { source: GUARD_LINE.source, flags: GUARD_LINE.flags })), id: `${id} saved before the fix` });
   }
-  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE), markup: await page.evaluate(MARKUP_STYLE_PROBE), stepRest: await page.evaluate(STEP_REST_PROBE), stepRestEdges: await page.evaluate(STEP_REST_EDGES_PROBE) };
+  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE), markup: await page.evaluate(MARKUP_STYLE_PROBE), markupEdges: await page.evaluate(MARKUP_STYLE_EDGES_PROBE), stepRest: await page.evaluate(STEP_REST_PROBE), stepRestEdges: await page.evaluate(STEP_REST_EDGES_PROBE) };
 });
 const results = [...runs.current, ...runs.saved];
 
@@ -497,6 +538,12 @@ for (const [road, { drawn, takes, rests, settled }] of Object.entries(runs.marku
     assert.deepEqual(settled, takes[0], 'snapped to where it is, it does not move');
   });
 }
+
+test("what the design's code changed is never put back, and the edges of the note keep their place", () => {
+  for (const [when, look] of Object.entries(runs.markupEdges)) {
+    assert.deepEqual(look, { sent: '0', shown: '1', dim: '0.4', extra: '210px', root: '40 20' }, when);
+  }
+});
 
 test('nothing a viewer could see is left on air after Stop', () => {
   const left = [];
