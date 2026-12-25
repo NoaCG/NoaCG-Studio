@@ -7,14 +7,14 @@
 //
 // It seeds that many published team productions, then sends what the real pages send: each operator
 // page and each output holds one Realtime socket and makes its regular reads, each phone reads the
-// join page every 5 s, and each show gets a Take and an Out in turn. It prints the answer times, how
+// join page at its own pace, and each show gets a Take and an Out in turn. It prints the answer times, how
 // long a press took to reach every follower, the frames that never came, and the CPU used.
 //
 // WHAT THE NUMBERS MEAN. Requests, messages and database work per show are the product's and hold
 // anywhere. Speed is this machine's. `--cpus` confines the database and PostgREST to those cores,
 // as the hosted database machine holds both (every size up to Medium has 2 shared cores).
 //
-// THE REQUEST MIX (`PAGE_READS`, `OUTPUT_READS`) was counted from real pages on 2026-12-24
+// THE REQUEST MIX (`pageReads`, `OUTPUT_READS`) was counted from real pages on 2026-12-24
 // (docs/research/capacity-2026-12-24.md), and its three team reads became `team_overview` that day.
 // Count it again when a poll changes.
 //
@@ -46,12 +46,13 @@ const slugs = (n) => ({ control: `capctl${n}`, output: `capout${n}`, join: `capj
 const rpc = (fn, args) => ({ method: 'POST', path: `/rpc/${fn}`, body: JSON.stringify(args) });
 const get = (path) => ({ method: 'GET', path });
 
-/** One production page's regular requests: how many a minute, and what each asks. Measured. */
-export const PAGE_READS = [
+/** One production page's regular requests: how many a minute, and what each asks. Measured. The inbox
+ *  is asked for at the full pace only in a production that uses the audience (src/components/home/useAudienceInbox.ts). */
+export const pageReads = (audience) => [
   { kind: 'team_overview', perMinute: 4, ask: () => get('/rpc/team_overview') },
   { kind: 'team_production_rev', perMinute: 2, ask: (n) => get(`/team_productions?select=rev,identity:updated_at&id=eq.${ids.show(n)}`) },
   { kind: 'control_shows', perMinute: 4, ask: (n) => get(`/control_shows?select=output_seen_at&id=eq.${ids.show(n)}`) },
-  { kind: 'audience_changes', perMinute: 4, ask: (n) => rpc('audience_changes', { p_slug: slugs(n).control, p_since: new Date(Date.now() - 45_000).toISOString() }) },
+  { kind: 'audience_changes', perMinute: audience ? 4 : 0.5, ask: (n) => rpc('audience_changes', { p_slug: slugs(n).control, p_since: new Date(Date.now() - 45_000).toISOString() }) },
   { kind: 'auto_publish_state', perMinute: 2, ask: () => rpc('auto_publish_state', {}) },
   { kind: 'control_tail_seq', perMinute: 2, ask: (n, s) => rpc('control_tail_seq', { p_slug: slugs(n).control, p_after: s.seq, p_epoch: null }) },
   { kind: 'panel_list', perMinute: 2, ask: (n) => rpc('panel_list', { p_slug: slugs(n).control }) },
@@ -77,7 +78,7 @@ export function demand({ shows, pages, outputs, phones, question, takeEvery }) {
   const presses = takeEvery > 0 ? shows / takeEvery : 0;
   return {
     connections: shows * (pages + outputs),
-    requestsPerSecond: (shows * (pages * perMinute(PAGE_READS) + outputs * perMinute(OUTPUT_READS) + phones * perMinute(phoneReads(question)))) / 60
+    requestsPerSecond: (shows * (pages * perMinute(pageReads(phones > 0 || question)) + outputs * perMinute(OUTPUT_READS) + phones * perMinute(phoneReads(question)))) / 60
       + presses * (1 + outputs),
   };
 }
@@ -356,7 +357,7 @@ async function main() {
       });
       m.joined = joined;
       if (joined) sockets.push(joined.ws);
-      reads(output ? OUTPUT_READS : PAGE_READS, show.n, state, m.token);
+      reads(output ? OUTPUT_READS : pageReads(plan.phones > 0 || plan.question), show.n, state, m.token);
       if (joined) show.followers += 1;
     }));
   }

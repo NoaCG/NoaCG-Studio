@@ -931,7 +931,7 @@ busiest minute of 24 December was 5 a second.
 
 | surface | Realtime connections | requests |
 |---|---|---|
-| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192) |
+| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192), 18.5 in a production that does not use the audience (`src/components/home/useAudienceInbox.ts`) |
 | `/output` | 1 | 5 a minute, and 1 per Take or Out |
 | phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 3 a minute while nothing is asked, 12 while a question is live and for 5 minutes after (`JOIN_POLL`, `src/audience/joinSurface.ts`), paused while hidden |
 
@@ -939,7 +939,7 @@ What that carries, a press every 10 s in each show:
 
 | each show has | requests/s per show | held on the local copy | plan for production |
 |---|---|---|---|
-| 2 operator pages, 1 output, no phones | 1.0 | 600 shows | about 300 shows |
+| 2 operator pages, 1 output, no phones | 0.9 | 800 shows | about 400 shows |
 | the same and 30 phones, nothing asked | 2.5 | 300 shows | about 150 shows, 4,500 phones |
 | the same and 30 phones, a question live | 7.0 | 100 shows | about 50 shows, 1,500 phones |
 | 5 operator pages, 2 outputs, 20 phones, a question live | 6.3 | 100 shows | about 50 shows |
@@ -1025,7 +1025,13 @@ publication live, with a working output URL and control page. Five of the ninete
 changes close it:
 
 - **The studio unpublishes on delete** (`ProductionsSection.tsx`): a published production's delete
-  confirm reads "Delete and unpublish?", and it sends the unpublish before the tombstone.
+  confirm reads "Delete and unpublish?", and the publication goes before the tombstone. The delete is
+  refused only while an output is open: one that reported in the last 7.5 minutes, by the server's
+  clock, read at the press (`unpublishForDelete`, #4405). Nobody unpublishes first, and a graphic
+  left on with no output open does not hold it, unlike "Stop publishing" below. Deleting a team takes
+  its productions with it, so it is refused while an output of any of them is open; their publications are left to the sweep. In a
+  browser that is offline, or signed out, a personal production goes with nothing asked, and its
+  publication is left to the sweep too.
 - **A nightly sweep** (migration `0061`, pg_cron `noacg-unpublish-deleted-productions`, 03:41
   UTC) catches the deletes that request missed - made offline, on another device, or in a tab that
   closed. It removes a publication only when its owner's own document for that production is a

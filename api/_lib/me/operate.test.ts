@@ -110,3 +110,11 @@ test('a database without the functions says so, and a failure never repeats its 
   assert.equal(failed.status, 500);
   assert.doesNotMatch(failed.body.error.message, /secret/);
 });
+
+test('texts go only to a command that asks for them: an older one would keep them on disk', async () => {
+  const cue = { id: 'c1', label: 'Anna', rev: 'r1' };
+  const state = { v: 1, cues: [{ ...cue, texts: { f0: 'Anna Berg' } }, { ...cue, id: 'c2', untold: 'typed' }], onAir: [{ graphic: 'Name', cue: 'c1', texts: { f0: 'Anna Ek' } }], controls: [] };
+  const { send } = await rig({ status: 'allowed', page: true, state });
+  assert.deepEqual((await send('GET', { production: NEWS, texts: '1' })).body, { status: 'allowed', page: true, state });
+  assert.deepEqual((await send('GET', { production: NEWS })).body, { status: 'allowed', page: true, state: { v: 1, cues: [cue, { ...cue, id: 'c2' }], onAir: [{ graphic: 'Name', cue: 'c1' }], controls: [] } });
+});

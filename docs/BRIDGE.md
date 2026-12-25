@@ -913,15 +913,19 @@ files of their own, apart from the sockets, the MIDI driver and Node:
 
 | The rules, shared | What only the Bridge has |
 | --- | --- |
-| `action.ts`, `act.ts`, `slots.ts`, `runner.ts` | `server.ts` |
+| `action.ts`, `act.ts`, `readings.ts`, `slots.ts`, `runner.ts` | `server.ts` |
 | `adapters/casparcgLogic.ts`, `info.ts`, `amcpText.ts` | `adapters/casparcg.ts`, `amcp.ts` |
+| `adapters/vmixLogic.ts`, `vmixPlayers.ts`, `vmixClipTimer.ts`, `vmixMediaRules.ts`, `vmixState.ts` | `adapters/vmix.ts`, `vmixTcp.ts`, `vmixMedia.ts`, `vmixOutputs.ts`, `vmixClipLength.ts` |
+| `adapters/obsLogic.ts` | `adapters/obs.ts`, `obsSocket.ts`, `obsSettings.ts` |
+| `adapters/ografLogic.ts` | `adapters/ograf.ts` |
 | `oscMessage.ts`, `httpCueMessage.ts`, `midiSending.ts`, `companionRequest.ts`, `cueAnswers.ts` | `osc.ts`, `httpCue.ts`, `midi.ts`, `companion.ts` |
 
 - A shared file imports nothing from Node, uses no `Buffer` or `process`, and has no TypeScript parameter
   properties, because the site's tests load it as it is.
 - The site's bundle holds these files, so a change to one builds the site:
   `DEPLOYED_BRIDGE_FILES` in `scripts/deploy-affecting-paths.mjs`, whose test walks the imports.
-- `src/control/pretendStudio.ts` puts them over `src/control/pretendCaspar.ts` and pretend devices.
+- `src/control/pretendStudio.ts` puts them over a pretend CasparCG, vMix, OBS and OGraf server (`pretendCaspar.ts` and
+  the files beside it) and pretend devices.
   `cli/test/practice.test.mjs` puts one table of requests to it and to the real Bridge, and the answers
   and what would leave the computer must agree. A new route or refusal gets a row there.
 
@@ -1299,6 +1303,12 @@ the folder is not linked, when the folder leads out of the share, and for a name
 plain ASCII file name or that Windows reserves. The bytes go to a `.noacg-part` file first and take
 the new name only when complete, so the server never lists half a file. `/health` lists
 `media-copy` when the Bridge has its CasparCG adapter.
+
+Checked by `.github/workflows/media-share-proof.yml`, by hand: the Windows exe copies through real
+Windows shares, by address and by drive letter, on a disk with hard links and on one without (there it
+renames), and a user who may only read is refused in words and leaves nothing behind. Not checked: a
+share on another computer or a network storage box, and Windows other than the build machine's Server.
+
 ## 7. Diagnosing it - the hops, never one generic red
 
 The panel never says "failed". It says which hop failed, because the hops have nothing to do

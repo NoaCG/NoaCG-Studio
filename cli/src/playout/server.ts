@@ -23,25 +23,23 @@
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { amcpSend } from './amcp.js';
-import { actOnSlot } from './act.js';
-import { isRecord, OBS_NAME_MAX, readAction, readCasparTarget, readSlot } from './action.js';
+import { actOn } from './act.js';
+import { isRecord, readAction } from './action.js';
 import type { PlayoutAdapter } from './adapters/casparcg.js';
 import { answerHttp, answerMidi, answerOsc } from './cueAnswers.js';
-import { ografApiBase } from './adapters/ograf.js';
 import type { VmixAdapter } from './adapters/vmix.js';
 import { VmixDeadline, VmixPublicationUncertain } from './vmixMedia.js';
 import {
-  MAX_OGRAF_PLACES,
   PLAYOUT_V,
   type AgentError,
   type AudioJobRequest,
   type BridgeFeature,
   type BridgeWireReply,
   VMIX_OUTPUT_TOKEN_PREFIX,
-  type OgrafSlot,
   type RememberedServer,
   type Target,
 } from './protocol.js';
+import { graphicOf, listOf, readTarget, stateElsewhere, statusOf } from './readings.js';
 import { SequenceRunner } from './runner.js';
 import { ServerLinks } from './links.js';
 import { fileServerMemory, readMediaFolder, readStudio, type ServerMemory } from './servers.js';
@@ -64,6 +62,7 @@ import { readDataFileRef, type DataFiles } from './dataFile.js';
 import { UsageError } from '../output.js';
 
 export { DEFAULT_AMCP_PORT, readAction } from './action.js';
+export { readTarget } from './readings.js';
 
 /** The Bridge's default port. Deliberately clear of the dev-port block (5174-5298) and of the
  *  exported relay's own range (8787-8826), so a studio can run both at once. */
@@ -185,38 +184,6 @@ export function readBody(req: IncomingMessage): Promise<Record<string, unknown>>
     });
     req.on('error', reject);
   });
-}
-
-/** The port a vmix or obs target names on this computer. */
-function readLocalPort(port: unknown, adapter: 'vmix' | 'obs'): number {
-  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`A${adapter === 'obs' ? 'n' : ''} ${adapter} target's port is a whole number from 1 to 65535.`);
-  return port;
-}
-
-/** The target from a body. Every request names one; the Bridge stores nothing. */
-export function readTarget(body: Record<string, unknown>, adapters: PlayoutAdapter[]): Target {
-  const t = body.target;
-  if (!isRecord(t)) throw new UsageError('The request names no target.');
-  const adapter = typeof t.adapter === 'string' ? t.adapter : '';
-  if (!adapters.some((a) => a.id === adapter)) throw new UsageError(`This Bridge has no adapter "${adapter}".`);
-  if (adapter === 'vmix') {
-    // Always this computer: only the port can be named, and none means the Bridge's own, filled in
-    // here so the slots of one vMix are one target however a page names it.
-    if (t.port === undefined) return { adapter: 'vmix', port: adapters.find((a): a is VmixAdapter => a.id === 'vmix')!.port };
-    return { adapter: 'vmix', port: readLocalPort(t.port, 'vmix') };
-  }
-  if (adapter === 'obs') {
-    // Always this computer. No port means the one in OBS's own settings, read at every connect, so
-    // it is left out rather than filled in: the slots of that OBS are one target however it moves.
-    return t.port === undefined ? { adapter: 'obs' } : { adapter: 'obs', port: readLocalPort(t.port, 'obs') };
-  }
-  if (adapter === 'ograf') {
-    const baseUrl = typeof t.baseUrl === 'string' ? t.baseUrl.trim() : '';
-    if (!baseUrl) throw new UsageError('The target has no base URL.');
-    // The API's root, however the address was spelled: the slots of one server are one target.
-    return { adapter: 'ograf', baseUrl: ografApiBase(baseUrl) };
-  }
-  return readCasparTarget(t);
 }
 
 /** How a target is named in the Bridge's own log. */
@@ -505,6 +472,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
         if (keyedVmixAct && target.adapter !== 'vmix') throw new UsageError('A keyed vMix action needs a vMix target.');
         const adapter = byId.get(target.adapter)!;
         const at = targetLabel(target);
+        const asked = { memory, adapter, target, at, log };
 
         // THE STUDIO'S SETUP FOR A SERVER (0.8.0, owner decision 2026-10-01: "In the Bridge, per
         // server"): its channels, the NoaCG output's slot and the New media channel, kept on that
@@ -628,25 +596,10 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
         if (url === '/status' || url === '/connect') {
           const connect = url === '/connect';
           if (connect && target.adapter === 'ograf') throw new UsageError('An OGraf server is not connected to: name it in each request.');
-          // OBS's Connect (the page's Try again) is the one request that clears a 4011 latch.
-          const r = connect && adapter.connect ? await adapter.connect(target) : await adapter.status(target, receivedAt);
-          log(`${at} ${connect ? 'connect' : 'status'} -> ${r.ok ? r.raw : r.error.code}`);
-          if (!r.ok) {
-            send(200, { ok: false, v: PLAYOUT_V, error: r.error }, true);
-            return;
-          }
+          const r = await statusOf(asked, connect, receivedAt);
           send(
             200,
-            {
-              ok: true,
-              v: PLAYOUT_V,
-              version: r.value.version,
-              raw: r.raw,
-              capabilities: adapter.capabilities(r.value.version).target,
-              ...(r.value.vmix ? { vmix: r.value.vmix } : {}),
-              ...(r.value.obs ? { obs: r.value.obs } : {}),
-              ...(connect ? { servers: target.adapter === 'casparcg' ? await rememberServer({ host: target.host, port: target.port }) : await servers.list() } : {}),
-            },
+            r.ok && connect ? { ...r, servers: target.adapter === 'casparcg' ? await rememberServer({ host: target.host, port: target.port }) : await servers.list() } : r,
             true,
           );
           return;
@@ -664,60 +617,9 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           send(200, r.ok ? { ok: true, v: PLAYOUT_V, channels: r.value } : { ok: false, v: PLAYOUT_V, error: r.error }, true);
           return;
         }
-        if (url === '/state' && adapter.overlays) {
-          // What each overlay channel holds, read off vMix's XML over the one connection. Productions
-          // linked to this Bridge come with the overlay presses (docs/work-specs/bridge-vmix-adapter).
-          const r = await adapter.overlays(target, typeof body.outputUrl === 'string' ? body.outputUrl : undefined, { receivedAt, vmixBridgePort: req.socket.localPort });
-          send(
-            200,
-            r.ok ? { ok: true, v: PLAYOUT_V, session: memory.session, observedAt: Math.round(performance.now()), ...r.value, linked: [] } : { ok: false, v: PLAYOUT_V, error: r.error },
-            true,
-          );
-          return;
-        }
-        if (url === '/state' && target.adapter === 'obs' && adapter.scene) {
-          // Each browser source in one scene (docs/work-specs/bridge-obs-adapter, "Target, slot and
-          // item"), with the generation and instance per source. Polled like a channel: not logged.
-          const scene = body.scene;
-          if (typeof scene !== 'string' || !scene || scene.length > OBS_NAME_MAX) throw new UsageError(`An OBS state reading names a scene of up to ${OBS_NAME_MAX} characters.`);
-          const before = memory.obsBefore(target, scene);
-          const r = await adapter.scene(target, scene);
-          send(
-            200,
-            r.ok
-              ? {
-                  ok: true,
-                  v: PLAYOUT_V,
-                  scene,
-                  session: memory.session,
-                  link: String(r.value.link),
-                  observedAt: Math.round(performance.now()),
-                  onProgram: r.value.onProgram,
-                  onPreview: r.value.onPreview,
-                  slots: memory.annotateObs(target, scene, r.value.slots, before),
-                }
-              : { ok: false, v: PLAYOUT_V, error: r.error },
-            true,
-          );
-          return;
-        }
-        if (url === '/state' && target.adapter === 'ograf' && adapter.places) {
-          // What each place holds (docs/work-specs/bridge-ograf-cues), with this Bridge's own takes
-          // there. Read every two seconds while a cue is up: not logged.
-          if (!Array.isArray(body.slots) || body.slots.length > MAX_OGRAF_PLACES) throw new UsageError(`An OGraf state reading names up to ${MAX_OGRAF_PLACES} slots.`);
-          const asked = body.slots.map((v): OgrafSlot => {
-            const slot = readSlot(v);
-            if (slot.adapter !== 'ograf') throw new UsageError('An OGraf state reading names ograf slots.');
-            return slot;
-          });
-          const slots = memory.ografPlaces(target, asked);
-          const before = memory.ografBefore(target, slots);
-          const readings = await adapter.places(target, slots);
-          send(
-            200,
-            { ok: true, v: PLAYOUT_V, session: memory.session, observedAt: Math.round(performance.now()), places: memory.annotateOgraf(target, slots, readings, before) },
-            true,
-          );
+        const elsewhere = url === '/state' ? await stateElsewhere(asked, body, { receivedAt, vmixBridgePort: req.socket.localPort }) : undefined;
+        if (elsewhere) {
+          send(200, elsewhere, true);
           return;
         }
         if (url === '/state') {
@@ -778,34 +680,8 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           );
           return;
         }
-        if (url === '/list') {
-          const kind = body.kind;
-          if (kind !== 'template' && kind !== 'media') throw new UsageError('A list is of kind "template" or "media".');
-          if (target.adapter === 'vmix' && body.path !== undefined && typeof body.path !== 'string') throw new UsageError('A vMix media path is a relative folder name.');
-          const path = typeof body.path === 'string' ? body.path : undefined;
-          const r = await adapter.list(target, kind, path);
-          // A target with renderers (OGraf) answers where its library can play in the same reply.
-          const rr = r.ok && adapter.renderers ? await adapter.renderers(target) : undefined;
-          log(`${at} list ${kind} -> ${r.ok ? `${r.value.length} items` : r.error.code}${rr ? `, ${rr.ok ? `${rr.value.length} renderers` : rr.error.code}` : ''}`);
-          if (!r.ok || (rr && !rr.ok)) {
-            send(200, { ok: false, v: PLAYOUT_V, error: !r.ok ? r.error : (rr as { ok: false; error: AgentError }).error }, true);
-            return;
-          }
-          send(200, { ok: true, v: PLAYOUT_V, items: r.value, ...(rr?.ok ? { renderers: rr.value } : {}) }, true);
-          return;
-        }
-        if (url === '/graphic') {
-          // One graphic's own definition, which the page draws the cue's form from.
-          const name = typeof body.name === 'string' ? body.name : '';
-          if (!name.trim()) throw new UsageError('The request names no graphic.');
-          if (!adapter.graphic) {
-            const error: AgentError = { hop: 'agent', code: 'unsupported', detail: `A ${target.adapter} target's graphics carry no definition.` };
-            send(200, { ok: false, v: PLAYOUT_V, error }, true);
-            return;
-          }
-          const r = await adapter.graphic(target, name);
-          log(`${at} graphic ${name} -> ${r.ok ? r.raw : r.error.code}`);
-          send(200, r.ok ? { ok: true, v: PLAYOUT_V, manifest: r.value } : { ok: false, v: PLAYOUT_V, error: r.error }, true);
+        if (url === '/list' || url === '/graphic') {
+          send(200, url === '/list' ? await listOf(asked, body) : await graphicOf(asked, body), true);
           return;
         }
         if (url === '/thumbnail') {
@@ -818,17 +694,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           const action = readAction(body);
           const { slot } = action;
           if (keyedVmixAct && slot.adapter === 'vmix' && 'player' in slot) throw new UsageError('An output-keyed token cannot control a vMix player.');
-          if ((target.adapter === 'obs') !== (slot.adapter === 'obs')) throw new UsageError('An OBS target takes an OBS slot, and an OBS slot an OBS target.');
-          if (target.adapter === 'vmix' && slot.adapter === 'vmix' && 'player' in slot && vmix) {
-            // The port turn includes fresh identity, ending permission, state and generations.
-            const result = await vmix.act(target, action, { receivedAt, vmixBridgePort: req.socket.localPort, session: memory.session });
-            send(200, result.ok ? {
-              ok: true, v: PLAYOUT_V, raw: result.raw, session: memory.session,
-              generation: result.generation, ...(result.instance ? { instance: result.instance } : {}),
-            } : { ok: false, v: PLAYOUT_V, error: result.error }, true);
-            return;
-          }
-          const done = await actOnSlot({ memory, adapter, target, at, log }, action, { vmixBridgePort: req.socket.localPort, receivedAt });
+          const done = await actOn(asked, action, { vmixBridgePort: req.socket.localPort, receivedAt });
           send(200, done, true);
           return;
         }

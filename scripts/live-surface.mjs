@@ -503,7 +503,7 @@ export function clientReach({ read }, entries = LIVE_CLIENTS) {
 
 /** The file that answers `/api/<route>` (Vercel's file routing): the route's own file or index,
  *  or the nearest `[...path].ts` catch-all above it; null when none does. */
-function apiHandler(route, read) {
+export function apiHandler(route, read) {
   const parts = route.split('/');
   for (const f of [`api/${route}.ts`, `api/${route}/index.ts`]) if (read(f) !== null) return f;
   for (let n = parts.length - 1; n >= 0; n--) {

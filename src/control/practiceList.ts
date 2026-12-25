@@ -6,9 +6,12 @@
 import type { ControlRecord, OscDestination } from '../model/controlCue.ts';
 import { readControl } from '../model/controlCue.ts';
 import type { PlayoutItem, ShowCue } from '../model/shows';
+import { ografPlaceName, ografPlaceOf } from '../model/ografItem.ts';
 import { controlDetails } from './controlSend.ts';
+import { ografCueIdentity } from './ografCues.ts';
 import { clockText } from './oscMarks.ts';
-import type { MediaPlayback, PlayoutAction, SlotData } from './playoutProtocol';
+import type { MediaPlayback, PlayoutAction, Slot, SlotData, Target } from './playoutProtocol';
+import { vmixCueIdentity } from './serverState.ts';
 import { storePart, type StorePart } from './storePart.ts';
 
 export interface PracticeRow {
@@ -123,22 +126,34 @@ function actionWords(action: PlayoutAction): string {
     case 'out':
       return ['Take off', ...(action.fadeOut ? [`fade out ${seconds(action.fadeOut)}`] : [])].join(', ');
     case 'clear':
-      return 'Clear the layer';
+      return { casparcg: 'Clear the layer', vmix: 'Clear the player', obs: 'Stop and hide', ograf: 'Clear the place' }[action.slot.adapter];
     default:
       return { next: 'Next step', pause: 'Pause', resume: 'Resume' }[action.verb];
   }
 }
 
-/** Writes the rows of the playout server's requests: it remembers which cue holds a layer, since an Out
- *  names the layer only. */
-export function serverRows(): (host: string, action: PlayoutAction, show: { cues?: readonly Pick<ShowCue, 'id' | 'label'>[]; playoutItems?: readonly PlayoutItem[] } | undefined, refused?: string) => NewRow | null {
+type Shown = { id: string; cues?: readonly Pick<ShowCue, 'id' | 'label' | 'sourceId'>[]; playoutItems?: readonly PlayoutItem[] };
+
+/** Where a request goes, in words. */
+function placeWords(target: Target, slot: Slot, show: Shown | undefined): string {
+  if (slot.adapter === 'casparcg') return `CasparCG ${target.adapter === 'casparcg' ? target.host : ''}, channel ${slot.channel}, layer ${slot.layer}`;
+  if (slot.adapter === 'vmix') return 'player' in slot ? `vMix, NoaCG ${slot.player === 'clips' ? 'Clips' : 'Audio'}` : `vMix, overlay ${slot.overlay}`;
+  if (slot.adapter === 'obs') return `OBS, scene ${slot.scene}, source ${slot.source}`;
+  const same = JSON.stringify([slot.rendererId, slot.renderTarget]);
+  const item = show?.playoutItems?.find((i) => { const at = ografPlaceOf(i); return at && JSON.stringify([at.rendererId, at.renderTarget]) === same; });
+  return `OGraf server ${target.adapter === 'ograf' ? target.baseUrl : ''}, ${ografPlaceName(item) || slot.rendererId}`;
+}
+
+/** Writes the rows of the playout systems' requests: it remembers which cue holds a place, since an Out
+ *  names the place only. */
+export function serverRows(): (target: Target, action: PlayoutAction, show: Shown | undefined, refused?: string) => NewRow {
   const holds = new Map<string, readonly string[]>();
-  return (host, action, show, refused) => {
-    if (!('layer' in action.slot)) return null;
-    const { channel, layer } = action.slot;
-    const place = `${channel}-${layer}`;
+  return (target, action, show, refused) => {
+    // vMix and an OGraf server are sent a cue's id with its production's and its item's.
+    const idOf = (named: string) => show?.cues?.find((c) => named === vmixCueIdentity(show.id, c.id, c.sourceId) || named === ografCueIdentity(show.id, c.id, c.sourceId))?.id ?? named;
+    const place = JSON.stringify(action.slot);
     const entries = action.verb === 'sequence' ? action.entries : action.verb === 'ending' ? (action.then ?? []) : [];
-    const named = action.verb === 'take' ? (action.cueId ? [action.cueId] : []) : entries.flatMap((e) => e.cueId ?? []);
+    const named = (action.verb === 'take' ? (action.cueId ? [action.cueId] : []) : entries.flatMap((e) => e.cueId ?? [])).map(idOf);
     const playing = holds.get(place) ?? [];
     // An ending set to play more adds its cues to what the layer runs through.
     const cueIds = !named.length ? playing : action.verb === 'ending' ? [...new Set([...playing, ...named])] : named;
@@ -154,7 +169,7 @@ export function serverRows(): (host: string, action: PlayoutAction, show: { cues
     return {
       cueIds,
       cue: (action.verb === 'ending' ? playing : cueIds).map((id) => show?.cues?.find((c) => c.id === id)?.label ?? '').filter(Boolean).join(', '),
-      to: `CasparCG ${host}, channel ${channel}, layer ${layer}`,
+      to: placeWords(target, action.slot, show),
       what: actionWords(action),
       ...(refused ? { refused } : {}),
       notes: refused || !unknown.length ? [] : [`${unknown.length < files.length ? `${unknown.join(', ')}: l` : 'L'}ength not known, 10 s here`],

@@ -137,7 +137,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import LockedCuesDialog from './LockedCuesDialog';
-import { notInPractice, serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
+import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
 import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp } from '../../control/ografCues';
@@ -201,8 +201,8 @@ import ProductionDataWorkspace from './ProductionDataWorkspace';
 import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
 import ProductionHostWorkspace from './ProductionHostWorkspace';
-import { pollFieldMap, resultFigureFields } from '../../control/resultStaging';
-import { useAudienceInbox, useMessagesBackend } from './useAudienceInbox';
+import { resultFigureFields } from '../../control/resultStaging';
+import { hasAudienceGraphic, useAudienceInbox, useMessagesBackend } from './useAudienceInbox';
 import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
@@ -3979,7 +3979,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     looks: !sub,
   });
   const [agentsOpen, setAgentsOpen] = useState(false);
-  const audienceInbox = useAudienceInbox(show);
+  const audienceInbox = useAudienceInbox(show, sub === 'audience');
   // While answering, the panel also hears the timing part, after the whole fold: a reading moves
   // timing and then ownership, and a state pairing the two halves must never go out. What moves
   // with time alone (a counted clip reaching its end, a count turning estimated) is caught by the
@@ -4594,8 +4594,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // server, and refused for its own reasons only.
     const obs = item.adapter === 'obs';
     const now = obs ? loadPlayoutSettings() : null;
-    // Practice has no OBS yet, whatever this studio's settings say.
-    const mismatch = now && practised === null
+    const mismatch = now
       ? obsCueRefusal(verb, item, now.obs, show.outputSlug ? obsSourceName(now, show.outputSlug) : null, bridgePaired(now))
       : serverCueAdapterMismatch(cue, takeContext);
     if (mismatch) return { ok: false, note: `${label} was not sent: ${mismatch}`, accepted: [] };
@@ -5688,6 +5687,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     cues: cuesRef.current,
     liveCue: session.air.get().liveCue,
     graphicOf: cueGraphicName,
+    aired: session.air.get().aired,
+    typedAired: (graphic) => graphic in (session.air.get().typedAired ?? NO_TYPED_AIR),
+    fieldsOf,
     typing: (cueId) => {
       // A typed form's settling edit would be saved by any Take, so it holds them all for that moment.
       if ([...typedFlushers.current.values()].some((typing) => typing())) return true;
@@ -6102,9 +6104,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     audience:
       audienceInbox.any ||
       show.pollLiveFigures === true ||
-      show.graphics.some(
-        (g) => g.template.type === 'audience' || g.template.type === 'poll' || pollFieldMap(g.template.fields ?? []) !== null,
-      ),
+      hasAudienceGraphic(show),
     // The Host tab, once it has been opened on this production (Show.hostPage).
     host: show.hostPage === true,
     waiting: audienceInbox.waiting,
@@ -7225,7 +7225,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         </PanelBoundary>
         {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
-        {!inStudio && <PanelBoundary name="practice"><PracticeList show={show} notYet={(cue) => notInPractice(playoutItemFor(cue))} /></PanelBoundary>}
+        {!inStudio && <PanelBoundary name="practice"><PracticeList show={show} /></PanelBoundary>}
         <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} onSave={user && hostedSlug && backendConfigured ? () => saveAsRun(show, asRunNames) : undefined} /></PanelBoundary>
         </div>
       </section>

@@ -19,6 +19,10 @@ const WORDS: readonly [RegExp, string][] = [
   [/\bSent\b/g, 'Tried'],
   [/\bsent to\b/g, 'tried on'],
   [/(?<!not be )\bsent\b/g, 'tried'],
+  // Nothing answered and nothing was pressed.
+  [/(\S+) answered 200\b/g, 'tried on $1'],
+  [/\bCompanion pressed\b/g, 'Companion would press'],
+  [/ It does not say whether the device obeyed\./g, ''],
 ];
 
 const reworded = (text: string): string => WORDS.reduce((said, [from, to]) => said.replace(from, to), text);

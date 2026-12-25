@@ -4,6 +4,7 @@
 //   POST { do: 'press', production, verb, target?, press? }      one press -> { n }
 //   POST { do: 'stop', production }                              give it back
 //   GET  ?production=<id>                                        how it stands, and what the page shows
+//        ...&texts=1                                             with the texts of the cues and of what is up
 //   GET  ?production=<id>&press=<n>                              what came of one press
 //
 // The route checks the key and hands over to the `agent_pass_*` functions (migration 0182), which
@@ -56,6 +57,14 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<Record<st
   return (data ?? {}) as Record<string, unknown>;
 }
 
+/** For a command that did not ask for texts: one before 0.17.0 keeps on disk whatever it is given. */
+function withoutTexts(standing: Record<string, unknown>): Record<string, unknown> {
+  const state = standing.state as { cues?: unknown; onAir?: unknown } | undefined;
+  if (!state) return standing;
+  const bare = (rows: unknown) => (Array.isArray(rows) ? rows.map(({ texts: _texts, untold: _untold, ...row }) => row) : rows);
+  return { ...standing, state: { ...state, cues: bare(state.cues), onAir: bare(state.onAir) } };
+}
+
 const answer = (body: Record<string, unknown>): Response =>
   json(typeof body.refused === 'string' ? { ...body, message: REFUSALS[body.refused] ?? 'Refused.' } : body);
 
@@ -81,7 +90,8 @@ export function createOperateHandler(deps: OperateDeps = {}): { fetch(req: Reque
           const production = query.get('production') ?? '';
           const n = query.get('press');
           if (!UUID.test(production) || (n !== null && !/^\d{1,9}$/.test(n))) return apiError('invalid', 'Name the production by its id.', 400);
-          return answer(await call('agent_pass_read', { p_key: keyId, p_production: production, p_n: n === null ? null : Number(n) }));
+          const standing = await call('agent_pass_read', { p_key: keyId, p_production: production, p_n: n === null ? null : Number(n) });
+          return answer(query.get('texts') === '1' ? standing : withoutTexts(standing));
         }
 
         let body: Record<string, unknown>;
