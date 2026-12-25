@@ -12,6 +12,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { majorityMeterRuntimeJs } from './dataRuntimes';
+import { MAJORITY_WORDS } from './boardWords';
 import { defineInfographicVariant } from './shared';
 
 export const ig35: TemplateVariant = defineInfographicVariant(
@@ -228,6 +229,7 @@ export const ig35: TemplateVariant = defineInfographicVariant(
       ],
 
       numberStyle: true,
+      words: MAJORITY_WORDS,
 
       // Shared majority-meter rebuild - seats, the majority line and the chamber (dataRuntimes.ts).
       runtimeExtraJs: majorityMeterRuntimeJs(),

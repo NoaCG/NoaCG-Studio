@@ -464,13 +464,17 @@ var ERROR_WORDS = /* @__PURE__ */ new Set([
   "#TYHJÄ!",
   "#LEVITTYMINEN!"
 ]);
-function withoutErrors(all) {
+var STOPPED_FILE = /* @__PURE__ */ new Set(["#SPILL!", "#LEVITTYMINEN!"]);
+var STOPPED_SHEET = /* @__PURE__ */ new Set(["#REF!"]);
+var FETCHING = "Loading...";
+function withoutErrors(all, from = "file") {
+  const stopped = from === "sheet" ? STOPPED_SHEET : STOPPED_FILE;
   const noValue = [];
   const rows = all.map(
     (cells, row) => cells.map((cell, col) => {
       const why = cell.trim();
-      if (!ERROR_WORDS.has(why)) return cell;
-      noValue.push({ row, col, why });
+      if (!ERROR_WORDS.has(why) && !(from === "sheet" && why === FETCHING)) return cell;
+      noValue.push({ row, col, why, ...stopped.has(why) ? { fills: "stopped" } : {} });
       return "";
     })
   );
@@ -495,7 +499,7 @@ async function readSheet(fetcher, link, signal) {
   }
   if (!response.ok) return { ok: false, error: `Google refused the read (${response.status})`, fix: "Reading carries on by itself." };
   if (/^\s*<(!doctype|html)/i.test(text)) return { ok: false, error: "can’t read it (not shared)", fix: NOT_SHARED };
-  return withoutErrors(parseDelimited(text, ","));
+  return withoutErrors(parseDelimited(text, ","), "sheet");
 }
 var fieldValue = valueFor;
 
@@ -613,6 +617,7 @@ async function parseSheet(zip, target, only, date1904) {
   const formats = cellFormats(await part("xl/styles.xml"));
   const filled = /* @__PURE__ */ new Map();
   const noValue = [];
+  const blanks = [];
   let width = 0;
   let height = 0;
   let nextRow = 0;
@@ -629,7 +634,7 @@ async function parseSheet(zip, target, only, date1904) {
       const v = /<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v>/.exec(inner)?.[1];
       const unsaved = !v?.trim() && a.t !== "str" && a.t !== "inlineStr" && /<(?:\w+:)?f\b/.test(inner);
       if (a.t === "e" || unsaved) {
-        noValue.push({ row: at, col, why: unsaved ? "no saved result" : xmlText(v ?? "").trim() });
+        noValue.push({ row: at, col, why: unsaved ? "no saved result" : xmlText(v ?? "").trim(), ...unsaved ? { fills: "self" } : xmlText(v ?? "").trim() === "#SPILL!" ? { fills: "stopped" } : {} });
         continue;
       }
       let text;
@@ -643,7 +648,10 @@ async function parseSheet(zip, target, only, date1904) {
         const f = formats[Number(a.s ?? 0)];
         text = !Number.isFinite(n) ? xmlText(v) : f?.percent ? `${plain(n * 100)}%` : f && (f.date || f.time) && n >= 0 ? serialText(n, f, date1904) : plain(n);
       }
-      if (text.trim() === "") continue;
+      if (text.trim() === "") {
+        if (a.t === "str") blanks.push({ row: at, col });
+        continue;
+      }
       if (!filled.has(at)) filled.set(at, /* @__PURE__ */ new Map());
       filled.get(at).set(col, text);
       width = Math.max(width, col + 1);
@@ -656,7 +664,7 @@ async function parseSheet(zip, target, only, date1904) {
     const cells = filled.get(at);
     rows.push(Array.from({ length: width }, (_, col) => cells?.get(col) ?? ""));
   }
-  return { ok: true, rows, ...noValue.length > 0 ? { noValue } : {} };
+  return { ok: true, rows, ...noValue.length > 0 ? { noValue, ...blanks.length > 0 ? { blanks } : {} } : {} };
 }
 
 // src/assets/assetUtils.ts

@@ -227,11 +227,11 @@ const NAMES = ({ markup }) => {
   return names;
 };
 
-/** Runs in the browser: the holds read off the saved scorebug, as it is and with its code changed. */
+/** Runs in the browser: the holds, or the resets, read off the saved scorebug, as it is and with its code changed. */
 const HOLDS = ({ html, js }) => {
-  const read = (from, to) => {
+  const read = (from, to, what = 'holds', from2 = from, to2 = null) => {
     if (!js.includes(from)) throw new Error(`the saved scorebug has no ${from}`);
-    return window.NOACG_WIRE.clockSpecFromHtml(html, js.replace(from, to)).holds ?? null;
+    return window.NOACG_WIRE.clockSpecFromHtml(html, to2 === null ? js.replace(from, to) : js.replace(from, to).replace(from2, to2))[what] ?? null;
   };
   const arrow = (from, to, event) => `{ "from": "${from}", "to": "${to}", "trigger": "operator", "event": "${event}" }`;
   const reset = arrow('running', 'armed', 'clockReset');
@@ -244,6 +244,15 @@ const HOLDS = ({ html, js }) => {
     stopsOnlyALook: read(resume, `${resume}, ${arrow('inPlay', 'paused', 'clockStop')}, ${arrow('inPlay', 'paused', 'injury')}`),
     // Stop leads out of the interval, so the Stop sent with a hold would undo the press.
     stopLeavesInterval: read(resume, `${resume}, ${arrow('interval', 'inPlay', 'clockStop')}`),
+    // A Next period that resets the clock from every state, from one state, and on to a start (#4346).
+    resets: read(reset, reset, 'resets'),
+    nextPeriodResets: read(reset, `${reset}, ${arrow('running', 'armed', 'nextPeriod')}, ${arrow('stopped', 'armed', 'nextPeriod')}`, 'resets'),
+    nextPeriodResetsOnlyStopped: read(reset, `${reset}, ${arrow('stopped', 'armed', 'nextPeriod')}`, 'resets'),
+    nextPeriodStarts: read(reset, `${reset}, ${arrow('running', 'armed', 'nextPeriod')}, ${arrow('stopped', 'running', 'nextPeriod')}`, 'resets'),
+    // It also ends the interval, whose group only stops the clock.
+    nextPeriodEndsInterval: read(reset, `${reset}, ${arrow('running', 'armed', 'nextPeriod')}, ${arrow('stopped', 'armed', 'nextPeriod')}`, 'resets', resume, `${resume}, ${arrow('interval', 'inPlay', 'nextPeriod')}`),
+    // A power play that follows the clock's verbs and has an end of its own is not the clock.
+    otherGroup: read('"groups": [', `"groups": [ { "id": "pp", "initial": "off", "states": [ { "id": "off", "name": "Off" }, { "id": "on", "name": "On" } ], "transitions": [ ${arrow('off', 'on', 'clockStart')}, ${arrow('on', 'off', 'clockReset')}, ${arrow('on', 'off', 'ppEnd')} ] },`, 'resets'),
     broken: read('"transitions": []', '"transitions": 5'),
   };
 };
@@ -481,6 +490,12 @@ test('only an event that always stops the clock holds it, and code nobody can re
     finalResets: ['interval'],
     stopsOnlyALook: ['final', 'interval'],
     stopLeavesInterval: ['final'],
+    resets: null,
+    nextPeriodResets: ['nextPeriod'],
+    nextPeriodResetsOnlyStopped: null,
+    nextPeriodStarts: null,
+    nextPeriodEndsInterval: ['nextPeriod'],
+    otherGroup: null,
     broken: null,
   });
 });

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { logTime, type LogEntry } from '../../control/eventLog';
 
 /**
@@ -14,8 +15,16 @@ import { logTime, type LogEntry } from '../../control/eventLog';
  * keeps its log in this tab only (nothing ever left the laptop, and row C's reload spec pins
  * that a reload brings nothing back on air), so after a reload the list is empty by design and
  * says why, rather than looking like the presses were lost.
+ *
+ * `onSave` (published only) saves the whole list as a file (control/asRun.ts, #975): it reads the
+ * log again rather than these entries, which hold this page's own time on it.
  */
-export default function ActionLog({ entries, published }: { entries: LogEntry[]; published: boolean }) {
+export default function ActionLog({ entries, published, onSave }: { entries: LogEntry[]; published: boolean; onSave?: () => Promise<void> }) {
+  const [saving, setSaving] = useState<'busy' | 'failed' | null>(null);
+  const save = () => {
+    setSaving('busy');
+    onSave?.().then(() => setSaving(null), () => setSaving('failed'));
+  };
   return (
     <details className="pd-activity" data-testid="action-log">
       <summary>
@@ -43,6 +52,14 @@ export default function ActionLog({ entries, published }: { entries: LogEntry[];
             </li>
           ))}
         </ol>
+      )}
+      {onSave && (
+        <p className="hint pd-activity-save">
+          <button className="small" disabled={saving === 'busy'} onClick={save} title="A table of what was sent to air, and when" data-testid="as-run-save">
+            Save as CSV
+          </button>{' '}
+          <span role="status">{saving === 'failed' ? 'The list did not load. Try again.' : 'Kept for at least 7 days, unless you stop publishing.'}</span>
+        </p>
       )}
     </details>
   );

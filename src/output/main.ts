@@ -76,7 +76,7 @@ import { airWhenSettled } from './catchUp';
 import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
 import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
-import { createCheckin, createCheckinPace, keptActivity, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
+import { createCheckin, createCheckinPace, keptActivity, keptInstances, outputProgram, outputSessionId, wakesOutput, watchHost, type CheckinPace } from './checkin';
 import { createVersionCheck, type VersionCheck } from './versionCheck';
 import { readPublishedViaWorker } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
@@ -98,7 +98,7 @@ import type { ControlMessage } from '../control/controlModel';
 import { createSoundBudget } from '../assets/soundBudget';
 import { publishedSoundLoader } from '../backend/productionAudio';
 import { publishedOgrafBase } from '../backend/productionOgraf';
-import { isOgrafInstance, ografCheck } from '../control/ografOutcome';
+import { ografCheck } from '../control/ografOutcome';
 import { bootGap, heldActions, heldSteps, ografRestore, readPastGate, RESTORE_STEPS_MAX, UNKNOWN_ACTED } from '../control/ografRecovery';
 import { installE2eModules } from '../app/e2eModules';
 
@@ -213,6 +213,13 @@ async function boot(): Promise<void> {
     unavailable('no-token');
     return;
   }
+  // THE INSTANCES THIS TAB'S PREVIOUS DOCUMENT HAD MOUNTED (E3.2b, AC-3): a package mounted again
+  // here names the one it replaced, so a report that old instance still had on its way when the
+  // output reloaded is refused, by the pages (control/ografOutcome.ts `acceptOutcome`) and where it
+  // is stored (migration 0193). Read before anything is awaited: a duplicated tab drops its copy here,
+  // before it could reload itself and take the copy for its own.
+  const instancesKey = `noacg-ograf-instances:${outputSlug}`;
+  const ografReplaced = keptInstances(instancesKey);
   if (!isBackendConfigured()) {
     unavailable('offline');
     return;
@@ -347,19 +354,6 @@ async function boot(): Promise<void> {
   const soundBudget = createSoundBudget();
   let programAudioVersion = payload.ver?.h ?? '';
   const audio = (payload: OutputPayload) => ({ soundBudget, loadSound: publishedSoundLoader(outputSlug,payload.ver?.h ?? '') });
-  // THE INSTANCES THIS TAB'S PREVIOUS DOCUMENT HAD MOUNTED (E3.2b, AC-3): a package mounted again
-  // here names the one it replaced, so a report that old instance still had on its way when the
-  // output reloaded is refused by the pages (control/ografOutcome.ts `acceptOutcome`).
-  const instancesKey = `noacg-ograf-instances:${outputSlug}`;
-  const ografReplaced: Record<string, string> = {};
-  try {
-    const held: unknown = JSON.parse(sessionStorage.getItem(instancesKey) ?? '{}');
-    if (held && typeof held === 'object' && !Array.isArray(held)) {
-      for (const [key, i] of Object.entries(held)) if (isOgrafInstance(i)) ografReplaced[key] = i;
-    }
-  } catch {
-    // No session storage (a locked-down browser source): nothing is named, and nothing breaks.
-  }
   /** Per graphic, the digest of the design its place was sent for: a design that takes over later
    *  under the same place does not change it. */
   const placedOn = new Map<string, string>();

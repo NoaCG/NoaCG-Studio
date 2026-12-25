@@ -19,6 +19,7 @@ import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { ONE_LINE_TRIM_CSS } from '../shared/revealMask';
 import { seatBarsRuntimeJs } from './dataRuntimes';
+import { RESULTS_RAIL_WORDS } from './boardWords';
 import { defineInfographicVariant } from './shared';
 
 // One line per district, in the order the desk wants them read. The runtime keeps that order.
@@ -260,6 +261,7 @@ ${ONE_LINE_TRIM_CSS}
       ],
 
       numberStyle: true,
+      words: RESULTS_RAIL_WORDS,
       runtimeExtraJs: seatBarsRuntimeJs(),
     };
   },

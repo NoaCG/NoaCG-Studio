@@ -134,6 +134,8 @@ export function llmsTxt(guides) {
 
 ## For an agent
 
+For the person: [Use NoaCG with your agent](${ORIGIN}/agents)
+
 - With a terminal: use the \`noacg\` command, \`npx -y @noacg/cli\`. \`noacg docs skill\` prints how to make, check and save a graphic. Guide: [Make graphics with a coding agent](${ORIGIN}/docs/claude-code.md)
 - In a chat app that takes connectors: the MCP address is ${ORIGIN}/mcp. It reads the person's library and prepares a production. Guide: [Prepare a show from a chat app](${ORIGIN}/docs/chat-connector.md)
 - By screen: the app is ${ORIGIN}/app and needs JavaScript. Productions are at ${ORIGIN}/app#/home/productions. A person signs in themselves.

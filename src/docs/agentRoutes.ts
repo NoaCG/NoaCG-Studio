@@ -58,7 +58,7 @@ export const AGENT_ROUTES: AgentRoute[] = [
   },
   {
     id: 'other',
-    label: 'Other',
+    label: 'Antigravity, other',
     steps: [
       { text: 'Paste this prompt into your agent. It needs nothing installed.', prompt: true },
       { text: 'Describe the graphic you want.' },

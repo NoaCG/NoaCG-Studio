@@ -3,6 +3,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { goalRuntimeJs } from './dataRuntimes';
+import { goalWords } from './boardWords';
 import { defineInfographicVariant } from './shared';
 
 export const ig31: TemplateVariant = defineInfographicVariant(
@@ -160,6 +161,7 @@ export const ig31: TemplateVariant = defineInfographicVariant(
         { field: 'f3', ftype: 'textfield', title: 'Unit', value: '€' },
       ],
       numberStyle: true,
+      words: goalWords({ en: 'CAMPAIGN TOTAL', fi: 'KAMPANJAN TUOTTO', sv: 'KAMPANJENS TOTAL' }),
       runtimeExtraJs: goalRuntimeJs('bar'),
     };
   },

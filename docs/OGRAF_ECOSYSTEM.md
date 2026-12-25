@@ -390,7 +390,8 @@ NoaCG graphics load exactly as before. What each part does:
   first in the host document: every script, style, image, font, media file and fetch must come
   from the package's base URL. A CSP source whose path ends in `/` matches that path and below,
   so `../` out of the package is refused like any other host. Workers are refused outright.
-  Inline script and eval are allowed because they fetch nothing.
+  Inline script and eval are allowed because they fetch nothing. The builder is shared with the
+  community request check (`src/model/networkPolicy.ts`), so what one refuses the other does too.
 - **The bridge.** The page sends only the calls `ografCallFor` (`src/control/ografContract.ts`)
   maps a ControlMessage to: Take is `playAction({goto: 0})`, Next is `playAction({delta: 1})`, an
   operator event is `customAction`, and `snap` maps to nothing. The calls travel on a
