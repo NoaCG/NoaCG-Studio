@@ -1,0 +1,103 @@
+// THE SHEET MADE FOR ONE GRAPHIC, for the `noacg sheet` command: its rows, which cell each field
+// follows, and, once somebody has filled it in, what every field would take from it. The studio's
+// Connect data reads the same sheet with the same functions, so what the check says is what a
+// production does with it.
+
+import { fieldDescriptors } from './controlModel';
+import { dataSheetRows, graphicListFormat, scalarFields, starterRows } from './contentFormats';
+import { readSheetFile, type SheetFile } from './quizSheet';
+import { fieldValue, listLeaves, offeredValues, parseSheetLink, readSheet, sheetContent, sheetShapeFor, SHEET_TIMEOUT_MS, type NoValueCell, type SheetShape } from './sheetSource';
+import { xlsxFile } from './xlsxFile';
+import { proposeMapping } from '../model/productionData';
+import type { FieldDescriptor } from '../model/fieldModel';
+import type { SpxTemplate } from '../model/types';
+
+/** A field and the value of the sheet it follows: `leaf` is the end of a binding's path,
+ *  "sheet.<name>.<leaf>". */
+export interface SheetFollows {
+  field: string;
+  label: string;
+  leaf: string;
+}
+
+export interface GraphicDataSheet {
+  shape: SheetShape;
+  rows: string[][];
+  follows: SheetFollows[];
+  /** The titles of the fields the sheet does not carry: a picture, or what stands beside a list. */
+  left: string[];
+}
+
+const PREFIX = 'sheet.s.';
+
+/** What the rows give each field, matched by name as Connect data proposes it. */
+function match(template: SpxTemplate, rows: string[][], noValue?: readonly NoValueCell[]) {
+  const graphic = { type: template.type, template };
+  const fields = fieldDescriptors(template.fields).filter((d) => d.kind !== 'image');
+  const shape = sheetShapeFor(graphic, rows, fields);
+  const content = sheetContent(shape, rows, noValue, undefined, graphicListFormat(graphic)?.cells);
+  const offered = offeredValues('s', shape, content, 'sheet', graphic);
+  return { fields, shape, content, offered, mapping: proposeMapping(fields, offered, {}, () => false) };
+}
+
+/** The sheet to start from, holding the values the graphic has now. */
+export function graphicDataSheet(template: SpxTemplate): GraphicDataSheet {
+  const graphic = { type: template.type, template };
+  const fields = fieldDescriptors(template.fields);
+  const values = Object.fromEntries(template.fields.map((f) => [f.field, f.value ?? '']));
+  const format = graphicListFormat(graphic);
+  const rows = format ? starterRows(format, values) : dataSheetRows(scalarFields(graphic, fields), values);
+  const shape = sheetShapeFor(graphic, rows, fields);
+  const label = (key: string) => fields.find((d) => d.key === key)?.label ?? key;
+  // A list with nothing in it yet offers nothing to match, so its fields are named by its shape.
+  const follows = shape === 'values'
+    ? match(template, rows).mapping.flatMap((m) => (m.path ? [{ field: m.fieldId, label: m.label, leaf: m.path.slice(PREFIX.length) }] : []))
+    : listLeaves(shape, graphic).flatMap((l) => (l.field && fields.some((d) => d.key === l.field) ? [{ field: l.field, label: label(l.field), leaf: l.leaf }] : []));
+  return { shape, rows, follows, left: fields.filter((d) => !follows.some((f) => f.field === d.key)).map((d) => d.label) };
+}
+
+export const graphicDataSheetFile = (template: SpxTemplate): Promise<Uint8Array> => xlsxFile(graphicDataSheet(template).rows);
+
+export interface CheckedField extends SheetFollows {
+  /** What the field would show, or null when it would keep what it has. */
+  value: string | null;
+  /** Why it would keep it. */
+  problem?: string;
+}
+
+export type CheckedSheet =
+  | { ok: true; shape: SheetShape; fields: CheckedField[]; missing: string[]; problems: string[] }
+  | { ok: false; error: string };
+
+const isLink = (from: string | SheetFile): from is string => typeof from === 'string';
+
+/** Read a filled-in sheet, a Google Sheet's link or a file, and say what every field takes from it.
+ *  `missing` are fields that a sheet for this graphic would carry and this one does not. */
+export async function checkGraphicSheet(template: SpxTemplate, from: string | SheetFile): Promise<CheckedSheet> {
+  let rows: string[][];
+  let noValue: NoValueCell[] | undefined;
+  if (isLink(from)) {
+    const read = parseSheetLink(from);
+    if ('error' in read) return { ok: false, error: read.error };
+    const sheet = await readSheet((url, init) => fetch(url, init), read.link, AbortSignal.timeout(SHEET_TIMEOUT_MS));
+    if (!sheet.ok) return { ok: false, error: `${sheet.error}. ${sheet.fix}` };
+    ({ rows, noValue } = sheet);
+  } else {
+    const file = await readSheetFile(from);
+    if (!file.ok) return file;
+    ({ rows, noValue } = file);
+  }
+  const { fields, shape, content, offered, mapping } = match(template, rows, noValue);
+  const byKey = new Map<string, FieldDescriptor>(fields.map((d) => [d.key, d]));
+  const followed = mapping.flatMap((m): CheckedField[] => {
+    if (!m.path) return [];
+    const text = offered.find((o) => o.path === m.path)!.sample;
+    const value = fieldValue(byKey.get(m.fieldId)!, text);
+    const field = { field: m.fieldId, label: m.label, leaf: m.path.slice(PREFIX.length) };
+    if (value !== null) return [{ ...field, value }];
+    const options = byKey.get(m.fieldId)!.options?.map((o) => o.value);
+    return [{ ...field, value, problem: `it cannot hold "${text}"${options ? `; it takes ${options.join(', ')}` : ''}` }];
+  });
+  const expected = graphicDataSheet(template).follows;
+  return { ok: true, shape, fields: followed, missing: expected.filter((e) => !followed.some((f) => f.field === e.field)).map((e) => e.label), problems: content.problems };
+}

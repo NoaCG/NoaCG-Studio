@@ -20,6 +20,7 @@ import { runFonts } from './commands/fonts.js';
 import { runScaffold } from './commands/scaffold.js';
 import { runValidate } from './commands/validate.js';
 import { runInspect } from './commands/inspect.js';
+import { runSheet } from './commands/sheet.js';
 import { runScreenshot } from './commands/screenshot.js';
 import { runCoverage } from './commands/coverage.js';
 import { runPreview } from './commands/preview.js';
@@ -71,6 +72,12 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.
+  sheet <dir|zip> --out <file.xlsx|file.csv>
+                                 A spreadsheet to fill the graphic from, holding its present values:
+                                 a table with rows and columns where the field titles make one.
+  sheet <dir|zip> --check <file|Google Sheets link>
+                                 What every field takes from the filled-in sheet, and what does not
+                                 arrive. Both print the lines that connect the sheet in a rundown.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]
              [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
                                  One frame. --event runs ops after the Take, in order: an event's
@@ -216,6 +223,7 @@ const COMMANDS: Record<string, Command> = {
   scaffold: runScaffold,
   validate: runValidate,
   inspect: runInspect,
+  sheet: runSheet,
   screenshot: runScreenshot,
   preview: runPreview,
   coverage: runCoverage,
