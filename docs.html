@@ -1502,6 +1502,10 @@ Storm warning issued</code></pre>
             still lets you type a template or clip name.
           </p>
           <p>
+            The scanner and Bitfocus Companion both use port 8000 at first. To run them on the same
+            computer, <a href="#companion-port">give Companion another port</a>.
+          </p>
+          <p>
             A template NoaCG exported brings its fields with it. For any other template, type its
             field ids (<code>f0, f1</code>) once. Get them from its own FIELDS.md or from its
             author.
@@ -1743,6 +1747,13 @@ CG 1-20 STOP</code></pre>
               and drag a preset onto a button. Start with <strong>Take</strong> in
               <strong>Show control</strong>.</li>
           </ol>
+          <h3 id="companion-port">CasparCG on the same computer</h3>
+          <p>
+            Companion and CasparCG's media scanner both use port 8000 at first, so only the one
+            started first works. Give Companion another port, such as 8888, in Companion's launcher
+            window. In a Companion cue on the production page, enter the new port in
+            <strong>Address</strong>: <code>127.0.0.1:8888</code>.
+          </p>
         </section>
 
         <!-- ═══════════════════════ OSC ═══════════════════════ -->
