@@ -12,7 +12,7 @@ internal names.
 
 ## Unreleased
 
-## 0.18.1 - 2026-12-25
+## 0.18.2 - 2026-12-25
 
 This version corrects two things an agent could tell you wrongly after a practice.
 
@@ -22,6 +22,26 @@ This version corrects two things an agent could tell you wrongly after a practic
   words that do not belong in your show.
 
 Update the `noacg` plugin too, so your agent reads the guide that matches this version.
+
+## 0.18.1 - 2026-12-25
+
+This version is about watching a graphic while your agent makes it: nothing is saved until you
+say so.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version. If yours is
+  0.12.4 or older, it has no live preview at all.
+
+What is new:
+
+- **Your agent asks before it saves a graphic you are watching.** You can still move it, recolour it or
+  ask for a change first. Before, it saved the graphic to your library as soon as its own checks
+  passed. When your request asks for the save, or you did not ask to watch, it still saves at once.
+- **Your agent tells you when your NoaCG plugin is old**, and how to update it. A plugin does not
+  update itself unless you turn that on, and until now only the agent saw it, in `noacg doctor`.
+- `noacg doctor` prints that update as two commands, one per line, because Windows PowerShell refuses
+  two joined with `&&`.
 
 ## 0.18.0 - 2026-12-25
 
