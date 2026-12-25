@@ -22,6 +22,25 @@ internal names.
   fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
   answers with the same Mapping.
 
+## 0.19.1 - 2026-12-25
+
+This version repairs plugin updates in Codex.
+
+What you may have to do, if you use the `noacg` plugin in Codex: run these three commands once.
+
+```
+codex plugin marketplace remove noacg-studio
+codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli
+codex plugin add noacg@noacg-studio
+```
+
+What is fixed:
+
+- **Codex could stay on an old plugin.** Codex downloaded the whole NoaCG repository for every update and
+  gave up after 30 seconds, so on a slow connection or disk the old plugin stayed. The install commands now
+  download only the two folders the plugin needs, which takes a few seconds.
+- **`noacg doctor` prints the repair.** When the plugin in Codex is behind, it shows the three commands above.
+
 ## 0.19.0 - 2026-12-25
 
 This version lets your agent operate a show that is on air, once you allow it.
