@@ -227,6 +227,9 @@ sample. `null` assignments means every group to its initial: that is **reset vis
 counterpart of resetting DATA (`resetSampleData` / `update`). The two are never conflated.
 A press whose calls have not run yet is dropped, and what is left of a change that has begun runs
 first; a press in a group the snap leaves at its initial state still counts.
+A snap onto the state a group already stands in does not run the calls its design lists in
+`noacgDataCalls` (a ticker's next item): those move the data, not the look. Take and Stop first run
+the calls of a press still waiting.
 Timers arm afterwards by default (recovery semantics: a snapped-into ticker resumes cycling);
 the editor's preview passes `{ timers: false }` so a parked design view stays parked.
 A state's own calls run again, so a countdown's `startClock` counts its full length. A rebuild

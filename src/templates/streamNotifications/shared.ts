@@ -177,8 +177,8 @@ function queueNotification(payload) {
   return 0;
 }
 
-// Called only by the authored end of the Out timeline. Replay and SNAP settling suppress
-// lifecycle calls, so neither can accidentally consume an item.
+// Called once an exit ends: by the authored end of the Out timeline, or by the snap that cuts it
+// short. Replay and settling suppress lifecycle calls, so neither can accidentally consume an item.
 function notificationDidExit() {
   notificationActive = false;
   if (!notificationQueue.length) return;

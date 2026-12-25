@@ -310,6 +310,7 @@ function update(data) {
 // play(): take the board on air with voting OPEN — no figures, no bars, no winner.
 function play() {
   gsap.killTweensOf('*');          // stop any animation that is still running
+  if (typeof noacgEndPresses === 'function') noacgEndPresses(true); // a press just made counts before the marks are cleared
   pollResetBoard();                // a replay never starts on the previous poll's result
   pollRebuild();                   // fresh rows and fresh shares
   if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them

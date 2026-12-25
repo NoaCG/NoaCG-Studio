@@ -1432,6 +1432,144 @@ test('a press overtaken by a snap in the same moment does not land after it, or 
   expect(wrong, 'a styled exit cut short stops the clock once and leaves nothing on the next Take').toEqual([]);
 });
 
+test('a change under way when a Take, a Stop or an instant update comes counts once and leaves nothing behind (#4297, #4298, #4299, #4303, #4319)', async ({ page }) => {
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { parseAnimData, spliceAnimData } = await __noacgImport('/src/blocks/animData.ts');
+    const at = (win) => win.noacgMachineState().groups;
+    const counted = (win, name) => {
+      const own = win[name];
+      const seen = { times: 0 };
+      win[name] = function () { seen.times++; return own.apply(this, arguments); };
+      return seen;
+    };
+    const out = { updates: {}, styled: {} };
+    const walks = [];
+
+    walks.push(async () => {
+      const { win, doc } = await boot('wn01');
+      const marks = () => doc.querySelector('.reveal').className;
+      win.play();
+      await settle();
+      win.next();
+      await settle();
+      win.noacgDispatch('celebrate');
+      win.play();
+      await settle();
+      out.take = marks();
+      win.next();
+      await settle();
+      const result = at(win).main;
+      win.noacgDispatch('celebrate');
+      win.stop();
+      win.noacgSnap({ main: result });
+      await settle();
+      out.stop = marks();
+    });
+
+    // A plain exit skipped by a snap still stops the clock, and one more minute before a Take counts.
+    walks.push(async () => {
+      const { win } = await boot('gt01');
+      win.play();
+      await settle();
+      const minutes = counted(win, 'addClockMinute');
+      win.noacgDispatch('addMinute');
+      win.play();
+      await settle();
+      out.minutes = minutes.times;
+      const stops = counted(win, 'stopClock');
+      win.stop();
+      win.noacgSnap(at(win));
+      await settle();
+      win.noacgSnap(null);
+      out.stops = stops.times;
+    });
+
+    // An instant update (an update, then a snap to where the graphic stands) moves no item.
+    for (const [id, event, call] of [['tk07', 'skip', 'tickerShowNext'], ['bug21', 'skip', 'sponsorCommit'], ['qq01', 'advance', 'audienceQueueStep']]) {
+      walks.push(async () => {
+        const { win } = await boot(id);
+        win.play();
+        await settle();
+        if (id === 'bug21') win.noacgDispatch('hold'); // off the rotation's own wall clock
+        await settle();
+        const moves = counted(win, call);
+        win.noacgDispatch(event);
+        win.noacgSnap(at(win));
+        await settle();
+        const press = moves.times;
+        win.update('{}');
+        win.noacgSnap(at(win));
+        out.updates[id] = { press, update: moves.times - press };
+      });
+    }
+
+    // An exit with a style, a Take during it and one after it: the look of the first Take.
+    for (const [id, style] of [['sb07', 'fade'], ['sb13', 'push-left'], ['sb07', 'wipe-left']]) {
+      walks.push(async () => {
+        const drawn = variantById(id).create({});
+        const data = parseAnimData(drawn.js);
+        data.machine.groups[0].transitions.find((t) => t.trigger === 'lifecycle' && t.event === 'stop').style = style;
+        const { win, doc } = await mount({ ...drawn, js: spliceAnimData(drawn.js, data) });
+        const look = () => {
+          const root = win.getComputedStyle(doc.querySelector(data.root));
+          const team = [...doc.querySelectorAll('[style*="--team-a"]')].map((el) => el.style.getPropertyValue('--team-a')).join();
+          return root.opacity + ' ' + root.transform + ' ' + root.clipPath + ' ' + team;
+        };
+        win.update('{}');
+        win.play();
+        await settle();
+        await settle();
+        const first = look();
+        // Cut short while the old look leaves, and while the new one arrives.
+        const during = [];
+        for (const at of [0.2, 0.75]) {
+          win.stop();
+          const change = win.noacgGroupTl.main;
+          change.pause().time(change.duration() * at);
+          win.play();
+          await settle();
+          await settle();
+          during.push(look());
+        }
+        win.stop();
+        await settle();
+        await settle();
+        win.play();
+        await settle();
+        await settle();
+        out.styled[id + ' ' + style] = { coloured: first.includes('#'), during: during.map((seen) => seen === first), after: look() === first };
+      });
+    }
+    // A snap before a row's turn in the entrance: the entrance does not hide that row again (#4319).
+    walks.push(async () => {
+      const { win, doc } = await boot('ig37');
+      const shown = () => [...doc.querySelectorAll('.infographic-day')].map((el) => win.getComputedStyle(el).opacity).join();
+      win.play();
+      const entrance = win.noacgLiveTimeline;
+      win.noacgSnap(at(win));
+      const landed = shown();
+      if (entrance.parent) entrance.progress(1); // what is left of it runs out
+      await settle();
+      await settle();
+      out.rows = [landed, shown()];
+    });
+    await pool(walks, 4);
+    return out;
+  })()`) as Record<string, unknown>;
+
+  expect(run.take, 'a celebration overtaken by a Take is not on the new card').toBe('reveal');
+  expect(run.stop, 'nor on the result a snap returns to after a Stop').toBe('reveal reveal-result-shown');
+  expect(run.rows, 'every day card stays').toEqual(['1,1,1', '1,1,1']);
+  expect(run.minutes, 'an added minute still runs before the Take').toBe(1);
+  expect(run.stops, 'a skipped plain exit stops the clock, once').toBe(1);
+  expect(run.updates).toEqual({ tk07: { press: 1, update: 0 }, bug21: { press: 1, update: 0 }, qq01: { press: 1, update: 0 } });
+  const same = { coloured: true, during: [true, true], after: true };
+  expect(run.styled).toEqual({ 'sb07 fade': same, 'sb13 push-left': same, 'sb07 wipe-left': same });
+});
+
 test('a board with no data, and an image field with no file, degrade quietly', async ({ page }) => {
   await toApp(page);
   const errors: string[] = [];
