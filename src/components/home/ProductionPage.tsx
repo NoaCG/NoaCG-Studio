@@ -2414,7 +2414,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   sourcesRef.current = show?.sources;
   const bindingsRef = useRef(bindings);
   bindingsRef.current = bindings;
-  /** The tree as this page holds it: a JSON reader reads the operator's current match from it. */
+  /** The tree as this page holds it, for the current match's picker. */
   const liveDataRef = useRef(liveData);
   liveDataRef.current = liveData;
   /** This page's source readers, by source id, while they run. */
@@ -2953,6 +2953,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
               ...common,
               url: source.config.endpoint,
               everyMs: source.config.read.everyMs,
+              // Another page's pick (the Live dock's) writes only the tree, which tells no page, so a
+              // published bracket's reader reads the tree beside its source (B14). Not while this
+              // page's own write is out: a read ahead of it would put the old pick back.
+              ...(hostedSlug && registration.ok && registration.registration.adapter !== undefined
+                ? { freshen: async () => (session.data.get().optimistic ? undefined : dataSession.refresh()) }
+                : {}),
               // An open page knows the operator's current match (obs-scenes OS5b, B11, B12).
               project: (payload, previous) =>
                 projectJson({
@@ -2962,7 +2968,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                   fieldsOf,
                   registration,
                   collections: collectionReads(collectionsRef.current, sourceId),
-                  current: { pick: getPath(liveDataRef.current, currentMatchPath(sourceId)), previous, fresh: freshPicks.take(sourceId) },
+                  current: { pick: getPath(session.data.get().liveData, currentMatchPath(sourceId)), previous, fresh: freshPicks.take(sourceId) },
                 }),
             }),
           ] as const;
@@ -3008,7 +3014,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         sourceStatus.set(sourceId, undefined);
       }
     };
-  }, [readerPlan, hostedSlug, id, readerTab, dataSession, sourceStatus, sourceAccept, fieldsOf, freshPicks]);
+  }, [readerPlan, hostedSlug, id, readerTab, session, dataSession, sourceStatus, sourceAccept, fieldsOf, freshPicks]);
   // PUBLISHED, a connection, a disconnection and a Pause reach the row at once (data-sources C2):
   // the operator door then takes the new path, the tick honours the Pause with every page closed,
   // and nothing waits for the next publish. One writer per published production, one write at a

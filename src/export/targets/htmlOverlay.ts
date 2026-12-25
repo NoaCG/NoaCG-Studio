@@ -22,6 +22,11 @@ import { onAirGuideMd } from '../onAirGuide';
 import { fieldReferenceMd } from '../fieldReference';
 import type { ExportContext, ExportTarget } from '../registry';
 
+/** The baked values as a script literal. A value can come from an outside feed, so its `<` is
+ *  escaped: a `</script>` in it must not end the block. */
+const bakedJson = (baked: Record<string, string>): string =>
+  JSON.stringify(baked, null, 2).replace(/</g, '\\u003c').replace(/\n/g, '\n  ');
+
 /** The autoplay block appended after the template's JS. Teachable ES5, same voice as the
  *  generated template code. `baked` carries the Data panel's values at export time;
  *  `outMs` is the SPX `out` setting when it is an auto-out delay (null otherwise) — the
@@ -98,7 +103,7 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
       own = false;
     }
   }
-  var baked = ${JSON.stringify(baked, null, 2).replace(/\n/g, '\n  ')};
+  var baked = ${bakedJson(baked)};
   function startData() {
     var data = {};
     var def = window.SPXGCTemplateDefinition || {};
@@ -197,7 +202,7 @@ function settledAutoplayScript(baked: Record<string, string>, startOff = false):
   // A stream-addressed instance (…?stream=program) is managed: it waits for commands, and its plays
   // are settled like any other.
   var managed = /[?&]stream=/.test(location.search);
-  var baked = ${JSON.stringify(baked, null, 2).replace(/\n/g, '\n  ')};
+  var baked = ${bakedJson(baked)};
   var lastData = null;
   var update0 = null;
   function startData() {

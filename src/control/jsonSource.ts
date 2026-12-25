@@ -146,20 +146,37 @@ export function projectJson(o: {
   return { writes: p.writes, problems, fingerprint, ...(memory ? { memory } : {}), choices };
 }
 
+/** How long a read waits for `freshen` before it goes with what the page holds. */
+export const TREE_WAIT_MS = 3000;
+
 /** The browser reader of one JSON source: the Sheet reader's machinery with this read and cadence. */
 export function createJsonReader(
   o: Omit<SheetReaderOptions, 'link' | 'read' | 'everyMs' | 'renewMs' | 'timeoutMs' | 'shape' | 'project' | 'inbox'> & {
     url: string;
     everyMs: number;
     project: SourceProject;
+    /** What `project` reads besides the payload, brought up to date beside each read: a published
+     *  production's operator picks its current match on any page, and that pick appends no row this
+     *  page would hear. It never fails a read, and holds one back TREE_WAIT_MS at most. */
+    freshen?: () => Promise<unknown>;
   },
 ): SheetReader {
+  const { freshen, ...reader } = o;
   return createSheetReader({
-    ...o,
+    ...reader,
     ...jsonCadence(o.everyMs),
     // Never read as rows: the payload goes to `project`.
     shape: 'values',
-    read: (signal) => readJsonRoute(o.io.fetch, o.url, signal),
+    read: async (signal) => {
+      const payload = readJsonRoute(o.io.fetch, o.url, signal);
+      if (freshen) {
+        let timer: unknown;
+        const waited = new Promise<void>((resolve) => (timer = o.io.setTimer(resolve, TREE_WAIT_MS)));
+        await Promise.race([freshen().catch(() => undefined), waited]);
+        o.io.clearTimer(timer);
+      }
+      return payload;
+    },
   });
 }
 

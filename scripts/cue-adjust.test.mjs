@@ -870,6 +870,13 @@ describe('the export resolver (phase 1b)', () => {
     near(own.w, LT.w, 'and its own size');
   });
 
+  test('a file that loads showing a cue takes that cue\'s own place, and the cues stay as they were', () => {
+    const settled = X.exportAppearances(show, (id) => frames[id], { ...measured, graphics: { ...measured.graphics, a: strap(LT) } }, [], undefined, (id) => (id === 'a' ? show.cues[1] : undefined));
+    assert.deepEqual(settled.graphics.a, out.cues.a2, 'the exception is in the bake');
+    assert.deepEqual(settled.graphics.p, out.graphics.p, 'a graphic with no such cue keeps its default');
+    assert.deepEqual(settled.cues, out.cues);
+  });
+
   test('a graphic in a package is its own page: a 720p graphic places against its own safe area', () => {
     const c = composed({ x: 80, y: 581, w: 300, h: 60 }, out.graphics.p.frame);
     near(right(c), 1280 - 80, '720p safe inset is 120 x 1280/1920');
