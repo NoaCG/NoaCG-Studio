@@ -150,13 +150,14 @@ function clockRowStep(clock, msg, held, at) {
   return clock.on.stop.indexOf(msg.event) !== -1 ? verb(CLOCK_NATIVE_EVENTS.stop, from) : null;
 }
 
-// clockByHand(): the held value as a time typed into its box is judged against it. The box shows the
-// clock's own time once a press has moved it, so typing the time last sent is an edit there (#4406),
-// where from a cue or a saved entry it is a resend. The time already in the box is no edit.
-function clockByHand(held, typed) {
+// clockTyped(): the clock after a page sends the time in its box or cue. That is the clock's own time
+// once a press has moved it, so the same time moves nothing, as the graphic reads it
+// (matchClockUpdate), and any other is a correction, the time once last sent included (#4406).
+function clockTyped(held, incoming) {
   var read = clockSlots(held);
-  if (!read || clockPlain(typed) === read.time) return held;
-  return clockSlotValue(read.time, read.slot, read.length, '');
+  if (!read || clockSlots(incoming)) return clockAfterUpdate(held, incoming);
+  if (clockPlain(incoming) === read.time) return held;
+  return clockAfterUpdate(clockSlotValue(read.time, read.slot, read.length, ''), incoming);
 }
 
 // clocksInFields(): a graphic's clocks whose wire value a page keeps in the field itself: a native
@@ -167,7 +168,7 @@ function clocksInFields(g) {
 
 // clockVerbRows(): one row with what it does to those clocks: rows, the messages to send in order,
 // row, the one of them that is msg, and values, the clock fields it moved. valueOf(field) is where
-// that clock stands. An Update's time is folded into it (clockAfterUpdate), so a correction runs on
+// that clock stands. An Update's time is folded into it (clockTyped), so a correction runs on
 // from this press and a resend moves nothing (#4406). A Stop or Start the native clock has sent with
 // an event reaches the declared clocks too; one sent with a typed time is left out if it would
 // (matchClockWire.ts pressBeside).
@@ -177,7 +178,7 @@ function clockVerbRows(clocks, msg, valueOf, at) {
     var data = Object.assign({}, msg.data);
     clocks.forEach(function (clock) {
       if (data[clock.field] === undefined) return;
-      var folded = clockAfterUpdate(valueOf(clock.field), data[clock.field]);
+      var folded = clockTyped(valueOf(clock.field), data[clock.field]);
       if (folded !== data[clock.field]) data[clock.field] = values[clock.field] = folded;
     });
     for (var moved in values) { msg = Object.assign({}, msg, { data: data }); break; }

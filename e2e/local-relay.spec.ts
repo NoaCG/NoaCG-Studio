@@ -2275,7 +2275,9 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
       await button('Stop clock').click();
       await expect.poll(() => last(relay.rows, 'f5')).toMatch(/^(10:00|9:5\d)@(p\d+)?\//);
       await take('c1');
-      expect(last(relay.rows, 'f5')).toBe('5:00@/10:00/5:00');
+      const on = (stream: string) => last(relay.rows.filter((r) => (r.stream ?? 'program') === stream), 'f5');
+      expect(on('program')).toBe('5:00@/10:00/5:00');
+      expect(on('preview'), 'PREVIEW showed the time the Take sent').toBe('5:00');
       // Off air and reopened, the page still has the time typed.
       await ctl.locator('#v-out').click();
       await expect(ctl.locator('#cue-c1')).not.toHaveClass(/on-air/);

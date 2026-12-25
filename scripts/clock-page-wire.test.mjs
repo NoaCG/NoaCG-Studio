@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { MATCH_CLOCK_PAGE_JS } from '../src/control/matchClockPageJs.ts';
 import { clockHeldBeforeRow, clockRowEffect, clockValueAfterUpdate, declaredClocksEffect, pressBeside } from '../src/control/matchClockWire.ts';
 
-const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, clockRowStep, clockHeldBefore, clockVerbRows, clockByHand };`)();
+const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, clockRowStep, clockHeldBefore, clockVerbRows };`)();
 
 const IMPORTED = { start: 'clock_start', stop: 'clock_pause', reset: 'clock_reset' };
 const CLOCKS = {
@@ -159,10 +159,10 @@ test('a time typed into a running clock runs on from its press on the exported p
   // The same time once more, with a score, moves nothing.
   assert.deepEqual(update([match], { f1: '3', f5: '5:00' }, typed.values).rows, [{ t: 'update', data: { f1: '3', f5: typed.values.f5 } }]);
   // Typed into the box, which shows the time a Stop banked, the time last sent is an edit.
-  const byHand = (stands, time) => page.clockVerbRows([match], { t: 'update', data: { f5: time } }, () => page.clockByHand(stands, time), T).values.f5;
+  const byHand = (stands, time) => page.clockVerbRows([match], { t: 'update', data: { f5: time } }, () => stands, T).values.f5;
   assert.equal(byHand('9:32@p200/45:00/10:00', '10:00'), '10:00@/45:00/10:00');
   assert.equal(byHand(`9:32@${T - 5_000}/45:00/10:00`, '10:00'), `10:00@${T}/45:00/10:00`);
-  assert.equal(byHand('9:32@p200/45:00/10:00', '9:32'), '9:32@p200/45:00/9:32', 'the time in the box moves nothing');
+  assert.equal(byHand('9:32@p200/45:00/10:00', '9:32'), '9:32@p200/45:00/10:00', 'the time in the box moves nothing');
   // Beside a held shot clock that starts with the match clock, no Start is sent; its own time takes a correction.
   assert.deepEqual(update([match, shot], { f5: '5:00' }).values, { f5: `5:00@${T}/45:00/5:00` });
   assert.deepEqual(update([match, shot], { f7: '0:14' }, { ...held, f7: `0:24@${T - 5_000}/0:24/0:24` }).values, { f7: `0:14@${T}/0:24/0:14` });
