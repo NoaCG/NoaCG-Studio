@@ -177,6 +177,9 @@ export function valuesFrom(rows, about, link) {
   return { ...values, ...row.values };
 }
 
+/** An agent writes the lines of a list with spaces of its own, above all around empty cells. That is no change by hand. */
+const loose = (text) => String(text).split('\n').map((line) => line.split('|').map((cell) => cell.trim().replace(/\s+/g, ' ')).join('|')).join('\n').trim();
+
 /**
  * What a new reading of the table changes in a graphic.
  * @param {Record<string, string>} values what the graphic holds now
@@ -191,7 +194,7 @@ export function changedValues(before, after, about, link, values) {
   // An agent may have written a number where the table has text.
   const held = (field) => String(values[field] ?? '');
   const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && held(field) !== value);
-  const byHand = ([field]) => old[field] !== undefined && held(field) !== old[field];
+  const byHand = ([field]) => old[field] !== undefined && loose(held(field)) !== loose(old[field]);
   return { values: Object.fromEntries(changed.filter((one) => !byHand(one))), kept: changed.filter(byHand).map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field) };
 }
 

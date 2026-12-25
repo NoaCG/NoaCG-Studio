@@ -104,6 +104,10 @@ test('the row is found again when the table was sorted anew, and not guessed whe
   assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, link, { ...held, f0: 'LEE' }), { values: {}, kept: ['Name'] });
   const score = (points) => [['Name', 'Role'], ['Home', points]];
   assert.deepEqual(changedValues(score('3'), score('4'), STRAP, { row: { column: 'Name', value: 'Home' } }, { f0: 'Home', f1: 3 }).values, { f1: '4' });
+  // The agent wrote the lines of the list itself, with other spaces around the empty cells.
+  const list = { lists: { f1: '{Name} | {Role}' } };
+  assert.deepEqual(changedValues(score(''), score('4'), STRAP, list, { f1: 'Home |' }), { values: { f1: 'Home | 4' }, kept: [] });
+  assert.deepEqual(changedValues(score(''), score('4'), STRAP, list, { f1: 'Home | 2' }).values, {});
   assert.throws(() => changedValues(PLAYERS, [PLAYERS[0], PLAYERS[1]], STRAP, link, held), /"9" is not one row/);
   assert.throws(() => changedValues(PLAYERS, [...PLAYERS, ['9', 'Another', 'Coach']], STRAP, link, held), /"9" is not one row/);
 });
