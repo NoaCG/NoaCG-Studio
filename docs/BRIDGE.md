@@ -1299,6 +1299,12 @@ the folder is not linked, when the folder leads out of the share, and for a name
 plain ASCII file name or that Windows reserves. The bytes go to a `.noacg-part` file first and take
 the new name only when complete, so the server never lists half a file. `/health` lists
 `media-copy` when the Bridge has its CasparCG adapter.
+
+Checked by `.github/workflows/media-share-proof.yml`, by hand: the Windows exe copies through real
+Windows shares, by address and by drive letter, on a disk with hard links and on one without (there it
+renames), and a user who may only read is refused in words and leaves nothing behind. Not checked: a
+share on another computer or a network storage box, and Windows other than the build machine's Server.
+
 ## 7. Diagnosing it - the hops, never one generic red
 
 The panel never says "failed". It says which hop failed, because the hops have nothing to do
