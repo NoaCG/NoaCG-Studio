@@ -10,6 +10,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { goalRuntimeJs } from './dataRuntimes';
+import { goalWords } from './boardWords';
 import { defineInfographicVariant } from './shared';
 
 export const ig23: TemplateVariant = defineInfographicVariant(
@@ -205,6 +206,7 @@ export const ig23: TemplateVariant = defineInfographicVariant(
       ],
 
       numberStyle: true,
+      words: goalWords({ en: 'RAISED SO FAR', fi: 'KERÄTTY TÄHÄN MENNESSÄ', sv: 'INSAMLAT HITTILLS' }),
       runtimeExtraJs: goalRuntimeJs('ring'),
     };
   },

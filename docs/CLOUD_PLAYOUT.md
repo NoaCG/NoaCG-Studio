@@ -699,6 +699,9 @@ answer: the log read back in the words an operator would use, newest first.
 - **A verb is several rows and the log says so.** A Take is `update` + `play` + `cue`, and it
   prints as three lines. Collapsing them would mean inventing a grouping the log does not carry;
   the log's whole value is that it is what actually happened.
+- **It can be saved.** On a published production the panel's **Save as CSV** reads the log again, as
+  far back as it goes, and writes what was sent to air with one line per press (`src/control/asRun.ts`
+  holds the folding rules, #975). It says what was sent, never that a screen showed it.
 - **Cues are named, never numbered.** `describeLogRow` resolves a cue id to the label the
   operator wrote, and the id never reaches the screen. The lookup reads the DRAFT first, for the
   same reason a Take sends draft values: a verb runs in the same tick as its own `flushDraft()`,
@@ -908,41 +911,60 @@ last-known-good). Choose concrete providers only after licensing/cost review.
 
 ## Concurrency budget (what many simultaneous productions cost)
 
-Nothing here has been load-tested - these are the transport facts plus arithmetic against the
-Supabase plan limits, recorded on 2026-08-24 so the ceilings are known before they are hit.
-**A real answer is a k6 run against a staging project, not this table.**
+Load-tested on a local copy on 2026-12-24 with `scripts/capacity-load.mjs`; method, runs and what was
+not tested: `docs/research/capacity-2026-12-24.md`. Run it again after changing a poll.
 
-What holds a connection, per live production:
+**Requests a second are the limit.** The local copy, with 2 cores as the hosted machine has, held about
+750 a second whoever sent them, and answered in seconds instead of milliseconds soon after. Production's
+machine is slower per call, so plan with half: **about 375 a second** (an estimate). Production's
+busiest minute of 24 December was 5 a second.
 
-| surface | transport | cost |
+| surface | Realtime connections | requests |
 |---|---|---|
-| `/output` renderer | Realtime WebSocket on `control-<showId>` + `control_output_tail` gap-fill + a 30 s tail poll (`CONTROL_POLL_MS`, §3) + `control_output_seen` every 60 s | 1 Realtime connection; 1 request per 30 s |
-| production page (each operator) | same Realtime channel, same 30 s poll | 1 Realtime connection; 1 request per 30 s |
-| `/join` audience pages | **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 0 Realtime connections; 1 request per 5 s per viewer (inbox 4 s, tally 2 s, jittered, paused while hidden) |
+| operator page | 1 | 30 a minute; 22 once pages ask `team_overview` (migration 0192) |
+| `/output` | 1 | 5 a minute, and 1 per Take or Out |
+| phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 12 a minute, paused while hidden |
 
-That split is what makes the audience cheap on Realtime and expensive on PostgREST. At **100
-simultaneous productions**, on the Pro plan with the spend cap ENABLED (500 concurrent
-connections, 500 messages/s, 500 channel joins/s):
+What that carries, a press every 10 s in each show, once pages ask `team_overview`. Until they do
+(#4318), the first row is 250 shows on the local copy, so about 125 in production:
 
-- **Realtime connections: ~200-300 of 500.** Fits, with under 2x headroom. A fourth persistent
-  per-production surface would break it. Disabling the spend cap raises the ceiling to 10,000
-  but also opts the org into overage billing.
-- **Realtime messages: ~20/s of 500.** Playout events are operator-driven and sparse. Not a
-  concern even if the cap counts per-subscriber deliveries rather than sends.
-- **Follower polling: ~10 req/s** (100 productions x 3 followers / 30 s) — the §3 floor. Under
-  2% of the audience figure below, on the same PostgREST instance, and almost all of it empty
-  answers. That ratio is the whole argument for 30 s rather than 5.
-- **Audience polling: ~600 req/s** (100 productions x 30 viewers / 5 s) against PostgREST on a
-  Micro compute instance. **This is the first thing that breaks, and it is a compute problem,
-  not a Realtime one.** The lever is a compute add-on; the included $10 credits cover Micro
-  only.
-- **Boot payload egress:** 100 renderers booting a heavy show is ~690 MB in a burst (see the
-  payload-size limit below - one existing row is 6.9 MB, the average is 244 kB). Trivial
-  against the 250 GB/month egress quota even with reloads, but a 7 MB fetch over a venue's
-  wifi is dead air before the first frame. Latency, not quota, is the reason to slim it.
+| each show has | requests/s per show | held on the local copy | plan for production |
+|---|---|---|---|
+| 2 operator pages, 1 output, no phones | 1.0 | 600 shows | about 300 shows |
+| the same and 30 phones | 7.0 | 100 shows | about 50 shows, 1,500 phones |
+| 5 operator pages, 2 outputs, 20 phones | 6.3 | 100 shows | about 50 shows |
+| five people editing one production at once | 19 | not run at scale | counts as 19 quiet shows |
 
-Order of concern if the target ever becomes real: (1) audience poll volume vs compute size,
-(2) Realtime connection count vs the 500 cap, (3) payload size vs time-to-first-frame.
+Limits in the order they are met:
+
+1. **Requests a second**, almost all of them phones when a show has an audience. An operator sees Takes
+   seconds late or "Send it again"; a phone keeps its last picture and a vote takes seconds.
+   Supabase's Medium size has the same 2 shared cores as Small and twice the memory, so it is not the
+   answer to this one. Large has 2 cores of its own, XL has 4.
+2. **Teams that exist, live or not, until pages ask `team_overview`** (#4318): their three team
+   reads slow down with each one, and at 3,000 the local copy stopped with 100 shows. With it, 3,000
+   teams make no difference.
+3. **Realtime messages: 2,500 a second**, sends and deliveries together. A show above costs about 2.2,
+   so about 1,100 shows.
+4. **Realtime connections: 10,000** on every paid plan, with or without the spend cap ([limits](https://supabase.com/docs/guides/realtime/limits),
+   read 2026-12-24; it was 500 with the cap on in August). 500 is now what the plan includes: above
+   it a month's peak costs $10 per 1,000. With the spend cap on Supabase writes first and gives a grace
+   period. The project's own setting may be lower than the plan's; it is under Realtime, Settings in
+   the dashboard. Saving that screen disconnects every client, so never during a show.
+5. **Realtime messages a month: 5 million included**, about 630 hours of such shows, then $2.50 a
+   million.
+
+The database's `max_connections` (90 on Small) is not in the list: PostgREST shares a small pool, and
+the count stayed at 21 in every run.
+
+**Boot payload egress:** 100 renderers booting a heavy show is ~690 MB in a burst (see the
+payload-size limit below - one existing row is 6.9 MB, the average is 244 kB). Trivial against the 250
+GB/month egress quota even with reloads, but a 7 MB fetch over a venue's wifi is dead air before the
+first frame. Latency, not quota, is the reason to slim it.
+
+**The early warning is requests a second**: `sum(calls)` of the statements starting
+`select set_config('search_path'` in `extensions.pg_stat_statements` counts one per request; read it
+twice and divide by the seconds between. Yellow at 100, red at 200.
 
 ## People on one production (tested numbers, not limits)
 

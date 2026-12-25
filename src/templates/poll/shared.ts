@@ -298,6 +298,7 @@ ${setFieldValueJs}
 // Data still changes no STATE: showing the figures and calling a winner remain events.
 function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
+  var drawn = glideRead();         // the board as the viewer sees it, before the new values
   for (var key in fields) {
     var el = document.getElementById(key);
     if (el) setFieldValue(el, fields[key]);
@@ -305,6 +306,7 @@ function update(data) {
   pollRebuild();
   // Designs on a stage hold their lines to the rows they were drawn for (no-op otherwise).
   if (typeof fitStagedText === 'function') fitStagedText();
+  glideTo(drawn);                  // on air with the result, it moves to the new counts
 }
 
 // play(): take the board on air with voting OPEN — no figures, no bars, no winner.

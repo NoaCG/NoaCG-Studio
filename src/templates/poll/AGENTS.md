@@ -20,3 +20,8 @@ leaving the chart column no width and no visible bars at all - and `.poll` sets
 three-column grid (label, track, figure) rather than the category's label-over-bar stack, so
 the label column is FIXED: a chart whose bars begin at different x cannot be compared at a
 glance, which is the only thing a vote board is for.
+
+**An Update glides once the result shows.** Counts and bars move from what is drawn to the new
+values (`shared/valueGlide.ts`); while voting is open nothing is drawn, so nothing moves. The donut
+takes its colours from the option order, so a new order there changes at once. Rules:
+`docs/DATA_BOARD_GLIDE.md`.

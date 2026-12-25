@@ -16,6 +16,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { seatBarsRuntimeJs } from './dataRuntimes';
+import { SEAT_BOARD_WORDS } from './boardWords';
 import { defineInfographicVariant } from './shared';
 
 // One line per party, in the order the desk wants them read - the runtime keeps that order and
@@ -247,6 +248,7 @@ export const ig34: TemplateVariant = defineInfographicVariant(
       ],
 
       numberStyle: true,
+      words: SEAT_BOARD_WORDS,
 
       // Shared seat-count rebuild - one "Party | seats" per line (dataRuntimes.ts).
       runtimeExtraJs: seatBarsRuntimeJs(),
