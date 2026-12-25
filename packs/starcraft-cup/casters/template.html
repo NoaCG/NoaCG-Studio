@@ -1,0 +1,51 @@
+<script>
+  window.SPXGCTemplateDefinition = {
+    "description": "One or two caster names",
+    "playserver": "OVERLAY",
+    "playchannel": "1",
+    "playlayer": "15",
+    "webplayout": "15",
+    "out": "manual",
+    "steps": "1",
+    "dataformat": "json",
+    "uicolor": "3",
+    "DataFields": [
+      {
+        "field": "f0",
+        "ftype": "textfield",
+        "title": "Caster 1",
+        "value": "Maria Lind"
+      },
+      {
+        "field": "f1",
+        "ftype": "textfield",
+        "title": "Under caster 1",
+        "value": "@marialind"
+      },
+      {
+        "field": "f2",
+        "ftype": "textfield",
+        "title": "Caster 2",
+        "value": "Tom Okafor"
+      },
+      {
+        "field": "f3",
+        "ftype": "textfield",
+        "title": "Under caster 2",
+        "value": "@okafor_casts"
+      }
+    ]
+  };
+</script>
+
+<div id="root">
+  <div id="f0" class="holder">Maria Lind</div>
+  <div id="f1" class="holder">@marialind</div>
+  <div id="f2" class="holder">Tom Okafor</div>
+  <div id="f3" class="holder">@okafor_casts</div>
+  <div class="strap">
+    <div class="marks" id="marks"></div>
+    <div class="caster" id="c1"><div class="name line" id="n1"></div><div class="note line" id="s1"></div></div>
+    <div class="caster" id="c2"><div class="name line" id="n2"></div><div class="note line" id="s2"></div></div>
+  </div>
+</div>

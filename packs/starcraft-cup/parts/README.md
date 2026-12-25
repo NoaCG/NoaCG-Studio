@@ -1,0 +1,1 @@
+The set's sources. `node parts/assemble.mjs` writes the six graphics from `graphics.mjs`, the shared `common.*` and each graphic's own part. `python3 parts/sheet.py` writes the two workbooks. Edit here, not in the written files. Player names are invented.
