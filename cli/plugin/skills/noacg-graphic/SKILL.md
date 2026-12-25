@@ -33,9 +33,9 @@ decline, the login times out or fails, carry on: the graphics still go on air fr
 (step 5, "Without an account"). Say once that nothing is saved to an account.
 The account `login` and `whoami` name is the one the user approved in their browser; say it
 once, and do not compare it with any other address you know for them.
-When `doctor` says an installed plugin is behind, tell the user in one line right away, with the
-command it prints, because nothing else tells them; `references/setup.md` has the words. Then
-carry on with the version you have.
+When `doctor` says an installed plugin is behind, tell the user, with the commands it prints:
+nothing else tells them. `references/setup.md` has the words. Then carry on with the version you
+have, and repeat it in the final report.
 Note whether `whoami` says "Improve NoaCG: on" (`improve: true` in `--json`); step 5 uses it.
 
 **Read the profile.** Then run `noacg profile` once, in the terminal: what the account knows about how this user

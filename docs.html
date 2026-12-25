@@ -2594,6 +2594,14 @@ CG 1-20 STOP</code></pre>
           <pre><code>claude plugin marketplace add NoaCG/NoaCG-Studio</code></pre>
           <pre><code>claude plugin install noacg@noacg-studio</code></pre>
           <p>
+            The plugin stays at the version you installed until you turn on updates: type
+            <code>/plugin</code>, then choose <strong>Marketplaces</strong>,
+            <code>noacg-studio</code>, <strong>Enable auto-update</strong>. To update it once, run
+            these two in a terminal and start a new session:
+          </p>
+          <pre><code>claude plugin marketplace update noacg-studio</code></pre>
+          <pre><code>claude plugin update noacg@noacg-studio</code></pre>
+          <p>
             An optional second plugin adds an MCP server that is always on. It puts the
             <code>noacg</code> tool in every session and keeps a browser ready between calls, at
             the cost of a process and some context in every session.

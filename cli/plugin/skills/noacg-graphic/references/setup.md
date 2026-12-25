@@ -24,8 +24,9 @@ changed graphic needs the CLI.
    supported Chromium executable in `NOACG_BROWSER`. No browser is bundled. If it still fails,
    tell the user that line and stop.
    A `skill plugin` or `mcp plugin` line means the installed NoaCG plugin is older than the newest
-   one, so these instructions are too. Tell the user once: "Your NoaCG plugin is <old>, the newest
-   is <new>. Update it with: <the command doctor printed>, then start a new session." In Claude
+   one, so these instructions are too. Tell the user at once, and again
+   in one line of the final report: "Your NoaCG plugin is <old>, the newest
+   is <new>. Update it with <the two commands doctor printed>, then start a new session." In Claude
    Code, add that `/plugin`, **Marketplaces**, `noacg-studio`, **Enable auto-update** keeps it
    current. Run the update yourself only if they ask, and finish this graphic with the version you
    have: the new one loads in the next session.

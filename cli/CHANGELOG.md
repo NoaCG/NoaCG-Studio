@@ -16,8 +16,8 @@ internal names.
   own. It says the graphic is ready and offers to save, so you can still move it, recolour it or
   ask for a change first. A request that asks for the save is still saved at once, and so is a graphic
   you did not ask to watch.
-- Your agent now tells you when the NoaCG plugin you have installed is an old one, with the command
-  that updates it. A plugin does not update itself unless you turn that on, and until now
+- Your agent now tells you when the NoaCG plugin you have installed is an old one, with the
+  commands that update it. They are now printed one per line, because Windows PowerShell refuses `&&`. A plugin does not update itself unless you turn that on, and until now
   `noacg doctor` said so only to the agent. Versions 0.12.4 and older have no live preview at all.
 
 ## 0.17.0 - 2026-12-25
