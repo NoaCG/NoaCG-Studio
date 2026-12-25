@@ -15,9 +15,9 @@ changed graphic needs the CLI.
 
 1. Check `node --version`: the CLI requires Node 20 or newer. Install a supported Node release
    with npm if the command is missing. Building the distribution itself requires Node 24.
-2. Install the reviewed CLI: `npm i -g @noacg/cli@0.15.0`. Check `noacg --version` before using
-   an existing installation. It must match 0.15.0 for this package. Otherwise install that exact
-   version or use `npx -y @noacg/cli@0.15.0 <command>` for each call. A newer CLI or plugin is
+2. Install the reviewed CLI: `npm i -g @noacg/cli@0.16.0`. Check `noacg --version` before using
+   an existing installation. It must match 0.16.0 for this package. Otherwise install that exact
+   version or use `npx -y @noacg/cli@0.16.0 <command>` for each call. A newer CLI or plugin is
    a separate reviewed version; do not silently switch to npm's latest.
 3. Run `noacg doctor`. It exits 0 when ready. A non-zero exit ends with a `NOT READY:` line
    naming what failed and the fix; for no browser, install system Chrome or Edge, or name a
@@ -29,7 +29,7 @@ changed graphic needs the CLI.
 5. Connect once, before the brief: `noacg whoami` reuses a valid key; otherwise `noacg login`
    opens browser consent for the user to approve. The link it prints works in any browser on this
    computer that is signed in to the NoaCG account to connect. If consent is cancelled or a key
-   is revoked, log in again or deliver the validated ZIP/offline pack, and say nothing was saved.
+   is revoked, log in again or deliver without an account (`noacg pack … --out <folder>`), and say nothing was saved.
    Do not read inherited credentials to bypass consent. Author, inspect and validate each
    package locally before saving it.
 
