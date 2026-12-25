@@ -310,8 +310,10 @@ show." So:
 
   **The floor read as built (0199).** One public row, `running_versions`, written once a day by a
   scheduled job and read by anyone with a plain select. A row, not a function that works it out when
-  asked, so a stranger's request costs one row and cannot show when a page opened. Where it differs
-  from the text above:
+  asked, so a stranger's request costs one row. It names no user or production, but a page runs the
+  build the site served when it was opened, so a listed commit says that somebody opened a page in about
+  that time, and the list's length is the least number of pages opened. Where it differs from the text
+  above:
   - It lists the distinct versions, not which is the oldest: that needs the repository, so the reader
     works it out, and with it check 3. `complete` answers the rest of check 4, the same way the
     dependency proof does.
@@ -319,7 +321,10 @@ show." So:
     must descend from the commit.
   - Text without the shape of a commit id or a release number, and a list past its cap, read
     `unknown`, which depends on everything: the reports are free text from anyone holding a slug.
-    So a stranger can hold a cleanup with a false report, never let one through.
+    A false report can hold a cleanup. Somebody holding a production's slug can also report for it and
+    so hide that its own pages are silent; the dependency proof shares that limit.
+  - A listed build is a claim. A reader never fetches or runs one that is not a commit of `main`, and
+    L4's legs run a bounded number of them; the rest count as unknown.
   - It is up to a day old. A reader holds on a row older than that, and adds the build the site
     serves now, as check 3 does.
 

@@ -20,9 +20,15 @@
 -- 'unknown', which counts as the oldest there is. A list too long to be real is cut and marked
 -- 'unknown' too, so nobody can grow the row.
 --
+-- WHAT CAN BE INFERRED. A page runs the build the site served when it was opened, and when each commit
+-- went live is public. So a listed commit says that somebody opened a page in about that time, and the
+-- list's length is the least number of pages opened. It does not say who, or which production.
+--
+-- A LISTED VERSION IS A CLAIM. Anyone holding a production's slug can report any commit id. A reader
+-- may hold a removal on one. It must never fetch or run one that is not a commit of main.
+--
 -- WHY A ROW AND NOT A FUNCTION. Reading it costs one row whoever asks and however often; the work of
--- putting it together never runs on a visitor's request. Once a day also keeps the row from showing
--- when a page opened.
+-- putting it together never runs on a visitor's request.
 --
 -- 'complete' asks what healthProblems in scripts/cleanup-proof.mjs asks, with its 14 days and its 30
 -- minutes of slack: change them together.
@@ -59,7 +65,11 @@ returns void language sql security definer set search_path = '' as $$
   with clients as materialized (
     select r.show_id, r.role, r.build, r.last_seen_at from public.control_running_clients(interval '14 days') r
   ), sends as materialized (
-    select e.show_id, e.msg ? 'snd' as stamped, e.msg->'snd'->>'b' as build, max(e.created_at) as at
+    select e.show_id, e.msg ? 'snd' as stamped,
+           -- Checked before the grouping: a stamp is any text of any length a slug holder sends, and
+           -- sorting megabytes of it would write them to the database's disk.
+           case when e.msg->'snd'->>'b' ~ '^[0-9a-f]{7,40}$' then e.msg->'snd'->>'b' else 'unknown' end as build,
+           max(e.created_at) as at
       from public.control_events e
      where e.created_at > now() - interval '14 days'
        and not (e.msg ? 'src') and coalesce(e.msg->>'t', '') <> 'live'
@@ -108,7 +118,9 @@ grant execute on function public.running_versions_refresh() to service_role;
 select cron.schedule('noacg-running-versions', '8 4 * * *', $$select public.running_versions_refresh()$$);
 
 -- Prove it, or refuse to apply: privileges, then the calls, on a throwaway production in a block that
--- is always rolled back.
+-- is always rolled back. It reads the real record too, so a list somebody filled past its cap passes,
+-- and it gets more time than the statements above: it locks nothing a page waits for.
+set statement_timeout = '60s';
 do $$
 declare
   v_owner uuid;
@@ -145,7 +157,7 @@ begin
       (v_show, 'bridge', 'bbbbbbbb2222', '9999.0.1-of-someone', now());
     perform public.running_versions_refresh();
     select * into v_row from public.running_versions;
-    if v_row.as_of is distinct from now() or not (v_row.builds @> array['0199abc', 'unknown']) or not (v_row.bridges @> array['9999.0.1', 'unknown'])
+    if v_row.as_of is distinct from now() or not (v_row.builds @> array['0199abc', 'unknown'] or cardinality(v_row.builds) > 1000) or not (v_row.bridges @> array['9999.0.1', 'unknown'] or cardinality(v_row.bridges) > 100)
        or concat_ws(' ', v_row.builds::text, v_row.bridges::text, v_row.panels::text) ~ 'not\.a|someone|selfcheck' then
       raise exception '0199 self-check failed: the row reads %', to_jsonb(v_row);
     end if;
@@ -155,7 +167,7 @@ begin
     insert into public.control_events (show_id, graphic, msg) values (v_mute, 'g', '{"t":"play","snd":{"b":"0199def"}}');
     perform public.running_versions_refresh();
     select * into v_row from public.running_versions;
-    if v_row.complete or not (v_row.builds @> array['0199def']) then
+    if v_row.complete or not (v_row.builds @> array['0199def'] or cardinality(v_row.builds) > 1000) then
       raise exception '0199 self-check failed: with a silent production the row reads %', to_jsonb(v_row);
     end if;
     raise exception using errcode = 'P0199', message = 'rolled back';
