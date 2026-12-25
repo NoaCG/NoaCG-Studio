@@ -28,7 +28,7 @@ import { cliVersion, noacgUrl } from './config.js';
 import { describeInspection } from './commands/inspect.js';
 import { docTopics, readDoc } from './commands/docs.js';
 import { fieldListNotes, scaffoldRequestFrom } from './commands/scaffold.js';
-import { describePack, makePack, shareProblem } from './commands/pack.js';
+import { describePack, isPackFile, makePack, shareProblem } from './commands/pack.js';
 import { refuseSaveOnly, rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
@@ -52,7 +52,7 @@ const arg = <S extends z.ZodTypeAny>(schema: S, about = '') => ({ schema, about 
 const ARGUMENTS = {
   path: arg(z.string(), 'package dir or .zip'),
   paths: arg(z.array(z.string()), 'package dirs or .zips, in order'),
-  out: arg(z.string(), 'new dir, or .noacgpack.json (pack)'),
+  out: arg(z.string(), 'new dir; pack: OBS dir, or .json'),
   type: arg(z.string(), 'type id'),
   design: arg(z.string(), 'design id, or "neutral"'),
   fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select: Label:select=a|b|c; comma in a value: \\,'),
@@ -119,7 +119,7 @@ const offerOf = (saves: boolean): Offer =>
     : {
         verbs: MCP_COMMANDS.filter((v) => v !== 'save'),
         reads: { ...READS, pack: READS.pack.filter((a) => a !== 'share') },
-        about: { ...VERB_ABOUT, pack: 'graphics + rundown as one file, "out"' },
+        about: { ...VERB_ABOUT, pack: 'graphics + rundown to "out"' },
       };
 
 const commandSchema = ({ verbs, about }: Offer) =>
@@ -397,8 +397,9 @@ export async function pack(input: Input, connect: () => Promise<BridgeClient> = 
   if (!paths.length) throw new UsageError('noacg pack needs "paths".');
   if (typeof input.name !== 'string' || !input.name.trim()) throw new UsageError('noacg pack needs "name".');
   const origin = noacgUrl();
-  if (!saves && !input.out) throw new UsageError('noacg pack needs "out": this server writes the package to a file and does not send it.');
-  const save = saves && Boolean(await resolveKey(origin));
+  if (!saves && !input.out) throw new UsageError('noacg pack needs "out": this server writes the package to disk and does not send it.');
+  // A package file is only ever unpacked to a folder here, so it is not sent again.
+  const save = saves && !paths.some(isPackFile) && Boolean(await resolveKey(origin));
   if (!save && !input.out) return refuse(notLoggedIn(origin));
   const { cues: rundown, ...handover } = input.rundown !== undefined ? rundownInput(input.rundown, 'rundown') : { cues: undefined };
   refuseSaveOnly(handover, rundown, 'rundown');
