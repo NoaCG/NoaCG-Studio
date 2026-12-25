@@ -39,7 +39,7 @@ const CONTROL_NOTE: Record<string, string> = {
 /** The data a production's connected fields show now: published, the server's; else this browser's.
  *  Null when a published production's cannot be read here (no data key, or no answer). */
 async function connectedData(show: Show): Promise<JsonObject | null> {
-  if (!show.bindings || !show.hostedSlug) return loadLiveData(show.id, show.data);
+  if (!show.hostedSlug || Object.keys(show.bindings ?? {}).length === 0) return loadLiveData(show.id, show.data);
   const key = await productionDataKey(show.id).catch(() => null);
   const state = key ? await fetchProductionData(key).catch(() => null) : null;
   return state ? (state.data as JsonObject) : null;

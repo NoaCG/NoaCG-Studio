@@ -390,11 +390,14 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
   const sceneGraphics = scenes.length > 0 ? sceneGraphicNames(show) : new Set<string>();
   // What a settled file shows from load: the scene's first cue of the graphic (the one its link
   // joins with, OS1a R11) and its connected values, since nothing else fills it when the network is gone.
-  const sceneCues = scenes.length > 0 ? [...sceneCueMap(show).values()].flat().filter(preparedCue) : [];
-  const settledValues = (graphic: SavedGraphic) => ({
-    ...sceneCues.find((c) => c.sourceId === graphic.id)?.values,
-    ...opts?.bound?.[graphic.name],
-  });
+  const sceneCues = scenes.length > 0 ? [...sceneCueMap(show).values()].flat() : [];
+  const settledValues = (graphic: SavedGraphic): Record<string, string> => {
+    const cue = sceneCues.find((c) => c.sourceId === graphic.id);
+    // A live candidate's or a typed cue's own values are not what it airs (`preparedCue`).
+    const prepared = cue && preparedCue(cue);
+    if (cue && !prepared) opts?.onNotice?.(`${graphic.name}’s first cue takes its text from live data or an agent, so its settled file shows the graphic’s own text.`);
+    return { ...(prepared ? cue.values : {}), ...opts?.bound?.[graphic.name] };
+  };
   for (const graphic of show.graphics) {
     // A Google font's licence is added here (#3104) rather than in target.build, so the families
     // it could not fetch are named once for the whole production.

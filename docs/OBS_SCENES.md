@@ -260,8 +260,8 @@ copy of each scene's graphics in OBS, hidden, ready to show.
 
 On the day, if the network goes: show the scene's fallback group, and hide the browser source with
 the scene link so the two do not stack when the network comes back. The fallback shows each
-graphic's cue and connected values as they were when you exported, so export again close to the
-show; change them with the package's control panel (see its GETTING-ON-AIR.md).
+graphic's first cue in the scene, with its connected values as they were when you exported, so
+export again close to the show; change them with the package's control panel (see its GETTING-ON-AIR.md).
 
 ### What each failure needs
 

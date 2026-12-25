@@ -677,7 +677,7 @@ window.frames_ = [];
     shows.setGraphicSceneRole(made.id, record.graphics[1].id, 'on-demand');
     // The show's own words: one typed on the cue, one a connected field holds.
     shows.updateShowCue(made.id, record.cues![0].id, { values: { ...record.cues![0].values, f0: 'Typed On The Cue', f1: 'Prepared Title' } });
-    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === made.id)!, 'html-overlay', { settledScenes: true, bound: { 'Base Strap': { f1: 'Connected Title' } } });
+    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === made.id)!, 'html-overlay', { settledScenes: true, bound: { 'Base Strap': { f1: 'A </script> <b>Title</b>' } } });
     const manifest = JSON.parse(await zip.file('fallback_show/payload.json')!.async('string')) as { graphics: { file: string; name: string; source: string }[] };
     const fileOf = (name: string) => zip.file(`fallback_show/${manifest.graphics.find((g) => g.name === name)!.file}`)!.async('string');
     return { sources: manifest.graphics.map((g) => g.source), guide: await zip.file('fallback_show/GETTING-ON-AIR.md')!.async('string'), base: await fileOf('Base Strap'), promo: await fileOf('Promo Strap'), readme: await zip.file('fallback_show/README.md')!.async('string') };
@@ -688,7 +688,7 @@ window.frames_ = [];
   const fallback = await page.context().newPage();
   await fallback.setContent(show.base);
   await expect(fallback.locator('#f0')).toHaveText('Typed On The Cue');
-  await expect(fallback.locator('#f1')).toHaveText('Connected Title');
+  await expect(fallback.locator('#f1')).toHaveText('A </script> <b>Title</b>');
   await fallback.close();
   expect(show.promo).toContain('Settled autoplay for an OBS scene fallback');
   expect(show.promo).toContain('ON DEMAND');
