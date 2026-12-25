@@ -272,6 +272,18 @@ test('AC-9: a press that waited while the user pressed All out never goes up aft
   assert.deepEqual(calls, []);
 });
 
+test('AC-9: a press that waited while the page lost its live link is refused, and an Out still goes', async () => {
+  const { page, press, calls, now } = onAir();
+  const lose = () => { now.known = true; now.sending = true; setTimeout(() => { now.known = false; now.sending = false; }, 150); };
+  lose();
+  assert.match((await press('take', 'c1', { rev: cueRevision(anna) })).note, /lost its live link/);
+  assert.deepEqual(calls, []);
+  page.liveCue = { Name: 'c1' };
+  lose();
+  assert.equal((await press('out', 'c1')).outcome, 'ran');
+  assert.deepEqual(calls, [['out', 'Name']]);
+});
+
 test('AC-9: All out of many graphics leaves in the page\'s own waves', async (t) => {
   const { press, calls, now } = onAir();
   now.allOut = Array.from({ length: 26 }, (_, i) => `G${i}`);

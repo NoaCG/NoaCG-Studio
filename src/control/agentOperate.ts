@@ -174,7 +174,9 @@ export async function runAgentPress(press: AgentPress, read: () => AgentPage, { 
   const refuse = (note: string): AgentResult => ({ n: press.n, outcome: 'refused', note, label: '' });
   if (read().published !== air) return refuse(air ? 'The production is no longer published.' : 'The production is published.');
   if (!air) return judged(press, read(), (run) => run());
-  if (!off && !read().air?.known()) return refuse('The page has lost its live link or is still reading what is on air. Wait, read it again, and tell the user if it lasts.');
+  const unread = () => !off && !read().air?.known();
+  const UNREAD = 'The page has lost its live link or is still reading what is on air. Wait, read it again, and tell the user if it lasts.';
+  if (unread()) return refuse(UNREAD);
   // On a slow link it would end the person's press and then be given up itself (R23).
   if (press.verb !== 'all-out') {
     const stops = read().air?.stops();
@@ -186,6 +188,8 @@ export async function runAgentPress(press: AgentPress, read: () => AgentPage, { 
     // Asked for before they cleared the screen, so it never goes up after (#2655 R7a).
     if (read().air?.stops() !== stops) return refuse('The user pressed All out or stopped sending meanwhile. Read it again.');
   }
+  // The link can go while it waited.
+  if (unread()) return refuse(UNREAD);
   if (limit.aborted) return refuse('It was stopped before it was sent.');
   const page = read();
   if (page.published !== air) return refuse('The production is no longer published.');
