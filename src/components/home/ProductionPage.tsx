@@ -1337,6 +1337,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Per graphic, how far its countdown has come in the PROGRAM monitor, for PREVIEW (#4414). Never an
    *  output's report: its end is an instant on that computer's clock. */
   const [programCounts, setProgramCounts] = useQuietState<Record<string, CountState | undefined>>({});
+  /** Forgets those a command may have moved with no monitor to answer: every one, or those named. */
+  const dropCounts = useCallback(
+    (graphics?: readonly string[]) =>
+      setProgramCounts((m) => {
+        const kept = graphics ? Object.entries(m).filter(([g, count]) => count && !graphics.includes(g)) : [];
+        return kept.length === Object.values(m).filter(Boolean).length ? m : Object.fromEntries(kept);
+      }),
+    [setProgramCounts],
+  );
   /** Per graphic, the field ids the PROGRAM monitor last reported as too long to fit
    *  (`noacgTextOverflow()`). This is the ON-AIR answer, which is why it is kept apart from the
    *  preview's below: the editor pointed at the live cue must warn about what air is showing,
@@ -1528,6 +1537,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  on and a scene, never on the dock, which mounts no monitors (OS6 K9). */
   const monitorMode = multiviewMode(!!show?.obsScenes, obsSceneList);
   const gridShown = monitorMode === 'grid' && !dock && !MEASURE_GRID_OFF;
+  // Another monitor stands in PROGRAM's place, and says again what counts.
+  useEffect(() => dropCounts(), [gridShown, dropCounts]);
   /** The local payload the cards scope, built only while they show (PROGRAM builds its own). */
   const gridPayload = useLocalPayload(show ?? null, library, gridShown);
   // Another production's published scenes are not this one's: its resolve or publish says them again.
@@ -1953,9 +1964,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // stage took (`deliverItems`), and those PROGRAM has not answered for since (`outdatedPoses`).
       const took = programRef.current?.apply(out) ?? false;
       const cards = multiviewRef.current;
-      return { missed: [...new Set([...(cards?.apply(out) ?? []), ...outdatedPoses(out, !!cards || took)])], out };
+      const untaken = cards?.apply(out) ?? [];
+      // PREVIEW counts by the last answer, and no answer follows a command no stage took.
+      dropCounts(took || cards ? untaken : out.map((item) => item.graphic));
+      return { missed: [...new Set([...untaken, ...outdatedPoses(out, !!cards || took)])], out };
     },
-    [session, clockSpecsOf],
+    [session, clockSpecsOf, dropCounts],
   );
   const applyProgram = useCallback(
     (items: ReplayItem[], remember = false) => {
