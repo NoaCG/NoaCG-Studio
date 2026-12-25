@@ -311,7 +311,7 @@ import { createSendDebts, stoppedError } from '../../control/failedSends';
 import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, type LogEntry } from '../../control/eventLog';
 import { fastEventGraphics, needsServerInstant } from '../../control/matchClockWire';
 import { type ProgramStageHandle } from './ProgramStage';
-import PlayoutMonitors, { type PreviewCompanionFrame } from './PlayoutMonitors';
+import PlayoutMonitors, { type PreviewCompanionFrame, type PreviewSnap } from './PlayoutMonitors';
 import type { MultiviewHandle } from './Multiview';
 import { useLocalPayload } from './ProgramStage';
 import { multiviewCards, multiviewMode, outdatedPoses, outMoved, outRows, poseClock } from '../../control/multiview';
@@ -404,6 +404,7 @@ import { epochTag, readRun, withoutRun, type RunReport } from '../../control/run
 import { gatherBridgeFacts } from '../../control/prepareBridge';
 import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
+import type { CountState } from '../../model/countRecovery';
 import { isControlCue, isGraphicCue, isServerCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
 import { companionControlOf, companionTake, companionWarning } from '../../control/companionSend';
@@ -1333,6 +1334,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  one after every applied command), and the wire's {t:'live'} report rows, which also cover
    *  what happened before this page opened. The event buttons grey against this. */
   const [machineStates, setMachineStates] = useQuietState<Record<string, { groups?: Record<string, string> } | null>>({});
+  /** Per graphic, how far its countdown has come in the PROGRAM monitor, for PREVIEW (#4414). Never an
+   *  output's report: its end is an instant on that computer's clock. */
+  const [programCounts, setProgramCounts] = useQuietState<Record<string, CountState | undefined>>({});
+  /** Forgets those a command may have moved with no monitor to answer: every one, or those named. */
+  const dropCounts = useCallback(
+    (graphics?: readonly string[]) =>
+      setProgramCounts((m) => {
+        const kept = graphics ? Object.entries(m).filter(([g, count]) => count && !graphics.includes(g)) : [];
+        return kept.length === Object.values(m).filter(Boolean).length ? m : Object.fromEntries(kept);
+      }),
+    [setProgramCounts],
+  );
   /** Per graphic, the field ids the PROGRAM monitor last reported as too long to fit
    *  (`noacgTextOverflow()`). This is the ON-AIR answer, which is why it is kept apart from the
    *  preview's below: the editor pointed at the live cue must warn about what air is showing,
@@ -1524,6 +1537,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  on and a scene, never on the dock, which mounts no monitors (OS6 K9). */
   const monitorMode = multiviewMode(!!show?.obsScenes, obsSceneList);
   const gridShown = monitorMode === 'grid' && !dock && !MEASURE_GRID_OFF;
+  // Another monitor stands in PROGRAM's place, and says again what counts.
+  useEffect(() => dropCounts(), [gridShown, dropCounts]);
   /** The local payload the cards scope, built only while they show (PROGRAM builds its own). */
   const gridPayload = useLocalPayload(show ?? null, library, gridShown);
   // Another production's published scenes are not this one's: its resolve or publish says them again.
@@ -1949,9 +1964,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // stage took (`deliverItems`), and those PROGRAM has not answered for since (`outdatedPoses`).
       const took = programRef.current?.apply(out) ?? false;
       const cards = multiviewRef.current;
-      return { missed: [...new Set([...(cards?.apply(out) ?? []), ...outdatedPoses(out, !!cards || took)])], out };
+      const untaken = cards?.apply(out) ?? [];
+      // PREVIEW counts by the last answer, and no answer follows a command no stage took.
+      const sent = out.map((item) => item.graphic);
+      dropCounts(cards ? sent.filter((g) => untaken.includes(g) || !cards.draws(g)) : took ? [] : sent);
+      return { missed: [...new Set([...untaken, ...outdatedPoses(out, !!cards || took)])], out };
     },
-    [session, clockSpecsOf],
+    [session, clockSpecsOf, dropCounts],
   );
   const applyProgram = useCallback(
     (items: ReplayItem[], remember = false) => {
@@ -4354,6 +4373,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const g = isGraphicCue(cue) ? graphicByPoolId.get(cue.sourceId) : undefined;
     return g && !isForeignGraphic(g.template) ? g.name : null;
   };
+  const snapOf = (graphic: string): PreviewSnap | null => {
+    const groups = machineStates[graphic]?.groups;
+    const count = programCounts[graphic];
+    return groups && Object.keys(groups).length ? { snap: groups, ...(count ? { count } : {}) } : null;
+  };
+  // The previewed cue, when it is the one on air and its countdown is under way (#4414). Any other
+  // cue, one of the same graphic included, is drawn as its own Take will start it.
+  const previewedGraphic = previewCue ? previewGraphicName(previewCue) : null;
+  const previewedSnap = previewedGraphic && liveCue[previewedGraphic] === previewCue?.id ? snapOf(previewedGraphic) : null;
+  const previewUp = previewedSnap?.count ? previewedSnap : null;
   const previewCompanionList = previewCompanions({
     cue: previewCue,
     folder: previewFolder
@@ -4372,7 +4401,6 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // made since and not sent, which the previewed cue's Take does not send either.
     const applied = live ? appliedLooks[graphic] : undefined;
     const state = live ? null : adjustStateOf(cue);
-    const groups = live ? machineStates[graphic]?.groups : undefined;
     const aired = live ? airedData[graphic] : undefined;
     const settle = aired ? JSON.stringify(aired) : settleOf(cue, cue.values);
     const style: PreviewStyle | null = live
@@ -4381,14 +4409,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         : null
       : previewStyleOf(state);
     return {
-      key: `${g.id}:${g.savedAt}`,
+      // A document that counted starts afresh once its graphic is not drawn as on air.
+      key: `${g.id}:${g.savedAt}${live && programCounts[graphic] ? ':up' : ''}`,
       graphic,
       live,
       template: templateForSavedGraphic(g, library),
       // What air holds for a graphic up (only these are measured for the overlap line).
       job: overlapJob(cue, g, aired ?? (JSON.parse(settle) as Record<string, string>), style),
       settle,
-      snap: groups && Object.keys(groups).length ? groups : null,
+      snap: live ? snapOf(graphic) : null,
       z: previewZ(graphic),
       look: live ? (applied ?? null) : (state?.look ?? null),
       style,
@@ -4823,8 +4852,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  reply counts. A graphic still loading in the monitor is never asked (the stage drops a state
    *  ask for an unloaded document), so its first reply follows its queued Take; one already loaded
    *  applies the Take at once, so a poll answer crossing it is a few milliseconds early at most. */
-  const noteProgramState = (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => {
+  const noteProgramState = (graphic: string, state: { groups?: Record<string, string>; count?: CountState } | null, overflow?: string[]) => {
     noteMachineState(graphic, state, overflow);
+    const count = state?.count;
+    setProgramCounts((m) => (JSON.stringify(m[graphic]) === JSON.stringify(count) ? m : { ...m, [graphic]: count }));
     // With no output that could report, PROGRAM is what says a card took itself off. The multiview's
     // cards draw a graphic more than once and are not asked.
     if (programRef.current) session.apply((parts) => ({ ...parts, air: monitorSaid(parts.air, graphic, state, selfClearingRef.current) }));
@@ -6195,6 +6226,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       previewTemplate={previewTemplate}
       previewCue={previewCue}
       previewZ={previewCue ? previewZ(previewGraphicName(previewCue) ?? '') : 0}
+      previewUp={previewUp}
       previewCompanions={previewCompanionList}
       overlap={{
         part: overlapBoxes,
@@ -6226,9 +6258,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         const g = previewCue && isGraphicCue(previewCue) ? graphicByPoolId.get(previewCue.sourceId) : undefined;
         if (!previewCue || !g || (!adjustOpen && g.adjust === undefined && previewCue.adjust === undefined)) return null;
         const cueId = previewCue.id;
-        const styleId = adjustStateOf(previewCue)?.measureStyleId ?? '';
+        const state = adjustStateOf(previewCue);
+        const styleId = state?.measureStyleId ?? '';
+        const keyOf = (data: string) => measureId(g.id, designEditedAt(g, library), cueId, JSON.parse(data) as Record<string, string>, stage, styleId);
         return {
-          keyOf: (data: string) => measureId(g.id, designEditedAt(g, library), cueId, JSON.parse(data) as Record<string, string>, stage, styleId),
+          keyOf,
+          apart: (data: string) => {
+            const input: MeasureInput = { template: templateForSavedGraphic(g, library), values: JSON.parse(data) as Record<string, string>, style: previewStyleOf(state) };
+            void measurer.now({ cueId, graphicId: g.id, id: keyOf(data), input }, PUBLISH_MEASURE_CAP_MS);
+          },
           onMeasured: (key: string, m: Measurement) => session.geometry.set((part) => measured(part, cueId, g.id, key, m)),
         };
       })()}
