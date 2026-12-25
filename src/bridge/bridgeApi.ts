@@ -36,7 +36,7 @@ import { definitionUnreadable, replaceDefinitionInHtml } from '../model/spxDefin
 import { SHOW_ROW_KINDS } from '../model/deliveredCues';
 import { sheetFields } from '../control/deliveredSheets';
 import type { SpxTemplate } from '../model/types';
-import { PALETTES, paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
+import { paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
 import { packGraphicEntry, type PackGraphicFile } from '../packs/graphicsPack';
 import { composeDocument } from '../preview/composeDocument';
 import { ANIMATION_MARK_OPEN } from '../templates/lowerThirds/animPresets';
@@ -270,18 +270,11 @@ export interface ScaffoldResult {
   mapping?: SvgMapping;
 }
 
-/** An id the caller named, or a refusal that lists the real ones: the wizard's own lookups answer an
- *  unknown id with their first entry, which reads as if the choice had been taken. */
-function known(what: string, id: string, all: readonly { id: string }[]): string {
-  if (all.some((x) => x.id === id)) return id;
-  throw new Error(`"${id}" is not a ${what}. Use one of: ${all.map((x) => x.id).join(', ')}.`);
-}
-
 function styleOptions(style: ScaffoldStyle | undefined): WizardOptions {
   if (!style) return {};
   const o: WizardOptions = {};
-  if (style.palette) o.palette = paletteById(known('palette', style.palette, PALETTES));
-  if (style.fontId) o.fontId = known('font', style.fontId, FONTS);
+  if (style.palette) o.palette = paletteById(style.palette);
+  if (style.fontId) o.fontId = style.fontId;
   if (style.zone) o.zone = style.zone;
   if (style.sizeScale) o.sizeScale = style.sizeScale;
   if (style.typeScale) o.typeScale = style.typeScale;

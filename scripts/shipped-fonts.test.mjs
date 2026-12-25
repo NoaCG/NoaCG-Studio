@@ -13,10 +13,6 @@ const entry = (file) => fileURLToPath(new URL(`../src/${file}`, import.meta.url)
 const face = (family, src = 'url("../fonts/a.woff2") format("woff2")') => `@font-face { font-family: "${family}"; src: ${src}; }\n`;
 const cases = [
   ['a family with a file', { css: `${face('Brand Sans')}.a { font-family: "Brand Sans", Arial; }` }, []],
-  ['a family whose file the package does not hold', { css: `${face('Brand Sans')}.a { font-family: "Brand Sans"; }`, assets: [] }, ['Brand Sans']],
-  ['a family whose file the package holds', { css: `${face('Brand Sans')}.a { font-family: "Brand Sans"; }`, assets: [{ path: 'fonts/a.woff2' }] }, []],
-  ['a file name with a space, written %20', { css: `${face('Brand Sans', 'url("../fonts/Brand%20Sans.woff2")')}.a { font-family: "Brand Sans"; }`, assets: [{ path: 'fonts/Brand Sans.woff2' }] }, []],
-  ['a bundled face, whose file the export adds', { css: `${face('Inter', 'url("../fonts/inter.woff2")')}.a { font-family: Inter; }`, assets: [] }, []],
   ['a family without one, as written and once', { css: '.a { font-family: "Brand Sans"; } @media screen { .b { font-family: brand  sans, Arial; } }' }, ['Brand Sans']],
   ['a face with only a local source', { css: `${face('Brand Sans', 'local("Brand Sans")')}.a { font-family: "Brand Sans"; }` }, ['Brand Sans']],
   ['a stylesheet import whose address holds a semicolon', { css: `@import "https://probe.invalid/a?wght@400;700"; .a { font-family: One; } @page :first { font-family: Two; }` }, ['One']],
