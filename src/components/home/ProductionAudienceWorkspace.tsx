@@ -1058,7 +1058,7 @@ export default function ProductionAudienceWorkspace({
   const tallyRead = useRef(new Map<string, string>());
   const tallyKey = (r: AudienceRound) => `${r.revision}|${r.closedAt ?? 'open'}`;
   /** Each Word round's words per spelling, counted by the provider over every word (W1): the
-   *  message list is capped at a page on the server, so it is never counted for a cloud. */
+   *  message list never holds them (W9). */
   const [wordTallies, setWordTallies] = useState<Record<string, WordTally[]>>({});
   /** Which state of each Word round its words were read in; the live one is read on every change. */
   const wordsRead = useRef(new Map<string, string>());
@@ -2212,7 +2212,7 @@ export default function ProductionAudienceWorkspace({
       setNote(!result.ok && result.choose ? null : result.message);
       // One hidden, reworded or cleared while this press was writing found no row of it yet: read once
       // more, and follow it. When that read fails nothing approved is emptied. A question missing from
-      // the reading, which is capped, was cleared only if the round moved on too.
+      // the reading was cleared only if the round moved on too.
       if (result.ok && written.length) {
         const [again, after] = await Promise.all([backend.list().catch(() => null), latestRoundOf(q)]);
         if (again) {
