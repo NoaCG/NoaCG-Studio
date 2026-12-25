@@ -369,6 +369,15 @@ export class Own {
     await this.#keepLinks({ folder }, links);
   }
 
+  /** A graphic got another folder, and its table goes with it. Called inside that step. */
+  async moved(folder, from, to) {
+    const links = await this.#links({ folder });
+    if (!Object.hasOwn(links, from)) return;
+    links[to] = links[from];
+    delete links[from];
+    await this.#keepLinks({ folder }, links);
+  }
+
   // ── Templates, packages and earlier projects ──
 
   kits() { return KITS; }

@@ -501,3 +501,22 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   "Done". An answer whose last paragraph asks something, after which nothing was changed, now says that the agent
   waits for an answer: in the chat, above the picture, in the list and as a message. With a change it says "Done"
   and that there is a question. The agents are asked to choose small things themselves and to say what they chose.
+
+### Better graphics (27 December, begun on the 25th)
+
+- **Three versions.** A button beside the message asks for three versions of what the message describes. With no
+  words it is about the graphic on the picture. The person's own agent makes them as three ordinary graphics in
+  folders named `<name>-version-1` to `-3`, so nothing else is kept, and an agent that is asked in plain words
+  makes them in the same way. They stand together in the row of graphics, one is on the picture at a time, and
+  "Use this one" keeps it under the shared name and removes the others, as one step of undo. When they were made
+  of a graphic that was there, that one can be kept too. Add to Studio waits until one is chosen.
+- **Upright video.** The list at the name of a graphic makes one for upright video, 1080 by 1920, as a second
+  graphic with a layout of its own. Graphics of different shapes are not laid on top of each other.
+- **A production for each shape.** The picture of a production is as large as its largest graphic in each
+  direction, so an upright graphic would turn the output of a wide show into a square of 1920 by 1920. Add to Studio
+  therefore sends the shape that is on the picture, without the cues, folders and pins of the other one, and a
+  project remembers a production for each.
+- Tried with the real Claude Code: a lower third in three versions took under six minutes, and the three were different
+  ideas. A change after the choice went to the kept one, and the upright one was laid out anew in a minute and a
+  half. Found by it: the chat could say "Did not look again after its last change" when a NoaCG check had only
+  renewed the files while it took its pictures. Repaired.

@@ -406,6 +406,47 @@ test('a graphic is renamed, colored and removed by hand, and undo brings all of 
   assert.equal(read('strap', 'index.html'), page);
 });
 
+test('one of three versions is kept under the name they share, as one step of undo', async () => {
+  await open();
+  await answerAll(bench.send('A clock', [], true));
+  const heard = () => fs.readFileSync(path.join(root, 'memory.json'), 'utf8');
+  assert.match(heard(), /From Creator: the person wants three versions/);
+  const names = () => bench.graphics.map(({ name }) => name);
+  const all = ['clock-version-1', 'clock-version-2', 'clock-version-3'];
+  assert.deepEqual(names(), [...all, 'reporter', 'strap']);
+  const { graphics, entries } = await bench.view();
+  assert.deepEqual(graphics.map(({ version }) => version?.number), [1, 2, 3, undefined, undefined]);
+  assert.equal(entries.find(({ type }) => type === 'person').versions, true);
+  await bench.keepVersion('strap');
+  assert.match((await bench.view()).notice, /nothing to choose from/);
+  assert.equal(await bench.keepVersion('clock-version-2'), 'clock');
+  assert.deepEqual(names(), ['clock', 'reporter', 'strap']);
+  assert.equal(read('clock', 'index.html'), '<b>clock-version-2</b>');
+  assert.equal((await bench.view()).graphics.some(({ version }) => version), false);
+  await bench.undo();
+  assert.deepEqual(names(), [...all, 'reporter', 'strap']);
+  await bench.redo();
+  assert.deepEqual(names(), ['clock', 'reporter', 'strap']);
+  // The next message is an ordinary one, and the agent hears that the folders are others now.
+  await answerAll(bench.send('What is this job called?'));
+  assert.equal(heard().match(/wants three versions/g).length, 1);
+  assert.match(heard(), /files were changed/);
+});
+
+test('versions of a graphic that is there: the original can be kept too', async () => {
+  await open();
+  for (const number of [1, 2]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${number}`), { recursive: true });
+  fs.writeFileSync(path.join(project, 'strap-version-2', 'index.html'), PAGE.replace('<b id="f0">Maya</b>', '<b id="f0">Two</b>'));
+  await answerAll(bench.send('Hello'));
+  assert.deepEqual((await bench.view()).graphics.find(({ name }) => name === 'strap').version, { base: 'strap', number: 0, all: ['strap', 'strap-version-1', 'strap-version-2'] });
+  assert.equal(await bench.keepVersion('strap-version-2'), 'strap');
+  assert.match(read('strap', 'index.html'), /Two/);
+  await bench.undo();
+  assert.equal(await bench.keepVersion('strap'), 'strap');
+  assert.equal(read('strap', 'index.html'), PAGE);
+  assert.deepEqual(bench.graphics.map(({ name }) => name), ['reporter', 'strap']);
+});
+
 test('a project off the list keeps its folder, and is the same one when it is opened again', async () => {
   const id = await open();
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });

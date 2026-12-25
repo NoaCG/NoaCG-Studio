@@ -13,6 +13,7 @@ import { Own } from './own.mjs';
 import { Projects } from './projects.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
+import { versionsOf } from './versions.mjs';
 
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
 const TYPEFACES = ['Anton', 'Archivo', 'Bebas Neue', 'Big Shoulders', 'DM Sans', 'IBM Plex Sans', 'Inter', 'JetBrains Mono', 'Libre Franklin', 'Manrope', 'Oswald', 'Outfit', 'Playfair Display', 'Saira', 'Sora', 'Source Serif 4', 'Space Grotesk'];
@@ -100,7 +101,7 @@ export class Workbench {
       quiet: talk?.quiet ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
-      graphics: stage?.graphics ?? [],
+      graphics: this.#withVersions(),
       // Half written by an agent is no fault yet.
       cannot: idle ? stage.failed : [],
       ...await this.own.view(project),
@@ -109,6 +110,11 @@ export class Workbench {
       steps: steps.slice(0, now + 1).map(({ at }) => at),
       redo: idle && now >= 0 && now < steps.length - 1 ? steps[now + 1].label : null,
     };
+  }
+
+  #withVersions() {
+    const sets = versionsOf(this.graphics.map(({ name }) => name));
+    return this.graphics.map((one) => (sets.has(one.name) ? { ...one, version: sets.get(one.name) } : one));
   }
 
   /** Where agents work, or did since the person was there last. `work`: 'working', 'waiting' for an
@@ -423,8 +429,9 @@ export class Workbench {
   }
 
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
-   *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at */
-  async send(text, points = []) {
+   *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
+   *  @param {boolean} versions three versions to choose from */
+  async send(text, points = [], versions = false) {
     const open = this.#need();
     if (!this.#usable(open.agent)) throw new Error('No agent can be used yet.');
     if (!text.trim()) return;
@@ -434,7 +441,7 @@ export class Workbench {
       const material = this.own.take(open.project);
       open.taken = Promise.allSettled([open.taken, material]);
       await open.taken;
-      const message = { id: randomUUID(), text: text.trim(), points, material: await material };
+      const message = { id: randomUUID(), text: text.trim(), points, ...(versions && { versions }), material: await material };
       if (open.leaving) return this.#keep(open, message);
       if (open.talk.state !== 'idle' || open.sending) {
         // Written after a stop, it is what the person wants instead, so it goes first.
@@ -497,7 +504,7 @@ export class Workbench {
   }
 
   async #hand(open, message) {
-    const { text, points, material } = message;
+    const { text, points, versions, material } = message;
     const { talk, project } = open;
     const agent = this.#about(open.agent);
     open.notice = null;
@@ -514,7 +521,7 @@ export class Workbench {
       const brand = await this.own.brand(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
-      await talk.send(agent, text, { points, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#choices.auto, material, halted: open.halted });
+      await talk.send(agent, text, { points, versions, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#choices.auto, material, halted: open.halted });
       const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
       // An answer is the best proof. Antigravity's program does not tell it in another way.
       if (end === 'end_turn' && this.#signedIn[agent.id] !== 'key') this.#knowSignedIn(agent.id, true);
@@ -610,6 +617,42 @@ export class Workbench {
       await this.#keepOwed(open);
       if (open.owed.size) this.#planCheck(open);
     });
+  }
+
+  /** Keeps one version of a design, under the name that they share, and removes the others. Undo brings
+   *  them all back.
+   *  @returns {Promise<string>} the folder that it has then */
+  async keepVersion(graphic) {
+    this.#stopCheck();
+    let kept = graphic;
+    await this.#next(async (open) => {
+      const { history, stage, project } = open;
+      const from = this.#folder(graphic);
+      const set = versionsOf(this.graphics.map(({ name }) => name)).get(graphic);
+      if (!set) throw new Error('There is nothing to choose from any more.');
+      const { base, number, all } = set;
+      const { title } = this.graphics.find((one) => one.name === graphic);
+      // Their previews hold the folders open.
+      await stage.follow(this.graphics.map((one) => one.name).filter((name) => !all.includes(name)));
+      const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
+      try {
+        await history.turn({ label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
+          for (const name of all) if (name !== graphic) { await remove(name); await this.own.forget(project.folder, name); }
+          if (graphic === base) return;
+          // Copied: Windows refuses to rename a folder while any program still looks into it.
+          await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
+          await this.own.moved(project.folder, graphic, base);
+          await remove(graphic);
+          kept = base;
+        });
+      } finally { await this.#follow(open); }
+      // Its check was told of a folder that is gone, so it gets one of its own.
+      for (const name of all) open.owed.delete(name);
+      open.owed.add(kept);
+      await this.#keepOwed(open);
+      this.#planCheck(open);
+    });
+    return kept;
   }
 
   /** What can be edited by hand of an element. `text` is null when only the agent can change it. */

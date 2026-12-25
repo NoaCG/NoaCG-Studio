@@ -98,7 +98,24 @@ async function answer(sessionId, prompt) {
   fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text)]));
   const graphic = process.env.STAND_IN_GRAPHIC;
   const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
-  if (/^Make a lower third/.test(text) && graphic) {
+  if (prompt.some((part) => /the person wants three versions/.test(part.text))) {
+    // Slowly enough to see them come one after the other.
+    for (const [i, color] of ['#c81e4a', '#1e78c8', '#1ea05a'].entries()) {
+      const name = `clock-version-${i + 1}`;
+      await act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, false, () => {
+        if (graphic) fs.cpSync(graphic, path.join(project, name), { recursive: true });
+        else write(`${name}/index.html`, `<b>${name}</b>`)();
+        fs.mkdirSync(path.join(project, name, 'css'), { recursive: true });
+        fs.appendFileSync(path.join(project, name, 'css', 'template.css'), `\n:root { --accent: ${color}; }\n#f0 { color: ${color}; }\n`);
+        return [];
+      });
+      if (graphic) await new Promise((resolve) => { setTimeout(resolve, 700); });
+    }
+    talk('Three versions.');
+  } else if (/for upright video too/.test(text) && process.env.STAND_IN_UPRIGHT) {
+    await act(sessionId, { kind: 'edit', title: 'Edit upright', locations: [{ path: path.join(project, 'upright') }] }, false, () => { fs.cpSync(process.env.STAND_IN_UPRIGHT, path.join(project, 'upright'), { recursive: true }); return []; });
+    talk('Made it upright.');
+  } else if (/^Make a lower third/.test(text) && graphic) {
     await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, true, () => { fs.cpSync(graphic, path.join(project, 'lower-third'), { recursive: true }); return []; });
     await look(sessionId);
     talk('Made it.');
@@ -178,6 +195,12 @@ async function answer(sessionId, prompt) {
     update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'in_progress', ...check });
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: picture } }, false, OPENS['opens-text'][0]);
     update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
+  } else if (/^Look, and list the files/.test(text)) {
+    // The check writes every file anew while it takes its pictures, and an ordinary command ends after it.
+    await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    await act(sessionId, { ...noacg('validate'), name: 'mcp__noacg__noacg' }, false, () => { write('lower-third/css/template.css', 'b { color: pink }')(); return [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]; });
+    await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, false, () => []);
   } else if (/^Look under other names/.test(text)) {
     // The same files, but not as plain paths.
     const address = (file) => pathToFileURL(file).href;

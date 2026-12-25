@@ -19,9 +19,9 @@ const project = path.join(root, 'documents', 'Evening news');
 const strap = path.join(project, 'lower-third');
 const files = (folder) => fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).sort().map((file) => [path.relative(folder, file), fs.readFileSync(file, 'base64')]);
 
-async function graphic(name, label) {
+async function graphic(name, label, ...more) {
   const folder = path.join(root, 'ready', name);
-  for (const args of [['scaffold', '--type', 'lower-third', '--name', label, '--out', folder], ['validate', folder]]) {
+  for (const args of [['scaffold', '--type', 'lower-third', '--name', label, ...more, '--out', folder], ['validate', folder]]) {
     const { ok, output } = await noacg(args);
     assert.ok(ok, output);
   }
@@ -33,13 +33,75 @@ async function open() {
   app = await _electron.launch({
     executablePath: electron,
     args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), fileURLToPath(new URL('window-start.mjs', import.meta.url))],
-    env: { ...process.env, CREATOR_TEST: root, STAND_IN_GRAPHIC: path.join(root, 'ready', 'lower-third') },
+    env: { ...process.env, CREATOR_TEST: root, STAND_IN_GRAPHIC: path.join(root, 'ready', 'lower-third'), STAND_IN_UPRIGHT: path.join(root, 'ready', 'upright') },
   });
   window = await app.firstWindow();
   window.setDefaultTimeout(20_000);
   // A graphic can load while this test still copies its files, and it loads again after that. The window's
   // own scripts cannot be half there: without them nothing below works.
   window.on('pageerror', (error) => { if (error.message !== 'Unexpected end of input') throw error; });
+}
+/** Three versions of one design with one press, and one of them is kept. */
+async function versions() {
+  await window.keyboard.press('Escape');
+  const choose = window.locator('#strip .choose');
+  await window.click('#versions');
+  assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'true');
+  await see('6 versions asked');
+  await say('A clock for the show');
+  assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'false', 'it counts for one message');
+  await window.waitForSelector('#strip .set button:has-text("Version 2")');
+  assert.equal(await choose.count(), 0, 'nothing is chosen while they are being made');
+  await until(async () => (await view()).state, 'idle');
+  await until(() => window.locator('#strip .set button').count(), 4);
+  await window.waitForSelector('#talk .person:has-text("3 versions"):has-text("A clock for the show")');
+  await window.waitForSelector('#talk .done:has-text("Version 1, Version 2, and Version 3")');
+  await until(() => window.locator('#strip .set img').count(), 3);
+  await window.click('#strip .set button:has-text("Version 2")');
+  const color = () => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).color);
+  await until(color, 'rgb(30, 120, 200)');
+  // Only one of them can be on air at a time.
+  await window.waitForSelector('#strip .all:has-text("Both together")');
+  await see('6a versions');
+  // They are not put in a production before one is chosen.
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan:has-text("Choose one of the versions first")');
+  await window.keyboard.press('Escape');
+  await choose.click();
+  await until(() => window.locator('#strip .set').count(), 0);
+  await until(async () => (await view()).graphics.filter(({ name }) => name.startsWith('clock')).map(({ name }) => name).join(), 'clock');
+  await until(color, 'rgb(30, 120, 200)');
+  await until(() => window.textContent('#which').then((text) => text.length > 0), true);
+  await see('6b chosen');
+  // One step of undo brings all of them back.
+  await window.click('#undo');
+  await until(() => window.locator('#strip .set button[aria-pressed]').count(), 3);
+  assert.equal(fs.existsSync(path.join(project, 'clock')), false);
+  await window.click('#redo');
+  await until(() => window.locator('#strip .set').count(), 0);
+}
+
+/** The same graphic once more for upright video, with a production of its own. */
+async function upright() {
+  await until(async () => (await view()).state, 'idle');
+  await window.click('#strip button:has-text("Reporter")');
+  await window.click('#which');
+  await see('7 upright asked');
+  await window.click('#upright');
+  await window.waitForSelector('#talk .person:has-text("Make “Reporter” for upright video too, as a second graphic.")');
+  await window.waitForSelector('#strip button:has-text("Reporter upright")');
+  await until(async () => (await view()).state, 'idle');
+  await until(() => window.getAttribute('#strip button:has-text("Reporter upright")', 'aria-pressed'), 'true');
+  await until(() => window.locator('#picture').evaluate(({ clientWidth, clientHeight }) => Math.round(clientWidth * 16 / clientHeight)), 9);
+  // The wide ones cannot lie on top of it.
+  assert.equal(await window.locator('#strip .all').count(), 0);
+  await window.waitForTimeout(3000);
+  await see('7a upright');
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan :text("Only the upright graphics")');
+  assert.match(await window.inputValue('#production'), / upright$/);
+  await see('7b upright to studio');
+  await window.keyboard.press('Escape');
 }
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
@@ -262,7 +324,7 @@ async function own() {
 
 try {
   if (pictures) fs.mkdirSync(pictures, { recursive: true });
-  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter')]);
+  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter'), graphic('upright', 'Reporter upright', '--resolution', '1080x1920')]);
   const part = (...name) => fs.readFileSync(path.join(reporter, ...name), 'utf8');
   const id = '0008065d-8af7-42e6-a51c-0da2ff6ffb4e';
   fs.mkdirSync(path.join(root, 'old', id), { recursive: true });
@@ -636,6 +698,8 @@ try {
   await window.keyboard.press('Escape');
   await studio();
   await own();
+  await versions();
+  await upright();
   assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);
   await app.close();

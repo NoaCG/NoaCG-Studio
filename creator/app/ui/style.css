@@ -111,6 +111,8 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 .chip { border: 0; border-radius: 7px; padding: 4px 8px; background: var(--raised); color: var(--mid); font-size: 12.5px; min-width: 0; }
 .chip { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; display: block; }
 #style { display: inline-flex; flex: 0 3 auto; justify-content: flex-start; min-width: 31px; }
+#versions { display: inline-flex; flex: none; }
+#versions[aria-pressed=true] { background: var(--amber-ground); color: var(--amber); }
 #nobody { background: var(--amber-ground); color: var(--amber); }
 #style span { overflow: hidden; text-overflow: ellipsis; }
 #write #agent { min-width: 62px; }
@@ -160,8 +162,10 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #stop svg { fill: currentColor; }
 
 #canvas { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 14px 20px 18px; position: relative; }
-#strip { flex: none; display: flex; gap: 14px; overflow-x: auto; padding: 3px; margin: -3px; }
+#strip { flex: none; display: flex; align-items: center; gap: 14px; overflow: auto hidden; padding: 3px; margin: -3px; }
 #strip button { flex: none; width: 138px; padding: 0; border: 0; border-radius: 7px; flex-direction: column; align-items: stretch; gap: 5px; color: var(--dim); font-size: 12.5px; font-weight: 400; }
+#strip .set { flex: none; display: flex; align-items: flex-start; gap: 10px; padding: 5px; border-radius: 10px; background: var(--raised); }
+#strip .choose { width: auto; color: #1a1204; align-self: center; padding: 7px 14px; font-weight: 600; font-size: 13px; }
 #strip .all { width: auto; align-self: center; padding: 6px 12px; border: 1px solid var(--edge); }
 #strip .all[aria-pressed=true] { border-color: var(--amber); }
 #strip span { overflow: hidden; text-overflow: ellipsis; text-align: left; }

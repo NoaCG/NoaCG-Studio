@@ -12,6 +12,7 @@ import { formsOf, madeAt, madePicture, namedFiles, savedPicture, takenPicture } 
 import { commandOf } from './policy.mjs';
 import { styleNote } from './style.mjs';
 import { plainly, warning } from './trouble.mjs';
+import { HOW, NOTE } from './versions.mjs';
 
 /** How often the words of an agent are kept while it works. */
 const SAVE_AFTER = 3000;
@@ -30,12 +31,13 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Take the time that good work needs. Before you hand over something new, judge it as the art director of the show would: on air at full size, half way in, half way out, in every state, with very short and very long texts. Correct what you would not put on air, and look again.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
 - The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Add to Studio" in this window. The noacg command is not signed in here on purpose, so do not try to.
-- The way to air, when the person needs it: "Add to Studio" at the top of this window, sign in, name the production, then "Open ... in Studio" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated with "Add to Studio" too. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it.
+- The way to air, when the person needs it: "Add to Studio" at the top of this window, sign in, name the production, then "Open ... in Studio" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated with "Add to Studio" too. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it. Upright graphics go to a production of their own, beside the one with the wide graphics.
 - You may use everything your own program offers, such as its image model and the web, whenever the graphic gets better by it. The "picture" command of the "noacg" tool puts a picture into a graphic.
 - Everything is set up. Do not run setup, "doctor", "whoami", "login" or "profile", whatever the docs say. When the person asks for one, answer only that this window does not need it.
 - The person tries a graphic with the buttons under its picture: Play, Stop, Update and Next. Call them that.
 - When a detail is missing, choose what fits the show and say what you chose. Ask only when a wrong guess would waste the work.
-- Make every graphic at 1920 by 1080, and do not ask about it: on air it scales itself to 720p, 4K and any other size of that shape. Another shape, such as upright video for phones, needs a layout of its own: make it as a second graphic when it is asked for.
+- Make every graphic at 1920 by 1080, and do not ask about it: on air it scales itself to 720p, 4K and any other size of that shape. Another shape, such as upright video for phones, needs a layout of its own: make it as a second graphic when it is asked for. Upright is 1080 by 1920: write that into the "noacg-project-format" line of its page before you design it. Keep the look of the first one, but lay it out anew for a phone that is held upright: larger type, and nothing important at the very top, at the very bottom or at the right edge, where the apps put their own buttons. Say "upright" in its title.
+- When the person asks for several versions to choose from: ${HOW}
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
 /** An error whose words are already plain. */
@@ -183,6 +185,7 @@ export class Conversation {
   /** Sends one message. Everything that happens until the graphics are checked is one step of undo.
    *  @param {object} about
    *  @param {{ graphic: string, selector: string, text: string }[]} [about.points] what the person points at
+   *  @param {boolean} [about.versions] three versions to choose from
    *  @param {string} [about.model] one of the agent's own, when it is known
    *  @param {boolean} [about.auto] the agent reviews its own steps, instead of asking about each
    *  @param {{ look: string, motion: string }} [about.style] how strong it should look and move
@@ -230,13 +233,13 @@ export class Conversation {
   }
 
   async #send(agent, text, about) {
-    const { points = [], material, halted = false } = about;
+    const { points = [], versions, material, halted = false } = about;
     this.#begin();
     if (halted) await this.stop();
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
-    const said = { type: 'person', text, ...(points.length && { points }), ...(material?.names.length && { given: material.names }) };
+    const said = { type: 'person', text, ...(points.length && { points }), ...(versions && { versions }), ...(material?.names.length && { given: material.names }) };
     let told = false;
     try {
       const noticed = await this.history.notice();
@@ -303,7 +306,7 @@ export class Conversation {
     await this.#session?.close();
   }
 
-  async #work(agent, text, { points = [], style, unchecked = [], model, auto, material }) {
+  async #work(agent, text, { points = [], versions, style, unchecked = [], model, auto, material }) {
     const start = touched(this.project);
     const session = await this.#ready(agent, auto);
     if (session && !this.stopped) await this.#paying(agent, session);
@@ -311,7 +314,7 @@ export class Conversation {
       try { await session.useModel(model); } catch (error) { this.#trouble(agent, error); }
     }
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}:\n${points.map((one) => `- in the folder "${one.graphic}": ${one.selector}${one.text ? `, which shows ${JSON.stringify(one.text)}` : ''}`).join('\n')}`;
-    const news = [await this.#news(agent, material?.first), at, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
+    const news = [await this.#news(agent, material?.first), at, versions && NOTE, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
     this.#looks = new Looks(this.project, this.#looks);
     this.#files = start;
     this.#said = 0;
@@ -528,7 +531,8 @@ export class Conversation {
       const at = performance.timeOrigin + performance.now();
       // Opening a file or a picture changes nothing. When files differ then, a NoaCG command that runs
       // beside it is writing them.
-      const reads = event.call.picture || ['read', 'search'].includes(event.call.kind);
+      // A NoaCG command itself is asked for the files: what it wrote is not the change of the next call.
+      const reads = !event.call.byNoacg && (event.call.picture || ['read', 'search'].includes(event.call.kind));
       const now = reads ? this.#files : touched(this.project);
       const changed = reads ? [] : changedBy(event.call, this.project, this.#session?.checking, this.#files, now);
       this.#files = now;

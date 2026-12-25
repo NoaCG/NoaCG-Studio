@@ -68,7 +68,14 @@ const signInButton = (id, how = 'quiet') => make('button', { class: how, disable
 
 // ── Chat ──
 
-const titleOf = (name) => view.graphics.find((one) => one.name === name)?.title ?? name;
+const labelOf = (number) => (number ? `Version ${number}` : 'Original');
+const titleOf = (name) => {
+  const one = view.graphics.find((graphic) => graphic.name === name);
+  if (one) return one.version ? labelOf(one.version.number) : one.title;
+  // One that was not chosen.
+  const number = /-version-(\d+)$/.exec(name)?.[1];
+  return number ? labelOf(number) : name;
+};
 const listOf = (names) => new Intl.ListFormat('en').format(names);
 const agentName = (id) => view.agents.find((one) => one.id === id)?.name ?? 'The agent';
 const did = (path, text, how = '') => make('div', { class: `did ${how === true ? 'bad' : how}` }, icon(path), make('span', {}, text));
@@ -199,11 +206,11 @@ function trouble(entry, _open, last) {
     last && view.state === 'idle' && make('div', { class: 'row' },
       entry.kind === 'sign-in' && (signing === entry.agent ? make('span', { class: 'did' }, GO_ON) : since.get(entry.agent) > entry.at ? did(CHECK, 'Signed in now', 'good') : signInButton(entry.agent, 'first')),
       entry.kind === 'long' && make('button', { class: 'first', onclick: () => act('fresh') }, 'New conversation'),
-      entry.kind && again && make('button', { onclick: () => act('send', again.text, again.points) }, 'Try again')));
+      entry.kind && again && make('button', { onclick: () => act('send', again.text, again.points, again.versions) }, 'Try again')));
 }
 
 const DRAW = {
-  person: (entry) => make('div', { class: 'person' }, entry.points && make('small', {}, entry.points.map((one) => one.text || titleOf(one.graphic)).join(', ')), entry.given && make('small', {}, entry.given.join(', ')), entry.text),
+  person: (entry) => make('div', { class: 'person' }, entry.points && make('small', {}, entry.points.map((one) => one.text || titleOf(one.graphic)).join(', ')), entry.given && make('small', {}, entry.given.join(', ')), entry.versions && make('small', {}, '3 versions'), entry.text),
   agent: (entry) => make('div', { class: 'agent' }, formatted(entry.text)),
   question: (entry, open) => make('div', { class: open ? 'question open' : 'question' },
     open && make('strong', {}, 'Waiting for your answer'),
@@ -309,14 +316,15 @@ function drawTalk() {
   }
   while (talk.children[place]) talk.children[place].remove();
   // What is written while the agent works. After a stop it waits until the person sends it.
-  for (const { id, text, material } of view.later) {
+  for (const { id, text, material, versions } of view.later) {
     const back = async () => {
       const was = await act('back', id);
       if (was) by('message').value = [was, by('message').value].filter(Boolean).join('\n');
+      if (was && versions) wantVersions(true);
       return was;
     };
     talk.append(make('div', { class: 'person later' }, make('button', { title: 'Take it back', ariaLabel: 'Take it back', onclick: back }, '×'),
-      view.state === 'idle' && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), text));
+      view.state === 'idle' && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), versions && make('small', {}, '3 versions'), text));
   }
   if (atEnd) talk.scrollTop = talk.scrollHeight;
 }
@@ -326,6 +334,12 @@ function drawTalk() {
 const frames = new Map(); // by graphic: { element, src, origin, ready }
 const panels = new Map();
 const current = () => view?.graphics.find((one) => one.name === shown) ?? null;
+/** The graphics that can be on air at the same time: of one shape, and one of the versions of each design. */
+const layers = () => {
+  const { width, height } = current() ?? {};
+  const used = view.graphics.filter((one) => one.width === width && one.height === height);
+  return used.filter(({ name, version }) => !version || name === (version.all.includes(shown) ? shown : used.find((one) => version.all.includes(one.name)).name));
+};
 
 /** Keeps one frame for each wanted page. A page whose address changed loads again in its frame. */
 function keep(host, kept, wanted) {
@@ -373,21 +387,30 @@ function drawPicture() {
   }
   seen = names;
   if (!graphics.some((one) => one.name === shown)) { shown = graphics[0]?.name ?? null; select(null); }
-  if (graphics.length < 2) together = false;
   const graphic = current();
+  const layered = graphic ? layers() : [];
+  if (layered.length < 2) together = false;
   by('empty').hidden = Boolean(graphic);
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
   const { cannot } = view;
   by('strip').hidden = !graphic && !cannot.length;
-  if (fresh('strip', !together && shown, together, graphics, cannot)) {
-    by('strip').replaceChildren(...(graphics.length + cannot.length < 2 ? [] : [
-      ...graphics.map((one) => tile(one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; select(null); draw(); })),
-    ]), ...cannot.map(broken), ...(graphics.length < 2 ? [] : [
+  if (fresh('strip', !together && shown, together, graphics, cannot, view.state)) {
+    const pictured = (one) => tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; select(null); draw(); });
+    by('strip').replaceChildren(...(graphics.length + cannot.length < 2 ? [] : graphics.flatMap((one) => {
+      if (!one.version) return [pictured(one)];
+      // The versions of one design stand together, in the place of the first.
+      const set = one.version.all.map((name) => graphics.find((other) => other.name === name)).filter(Boolean);
+      if (set[0] !== one) return [];
+      const chosen = set.find(({ name }) => name === shown);
+      return [make('div', { class: 'set', role: 'group', ariaLabel: `Versions of ${one.title}` }, set.map(pictured),
+        // Not before all of them are there.
+        chosen && !together && view.state === 'idle' && make('button', { class: 'first choose', title: 'Keeps this one and removes the others. Undo brings them back', onclick: () => choose(chosen.name) }, 'Use this one'))];
+    })), ...cannot.map(broken), ...(layered.length < 2 ? [] : [
       // Without a picture, so that it does not look like one more graphic.
-      make('button', { class: 'all', ariaPressed: String(together), onclick: () => { together = true; select(null); draw(); } }, graphics.length === 2 ? 'Both together' : `All ${graphics.length} together`),
+      make('button', { class: 'all', ariaPressed: String(together), onclick: () => { together = true; select(null); draw(); } }, layered.length === 2 ? 'Both together' : `All ${layered.length} together`),
     ]));
   }
-  const drawn = together ? graphics : graphics.filter((one) => one === graphic);
+  const drawn = together ? layered : graphics.filter((one) => one === graphic);
   // The part after the question mark only makes the frame load again when files changed.
   keep(by('picture'), frames, drawn.map((one) => ({ ...one, src: `${one.origin}/${encodeURIComponent(one.entry)}?v=${one.stamp}` })));
   keep(by('panels'), panels, drawn.filter((one) => one.panel).map((one) => ({ ...one, src: `${one.origin}/controlpanel.html?v=${one.panelStamp}` })));
@@ -397,6 +420,13 @@ function drawPicture() {
   by('whose').textContent = graphic?.title ?? '';
   by('glass').hidden = !together;
   fit();
+}
+
+async function choose(name) {
+  const kept = await act('keepversion', name);
+  if (!kept || !view.graphics.some((one) => one.name === kept)) return;
+  shown = kept;
+  draw();
 }
 
 function roomForPanel() {
@@ -471,10 +501,10 @@ by('glass').addEventListener('pointermove', (event) => {
   dragged = true;
   void drag(box, false);
 });
-by('glass').addEventListener('pointerup', (event) => { if (from && dragged) void drag(boxTo(event), view.graphics.map((one) => one.name)); from = null; });
+by('glass').addEventListener('pointerup', (event) => { if (from && dragged) void drag(boxTo(event), layers().map((one) => one.name)); from = null; });
 by('glass').addEventListener('click', async ({ offsetX, offsetY }) => {
   if (dragged) return;
-  const name = await act('click', view.graphics.map((one) => one.name).reverse(), offsetX / scale, offsetY / scale);
+  const name = await act('click', layers().map((one) => one.name).reverse(), offsetX / scale, offsetY / scale);
   if (!name) { points = []; return select(null); }
   if (name !== shown) { shown = name; draw(); }
 });
@@ -638,9 +668,10 @@ by('who').addEventListener('toggle', ({ newState }) => { if (newState === 'open'
 
 // ── Names, and taking away ──
 
-let naming = null; // { rename, remove }
-function openAbout(button, name, remove, title, rename, take) {
-  naming = { rename, take };
+let naming = null; // { rename, remove, upright }
+function openAbout(button, name, remove, title, rename, take, upright = null) {
+  naming = { rename, take, upright };
+  by('upright').hidden = !upright;
   by('called').value = name;
   by('remove').textContent = remove;
   by('remove').title = title;
@@ -652,9 +683,12 @@ function openAbout(button, name, remove, title, rename, take) {
 by('about').addEventListener('submit', (event) => { event.preventDefault(); by('about').hidePopover(); if (by('called').value.trim()) void naming.rename(by('called').value.trim()); });
 by('remove').addEventListener('click', () => { by('about').hidePopover(); void naming.take(); });
 by('which').addEventListener('click', () => {
-  const { name, title } = current();
-  openAbout(by('which'), title, 'Remove', 'Undo brings it back', (next) => act('rename', name, next), () => act('remove', name));
+  const { name, title, width, height, version } = current();
+  openAbout(by('which'), title, 'Remove', 'Undo brings it back', (next) => act('rename', name, next), () => act('remove', name),
+    // One of several versions is chosen first.
+    width > height && !version && view.agent && (() => act('send', `Make “${title}” for upright video too, as a second graphic.`)));
 });
+by('upright').addEventListener('click', () => { by('about').hidePopover(); void naming.upright(); });
 
 // ── The rest ──
 
@@ -748,6 +782,7 @@ creator.onView((next) => {
     ({ shown, together } = project && project === left?.id ? left : { shown: null, together: false });
     selected = null;
     points = [];
+    wantVersions(false);
     about = null;
     seen = null;
     brought = undefined;
@@ -763,15 +798,27 @@ new ResizeObserver(fit).observe(by('room'));
 /** The first thing to do on each screen is to write: a message, or the name of a project. */
 const begin = () => by(project ? 'message' : 'name').focus();
 
+/** Whether the next message asks for three versions. It counts for one message. */
+let versions = false;
+function wantVersions(on) {
+  versions = on;
+  by('versions').ariaPressed = String(on);
+  by('versions').querySelector('span').hidden = !on;
+}
+by('versions').addEventListener('click', () => { wantVersions(!versions); by('message').focus(); });
+
 const send = async () => {
-  const text = by('message').value;
-  if (!text.trim()) return;
+  // With only the button pressed it is about the graphic on the picture.
+  const text = by('message').value.trim() ? by('message').value : versions && current() ? `Make versions of “${current().title}”.` : '';
+  if (!text) return;
   if (!view.agent) return void told(async () => { throw new Error('No agent is ready yet.'); });
   by('message').value = '';
+  const three = versions;
+  wantVersions(false);
   by('talk').scrollTop = by('talk').scrollHeight;
-  const sent = await act('send', text, [...points, selected].filter(Boolean).map((one) => ({ graphic: one.graphic, selector: one.selector, text: one.text })));
+  const sent = await act('send', text, [...points, selected].filter(Boolean).map((one) => ({ graphic: one.graphic, selector: one.selector, text: one.text })), three);
   // It was refused before it was sent: the words are not lost.
-  if (sent !== true && !by('message').value) by('message').value = text;
+  if (sent !== true && !by('message').value) { by('message').value = text; wantVersions(three); }
 };
 // A press beside the text is meant for the text.
 by('write').addEventListener('mousedown', (event) => { if (event.target.closest('button, select, textarea')) return; event.preventDefault(); by('message').focus(); });

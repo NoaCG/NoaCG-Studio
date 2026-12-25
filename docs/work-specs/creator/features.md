@@ -18,6 +18,7 @@ the plan until this comparison.
 | The agent tests long, empty and multilingual text and presses every action, two repair rounds, a fresh reviewer | 4 |
 | Spreadsheets, refresh, brand, logo, reference, template, whole kit, interview, projects from earlier versions, Transcribe | 5 |
 | Add to Studio with a summary, off air, update or add as new; large media; Export OGraf | 6 |
+| Three versions of a design with one press, and one press to keep one; a second graphic for upright video | 3 |
 | Signed installer, clean computers, twenty briefs for each agent | 7 |
 | Dashboards as a prototype | 8 |
 
@@ -69,8 +70,6 @@ the plan until this comparison.
 - Pictures that NoaCG would pay for, for people whose agent has no image model.
 - Layered pictures from Google's image model, as an optional way to start a look. See "Drawings in
   layers" below.
-- Several versions of a design to step through and choose from, as in Gui. Until then the agent can make
-  them as separate graphics.
 - "Undo to here" on an older message, as in Gui. The steps for it are already kept.
 - A card for Creator on the wizard page.
 

@@ -59,6 +59,24 @@ export function moved(rundown, from, to) {
   return { ...rundown, cues };
 }
 
+/** The rundown for a part of the graphics: without the cues of the others, which go to another production.
+ *  @param {string[]} apart the titles of the others */
+export function besides(rundown, apart = []) {
+  if (!rundown || !apart.length) return rundown;
+  const others = (cue) => apart.includes(cue.graphic);
+  const labels = new Set(rundown.cues.filter((cue) => !others(cue)).map(({ label }) => label));
+  const gone = new Set(rundown.cues.filter(others).map(({ label }) => label).filter((label) => !labels.has(label)));
+  // A folder that held nothing else goes too, and what is pinned with it.
+  const empty = new Set((rundown.folders ?? []).filter(({ cues }) => cues?.length && cues.every((label) => gone.has(label))).map(({ name }) => name));
+  return {
+    ...rundown,
+    cues: rundown.cues.filter((cue) => !others(cue)),
+    ...(rundown.folders && { folders: rundown.folders.filter(({ name }) => !empty.has(name)).map((one) => ({ ...one, ...(one.cues && { cues: one.cues.filter((label) => !gone.has(label)) }) })) }),
+    ...(rundown.pins && { pins: rundown.pins.filter(({ cue, folder }) => !gone.has(cue) && !empty.has(folder)) }),
+    ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).filter(([title]) => !apart.includes(title))) }),
+  };
+}
+
 /** Whether the files have room. A plan that says nothing about it is not in the way: Studio refuses too. */
 const fits = (storage) => !storage?.adds || storage.used + storage.adds <= storage.limit;
 
@@ -131,6 +149,7 @@ export class Studio {
    * @param {object} what
    * @param {string} what.project the project's folder
    * @param {string[]} what.graphics the graphics' folders in it, in order
+   * @param {string[]} [what.apart] the titles of the project's other graphics
    * @param {string} what.production a new name, or the name or id of one that is there
    * @param {'update' | 'add'} [what.repeat] for graphics that are there already
    * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], error?: string, reason?: string }>}
@@ -163,7 +182,7 @@ export class Studio {
   }
 
   async #planOf({ what, copy }) {
-    const rundown = await readRundown(copy);
+    const rundown = besides(await readRundown(copy), what.apart);
     let result = await this.#save(what, copy, rundown, ['--plan', '--no-bench']);
     const leftOut = result.plan?.onlyForNew ?? [];
     if (leftOut.length) result = await this.#save(what, copy, without(rundown, leftOut), ['--plan', '--no-bench']);
@@ -227,7 +246,7 @@ export class Studio {
       if (turn === this.#asked) this.#shown = { what: target, copy, had, id: next.id, told: again };
       return { ok: false, error: CHANGED, next };
     }
-    const { ok, production, error, reason, updated = [], leftOut = [] } = await this.#save(target, copy, without(await readRundown(copy), told.leftOut), [], onLine);
+    const { ok, production, error, reason, updated = [], leftOut = [] } = await this.#save(target, copy, without(besides(await readRundown(copy), what.apart), told.leftOut), [], onLine);
     if (this.#shown === shown) this.#shown = null;
     await gone(copy);
     if (!ok) return { ok: false, error, reason };

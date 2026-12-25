@@ -4,8 +4,14 @@ import path from 'node:path';
 import { noacg } from '../src/check.mjs';
 import { moved, readRundown, Studio, writeRundown } from '../src/studio.mjs';
 
-/** The page of the production that a project was added to. */
-const pageOf = (project) => (/^https?:\/\//.test(project?.page) ? project.page : null);
+/** Upright graphics have a production of their own: one production has one picture, and that would become
+ *  a square as large as both. So a project remembers up to two. */
+const isUpright = ({ width, height }) => height > width;
+/** Where the graphics of one shape went last. */
+const wentTo = (project, upright) => (upright ? project?.upright : project) ?? {};
+const pageOf = (project, upright) => { const { page } = wentTo(project, upright); return /^https?:\/\//.test(page) ? page : null; };
+const inStudio = (project, upright) => (pageOf(project, upright) ? { production: wentTo(project, upright).production } : null);
+const cuesOf = async (bench) => await readRundown(bench.project.folder) ?? { cues: bench.graphics.map(({ title }) => ({ graphic: title, label: title })) };
 
 /**
  * @param {object} parts
@@ -27,11 +33,13 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
   let page = null;
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => bench.graphic(String(name)).folder;
-  const what = ({ graphics, production, repeat }) => ({
+  const apart = (upright) => bench.graphics.filter((one) => isUpright(one) !== upright).map(({ title }) => title);
+  const what = ({ graphics, production, repeat }, upright) => ({
     project: bench.project.folder,
     // Named from the project's folder: one can be that folder itself, or lie deeper in it.
     graphics: graphics.map((name) => folderOf(name) && String(name)),
     production: String(production).trim(),
+    ...(apart(upright).length && { apart: apart(upright) }),
     ...(repeat === 'update' || repeat === 'add' ? { repeat } : {}),
   });
   const write = async (name, graphics, args) => {
@@ -44,41 +52,49 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
   };
   return {
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able, inStudio: pageOf(bench.project) && { production: bench.project.production } }),
+    also: () => ({ studio: able, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
     actions: {
       account: () => studio.account(),
       signinstudio: () => studio.signIn((address) => { page = address; }).finally(() => { page = null; }),
       /** The page of the sign-in once more, for a browser that did not open or was closed. */
       signinpage: () => (page ? open(page) : undefined),
-      /** Where the graphics of this project went last. */
-      production: () => bench.project?.production ?? null,
-      /** Puts one cue in another place, as one step of undo. */
-      cue: (from, to) => bench.step('Order of the cues', async ({ project }) => {
-        const rundown = await readRundown(project.folder) ?? { cues: bench.graphics.map(({ title }) => ({ graphic: title, label: title })) };
-        await writeRundown(project.folder, moved(rundown, Number(from), Number(to)));
+      /** Where the graphics of this shape went last. */
+      production: (upright) => wentTo(bench.project, upright === true).production ?? null,
+      /** Puts one cue in another place, as one step of undo. The places are those of one shape. */
+      cue: (from, to, upright) => bench.step('Order of the cues', async ({ project }) => {
+        const rundown = await cuesOf(bench);
+        const others = apart(upright === true);
+        const places = rundown.cues.flatMap((cue, i) => (others.includes(cue.graphic) ? [] : [i]));
+        await writeRundown(project.folder, moved(rundown, places[Number(from)], places[Number(to)]));
         return [];
       }),
       /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add' }} asked */
       plan: async (asked) => {
-        planned = bench.project.id;
-        return studio.plan(what(asked));
+        const shapes = new Set(asked.graphics.map((name) => folderOf(name) && isUpright(bench.graphics.find((one) => one.name === name))));
+        if (shapes.size > 1) throw new Error('Upright graphics go to a production of their own.');
+        const [upright] = shapes;
+        const wanted = what(asked, upright);
+        if (wanted.production === wentTo(bench.project, !upright).production) return { id: null, leftOut: [], ask: false, lost: [], error: `“${wanted.production}” holds the ${upright ? 'wide' : 'upright'} graphics. Name another production for these.` };
+        planned = { id: bench.project.id, upright };
+        return studio.plan(wanted);
       },
       /** What was planned, and only that: anything else has to be planned first.
        *  @param {string} plan the id of the plan that the person sees */
       addtostudio: async (plan) => {
-        const id = planned;
+        const { id, upright } = planned ?? {};
         if (!id || id !== bench.project?.id) throw new Error('Look at what will be added first.');
         const result = await studio.add(String(plan));
         if (result.ok) {
-          const went = { production: result.production, page: result.url };
+          const to = { production: result.production, page: result.url };
+          const went = upright ? { upright: to } : to;
           // It takes a while, and another project can be open by now.
           await (bench.project?.id === id ? bench.remember(went) : bench.projects.update(id, went));
           onChange();
         }
         return result;
       },
-      /** The production where the graphics of this project went last. */
-      openstudio: () => (pageOf(bench.project) ? open(pageOf(bench.project)) : undefined),
+      /** The production where the graphics of this shape went last. */
+      openstudio: (upright) => (pageOf(bench.project, upright === true) ? open(pageOf(bench.project, upright === true)) : undefined),
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
       /** All the graphics in one file for NoaCG Studio. */

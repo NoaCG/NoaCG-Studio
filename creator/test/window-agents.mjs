@@ -44,12 +44,15 @@ const last = async (type) => (await view()).entries.findLast((one) => one.type =
 let questions = 0;
 const name = `Agent trial ${id} ${new Date().toISOString().slice(11, 16).replace(':', '')}`;
 /** Sends a message and waits for its end. A question waits for the answer of whoever runs this. */
-async function say(title, text, { minutes = 20, during } = {}) {
+async function say(title, text, { minutes = 20, during, press } = {}) {
   const first = (await view()).entries.length;
   const start = Date.now();
   const asked = questions;
-  await window.fill('#message', text);
-  await window.press('#message', 'Enter');
+  if (press) await press();
+  else {
+    await window.fill('#message', text);
+    await window.press('#message', 'Enter');
+  }
   await wait(2);
   let stopped = during?.();
   for (const known = new Set(); ;) {
@@ -152,6 +155,26 @@ try {
   await wait(4);
   note(`- ${pressedStop ? 'After' : 'Not pressed:'} Undo of "${undo}": ${(await view()).graphics.map((one) => one.name).join(', ')} (picture: ${await see('after Undo')})`);
   await say('the next message', 'Which graphics are in this project? Answer in one line.', { minutes: 5 });
+
+  note('\n## Three versions, and upright video');
+  await window.click('#versions');
+  await say('three versions', 'A lower third for an esports evening: player name and team.', { minutes: 30 });
+  const made = (await view()).graphics.filter((one) => one.version);
+  note(`- Versions: ${made.map((one) => `${one.name} "${one.title}"`).join(', ') || 'none'}`);
+  for (const { version } of made) {
+    await window.click(`#strip .set button:nth-of-type(${version.all.indexOf(made.find((one) => one.version.number === version.number).name) + 1})`);
+    await wait(4);
+    note(`  picture: ${await see(`version ${version.number}`)}`);
+  }
+  if (made.length > 1) {
+    await window.click('#strip .set button:nth-of-type(2)');
+    await window.click('#strip .choose');
+    await wait(8);
+    note(`- After "Use this one" at the second: ${(await view()).graphics.map((one) => one.name).join(', ')} (picture: ${await see('one version kept')})`);
+    await say('a change of the kept one', 'Make the player name a little larger.', { minutes: 10 });
+    await say('upright', '', { press: async () => { await window.click('#which'); await window.click('#upright'); } });
+    note(`- Sizes: ${(await view()).graphics.map((one) => `${one.name} ${one.width}x${one.height}`).join(', ')}`);
+  } else note('- There was nothing to choose from. The rest is NOT TRIED.');
 
   await window.click('#settings');
   await wait(3);

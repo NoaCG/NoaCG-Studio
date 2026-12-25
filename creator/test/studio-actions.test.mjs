@@ -54,7 +54,7 @@ test('the button is there only when the command can plan, and the exports go whe
   const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
   const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, inStudio: null }, { studio: true, inStudio: null }, 1]);
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, inStudio: null, uprightInStudio: null }, { studio: true, inStudio: null, uprightInStudio: null }, 1]);
   await now.actions.ograf('strap');
   await now.actions.pack();
   assert.deepEqual(run.slice(2), [
@@ -79,4 +79,27 @@ test('a graphic that is the project itself or lies deeper in it is found, and it
   done();
   await adding;
   assert.deepEqual([kept, own.project.production], [[['one', { production: 'News', page: 'https://noacg.studio' }]], undefined]);
+});
+
+test('wide and upright graphics go to a production each', async () => {
+  const shapes = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-shapes-'));
+  after(() => fs.rmSync(shapes, { recursive: true, force: true }));
+  const asked = [];
+  const own = { ...bench, project: { id: 'two', name: 'Evening', folder: shapes, production: 'News', page: 'https://noacg.studio/1' }, graphics: [{ name: 'strap', title: 'Strap', width: 1920, height: 1080 }, { name: 'tall', title: 'Strap upright', width: 1080, height: 1920 }, { name: 'clock', title: 'Clock', width: 1920, height: 1080 }] };
+  own.step = (label, work) => work({ project: own.project });
+  own.remember = async (change) => { Object.assign(own.project, change); };
+  const studio = { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, add: async () => ({ ok: true, production: 'Phones', url: 'https://noacg.studio/2' }) };
+  const { actions, also } = studioActions({ ...rest, bench: own, studio });
+  await assert.rejects(actions.plan({ graphics: ['strap', 'tall'], production: 'News' }), /production of their own/);
+  assert.match((await actions.plan({ graphics: ['tall'], production: 'News' })).error, /“News” holds the wide graphics/);
+  await assert.rejects(actions.addtostudio('a1'), /Look at what/);
+  assert.equal(actions.production(true), null);
+  await actions.plan({ graphics: ['tall'], production: 'Phones' });
+  assert.deepEqual(asked, [{ project: own.project.folder, graphics: ['tall'], production: 'Phones', apart: ['Strap', 'Clock'] }]);
+  await actions.addtostudio('a1');
+  assert.deepEqual([actions.production(), actions.production(true)], ['News', 'Phones']);
+  assert.deepEqual([also().inStudio, also().uprightInStudio], [{ production: 'News' }, { production: 'Phones' }]);
+  // The places are counted among the graphics of one shape.
+  await actions.cue(1, 0, false);
+  assert.deepEqual((await readRundown(own.project.folder)).cues.map((one) => one.label), ['Clock', 'Strap', 'Strap upright']);
 });

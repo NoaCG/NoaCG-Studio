@@ -508,6 +508,12 @@ test('pictures opened while a NoaCG check writes files are looked at after the l
   assert.equal(last(conversation, 'done').looks['lower-third'], 'after');
 });
 
+test('what a NoaCG check writes while it takes a picture is not the change of the command after it', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Look, and list the files');
+  assert.equal(last(conversation, 'done').looks['lower-third'], 'after', JSON.stringify(last(conversation, 'done').order));
+});
+
 test('what a NoaCG check writes beside other calls is no change by the agent', async () => {
   const conversation = await talk();
   await conversation.send(agent, 'Look beside the check');

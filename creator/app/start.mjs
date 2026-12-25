@@ -164,13 +164,14 @@ export async function start(options = {}) {
     removeproject: (id) => bench.removeProject(String(id)),
     rename: (graphic, name) => bench.renameGraphic(String(graphic), String(name)),
     remove: (graphic) => bench.removeGraphic(String(graphic)),
+    keepversion: (graphic) => bench.keepVersion(String(graphic)),
     datafolder: () => shell.openPath(data),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(new URL(url).href) : undefined),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
-    send: async (text, points = []) => {
-      await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })));
+    send: async (text, points = [], versions = false) => {
+      await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true);
       return true;
     },
     back: (id) => bench.takeBack(String(id)),

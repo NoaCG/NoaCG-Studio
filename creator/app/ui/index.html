@@ -37,6 +37,7 @@
         <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and conversation"></button>
         <button type="button" id="nobody" class="chip">Set up an agent</button>
         <button type="button" id="style" class="chip" popovertarget="styles" title="Look and motion"></button>
+        <button type="button" id="versions" class="chip" aria-pressed="false" aria-label="Three versions" title="Make three versions to choose from"><svg viewBox="0 0 16 16"><path d="M1.5 4.5v7M4 3v10M6.5 2.5h8v11h-8Z"/></svg><span hidden>3 versions</span></button>
         <span class="space"></span>
         <button type="button" id="transcribe" class="quiet" aria-label="Transcribe" title="Transcribe" hidden><svg viewBox="0 0 16 16"><path d="M8 1.8a2 2 0 0 0-2 2v3.7a2 2 0 0 0 4 0V3.8a2 2 0 0 0-2-2ZM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.3"/></svg></button>
         <button type="button" id="stop" aria-label="Stop" title="Stop" hidden><svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1"/></svg></button>
@@ -67,6 +68,7 @@
 </main>
 <form id="about" popover>
   <input id="called" aria-label="Name" maxlength="80">
+  <button type="button" id="upright">Make one for upright video</button>
   <div class="row"><button type="button" id="remove"></button><span class="space"></span><button class="first">Rename</button></div>
 </form>
 <div id="studio" popover aria-label="Add to Studio">

@@ -7,6 +7,9 @@ let view = null;
 let graphic = null;
 let asked = 0; // only the answer to the last question is shown
 let project = null;
+let upright = false; // the shape of the graphic on the picture: each shape has a production of its own
+
+const shaped = (one) => one.height > one.width;
 
 const say = (...lines) => by('studioplan').replaceChildren(...lines.flat().filter(Boolean));
 const line = (text, props = {}) => make('p', props, text);
@@ -32,10 +35,11 @@ function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [] }, changed)
   const again = action('Add again', () => look('add'), false);
   say(
     changed && line(changed, { class: 'bad' }),
+    new Set(view.graphics.map(shaped)).size > 1 && line(upright ? 'Only the upright graphics. The wide ones have a production of their own.' : 'Only the wide graphics. The upright ones have a production of their own.', { class: 'dim' }),
     line(production.isNew ? 'A new production' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
     cues.length > 0 && make('ol', {}, cues.map(({ label, graphic: name }, i) => make('li', { title: `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}` },
       make('span', {}, label),
-      moves && make('button', { type: 'button', class: 'quiet', ariaLabel: `${UP}: ${label}`, title: UP, disabled: i === 0, onclick: async () => { await act('cue', i, i - 1); await look(); } }, '↑')))),
+      moves && make('button', { type: 'button', class: 'quiet', ariaLabel: `${UP}: ${label}`, title: UP, disabled: i === 0, onclick: async () => { await act('cue', i, i - 1, upright); await look(); } }, '↑')))),
     there.length > 0 && make('ul', {}, there.map((one) => make('li', {}, make('span', {}, one.poolName), make('small', {}, one.edited ? 'edited in Studio' : STATE[one.action])))),
     place && line(`${place} in the rundown`, { class: 'dim' }),
     also.length > 0 && line(`Changes in ${also.map((name) => `“${name}”`).join(', ')} too`),
@@ -60,7 +64,7 @@ async function look(repeat) {
   const production = by('production').value.trim();
   if (!production) return say();
   say(line('Looking at the production…', { class: 'now' }));
-  const plan = await act('plan', { graphics: view.graphics.map(({ name }) => name), production, ...(repeat && { repeat }) });
+  const plan = await act('plan', { graphics: view.graphics.filter((one) => shaped(one) === upright).map(({ name }) => name), production, ...(repeat && { repeat }) });
   if (mine === asked) { if (plan) drawPlan(plan); else say(); }
 }
 
@@ -90,12 +94,13 @@ async function signIn() {
 async function opened() {
   const mine = asked += 1;
   by('studioname').hidden = true;
+  if (view.graphics.some((one) => one.version && shaped(one) === upright)) return say(line('Choose one of the versions first.'));
   say(line('One moment…', { class: 'now' }));
-  const [account, last] = await Promise.all([act('account'), act('production')]);
+  const [account, last] = await Promise.all([act('account'), act('production', upright)]);
   if (mine !== asked) return;
   if (!account?.signedIn) return say(line('Add these graphics to a production in NoaCG Studio.'), make('div', { class: 'row' }, action('Sign in', signIn)));
   by('studioname').hidden = false;
-  if (!by('production').value) by('production').value = last ?? view.project.name;
+  if (!by('production').value) by('production').value = last ?? `${view.project.name}${upright && view.graphics.some((one) => !shaped(one)) ? ' upright' : ''}`;
   await look();
 }
 
@@ -123,7 +128,7 @@ export function startStudio(ask) {
   const typed = () => { if (!by('studioplan').childElementCount) void look(); };
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
-  by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio'); });
+  by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio', upright); });
   by('ograf').addEventListener('click', () => exported(by('ograf'), 'ograf', (graphic ?? view.graphics[0]).name));
   by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
 }
@@ -133,9 +138,11 @@ export function startStudio(ask) {
 export function drawStudio(next, current) {
   view = next;
   graphic = current;
-  if (project !== view.project?.id) { project = view.project?.id; by('production').value = ''; }
-  by('openstudio').hidden = !view.inStudio;
-  by('openstudio').textContent = view.inStudio ? `Open “${view.inStudio.production}” in Studio` : '';
+  const shape = Boolean(graphic && shaped(graphic));
+  if (project !== view.project?.id || upright !== shape) { project = view.project?.id; upright = shape; by('production').value = ''; }
+  const there = upright ? view.uprightInStudio : view.inStudio;
+  by('openstudio').hidden = !there;
+  by('openstudio').textContent = there ? `Open “${there.production}” in Studio` : '';
   const ready = Boolean(view.studio && view.project && view.graphics.length);
   by('tostudio').hidden = !ready;
   by('tostudio').disabled = view.state !== 'idle';

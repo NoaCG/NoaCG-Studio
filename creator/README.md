@@ -60,6 +60,7 @@ needs except the agents.
 | `src/explain.mjs` | A permission question in plain words |
 | `src/workbench.mjs` | All of the above for the window: what it shows, and each thing a person can do |
 | `src/style.mjs` | The look and motion that a person chooses beside the message |
+| `src/versions.mjs` | Several versions of one design: how an agent makes them, and which graphics belong together |
 | `src/form.mjs` | An agent's own question to the person, and the answer in its form |
 | `src/trouble.mjs` | What went wrong with an agent, in plain words |
 | `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |

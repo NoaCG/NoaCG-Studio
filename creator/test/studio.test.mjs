@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { ADDED, CHANGED, moved, readRundown, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
+import { besides, ADDED, CHANGED, moved, readRundown, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
 
 let root; let project; let asked; let answers;
 const page = (...fields) => `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: 'x', DataFields: fields.map((field) => ({ field, ftype: 'textfield', title: field })) })};</script>`;
@@ -199,6 +199,14 @@ test('an export works on a copy, and nothing of it stays', async () => {
   assert.equal(name, 'Evening', 'called after its own folder');
   assert.equal(fs.existsSync(path.join(project, 'strap', 'renewed')), false);
   assert.deepEqual(left(), []);
+});
+
+test('a part of the graphics goes without the cues, folders and pins of the others', () => {
+  const run = { ...RUN, cues: [...RUN.cues, { label: 'Camera 1' }], pins: [{ cue: 'Clock' }, { folder: 'Guests' }] };
+  assert.deepEqual(besides(run, ['Strap']), { cues: [{ graphic: 'Clock', label: 'Clock' }, { label: 'Camera 1' }], folders: [], pins: [{ cue: 'Clock' }], data: { a: 1 }, bindings: {} });
+  assert.deepEqual(besides(run, ['Clock']), { ...run, cues: [run.cues[0], run.cues[2]], pins: [{ folder: 'Guests' }] });
+  assert.equal(besides(run), run);
+  assert.equal(besides(null, ['Clock']), null);
 });
 
 test('the arrangement: none, a plain list, a broken file, and a cue moved', async () => {
