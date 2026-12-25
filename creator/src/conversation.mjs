@@ -514,7 +514,8 @@ export class Conversation {
   #note(agent, text) {
     if (this.#noted.has(text)) return;
     this.#noted.add(text);
-    fs.promises.appendFile(path.join(path.dirname(this.file), 'notices.txt'), `${new Date().toISOString()} ${agent.name}: ${text}\n`).catch(() => {});
+    // At once, so that they stay in order.
+    try { fs.appendFileSync(path.join(path.dirname(this.file), 'notices.txt'), `${new Date().toISOString()} ${agent.name}: ${text}\n`); } catch { /* the chat goes on without it */ }
   }
 
   #ask(request, about) {
