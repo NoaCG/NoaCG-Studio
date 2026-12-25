@@ -95,8 +95,8 @@ begin
   end if;
   v := public.agent_pass_held(p_production, p_key);
   if v.id is null then return jsonb_build_object('refused', 'no-pass'); end if;
-  if v.allowed_at is null then return jsonb_build_object('refused', 'asked'); end if;
   if p_air <> (v.publication is not null) then return jsonb_build_object('refused', case when p_air then 'unpublished' else 'published' end); end if;
+  if v.allowed_at is null then return jsonb_build_object('refused', 'asked'); end if;
   if v.page_seen_at < now() - interval '15 seconds' then return jsonb_build_object('refused', 'no-page'); end if;
   perform public.agent_presses_settle(v.id);
   if exists (select 1 from public.agent_presses r where r.pass_id = v.id and r.finished_at is null) then
@@ -294,6 +294,12 @@ do $$
 begin
   if has_function_privilege('authenticated', 'public.agent_air_ask(uuid, uuid, uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.agent_air_press(uuid, uuid, text, text, jsonb)', 'execute')
+     or has_function_privilege('authenticated', 'public.agent_ask_as(uuid, uuid, uuid, boolean)', 'execute')
+     or has_function_privilege('service_role', 'public.agent_ask_as(uuid, uuid, uuid, boolean)', 'execute')
+     or has_function_privilege('authenticated', 'public.agent_press_as(uuid, uuid, text, text, jsonb, boolean)', 'execute')
+     or has_function_privilege('service_role', 'public.agent_press_as(uuid, uuid, text, text, jsonb, boolean)', 'execute')
+     or has_function_privilege('authenticated', 'public.agent_look_as(uuid, boolean)', 'execute')
+     or has_function_privilege('service_role', 'public.agent_look_as(uuid, boolean)', 'execute')
      or has_function_privilege('authenticated', 'public.agent_allow_as(uuid, text, boolean)', 'execute')
      or has_function_privilege('service_role', 'public.agent_allow_as(uuid, text, boolean)', 'execute')
      or has_function_privilege('service_role', 'public.agent_air_allow(uuid, text)', 'execute')
