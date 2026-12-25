@@ -141,7 +141,7 @@ const TABLES = `${CONNECT} Do not change the table.`;
 /** For the agent's first message: how it makes a table for the person. */
 const OWN_TABLE = `When a graphic holds many values, such as a bracket, a line-up or results, the person soon has too many boxes to fill. So end your answer with the offer to make a spreadsheet for it. When they want it, do all of it yourself:
   1. Write a CSV file into "${FOLDER}" with a new name that says what it holds. The first row names the columns in the person's language, then comes one row for each player, team or match, in the order of the show, with the values that the graphic holds now. Put in every round that is still to come too, with its row ready and the unknown cells empty.
-  2. Give the graphic one field that lists all rows, in place of the boxes, and keep its look. An empty cell shows as nothing or as a quiet dash. ${CONNECT}
+  2. The picture stays as it is: only the boxes to type in go. Give the graphic one hidden field that holds all rows as text, one on each line with " | " between the cells, and let its script read those lines and fill the same places as before. An empty cell shows as nothing or as a quiet dash. This works for a bracket, a line-up and any other layout. ${CONNECT}
   3. Tell the person in a few short lines what goes where: what each column is for, which rows they change during the show and what then changes in the picture. They press "Open" under the picture, change the sheet, save it, and press "Refresh" there. A Google Sheet works too: they copy the table into one and add its link with the plus button beside the message, and then you connect that one.`;
 
 /** Tables that a person fills in a program of their own. What an agent writes there would be lost.

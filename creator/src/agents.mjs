@@ -33,7 +33,9 @@ export const AGENTS = {
     // Only the person's own settings. The ones in a project's folder can name commands, and those would
     // run at the start without a question, also in a folder that came from somebody else.
     // And it tells of its thinking in short, as its own window does. It thinks no more or less by that.
-    session: { _meta: { claudeCode: { options: { settingSources: ['user'], extraArgs: { 'thinking-display': 'summarized' } } } } },
+    // A person can have every session of their own open to their phone. One in this window would then run
+    // in two places, and its questions could be answered where the window does not see it.
+    session: { _meta: { claudeCode: { options: { settingSources: ['user'], settings: { remoteControlAtStartup: false }, extraArgs: { 'thinking-display': 'summarized' } } } } },
     asks: 'makes graphics without asking. It asks before it uses the web or runs most commands.',
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'

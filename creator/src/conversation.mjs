@@ -155,10 +155,11 @@ export class Conversation {
    * @param {(agent: object) => { text: string, accept: () => Promise<void> }|null} [options.brought] what the folder would start with this agent, when nobody agreed to it yet
    * @param {(agent: object) => Promise<void>} [options.useKey] hears that the person's own paid key may be used
    * @param {(picture: Buffer) => string|null} [options.shrink] makes a small picture for the chat, as a data address
+   * @param {() => Record<string, string>} [options.titles] the names of the graphics as the person knows them, by folder
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, useKey = async () => {}, shrink = () => null, onChange = () => {} }) {
-    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, brought, useKey, shrink, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, useKey = async () => {}, shrink = () => null, titles = () => ({}), onChange = () => {} }) {
+    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, brought, useKey, shrink, titles, onChange });
     this.#looks = new Looks(project);
     try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
     this.#endOpen();
@@ -252,10 +253,11 @@ export class Conversation {
       told = true;
       await this.#save();
       const before = this.#graphics();
+      const were = this.titles();
       const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, about));
       const all = this.#graphics();
       const changed = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
-      this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...(step && { kept: step.at }) });
+      this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...(step && { kept: step.at }), titles: { ...were, ...this.titles() } });
     } catch (error) {
       if (!told) this.#add(said);
       this.#trouble(agent, error, this.#sent);

@@ -288,6 +288,7 @@ export class Workbench {
       brought: (agent) => this.#brought(project, agent),
       useKey: (agent) => { this.#knowSignedIn(agent.id, 'key'); return this.#choose({ keys: { ...this.#choices.keys, [agent.id]: true } }); },
       validate: (folder) => this.validate(folder),
+      titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
       shrink: this.shrink,
       sessions: project.sessions,
       onModels: (...heard) => void this.#hearModels(...heard),

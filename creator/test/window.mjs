@@ -102,6 +102,11 @@ async function upright() {
   assert.match(await window.inputValue('#production'), / upright$/);
   await see('7b upright to studio');
   await window.keyboard.press('Escape');
+  // What is gone keeps its name in the chat.
+  await window.click('#undo');
+  await window.waitForSelector('#talk .done:has-text("Undone: Reporter upright")');
+  await window.click('#redo');
+  await window.waitForSelector('#strip button:has-text("Reporter upright")');
 }
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
@@ -577,7 +582,7 @@ try {
   await until(() => window.isEnabled('#undo'), true);
   await window.click('#undo');
   await window.waitForSelector('#state.good:has-text("Done")');
-  await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone")');
+  await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone: Strap")');
   await see('3c undone');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');

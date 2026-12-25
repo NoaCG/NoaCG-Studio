@@ -545,3 +545,16 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   beside the projects, and "Refresh" reads that file again. The agent then leaves the table alone.
 - Known: without a sheet, a graphic with many values has a control panel of many equal boxes. A playoff bracket had 32. A
   table made from those boxes, and a button that empties them, are being built in the shared control panel.
+
+### The second round on Windows (25 December, build 485f4a8ac)
+
+All three agents went through every point. Stop took 0.6 seconds with each, also with Codex in the middle of its work.
+Three versions and upright video worked. The repairs after it:
+
+- A graphic that is gone after Undo keeps its name in the chat, which says "Undone: Finland Weather" and no longer
+  "Changed" above it.
+- Claude Code tried to open its session to the phone (Remote Control), because the person's own settings ask for it in
+  every session. It is off for the sessions of this window: questions would be answered where the window does not see it.
+- An agent that ends with only a question was tried with Claude Code: the window says that it waits for an answer.
+- `window-agents.mjs ... short` tries the newest parts and Stop in about 20 minutes. The whole round stays for before a
+  release.

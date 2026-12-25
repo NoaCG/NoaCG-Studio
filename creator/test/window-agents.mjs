@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // Creator's own window with a real, signed-in agent, as a person uses it. Not for the automatic checks:
 // it uses the plan of whoever is signed in. It never opens "Sign in", and adds nothing to NoaCG Studio.
-//   node test/window-agents.mjs <program> <new folder for the report> <claude|codex|antigravity>
-// A question of the agent waits for a file answer-<n>.txt in that folder, with "allow" or "refuse" in it.
+//   node test/window-agents.mjs <program> <new folder for the report> <claude|codex|antigravity> [short]
+// "short" leaves out what was tried often and takes about 20 minutes. A question of the agent waits for a file answer-<n>.txt in that folder, with "allow" or "refuse" in it.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-const [program, given, id] = process.argv.slice(2);
+const [program, given, id, length] = process.argv.slice(2);
 if (!program || !given || !['claude', 'codex', 'antigravity'].includes(id) || fs.existsSync(given)) {
-  console.error('Usage: node window-agents.mjs <program> <new folder for the report> <claude|codex|antigravity>');
+  console.error('Usage: node window-agents.mjs <program> <new folder for the report> <claude|codex|antigravity> [short]');
   process.exit(2);
 }
 const out = path.resolve(given);
@@ -89,19 +89,8 @@ async function say(title, text, { minutes = 20, during, press } = {}) {
   return now;
 }
 
-try {
-  note(`# Creator's window with ${id}, ${new Date().toISOString()}, ${process.platform}`);
-  await window.waitForSelector('#agents .row >> nth=2', { state: 'attached' });
-  await wait(15);
-  await window.click('#settings');
-  note(`- The first screen: ${(await window.innerText('#agents')).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('first screen')})`);
-  await window.keyboard.press('Escape');
-  await act('agent', id);
-  await window.fill('#name', name);
-  await window.click('#new button');
-  await window.waitForSelector('#work');
-  if ((await view()).agent !== id) throw new Error(`${id} could not be chosen: ${JSON.stringify((await view()).agents.find((one) => one.id === id))}`);
-
+/** What was tried on every build so far. */
+async function whole() {
   note('\n## Auto');
   // The person looks at other things meanwhile, and the agent works on.
   await say('a lower third in Auto', 'Make a lower third for a morning show.', { during: async () => {
@@ -132,29 +121,7 @@ try {
   note(`  beside the switch: ${await window.innerText('#rules span')}`);
   await window.click('#auto');
 
-  note('\n## Stop and Undo');
-  let pressedStop = false;
-  await say('stopped in the middle', 'Make a full screen weather map of Finland with five cities. Choose the cities yourself.', { during: async () => {
-    // Something is half made by then.
-    const start = Date.now();
-    // A new graphic is not on the picture before the agent looked at it, so what it does tells.
-    while (Date.now() - start < 240_000 && (await view()).state !== 'idle' && !/graphic|files/.test((await view()).doing ?? '')) await wait(0.3);
-    await wait(20);
-    if ((await view()).state === 'idle') { note('- It ended before Stop could be pressed. NOT TRIED.'); return; }
-    pressedStop = true;
-    note(`- Stop pressed after ${Math.round((Date.now() - start) / 1000)} s, graphics then: ${(await view()).graphics.map((one) => one.name).join(', ')}`);
-    const pressed = Date.now();
-    await act('stop');
-    while (!(await window.innerText('#talk')).includes('Stopped') && Date.now() - pressed < 60_000) await wait(0.3);
-    note(`- "Stopped" after ${((Date.now() - pressed) / 1000).toFixed(1)} s`);
-  } });
-  for (let left = 60; left && (await view()).busy; left -= 1) await wait(1);
-  const { undo } = await view();
-  // Undo takes back the last change, and that is another one when nothing was stopped.
-  if (undo && pressedStop) await window.click('#undo');
-  await wait(4);
-  note(`- ${pressedStop ? 'After' : 'Not pressed:'} Undo of "${undo}": ${(await view()).graphics.map((one) => one.name).join(', ')} (picture: ${await see('after Undo')})`);
-  await say('the next message', 'Which graphics are in this project? Answer in one line.', { minutes: 5 });
+  await stopAndUndo();
 
   note('\n## Three versions, and upright video');
   await window.click('#versions');
@@ -182,6 +149,75 @@ try {
   await wait(2);
   note(`- The model: ${await window.innerText('#agent')}, in the list: ${(await window.locator('#model option').allInnerTexts()).join(' | ')} (picture: ${await see('the model')})`);
   await window.keyboard.press('Escape');
+}
+
+async function stopAndUndo() {
+  note('\n## Stop and Undo');
+  let pressedStop = false;
+  await say('stopped in the middle', 'Make a full screen weather map of Finland with five cities. Choose the cities yourself.', { during: async () => {
+    // Something is half made by then.
+    const start = Date.now();
+    // A new graphic is not on the picture before the agent looked at it, so what it does tells.
+    while (Date.now() - start < 240_000 && (await view()).state !== 'idle' && !/graphic|files/.test((await view()).doing ?? '')) await wait(0.3);
+    await wait(20);
+    if ((await view()).state === 'idle') { note('- It ended before Stop could be pressed. NOT TRIED.'); return; }
+    pressedStop = true;
+    note(`- Stop pressed after ${Math.round((Date.now() - start) / 1000)} s, graphics then: ${(await view()).graphics.map((one) => one.name).join(', ')}`);
+    const pressed = Date.now();
+    await act('stop');
+    while (!(await window.innerText('#talk')).includes('Stopped') && Date.now() - pressed < 60_000) await wait(0.3);
+    note(`- "Stopped" after ${((Date.now() - pressed) / 1000).toFixed(1)} s`);
+  } });
+  for (let left = 60; left && (await view()).busy; left -= 1) await wait(1);
+  const { undo } = await view();
+  // Undo takes back the last change, and that is another one when nothing was stopped.
+  if (undo && pressedStop) await window.click('#undo');
+  await wait(4);
+  note(`- ${pressedStop ? 'After' : 'Not pressed:'} Undo of "${undo}": ${(await view()).graphics.map((one) => one.name).join(', ')} (picture: ${await see('after Undo')})`);
+  note(`  the chat after Undo: ${(await window.locator('#talk .done').last().innerText()).replace(/\s*\n\s*/g, ' | ')}`);
+  await say('the next message', 'Which graphics are in this project? Answer in one line.', { minutes: 5 });
+}
+
+/** The newest, and what can break. */
+async function newest() {
+  note('\n## A question in plain words');
+  await say('asked in plain words', 'We need a graphic for our game night. Do not make anything yet. Ask me one short question about it in plain words in the chat, not with a question tool, and stop there.', { minutes: 5 });
+  note(`  above the picture or in its place: ${(await window.innerText('#state')) || 'nothing'}, the end of the chat: ${(await window.innerText('#talk')).trim().split('\n').at(-1)}`);
+
+  note('\n## Many values, and a spreadsheet');
+  await say('a bracket', 'A playoff bracket for our StarCraft II tournament, full screen. Eight players, best of five in the quarter-finals and semi-finals, best of seven in the final. Each player has a name and a race (Terran, Zerg, Protoss), and I want to put in the scores as the evening goes on. Quarter-finals: Serral (Zerg) against Classic (Protoss), Maru (Terran) against Reynor (Zerg), herO (Protoss) against Clem (Terran), Dark (Zerg) against ByuN (Terran). Nothing has been played yet.', { minutes: 30 });
+  await say('its spreadsheet', 'Yes please, make a spreadsheet for it.', { minutes: 15 });
+  const open = window.locator('#data button:has-text("Open")');
+  if (!await open.count()) { note('- The graphic follows no table, so there is no button "Open". NOT TRIED in Excel.'); return; }
+  await open.click();
+  await wait(10);
+  const { notice, project } = await view();
+  const folder = path.join(path.dirname(project.folder), 'Spreadsheets');
+  const file = fs.readdirSync(folder).filter((one) => one.startsWith(project.name) && one.endsWith('.xlsx')).map((one) => path.join(folder, one)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+  note(`- "Open" was pressed. The window says: ${notice} (picture: ${await see('Open was pressed')})`);
+  note(`- SPREADSHEET: ${file}\n  Give the first match the scores 3 and 1, save, leave it open, and write "done" into ${path.join(out, 'sheet.txt')}. Write "no" when that cannot be done.`);
+  for (const end = Date.now() + 15 * 60_000; !fs.existsSync(path.join(out, 'sheet.txt')) && Date.now() < end;) await wait(1);
+  await wait(0.5);
+  if (!fs.existsSync(path.join(out, 'sheet.txt')) || fs.readFileSync(path.join(out, 'sheet.txt'), 'utf8').trim() !== 'done') { note('- Nobody changed it. The refresh is NOT TRIED.'); return; }
+  await window.click('#data button:has-text("Refresh")');
+  await wait(8);
+  note(`- After "Refresh" the window says: ${(await view()).notice ?? 'nothing'} (picture: ${await see('after Refresh')})`);
+}
+
+try {
+  note(`# Creator's window with ${id}, ${new Date().toISOString()}, ${process.platform}`);
+  await window.waitForSelector('#agents .row >> nth=2', { state: 'attached' });
+  await wait(15);
+  await window.click('#settings');
+  note(`- The first screen: ${(await window.innerText('#agents')).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('first screen')})`);
+  await window.keyboard.press('Escape');
+  await act('agent', id);
+  await window.fill('#name', name);
+  await window.click('#new button');
+  await window.waitForSelector('#work');
+  if ((await view()).agent !== id) throw new Error(`${id} could not be chosen: ${JSON.stringify((await view()).agents.find((one) => one.id === id))}`);
+
+  if (length === 'short') { await newest(); await stopAndUndo(); } else await whole();
 
   await window.click('#settings');
   await wait(3);

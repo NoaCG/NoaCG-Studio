@@ -69,12 +69,13 @@ const signInButton = (id, how = 'quiet') => make('button', { class: how, disable
 // ── Chat ──
 
 const labelOf = (number) => (number ? `Version ${number}` : 'Original');
-const titleOf = (name) => {
+const titleOf = (name, titles) => {
   const one = view.graphics.find((graphic) => graphic.name === name);
   if (one) return one.version ? labelOf(one.version.number) : one.title;
   // One that was not chosen.
   const number = /-version-(\d+)$/.exec(name)?.[1];
-  return number ? labelOf(number) : name;
+  // One that is gone, by an undo or because it was removed, keeps the name that the person knows.
+  return number ? labelOf(number) : titles?.[name] ?? name;
 };
 const listOf = (names) => new Intl.ListFormat('en').format(names);
 const agentName = (id) => view.agents.find((one) => one.id === id)?.name ?? 'The agent';
@@ -147,7 +148,8 @@ const asksOnly = ({ asks, changed = [], gone = [] }) => Boolean(asks && !changed
 
 function done(entry, open, last) {
   const name = agentName(entry.agent);
-  const { changed = [], untouched = [], gone = [], checks = [] } = entry;
+  const { changed = [], untouched = [], gone = [], checks = [], titles } = entry;
+  const named = (names) => listOf(names.map((one) => titleOf(one, titles)));
   const bad = checks.filter((check) => !check.ok);
   const lines = [];
   // Not while the check still runs, and an answer without a change needs it only until the next one.
@@ -155,10 +157,10 @@ function done(entry, open, last) {
   else if (entry.end === 'end_turn' && (last ? view.state === 'idle' : changed.length)) lines.push(did(CHECK, entry.asks && last ? `Done. ${name} also has a question for you` : 'Done', 'good'));
   // What failed is told just above.
   if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
-  if (changed.length) lines.push(did(PEN, `Changed ${listOf(changed.map(titleOf))}.${untouched.length ? ` Untouched: ${listOf(untouched.map(titleOf))}.` : ''}`));
-  if (gone.length) lines.push(did(PEN, `Removed ${listOf(gone)}.`));
+  if (undone(entry)) return make('div', { class: 'done' }, lines, did(UNDO, changed.length || gone.length ? `Undone: ${named([...changed, ...gone])}` : 'Undone'));
+  if (changed.length) lines.push(did(PEN, `Changed ${named(changed)}.${untouched.length ? ` Untouched: ${named(untouched)}.` : ''}`));
+  if (gone.length) lines.push(did(PEN, `Removed ${named(gone)}.`));
   // One line for all when they fare alike, and else one for each kind.
-  if (undone(entry)) return make('div', { class: 'done' }, lines, did(UNDO, 'Undone'));
   const looks = changed.map((name) => [name, entry.looks ? entry.looks[name] ?? 'never' : entry.looked]);
   // And those of the message before, looked at in this one.
   for (const [name, look] of Object.entries(entry.looks ?? {})) if (!changed.includes(name)) looks.push([name, look]);
