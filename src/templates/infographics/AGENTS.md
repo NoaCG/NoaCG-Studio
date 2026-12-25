@@ -62,7 +62,7 @@ when `play()` returns (`e2e/counting-settle.spec.ts`, the played sweep).
 
 ## infographics/ - the measured data graphics
 
-ig01…ig39 (prefix 'infographic'; design owns fields + runtimeExtraJs) +
+ig01…ig46 (prefix 'infographic'; design owns fields + runtimeExtraJs) +
 igPresets (count-up / bars-grow / ring-fill / rows-cascade / **goal-ring** / **milestone-run**)
 + **igMotion.ts** + **dataRuntimes.ts** (the rebuilds several designs of a type share:
 schedule rows, bar rows, the GOAL meter in its two drawn shapes, the MILESTONE track).
@@ -121,3 +121,25 @@ The one that builds markup (ig34) escapes operator text at the data boundary lik
 the category; the two that only DERIVE text (ig35, ig36) write `textContent`, so their operator
 text is inert by construction rather than by escaping - each says so in its own source, because
 "no escaping here" has to read as a decision rather than as an omission.
+
+**The Election kit carries the same boards in its own family** - ig43 "Clean Seats", ig44 "Clean
+Majority", ig45 "Clean Turnout", ig46 "Clean Rail" - because a kit has one Style. Each shares its
+editorial or house counterpart's fields, words and rebuild, so a change to one runtime reaches both.
+
+## A board's WORDS are fields, in three languages
+
+**A rebuild never writes a word of its own.** It asks `igWord()` / `igWordWith()` for one that lives
+in a field (`boardWords.ts`), whose default is the English text. A design with `words` gets a field
+per printed word and a **Board language** field, which is the Number style field under another name:
+same holder, same values, so one production-data value still sets every board. A field left at its
+English default (whatever figure stands in it) is said in the board's language; typed text is printed as typed. `{n}` marks where
+the figure goes, because languages disagree about the side. The gate is
+`e2e/board-language.spec.ts`, which finds the boards by that field.
+
+## An Update on air GLIDES, and the document still holds the truth
+
+`update()` writes the new values as it always did; `shared/valueGlide.ts` then draws the way there
+from what was on screen. A new readout that should count goes on the family's `figures` list in
+`shared.ts`, a new bar on `fills`, and a new measured builder starts with `glideLand()` and returns
+through `glideOwnsEntrance()`, or an Update during the entrance would lose to it. Rules:
+`docs/DATA_BOARD_GLIDE.md`.

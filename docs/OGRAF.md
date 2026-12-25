@@ -201,7 +201,7 @@ and maps the OGraf actions onto it.
 | `load({data, renderType, renderCharacteristics})` | puts the CSS + markup in the element's own open shadow root, adds the design's `@font-face` and `@property` rules to the renderer's head, loads GSAP, runs the graphic's own script and then its DOM-ready code, applies `data`. A `resolution` other than the authored one scales the graphic to fit it. Resolves when the graphic is ready for actions. |
 | `playAction({goto, delta, skipAnimation})` | first call plays the entrance (step 0); further calls walk the default path with `next()`. Returns `currentStep`, or `undefined` once the graphic has gone to the end. |
 | `stopAction({skipAnimation})` | plays the exit. |
-| `updateAction({data, skipAnimation})` | writes the changed fields. Data never causes a state change - that is a house rule and an OGraf one. |
+| `updateAction({data, skipAnimation})` | writes the changed fields. A data board or vote board moves to its new values (`docs/DATA_BOARD_GLIDE.md`); `skipAnimation` lands them at once. Data never causes a state change - that is a house rule and an OGraf one. |
 | `customAction({id, payload, skipAnimation})` | fires that operator event through the graphic's own serial event queue. An unknown id answers `400`. |
 | `dispose()` | stops every tween, timeline, delayed call and timer the graphic started, removes the event listeners it added to the page and disconnects its observers, empties its shadow root, and takes its font rules out of the head with the last copy of the design. |
 | `goToTime({timestamp})` | non-real-time only - see below. |

@@ -112,7 +112,7 @@ function pollFiguresHtml(row) {
   var p = escapeHtml(row.percentText);
   var c = escapeHtml(pollCountText(row.count));
   var share = '<span class="poll-row-value' + (mode === 'count' ? ' poll-row-tally' : '') + '" data-target="' + p + '">' + p + '</span>';
-  var count = mode === 'percent' ? '' : '<span class="poll-row-count' + (mode === 'both' ? ' poll-row-second' : '') + '">' + c + '</span>';
+  var count = mode === 'percent' ? '' : '<span class="poll-row-count' + (mode === 'both' ? ' poll-row-second' : '') + '" data-target="' + c + '">' + c + '</span>';
   return '<span class="poll-row-figures">' + share + count + '</span>';
 }`;
 
@@ -199,7 +199,7 @@ function pollLayout() {
   // bars compare: a count of 1 000 beside one of 999 must not shorten its own track. Measured
   // with each share's final text, as a count-up running meanwhile shows a shorter one.
   host.style.removeProperty('--poll-fig-w');
-  var values = host.querySelectorAll('.poll-row-value'), shown = [];
+  var values = host.querySelectorAll('.poll-row-value, .poll-row-count'), shown = [];
   for (var v = 0; v < values.length; v++) {
     shown[v] = values[v].textContent;
     values[v].textContent = values[v].getAttribute('data-target') || shown[v];

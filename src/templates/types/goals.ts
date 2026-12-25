@@ -24,6 +24,7 @@ import { lt55 } from '../lowerThirds/lt55';
 import { lt56 } from '../lowerThirds/lt56';
 import { lt57 } from '../lowerThirds/lt57';
 import { lt58 } from '../lowerThirds/lt58';
+import { BOARD_LANGUAGE_FIELD, GOAL_CAPTION } from '../infographics/boardWords';
 import { NUMBER_STYLE_FIELD } from '../infographics/igNumbers';
 import type { GraphicType } from './graphicType';
 
@@ -161,7 +162,9 @@ export const goalMeterType: GraphicType = {
     { key: 'label', label: 'Label', kind: 'text', value: 'TOTAL RAISED', role: 'data' },
     // Blank for a subscriber or sign-up goal; a currency mark for an appeal.
     { key: 'unit', label: 'Unit', kind: 'text', value: '€', role: 'data' },
-    NUMBER_STYLE_FIELD,
+    // {n} is where the goal's figure goes.
+    { key: 'goalText', label: GOAL_CAPTION.title, kind: 'text', value: GOAL_CAPTION.en, role: 'data' },
+    BOARD_LANGUAGE_FIELD,
   ],
   machine: {},
   controls: [],
