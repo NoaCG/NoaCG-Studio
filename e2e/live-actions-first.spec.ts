@@ -87,7 +87,7 @@ test('the hockey scorebug: its clock and goal buttons show without scrolling, ab
   });
   await page.getByRole('button', { name: 'Next →' }).click();
   await page.getByPlaceholder('Untitled production').fill('Hockey night');
-  await page.getByText('Add to the production and go live').click();
+  await page.getByTestId('wz-finish-production-go').click();
   await page.getByRole('button', { name: 'Add it and go there' }).click();
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 15_000 });
 

@@ -542,7 +542,7 @@ export default function FinishStep({
         >
           <span className="wz-entry-head">
             <span className="wz-entry-icon">▶</span>
-            <strong>Add to the production and go live</strong>
+            <strong>Add to the production</strong>
           </span>
           <span className="hint">{librarySentence}</span>
         </button>
