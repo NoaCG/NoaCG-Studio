@@ -2424,6 +2424,8 @@ export async function addOgrafPackage(
       template,
       'These ids are the keys of the OGraf data object — the same names the manifest schema ' +
         'declares, and what `updateAction({ data })` carries.',
+      // The shared folder has the html that reads the file (noacgPackage.ts).
+      { noDataFile: !opts.lib },
     ),
   );
   write(lib.gsap, gsapSource);
