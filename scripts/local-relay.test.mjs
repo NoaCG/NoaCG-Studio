@@ -128,7 +128,8 @@ async function runConformance(kind, basePort) {
       assert.ok([0, 403].includes(await ask(network, own, press)), `${kind}: sending to the network address`);
     }
     // A request under another name, and a press from a page that is not this package's.
-    assert.ok([400, 403].includes(await ask('localhost', { Host: `example.com:${port}` })), `${kind}: another name`);
+    // (Windows, PowerShell elsewhere and Python each refuse another name with a number of their own.)
+    assert.ok([400, 403, 404].includes(await ask('localhost', { Host: `example.com:${port}` })), `${kind}: another name`);
     for (const Origin of ['https://example.com', `http://localhost:${port + 1}`, 'null']) {
       assert.equal(await ask('localhost', { ...own, Origin }, press), 403, `${kind}: a press from ${Origin}`);
     }
