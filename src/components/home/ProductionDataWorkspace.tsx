@@ -78,6 +78,7 @@ export default function ProductionDataWorkspace({
   resolved,
   dataKey,
   sourceStatus,
+  onAir,
   publish,
 }: {
   show: Show;
@@ -89,6 +90,8 @@ export default function ProductionDataWorkspace({
    *  page is the one that reads it (control/productionDataApi.ts). */
   dataKey?: string | null;
   sourceStatus: SourceStatusStore;
+  /** The graphics on air now, as this page knows them. */
+  onAir: ReadonlySet<string>;
   /** The page's Publish, offered on the Another system card while the production is local. */
   publish: { run: () => void; unavailable: string | null } | null;
 }) {
@@ -228,6 +231,7 @@ export default function ProductionDataWorkspace({
         setLiveData={setLiveData}
         resolved={resolved}
         sourceStatus={sourceStatus}
+        onAir={onAir}
       />
       <Fold when={connected && !usesAnotherSystem} title="Another system" hint="A results service or your own script">
         <AnotherSystemCard key={show.id} show={show} setShows={setShows} dataKey={dataKey} publish={publish} />

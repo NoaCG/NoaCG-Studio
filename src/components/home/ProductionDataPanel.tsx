@@ -31,6 +31,7 @@ import { loadGraphics } from '../../model/library';
 import { ownReaderHolds, subscribeOwnReaderHolds } from '../../model/ownReaderHolds';
 import { stripLiveData } from '../../control/liveData';
 import { nameList } from './CueRundown';
+import { canFillMore, FillMore } from './FillMore';
 import { useDeferredEdits } from './useDeferredEdits';
 import { isApiPath } from '../../control/anotherSystem';
 
@@ -54,6 +55,7 @@ export default function ProductionDataPanel({
   setLiveData,
   resolved,
   sourceStatus,
+  onAir,
 }: {
   show: Show;
   setShows: (shows: Show[]) => void;
@@ -62,6 +64,8 @@ export default function ProductionDataPanel({
   resolved: ResolvedValues;
   /** What each source's reader last found (control/sheetSource.ts), for the overview. */
   sourceStatus: SourceStatusStore;
+  /** The graphics on air now. */
+  onAir: ReadonlySet<string>;
 }) {
   const [newPath, setNewPath] = useState('');
   const [newValue, setNewValue] = useState('');
@@ -179,6 +183,7 @@ export default function ProductionDataPanel({
         setShows={setShows}
         leaves={leaves}
         store={sourceStatus}
+        onAir={onAir}
         edits={{ ...edits, step }}
       />
 
@@ -487,11 +492,12 @@ const VALUES_OPEN = 8;
 
 /** A source on the overview, one card: whether it works, which graphics it fills and how many of
  *  their values arrive, Pause, and under it its values, in the table the graphic's titles name. */
-function OverviewSource({ show, setShows, source, store, pool, leaves, row, edits }: {
+function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, row, edits }: {
   show: Show;
   setShows: (shows: Show[]) => void;
   source: FieldShowSource;
   store: SourceStatusStore;
+  onAir: ReadonlySet<string>;
   pool: ReadonlySet<string>;
   leaves: DataLeaf[];
   row: (leaf: DataLeaf, key: string) => ReactNode;
@@ -545,6 +551,7 @@ function OverviewSource({ show, setShows, source, store, pool, leaves, row, edit
             : 'No graphic follows it'}
         </span>
       </p>
+      {canFillMore(show, source) && <FillMore show={show} setShows={setShows} source={source} store={store} onAir={onAir} />}
       {leaves.length > 0 && (
         <details open={leaves.length <= VALUES_OPEN} data-testid="data-source-values">
           <summary>Values ({leaves.length})</summary>
@@ -572,12 +579,14 @@ function DataOverview({
   setShows,
   leaves,
   store,
+  onAir,
   edits,
 }: {
   show: Show;
   setShows: (shows: Show[]) => void;
   leaves: DataLeaf[];
   store: SourceStatusStore;
+  onAir: ReadonlySet<string>;
   edits: ValueEdits;
 }) {
   // Only a Sheet tab or a feed holds values; a YouTube source feeds Messages alone.
@@ -615,6 +624,7 @@ function DataOverview({
           setShows={setShows}
           source={source}
           store={store}
+          onAir={onAir}
           pool={pool}
           leaves={leaves.filter((leaf) => isSourcePath(source.id, leaf.path))}
           row={row}

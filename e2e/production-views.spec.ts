@@ -1,6 +1,6 @@
 // covers: src/components/home/{ProductionSetupMenu.tsx,useAudienceInbox.ts}
 // covers: src/components/home/ProductionPage.tsx
-// covers: src/components/home/{ProductionDataPanel,ProductionDataWorkspace,SourcesLine}.tsx
+// covers: src/components/home/{ProductionDataPanel,ProductionDataWorkspace,SourcesLine,FillMore}.tsx, src/control/fillMore.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/ProductionShell.tsx
 // covers: src/control/airState.ts, src/control/sessionWire.ts
@@ -18,7 +18,7 @@
 // (e2e/auth.spec.ts pins that) and the inbox is the local one.
 
 import { test, expect } from '@playwright/test';
-import { bootstrapGraphic, openProductionWithCurrent } from './_create';
+import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { simulateArrivals } from './_interaction';
 import { openDataPanel, expectPlayoutStillOpen, openWorkspace } from './_workspace';
 import { settleDurableWrites } from './_durable';
@@ -220,4 +220,65 @@ test('Data opens on an overview of sources and values in the one vocabulary, and
   await expect(await openDataPanel(page)).toContainText('Sheet: Guests · paused');
   await source.getByTestId('data-source-pause').click();
   await expect(await openDataPanel(page)).toContainText('checked', { timeout: 10_000 });
+});
+
+// ONE SHEET, SEVERAL GRAPHICS: the sheet one graphic follows is offered to every other whose field
+// titles it names. One on air starts unticked, because connecting it changes it there at once.
+test('Fill more graphics connects the ones a sheet names, and one on air only when it is ticked', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.context().route(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[^/]+\/export/, (route) =>
+    route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\nTitle,Editor\n' }),
+  );
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const id = await openProductionWithCurrent(page, 'Fill Night');
+  // The same design twice more: one stays off air, one is taken.
+  await page.evaluate(async (showId) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = shows.loadShows().find((s) => s.id === showId)!;
+    const { template } = show.graphics[0];
+    for (const name of ['Guest', 'Expert']) shows.addGraphicToShow(showId, { ...template, name });
+    shows.addGraphicToShow(showId, { ...variantById('ig37')!.create({}), name: 'Forecast' });
+    await commitDurableWrites();
+  }, id);
+  await page.reload();
+  const cue = (name: string) => page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: name }).first().locator('.pd-cue-label');
+  await cue('Hairline').click();
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  await review.getByTestId('cue-connect-link').fill('https://docs.google.com/spreadsheets/d/1NoaCGStubSheet0000000000/edit#gid=0');
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(await openDataPanel(page)).toContainText('checked');
+  await page.keyboard.press('Escape');
+  await cue('Expert').click();
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Expert"]').locator('body');
+  await expect(air).toBeVisible();
+  await expect(air).not.toContainText('Ann Lee');
+
+  const data = await openWorkspace(page, 'data');
+  await data.getByTestId('data-fill-more').click();
+  const list = data.getByTestId('data-fill-list');
+  const guest = list.locator('label').filter({ hasText: 'Guest' });
+  const expert = list.locator('label').filter({ hasText: 'Expert' });
+  await expect(guest).toContainText('2 of 2 fields');
+  await expect(guest.getByRole('checkbox')).toBeChecked();
+  await expect(expert).toContainText('On air');
+  await expect(expert.getByRole('checkbox')).not.toBeChecked();
+  await expect(list.locator('label')).toHaveCount(2); // the forecast has none of these names
+  await list.getByTestId('data-fill').click();
+  await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Guest too.');
+  await expect(data.getByTestId('data-source-users')).toHaveText('fills Hairline (2 of 2 values) and Guest (2 of 2 values)');
+  await settleDurableWrites(data);
+  await cue('Guest').click();
+  await expect(page.getByTestId('cue-bound-f0')).toBeVisible();
+  await expect(air).not.toContainText('Ann Lee');
+
+  // Ticked by hand, the one on air follows as well.
+  await data.getByTestId('data-fill-more').click();
+  await expert.getByRole('checkbox').check();
+  await list.getByTestId('data-fill').click();
+  await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Expert too.');
+  await expect(air).toContainText('Ann Lee');
 });
