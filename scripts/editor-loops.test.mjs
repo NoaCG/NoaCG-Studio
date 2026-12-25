@@ -379,6 +379,34 @@ test('styled entry keeps the other group running and an authored edge into Out r
   near(g.stage.opacity, 0, 'Next-to-Out finishes');
 });
 
+test('a snap in the state it stands in keeps its endless loop, and runs its call at the end once', () => {
+  for (const at of [0, .35, 5]) {
+    const data = authoredMachine(addLoop(baseline(), { repeat: -1, yoyo: true }));
+    data.machine.groups.pop(); // its loop has a range of its own, which is the other interpreter
+    data.steps[0].calls = [{ time: data.steps[0].duration, call: 'ended' }];
+    const g = graphic(data, true);
+    let ended = 0;
+    g.w.ended = () => { ended++; };
+    let now = 0;
+    const until = (time) => { while (now < time) g.w.gsap.updateRoot(now = Math.min(time, now + .02)); };
+    g.w.gsap.updateRoot(0);
+    g.w.play();
+    until(at);
+    g.w.noacgSnap(g.w.noacgMachineState().groups);
+    const landed = ended;
+    until(at + .5);
+    const seen = [g.box.x];
+    until(at + .7);
+    seen.push(g.box.x);
+    assert.ok(Math.abs(seen[1] - seen[0]) > 1, 'the loop goes on after a snap at ' + at);
+    until(at + 4);
+    assert.equal(ended, landed, 'the call does not run again after a snap at ' + at);
+    g.w.stop();
+    until(at + 8);
+    near(g.stage.opacity, 0, 'Stop takes it off');
+  }
+});
+
 test('Out follows the last painted channel across overlapping parallel groups', () => {
   const first = authoredMachine(addLoop(baseline(), { repeat: 1, yoyo: true, range: [.2, 1] }));
   const mark = first.machine.groups[1].states[1].timeline;
@@ -689,7 +717,7 @@ test('a shared operator event stops processing groups after the main Out', () =>
 
 test('known runtime upgrades preserve source, compose with E1 capabilities and keep unrelated legacy bytes', () => {
   assert.equal(createHash('sha256').update(runtime.ANIM_INTERPRETER_JS.replace(/\r\n/g, '\n')).digest('hex'),
-    'fff3b9d365bb3d516af6564fdbb7d7321a6a5c499ad4cdd6f5dff67d214c3b0a');
+    '8a0ad8c4031391b3f330fa66146163e184a624d8d4a0bd13a92992d643cab2b2');
   const legacy = '/* user before */\n' + runtime.emitAnimRegion(addLoop(baseline(), { repeat: -1, yoyo: true })) + '\n/* user after */';
   assert.equal(migration.prepareOutRuntime(legacy), legacy);
   const withPivot = runtime.withAnchorRuntime(runtime.withSvgGroupRuntime(legacy));

@@ -1208,7 +1208,7 @@ function noacgSnap(assignments, opts) {${loopCode(`
         // end of what ends, and its endless loops go on from where they were.
         tl.pause(0).time(tl.getChildren(false).reduce(function (end, child) {
           return child.totalDuration() < 1e9 ? Math.max(end, child.endTime(true)) : end;
-        }, looping[group.id]), true).play();
+        }, looping[group.id]) + 0.001, true).play(); // past a call at that very moment: it runs below
         if (NOACG_ANIM.machine) noacgGroupTl[group.id] = tl;
       } else `}if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} tl.kill(); }
       noacgCurrent[group.id] = route[s];
