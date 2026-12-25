@@ -381,6 +381,20 @@ export class BridgeClient {
     return new Uint8Array(Buffer.from(base64, 'base64'));
   }
 
+  /** A pack file's production as the folder the website exports for OBS and vMix, zipped, with the
+   *  lines that export would show beside its success. */
+  async overlayPackage(pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
+    try {
+      const { zipBase64, notices } = await this.call<{ zipBase64: string; notices: string[] }>('overlayPackage', JSON.stringify(pack));
+      return { zip: new Uint8Array(Buffer.from(zipBase64, 'base64')), notices };
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('has no function "overlayPackage"')) {
+        throw new Error(`The NoaCG at ${this.origin} cannot write a folder for OBS and vMix yet - point NOACG_URL at a newer deployment.`);
+      }
+      throw e;
+    }
+  }
+
   packEntry(template: SpxTemplate, opts: { name?: string; layer?: number } = {}): Promise<Record<string, unknown>> {
     return this.call('packEntry', template, opts);
   }
