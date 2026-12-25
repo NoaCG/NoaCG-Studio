@@ -138,6 +138,11 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   await expect(list.getByLabel('Home, row 2')).toHaveValue('Final');
   await expect(list.getByLabel('Home, row 3')).toHaveValue('New');
   await expect(list.locator('tbody tr')).toHaveCount(4);
+  // The next press works from air as well, so the row still waits for Update.
+  await panel.getByLabel('Heading').fill('Late');
+  await panel.getByRole('button', { name: '⚡ Add line' }).click();
+  expect((await sent()).at(-1)).toMatchObject({ payload: { f9: 'F |  |\nFinal\nLate' } });
+  await expect(list.getByLabel('Home, row 4')).toHaveValue('New');
 });
 
 test('the cue editor: Clear all empties the table and airs on Update alone', async ({ page }) => {

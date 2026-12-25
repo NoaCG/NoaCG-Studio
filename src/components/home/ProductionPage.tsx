@@ -1121,7 +1121,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // at React's pace, and the reads after a wait (`liveCueRef`, `airedRef`) take the render's copy,
   // so a press, its checks and the modules it calls all see the one map the render drew. ──
   const liveCue = usePacedPart(session.air, liveCueOf);
-  const ownOnAir = useMemo(() => new Set(practised === null ? Object.keys(liveCue).filter((graphic) => liveCue[graphic]) : []), [liveCue, practised]);
+  const ownOnAir = useMemo(() => new Set(practised === null ? Object.keys(liveCue).filter((graphic) => liveCue[graphic]) : []), [liveCue]);
   const graphicsOnAir = useGraphicsOnAir(id, ownOnAir);
   // A graphic plays in the page, so the practice's list has no row for it: only that it was tried.
   useEffect(() => {
