@@ -190,6 +190,14 @@ The match, news and quiz rehearsals and the three shows made by agents on 24 Dec
 in practice, then the same presses on an ordinary page with pretend equipment on a test machine. The two lists agree. Faults planted in each
 (a clip without a file, a locked cue in a together folder, a device without an address) are all named. Reported as it is.
 
+Done on 25 December 2026 on Linux: six shows, 80 presses in each round. In practice nothing was asked of the Bridge and nothing
+arrived at a device. The same presses on the ordinary page, with the real NoaCG Bridge and pretend CasparCG, OSC, HTTP,
+MIDI and Companion, sent 29 messages, the same ones the practices had listed at the same presses. What was up, the score,
+the clock and the quiz's states agreed at every press. The planted faults were named in each show: the
+clip without a file and the device without an address were refused with the reason, and the locked cue was tried in its folder and marked as locked.
+Limits: the three shows by agents ran with ready-made graphics in place of the drawn ones, the rehearsals as short
+versions with one clip and one light cue added, and no vMix, OBS or OGraf server was in this comparison.
+
 ### AC-9: An agent practises
 From "practise my show and tell me what is not ready", an agent runs the whole show after one Allow and
 names the planted faults, in each agent program. A bounded agent round, on the owner's go.
