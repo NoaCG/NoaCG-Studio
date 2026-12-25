@@ -120,7 +120,6 @@ on hosted staging and passed on retry).
 | [#1734](https://github.com/NoaCG/NoaCG-Studio/issues/1734) | A source only the agent can reach (a local replay server, a private feed) cannot be registered from Connect data on the published site; it needs a development build (see the runbook). |
 | [#1691](https://github.com/NoaCG/NoaCG-Studio/issues/1691) | Saving the Connect review over a stale or unreadable stored recipe replaces it and drops what other graphics connected. |
 | [#1690](https://github.com/NoaCG/NoaCG-Studio/issues/1690) | The Connect review's repair state shows a raw data path and cut labels. |
-| [#1679](https://github.com/NoaCG/NoaCG-Studio/issues/1679) | A changed mapping of an already written field waits for the provider's next change. |
 | [#1737](https://github.com/NoaCG/NoaCG-Studio/issues/1737) | Published collections have no byte cap of their own (the 256 KiB revision cap still holds). |
 | [#1733](https://github.com/NoaCG/NoaCG-Studio/issues/1733) | Adjustments: the rundown glyph, the pack install line and a nudge dead zone. |
 | [#796](https://github.com/NoaCG/NoaCG-Studio/issues/796) | Two tabs or two people editing one production can overwrite each other's change without a sign. While preparing a show, edit in one tab at a time. |
