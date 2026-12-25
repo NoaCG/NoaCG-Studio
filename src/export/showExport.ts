@@ -181,6 +181,22 @@ export function activeEntryValues(graphic: SavedGraphic, library: GraphicDoc[]):
   return doc?.entries.find((e) => e.id === doc.activeEntryId)?.values ?? {};
 }
 
+/** What each settled scene file loads with, by pool graphic id: the scene's first cue of the graphic
+ *  (the one its link joins with, OS1a R11) and its connected values, since nothing else fills it when
+ *  the network is gone. The dialog measures place and size with these, so the bake fits the words. */
+export function settledLoads(show: Show, library: GraphicDoc[], bound?: ResolvedValues): Map<string, { values: Record<string, string>; cue?: NonNullable<Show['cues']>[number] }> {
+  const names = sceneGraphicNames(show);
+  const cues = [...sceneCueMap(show).values()].flat();
+  return new Map(
+    show.graphics.filter((g) => names.has(g.name)).map((g) => {
+      const cue = cues.find((c) => c.sourceId === g.id);
+      // A live candidate's or a typed cue's own values are not what it airs (`preparedCue`).
+      const own = cue && preparedCue(cue) ? cue.values : {};
+      return [g.id, { cue, values: { ...activeEntryValues(g, library), ...own, ...bound?.[g.name] } }];
+    }),
+  );
+}
+
 /** The aggregated operator page in the SPX production package, `.shtml` like the per-graphic
  *  ones so SPX's template browser skips it (targets/spxStarter.ts). */
 const SHOW_PANEL_FILE = 'show_controlpanel.shtml';
@@ -388,24 +404,17 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
   // target other than the overlay or with the switch off (obsScenesOf answers none then).
   const scenes = targetId === CONTROLLER_TARGET && opts?.settledScenes ? obsScenesOf(show) : [];
   const sceneGraphics = scenes.length > 0 ? sceneGraphicNames(show) : new Set<string>();
-  // What a settled file shows from load: the scene's first cue of the graphic (the one its link
-  // joins with, OS1a R11) and its connected values, since nothing else fills it when the network is gone.
-  const sceneCues = scenes.length > 0 ? [...sceneCueMap(show).values()].flat() : [];
-  const settledValues = (graphic: SavedGraphic): Record<string, string> => {
-    const cue = sceneCues.find((c) => c.sourceId === graphic.id);
-    // A live candidate's or a typed cue's own values are not what it airs (`preparedCue`).
-    const prepared = cue && preparedCue(cue);
-    if (cue && !prepared) opts?.onNotice?.(`${graphic.name}’s first cue takes its text from live data or an agent, so its settled file shows the graphic’s own text.`);
-    return { ...(prepared ? cue.values : {}), ...opts?.bound?.[graphic.name] };
-  };
+  const settled = scenes.length > 0 ? settledLoads(show, library, opts?.bound) : undefined;
   for (const graphic of show.graphics) {
     // A Google font's licence is added here (#3104) rather than in target.build, so the families
     // it could not fetch are named once for the whole production.
     const template = await withGoogleFontLicences(await exportTemplateFor(graphic, library, usedSlugs, undefined, faces), (families) => families.forEach((f) => unreached.add(f)));
     const entries = entriesForSavedGraphic(graphic, library);
+    const load = settled?.get(graphic.id);
+    if (load?.cue && !preparedCue(load.cue)) opts?.onNotice?.(`${graphic.name}’s first cue takes its text from live data or an agent, so its settled file shows the graphic’s own text.`);
     const sub = await target.build(template, {
       entries,
-      sampleData: { ...activeEntryValues(graphic, library), ...(sceneGraphics.has(graphic.name) ? settledValues(graphic) : {}) },
+      sampleData: load?.values ?? activeEntryValues(graphic, library),
       graphicUsage: 'live',
       inProduction: true,
       appearance: opts?.appearances?.graphics[graphic.id],

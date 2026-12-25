@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { EXPORT_TARGETS } from '../../export/registry';
-import { CONTROLLER_TARGET, downloadShowZipFor } from '../../export/showExport';
+import { CONTROLLER_TARGET, downloadShowZipFor, settledLoads } from '../../export/showExport';
 import { loadGraphics } from '../../model/library';
 import { loadPrefs, savePrefs } from '../../model/prefs';
 import { buildPack, packFileName, packLeftOutNote } from '../../packs/graphicsPack';
@@ -73,10 +73,11 @@ export default function ProductionExportDialog({ show, onClose }: { show: Show; 
       const settledScenes = offerSettled && settled;
       const tree = settledScenes ? await connectedData(sent) : null;
       if (settledScenes && !tree) notices.add('The connected values could not be read, so the settled files show each cue’s own text.');
+      const bound = tree ? resolveBindings(tree, sent.bindings) : undefined;
       await downloadShowZipFor(sent, targetId, {
-        appearances: await measureExportAppearances(sent, targetId),
+        appearances: await measureExportAppearances(sent, targetId, settledScenes ? settledLoads(sent, loadGraphics(), bound) : undefined),
         settledScenes,
-        bound: tree ? resolveBindings(tree, sent.bindings) : undefined,
+        bound,
         onNotice: (line) => notices.add(line),
       });
       const label = EXPORT_TARGETS.find((t) => t.id === targetId)?.label ?? targetId;
