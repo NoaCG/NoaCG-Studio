@@ -1,0 +1,56 @@
+# Prove "Copy as" on real Windows shares: make shares and two Windows users on the build machine, then
+# copy through NoaCG Bridge as each (cli/scripts/media-share-proof/prove.mjs). By hand, for a change to
+# cli/src/playout/mediaCopy.ts or to how the Bridge finds a server's files. It publishes nothing.
+name: Media share proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [noacg/project-thread-snl30v]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Make the shares and sign in to them
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Ordinary users, not administrators. Windows signs in once per server name, so 127.0.0.1
+          # is the user who may write and localhost the one who may only read.
+          foreach ($name in 'writer', 'reader') {
+            $word = "Aa1!$([guid]::NewGuid())"
+            Write-Output "::add-mask::$word"
+            New-LocalUser "noacg-$name" -Password (ConvertTo-SecureString $word -AsPlainText -Force) | Out-Null
+            Set-Variable "word_$name" $word
+          }
+          $ntfs = 'C:\noacg-media'
+          New-Item -ItemType Directory $ntfs | Out-Null
+          icacls $ntfs /inheritance:r /grant 'Administrators:(OI)(CI)F' 'noacg-writer:(OI)(CI)M' 'noacg-reader:(OI)(CI)RX'
+          New-SmbShare noacg-media -Path $ntfs -FullAccess Everyone | Out-Null
+          New-SmbShare noacg-media-read -Path $ntfs -ReadAccess Everyone | Out-Null
+
+          # A disk whose format has no hard links, so the Bridge has to rename instead.
+          "create vdisk file=C:\noacg-exfat.vhdx maximum=512 type=expandable`nselect vdisk file=C:\noacg-exfat.vhdx`nattach vdisk`ncreate partition primary`nformat fs=exfat quick`nassign letter=X" | Set-Content C:\noacg-exfat.txt
+          diskpart /s C:\noacg-exfat.txt
+          New-Item -ItemType Directory X:\media | Out-Null
+          New-SmbShare noacg-exfat -Path X:\media -FullAccess Everyone | Out-Null
+
+          net use P: \\127.0.0.1\noacg-media $word_writer /user:noacg-writer
+          net use \\localhost\noacg-media $word_reader /user:noacg-reader
+          Get-SmbSession | Format-Table ClientComputerName, ClientUserName, Dialect
+          "PROOF_NTFS=$ntfs", 'PROOF_EXFAT=X:\media' | Add-Content $env:GITHUB_ENV
+      - run: npm --prefix cli ci
+      - run: npm --prefix cli run build:exe
+      - name: The one-file Bridge
+        shell: bash
+        run: node cli/scripts/media-share-proof/prove.mjs "$(ls "$PWD"/cli/dist-exe/*.exe)"
