@@ -59,7 +59,8 @@ Everything below is a derived choice.
   was last sent, short and at most 60 KB in all; typed data is named, not shown. Its key may read the cues'
   texts anyway (`productions:read`). What is up can also hold texts from the production's data, which that
   permission does not give: seeing PROGRAM is part of what Allow gives. The state is cleared as the pass ends (R3), the
-  record holds none (R13), and the command keeps none on the agent's computer.
+  record holds none (R13), and the command keeps none on the agent's computer. One from before 0.17.0 would, so the route
+  gives texts only to a command that asks for them (`texts=1`).
 - **R9, one press at a time.** A press is refused `busy` while another is waiting or running, and
   `slow-down` past 5 in 10 seconds, except `out` and `all-out`: taking something off never waits for the
   pace. The command waits its turn on `slow-down`, since that press was not taken. A press the page never confirmed having is settled `unknown` after 10

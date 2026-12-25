@@ -214,7 +214,7 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
     return ok ? EXIT_OK : EXIT_FINDINGS;
   };
   const post = (body: Record<string, unknown>) => postAsAgent<Record<string, unknown> & { refused?: string; message?: string }>(origin, key, 'operate', body);
-  const read = (id: string, press?: number) => getAsAgent<Standing>(origin, key, `operate?production=${encodeURIComponent(id)}${press === undefined ? '' : `&press=${press}`}`);
+  const read = (id: string, press?: number) => getAsAgent<Standing>(origin, key, `operate?production=${encodeURIComponent(id)}&${press === undefined ? 'texts=1' : `press=${press}`}`);
   const show = async (held: Remembered, s: Standing): Promise<number> => {
     if (s.state) await remember(origin, { ...held, state: withoutTexts(s.state) });
     return say(s.status === 'allowed', standingText(held.name, s), { production: { id: held.id, name: held.name }, ...s });
