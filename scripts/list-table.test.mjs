@@ -1,0 +1,74 @@
+// guards: src/control/listTable.ts
+//
+// A list box as a table: the columns its title names, and every edit of the text behind it, from the
+// module, its source as the exported operator pages carry it, and that source as the build minifies it.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const { listColumns, listEdits, LIST_EDITS_PAGE_JS } = await import('../src/control/listTable.ts');
+const page = (js) => {
+  const context = vm.createContext({});
+  vm.runInContext(js, context);
+  return context.listEdits;
+};
+/** The page script as the production build emits it: Vite's own rolldown, its target, minified. */
+async function built() {
+  const fromVite = createRequire(createRequire(join(root, 'package.json')).resolve('vite'));
+  const { rolldown } = await import(pathToFileURL(fromVite.resolve('rolldown')).href);
+  const out = mkdtempSync(join(tmpdir(), 'list-table-'));
+  try {
+    const bundle = await rolldown({ input: join(root, 'src/control/listTable.ts'), transform: { target: 'es2017' } });
+    await bundle.write({ dir: out, format: 'es', minify: true, entryFileNames: 'list-table.mjs' });
+    await bundle.close();
+    return (await import(pathToFileURL(join(out, 'list-table.mjs')).href)).LIST_EDITS_PAGE_JS;
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+const lines = (label) => listColumns({ kind: 'lines', label });
+
+test('a list title that names its columns makes a table, any other does not', () => {
+  assert.deepEqual(lines('Results (home | 6-4 | away | note)'), ['Home', '6-4', 'Away', 'Note']);
+  assert.deepEqual(lines('F2 · Teams (one a line: team | games | goals)'), ['Team', 'Games', 'Goals']);
+  assert.deepEqual(lines('Line-up: name | role'), ['Name', 'Role']);
+  for (const plain of ['Items (use | between the two languages)', 'Items', 'Items (one per line)', 'Name | role', 'Teams (a | | b)']) assert.equal(lines(plain), null, plain);
+  assert.equal(listColumns({ kind: 'text', label: 'A (b | c)' }), null);
+});
+
+for (const [name, make] of [['the module', listEdits], ['the page script', page(LIST_EDITS_PAGE_JS)], ['the built page script', page(await built())]]) {
+  const e = make(3);
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  test(`${name}: cells are read however the line was spaced`, () => {
+    assert.deepEqual(plain(e.rows('Ann | Zerg | 3\nBo |  | 2\nCy|Terran |\n\n# Final')), [['Ann', 'Zerg', '3'], ['Bo', '', '2'], ['Cy', 'Terran', ''], ['', '', ''], ['# Final', '', '']]);
+    assert.deepEqual(plain(e.rows('')), []);
+    assert.deepEqual(plain(e.rows('a | b | c | d')), [['a', 'b', 'c | d']]);
+  });
+  test(`${name}: an edit changes its own line alone, and a space may be typed`, () => {
+    const was = 'Ann|Zerg|3\n# Final\nBo | Terran | 2';
+    assert.equal(e.set(was, 2, 0, 'Bo '), 'Ann|Zerg|3\n# Final\nBo  | Terran | 2');
+    assert.equal(e.rows(e.set(was, 2, 0, 'Bo '))[2][0], 'Bo ');
+    assert.equal(e.set(was, 1, 0, '# Finals'), 'Ann|Zerg|3\n# Finals\nBo | Terran | 2');
+    assert.equal(e.set(was, 0, 1, 'a|b'), 'Ann | a / b | 3\n# Final\nBo | Terran | 2');
+    assert.equal(e.set('a | b | c | d', 0, 0, 'x'), 'x | b | c | d');
+  });
+  test(`${name}: the row under the last is a new one, and rows emptied at the end go`, () => {
+    assert.equal(e.set('', 0, 1, 'Zerg'), ' | Zerg | ');
+    assert.equal(e.set('a | b | c', 1, 0, 'd'), 'a | b | c\nd |  | ');
+    assert.equal(e.set('a | b | c\nd |  | ', 1, 0, ''), 'a | b | c');
+    assert.equal(e.set('a |  | \nd | e | f', 0, 0, ''), '\nd | e | f');
+    assert.equal(e.remove('a\nb\nc', 1), 'a\nc');
+  });
+  test(`${name}: cells copied from a sheet land from the cell on; one word is typed`, () => {
+    assert.equal(e.paste('a | b | c', 0, 1, 'x\ty\tz\r\nq\tw\r\n'), 'a | x | y\n | q | w');
+    assert.equal(e.paste('', 0, 0, 'Ann | Zerg | 3\nBo |  | 2'), 'Ann | Zerg | 3\nBo |  | 2');
+    assert.equal(e.paste('', 0, 0, 'Ann'), null);
+  });
+}

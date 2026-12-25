@@ -6,6 +6,16 @@ import { Fragment, type ReactNode } from 'react';
 import type { FieldTable as Table } from '../../control/fieldTable';
 import { FIELD_TABLE_CLEAR, FIELD_TABLE_CLEAR_HINT, FIELD_TABLE_UNDO } from '../../control/fieldTablePageJs';
 
+/** The two buttons over a table. `onUndo` is null while there is nothing to bring back. */
+export function ClearBar({ onClear, onUndo }: { onClear: () => void; onUndo: (() => void) | null }) {
+  return (
+    <div className="ctl-table-bar">
+      {onUndo && <button type="button" onClick={onUndo} data-testid="field-table-undo">{FIELD_TABLE_UNDO}</button>}
+      <button type="button" onClick={onClear} title={FIELD_TABLE_CLEAR_HINT} data-testid="field-table-clear">{FIELD_TABLE_CLEAR}</button>
+    </div>
+  );
+}
+
 export function FieldTable({ table, cell, onClear, onUndo }: {
   table: Table;
   /** The box of one field, as the surface draws it anywhere else. Its label is not shown in a cell. */
@@ -16,10 +26,7 @@ export function FieldTable({ table, cell, onClear, onUndo }: {
 }) {
   return (
     <div className="ctl-table" data-testid="field-table">
-      <div className="ctl-table-bar">
-        {onUndo && <button type="button" onClick={onUndo} data-testid="field-table-undo">{FIELD_TABLE_UNDO}</button>}
-        <button type="button" onClick={onClear} title={FIELD_TABLE_CLEAR_HINT} data-testid="field-table-clear">{FIELD_TABLE_CLEAR}</button>
-      </div>
+      <ClearBar onClear={onClear} onUndo={onUndo} />
       <table>
         <thead>
           <tr>

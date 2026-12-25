@@ -87,3 +87,6 @@
 .ctl-table .field-meta > :not(.row), .ctl-table .field-reset, .ctl-table .ctl-stepsize { display: none; }
 .ctl-table input[type='text'], .ctl-table select { min-width: 90px; }
 .ctl-table .ctl-stepper { max-width: 130px; }
+
+.ctl-list td:last-child { width: 24px; padding: 0; }
+.ctl-list .ctl-list-end button { padding: 2px 6px; background: none; border: 0; color: var(--text-dim); }

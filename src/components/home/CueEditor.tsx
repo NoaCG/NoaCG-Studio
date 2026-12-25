@@ -15,10 +15,11 @@ import { CueMessageFill, isMessageBodyField } from './ProductionAudienceWorkspac
 import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
-import { clearedCells, fieldTable, type ClearedStore } from '../../control/fieldTable';
+import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../control/fieldTable';
 import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml } from '../../control/matchClockWire';
 import { eventButtons } from '../../control/controlModel';
-import { FieldTable } from '../fields/FieldTable';
+import { listColumns } from '../../control/listTable';
+import { ClearBar, FieldTable } from '../fields/FieldTable';
 import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
 import { serializeCsv } from '../../model/csv';
@@ -1768,22 +1769,30 @@ export default function CueEditor({
     : fieldGroups;
   /** CLEAR ALL empties the table as if each cell were typed empty: it airs on Take or Update and never
    *  by itself. Undo brings back every cell nobody has written in since. */
-  const empty = table
-    ? clearedCells(descriptors, table, eventButtons(poolGraphic.template.js), clockFieldsOf(
-        clockSpecFromHtml(poolGraphic.template.html, poolGraphic.template.js),
-        speakingClocksFromHtml(poolGraphic.template.html),
-        declaredClocksFromHtml(poolGraphic.template.html),
-      ))
-    : {};
+  const buttons = eventButtons(poolGraphic.template.js);
+  const clocks = clockFieldsOf(
+    clockSpecFromHtml(poolGraphic.template.html, poolGraphic.template.js),
+    speakingClocksFromHtml(poolGraphic.template.html),
+    declaredClocksFromHtml(poolGraphic.template.html),
+  );
   const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
-  const clearTable = () => {
-    const keys = Object.keys(empty).filter((key) => !fixed(key) && valueNow(key) !== empty[key]);
-    if (keys.length === 0) return;
-    const was = Object.fromEntries(keys.map((key) => [key, valueNow(key)]));
-    editDraft({ values: Object.fromEntries(keys.map((key) => [key, empty[key]])) });
-    clearedCues.cleared(editingCue.id, was);
+  /** The two presses over a table of these fields; null where no cell of it can be emptied. */
+  const clearing = (keys: readonly (string | null)[]) => {
+    const empty = Object.fromEntries(Object.entries(clearedCells(descriptors, keys, buttons, clocks)).filter(([key]) => !fixed(key)));
+    const back = Object.entries(clearedCues.of(editingCue.id)).filter(([key]) => key in empty && valueNow(key) === empty[key]);
+    return {
+      onClear: () => {
+        const full = Object.keys(empty).filter((key) => valueNow(key) !== empty[key]);
+        if (full.length === 0) return;
+        const was = Object.fromEntries(full.map((key) => [key, valueNow(key)]));
+        editDraft({ values: Object.fromEntries(full.map((key) => [key, empty[key]])) });
+        clearedCues.cleared(editingCue.id, was);
+      },
+      onUndo: back.length > 0 ? () => editDraft({ values: Object.fromEntries(back) }) : null,
+      none: Object.keys(empty).length === 0,
+    };
   };
-  const toUndo = Object.entries(clearedCues.of(editingCue.id)).filter(([key]) => !fixed(key) && valueNow(key) === empty[key]);
+  const { onClear, onUndo } = clearing(table ? tableCells(table) : []);
   /** What a folded setup bar reads back: the words and figures the cue is set to, resolved the way
    *  the boxes resolve them (a bound field from the tree). Colours and pictures say nothing as
    *  text, so they stay out of it. */
@@ -1935,6 +1944,10 @@ export default function CueEditor({
     }
     // A MESSAGE BODY offers "Fill from…": paste or pick a message into this
     // cue, through the same staging Messages uses (data-sources C0).
+    if (listColumns(d)) {
+      const { none, ...presses } = clearing([d.key]);
+      return <div key={d.key}>{!none && <ClearBar {...presses} />}{field}</div>;
+    }
     if (!editingCue || !isMessageBodyField(show, poolGraphic.id, d.key)) return field;
     return (
       <div className="pd-field-with-fill" key={d.key}>
@@ -2146,7 +2159,7 @@ export default function CueEditor({
         ) : (
         bands.map((group) => {
           if (group === inTable) {
-            return <FieldTable key="table" table={table!} cell={fieldBox} onClear={clearTable} onUndo={toUndo.length > 0 ? () => editDraft({ values: Object.fromEntries(toUndo) }) : null} />;
+            return <FieldTable key="table" table={table!} cell={fieldBox} onClear={onClear} onUndo={onUndo} />;
           }
           // WHAT THE OPERATOR IS LOOKING AT, in the same order the field boxes resolve it:
           // a bound field shows the live tree's value, an unset one its authored default.

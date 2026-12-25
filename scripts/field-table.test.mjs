@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { clearedCells, clearedStore, fieldTable } = await import('../src/control/fieldTable.ts');
+const { clearedCells, clearedStore, fieldTable, tableCells } = await import('../src/control/fieldTable.ts');
 const { tableSheet } = await import('../src/control/sheetTable.ts');
 const { dataSheetRows, scalarTemplateRows } = await import('../src/control/contentFormats.ts');
 const { offeredValues, sheetContent, sheetShapeFor } = await import('../src/control/sheetSource.ts');
@@ -158,7 +158,7 @@ test('Clear all: names empty, scores nought, a choice to its own none; what has 
   assert.equal(n3, '');
   const { s2, ...second } = row(2);
   assert.equal(s2, '0');
-  assert.deepEqual(clearedCells(all, fieldTable(all), [{ payload: ['n3'] }, {}], ['n9', 's2']), { ...row(1), s1: '1', ...second, ...third });
+  assert.deepEqual(clearedCells(all, tableCells(fieldTable(all)), [{ payload: ['n3'] }, {}], ['n9', 's2']), { ...row(1), s1: '1', ...second, ...third });
 });
 
 test('Undo knows each cue apart, keeps the first words of two clears, and leaves a cell written in since', () => {

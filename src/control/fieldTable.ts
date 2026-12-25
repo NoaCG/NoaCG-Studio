@@ -146,6 +146,9 @@ export function fieldTable(fields: readonly Titled[]): FieldTable | null {
   };
 }
 
+/** The fields in a table's cells. */
+export const tableCells = (table: Pick<FieldTable, 'rows'>) => table.rows.flatMap((row) => row.cells);
+
 /** What "Clear all" gives the cells of a table: a name goes empty, a score to nought, a switch off,
  *  and a choice to its own none. What has no empty value, a colour or a choice between races, stays.
  *  So does a cell that a button of the graphic sends as it stands: that press goes on air without an
@@ -153,16 +156,16 @@ export function fieldTable(fields: readonly Titled[]): FieldTable | null {
  *  not filled in. */
 export function clearedCells(
   fields: readonly Pick<FieldDescriptor, 'key' | 'kind' | 'min' | 'max' | 'options'>[],
-  table: Pick<FieldTable, 'rows'>,
+  keys: readonly (string | null)[],
   buttons: readonly { payload?: readonly string[] }[],
   clocks: readonly string[] = [],
 ): Record<string, string> {
-  const cells = new Set(table.rows.flatMap((row) => row.cells));
+  const cells = new Set(keys);
   const kept = new Set([...clocks, ...buttons.flatMap((b) => b.payload ?? [])]);
   const cleared: Record<string, string> = {};
   for (const f of fields) {
     if (!cells.has(f.key) || kept.has(f.key)) continue;
-    if (f.kind === 'text') cleared[f.key] = '';
+    if (f.kind === 'text' || f.kind === 'lines') cleared[f.key] = '';
     else if (f.kind === 'number') cleared[f.key] = String(Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, 0)));
     else if (f.kind === 'toggle') cleared[f.key] = '0';
     else if (f.kind === 'select') {

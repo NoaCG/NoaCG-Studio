@@ -2151,14 +2151,14 @@ function stageValues(cue, values) {
 // CLEAR ALL empties the table of the cue in the editor, as if each cell were typed empty: it airs on
 // ⟳ TAKE or ✎ Update and never by itself. Undo brings back every cell nobody has written in since.
 var undoClears = {};   // cueId -> field -> what Clear all took away
-function clearTable(cue, g) {
+function clearTable(cue, empty) {
   var values = cueValues(cue);
   var was = Object.assign({}, undoClears[cue.id]), now = {}, any = false;
-  for (var key in g.table.cleared) {
+  for (var key in empty) {
     var value = values[key] !== undefined ? String(values[key]) : '';
-    if (value === g.table.cleared[key]) continue;
+    if (value === empty[key]) continue;
     was[key] = value;
-    now[key] = g.table.cleared[key];
+    now[key] = empty[key];
     any = true;
   }
   if (!any) return;
@@ -2167,14 +2167,17 @@ function clearTable(cue, g) {
   editorCueId = null;
   paintEditor();
 }
-function undoClearTable(cue, g) {
-  var values = cueValues(cue);
+// The press that brings an emptied table back, or null while nothing in it is to come back.
+function undoOf(cue, empty) {
+  var values = cueValues(cue), was = undoClears[cue.id] || {};
   var back = {};
-  for (var key in undoClears[cue.id]) if (String(values[key]) === g.table.cleared[key]) back[key] = undoClears[cue.id][key];
-  stageValues(cue, back);
-  undoClears[cue.id] = {};
-  editorCueId = null;
-  paintEditor();
+  for (var key in empty) if (was[key] !== undefined && String(values[key]) === empty[key]) back[key] = was[key];
+  if (Object.keys(back).length === 0) return null;
+  return function () {
+    stageValues(cue, back);
+    editorCueId = null;
+    paintEditor();
+  };
 }
 
 function paintEditor() {
@@ -2244,6 +2247,14 @@ function paintEditor() {
       stageValues(cue, one);
     };
     var input;
+    if (c.list) {
+      var empty = c.list.cleared;
+      var list = listTable(c.list.columns, values[c.key] !== undefined ? String(values[c.key]) : '', stage, empty && function () { clearTable(cue, empty); }, undoOf(cue, empty));
+      repaint[c.key] = function (value) { list.paint(String(value)); };
+      box.appendChild(list.element);
+      fields.appendChild(box);
+      return;
+    }
     if (c.kind === 'lines') { input = document.createElement('textarea'); }
     else if (c.kind === 'select') {
       var opts = c.options || [];
@@ -2357,8 +2368,8 @@ function paintEditor() {
     box.appendChild(input);
     fields.appendChild(box);
   });
-  if (g) tabulateFields(fields, g.controls, g.table, function (key) { return overBoxes[key] && overBoxes[key].box; },
-    function () { clearTable(cue, g); }, Object.keys(undoClears[cue.id] || {}).length ? function () { undoClearTable(cue, g); } : null);
+  if (g && g.table) tabulateFields(fields, g.controls, g.table, function (key) { return overBoxes[key] && overBoxes[key].box; },
+    function () { clearTable(cue, g.table.cleared); }, undoOf(cue, g.table.cleared));
   // The pairs just built have never seen the tally: paint them before they are looked at. The
   // boxes have never seen the overflow report either, for the same reason.
   paintSteppers(onAir);

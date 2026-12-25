@@ -43,11 +43,15 @@ import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClock
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { isImageAsset } from '../assets/assetUtils';
-import { clearedCells, fieldTable, type FieldTable } from './fieldTable';
+import { listColumns } from './listTable';
+import { clearedCells, fieldTable, tableCells, type FieldTable } from './fieldTable';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
 
 interface EmittedControl extends FieldDescriptor {
   value: string;
+  /** A list box drawn as a table (`listTable.ts`): its columns, and what Clear all gives it, null where
+   *  a button sends the list as it stands. */
+  list?: { columns: string[]; cleared: Record<string, string> | null };
 }
 
 interface EmittedImage {
@@ -155,7 +159,15 @@ function emitArrangement(
 /** The descriptors + their current values, serialized into the page's generic renderer. */
 function emitControls(fields: SpxField[], events: ControlButton[]): EmittedControl[] {
   const byId = new Map(fields.map((f) => [f.field, f]));
-  return withPressMins(fieldDescriptors(fields), events).map((d) => ({ ...d, value: byId.get(d.key)?.value ?? '' }));
+  return withPressMins(fieldDescriptors(fields), events).map((d) => {
+    const columns = listColumns(d);
+    const cleared = columns && clearedCells([d], [d.key], events);
+    return {
+      ...d,
+      value: byId.get(d.key)?.value ?? '',
+      ...(columns ? { list: { columns, cleared: cleared && d.key in cleared ? cleared : null } } : {}),
+    };
+  });
 }
 
 export function emitGraphic(
@@ -202,7 +214,7 @@ export function emitGraphic(
     name: template.name,
     channel: controlChannelName(template.name),
     controls,
-    ...(table ? { table: { ...table, cleared: clearedCells(controls, table, events, clocks) } } : {}),
+    ...(table ? { table: { ...table, cleared: clearedCells(controls, tableCells(table), events, clocks) } } : {}),
     events,
     legal: eventLegality(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
@@ -534,12 +546,12 @@ GRAPHICS.forEach(function (g) {
   var held = false;
   var cleared = {};
   function sendsAsTyped() { return live() && !held; }
-  function clearTable() {
+  function clearTable(empty) {
     var any = false;
-    for (var k in g.table.cleared) {
-      if (state[k] === g.table.cleared[k]) continue;
+    for (var k in empty) {
+      if (state[k] === empty[k]) continue;
       cleared[k] = state[k];
-      state[k] = g.table.cleared[k];
+      state[k] = empty[k];
       any = true;
     }
     if (!any) return;
@@ -547,9 +559,13 @@ GRAPHICS.forEach(function (g) {
     rebuildFields();
     paintStaged();
   }
-  function undoTable() {
-    for (var k in cleared) state[k] = cleared[k];
-    cleared = {};
+  // The press that brings an emptied table back, or null while nothing in it is to come back.
+  function undoOf(empty) {
+    for (var k in empty) if (cleared[k] !== undefined) return function () { undoTable(empty); };
+    return null;
+  }
+  function undoTable(empty) {
+    for (var k in empty) if (cleared[k] !== undefined) { state[k] = cleared[k]; delete cleared[k]; }
     held = false;
     for (var h in state) if (state[h] !== lastSent[h]) held = true;
     rebuildFields();
@@ -756,6 +772,10 @@ GRAPHICS.forEach(function (g) {
       var kids = [minus, input, plus];
       if (c.step == null) kids.push(stepWrap);
       wrap.appendChild(el('div', { class: 'row' }, kids));
+    } else if (c.list) {
+      var list = listTable(c.list.columns, v || '', function (text) { onChange(c.key, text); }, c.list.cleared && function () { clearTable(c.list.cleared); }, undoOf(c.list.cleared));
+      repaint[c.key] = function () { list.paint(state[c.key] || ''); };
+      wrap.appendChild(list.element);
     } else if (c.kind === 'lines') {
       var ta = el('textarea', { placeholder: 'one entry per line' });
       ta.value = v || '';
@@ -1053,7 +1073,7 @@ GRAPHICS.forEach(function (g) {
   function rebuildFields() {
     while (fieldHost.firstChild) fieldHost.removeChild(fieldHost.firstChild);
     g.controls.forEach(function (c) { fieldHost.appendChild(buildControl(c)); });
-    tabulateFields(fieldHost, g.controls, g.table, boxOf, clearTable, Object.keys(cleared).length ? undoTable : null);
+    if (g.table) tabulateFields(fieldHost, g.controls, g.table, boxOf, function () { clearTable(g.table.cleared); }, undoOf(g.table.cleared));
     if (g.controls.length === 0) fieldHost.appendChild(el('p', {}, ['This graphic has no editable fields.']));
     // Loading an entry rebuilds every box, so the marks have to be put back — otherwise a
     // too-long entry loads looking clean until the graphic answers again a second later.

@@ -8,15 +8,17 @@
 
 const MAX_COLUMNS = 10;
 
-/** The columns a list field's title names, or null: the brackets at its end, else what follows its
- *  last colon, else the whole title. Each has to read as a heading, so "Items (use | between the two
- *  languages)" is no table. */
+/** The columns a list field's title names, or null: they stand in the brackets at its end, or after its
+ *  colon ("Results: home | score | away"). Each has to read as a heading, so "Items (use | between the
+ *  two languages)" is no table. */
 export function listColumns(field: { kind: string; label: string }): string[] | null {
   if (field.kind !== 'lines' || field.label.length > 300) return null;
   const label = field.label.trim();
   const open = label.endsWith(')') ? label.lastIndexOf('(') : -1;
-  const said = open >= 0 ? label.slice(open + 1, -1) : label.slice(label.lastIndexOf(': ') + 1);
-  const columns = said.split('|').map((c) => c.trim().replace(/\s+/g, ' '));
+  const said = open >= 0 ? label.slice(open + 1, -1) : label;
+  const colon = said.lastIndexOf(': ');
+  if (open < 0 && colon < 0) return null;
+  const columns = said.slice(colon + 1).split('|').map((c) => c.trim().replace(/\s+/g, ' '));
   if (columns.length < 2 || columns.length > MAX_COLUMNS) return null;
   if (columns.some((c) => c === '' || c.length > 24 || c.split(' ').length > 3)) return null;
   return columns.map((c) => c.charAt(0).toUpperCase() + c.slice(1));
@@ -26,11 +28,16 @@ export function listColumns(field: { kind: string; label: string }): string[] | 
  *  a line nobody edited keeps its text as it stood, spaces included. */
 export function listEdits(columns: number) {
   const linesOf = (value: string) => (value === '' ? [] : value.replace(/\r\n?/g, '\n').split('\n'));
-  // The last column takes what a line has beyond the columns, so no edit loses it.
+  // One space each side of a "|" belongs to it; more is somebody typing. A line may leave the space
+  // out ("Protoss |"). The last column takes what a line has beyond the columns, so no edit loses it.
   const cellsOf = (line: string) => {
-    const all = line.split('|').map((c) => c.trim());
-    const cells = all.slice(0, columns - 1);
-    cells.push(all.slice(columns - 1).join(' | '));
+    const parts = line.split('|');
+    const all = parts.length > columns ? parts.slice(0, columns - 1).concat(parts.slice(columns - 1).join('|')) : parts;
+    const cells = all.map((c, i) => {
+      if (c.trim() === '') return '';
+      const from = i > 0 ? c.replace(/^ /, '') : c;
+      return i < all.length - 1 ? from.replace(/ $/, '') : from;
+    });
     while (cells.length < columns) cells.push('');
     return cells;
   };
@@ -42,13 +49,17 @@ export function listEdits(columns: number) {
   };
   // A "|" typed into a cell would move every cell after it.
   const plain = (text: string) => text.replace(/\s*\|\s*/g, ' / ').replace(/[\r\n\t]+/g, ' ');
+  // A line keeps the number of cells it was written with, as "# Heading" is not "# Heading | | ".
   const put = (lines: string[], row: number, col: number, texts: string[]) => {
     while (lines.length <= row) lines.push('');
+    let count = lines[row].trim() === '' ? columns : lines[row].split('|').length;
     const cells = cellsOf(lines[row]);
     texts.forEach((text, i) => {
-      if (col + i < columns) cells[col + i] = plain(text);
+      if (col + i >= columns) return;
+      cells[col + i] = plain(text);
+      if (text !== '') count = Math.max(count, col + i + 1);
     });
-    lines[row] = cells.some((c) => c.trim() !== '') ? cells.join(' | ') : '';
+    lines[row] = cells.some((c) => c.trim() !== '') ? cells.slice(0, Math.min(count, columns)).join(' | ') : '';
   };
   return {
     /** The rows as cells. */
@@ -72,3 +83,6 @@ export function listEdits(columns: number) {
     },
   };
 }
+
+/** `listEdits` as a page's script declares it: the exported operator pages' copy. */
+export const LIST_EDITS_PAGE_JS = `var listEdits = (${String(listEdits)});`;
