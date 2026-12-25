@@ -6,7 +6,7 @@ const HAS_LINK = /https?:\/\/|www\./i;
 /**
  * REQUEST GRAPHICS - the form behind the Entry step's row (docs/work-specs/pack-requests/spec.md).
  * Four short questions, what happens with the result, and one press. The server decides whether
- * the account may send (migration 0191); its refusal is shown here in its own words.
+ * the account may send (migration 0196); its refusal is shown here in its own words.
  */
 export default function RequestStep({ onSent }: { onSent: () => void }) {
   const [show, setShow] = useState('');

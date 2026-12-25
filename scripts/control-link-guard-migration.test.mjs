@@ -43,7 +43,7 @@ test('what a press may write over is a field value or nothing, and a list only o
 
 test('every definer function that writes for the signed-in account refuses a suspended one first', () => {
   // Writes that stay open on purpose, as deletes do (0018): taking one's own pack down,
-  // taking one's own waiting request back (0191, which only deletes its answers), and the
+  // taking one's own waiting request back (0196, which only deletes its answers), and the
   // moderator's own verbs, which a moderator is stripped of rather than suspended from.
   const open = new Set(['community_pack_withdraw', 'pack_request_cancel', 'community_pack_decide', 'community_pack_reports_dismiss']);
   const writers = [...functions.entries()].filter(

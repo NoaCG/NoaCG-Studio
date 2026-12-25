@@ -271,7 +271,7 @@ begin
   foreach v_table in array array['public.pack_requests', 'public.pack_request_settings'] loop
     if has_table_privilege('anon', v_table, 'select, insert, update, delete')
        or has_table_privilege('authenticated', v_table, 'select, insert, update, delete') then
-      raise exception '0191 self-check failed: % is open to a client role', v_table;
+      raise exception '0196 self-check failed: % is open to a client role', v_table;
     end if;
   end loop;
   if has_function_privilege('anon', 'public.pack_request_send(text, text[], text, text)', 'execute')
@@ -279,16 +279,16 @@ begin
      or has_function_privilege('authenticated', 'public.pack_request_refusal(uuid, boolean)', 'execute')
      or has_function_privilege('anon', 'public.pack_request_admin()', 'execute')
      or has_function_privilege('authenticated', 'public.pack_requests_prune()', 'execute') then
-    raise exception '0191 self-check failed: a function is open to a role that must not call it';
+    raise exception '0196 self-check failed: a function is open to a role that must not call it';
   end if;
   if not has_function_privilege('anon', 'public.pack_request_state()', 'execute') then
-    raise exception '0191 self-check failed: the state is not readable signed out';
+    raise exception '0196 self-check failed: the state is not readable signed out';
   end if;
   if (select s.is_open from public.pack_request_settings s) is not false then
-    raise exception '0191 self-check failed: requests are not off';
+    raise exception '0196 self-check failed: requests are not off';
   end if;
   if not exists (select 1 from cron.job j where j.jobname = 'noacg-prune-pack-requests' and j.active) then
-    raise exception '0191 self-check failed: the nightly job is not scheduled';
+    raise exception '0196 self-check failed: the nightly job is not scheduled';
   end if;
 end;
 $$;
@@ -309,42 +309,42 @@ begin
      and (select count(*) from public.community_packs c where c.author_id = u.id and c.state = 'in_review') <= 8
    limit 1;
   if v_user is null then
-    raise notice '0191 behaviour self-check skipped: no account on this instance';
+    raise notice '0196 behaviour self-check skipped: no account on this instance';
     return;
   end if;
   begin
     perform set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
     -- An account whose switch is off is refused by design, so it can prove nothing here.
     if public.feature_denied('community.publish') then
-      raise notice '0191 behaviour self-check skipped: the account may not publish';
-      raise exception '0191 probe done';
+      raise notice '0196 behaviour self-check skipped: the account may not publish';
+      raise exception '0196 probe done';
     end if;
 
     begin
       perform public.pack_request_send('A show', c_kinds, 'Names', 'Blue');
     exception when raise_exception then v_n := v_n + 1;
     end;
-    if v_n <> 1 then raise exception '0191 self-check failed: a request was taken while they are off'; end if;
+    if v_n <> 1 then raise exception '0196 self-check failed: a request was taken while they are off'; end if;
 
     update public.pack_request_settings set is_open = true;
     v_id := public.pack_request_send('A show', c_kinds, 'Names', 'Blue');
     if public.pack_request_state() #>> '{request,state}' is distinct from 'waiting'
        or public.pack_request_state() ->> 'refusal' is distinct from 'open' then
-      raise exception '0191 self-check failed: a sent request does not wait, or a second is offered';
+      raise exception '0196 self-check failed: a sent request does not wait, or a second is offered';
     end if;
     if public.pack_request_list() is not null then
-      raise exception '0191 self-check failed: an ordinary account reads the list';
+      raise exception '0196 self-check failed: an ordinary account reads the list';
     end if;
     perform public.pack_request_cancel(v_id);
     if exists (select 1 from public.pack_requests r where r.id = v_id and num_nonnulls(r.show_about, r.kinds, r.content, r.look) > 0) then
-      raise exception '0191 self-check failed: a cancelled request kept an answer';
+      raise exception '0196 self-check failed: a cancelled request kept an answer';
     end if;
     v_id := public.pack_request_send('A show', c_kinds, 'Names', 'Blue');
 
     -- The same account made an admin for the moment.
-    insert into public.moderators (user_id, note) values (v_user, '0191 self-check');
+    insert into public.moderators (user_id, note) values (v_user, '0196 self-check');
     if jsonb_array_length(public.pack_request_list() -> 'requests') < 1 then
-      raise exception '0191 self-check failed: an admin does not see the request';
+      raise exception '0196 self-check failed: an admin does not see the request';
     end if;
     perform public.pack_request_decide(v_id, 'started');
     v_pack := public.community_pack_submit('Self-check', 'Self-check pack', 'Self-check',
@@ -352,22 +352,22 @@ begin
     perform public.community_pack_decide(v_pack, 'live', null);
     perform public.pack_request_decide(v_id, 'ready', null, v_pack);
     if public.pack_request_state() #>> '{request,pack}' is distinct from 'Self-check' then
-      raise exception '0191 self-check failed: a ready request does not name its pack';
+      raise exception '0196 self-check failed: a ready request does not name its pack';
     end if;
 
     delete from public.moderators m where m.user_id = v_user;
     if public.pack_request_state() ->> 'refusal' is distinct from 'week' then
-      raise exception '0191 self-check failed: a third request in a week is offered';
+      raise exception '0196 self-check failed: a third request in a week is offered';
     end if;
 
     update public.pack_requests r set answered_at = now() - interval '91 days' where r.id = v_id;
     perform public.pack_requests_prune();
     if exists (select 1 from public.pack_requests r where r.id = v_id) then
-      raise exception '0191 self-check failed: an answer past 90 days was kept';
+      raise exception '0196 self-check failed: an answer past 90 days was kept';
     end if;
-    raise exception '0191 probe done';
+    raise exception '0196 probe done';
   exception when raise_exception then
-    if sqlerrm <> '0191 probe done' then raise; end if;
+    if sqlerrm <> '0196 probe done' then raise; end if;
   end;
 end;
 $$;

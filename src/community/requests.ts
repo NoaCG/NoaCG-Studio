@@ -1,5 +1,5 @@
 // Request graphics (docs/work-specs/pack-requests/spec.md): thin calls over the security definer
-// functions of migration 0191. Every rule - whether requests are open, how many an account may
+// functions of migration 0196. Every rule - whether requests are open, how many an account may
 // send, who decides - is the server's; this file only asks, and holds the words both sides read.
 //
 // Offline-invariant, like packs.ts: with no backend `getSupabase()` resolves null and the readers

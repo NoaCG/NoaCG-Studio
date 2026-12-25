@@ -1,4 +1,4 @@
-// covers: src/components/wizard/steps/{RequestRow,RequestStep,RequestList}.tsx, src/community/requests.ts, supabase/migrations/0191_pack_requests.sql
+// covers: src/components/wizard/steps/{RequestRow,RequestStep,RequestList}.tsx, src/community/requests.ts, supabase/migrations/0196_pack_requests.sql
 //
 // REQUEST GRAPHICS (docs/work-specs/pack-requests/spec.md): closed, an ordinary account is offered
 // nothing and the server refuses a send. An admin opens it; the user answers the four questions,

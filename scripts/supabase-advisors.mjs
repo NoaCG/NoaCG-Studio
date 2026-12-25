@@ -121,9 +121,9 @@ const ACCEPTED_CLASSES = {
     'absence on both tables asserted by its self-check. ' +
     'agent_passes and agent_presses (0182, an agent allowed to play a rehearsal, and its presses) are ' +
     'read and written only by the agent_pass_* functions, with every client privilege revoked. ' +
-    'pack_requests and pack_request_settings (0191, what users ask NoaCG to make, and its switch) are read ' +
+    'pack_requests and pack_request_settings (0196, what users ask NoaCG to make, and its switch) are read ' +
     'and written only by the pack_request_* functions, with every client privilege revoked and the absence ' +
-    'on both asserted by 0191\'s self-check.',
+    'on both asserted by 0196\'s self-check.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
