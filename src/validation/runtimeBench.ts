@@ -153,8 +153,9 @@ const cutBy = (message: string) => /^.+? is (?:cut off by its mask|clipped by) \
 /** What a layout finding is about, without the state it was found in or its measurements. */
 const subject = (message: string) => message.split(/ (?:once|at) /)[0].replace(/\d+%/g, '');
 const ON_AIR_ONLY = ' It happens when the values change while the graphic is on air: a Take with the same values shows the text whole, as the stress picture does. Measure the box again in update().';
-/** How far an element may land from where it stood once a reload has restored the graphic. */
-const RELOAD_SHIFT_PX = 4;
+/** How far an element may land from where it stood once a reload has restored the graphic. A figure
+ *  fitted anew may settle up to 10 px off (five catalog designs); a lost place is far more. */
+const RELOAD_SHIFT_PX = 24;
 /** Title-safe margin (fraction of the canvas each side) - escaping it is a warning. */
 const TITLE_SAFE = 0.035;
 /** Overlap thresholds: intersection as a fraction of the SMALLER element's rect. */
