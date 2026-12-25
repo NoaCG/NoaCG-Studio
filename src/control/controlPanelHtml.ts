@@ -960,7 +960,8 @@ GRAPHICS.forEach(function (g) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
-      stage(ak, adjustedValue(cleared[ak] ? lastSent[ak] : state[ak], adjust[ak], (e.min || {})[ak]));
+      if (cleared[ak]) state[ak] = lastSent[ak];
+      stage(ak, adjustedValue(state[ak], adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {
