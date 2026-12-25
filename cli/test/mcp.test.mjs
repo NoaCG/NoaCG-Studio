@@ -105,6 +105,11 @@ const EXPECTED_ARGUMENTS = {
   share: ['pack'],
 };
 
+/** The schema's size ceiling, in characters of the JSON an MCP client receives. The measured
+ *  shape is about 3,110 characters (~750 tokens, 2026-10-02); the ceiling leaves room for a verb,
+ *  not for prose. Raise it only with a measurement in docs/AGENT_CLI.md "What a session pays". */
+const SCHEMA_CHAR_CEILING = 3400;
+
 /** Connect a real MCP client to `noacg mcp` over stdio, run `fn`, always close. `url` is the
  *  deployment the server may reach; by default a closed port, so any verb that tried to reach one
  *  would fail fast rather than quietly driving the developer's own studio. */
@@ -192,6 +197,15 @@ test('the tool states what it is, takes the arguments the docs promise, and says
     const description = properties[name].description ?? '';
     assert.ok(description.startsWith(verbs.join('/')), `"${name}" should open with "${verbs.join('/')}", says: ${description}`);
   }
+});
+
+test('the schema stays small enough to sit in every session unnoticed', () => {
+  const [tool] = tools;
+  const rendered = JSON.stringify({ description: tool.description, name: tool.name, parameters: tool.inputSchema });
+  assert.ok(
+    rendered.length <= SCHEMA_CHAR_CEILING,
+    `the tool schema is ${rendered.length} characters, over the ${SCHEMA_CHAR_CEILING} ceiling - move the prose into the skill`,
+  );
 });
 
 test('the server names itself noacg at the version the release tags', async () => {

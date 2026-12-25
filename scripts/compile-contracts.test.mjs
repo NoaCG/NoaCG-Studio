@@ -398,11 +398,12 @@ test('a compile that would delete more than a handful of generated files refuses
 
 test('the kernel has a byte ceiling, because every session pays for it before touching anything', () => {
   const small = new Map([['AGENTS.md', 'x'.repeat(100)]]);
-  assert.equal(kernelBudget(small).note, null);
+  assert.deepEqual(kernelBudget(small).problems, []);
   assert.equal(kernelBudget(small).bytes, 100);
   const huge = new Map([['AGENTS.md', 'x'.repeat(KERNEL_MAX_BYTES + 1)]]);
-  assert.match(kernelBudget(huge).note, /every session pays for it/);
-  assert.equal(kernelBudget(new Map()).note, null, 'an empty store has no kernel and no note');
+  assert.equal(kernelBudget(huge).problems.length, 1);
+  assert.match(kernelBudget(huge).problems[0], /every session pays for it/);
+  assert.deepEqual(kernelBudget(new Map()).problems, [], 'an empty store has no kernel and no problem');
 });
 
 test('a **/ scope is refused, because no folder contract can hold it for Codex', () => {

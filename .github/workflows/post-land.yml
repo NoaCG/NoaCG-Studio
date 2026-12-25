@@ -189,14 +189,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: node scripts/capacity-repay.mjs --issue
-      # A growth limit warns and does not stop a landing (scripts/growth-note.mjs): one issue per
-      # limit main is over, which the weekly CI check reads. Here for the same overhead reason.
-      - name: Growth notes
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: node scripts/growth-note-issues.mjs --issue
 
   # THE WEEKLY GROWTH REPORT'S HEALTH (owner request 2026-11-11). Its own job, because re-running a
   # partial report dispatches weekly-audit, which needs write access to Actions; the delivery-age and

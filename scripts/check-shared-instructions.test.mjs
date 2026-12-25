@@ -98,7 +98,7 @@ test('shared-instructions gate accepts the repository and refuses instruction dr
 
   // Each refusal restores its exact bytes, even on assertion failure, so the clean runs before the
   // first refusal and after the last are the control for all of them.
-  async function refuses(name, relative, mutate, messages, status = 1) {
+  async function refuses(name, relative, mutate, messages) {
     await t.test(name, () => {
       const file = path.join(fixture, relative);
       const original = readFileSync(file);
@@ -106,7 +106,7 @@ test('shared-instructions gate accepts the repository and refuses instruction dr
       try {
         undo = mutate(file, original.toString('utf8'));
         const result = run(process.execPath, [path.join(fixture, GATE)]);
-        assert.equal(result.status, status, result.output);
+        assert.equal(result.status, 1, result.output);
         for (const message of messages) assert.ok(result.output.includes(message), result.output);
       } finally {
         if (undo) undo();
@@ -114,9 +114,6 @@ test('shared-instructions gate accepts the repository and refuses instruction dr
       }
     });
   }
-
-  // Growth lands: the check passes and prints a note (scripts/growth-note.mjs).
-  const reports = (name, relative, mutate, messages) => refuses(name, relative, mutate, ['Growth note: ', ...messages], 0);
 
   await t.test('clean repository exits zero', checkClean);
 
@@ -153,8 +150,7 @@ test('shared-instructions gate accepts the repository and refuses instruction dr
   const limitMatch = config.match(/^\s*project_doc_max_bytes\s*=\s*(\d+)\s*$/m);
   assert.ok(limitMatch, 'fixture must declare its instruction budget');
   const limit = Number(limitMatch[1]);
-  // A folder with no contract below it, so growing it moves only its own chain.
-  const leaf = 'src/components/canvas/AGENTS.md';
+  const leaf = 'src/components/wizard/AGENTS.md';
   const chain = [...copied].filter((file) => path.posix.basename(file) === 'AGENTS.md'
     && (path.posix.dirname(file) === '.' || leaf.startsWith(path.posix.dirname(file) + '/')));
   const bytes = chain.reduce((sum, file) => sum + Buffer.byteLength(
@@ -162,14 +158,11 @@ test('shared-instructions gate accepts the repository and refuses instruction dr
   ), 0) + (chain.length - 1) * 2;
   const growth = limit - (reserve - 1) - bytes;
   assert.ok(growth > 0, 'clean chain must have room for the mutation');
-  await refuses('Codex chain one byte over what Codex loads', leaf,
-    (file, content) => { writeFileSync(file, content + 'x'.repeat(limit + 1 - bytes)); },
-    [`Codex instruction chain ending at ${leaf} is ${limit + 1} bytes, 1 OVER`]);
-  await reports('Codex chain with one byte less than the required headroom', leaf,
+  await refuses('Codex chain with one byte less than the required headroom', leaf,
     (file, content) => { writeFileSync(file, content + 'x'.repeat(growth)); },
     [`Codex instruction chain ending at ${leaf} has ${reserve - 1} bytes free`, `inside the ${reserve}-byte reserve`]);
 
-  await reports('orchestrator exceeds its workflow line limit', '.agent-workflows/orchestrator.md',
+  await refuses('orchestrator exceeds its workflow line limit', '.agent-workflows/orchestrator.md',
     (file, content) => { writeFileSync(file, content + '\nExtra workflow instruction.'.repeat(171)); },
     ['.agent-workflows/orchestrator.md is ', 'over its limit of 170']);
 
@@ -181,7 +174,7 @@ test('shared-instructions gate accepts the repository and refuses instruction dr
       writeFileSync(file, content.replace('One browser-driving job per machine.', 'Browser jobs go through the queue.'));
     }, ['is missing critical contract marker "One browser-driving job per machine."']);
 
-  await reports('Claude command exceeds the thin wrapper line limit', '.claude/commands/next.md',
+  await refuses('Claude command exceeds the thin wrapper line limit', '.claude/commands/next.md',
     (file, content) => { writeFileSync(file, content + '\nExtra adapter instruction.'.repeat(26)); },
     ['Claude command adapter: .claude/commands/next.md is ', 'canonical instructions belong in .agent-workflows/next.md']);
 

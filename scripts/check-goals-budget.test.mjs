@@ -40,9 +40,14 @@ test('lines are counted with or without a trailing newline, on either line endin
   assert.equal(lineCount('a\r\nb\r\n'), 2, 'a CRLF working copy must agree with CI');
 });
 
-test('the boundary is the cap itself: one over is reported and still passes', () => {
-  assert.equal(judge(200, 200).over, undefined);
-  assert.equal(judge(200, 201).over, true);
-  assert.equal(judge(200, 201).ok, true);
+test('the boundary is the cap itself: at it passes, one over fails', () => {
+  assert.equal(judge(200, 200).ok, true);
+  assert.equal(judge(200, 201).ok, false);
   assert.match(judge(200, 201).message, /201 lines against the 200 it declares/);
+});
+
+test('the live roadmap is inside the budget it declares', () => {
+  const live = readFileSync(GOALS, 'utf8');
+  const verdict = judge(declaredCap(live), lineCount(live));
+  assert.equal(verdict.ok, true, verdict.message);
 });

@@ -11,14 +11,14 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { importClosure } from './e2e-affected.mjs';
-import { CONFIGS, check, linkModules, listingEnv, ENTRY_MAX_DAYS, TIMEOUT_CEILING_MS, broadens, configFor, parseList, specsImporting, deletedSpecs, entryProblem, findings, longTests, parseMaintenance, readDiff, refusalMessage, renamedSpecs, verdict } from './check-e2e-protection.mjs';
+import { CONFIGS, check, linkModules, listingEnv, ENTRY_MAX_DAYS, TIMEOUT_CEILING_MS, broadens, configFor, parseList, specsImporting, deletedSpecs, entryProblem, findings, parseMaintenance, readDiff, refusalMessage, renamedSpecs, verdict } from './check-e2e-protection.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TODAY = '2026-11-04';
 const OWNER = { today: TODAY, ownerLogin: 'miwco' };
 const diff = (file, body, { deleted = false } = {}) => [`diff --git a/${file} b/${file}`, deleted ? 'deleted file mode 100644' : 'index 1..2 100644', `--- a/${file}`, `+++ b/${file}`, '@@ -1,3 +1,3 @@', ...body].join('\n');
 
-test('fewer runtime tests, unconditional skips are findings, raised timeouts are only reported; conditional skips and added tests are not', () => {
+test('fewer runtime tests, unconditional skips and raised timeouts are findings; conditional skips and added tests are not', () => {
   const files = readDiff([
     diff('e2e/a.spec.ts', ['-test(\'one\', async () => {});']),
     diff('e2e/b.spec.ts', ['+  test.skip(true, OLD_EDITOR_SKIP);', '+  skipOldEditor();']),
@@ -31,8 +31,11 @@ test('fewer runtime tests, unconditional skips are findings, raised timeouts are
   assert.deepEqual(found.get('e2e/a.spec.ts'), ['2 test(s) fewer than before (5 -> 3, counted by playwright --list)']);
   assert.equal(found.get('e2e/b.spec.ts').length, 2);
   assert.equal(found.has('e2e/c.spec.ts'), false, 'a conditional skip and an added test remove nothing');
-  assert.equal(found.has('e2e/d.spec.ts'), false, 'a longer time limit does not stop the change');
-  assert.deepEqual(longTests(files), [`e2e/d.spec.ts adds a per-test timeout of 360000 ms, test.slow(), above the ${TIMEOUT_CEILING_MS} ms ceiling`], 'the ceiling is the offline gate\'s, not the configured suite\'s');
+  assert.deepEqual(found.get('e2e/d.spec.ts'), [
+    `a per-test timeout of 360000 ms is added, above the gate's ${TIMEOUT_CEILING_MS} ms ceiling`,
+    `test.slow() is added (three times the default, above the gate's ${TIMEOUT_CEILING_MS} ms ceiling)`,
+  ]);
+  assert.equal(found.has('e2e/configured/e.spec.ts'), false, 'the timeout ceiling is the offline gate\'s, not the configured suite\'s');
 });
 
 test('a deleted spec file is a finding, read from name-status; a rename inside e2e/ maps to its old path', () => {

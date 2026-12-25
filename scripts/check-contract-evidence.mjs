@@ -2,8 +2,7 @@
 // gate: build
 // guards: **/AGENTS.md, **/CLAUDE.md, scripts/contract-evidence-baseline.json
 //
-// Hand-written contracts should not GROW evidence (docs/WORKFLOW_ARCHITECTURE.md §2). Growth is
-// reported and lands; it does not fail the build (scripts/growth-note.mjs).
+// Hand-written contracts may not GROW evidence (docs/WORKFLOW_ARCHITECTURE.md §2).
 //
 //   node scripts/check-contract-evidence.mjs           # part of `npm run build`
 //   node scripts/check-contract-evidence.mjs --write   # refresh the baseline after a cut
@@ -15,7 +14,7 @@
 // neither loaded), so a hand-written contract has no reason to gain another dated line.
 //
 // HOW. A per-file COUNT of evidence-bearing LINES is frozen in
-// scripts/contract-evidence-baseline.json, and the gate reports any file whose count went UP.
+// scripts/contract-evidence-baseline.json, and the gate refuses any file whose count went UP.
 // Lines rather than paragraphs, because a dated bullet added to an existing list is one more
 // line and zero more paragraphs, and a blank line inserted into a dated paragraph is one more
 // paragraph and zero more evidence. A count that went DOWN is a stale baseline: reported with
@@ -29,7 +28,6 @@ import { fileURLToPath } from 'node:url';
 
 import { trackedPaths } from './check-tree-shape.mjs';
 import { EVIDENCE_PATTERNS } from './contracts-lib.mjs';
-import { growthNote } from './growth-note.mjs';
 import { measured } from './measured.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -93,9 +91,11 @@ function main() {
     console.log(`${LABEL} OK - ${total} evidence line(s) across ${Object.keys(actual).length} contract(s), none new`);
     return;
   }
-  for (const { file, was, now } of grew) growthNote('dated lines in instruction files', `${file}: ${was} -> ${now} line(s) carrying a date, run id or measurement`);
-  console.log(`${LABEL} Dates, run ids and measurements are evidence. Record the lesson with \`npm run learn -- ...\` instead:`);
-  console.log('  the rule goes to contracts/rules/, the evidence to contracts/records/, and neither loads into every session.');
+  console.error(`${LABEL} a hand-written contract gained evidence:`);
+  for (const { file, was, now } of grew) console.error(`  - ${file}: ${was} -> ${now} line(s) carrying a date, run id or measurement`);
+  console.error('  Dates, run ids and measurements are evidence. Record the lesson with `npm run learn -- ...` instead:');
+  console.error('  the rule goes to contracts/rules/, the evidence to contracts/records/, and neither loads into every session.');
+  process.exit(1);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

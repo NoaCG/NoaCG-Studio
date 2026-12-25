@@ -3,8 +3,9 @@
 // guards: e2e/**, docs/work-specs/**/spec.md, src/**, scripts/**
 // PROTECTION IS REMOVED ON PURPOSE OR NOT AT ALL (docs/work-specs/e2e-suite-budget/spec.md,
 // decision 4). A change that takes coverage out of the merge gate - a spec file deleted,
-// tests removed, an unconditional skip added - must carry a test-maintenance entry naming what
-// stays protected and by what. Without one the build job fails and so does the gate.
+// tests removed, an unconditional skip added, a per-test timeout raised past the gate's
+// ceiling - must carry a test-maintenance entry naming what stays protected and by what. Without
+// one the build job fails and so does the gate.
 //
 //   node scripts/check-e2e-protection.mjs --changed <base> [--today YYYY-MM-DD]   # the diff this change makes
 //
@@ -21,13 +22,10 @@
 //
 // WHAT COUNTS. Any `e2e/**/*.spec.ts`: a deleted or renamed-away file; fewer tests after the change
 // than before; an added unconditional skip (`test.skip(true, ...)`, `test.skip()`,
-// `test.fixme(...)`, `test.describe.skip(`, `skipOldEditor()`). A conditional skip
-// (`test.skip(!creds, ...)`) is a declared environment, not removed coverage, and passes.
-//
-// A LONGER TIME LIMIT IS REPORTED, NOT REFUSED (owner, 2026-12-24). An added `test.setTimeout(N)`
-// with N above TIMEOUT_CEILING_MS, or an added `test.slow()`, in an offline gate spec
-// (`e2e/*.spec.ts`) lands with a growth note and is kept on an issue (scripts/growth-note.mjs). The
-// auto-fix rule still holds: a repair never raises one to get a red test green.
+// `test.fixme(...)`, `test.describe.skip(`, `skipOldEditor()`); for the offline gate specs
+// (`e2e/*.spec.ts`), an added `test.setTimeout(N)` with N above TIMEOUT_CEILING_MS or an added
+// `test.slow()`. A conditional skip (`test.skip(!creds, ...)`) is a declared environment, not
+// removed coverage, and passes.
 //
 // TESTS ARE COUNTED BY PLAYWRIGHT, NOT BY READING LINES (#1911). Until 2026-11 the check counted
 // lines that begin `test(`, so a test declared in a loop (`for (const x of [...]) test(...)`,
@@ -64,12 +62,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { alarmOwner } from './alarm-owner.mjs';
-import { growthNote } from './growth-note.mjs';
 import { measured } from './measured.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** The per-test ceiling a change is reported for: above it one slow test can carry a shard past its 20-minute cap. */
+/** The gate's per-test ceiling: above it one slow test can carry a shard past its 20-minute cap. */
 export const TIMEOUT_CEILING_MS = 120_000;
 
 /** How far ahead a maintenance entry may expire: the budget exceptions' limit (EXCEPTION_MAX_DAYS in e2e-capacity.mjs). */
@@ -270,19 +267,14 @@ export function findings(files, deleted = [], counts = new Map(), renamed = new 
   for (const spec of deleted) add(spec, 'the spec file is deleted or moved out of e2e/');
   for (const [spec, f] of files) {
     for (const s of f.skipsAdded) add(spec, `an unconditional skip is added: ${s}`);
+    if (GATE_SPEC.test(spec)) {
+      for (const ms of f.timeoutsAdded) if (ms > TIMEOUT_CEILING_MS) add(spec, `a per-test timeout of ${ms} ms is added, above the gate's ${TIMEOUT_CEILING_MS} ms ceiling`);
+      if (f.slowAdded) add(spec, `test.slow() is added (three times the default, above the gate's ${TIMEOUT_CEILING_MS} ms ceiling)`);
+    }
   }
   for (const [spec, c] of counts) if (c.before > c.after) add(spec, `${c.before - c.after} test(s) fewer than before (${c.before} -> ${c.after}, counted by playwright --list)`);
   for (const [spec, from] of renamed) if (configFor(spec) !== configFor(from)) add(spec, `the spec moves from ${from} under ${configFor(from)} to ${configFor(spec)}, a different suite`);
   return out;
-}
-
-/** The offline gate specs given more time than the ceiling, one line per spec. Pure. */
-export function longTests(files) {
-  return [...files].filter(([spec]) => GATE_SPEC.test(spec)).flatMap(([spec, f]) => {
-    const over = f.timeoutsAdded.filter((ms) => ms > TIMEOUT_CEILING_MS).map((ms) => `a per-test timeout of ${ms} ms`);
-    if (f.slowAdded) over.push('test.slow()');
-    return over.length ? [`${spec} adds ${over.join(', ')}, above the ${TIMEOUT_CEILING_MS} ms ceiling`] : [];
-  });
 }
 
 /** Entries under `## Test maintenance` in one work spec's markdown, with owner and expiry when written. */
@@ -483,7 +475,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (broad) console.log(`check-e2e-protection: the change touches an e2e helper, fixture or Playwright config, so every spec is counted (${counts.size}).`);
   if (reached.length > 0) console.log(`check-e2e-protection: ${reached.length} unchanged spec(s) import a file the change touches outside e2e/, so they are counted too: ${reached.join(', ')}.`);
   for (const [spec, c] of counts) if (!broad || c.before !== c.after) console.log(`check-e2e-protection: ${spec}: ${c.before} -> ${c.after} tests (playwright --list).`);
-  for (const line of longTests(files)) growthNote('test time limit', `${line}. Give the test only the time it needs; a longer limit can hide one that became slow.`);
   for (const a of allowed) console.log(`check-e2e-protection: ${a.spec} removes protection (${a.reasons.join('; ')}); the test-maintenance entry in ${a.entry.from} (owner ${a.entry.owner}, expires ${a.entry.expires}) covers it.`);
   if (refused.length === 0) {
     console.log(`check-e2e-protection: OK - ${changed} changed spec file(s)${broad || reached.length > 0 ? ` and ${counts.size} counted` : ''}, none removes protection without a current entry.`);
