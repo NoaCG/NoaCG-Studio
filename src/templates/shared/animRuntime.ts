@@ -10,7 +10,7 @@ import { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } from '../lowerThirds/animPr
 import { ANIM_DECLARATION, animSounds, isAnimData, locateAnimData, serializeAnimData, spliceAnimData, type AnimData } from '../../blocks/animData';
 import { SOUND_RUNTIME_V1_JS } from '../../assets/graphicSoundRuntimeV1';
 import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
+import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
 import { NOACG_EASE_JS, needsEaseRuntime, needsHoldRuntime } from './easeRuntime';
 import { contentHash } from '../../model/contentHash';
 import { usesAuthoredLoops } from '../../model/animLoopClock';
@@ -679,8 +679,62 @@ function noacgFireCalls(step) {
   var calls = (step && step.calls) || [];
   for (var i = 0; i < calls.length; i++) {
     var fn = window[calls[i].call];
-    if (typeof fn === 'function') fn();
+    // A call that fails never keeps a Take, a Stop or the calls after it from running.
+    if (typeof fn === 'function') try { fn(); } catch (e) { console.error(e); }
   }
+}
+
+// A call the design names as moving its data (the next item, the next question), not its look.
+function noacgMovesData(c) {
+  return typeof noacgDataCalls !== 'undefined' && noacgDataCalls.indexOf(c.call) >= 0;
+}
+
+// The calls of a step a timeline standing at this time has not run yet, in order. At 0 it has run
+// none: its first frame was painted with callbacks suppressed.
+function noacgCallsLeft(step, at) {
+  return ((step && step.calls) || []).filter(function (c) {
+    return at === 0 || c.time / (NOACG_ANIM.speed || 1) > at + 0.000001; // GSAP rounds a time to 1e-7
+  }).sort(function (a, b) { return a.time - b.time; });
+}
+
+// Take and Stop end the presses still waiting. Their calls run first, so a press in the same moment
+// (the next question, one more minute) still counts, and nothing of it lands on the graphic that
+// comes in. A design that clears its marks in play() calls this before it. A change that has begun is
+// finished by a Take; a Stop leaves it alone, since Out holds the picture it interrupts.
+// What a styled change cut short wrote on the root is cleared by the next Take: a push would hold
+// it off frame. A Stop leaves from it, as from any live pose.
+var noacgStyleHeld = false;
+function noacgEndPresses(taking) {
+  var left = [];
+  noacgMachine.groups.forEach(function (group, index) {
+    var tl = noacgGroupTl[group.id];
+    var from = noacgCurrent[group.id];
+    if (!tl || (!taking && !tl.__noacgSwap && tl.time() > 0)) return;
+    var styled = !!tl.__noacgSwap;
+    var leaving = index === 0 && from === group.initial;
+    var step = leaving ? NOACG_ANIM.steps[NOACG_ANIM.steps.length - 1] : noacgStepFor(group, from);
+    var entering = index === 0 && noacgPathIndex(from) === 0;
+    if (styled ? !tl.__noacgSwapped() : !leaving && !entering) left = left.concat(noacgCallsLeft(step, styled ? 0 : tl.time()));
+    if (styled && tl.progress() < 1) noacgStyleHeld = true;
+    if (leaving && !styled) return;
+    ${loopCode(`noacgRetireLoops(tl);
+    noacgReleaseCueTracks(tl);
+    `)}tl.kill();
+    delete noacgGroupTl[group.id]; // the others stay known, so Out can retire their loops
+  });
+  // For a Take they run with the machine where the Take puts it, so a call that asks whether its
+  // state is still the one on air (a status bug's word) finds that it is not.
+  var stood = noacgCurrent;
+  if (taking) {
+    noacgCurrent = {};
+    noacgResetPointers();
+    noacgCurrent[noacgMachine.groups[0].id] = (noacgMachine.groups[0].defaultPath || [])[0];
+  }
+  noacgFireCalls({ calls: left });
+  noacgCurrent = stood;
+  if (!taking || !noacgStyleHeld) return;
+  noacgStyleHeld = false;
+  gsap.set(NOACG_ANIM.root, { clearProps: 'opacity,transform,clipPath' });
 }
 
 // A timer transition arms when its state's entry timeline SETTLES (a tl.call at the authored
@@ -761,6 +815,9 @@ function noacgStyleTimeline(group, edge${loopCode(', retainOut')}) {
         }
       }
     }
+    // The reset clears what the data wrote inline too (a team's colour, a fitted size). An empty
+    // update writes it again, as a host follows its snaps with one.
+    if (typeof update === 'function') try { update('{}'); } catch (e) { console.error(e); }
     ${loopCode(`noacgRepaintOtherLoops(group.id);
     `)}noacgFireCalls(noacgStepFor(group, edge.to));
   };
@@ -777,6 +834,7 @@ function noacgStyleTimeline(group, edge${loopCode(', retainOut')}) {
       return r;
     };
     built.__noacgSwap = swap;
+    built.__noacgSwapped = function () { return swapped; };
     return built;
   };
   // CUT: the broadcast hard cut — the pose swap alone, no tween on either side. A
@@ -830,6 +888,7 @@ function noacgStyleTimeline(group, edge${loopCode(', retainOut')}) {
       onComplete: function () { gsap.set(root, { clearProps: 'clipPath' }); }
     });
   }
+  tl.set({}, {}, half * 2); // keeps the length when a Take kills the tweens, so it still reads as unfinished
   return finishAware(tl);
 }
 
@@ -977,7 +1036,7 @@ function noacgMachinePlay() {${loopCode(`
   noacgRetireGroupLoops();`)}
   noacgCancelAllTimers();
   noacgQueue.length = 0;
-  noacgGroupTl = {};
+  noacgEndPresses(true);
   noacgResetPointers();
   noacgStepsPlayed = 1;
   var main = noacgMachine.groups[0];
@@ -1005,6 +1064,7 @@ function noacgMachineStop() {
   noacgSoundStopAll();
   noacgCancelAllTimers();
   noacgQueue.length = 0;
+  if (noacgCurrent[noacgMachine.groups[0].id] !== noacgMachine.groups[0].initial) noacgEndPresses();
   var edge = noacgLifecycleEdge('stop');
   var styled = edge && edge.style !== undefined ? noacgStyleTimeline(noacgMachine.groups[0], edge${loopCode(', true')}) : null;
   ${loopCode(`if (styled) {
@@ -1183,18 +1243,25 @@ function noacgSnap(assignments, opts) {${loopCode(`
       tl.__noacgSwap();
     }
     var at = tl.time();
-    if (at > 0 && !tl.__noacgSwap && from !== group.initial) {
+    if (from !== group.initial && !(tl.__noacgSwap && tl.__noacgSwapped())) {
+      if (tl.__noacgSwap) at = 0; // a styled change runs its calls at its swap
       var step = noacgStepFor(group, from);
-      var calls = ((step && step.calls) || []).slice().sort(function (a, b) { return a.time - b.time; });
-      var left = calls.filter(function (c) { return c.time / (NOACG_ANIM.speed || 1) > at; });
-      if (left.length < calls.length) noacgFireCalls({ calls: left });
+      var left = noacgCallsLeft(step, at);
+      // Of a press that has not begun, only what moves the data, and only where the snap stays put.
+      if (at === 0) left = want[group.id] === from ? left.filter(noacgMovesData) : [];
+      noacgFireCalls({ calls: left });
     }
     tl.kill();
   });
+  // An exit cut short still runs what it had left, a clock's stop.
+  if (noacgOutTimeline && want[noacgMachine.groups[0].id] === noacgMachine.groups[0].initial) {
+    noacgFireCalls({ calls: noacgCallsLeft(NOACG_ANIM.steps[NOACG_ANIM.steps.length - 1], noacgOutTimeline.time()) });
+  }
   if (noacgLiveTimeline) noacgLiveTimeline.kill(); // without a machine no group holds it
   noacgGroupTl = {};
   noacgResetGraphic();
   noacgStepsPlayed = 0;
+  var stood = Object.assign({}, noacgCurrent);
   noacgResetPointers();
   for (g = 0; g < noacgMachine.groups.length; g++) {
     group = noacgMachine.groups[g];
@@ -1217,7 +1284,10 @@ function noacgSnap(assignments, opts) {${loopCode(`
         if (idx >= 0) noacgStepsPlayed = idx + 1;
       }
     }
-    noacgFireCalls(noacgStepFor(group, want[group.id])); // the target state's own effects
+    // The target state's own effects. In the state it already stands in, not those that move the
+    // data: a ticker would go to its next item with every instant update.
+    var own = noacgStepFor(group, want[group.id]);
+    noacgFireCalls(stood[group.id] === want[group.id] ? { calls: noacgCallsLeft(own, 0).filter(function (c) { return !noacgMovesData(c); }) } : own);
     if (opts.timers !== false) noacgArmTimer(group, want[group.id], null);
   }
   if (opts.timers !== false) noacgSoundRestore();
@@ -1591,6 +1661,8 @@ const EARLIER_BODIES: Record<string, boolean> = {
   [ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH]: false,
   [ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH]: false,
   [ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH]: true,
+  [ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH]: true,
 };
 
 /** A recorded body may already carry the current sound runtime: preview and export swap an earlier

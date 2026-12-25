@@ -164,6 +164,7 @@ test('one graphic is shared with NoaCG on purpose, after saying what is copied, 
       }
       return respond(conditionalUpdate(url, rows, request.postDataJSON()));
     }
+    if (url.pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
     return respond([]);
   });
 

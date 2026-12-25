@@ -7,6 +7,7 @@ import { preloadCatalog } from '../../catalogOnDemand';
 import { loadGraphics } from '../../../model/library';
 import { loadShows } from '../../../model/shows';
 import { newestFirst } from '../../../model/newestFirst';
+import RequestRow from './RequestRow';
 import { hasCurrentVideoProject, listSavedVideoProjects } from '../../../model/videoProject';
 
 interface Props {
@@ -28,6 +29,10 @@ interface Props {
   onOpenPlayout: (productionId: string | null) => void;
   /** Make an empty production and open its rundown. */
   onNewProduction: () => void;
+  /** Open the Request graphics form. */
+  onRequest: () => void;
+  /** Open the Community packs shelf on the pack of this name. */
+  onShowPack: (name: string) => void;
 }
 
 /**
@@ -58,6 +63,8 @@ export default function EntryStep({
   onHome,
   onOpenPlayout,
   onNewProduction,
+  onRequest,
+  onShowPack,
 }: Props) {
   const { needsSignIn } = useAuthState();
   const creatingBlank = useAuthoringProjects(s => s.busy), blankError = useAuthoringProjects(s => s.error);
@@ -278,6 +285,13 @@ export default function EntryStep({
           <button disabled={pendingBlank} onClick={() => run(onNewProduction)} data-entry="new-production">New production</button>
         </span>
       </div>
+      {/* REQUEST GRAPHICS (owner, 2026-12-24): shown only while the server offers it. */}
+      <RequestRow
+        icon={<IconRequest />}
+        disabled={pendingBlank}
+        onRequest={() => run(onRequest)}
+        onShowPack={(name) => run(() => onShowPack(name))}
+      />
     </div>
   );
 }
@@ -347,6 +361,14 @@ function IconHome() {
   return (
     <EntryIcon>
       <path d="M3.5 11L12 4l8.5 7M6 9v10.5h12V9M10 19.5v-5h4v5" />
+    </EntryIcon>
+  );
+}
+
+function IconRequest() {
+  return (
+    <EntryIcon>
+      <path d="M4 5h16v11H10l-4 3.5V16H4zM8 9h8M8 12h5" />
     </EntryIcon>
   );
 }

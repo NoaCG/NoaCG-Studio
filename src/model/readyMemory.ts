@@ -9,6 +9,8 @@
 // newer build reads as empty and is never written over. Storage that throws (a private window, a
 // full quota) costs only the memory: the page then remembers for as long as it is open.
 
+import { pageLocal } from './practicePage.ts';
+
 export const READY_MEMORY_VERSION = 1;
 
 export interface RememberedOutput {
@@ -92,7 +94,7 @@ function readLoaded(value: unknown): { casparLoaded?: NonNullable<ReadyMemory['c
 
 export function loadReadyMemory(productionId: string): ReadyMemory {
   try {
-    const raw = localStorage.getItem(keyFor(productionId));
+    const raw = pageLocal().getItem(keyFor(productionId));
     if (!raw) return EMPTY;
     const parsed = JSON.parse(raw) as { v?: unknown; outputs?: unknown; stamp?: unknown; casparOutput?: unknown; casparLoaded?: unknown } | null;
     if (!parsed || parsed.v !== READY_MEMORY_VERSION) return EMPTY;
@@ -110,13 +112,13 @@ export function loadReadyMemory(productionId: string): ReadyMemory {
 /** Keep `memory` for `productionId`: whether it was written. */
 export function saveReadyMemory(productionId: string, memory: ReadyMemory): boolean {
   try {
-    const raw = localStorage.getItem(keyFor(productionId));
+    const raw = pageLocal().getItem(keyFor(productionId));
     if (raw) {
       const held = JSON.parse(raw) as { v?: unknown } | null;
       // A newer build's record is left as it is.
       if (held && typeof held.v === 'number' && held.v > READY_MEMORY_VERSION) return false;
     }
-    localStorage.setItem(
+    pageLocal().setItem(
       keyFor(productionId),
       // The newest are kept: the list grows at its end (control/readiness.ts rememberOutputs).
       JSON.stringify({ v: READY_MEMORY_VERSION, outputs: memory.outputs.slice(-MAX_OUTPUTS), stamp: memory.stamp, casparOutput: memory.casparOutput, casparLoaded: memory.casparLoaded }),

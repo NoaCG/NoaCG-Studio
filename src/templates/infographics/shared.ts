@@ -45,6 +45,7 @@ import { convertToDataRegion } from '../shared/standard';
 import { STOP_AGAIN_GUARD_JS } from '../shared/animRuntime';
 import { valueGlideJs } from '../shared/valueGlide';
 import { stageExtraJs } from '../shared/stageFit';
+import { growsByRows, rowsFitJs } from './rowsFit';
 import { igPresetById } from './igPresets';
 import { IG_MOTION_JS } from './igMotion';
 import { BOARD_LANGUAGE_FIELD, boardWordsJs, type BoardWords } from './boardWords';
@@ -329,7 +330,9 @@ ${design.html.includes(DATA_SOURCE_CLASS) ? `\n${dataSourceCss}\n` : ''}`;
   // ANIMATION region — before it — so the timeline can never rewrite them. The region references
   // the builders by name; every infographic ships all of them, so swapping the motion preset is
   // a pure data edit (docs/DYNAMIC_MOTION_SCOPE.md).
-  const extra = stageExtraJs(design.stageWidth, 'infographic', design.runtimeExtraJs).trim();
+  const staged = stageExtraJs(design.stageWidth, 'infographic', design.runtimeExtraJs).trim();
+  // A panel that grows by a row per typed line keeps a long list in the picture (rowsFit.ts).
+  const extra = design.stageWidth && growsByRows(design.html) ? `${staged}\n\n${rowsFitJs()}` : staged;
   const js = igRuntimeJs(
     meta.name,
     [IG_NUMBERS_JS, IG_GLIDE_JS, design.words ? boardWordsJs(design.words) : '', extra, IG_MOTION_JS, preset.emit(cfg)].filter((part) => part !== '').join('\n\n'),

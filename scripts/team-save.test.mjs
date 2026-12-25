@@ -24,6 +24,11 @@ const deferred = () => {
 };
 
 /** Execute the real save controller with a delayed disk and RPC, without an account/server. */
+/** The functions these tests' database does not have: it is one behind on migrations, so records are
+ *  whole and a pass reads the three team lists apart. */
+const NOT_HERE = new Set(['team_designs_state', 'team_overview']);
+const NO_FUNCTION = { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+
 /** `env` (#2715): `start` runs the controller's own start, with `globals` (the browser's timers and
  *  events), `teams` and `from` (the reads a start makes) standing in for the page; `hasSession` (#3130)
  *  answers whether the page holds a session. */
@@ -37,7 +42,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   let local = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics, ...(cues ? { cues } : {}), ...extra };
   let retained = 'outbox' in env ? env.outbox : { local };
   const stubs = {
-    './supabase': { hasSession: env.hasSession ?? (async () => true), NO_SESSION: 'no session', getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_designs_state') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
+    './supabase': { hasSession: env.hasSession ?? (async () => true), NO_SESSION: 'no session', getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_overview' && env.overview) return env.overview(); if (NOT_HERE.has(name)) return NO_FUNCTION; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
     './teams': env.teams ?? {},
     './assets': assets,
     './pacing': pacing,
@@ -508,7 +513,7 @@ function refreshHarness(env = {}) {
       delete: () => ({ eq: (_col, id) => ({ select: async () => { heads = heads.filter(h => h.id !== id); return { data: [{ id }], error: null }; } }) }),
     }),
     // A database before team designs (live-publishing G5): the state call answers that it is absent.
-    rpc: async (name) => (name === 'team_designs_state' ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } : answers.shift()),
+    rpc: async (name) => (NOT_HERE.has(name) ? NO_FUNCTION : answers.shift()),
   };
   const teams = () => reads.held ? new Promise(() => {}) : Promise.resolve({ teams: env.teams ?? [], members: [], error: null });
   const stubs = {
@@ -1075,6 +1080,49 @@ test('back online, a team save already on its way is not sent twice and its fail
   const retry = waiting();
   assert.equal(retry.length, 1, 'one retry is set');
   assert.ok(retry[0].ms <= 2_500, `the failure counts from the online, not after four more: ${retry[0].ms} ms`);
+});
+
+// #4318: a pass reads the teams, their members and their productions in one request.
+test('a pass reads the teams in one request, keeps them when it fails, and reads the three lists where there is no such function', async () => {
+  const globals = {
+    setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+    window: { addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true },
+    document: { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} },
+  };
+  const pass = (overview) => {
+    const lists = { asked: 0 };
+    const list = (answer) => async () => { lists.asked += 1; return { ...answer, error: null }; };
+    const teams = {
+      listMyTeams: list({ teams: [{ id: 'team', name: 'Apart' }] }), listMyTeamMembers: list({ members: [] }),
+      toTeam: (row) => ({ id: row.id, name: row.name }), toMember: (row) => ({ teamId: row.team_id, userId: row.user_id }),
+    };
+    const head = { id: 'show', team_id: 'team', updated_at: 'base', updated_by: 'owner' };
+    const from = () => ({ select: () => ({ order: async () => { lists.asked += 1; return { data: [head], error: null }; } }) });
+    let asked = 0;
+    const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { start: true, globals, teams, from, outbox: null, overview: () => { asked += 1; return overview(head); } });
+    return { h, lists, asked: () => asked };
+  };
+  const names = (h) => h.controller.getTeamState().teams.map((team) => team.name);
+
+  let answer = (head) => ({ data: { teams: [{ id: 'team', name: 'Together' }], members: [{ team_id: 'team', user_id: 'owner' }], productions: [head] }, error: null });
+  const one = pass((head) => answer(head));
+  await one.h.controller.refreshTeams();
+  assert.deepEqual(names(one.h), ['Together']);
+  assert.equal(one.h.controller.getTeamState().members.length, 1);
+  assert.equal(one.lists.asked, 0, 'no list is read apart');
+  for (const bad of [{ data: null, error: { code: '57014', message: 'too slow' } }, { data: null, error: { message: '' } }, { data: null, error: null }, { data: [], error: null }]) {
+    answer = () => bad;
+    await one.h.controller.refreshTeams();
+    assert.ok(one.h.controller.getTeamState().loadError);
+    assert.deepEqual(names(one.h), ['Together'], 'a failed read empties nothing');
+  }
+  assert.equal(one.lists.asked, 0, 'and a failure is not a missing function');
+
+  const old = pass(() => NO_FUNCTION);
+  await old.h.controller.refreshTeams();
+  await old.h.controller.refreshTeams();
+  assert.deepEqual(names(old.h), ['Apart']);
+  assert.equal(old.asked(), 1, 'a missing function is asked for once');
 });
 
 // #3130: a page whose access token ran out while its refresh failed holds no session it can send,

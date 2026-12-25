@@ -23,7 +23,7 @@ import { KIT_WALK, TEMPLATE_WALK } from '../template/walk';
 import type { WalkState } from './walkState';
 
 /** Which walk the wizard is on. Each one has its own step list below. */
-export type WizardMode = 'template' | 'import' | 'design' | 'svg' | 'file' | 'ai' | 'video';
+export type WizardMode = 'template' | 'import' | 'design' | 'svg' | 'file' | 'ai' | 'video' | 'request';
 
 /** What a step is, whatever index it sits at in its walk. */
 export type StepId =
@@ -38,6 +38,7 @@ export type StepId =
   | 'finish'
   | 'create'
   | 'video'
+  | 'request'
   | 'artwork'
   | 'prepare'
   | 'text'
@@ -110,10 +111,10 @@ export interface WalkSpec {
   titles: readonly string[];
   /** Each step's URL name, index for index. */
   slugs: readonly string[];
-  /** The Animation step's index. The walks without one (ai, file, video) keep 4, the template
+  /** The Animation step's index. The walks without one (ai, file, video, request) keep 4, the template
    *  walk's: a number no step of theirs answers to, since a kit never leaves the template walk. */
   animStep: number;
-  /** Finish's index; one past the last step on the one walk without a Finish (video). */
+  /** Finish's index; one past the last step on the walks without a Finish (video, request). */
   finishStep: number;
   /** The last step a backward rail jump reaches without a picked design. */
   designBy: number;
@@ -216,6 +217,9 @@ const AI = walkSpec({
 
 const VIDEO = walkSpec({ mode: 'video', steps: [START, step('video', 'Video', 'Brief & format')], designBy: 2, summary: null });
 
+// Asking NoaCG for graphics makes nothing here: one form, so the shell shows no rail and no count.
+const REQUEST = walkSpec({ mode: 'request', steps: [START, step('request', 'Request', 'Tell us what you need')], designBy: 2, summary: null });
+
 // Import graphic is a SETUP flow, not a second editor: bring the artwork in, prepare it (erase
 // baked-in text, pick how it meets long text), PLACE editable text on it, choose the in/out
 // animation, and finish (docs/IMPORT_MVP.md).
@@ -270,6 +274,19 @@ const WALKS: Record<WizardMode, WalkSpec> = {
   file: FILE,
   ai: AI,
   video: VIDEO,
+  request: REQUEST,
+};
+
+/** What the header calls each walk. `request` is one form: it shows no rail, count or Next. */
+export const WALK_NAMES: Record<WizardMode, string> = {
+  template: 'Start from a template',
+  import: 'Start from a template',
+  design: 'Import graphics',
+  svg: 'Import graphics',
+  file: 'Import graphics',
+  ai: 'Create with AI',
+  video: 'Video with AI',
+  request: 'Request graphics',
 };
 
 /** The active walk. One function, so the rail and the URL never disagree about a step. */

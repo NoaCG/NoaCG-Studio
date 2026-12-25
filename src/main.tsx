@@ -10,6 +10,7 @@ import { installDeploySkewRecovery } from './app/deploySkew';
 import { LIVE_BUILD } from './control/livePath';
 import { installE2eModules } from './app/e2eModules';
 import { installTabSuggest } from './components/tabSuggest';
+import { leavingPractice, practised } from './model/practicePage';
 
 // Boot stages for app.html's watchdog (its inline script owns the values): 'html' is set
 // inline before this module loads, 'js' proves the entry chunk executed, 'mounted' proves
@@ -30,17 +31,19 @@ installTabSuggest();
 // works even when every JS chunk is blocked. The app must stand down on that URL - booting
 // React would paint the studio over the report.
 const diagMode = new URLSearchParams(window.location.search).has('diag');
+/** Another document takes this one's place: the check above, or an address that cannot be practised. */
+const standsDown = diagMode || leavingPractice;
 
 // One report per page load, before React mounts so a slow first render cannot cost the
 // datapoint. Inert without a backend and inert for a visitor who opted out or sends DNT.
-if (!diagMode) {
+if (!standsDown) {
   trackPageVisit();
   if (hostedAdMeasurement()) mountAdMeasurement();
 }
 
 // A page left open across a deploy asks for code files the new deploy no longer has: reload it at
 // a safe moment (app/deploySkew.ts, issue #758).
-if (!diagMode) {
+if (!standsDown) {
   installDeploySkewRecovery(LIVE_BUILD, async () => {
     // The debounced autosaves write on this event (store/templateStore.ts, store/videoProjectStore.ts,
     // components/home/useDeferredEdits.ts), as before an account reload (backend/accountLibrary.ts).
@@ -65,6 +68,9 @@ if (!diagMode) {
 // that can still fail here is the App chunk itself - a blocked or filtered network - and that
 // failure must end as a readable screen, never a white page.
 async function boot(): Promise<void> {
+  // A practice page draws nothing before the browser has shown that it refuses every way to
+  // equipment (control/practiceSeal.ts).
+  if (practised !== null && !(await (await import('./control/practiceSeal')).provePractice())) return renderNoPractice();
   await hydrateDurableStore();
   // Followed before the first sync pass: its tombstone purge announces the productions whose
   // delete became final once, and what this browser kept for their audience goes with them.
@@ -110,4 +116,18 @@ function renderBootFailure(error: unknown): void {
     </div>`;
 }
 
-if (!diagMode) boot().catch(renderBootFailure);
+/** The start check failed: no production, and the way back to the ordinary page. */
+function renderNoPractice(): void {
+  const root = document.getElementById('root');
+  if (!root) return;
+  root.innerHTML = `
+    <div data-testid="practice-refused" style="max-width:560px;margin:18vh auto 0;padding:0 24px;font:14px/1.6 system-ui,sans-serif;color:#e8eaf0">
+      <h1 style="font-size:19px;margin:0 0 10px">Practice could not open</h1>
+      <p style="margin:0 0 18px;color:#aab0bf">This browser did not show that it keeps practice away from your equipment.
+      Try again, or use another browser.</p>
+      <p style="margin:0"><button onclick="location.reload()" style="padding:8px 14px;margin-right:12px;cursor:pointer">Try again</button>
+      <a href="${window.location.pathname}${window.location.hash.replace(/"/g, '%22')}" style="color:#f0b429">Open the production</a></p>
+    </div>`;
+}
+
+if (!standsDown) boot().catch(renderBootFailure);

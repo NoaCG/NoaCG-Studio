@@ -10,6 +10,7 @@ import { accentColor, readOutputSetup, type ProductionOutputSetup, type RundownC
 // library at publish time (docs/SAVED_CONTENT_MODEL.md §4) — the hosted page renders them as
 // a read-only switcher, so picking one stages its data and airing it stays a deliberate take.
 
+import { showFetch } from '../backend/practiceGuard';
 import type { AppliedAppearance } from './cueAdjust';
 import type { CountState } from '../model/countRecovery';
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -1181,7 +1182,7 @@ export function publishedLeaseDoor(o: {
       const cfg = loadBackendConfig();
       if (!claim || !isBackendConfigured(cfg)) return;
       // Not through the client: a reload or a closed tab cancels an ordinary request.
-      void fetch(`${cfg.url}/rest/v1/rpc/control_source_lease`, {
+      void showFetch(`${cfg.url}/rest/v1/rpc/control_source_lease`, {
         method: 'POST',
         keepalive: true,
         headers: { apikey: cfg.anonKey, authorization: `Bearer ${cfg.anonKey}`, 'content-type': 'application/json' },

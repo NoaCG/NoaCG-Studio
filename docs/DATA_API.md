@@ -342,8 +342,9 @@ sample is kept for the review only and never evaluated or applied; an ask waits 
 With no agent holding the source (`agent: false`), the page reads a public endpoint through the
 feed reader's guard instead (`GET /api/data/feed?as=json&url=...`, 256 KiB, no credential).
 Once Connect saves the mapping, a newly connected field fills at the agent's next read (a receipt
-comes at least every 15 s); a changed mapping of a field already written reaches air with the
-provider's next changed revision, which the review says beside that field.
+comes at least every 15 s), and so does a changed mapping of a field already written, which the
+review says beside that field. Only the changed field is rewritten, once. A value written into the
+production's data by hand is not: it stays until the field's own value in the answer changes.
 
 The registered `endpoint` is non-secret: it is stored in the production, synced, and sent to
 NoaCG's feed reader for a sample. A provider that takes its key in the address (a query string)

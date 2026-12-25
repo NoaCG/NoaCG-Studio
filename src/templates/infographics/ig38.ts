@@ -14,6 +14,7 @@
 // The bar behind each row is drawn as a WASH across the row rather than as a track beside the
 // label, because in a column this narrow a bar and a figure cannot both have the width they
 // need: the row itself becomes the bar, and the figure stays pinned at the rail's edge.
+// The figures are shares, so the wash runs to its share of 100, not of the leading district.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
@@ -262,7 +263,7 @@ ${ONE_LINE_TRIM_CSS}
 
       numberStyle: true,
       words: RESULTS_RAIL_WORDS,
-      runtimeExtraJs: seatBarsRuntimeJs(),
+      runtimeExtraJs: seatBarsRuntimeJs(100),
     };
   },
 );

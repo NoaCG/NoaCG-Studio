@@ -104,8 +104,10 @@ export interface OscTag {
 export const OSC_FLASH_MS = 1500;
 
 /** The row's tags: the last send's outcome, or OUT WAITING when its On Out is owed. A sent Take
- *  that owes its On Out says so in one tag, its time in the title, since the rundown is narrow. */
-export function oscTags(mark: OscMark | undefined, owesOut: boolean): OscTag[] {
+ *  that owes its On Out says so in one tag, its time in the title, since the rundown is narrow.
+ *  `beside`: the row wears another state tag too (LOCKED, NO COMPANION), so a sent one leaves its
+ *  time to the title and the cue keeps its name. */
+export function oscTags(mark: OscMark | undefined, owesOut: boolean, beside = false): OscTag[] {
   const tags: OscTag[] = [];
   if (owesOut && (!mark || (mark.which === 'take' && mark.state === 'sent'))) {
     const sent = mark ? `Sent at ${clockText(mark.at)}. ` : '';
@@ -117,7 +119,7 @@ export function oscTags(mark: OscMark | undefined, owesOut: boolean): OscTag[] {
     if (mark.state === 'sending') tags.push({ text: `${out}SENDING`, tone: 'sending', title: 'Sending to the device', testid: 'cue-osc-sending' });
     else if (mark.state === 'sent') {
       tags.push({
-        text: `${out}SENT ${time}`,
+        text: beside ? `${out}SENT` : `${out}SENT ${time}`,
         tone: 'sent',
         title: `Sent at ${time}. ${mark.note ?? 'OSC has no reply: if the device did nothing, check its address, port and network.'}`,
         testid: 'cue-osc-sent',
