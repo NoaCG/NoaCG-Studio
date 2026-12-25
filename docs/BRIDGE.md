@@ -1277,7 +1277,8 @@ share, and each is answered within four seconds, so a network share that has gon
 playout nor the files elsewhere.
 
 Checked in `cli/test/data-file.test.mjs` with a stand-in for the file window. Not checked: the real
-window, a workbook open in Excel, and a file on a network share.
+window, a workbook open in Excel, and a file on a network share. Windows' own window in Chrome refuses a
+workbook that is open in Excel, so expect the same here.
 
 ### The server's media folder and the audio jobs
 

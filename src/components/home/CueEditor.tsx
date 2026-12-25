@@ -638,7 +638,10 @@ function CueConnectReview({
     } else picked = await pickFile();
     if (no !== readNo.current) return dropBridgeFile();
     if (!picked) return;
-    if ('error' in picked) return setRead({ error: picked.error, fix: 'Choose a .xlsx, .csv, .tsv, .txt or .json file.' });
+    if ('error' in picked) {
+      const held = 'held' in picked && picked.held;
+      return setRead({ error: picked.error, fix: held ? 'If it is open in Excel, close it there, connect it here, then open it again.' : 'Choose a .xlsx, .csv, .tsv, .txt or .json file.' });
+    }
     setReuse(null);
     setLinkText('');
     setLabel(picked.handle.name);
@@ -883,7 +886,10 @@ function CueConnectReview({
         <div className="pd-connect-other" data-testid="cue-connect-file">
           {bridgeFiles || canPickFiles() ? (
             <>
-              <p className="hint">Or link a file on this computer: Excel, CSV, text or JSON. It is read again whenever it changes.</p>
+              <p className="hint">
+                Or link a file on this computer: Excel, CSV, text or JSON. It is read again each time it is saved. In Excel, turn AutoSave off and
+                press Ctrl+S: AutoSave can take minutes, and changes made in Excel for the web may not arrive.
+              </p>
               <button type="button" disabled={saving || bridgeOpen} onClick={() => void chooseFile()} data-testid="cue-connect-file-pick">
                 Local file…
               </button>

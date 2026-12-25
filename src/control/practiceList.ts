@@ -14,6 +14,9 @@ import type { MediaPlayback, PlayoutAction, Slot, SlotData, Target } from './pla
 import { vmixCueIdentity } from './serverState.ts';
 import { storePart, type StorePart } from './storePart.ts';
 
+/** What a row says of a cue nobody has tested or allowed yet. */
+export const LOCKED_NOTE = 'Locked in the show';
+
 export interface PracticeRow {
   n: number;
   at: number;
@@ -96,7 +99,7 @@ export function deviceRow(cue: ShowCue, which: 'take' | 'out', destinations: rea
     what: details?.what ?? '',
     ...(message?.kind === 'http' ? { brief: { to: host || 'no address', what: message.method } } : {}),
     ...(done.ok ? {} : { refused: reasonOf(done.note) }),
-    notes: [...(locked ? ['Locked in the show'] : []), ...(done.ok && host && !inNumbers(host) ? ['Name not looked up'] : [])],
+    notes: [...(locked ? [LOCKED_NOTE] : []), ...(done.ok && host && !inNumbers(host) ? ['Name not looked up'] : [])],
   };
 }
 

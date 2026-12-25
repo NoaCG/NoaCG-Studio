@@ -13,6 +13,7 @@
  * Nothing here holds state of its own: the one press guard is the shell's ref, passed in.
  */
 import type { Route } from '../../../app/router';
+import type { openOnCue } from '../../../control/openingCue';
 import type { addReadyGraphicToShow } from '../../../control/productionAdmission';
 import type { captureLookFromTemplate } from '../../../model/packets';
 import type { createShowNamedChecked, loadShows, setShowLook, Show } from '../../../model/shows';
@@ -57,6 +58,8 @@ export interface DoorIo {
   /** Whether storage kept the last production write made above (model/keptWrite.ts `keptWrites`). */
   commitProductionWrite: () => Promise<string | null>;
   addGraphicToShow: typeof addReadyGraphicToShow;
+  /** The cue the production page opens on (control/openingCue.ts). */
+  openOnCue: typeof openOnCue;
   setShowLook: typeof setShowLook;
   captureLookFromTemplate: typeof captureLookFromTemplate;
   saveTemplateSetToProduction: typeof saveTemplateSetToProduction;
@@ -180,6 +183,7 @@ export function makeDoors(io: DoorIo) {
     // The rundown this graphic went into, by name — what the walk-back warning states, and
     // what makes a second pass down the walk replace that copy instead of adding another.
     io.noteMade(name, target.name, { view: 'production', id: target.id });
+    if (pooled.cueId) io.openOnCue(target.id, pooled.cueId);
     io.closeGallery();
     io.replace({ view: 'production', id: target.id });
   };
