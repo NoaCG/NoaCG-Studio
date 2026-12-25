@@ -26,6 +26,10 @@ internal names.
   Google Fonts family with its licence to a graphic in that folder, as `noacg fonts add` does in a
   terminal.
 
+## 0.20.0 - 2026-12-26
+
+This version prepares the spreadsheet for a graphic with many values. Nothing to do besides updating.
+
 - **`noacg sheet` makes the spreadsheet a graphic is filled from, and checks it.** `noacg sheet ./bracket --out
   bracket.xlsx` writes the graphic's values as a table with rows and columns, read from the names of its
   fields. `noacg sheet ./bracket --check <file or Google Sheets link>` says what every field takes from the
