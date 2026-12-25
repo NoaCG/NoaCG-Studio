@@ -136,7 +136,8 @@ test('only the label may differ', () => {
 
 test('paid keys and other servers reach an agent only when the person chose that for it', () => {
   const { env, removed } = agentEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'a', openai_api_key: 'b', OPENAI_BASE_URL: 'c', CLAUDE_CODE_USE_BEDROCK: '1', GEMINI_API_KEY: 'd', NOACG_AGENT_KEY: 'f', NODE_OPTIONS: 'e', CODEX_HOME: '/c' });
-  assert.deepEqual(env, { PATH: '/bin', CODEX_HOME: '/c' });
+  // Windows would start a program from the project's own folder first.
+  assert.deepEqual(env, { PATH: '/bin', CODEX_HOME: '/c', ...(process.platform === 'win32' && { NoDefaultCurrentDirectoryInExePath: '1' }) });
   assert.deepEqual(removed, ['ANTHROPIC_API_KEY', 'openai_api_key', 'OPENAI_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'GEMINI_API_KEY']);
   const both = { ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: 'b', OPENAI_API_KEY: 'c' };
   assert.deepEqual(agentEnv(both, AGENTS.claude).env, { ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: 'b' });

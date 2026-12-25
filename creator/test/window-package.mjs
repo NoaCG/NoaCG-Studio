@@ -13,9 +13,18 @@ try {
   const window = await app.firstWindow();
   window.setDefaultTimeout(30_000);
   await window.waitForSelector('#agents .row >> nth=2', { state: 'attached' });
-  // With one that is ready, the list is in the settings.
-  if (await window.isHidden('#agents')) await window.click('#settings');
-  const rows = await window.locator('#agents .row').allInnerTexts();
+  // With one that is ready, the list is in the settings. It moves there when that one is found, so it can still go
+  // away between two looks. Only a list that can be seen has its lines apart.
+  const list = async () => {
+    for (let left = 40; ; left -= 1) {
+      if (await window.isHidden('#agents') && await window.isHidden('#options')) await window.click('#settings');
+      const texts = await window.locator('#agents .row').allInnerTexts();
+      if (!left || (texts.length && texts.every((text) => text.includes('\n')))) return texts;
+      await window.waitForTimeout(250);
+    }
+  };
+  await window.waitForTimeout(1000);
+  const rows = await list();
   console.log(rows.map((row) => row.replace(/\s+/g, ' ')).join('\n'));
   assert.deepEqual(rows.map((row) => row.split('\n')[0]), ['Claude Code', 'Codex', 'Antigravity']);
   const part = window.locator('#agents .row:has-text("Claude Code") button:has-text("Get it")');
@@ -25,8 +34,7 @@ try {
     // The button says "Getting it" meanwhile. The row stops naming the part once it is there.
     await window.locator('#agents .row:has-text("Claude Code"):has-text("one more part")').waitFor({ state: 'detached', timeout: 120_000 });
     // It is the chosen agent then, so the list is in the settings.
-    if (await window.isHidden('#agents')) await window.click('#settings');
-    const row = await window.locator('#agents .row:has-text("Claude Code")').innerText();
+    const [row] = await list();
     console.log(row.replace(/\s+/g, ' '));
     assert.match(row, /Not signed in|Installed/);
     if (pictures) await window.screenshot({ path: path.join(pictures, 'part-there.png') });

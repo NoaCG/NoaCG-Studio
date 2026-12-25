@@ -223,6 +223,8 @@ try {
   // Claude Code needs a part that does not come with Creator. A person gets it with this button.
   const part = window.locator('#agents .row:has-text("Claude Code") button:has-text("Get it")');
   if (id === 'claude' && await part.count()) {
+    // Without another agent the list stands on the first screen, behind the settings.
+    if (await window.locator('#needed #agents').count()) await window.keyboard.press('Escape');
     const pressed = Date.now();
     await part.click();
     const gone = await window.locator('#agents .row:has-text("Claude Code"):has-text("one more part")').waitFor({ state: 'detached', timeout: 150_000 }).then(() => true, () => false);
