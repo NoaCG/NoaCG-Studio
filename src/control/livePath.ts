@@ -27,6 +27,7 @@
 
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabase } from '../backend/supabase';
+import { pageSession } from '../model/practicePage.ts';
 import { mintOid } from './commandRoads';
 import { createPresenceGate } from './presenceGate';
 import { readPingAck, readPrepRequest, type PingAck, type PrepRequest } from './prepareLive';
@@ -82,14 +83,14 @@ function randomId(): string {
 export function liveInstanceId(): string {
   if (instance) return instance;
   try {
-    const kept = window.sessionStorage.getItem(INSTANCE_KEY);
+    const kept = pageSession().getItem(INSTANCE_KEY);
     if (kept && /^[a-z0-9]{8,32}$/.test(kept)) return (instance = kept);
   } catch {
     // no storage here: a fresh id below
   }
   const fresh = randomId();
   try {
-    window.sessionStorage.setItem(INSTANCE_KEY, fresh);
+    pageSession().setItem(INSTANCE_KEY, fresh);
   } catch {
     // nothing to keep it in; it lives as long as this page
   }

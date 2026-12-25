@@ -82,6 +82,7 @@ import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJ
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
+import { practised } from './practicePage.ts';
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
@@ -4205,6 +4206,9 @@ export function deleteShow(showId: string): Show[] {
 /** Drop local tombstones older than the cutoff (the sync controller's coordinated purge). Answers
  *  the tombstones it dropped, so what was kept for them can go too (audience/localAudience.ts). */
 export function purgeOldShowTombstones(beforeIso: string): Array<{ id: string; updatedAt: string }> {
+  // An ordinary page does it: the purge is announced once, and what this browser keeps for those
+  // productions' audience goes with it, which a practice page has only a copy of.
+  if (practised !== null) return [];
   const all = loadAllShows();
   const kept = all.filter((s) => !s.deleted || s.updatedAt >= beforeIso);
   if (kept.length === all.length) return [];

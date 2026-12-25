@@ -5,6 +5,7 @@
 
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { loadBackendConfig, isBackendConfigured } from './config';
+import { showFetch } from './practiceGuard';
 import { realtimeReconnectAfterMs } from './realtimeReconnect';
 
 let clientPromise: Promise<SupabaseClient | null> | null = null;
@@ -80,7 +81,7 @@ function withCopiesMark(request: Request | null, init: RequestInit | undefined):
 export function answeredFetch(input: RequestInfo | URL, givenInit?: RequestInit): Promise<Response> {
   const request = input instanceof Request ? input : null;
   const { pathname } = new URL(request ? request.url : input.toString());
-  if (!/^\/(rest|auth|storage)\/v1\//.test(pathname)) return fetch(input, givenInit);
+  if (!/^\/(rest|auth|storage)\/v1\//.test(pathname)) return showFetch(input, givenInit);
   const init = pathname.startsWith('/rest/v1/') ? withCopiesMark(request, givenInit) : givenInit;
   const limit = new AbortController();
   const asked = init?.signal ?? request?.signal;
@@ -93,7 +94,7 @@ export function answeredFetch(input: RequestInfo | URL, givenInit?: RequestInit)
     clearTimeout(timer);
     timer = setTimeout(giveUp, NO_ANSWER_MS);
   };
-  return fetch(input, { ...init, signal: limit.signal }).then((response) => {
+  return showFetch(input, { ...init, signal: limit.signal }).then((response) => {
     clearTimeout(timer);
     // A Response refuses a body on these statuses, whatever the browser handed over. An engine
     // without the stream classes (a CasparCG server's old browser reads through this too) keeps the

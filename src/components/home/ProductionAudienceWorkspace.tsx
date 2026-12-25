@@ -27,6 +27,7 @@ import {
 import { keptWrite, keptWrites } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
 import { freeName } from '../../model/poolIdentity';
+import { practised } from '../../model/practicePage';
 import {
   AUDIENCE_LIMITS,
   addInChunks,
@@ -3242,7 +3243,8 @@ export default function ProductionAudienceWorkspace({
                 )}
               </div>
             )}
-            {!joinUrl && (
+            {/* The phone is an ordinary page: what it sends would wait for the real show, not the practice. */}
+            {!joinUrl && practised === null && (
               <p className="hint">
                 <a href={rehearsalPageUrl(show.id)} target="_blank" rel="noopener" data-testid="join-rehearse">
                   Open a rehearsal phone
