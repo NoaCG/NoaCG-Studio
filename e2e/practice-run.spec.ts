@@ -107,6 +107,9 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   await expect(page.getByTestId('practice-band')).toBeVisible();
   await page.goBack();
 
+  // The pretend systems have only what the show names, so nothing is added from them.
+  await expect(page.getByRole('button', { name: /From (OBS|OGraf|vMix)|CasparCG files/ })).toHaveCount(0);
+
   // The score goes up in the page's own monitor and takes a goal; then a name is corrected.
   await take('House Score');
   await expect(cue('House Score')).toHaveClass(/up-here/);
