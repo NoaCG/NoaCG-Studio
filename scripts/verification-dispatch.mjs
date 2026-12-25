@@ -25,14 +25,12 @@ export function ciInputs(source, supplied = {}) {
   // An unknown workflow/schema/default fails observation instead of guessing coverage.
   const inputSection = / {2}workflow_dispatch:\s*\n {4}inputs:\s*\n([\s\S]*?)(?=^\S|(?![\s\S]))/m.exec(source)?.[1] ?? '';
   const names = [...inputSection.matchAll(/^ {6}([\w-]+):/gm)].map((m) => m[1]);
-  if (JSON.stringify(names) !== JSON.stringify(['diff_base', 'require_review'])
+  if (JSON.stringify(names) !== JSON.stringify(['diff_base'])
       || !/diff_base:[\s\S]*?^ {8}default: ''\s*$/m.test(inputSection)
-      || !/require_review:[\s\S]*?^ {8}type: boolean\s*$[\s\S]*?^ {8}default: false\s*$/m.test(inputSection)
       || Object.keys(supplied).some((key) => !names.includes(key))) throw Error('Unresolved dispatch schema');
-  const defaults = { diff_base: '', require_review: false };
+  const defaults = { diff_base: '' };
   const inputs = { ...defaults, ...supplied };
-  if (!['true', 'false', true, false].includes(inputs.require_review) || typeof inputs.diff_base !== 'string') throw Error('Unresolved dispatch inputs');
-  inputs.require_review = inputs.require_review === true || inputs.require_review === 'true';
+  if (typeof inputs.diff_base !== 'string') throw Error('Unresolved dispatch inputs');
   return { inputs, defaultsSha256: requestIdentity(defaults) };
 }
 

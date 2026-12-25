@@ -1,6 +1,6 @@
 // The bot's landing sequence, pinned: every call it makes and the order, against fake `git` and
 // `gh`. What matters is the shape - the stamp says "mechanical", the run is asked for by dispatch
-// with `require_review`, a second call reuses the pull request instead of opening another, and a
+// for both workflows with a required check, a second call reuses the pull request instead of opening another, and a
 // branch left on origin by a landing that died before its pull request is retried, not obeyed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -43,13 +43,15 @@ test('a new branch is pushed, opened, stamped, labelled, dispatched and set to a
     'gh pr edit',
     'gh api repos/{owner}/{repo}', // Advisory read; the original mutations/dispatch stay in order.
     'gh workflow run',
+    'gh workflow run',
     'gh pr merge',
   ]);
   const status = calls.find((c) => c[1] === 'api');
   assert.ok(status.includes(`context=${REVIEW_CONTEXT}`));
   assert.ok(status.some((a) => a.startsWith('description=mechanical: quarantine entry')), 'the stamp names the mechanism, not a review');
   const dispatch = calls.find((c) => c[1] === 'workflow');
-  assert.deepEqual(dispatch.slice(2), ['run', 'ci.yml', '--ref', 'quarantine/enter-1', '-f', 'require_review=true', '-f', `diff_base=${'b'.repeat(40)}`]);
+  assert.deepEqual(dispatch.slice(2), ['run', 'ci.yml', '--ref', 'quarantine/enter-1', '-f', `diff_base=${'b'.repeat(40)}`]);
+  assert.deepEqual(calls.filter((c) => c[1] === 'workflow')[1].slice(2), ['run', 'reviewed.yml', '--ref', 'quarantine/enter-1']);
   assert.ok(calls.some((c) => c[1] === 'pr' && c[2] === 'edit' && c.includes(LAND_LABEL)));
   const merge = calls.find((c) => c[1] === 'pr' && c[2] === 'merge');
   assert.deepEqual(merge.slice(3), ['77', '--auto'], 'no strategy flag: the queue owns it');

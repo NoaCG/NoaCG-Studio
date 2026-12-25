@@ -1136,7 +1136,7 @@ What still reaches a person: a failure that survives the second run on a `main` 
 red, a revert that conflicts, a spec the change itself made flaky, and every quarantine entry
 (the pull request is the record). The mechanical landings carry `noacg/reviewed` posted by the
 mechanism, and its description says `mechanical: ...` rather than claiming a review; they ask
-for their branch run by dispatch with `require_review`, because a push made with the workflow
+for their branch's `ci.yml` and `reviewed.yml` runs by dispatch, because a push made with the workflow
 token starts no run. They need the organisation to let Actions open pull requests
 (`scripts/landing-ruleset.mjs --apply` sets it, with an owner's `admin:org` login); until it is
 set, the branch is pushed, `gh pr create` is refused, and the next run retries.
