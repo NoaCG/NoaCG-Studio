@@ -91,7 +91,7 @@ function styleFrom(args: ParsedArgs): ScaffoldStyle | undefined {
   if (fps) style.fps = fps;
   if (res) {
     const m = /^(\d+)x(\d+)$/i.exec(res);
-    if (!m) throw new UsageError(`--resolution expects WIDTHxHEIGHT, got "${res}".`);
+    if (!m) throw new UsageError(`--resolution expects WIDTHxHEIGHT, as 1080x1920, got "${res}".`);
     style.resolution = { width: Number(m[1]), height: Number(m[2]) };
   }
   return Object.keys(style).length ? style : undefined;

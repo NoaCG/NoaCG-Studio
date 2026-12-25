@@ -29,6 +29,7 @@ import { describeInspection } from './commands/inspect.js';
 import { docTopics, readDoc } from './commands/docs.js';
 import { describeMapping, fieldListNotes, refuseIgnoredAs, scaffoldRequestFrom } from './commands/scaffold.js';
 import { describePack, isPackFile, makePack, shareProblem } from './commands/pack.js';
+import { addGoogleFont, describeAdded, facesTable } from './commands/fonts.js';
 import { addPicture, describePicture } from './commands/picture.js';
 import { refuseSaveOnly, rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
@@ -43,7 +44,7 @@ import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspa
 /** The verbs the tool speaks - the authoring verbs of the terminal, in the order the loop uses
  *  them. `caspar` and `bridge` are deliberately absent: they drive live playout hardware, which is an operator's
  *  decision and not an authoring agent's (pinned by cli/test/mcp.test.mjs). */
-export const MCP_COMMANDS = ['types', 'scaffold', 'picture', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'] as const;
+export const MCP_COMMANDS = ['types', 'scaffold', 'picture', 'fonts', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'] as const;
 export type McpCommand = (typeof MCP_COMMANDS)[number];
 
 /** Text by name. Not `z.record`, whose JSON Schema also says that a key is a string, 37 characters
@@ -65,21 +66,22 @@ const ARGUMENTS = {
   svg: arg(z.string(), 'artwork .svg to import'),
   as: arg(z.string(), "with svg: what it is, e.g. quiz|score|vote|none"),
   fill: arg(z.boolean(), 'with svg: fill empty boxes from layer positions'),
-  name: arg(z.string(), 'graphic/production name'),
+  name: arg(z.string()),
   values: arg(texts()),
   palette: arg(z.string()),
   font: arg(z.string()),
   zone: arg(z.string()),
+  resolution: arg(z.string(), 'as 1080x1920'),
   bench: arg(z.boolean(), 'default true'),
   houseContract: arg(z.boolean(), 'editability'),
-  screenshots: arg(z.boolean(), 'designs | off/onair/stress + states | per event'),
+  screenshots: arg(z.boolean(), 'designs | stills + states | per event'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
-  data: arg(texts(), 'field values'),
+  data: arg(texts()),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
   at: arg(z.string(), 'since last op, as 4s'),
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
   topic: arg(z.string(), 'skill, or its topic'),
-  folder: arg(z.string(), 'library folder'),
+  folder: arg(z.string()),
   // A list of cues, or { cues, folders?, pins? } as the --rundown file takes (show-control-surfaces
   // AC-6): typed as a list or an object, and checked in full by `rundownInput`.
   rundown: arg(z.array(z.unknown()).or(z.looseObject({})), '[{graphic,label,values}] | {cues,…}'),
@@ -96,8 +98,9 @@ type ArgName = keyof typeof ARGUMENTS;
 /** Which verb reads which argument - the one source for the descriptions and the refusals. */
 const READS: Record<McpCommand, readonly ArgName[]> = {
   types: ['type', 'screenshots'],
-  scaffold: ['out', 'type', 'design', 'fields', 'svg', 'as', 'fill', 'name', 'values', 'palette', 'font', 'zone'],
+  scaffold: ['out', 'type', 'design', 'fields', 'svg', 'as', 'fill', 'name', 'values', 'palette', 'font', 'zone', 'resolution'],
   picture: ['file', 'path'],
+  fonts: ['font', 'path'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
   screenshot: ['path', 'state', 'data', 'events', 'screenshots', 'at', 'background'],
@@ -109,18 +112,21 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
 const VERB_ABOUT: Record<McpCommand, string> = {
   types: 'graphic types',
   scaffold: 'write a package',
-  picture: 'image file into images/',
-  validate: 'gate + bench, regenerates it',
+  picture: 'file into images/',
+  fonts: 'list, or add Google family "font" to "path"',
+  validate: 'check, regenerate',
   inspect: 'operator surface',
   screenshot: 'one frame',
   docs: 'reference',
-  save: 'validate, deliver to library (+production)',
+  save: 'deliver to library (+production)',
   pack: 'graphics + rundown to Home',
 };
 
 /** Read a file the agent names into a graphic, so only a server held to a folder (`--root`) offers
  *  them; the schema other sessions pay for stays as it was. */
 const HELD_ONLY: readonly ArgName[] = ['svg', 'as', 'fill'];
+/** Likewise: such a server's agent may have no terminal to run `noacg fonts` in. */
+const HELD_ONLY_VERBS: readonly McpCommand[] = ['fonts'];
 
 /** What one server offers: all of it, less what needs `--root` when there is none, and less what
  *  sends to the user's account with `--no-save`. */
@@ -131,17 +137,18 @@ interface Offer {
 }
 const offerOf = (saves: boolean, held: boolean): Offer => {
   const reads = held ? READS : { ...READS, scaffold: READS.scaffold.filter((a) => !HELD_ONLY.includes(a)) };
+  const verbs = held ? MCP_COMMANDS : MCP_COMMANDS.filter((v) => !HELD_ONLY_VERBS.includes(v));
   return saves
-    ? { verbs: MCP_COMMANDS, reads, about: VERB_ABOUT }
+    ? { verbs, reads, about: VERB_ABOUT }
     : {
-        verbs: MCP_COMMANDS.filter((v) => v !== 'save'),
+        verbs: verbs.filter((v) => v !== 'save'),
         reads: { ...reads, pack: reads.pack.filter((a) => a !== 'share') },
         about: { ...VERB_ABOUT, pack: 'graphics + rundown to "out"' },
       };
 };
 
 const commandSchema = ({ verbs, about }: Offer) =>
-  z.enum(verbs as typeof MCP_COMMANDS).describe(verbs.map((v) => `${v}: ${about[v]}`).join(' | '));
+  z.enum(verbs as unknown as typeof MCP_COMMANDS).describe(verbs.map((v) => `${v}: ${about[v]}`).join(' | '));
 
 type InputShape = { command: ReturnType<typeof commandSchema> } & { [K in ArgName]: z.ZodOptional<(typeof ARGUMENTS)[K]['schema']> };
 type Input = z.infer<z.ZodObject<InputShape>>;
@@ -242,7 +249,7 @@ export function openedPictures(result: Result): Result {
 const refuse = (s: string): Result => ({ content: text(s), isError: true });
 
 /** A string argument the verb cannot do without - the terminal's usage error, in the tool's words. */
-function need(input: Input, key: 'path' | 'file' | 'out' | 'topic'): string {
+function need(input: Input, key: 'path' | 'file' | 'out' | 'topic' | 'font'): string {
   const value = input[key];
   if (typeof value !== 'string' || value === '') throw new UsageError(`noacg ${input.command} needs "${key}".`);
   return value;
@@ -282,6 +289,7 @@ async function scaffold(input: Input): Promise<Result> {
   if (input.palette) argv.push(`--palette=${input.palette}`);
   if (input.font) argv.push(`--font=${input.font}`);
   if (input.zone) argv.push(`--zone=${input.zone}`);
+  if (input.resolution) argv.push(`--resolution=${input.resolution}`);
   const request = scaffoldRequestFrom(parseArgs(argv));
   if (!(await isEmptyDir(out))) return refuse(`${out} is not empty - scaffold into a new directory.`);
   const b = await bridge();
@@ -296,6 +304,16 @@ async function scaffold(input: Input): Promise<Result> {
 async function picture(input: Input): Promise<Result> {
   const file = need(input, 'file');
   return { content: text(describePicture(await addPicture(file, need(input, 'path')))) };
+}
+
+async function fonts(input: Input): Promise<Result> {
+  if (input.font === undefined && input.path === undefined) {
+    const faces = await (await bridge()).fonts();
+    return { content: text(`${facesTable(faces)}\n\nStart a graphic in one: scaffold with "font": <id>. For a package that exists, or any other Google family: fonts with "font": <family> and "path".`) };
+  }
+  const family = need(input, 'font');
+  const dir = need(input, 'path');
+  return { content: text(describeAdded(await addGoogleFont(family, dir, fetch), dir)) };
 }
 
 async function validate(input: Input): Promise<Result> {
@@ -460,7 +478,7 @@ export async function pack(input: Input, connect: () => Promise<BridgeClient> = 
   return { content: text(describePack(outcome)), isError: !outcome.ok };
 }
 
-const VERBS: Record<McpCommand, (input: Input) => Promise<Result>> = { types, scaffold, picture, validate, inspect, screenshot, docs, save, pack };
+const VERBS: Record<McpCommand, (input: Input) => Promise<Result>> = { types, scaffold, picture, fonts, validate, inspect, screenshot, docs, save, pack };
 
 /** The input with every path in it absolute and inside `--root`, or the refusal. Before the verb
  *  runs, so nothing is read and no browser starts for a path outside. */
@@ -505,7 +523,8 @@ export async function runMcp(args: ParsedArgs, out: Out): Promise<number> {
         + (root ? ` Works only inside ${root}, where relative paths start.` : '')
         + (pictures.length ? ` picture also reads from ${pictures.join(', ')}.` : '')
         + (flags.saves ? '' : ' Cannot save to NoaCG: the user does that.'),
-      inputSchema: inputShape(offer),
+      // Strict: a name this tool does not have is refused by name, where a plain object drops it unsaid.
+      inputSchema: z.strictObject(inputShape(offer)),
     },
     // A throw - a usage error, an IO error, the bridge refusing - becomes a tool error carrying
     // the message; the SDK does that itself, so nothing is caught here.
