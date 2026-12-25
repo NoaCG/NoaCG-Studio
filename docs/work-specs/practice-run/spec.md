@@ -48,7 +48,8 @@ Read in the code at 1bd9fdb2, and tried there with pretend equipment (24 Decembe
   backend, with the inline and eval permissions graphics need. Every kind of request is covered, not only
   `connect-src`, and frames of graphics inherit it. It stops plain http and ws to any other address, which is how
   every device and the Bridge are reached. A device on `https:` rests on Q2 alone, and WebRTC in a graphic is not
-  covered. At start the page, and one sandboxed frame made like a graphic's, each try a closed local port and must
+  covered. A page fetched from the network carries no such policy, so frames may hold only documents made in the page.
+  At start the page, and one sandboxed frame made like a graphic's, each try a closed local port and must
   see this policy refuse it. If either does not, practice does not open and says so.
 - **Q4, it cannot reach a published show.** A published production cannot be practised (Q12). A practice page gives
   no slug to any hosted, panel or audience module and joins none of their channels, except the agent's own (Q16).
@@ -59,8 +60,9 @@ Read in the code at 1bd9fdb2, and tried there with pretend equipment (24 Decembe
 - **Q5, practice shares nothing the real page would act on.** This covers storage, locks and channels between tabs:
   what a folder owes, steps, live values, leases and activity; the rehearsal audience (`localAudience.ts`); the
   "loaded here" memory of CasparCG clips; aired candidates (`spx-gfx-selection-air`); the locks for following results
-  and reloading clips; the media folder's channel; the Bridge version in the build report. One small module gives a
-  practice page names of its own, ended with the practice. A Node test fails when a module of the production page
+  and reloading clips; the media folder's channel; the Bridge version in the build report. One small module
+  (`src/model/practicePage.ts`) keeps a practice page's in memory, so they end with the page, and gives its locks and
+  channels names of their own. Live values and the audience's kept messages start as a copy of the show's. A Node test fails when a module of the production page
   uses storage, a lock or a channel directly outside a named list. Leaving or crashing leaves no owed message, no
   SENT mark and no value behind.
 - **Q6, presses do not change the show.** In practice the three writers a press reaches (`writeCue`, `writeLive` and
@@ -208,3 +210,10 @@ Half an hour on the owner's Windows computer with CasparCG running: practice mov
   client), Q5 (locks, channels, audience), Q6 (how presses are kept out of the show), Q8, Q10, Q12, Q17 (a pass ends with
   practice), Q18, AC-2, AC-4 and AC-7, and moved what a person sees before vMix, OBS and OGraf.
 - Tried in Chromium on Linux only. Not tried: Firefox, Safari, Windows, vMix, OBS, OGraf servers and agents in practice.
+- Step 1, how it was built. What a practice keeps lives in memory rather than under names of its own in the browser:
+  nothing is left to clear after a crash. Q3's proof is `scripts/practice-seal-engines.mjs`: 33 ways to send, from the
+  page, a graphic's frame and a foreign graphic's document, in Chromium with the browser suite and in Firefox and WebKit in
+  `practice-seal.yml`, which runs only when the seal changes. AC-7's page half is a browser spec with the record a
+  teammate's publish brings; that nothing is asked of the server is a Node test of the guard.
+- For step 3: the data and audience pages open in a new tab, which would be a second practice with a memory of its own,
+  so in practice they open in the same tab. "+ New graphic" leaves practice, as every other page does.
