@@ -1693,11 +1693,15 @@ test.describe('the stored designs of a team production', () => {
       await rewrite(a, { unnamed_at: old });
       expect((await record(b)).error).toBeNull();
       expect((await rows()).find((r) => r.name === a)?.unnamed_at).toBeNull();
+      // And one it names again loses its date at that save, with no put.
+      await rewrite(a, { unnamed_at: old });
       expect((await record(a)).error).toBeNull();
+      expect((await rows()).find((r) => r.name === a)?.unnamed_at).toBeNull();
 
       // What goes, at a put on a day the removal is on, and on the day before it. Each runs the shipped
       // function with its first day replaced, in a transaction rolled back.
       const db = execSync(`docker ps --filter name=supabase_db_${process.env.NOACG_STACK_PROJECT ?? ''} --format '{{.Names}}'`).toString().trim().split('\n')[0];
+      expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
       const left = (from: string): string[] => {
         const sql = `begin;
           do $x$ declare f text := pg_get_functiondef('public.team_designs_put(uuid, jsonb)'::regprocedure); begin

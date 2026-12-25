@@ -7,18 +7,19 @@
 --
 --   * team_designs_put removes a design that has been unnamed for 30 days, at the first put after
 --     that, for that production alone. 0195's shorter time above 200 MB is gone;
---   * nothing goes before 1 February 2027, more than 30 days after this file is applied, whatever
---     date a design got while 0195 ran;
---   * a save clears the date of every design the record named until then. Before, only a put did, so
---     a design put back by an Undo and later replaced again kept its first date and could go sooner
---     than 30 days after its last use. The next put dates it anew.
+--   * nothing goes before 1 February 2027, whatever date a design got while 0195 ran. That is 30 days
+--     only when this file is applied by 1 January 2027; applied later, a new file must move the day;
+--   * a save clears the date of every design the record named until then or names now. Before, only a
+--     put did, so a design put back by an Undo and later replaced again kept its first date and could
+--     go sooner than 30 days after its last use. The next put dates it anew.
 --
 -- What stays: a design the record names is never removed, one put removes at most 200 designs and
 -- about 20 MB, and the ceiling of 400 MB (0195). A production nobody edits keeps what it has.
 --
 -- NO DEADLOCK. A save holds the production's row when the trigger touches designs, and skips one that
--- a put holds: a put clears the date of a design it stores itself. A put takes the production's row
--- only when nobody holds it (skip locked), so neither waits for the other.
+-- a put holds, so it never waits for a put there; that put clears the design's date itself. A put may
+-- wait for a save that just cleared one, until the save commits, but takes the production's row only
+-- when nobody holds it (skip locked). So there is no cycle.
 --
 -- Revert: restore 0197's team_designs_put and 0126's team_productions_doc_form.
 
@@ -30,14 +31,15 @@ returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
   if tg_op = 'UPDATE' then
-    -- 0198: what the record named until this save was in use until now (header).
-    if old.doc_form is not null then
+    -- 0198: what the record named until this save, or names from it on, is in use (header).
+    if old.doc_form is not null or public.team_doc_split(new.doc) then
       update public.team_production_designs d set unnamed_at = null
         from (select u.name from public.team_production_designs u
-               where u.production_id = old.id and u.unnamed_at is not null
-                 and u.name in (select g->>'designRef' from jsonb_array_elements(old.doc->'graphics') g)
+               where u.production_id = new.id and u.unnamed_at is not null
+                 and u.name in (select g->>'designRef' from (values (old.doc), (new.doc)) r(doc),
+                                       jsonb_array_elements(case when jsonb_typeof(r.doc->'graphics') = 'array' then r.doc->'graphics' else '[]'::jsonb end) g)
                  for update skip locked) used
-       where d.production_id = old.id and d.name = used.name;
+       where d.production_id = new.id and d.name = used.name;
     end if;
   end if;
   if not public.team_doc_split(new.doc) then
@@ -105,9 +107,10 @@ begin
     -- What stays: the designs the record names and the ones just put, which the save after this names.
     select v_names || coalesce(array_agg(g->>'designRef') filter (where jsonb_typeof(g->'designRef') = 'string'), '{}') into v_kept
       from jsonb_array_elements(case when jsonb_typeof(v_doc->'graphics') = 'array' then v_doc->'graphics' else '[]'::jsonb end) g;
-    -- Dated before any is removed, so each has its time from the first put that found it unnamed. A
-    -- design row another put holds is left to that put.
-    update public.team_production_designs d set unnamed_at = case when m.kept then null else now() end
+    -- Dated before any is removed, so each has its time from the first put that found it unnamed, by
+    -- the clock: a save may have dropped it while this put ran. A design row another put holds is left
+    -- to that put.
+    update public.team_production_designs d set unnamed_at = case when m.kept then null else clock_timestamp() end
       from (select u.name, u.name = any (v_kept) as kept from public.team_production_designs u
              where u.production_id = p_id and (u.unnamed_at is null) <> (u.name = any (v_kept))
                for update skip locked) m
