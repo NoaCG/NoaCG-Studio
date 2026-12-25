@@ -1966,7 +1966,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       const cards = multiviewRef.current;
       const untaken = cards?.apply(out) ?? [];
       // PREVIEW counts by the last answer, and no answer follows a command no stage took.
-      dropCounts(took || cards ? untaken : out.map((item) => item.graphic));
+      const sent = out.map((item) => item.graphic);
+      dropCounts(cards ? sent.filter((g) => untaken.includes(g) || !cards.draws(g)) : took ? [] : sent);
       return { missed: [...new Set([...untaken, ...outdatedPoses(out, !!cards || took)])], out };
     },
     [session, clockSpecsOf, dropCounts],
