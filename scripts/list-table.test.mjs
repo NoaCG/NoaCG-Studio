@@ -39,8 +39,9 @@ test('a list title that names its columns makes a table, any other does not', ()
   assert.deepEqual(lines('Results (home | 6-4 | away | note)'), ['Home', '6-4', 'Away', 'Note']);
   assert.deepEqual(lines('F2 · Teams (one a line: team | games | goals)'), ['Team', 'Games', 'Goals']);
   assert.deepEqual(lines('Line-up: name | role'), ['Name', 'Role']);
+  assert.deepEqual(lines('Players (one per line: "Name | role")'), ['Name', 'Role']);
   assert.deepEqual(lines('F2 · Match | Player | Race | Score'), ['Match', 'Player', 'Race', 'Score']);
-  for (const plain of ['Items (use | between the two languages)', 'Items', 'Items (one per line)', 'Name | role', 'Teams (a | | b)']) assert.equal(lines(plain), null, plain);
+  for (const plain of ['Items (use | between the two languages)', 'Items', 'Items (one per line)', 'Rows (one per line: "Team | value | value | …")', 'Maps (one per line: "Map | A / B / -")', 'Name | role', 'Teams (a | | b)']) assert.equal(lines(plain), null, plain);
   assert.equal(listColumns({ kind: 'text', label: 'A (b | c)' }), null);
 });
 
@@ -59,6 +60,7 @@ for (const [name, make] of [['the module', listEdits], ['the page script', page(
     assert.equal(e.set(was, 1, 0, '# Finals'), 'Ann|Zerg|3\n# Finals\nBo | Terran | 2');
     assert.equal(e.set(was, 0, 1, 'a|b'), 'Ann | a / b | 3\n# Final\nBo | Terran | 2');
     assert.equal(e.set('a | b | c | d', 0, 0, 'x'), 'x | b | c | d');
+    assert.equal(e.set('a | b | c | d', 0, 2, 'c | 3'), 'a | b | c | 3');
   });
   test(`${name}: the row under the last is a new one, and rows emptied at the end go`, () => {
     assert.equal(e.set('', 0, 1, 'Zerg'), ' | Zerg | ');
@@ -71,12 +73,20 @@ for (const [name, make] of [['the module', listEdits], ['the page script', page(
     const left = 'Final 1 |  | \nFinal 1 |  | \nGroup A |  | ';
     assert.equal(e.emptied('Final 1 | Ann | 3\nFinal 1|Bo|2\nGroup A | Cy | '), left);
     assert.equal(e.emptied(left), left);
-    assert.equal(e.emptied('Ann | 3 | Bo\nCy | 1 | Di'), '');
+    assert.equal(e.emptied('Arsenal | 3 | Bo\nArsenal | 1 | Di'), '');
+    assert.equal(e.emptied('# Day 1\nAnn | 3 | Bo\n# Day 2\nCy | 1 | Di'), '');
+    assert.equal(e.emptied('# Day 1\nM 1 | 3 | Bo\nM 2 | 1 | Di'), '# Day 1\nM 1 |  | \nM 2 |  | ');
     assert.equal(e.emptied(''), '');
   });
+  test(`${name}: Undo gives a list back under what was typed since`, () => {
+    assert.equal(e.restored('Ann|3|Bo\nCy | 1 | Di', 'F |  | '), 'F | 3 | Bo\nCy | 1 | Di');
+    assert.equal(e.restored('M 1 | 3 | Bo', 'M 1 |  | \nM 2 | x | '), 'M 1 | 3 | Bo\nM 2 | x | ');
+    assert.equal(e.restored('Ann|3|Bo', ''), 'Ann|3|Bo');
+  });
   test(`${name}: cells copied from a sheet land from the cell on; one word is typed`, () => {
-    assert.equal(e.paste('a | b | c', 0, 1, 'x\ty\tz\r\nq\tw\r\n'), 'a | x | y\n | q | w');
+    assert.equal(e.paste('a | b | c', 0, 1, 'x\ty\tz\r\nq\tw\r\n'), 'a | x | y | z\n | q | w');
     assert.equal(e.paste('', 0, 0, 'Ann | Zerg | 3\nBo |  | 2'), 'Ann | Zerg | 3\nBo |  | 2');
+    assert.equal(e.paste('', 0, 0, 'a\tb\tc\td\t\n'), 'a | b | c | d');
     assert.equal(e.paste('', 0, 0, 'Ann'), null);
   });
 }

@@ -115,6 +115,18 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   await expect(list.locator('tbody tr')).toHaveCount(1);
   await list.getByLabel('Home, row 1').fill('F');
   expect(await sent()).toHaveLength(before);
+  // Undo gives the list back under what was typed since.
+  await list.getByTestId('field-table-undo').click();
+  await expect(list.getByLabel('Home, row 1')).toHaveValue('F');
+  await expect(list.getByLabel('Away, row 1')).toHaveValue('Di');
+  await expect(list.getByLabel('Home, row 2')).toHaveValue('Eve Ek');
+  // A row emptied under an empty one keeps the box being typed in.
+  await list.getByLabel('Home, row 3').fill('x');
+  for (const cell of ['Home, row 2', 'Home, row 3']) await list.getByLabel(cell).fill('');
+  await list.getByLabel('Home, row 3').pressSequentially('Gus');
+  await expect(list.getByLabel('Home, row 3')).toHaveValue('Gus');
+  await list.getByTestId('field-table-clear').click();
+  await list.getByLabel('Home, row 1').fill('F');
   await panel.getByRole('button', { name: '✎ Update' }).click();
   expect((await sent()).at(-1)!.data).toMatchObject({ f9: 'F |  | ', n2: 'Bo' });
 });
@@ -170,12 +182,13 @@ test('the cue editor: a list box as a table, pasted into from a spreadsheet', as
   await page.getByTestId('verb-update').click();
   await expect(air).toContainText('Eve |  | Flo');
 
-  const bar = page.getByTestId('field-table-clear').first();
-  await bar.click();
+  await page.getByTestId('field-table-clear').first().click();
   await expect(list.locator('tbody tr')).toHaveCount(1);
   await page.waitForTimeout(1000); // the draft is saved by now, and air has not moved
   await expect(air).toContainText('Ann | 3 | Bo');
+  await list.getByLabel('Home, row 1').pressSequentially('F G');
   await page.getByTestId('field-table-undo').click();
+  await expect(list.getByLabel('Home, row 1')).toHaveValue('F G');
   await expect(list.getByLabel('Away, row 3')).toHaveValue('Flo');
 });
 
@@ -211,8 +224,10 @@ test('the exported controller: Clear all stages, another page’s send does not 
   await ctl.waitForTimeout(1000); // a poll or two of the log, which still holds the old values
   await expect(name).toHaveValue('');
   expect(program()).toBe(before);
+  await ctl.getByLabel('Day 2 name').fill('Ann');
   await ctl.getByTestId('field-table').getByTestId('field-table-undo').click();
   await expect(name).toHaveValue('TUE');
+  await expect(ctl.getByLabel('Day 2 name')).toHaveValue('Ann');
   await ctl.getByTestId('field-table').getByTestId('field-table-clear').click();
   await ctl.locator('#v-update').click();
   await expect.poll(() => (rows.filter((r) => r.stream === 'program').at(-1)!.msg as { data?: Record<string, string> }).data).toMatchObject({ f0: '3-DAY FORECAST', f1: '' });
@@ -222,4 +237,13 @@ test('the exported controller: Clear all stages, another page’s send does not 
   await ctl.getByLabel('Score, row 2').fill('2');
   await ctl.locator('#v-update').click();
   await expect.poll(last).toMatchObject({ f99: 'Ann | 3\nBo Ek | 2', f1: '' });
+
+  const list = ctl.locator('.flist');
+  await list.getByTestId('field-table-clear').click();
+  await list.getByLabel('Home, row 1').fill('F');
+  await list.getByTestId('field-table-undo').click();
+  await expect(list.getByLabel('Home, row 1')).toHaveValue('F');
+  await expect(list.getByLabel('Score, row 1')).toHaveValue('3');
+  await expect(list.getByLabel('Home, row 2')).toHaveValue('Bo Ek');
+  expect(last()).toMatchObject({ f99: 'Ann | 3\nBo Ek | 2' });
 });

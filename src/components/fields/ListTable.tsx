@@ -1,6 +1,7 @@
 // A list box as a table (control/listTable.ts), where its title names the columns. The exported
 // operator pages draw the same one (control/fieldTablePageJs.ts).
 
+import { useState } from 'react';
 import { listEdits } from '../../control/listTable';
 
 export function ListTable({ label, columns, value, onChange, testId }: {
@@ -12,6 +13,10 @@ export function ListTable({ label, columns, value, onChange, testId }: {
 }) {
   const edits = listEdits(columns.length);
   const rows = edits.rows(value);
+  // The row being typed in stays, when it and those above it are empty for a moment.
+  const [typedIn, setTypedIn] = useState(-1);
+  const drawn = [...rows];
+  while (drawn.length <= Math.max(rows.length, typedIn)) drawn.push(columns.map(() => ''));
   return (
     <div className="ctl-table ctl-list" role="group" aria-label={label} data-testid={testId}>
       <table>
@@ -20,8 +25,8 @@ export function ListTable({ label, columns, value, onChange, testId }: {
         </thead>
         <tbody>
           {/* The last row is empty: typing in it adds one, and it keeps its box while it does. */}
-          {[...rows, columns.map(() => '')].map((cells, row) => (
-            <tr key={row}>
+          {drawn.map((cells, row) => (
+            <tr key={row} onFocus={() => setTypedIn(row)} onBlur={() => setTypedIn(-1)}>
               {cells.map((cell, col) => (
                 <td key={col}>
                   <input

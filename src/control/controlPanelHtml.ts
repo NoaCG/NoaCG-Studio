@@ -545,11 +545,16 @@ GRAPHICS.forEach(function (g) {
   var held = false;
   var cleared = {};
   function sendsAsTyped() { return live() && !held; }
+  // What a cell held before Clear all. A list is one box for many cells, so what was typed in it since
+  // is laid over what it held.
+  var lists = {};
+  g.controls.forEach(function (c) { if (c.list) lists[c.key] = c; });
+  function beforeClear(k) { return lists[k] && cleared[k] !== undefined ? restoredList(lists[k], cleared[k], state[k]) : cleared[k] !== undefined ? cleared[k] : state[k]; }
   function clearTable(empty) {
     var any = false;
     for (var k in empty) {
       if (state[k] === empty[k]) continue;
-      cleared[k] = state[k];
+      cleared[k] = beforeClear(k);
       state[k] = empty[k];
       any = true;
     }
@@ -564,7 +569,7 @@ GRAPHICS.forEach(function (g) {
     return null;
   }
   function undoTable(empty) {
-    for (var k in empty) if (cleared[k] !== undefined) { state[k] = cleared[k]; delete cleared[k]; }
+    for (var k in empty) if (cleared[k] !== undefined) { state[k] = beforeClear(k); delete cleared[k]; }
     held = false;
     for (var h in state) if (state[h] !== lastSent[h]) held = true;
     rebuildFields();
@@ -582,7 +587,7 @@ GRAPHICS.forEach(function (g) {
     held = false;
     paintStaged();
   }
-  function onChange(field, value) { state[field] = value; delete cleared[field]; if (sendsAsTyped()) press(sendUpdate); else paintStaged(); }
+  function onChange(field, value) { state[field] = value; if (!lists[field]) delete cleared[field]; if (sendsAsTyped()) press(sendUpdate); else paintStaged(); }
   // Per-field repainters for a value the PANEL moved itself (an event's adjust) - registered by
   // the controls that can show one; a field with none simply keeps its box.
   var repaint = {};

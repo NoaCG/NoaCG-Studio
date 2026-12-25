@@ -1779,20 +1779,24 @@ export default function CueEditor({
   /** The two presses over a table of these fields; null where no cell of it can be emptied. */
   const clearing = (keys: readonly (string | null)[]) => {
     const empty = Object.fromEntries(Object.entries(clearedCells(descriptors, keys, buttons, clocks)).filter(([key]) => !fixed(key)));
-    for (const key of Object.keys(empty)) {
+    const was = clearedCues.of(editingCue.id);
+    // A list is one box for many cells: what was typed in it since is laid over what it held.
+    const list = (key: string) => {
       const columns = listColumns(descriptorByKey.get(key)!);
-      if (columns) empty[key] = listEdits(columns.length).emptied(valueNow(key));
-    }
-    const back = Object.entries(clearedCues.of(editingCue.id)).filter(([key]) => key in empty && valueNow(key) === empty[key]);
+      return columns && listEdits(columns.length);
+    };
+    for (const key of Object.keys(empty)) empty[key] = list(key)?.emptied(valueNow(key)) ?? empty[key];
+    const before = (key: string) => (was[key] === undefined ? valueNow(key) : (list(key)?.restored(was[key], valueNow(key)) ?? was[key]));
+    const back = Object.keys(empty).filter((key) => was[key] !== undefined && (list(key) || valueNow(key) === empty[key]));
     return {
       onClear: () => {
         const full = Object.keys(empty).filter((key) => valueNow(key) !== empty[key]);
         if (full.length === 0) return;
-        const was = Object.fromEntries(full.map((key) => [key, valueNow(key)]));
+        const held = Object.fromEntries(full.map((key) => [key, before(key)]));
         editDraft({ values: Object.fromEntries(full.map((key) => [key, empty[key]])) });
-        clearedCues.cleared(editingCue.id, was);
+        clearedCues.cleared(editingCue.id, held);
       },
-      onUndo: back.length > 0 ? () => editDraft({ values: Object.fromEntries(back) }) : null,
+      onUndo: back.length > 0 ? () => editDraft({ values: Object.fromEntries(back.map((key) => [key, before(key)])) }) : null,
       none: Object.keys(empty).length === 0,
     };
   };
@@ -1914,12 +1918,16 @@ export default function CueEditor({
       );
     }
     if (path) return boundRow(d, `${d.key.toUpperCase()} · ${d.label}`, path);
-    const field = (
+    const row = (
       <FieldRow
         key={d.key}
         descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
         value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
-        onChange={(v) => editDraft({ values: { [d.key]: String(v) } })}
+        onChange={(v) => {
+          const was = clearedCues.of(editingCue.id)[d.key];
+          editDraft({ values: { [d.key]: String(v) } });
+          if (was !== undefined && listColumns(d)) clearedCues.cleared(editingCue.id, { [d.key]: was });
+        }}
         overflow={overflowSet.has(d.key)}
         testIdPrefix="cue-field"
         images={cueImages}
@@ -1930,6 +1938,8 @@ export default function CueEditor({
         }
       />
     );
+    const { none, ...presses } = clearing(listColumns(d) ? [d.key] : []);
+    const field = listColumns(d) ? <div key={d.key} className="ctl-list-field">{!none && <ClearBar {...presses} />}{row}</div> : row;
     // A LIST FIELD offers "Fill from… Paste rows" (data-sources C1a). A standings
     // board's two fields fill together, from its rows field.
     if (editingCue && format?.main === d.key) {
@@ -1948,10 +1958,6 @@ export default function CueEditor({
     }
     // A MESSAGE BODY offers "Fill from…": paste or pick a message into this
     // cue, through the same staging Messages uses (data-sources C0).
-    if (listColumns(d)) {
-      const { none, ...presses } = clearing([d.key]);
-      return <div key={d.key} className="ctl-list-field">{!none && <ClearBar {...presses} />}{field}</div>;
-    }
     if (!editingCue || !isMessageBodyField(show, poolGraphic.id, d.key)) return field;
     return (
       <div className="pd-field-with-fill" key={d.key}>

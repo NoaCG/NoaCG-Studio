@@ -10,10 +10,10 @@ const MAX_COLUMNS = 10;
 
 /** The columns a list field's title names, or null: they stand in the brackets at its end, after its
  *  colon ("Results: home | score | away"), or are the whole title when there are three or more. Each has
- *  to read as a heading, so "Items (use | between the two languages)" is no table. */
+ *  to read as a heading, so "Items (use | between the two languages)" is no table, nor a title that goes on ("Team | value | …"). */
 export function listColumns(field: { kind: string; label: string }): string[] | null {
-  if (field.kind !== 'lines' || field.label.length > 300) return null;
-  const label = field.label.trim();
+  if (field.kind !== 'lines' || field.label.length > 300 || /…|\.\.\./.test(field.label)) return null;
+  const label = field.label.replace(/["“”]/g, '').trim();
   const open = label.endsWith(')') ? label.lastIndexOf('(') : -1;
   // The cue editor writes the field's id before its title: "F2 · Match | Player | Score".
   const said = (open >= 0 ? label.slice(open + 1, -1) : label).replace(/^F\d+ · /i, '');
@@ -48,7 +48,7 @@ export function listEdits(columns: number) {
     while (end > 0 && lines[end - 1].replace(/[|\s]/g, '') === '') end -= 1;
     return lines.slice(0, end).join('\n');
   };
-  // A "|" typed into a cell would move every cell after it.
+  // A "|" typed into a cell would move every cell after it; the last column has none after it.
   const plain = (text: string) => text.replace(/\s*\|\s*/g, ' / ').replace(/[\r\n\t]+/g, ' ');
   // A line keeps the number of cells it was written with, as "# Heading" is not "# Heading | | ".
   const put = (lines: string[], row: number, col: number, texts: string[]) => {
@@ -56,9 +56,11 @@ export function listEdits(columns: number) {
     let count = lines[row].trim() === '' ? columns : lines[row].split('|').length;
     const cells = cellsOf(lines[row]);
     texts.forEach((text, i) => {
-      if (col + i >= columns) return;
-      cells[col + i] = plain(text);
-      if (text !== '') count = Math.max(count, col + i + 1);
+      const at = Math.min(col + i, columns - 1);
+      if (text !== '') count = Math.max(count, at + 1);
+      if (col + i >= columns) {
+        if (text !== '') cells[at] += ' | ' + text;
+      } else cells[at] = at < columns - 1 ? plain(text) : text.replace(/[\r\n\t]+/g, ' ');
     });
     lines[row] = cells.some((c) => c.trim() !== '') ? cells.slice(0, Math.min(count, columns)).join(' | ') : '';
   };
@@ -72,13 +74,33 @@ export function listEdits(columns: number) {
       return textOf(lines);
     },
     remove: (value: string, row: number) => textOf(linesOf(value).filter((_, i) => i !== row)),
-    /** What Clear all leaves: nothing, or the first column where it names the rows. It does where two
-     *  first cells are the same but for a number, as "Quarter-final 1" and "Quarter-final 2" are. */
+    /** What Clear all leaves: nothing, or the first column where it names the rows, and the "# Heading" lines
+     *  among them. It does where two first cells are the same but for their number, as "Quarter-final 1"
+     *  and "Quarter-final 2" are. */
     emptied: (value: string) => {
-      const names = linesOf(value).map((line) => cellsOf(line)[0]);
-      const kinds = names.map((name) => name.replace(/\d+/g, '').trim().toLowerCase());
-      const named = kinds.some((kind, i) => kind !== '' && kinds.indexOf(kind) !== i);
-      return named ? textOf(names.map((name) => (name === '' ? '' : [name].concat(Array(columns - 1).fill('')).join(' | ')))) : '';
+      const lines = linesOf(value);
+      const heading = (line: string) => /^\s*#/.test(line);
+      const kinds = lines.map((line) => (heading(line) ? '' : cellsOf(line)[0])).filter((name) => /\d/.test(name))
+        .map((name) => name.replace(/\d+/g, '').trim().toLowerCase());
+      if (!kinds.some((kind, i) => kind !== '' && kinds.indexOf(kind) !== i)) return '';
+      return textOf(lines.map((line) => {
+        const name = cellsOf(line)[0];
+        return name === '' || heading(line) ? line : [name].concat(Array(columns - 1).fill('')).join(' | ');
+      }));
+    },
+    /** What Undo makes of a list that Clear all took `was` from: `was`, with every cell written in
+     *  `now` since. */
+    restored: (was: string, now: string) => {
+      const lines = linesOf(was);
+      linesOf(now).forEach((line, row) => {
+        if (lines[row] === line) return;
+        const cells = cellsOf(line);
+        const before = row < lines.length ? cellsOf(lines[row]) : [];
+        cells.forEach((text, col) => {
+          if (text !== '' && text !== before[col]) put(lines, row, col, [text]);
+        });
+      });
+      return textOf(lines);
     },
     /** Cells copied from a spreadsheet, or lines with "|", put in from this cell on; null for a plain
      *  word, which the box takes as any other. */

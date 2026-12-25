@@ -2138,7 +2138,7 @@ function stageValues(cue, values) {
   if (!drafts[cue.id]) drafts[cue.id] = {};
   for (var key in values) {
     noteTyped(cue, key, values[key], cueValues(cue)[key]);
-    if (undoClears[cue.id]) delete undoClears[cue.id][key];
+    if (undoClears[cue.id] && !listOf(cue, key)) delete undoClears[cue.id][key];
     drafts[cue.id][key] = values[key];
     (typedHere[cue.id] || (typedHere[cue.id] = {}))[key] = true;
     keepTyped(cue.id, key);
@@ -2151,13 +2151,19 @@ function stageValues(cue, values) {
 // CLEAR ALL empties the table of the cue in the editor, as if each cell were typed empty: it airs on
 // ⟳ TAKE or ✎ Update and never by itself. Undo brings back every cell nobody has written in since.
 var undoClears = {};   // cueId -> field -> what Clear all took away
+// A field drawn as a list table: one box for many cells, so what is typed in it leaves its Undo.
+function listOf(cue, key) {
+  var g = graphicByName(cue.graphic);
+  return (g ? g.controls : []).filter(function (c) { return c.key === key && c.list; })[0] || null;
+}
 function clearTable(cue, empty) {
   var values = cueValues(cue);
   var was = Object.assign({}, undoClears[cue.id]), now = {}, any = false;
   for (var key in empty) {
     var value = values[key] !== undefined ? String(values[key]) : '';
     if (value === empty[key]) continue;
-    was[key] = value;
+    var c = listOf(cue, key);
+    was[key] = c && was[key] !== undefined ? restoredList(c, was[key], value) : value;
     now[key] = empty[key];
     any = true;
   }
@@ -2169,12 +2175,22 @@ function clearTable(cue, empty) {
 }
 // The press that brings an emptied table back, or null while nothing in it is to come back.
 function undoOf(cue, empty) {
-  var values = cueValues(cue), was = undoClears[cue.id] || {};
-  var back = {};
-  for (var key in empty) if (was[key] !== undefined && String(values[key]) === empty[key]) back[key] = was[key];
-  if (Object.keys(back).length === 0) return null;
+  // Read again at the press: typing and buttons write without painting the editor again.
+  var back = function () {
+    var values = cueValues(cue), was = undoClears[cue.id] || {}, out = {};
+    for (var key in empty) {
+      if (was[key] === undefined) continue;
+      var c = listOf(cue, key);
+      if (c) out[key] = restoredList(c, was[key], values[key]);
+      else if (String(values[key]) === empty[key]) out[key] = was[key];
+    }
+    return out;
+  };
+  if (Object.keys(back()).length === 0) return null;
   return function () {
-    stageValues(cue, back);
+    var now = back();
+    stageValues(cue, now);
+    for (var key in now) delete undoClears[cue.id][key];
     editorCueId = null;
     paintEditor();
   };

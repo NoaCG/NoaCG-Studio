@@ -51,12 +51,13 @@ function clearBar(clear, undo) {
   bar.appendChild(tableElement('button', '${FIELD_TABLE_CLEAR}', { type: 'button', title: '${FIELD_TABLE_CLEAR_HINT}', 'data-testid': 'field-table-clear' })).onclick = clear;
   return bar;
 }
-// What Clear all makes of a list box.
+// What Clear all makes of a list box, and what Undo makes of it.
 function emptiedList(c, text) {
   var empty = {};
   empty[c.key] = listEdits(c.list.columns.length).emptied(String(text == null ? '' : text));
   return empty;
 }
+function restoredList(c, was, now) { return listEdits(c.list.columns.length).restored(was, String(now == null ? '' : now)); }
 // A list box as rows and columns (listTable.ts). changed(text) takes each edit; the answer is its
 // element and paint(text), which shows a text the page moved itself. A box being typed in is never
 // replaced, so it keeps its focus. clear is null where a button sends the list as it stands.
@@ -89,12 +90,16 @@ function listTable(columns, text, changed, clear, undo) {
     text = next;
     // The last row is empty: typing in it adds one.
     var rows = edits.rows(text).concat([columns.map(function () { return ''; })]);
-    while (body.children.length > rows.length) body.removeChild(body.lastChild);
+    // Nor is the row being typed in taken away, when it and those above it are empty for a moment.
+    var typedIn = 0;
+    for (var at = 0; at < body.children.length; at++) if (body.children[at].contains(document.activeElement)) typedIn = at + 1;
+    while (body.children.length > Math.max(rows.length, typedIn)) body.removeChild(body.lastChild);
+    while (rows.length < body.children.length) rows.push(rows[rows.length - 1]);
     while (body.children.length < rows.length) addRow(body.children.length);
     rows.forEach(function (cells, row) {
       var boxes = body.children[row].querySelectorAll('input');
       cells.forEach(function (cell, col) { if (boxes[col].value !== cell) boxes[col].value = cell; });
-      body.children[row].querySelector('button').style.visibility = row < rows.length - 1 ? '' : 'hidden';
+      body.children[row].querySelector('button').style.visibility = row < edits.rows(text).length ? '' : 'hidden';
     });
   }
   paint(text);
