@@ -1224,13 +1224,13 @@ function noacgSnap(assignments, opts) {${loopCode(`
   });
   noacgCancelAllTimers();
   noacgQueue.length = 0;
-  // The groups the snap leaves in a state whose endless motion is under way, and how far it is.
-  var looping = {};
+  // How far the endless motion is in the groups the snap leaves in their state.
+  var reached = {};
   noacgMachine.groups.forEach(function (group) {
     var from = noacgCurrent[group.id];
     var tl = noacgGroupTl[group.id];
     if (!tl && group === noacgMachine.groups[0] && noacgPathIndex(from) === 0) tl = noacgLiveTimeline;
-    if (opts.timers !== false && tl && !tl.__noacgSwap && from !== group.initial && want[group.id] === from && tl.duration() >= 1e9) looping[group.id] = tl.time();
+    if (tl && !tl.__noacgSwap && want[group.id] === from) reached[group.id] = tl.time();
   });
   ${loopCode(`noacgRetireLoops(noacgLiveTimeline);
   noacgRetireGroupLoops();
@@ -1278,13 +1278,15 @@ function noacgSnap(assignments, opts) {${loopCode(`
     if (!route) continue; // unreachable — the group rests at its initial state
     for (var s = 0; s < route.length; s++) {
       var tl = noacgEnterTimeline(group, route[s]);
-      if (tl && looping[group.id] >= 0 && s === route.length - 1) {
-        // An instant Take or update leaves a holding screen breathing: the state stands at the
-        // end of what ends, and its endless loops go on from where they were.
+      if (tl && opts.timers !== false && s === route.length - 1 && tl.duration() >= 1e9) {
+        // On air a ticker crawls and a holding screen breathes, after an instant Take or update and
+        // after an output that reloaded: the state stands at the end of what ends, and its endless
+        // loops go on from where they were, or from their start.
         tl.pause(0).time(tl.getChildren(false).reduce(function (end, child) {
           return child.totalDuration() < 1e9 ? Math.max(end, child.endTime(true)) : end;
-        }, looping[group.id]) + 0.001, true).play(); // past a call at that very moment: it runs below
-        if (NOACG_ANIM.machine) noacgGroupTl[group.id] = tl;${loopCode(`
+        }, reached[group.id] || 0) + 0.001, true).play(); // past a call at that very moment: it runs below
+        if (NOACG_ANIM.machine) noacgGroupTl[group.id] = tl;
+        else noacgLiveTimeline = tl;${loopCode(`
         noacgAdoptCueTracks(tl);`)}
       } else if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} tl.kill(); }
       noacgCurrent[group.id] = route[s];

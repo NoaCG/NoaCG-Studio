@@ -614,4 +614,35 @@ test.describe('the /output shell, a scene link\'s settled Take', () => {
     await take(page, 'ss21', { t: 'stop' });
     await expect.poll(root, { timeout: 8_000 }).toBe(0);
   });
+
+  // An output that reloads mid-show restores what was on air with a snap on a fresh document. What
+  // moves for as long as it is on air moves there too: it used to stand still until the next Take.
+  for (const [design, moving] of [['ss21', '.starting-soon-ambient'], ['tk01', '#ticker-track']]) {
+    test(`${design}: moves on after the output reloads, and Stop and a new Take still work (#4355)`, async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.goto(`/first-paint/output?designs=${design}`);
+      await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+      const frame = page.frames().find((f) => f !== page.mainFrame())!;
+      await expect.poll(() => frame.evaluate((sel) => !!document.querySelector(sel), moving).catch(() => false)).toBe(true);
+      const root = () => frame.evaluate(() => Number(getComputedStyle(document.querySelector((window as unknown as { NOACG_ANIM: { root: string } }).NOACG_ANIM.root)!).opacity)).catch(() => -1);
+      const travel = () => frame.evaluate(async (sel) => {
+        const x = () => new DOMMatrix(getComputedStyle(document.querySelector(sel)!).transform).m41;
+        const from = x();
+        await new Promise((r) => setTimeout(r, 900));
+        return Math.abs(x() - from);
+      }, moving);
+      const snap = await frame.evaluate(() => {
+        const g = (window as unknown as { noacgMachine: { groups: { id: string; defaultPath?: string[] }[] } }).noacgMachine.groups[0];
+        return { [g.id]: (g.defaultPath ?? [])[0] };
+      });
+      await take(page, design, { t: 'snap', snap });
+      await expect.poll(root, { timeout: 8_000 }).toBe(1);
+      expect(await travel(), 'it moves after the reload').toBeGreaterThan(0.2);
+      await take(page, design, { t: 'stop' });
+      await expect.poll(root, { message: 'the Out ends', timeout: 8_000 }).toBe(0);
+      await take(page, design, { t: 'play' });
+      await expect.poll(root, { timeout: 8_000 }).toBe(1);
+      await expect.poll(travel, { message: 'it moves after a new Take', timeout: 8_000 }).toBeGreaterThan(0.2);
+    });
+  }
 });
