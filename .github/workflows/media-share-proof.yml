@@ -5,8 +5,6 @@ name: Media share proof
 
 on:
   workflow_dispatch:
-  push:
-    branches: [noacg/project-thread-snl30v]
 
 permissions:
   contents: read
