@@ -32,6 +32,7 @@
       el('left').innerHTML = half('cutA', m.a.key, m.a.look.tints, 960);
       el('right').innerHTML = '<div class="flip">' + half('cutB', m.b.key, m.b.look.tints, 1040) + '</div>';
       gsap.set('.flip', { scaleX: -1, transformOrigin: '960px 540px' });
+      if (step) { drift(); }
     }
     el('event').textContent = val('f0');
     el('stage').textContent = val('f1');

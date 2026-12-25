@@ -44,14 +44,16 @@
   }
 
   // The cast breathes and blinks: small, slow, and never at the same moment.
+  // Their endless moves are kept, because a character that is swapped out can no longer be found.
+  var living = [];
   function alive() {
-    gsap.killTweensOf('.toon .c-body, .toon .c-eyes, .toon .c-arms');
+    while (living.length) { living.pop().kill(); }
     var all = document.querySelectorAll('.toon');
     for (var i = 0; i < all.length; i += 1) {
-      gsap.fromTo(all[i].querySelector('.c-body'), { scaleY: 1, scaleX: 1, transformOrigin: '50% 100%' }, { scaleY: 1.022, scaleX: 0.992, duration: 1.1 + i * 0.13, ease: 'sine.inOut', yoyo: true, repeat: -1 });
-var eyes = all[i].querySelector('.c-eyes');
+      living.push(gsap.fromTo(all[i].querySelector('.c-body'), { scaleY: 1, scaleX: 1, transformOrigin: '50% 100%' }, { scaleY: 1.022, scaleX: 0.992, duration: 1.1 + i * 0.13, ease: 'sine.inOut', yoyo: true, repeat: -1 }));
+      var eyes = all[i].querySelector('.c-eyes');
       gsap.set(eyes, { transformOrigin: '50% 50%' });
-      gsap.to(eyes, { keyframes: [{ scaleY: 0.08, duration: 0.07 }, { scaleY: 1, duration: 0.09 }], delay: 1.7 + i * 0.9, repeat: -1, repeatDelay: 3.2 + i * 1.3 });
+      living.push(gsap.to(eyes, { keyframes: [{ scaleY: 0.08, duration: 0.07 }, { scaleY: 1, duration: 0.09 }], delay: 1.7 + i * 0.9, repeat: -1, repeatDelay: 3.2 + i * 1.3 }));
     }
   }
   function hop(node) {

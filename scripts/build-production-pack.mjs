@@ -69,7 +69,7 @@ function assemble(packDir, manifest = readManifest(packDir)) {
     return { failures: ['manifest.json needs a name and a non-empty graphics list'] };
   }
 
-  if (manifest.assemble) execFileSync(process.execPath, [join(packDir, manifest.assemble)], { stdio: 'inherit' });
+  if (manifest.assemble) execFileSync(process.execPath, [join(packDir, manifest.assemble)], { stdio: 'inherit', windowsHide: true });
 
   const names = new Set();
   const graphics = manifest.graphics.map((entry) => {
