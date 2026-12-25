@@ -404,7 +404,7 @@ export class Conversation {
   /** What the agent cannot know by itself. */
   async #news(agent, first) {
     const known = this.sessions[agent.id];
-    if (!known) return [FIRST, first].filter(Boolean).join('\n');
+    if (!known) return [FIRST, agent.advice, first].filter(Boolean).join('\n');
     const files = await this.history.since(known.tree);
     const own = files?.filter(isSource);
     if (own?.length === 0) return null;

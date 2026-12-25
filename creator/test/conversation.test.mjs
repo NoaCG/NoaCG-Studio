@@ -146,6 +146,17 @@ test('stop while the agent is starting sends nothing', async () => {
   assert.deepEqual(sessions, {});
 });
 
+test('advice for one agent goes to that agent only, once', async () => {
+  const conversation = await talk();
+  await conversation.send({ ...agent, advice: '- Larger, please.' }, 'Hello');
+  assert.match(memory()[0], /^You work in NoaCG Creator[^]*\n- Larger, please\.$/);
+  await conversation.send({ ...agent, advice: '- Larger, please.' }, 'Hello again');
+  assert.equal(memory().filter((text) => text.includes('Larger')).length, 1);
+  await conversation.renew(agent);
+  await conversation.send(agent, 'Hello');
+  assert.doesNotMatch(memory().findLast((text) => text.startsWith('You work in')), /Larger|undefined/);
+});
+
 test('after a restart the conversation is there, and the agent is told what changed without it', async () => {
   const first = await talk();
   await first.send(agent, MAKE);

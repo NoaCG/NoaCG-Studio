@@ -82,6 +82,8 @@ export const AGENTS = {
     // Each conversation has a folder of its own in it. The others belong to other work of the person.
     pictures: () => path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'),
     picturesByConversation: true,
+    // It took the smallest sizes that the check lets through for the sizes to use. The other two do not.
+    advice: '- Television is watched from across a room and on phones. On the 1920 by 1080 picture, make names and headlines about 60 pixels or more, and the lines under them 34 or more. The size that the check lets through is the smallest that can be read, not a good one. Let a long text take a second line before it gets smaller. An opening, a closing screen and a list of results may fill the whole picture.',
     asks: 'edits this project freely and searches the web. It asks before every command on this computer. One that you allow can do anything your account can.',
     autos: 'Its commands run in its own sandbox. One that leaves it can do anything your account can.',
     unprotected: 'Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',

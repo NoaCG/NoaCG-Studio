@@ -415,3 +415,9 @@ Creator. A reader who did not know which was which compared the pictures, four t
   differ by their folders only, and Creator went by the name, so it took all of them for the graphic that was
   shot last. It now goes by the folders too. Checked with calls of the same form, not yet again on Windows.
   Creator does not send an agent back by itself to look again: no real job has been found that needed it.
+- In those ten jobs Codex won 8 of 20 readings against plain Claude Code and Antigravity none, and 24 of
+  Antigravity's 40 were fit for air, against all 40 of Codex. Measured on the 1920 by 1080 picture,
+  Antigravity's names are 44 to 48 pixels and its other lines mostly 24 to 30, just above the 24 where the
+  check warns. Codex takes 62 to 64 and 32 to 39, Claude Code 64 to 66 and 34 to 54. Antigravity alone now
+  gets one more line in the first message, with sizes. Not tried yet: a repeat with the same briefs decides
+  whether it stays.
