@@ -785,7 +785,8 @@ command that fixes it:
 
 ```
 skill plugin 0.2.0 in Claude Code, but this CLI ships 0.3.3 - an installed plugin never updates itself
-             run: claude plugin marketplace update noacg-studio && claude plugin update noacg@noacg-studio
+             run: claude plugin marketplace update noacg-studio
+             then: claude plugin update noacg@noacg-studio
 ```
 
 The version is read from the plugin manifest lying beside the skill on disk, and from nowhere else.

@@ -20,7 +20,7 @@ import { folderSkills, installedPlugins, type FolderSkill, type InstalledPlugin 
 import { skillDir } from './docs.js';
 import { EXIT_OK, EXIT_USAGE, refuseStrayArgs, type Out, type ParsedArgs } from '../output.js';
 
-/** The two lines one installed plugin earns when it is not the newest one that exists. */
+/** The lines one installed plugin earns when it is not the newest one that exists. */
 function stalePluginLines(plugin: InstalledPlugin, cli: string, latest: string | null): string[] | null {
   // Measure against the newest version KNOWN to exist, which is this CLI unless npm is ahead of
   // it. One release stamps the package, both plugins' manifests and the marketplace entries from
@@ -37,7 +37,8 @@ function stalePluginLines(plugin: InstalledPlugin, cli: string, latest: string |
   const label = (plugin.kind === 'mcp' ? 'mcp plugin' : 'skill plugin').padEnd(13);
   return [
     `${label}${plugin.version} in ${plugin.harness}, but ${source} ${newest} - an installed plugin does not update itself unless its marketplace has auto-update on`,
-    `             run: ${plugin.update}`,
+    // A line each: Windows PowerShell 5.1 refuses `&&`, and this is what a user is given to paste.
+    ...plugin.update.split(' && ').map((command, i) => `             ${i ? 'then' : 'run'}: ${command}`),
   ];
 }
 
@@ -119,7 +120,7 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   const knownCli = cli === UNKNOWN_VERSION ? null : cli;
   for (const copy of copies) out.say(folderSkillLine(copy, knownCli));
   if (knownCli) {
-    // Silent when they match. Every installed plugin that is behind gets its own two lines,
+    // Silent when they match. Every installed plugin that is behind gets its own lines,
     // because the command that fixes one harness does nothing for the other.
     for (const plugin of plugins) for (const line of stalePluginLines(plugin, cli, latest) ?? []) out.say(line);
     // And this CLI against the version it should be. Never `@latest` with a plugin installed: its
