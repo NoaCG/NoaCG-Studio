@@ -18,6 +18,7 @@ const LOOK = `
   input, textarea, select { background:#0e1014; border-color:#566074; }
   button { background:transparent; color:#c6ccd6; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .ftable, .card > div:has(> .ftable) { flex:1 1 100%; min-width:0; }
   .events { flex:1 1 100%; }
   .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
   .actions { padding:8px 0 2px; position:sticky; bottom:0; z-index:1; background:var(--bg); flex:1 1 100%; }

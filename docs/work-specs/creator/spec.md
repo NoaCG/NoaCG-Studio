@@ -577,7 +577,8 @@ Three versions and upright video worked. The repairs after it:
   ChatGPT account or a Google account.
 - **A strange folder.** Git's settings in a folder can name programs, and "git status" starts some of them. Claude Code runs
   it without a question. The person is asked before an agent starts in such a folder. The settings of an ordinary clone
-  are known, and anything else counts, so a new kind of setting is asked about too.
+  are known, and anything else counts, so a new kind of setting is asked about too. Every folder
+  of the project is looked at.
 - **A large folder.** Undo keeps a copy of everything, so a folder over 1 GB or 20,000 files is refused before a copy is made.
 - **A graphic that hangs.** All previews shared one process, so one endless loop stopped every picture until a restart. Each
   has its own process now. One that does not answer four times in a row is ended, stands as "Cannot be shown", and is back
@@ -589,4 +590,10 @@ Three versions and upright video worked. The repairs after it:
 - **A layout that falls apart when a graphic is shown again.** The graphics' own runtime clears every "style" attribute
   inside a graphic when it is put back on air after a reload. An agent had placed a whole bracket with them, and the check
   found nothing. The agents are told to use the stylesheet. The repair of the runtime and the check are shared work.
-- Known: an agent's Git repository or hooks in a deeper folder than a graphic's own are not looked at.
+- **A spreadsheet and its graphic.** It goes to the graphic that it was made for, and says so when two are alike. What a
+  person writes by hand stays until the spreadsheet says something new there. Undo takes the two away together.
+- **Fields as a table.** The control panel that NoaCG Studio writes shows rows of fields as a table with "Clear all" and
+  "Undo clear". In Creator it has the whole width, and Play, Stop and Update stay in sight below it.
+- **Installing.** One Setup file for Windows, without administrator rights and without a signature, so Windows warns about it.
+  Anthropic's own part for Claude Code does not come with Creator: "Get it" in the list of agents fetches the fixed
+  version, about 1 MB. Codex and Antigravity need nothing more. The start tells when there is a newer version.
