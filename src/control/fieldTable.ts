@@ -161,7 +161,7 @@ export function clearedCells(
   for (const f of fields) {
     if (!cells.has(f.key) || sent.has(f.key)) continue;
     if (f.kind === 'text') cleared[f.key] = '';
-    else if (f.kind === 'number') cleared[f.key] = String(Math.min(f.max ?? 0, Math.max(f.min ?? 0, 0)));
+    else if (f.kind === 'number') cleared[f.key] = String(Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, 0)));
     else if (f.kind === 'toggle') cleared[f.key] = '0';
     else if (f.kind === 'select') {
       const none = f.options?.find((o) => o.value === '' || o.value.toLowerCase() === 'none');

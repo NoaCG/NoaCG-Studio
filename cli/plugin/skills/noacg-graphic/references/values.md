@@ -10,7 +10,9 @@ become a table: `Quarter-final 1, upper player: name`, `Quarter-final 1, upper p
 `Quarter-final 1, upper player: score`. The part before the last comma is a heading over its rows, what
 follows the colon is the column, and a remark goes last in brackets, the same on every field of its
 row: `Final, upper: score (winner of semi-final 1)`. It takes three rows and two columns, and no title twice. Later rounds use the same column
-names, so that they are in the same table.
+names, so that they are in the same table. The operator gets a **Clear all** over it: it empties the cells and
+leaves the titles, and nothing changes on air until they press Update. A choice is emptied only if one of
+its options is `None`, so give it one where an empty place is possible.
 
 A list whose length changes (standings, results) is better one list field than numbered fields.
 Leave out of the operator's fields what nobody changes in a show: fixed words, "best of", round names.

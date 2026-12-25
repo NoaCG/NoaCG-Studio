@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { fieldTable } = await import('../src/control/fieldTable.ts');
+const { clearedCells, fieldTable } = await import('../src/control/fieldTable.ts');
 const { tableSheet } = await import('../src/control/sheetTable.ts');
 const { dataSheetRows, scalarTemplateRows } = await import('../src/control/contentFormats.ts');
 const { offeredValues, sheetContent, sheetShapeFor } = await import('../src/control/sheetSource.ts');
@@ -141,4 +141,20 @@ test('a graphic without such titles keeps the data template, and an ordinary she
   assert.deepEqual(dataSheetRows(fields(WORDS), {})[0], ['NoaCG table', 'Player', 'Race', 'Score']);
   assert.deepEqual(sheetContent('values', [['Table', '3'], ['Values', '4']]).leaves, { 'values.Table': '3', 'values.Values': '4' });
   assert.equal(sheetShapeFor({ type: 'lower-third', template: { js: '' } }, dataSheetRows(fields(WORDS), {})), 'values');
+});
+
+test('Clear all: names empty, scores nought, a choice to its own none; what has no empty value or rides a button stays', () => {
+  const cells = (n) => [
+    { key: `n${n}`, label: `P ${n}: name`, kind: 'text' },
+    { key: `s${n}`, label: `P ${n}: score`, kind: 'number', min: n === 1 ? 1 : undefined },
+    { key: `r${n}`, label: `P ${n}: race`, kind: 'select', options: [{ value: 'Zerg' }, { value: 'Terran' }] },
+    { key: `w${n}`, label: `P ${n}: seed`, kind: 'select', options: [{ value: 'A' }, { value: 'None' }] },
+    { key: `o${n}`, label: `P ${n}: out`, kind: 'toggle' },
+    { key: `c${n}`, label: `P ${n}: colour`, kind: 'color' },
+  ];
+  const all = [{ key: 'title', label: 'Title', kind: 'text' }, ...[1, 2, 3].flatMap(cells)];
+  const row = (n) => ({ [`n${n}`]: '', [`s${n}`]: '0', [`w${n}`]: 'None', [`o${n}`]: '0' });
+  const { n3, ...third } = row(3);
+  assert.equal(n3, '');
+  assert.deepEqual(clearedCells(all, fieldTable(all), [{ payload: ['n3'] }, {}]), { ...row(1), s1: '1', ...row(2), ...third });
 });

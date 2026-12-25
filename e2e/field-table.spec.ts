@@ -28,6 +28,10 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
       {},
     );
   });
+  // A button of the graphic that adds one to a score, as a machine would declare it.
+  const goal = { event: 'goal', label: 'Goal', payload: [], adjust: { s1: 1 } };
+  const withGoal = html.replace('"events":[]', `"events":[${JSON.stringify(goal)}]`).replace('"sections":[]', '"sections":[["Actions",[{"event":"goal","label":"Goal"}]]]');
+  expect(withGoal).not.toBe(html);
   const origin = 'http://field-table.local';
   const panel = await context.newPage();
   await panel.addInitScript(() => {
@@ -38,7 +42,7 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
       return post.call(this, m);
     };
   });
-  await panel.route(`${origin}/**`, (r) => r.fulfill(r.request().url() === `${origin}/` ? { contentType: 'text/html', body: html } : { status: 404, body: '' }));
+  await panel.route(`${origin}/**`, (r) => r.fulfill(r.request().url() === `${origin}/` ? { contentType: 'text/html', body: withGoal } : { status: 404, body: '' }));
   await panel.goto(`${origin}/`);
   const sent = () => panel.evaluate(() => (window as unknown as { __sent: { t: string; data?: Record<string, string> }[] }).__sent);
 
@@ -61,17 +65,21 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   await panel.locator('.field[data-key="f0"] input').fill('Final');
   expect(await sent()).toEqual([]);
 
+  // A button counts from what is on air, not from the emptied cell, and carries nothing else.
+  await panel.getByRole('button', { name: '⚡ Goal' }).click();
+  expect(await sent()).toEqual([{ t: 'event', event: 'goal', payload: { s1: '6' } }]);
+
   // Undo brings back what is still empty, and keeps what was typed.
   await panel.getByTestId('field-table-undo').click();
   await expect(second).toHaveValue('Team 2');
   await expect(first).toHaveValue('Ann');
-  expect(await sent()).toEqual([]);
+  expect(await sent()).toHaveLength(1);
 
   // Update is what puts an emptied table on air, whole, and Live goes on after it.
   await panel.getByTestId('field-table-clear').click();
   await panel.getByRole('button', { name: '✎ Update' }).click();
-  expect((await sent()).map((m) => m.t)).toEqual(['update']);
-  expect((await sent())[0].data).toMatchObject({ f0: 'Final', n1: '', n2: '', s1: '0', c1: 'red' });
+  expect((await sent()).map((m) => m.t)).toEqual(['event', 'update']);
+  expect((await sent())[1].data).toMatchObject({ f0: 'Final', n1: '', n2: '', s1: '0', c1: 'red' });
   await second.fill('Bo');
   expect((await sent()).at(-1)!.data).toMatchObject({ n2: 'Bo' });
 });
