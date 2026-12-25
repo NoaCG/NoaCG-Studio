@@ -281,7 +281,7 @@ const ACCEPTED_CLASSES = {
     'checks and the same compare-and-swap, answering a refusal with its token alone. ' +
     'agent_pass_look, agent_pass_allow, agent_pass_end, agent_pass_beat and agent_pass_record (0182), and agent_air_look and agent_air_allow (0201), are the ' +
     'production page\'s side of agent operation: each first checks that the caller owns the production or is ' +
-    'in its team now and is not suspended, and refuses or ends the pass of one that is published. ' +
+    'in its team now and is not suspended, and acts only on a pass for what the production is now: a rehearsal, or that publication. ' +
     '#3436 (0178): review_share, review_share_state and review_unshare each act only on the caller\'s own ' +
     'graphic, found by auth.uid(). The table they write has no client privilege, and 0178\'s self-check calls all three as someone else.',
   auth_leaked_password_protection:
