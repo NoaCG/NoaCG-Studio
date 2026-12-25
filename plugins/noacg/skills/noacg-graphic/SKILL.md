@@ -97,6 +97,7 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      machine, controls and runtime on a plain spine (design it); `--design <id>` gives a proven
      catalog composition to restyle, chosen by its look from `noacg types <id> --sheet designs.jpg`; `noacg scaffold --fields "Artist:text,Score:number,..."`
      gives a typeless graphic with exactly the fields you declare (the implicit lifecycle machine).
+     For upright video add `--resolution 1080x1920`; a package is 1920x1080 without it.
      `noacg scaffold --svg board.svg` imports SVG artwork the way the studio does: layer names
      decide the fields and behaviour. A vote board named `Question`, `Option 1`.., `Bar 1`..
      (drawn at FULL length) and `Vote count` gets the Question, Options and Vote count fields and
@@ -328,7 +329,7 @@ user gave a brand, the report ends with its lines ("The user's brand" below): wh
 from where, what you could not use or that you used all of it, and the logo's rights.
 
 The commands above are the NoaCG CLI, reached two ways. In a terminal: `noacg <command>`
-(`npx -y @noacg/cli@0.19.1 <command>` when nothing is installed; `npm i -g @noacg/cli@0.19.1` once makes every
+(`npx -y @noacg/cli@0.20.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.20.0` once makes every
 call faster). As an MCP tool, when your client has one named `noacg` (the `noacg-mcp` plugin, or
 `noacg mcp` added as a server): call that ONE tool with `command` set to the verb and the flags as
 arguments - `{ "command": "validate", "path": "./my-graphic", "screenshots": true }` returns the
@@ -387,6 +388,9 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   during the show; a thing done live with a press is a ⚡ button, never a field to retype. A goal
   is one button that adds 1 to the score (`"adjust": { "f1": 1 }` in `machine.controls`); the
   number field stays for corrections.
+- **Many values, little typing.** Ten values or more that belong together (a bracket, a line-up, a
+  results board): read `references/values.md` before you name the fields. The titles make the
+  operator's table, `noacg sheet` makes a spreadsheet to fill in and checks that every value arrives.
 - **A button label is a word or two.** "Final", "Reset 0-0", "Start clock", never the explanation
   ("Take one back from player 1"): the section names the group and the button's hover already says
   what the press does. A label that acts on a player names the player in braces, `"+1 {f0|P1}"`,
@@ -500,6 +504,8 @@ does not apply to a fixed broadcast frame.
   authors resolve it.
 - `references/control.md` - how NoaCG derives the operator surface; the two markup conventions
   the control layer reads; the OGraf contract (`schema`, `customActions`, `stepCount`).
+- `references/values.md` - a graphic with many values: titles that make a table, the spreadsheet to fill
+  it from, checking that the values arrive, and what to tell the user.
 - `references/preview.md` - the live preview: showing it to the user, reading what they clicked
   or tuned (`noacg preview status`), and which values to give them as sliders.
 - `references/self-check.md` - checking what was asked, part by part, in at most two repair rounds;
