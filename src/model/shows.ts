@@ -36,7 +36,7 @@ import type { ShowProfile } from './profile';
 import { put, readShowProfile, serializeShowProfile } from './profile';
 import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readOgrafDeclared, readTypedArgs, TYPED_ARGS_VERSION, TYPED_MAX_DEPTH, typedFrozen, typedKeep, typedReadOnly, typedValuesOf, type TypedAction, type TypedArgs, type TypedReceipt, type TypedValues } from './ografTyped';
 import type { JsonValue } from './productionData';
-import { findHeld, heldReader, readHeld, writeHeld } from './heldRecords.ts';
+import { findHeld, heldReader, readHeld, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
@@ -823,11 +823,32 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
       if (shadowed.has(hidden.id) && !present.has(hidden.id)) personal.push(hidden);
     }
   }
+  return storePersonal(() => writeHeld(SHOWS_KEY, personal));
+}
+
+/** `saveAll` for an edit to ONE production, `show`: a personal one takes its place in the stored list,
+ *  and no other production is copied, compared or written, so the edit costs the same in any library. */
+function saveOne(show: Show, draft?: { showId: string; text: TeamCueDraftText }): string | null {
+  if (show.teamId || teamShowIds().has(show.id)) return saveAll(readEditable().map((s) => (s.id === show.id ? show : s)), draft);
+  if (!canAuthorAccount()) return 'Account editing is paused. Sign in again; pending work is preserved.';
+  return storePersonal(() => withPersonal(show));
+}
+
+/** The stored list with `show`, a personal production being edited, in its place. */
+function withPersonal(show: Show): DurableValue {
+  const value = replaceHeld<Show>(SHOWS_KEY, durable.getItem(SHOWS_KEY) ?? '[]', (s) => s.id === show.id && !s.deleted, show);
+  // `editable` has just read it from this list, in the same step.
+  if (value === null) throw new Error('The production is not in the stored list.');
+  return value;
+}
+
+/** Store the list of personal productions `write` answers, and tell the page. */
+function storePersonal(write: () => DurableValue): string | null {
   try {
     // A save that left every personal record as stored (an edit to a team production) writes
     // nothing here: library sync would run a full pass for it, and other tabs adopt the write
     // and wait for that pass's confirmation (#2686).
-    const value = writeHeld(SHOWS_KEY, personal);
+    const value = write();
     const teamOnly = value === durable.getItem(SHOWS_KEY);
     if (!teamOnly) durable.setItem(SHOWS_KEY, value);
     notifyDataChanged(teamOnly);
@@ -883,6 +904,17 @@ function readEditable(): Show[] {
   return [...loadAllShows().filter((s) => !ids.has(s.id)), ...team];
 }
 
+/** What `readEditable` would answer now, to be copied later if at all. */
+function editableAsNow(): () => Show[] {
+  const team = loadTeamShows(), ids = new Set(team.map((s) => s.id));
+  const read = heldReader(SHOWS_KEY), text = durable.getItem(SHOWS_KEY) ?? '[]';
+  return () => {
+    let own: Show[];
+    try { own = readShape(read<Show[]>(text)); } catch { own = []; }
+    return [...own.filter((s) => !ids.has(s.id)), ...team];
+  };
+}
+
 /** Live shows for the UI (tombstones hidden), team productions included. */
 export function loadShows(): Show[] {
   return readEditable().filter((s) => !s.deleted);
@@ -891,11 +923,16 @@ export function loadShows(): Show[] {
 /** The production `loadShows().find(s => s.id === id && s.teamId === teamId)` would find, as a fresh
  *  copy the caller owns, without copying any other production (#3189). */
 export function loadEditableShow(id: string, teamId: string | undefined): Show | undefined {
+  return editable(id, (s) => s.teamId === teamId);
+}
+
+/** The first production `readEditable` lists that is not deleted, has this id and is `wanted`, as a copy. */
+function editable(id: string, wanted: (show: Show) => boolean = () => true): Show | undefined {
   const team = loadTeamShow(id);
   // A team record hides the personal one of the same id (`readEditable`).
-  if (team) return !team.deleted && team.teamId === teamId ? team : undefined;
+  if (team) return !team.deleted && wanted(team) ? team : undefined;
   try {
-    const own = findHeld<Show>(SHOWS_KEY, durable.getItem(SHOWS_KEY) ?? '[]', (s) => s.id === id && !s.deleted && s.teamId === teamId);
+    const own = findHeld<Show>(SHOWS_KEY, durable.getItem(SHOWS_KEY) ?? '[]', (s) => s.id === id && !s.deleted && wanted(s));
     return own && readShape([own])[0];
   } catch {
     return undefined;
@@ -1508,6 +1545,10 @@ export function separateMergedScenes(doc: Show, base: Show): Show {
   return separateSceneGraphics(next, sceneSnapshot(base), { ...separationDeps(next), leaveHeld: true }) === true ? next : doc;
 }
 
+/** What became of an edit to one production: every production as it leaves them, copied when `shows` is
+ *  first read, and `edited`, the one it was made to, as `shows` has it. */
+export interface EditAnswer { readonly shows: Show[]; readonly error: string | null; readonly edited?: Show }
+
 /** `patchShow`, answering too whether the write was refused on the spot (a full store, or a
  *  refusal string from `mutate`): what a folder write that tells the operator anything reports,
  *  with `commitDurableWrites` after it.
@@ -1533,24 +1574,31 @@ function patchShowChecked(
   /** The control writer's allowance (`addOscCue`, `setCueControl`): cue id to the message bytes it
    *  writes (./controlCue.ts `controlFrozen`). */
   controlWrite?: ReadonlyMap<string, string>,
-): { shows: Show[]; error: string | null } {
-  const all = readEditable();
-  const visible = () => all.filter((s) => !s.deleted);
-  if (!canAuthorAccount()) return { shows: visible(), error: 'Account editing is paused. Sign in again; pending work is preserved.' };
-  const show = all.find((s) => s.id === showId && !s.deleted);
-  if (!show) return { shows: visible(), error: null };
+): EditAnswer {
+  // Only this production is copied to edit it.
+  const show = editable(showId), others = editableAsNow();
+  // The answer names every production, and most callers want only the error: the others are copied
+  // when it is first asked for, as they were when this edit was made.
+  const answer = (error: string | null): EditAnswer => {
+    let shows: Show[] | undefined;
+    const own = { get shows() { return shows ??= others().map((s) => (show && s.id === showId ? show : s)).filter((s) => !s.deleted); }, error };
+    // Not enumerable: an answer made from this one (`{ ...result, shows }`) names other productions.
+    return Object.defineProperty(own, 'edited', { value: show?.deleted ? undefined : show });
+  };
+  if (!canAuthorAccount()) return answer('Account editing is paused. Sign in again; pending work is preserved.');
+  if (!show) return answer(null);
   if (draftOptions?.commit && (show.teamId || teamShowIds().has(showId) || !isDurableStoreActive())) {
-    return { shows: visible(), error: RUNDOWN_CHANGED };
+    return answer(RUNDOWN_CHANGED);
   }
-  if (draft && cueTextKey(show, draft.cueId) !== draft.before) return { shows: visible(), error: RUNDOWN_CHANGED };
+  if (draft && cueTextKey(show, draft.cueId) !== draft.before) return answer(RUNDOWN_CHANGED);
   const at = nowIso(), from = show.updatedAt;
   const scenes = sceneSnapshot(show);
   const kept = selectionKeep(show);
   const control = controlKeep(show);
   const typed = typedKeep(show);
   const result = mutate(show, at);
-  if (typeof result === 'string') return { shows: visible(), error: result };
-  if (!result) return { shows: visible(), error: null };
+  if (typeof result === 'string') return answer(result);
+  if (!result) return answer(null);
   // The mutation ran on this read only: refused, the stored productions are read again.
   const frozen = separateAfterWrite(show, scenes) ?? selectionFrozen(kept, show, undefined, write) ?? typedFrozen(typed, show, undefined, typedWrite) ?? controlFrozen(control, show, undefined, controlWrite);
   if (frozen) return { shows: loadShows(), error: frozen };
@@ -1558,13 +1606,12 @@ function patchShowChecked(
   scrubAudienceCues(show); // W11: this tab's copy too, before the rebased pass decides the stored one
   if (!rebased || show.teamId || teamShowIds().has(showId)) {
     const edited = draft && show.cues?.find(cue => cue.id === draft.cueId);
-    return { shows: visible(), error: saveAll(all, draft && edited ? { showId, text: { ...draft, after: cueFieldsKey(edited) } } : undefined) };
+    return answer(saveOne(show, draft && edited ? { showId, text: { ...draft, after: cueFieldsKey(edited) } } : undefined));
   }
-  const personal = loadAllShows().map((s) => (s.id === showId ? show : s));
   const mutateOptimistic = mutate;
   // Taken before the write below is held, so it still knows the list this edit was made from.
   const stored = heldReader(SHOWS_KEY);
-  rebasedDurableSet(SHOWS_KEY, writeHeld(SHOWS_KEY, personal), (current, previousCommit) => {
+  rebasedDurableSet(SHOWS_KEY, withPersonal(show), (current, previousCommit) => {
     const raw = stored<Show[]>(current ?? '[]');
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
     const list = readShape(raw);
@@ -1586,13 +1633,13 @@ function patchShowChecked(
     cueCommit: draft && draftOptions?.commit && draftText ? {
       showId, cueId: draft.cueId, id: draftOptions.commit, submitted: draftText.submitted,
       text: bytes => {
-        const cue = stored<Show[]>(bytes).find(record => record.id === showId)?.cues?.find(item => item.id === draft.cueId);
+        const cue = stored.find<Show>(bytes, record => record.id === showId)?.cues?.find(item => item.id === draft.cueId);
         return cue && { label: cue.label, note: cue.note ?? null, values: cue.values };
       },
     } : undefined,
   });
   notifyDataChanged();
-  return { shows: visible(), error: null };
+  return answer(null);
 }
 
 /**
@@ -2271,13 +2318,14 @@ export function removePlayoutItemChecked(showId: string, itemId: string): { show
   });
 }
 
-/** Patch a cue's label / values / note in place. Values merge per field. */
+/** Patch a cue's label / values / note in place. Values merge per field. `updateShowCueChecked`
+ *  answers what became of it. */
 export function updateShowCue(
   showId: string,
   cueId: string,
   patch: { label?: string; values?: Record<string, string>; note?: string | null },
-): Show[] {
-  return updateShowCueChecked(showId, cueId, patch).shows;
+): void {
+  updateShowCueChecked(showId, cueId, patch);
 }
 
 export interface CueDraftWriteOptions {
@@ -2294,7 +2342,7 @@ export function updateShowCueChecked(
   patch: { label?: string; values?: Record<string, string>; note?: string | null; stagedFrom?: MessageReceipt },
   expectedDraftText?: string,
   options?: CueDraftWriteOptions,
-): { shows: Show[]; error: string | null } {
+): EditAnswer {
   const draft = expectedDraftText === undefined ? undefined : { cueId, before: expectedDraftText };
   const guardOrdinary = !draft && hasPendingShowsRebase();
   let ordinaryBase: string | undefined;
