@@ -23,6 +23,7 @@ import { casparRouted, isControlCue, isGraphicCue, isServerCue, OSC_NOT_YET } fr
 import { OBS_NOT_SET_UP } from './obsCues.ts';
 import { answersForItself, ografDataRefusal, ografOffRefusal } from './ografCues.ts';
 import { isOgrafCue } from '../model/ografItem.ts';
+import { practised } from '../model/practicePage.ts';
 
 /** Where an item, and a Play-through folder, play by the settings given (control/playoutLink.ts). */
 export interface SlotRules {
@@ -87,6 +88,10 @@ const selectionRefusal = (target: ShowCue | ShowFolder, ctx: TakeContext): strin
 /** Where a server item plays on its own by the render's settings, `2-10`. */
 const addressOf = (ctx: TakeContext) => (i: PlayoutItem) => slotAddress(ctx.slots.itemSlot(ctx.settings, i));
 
+/** Whether an item plays on a system a practice page does not pretend yet: all but CasparCG
+ *  (docs/work-specs/practice-run/spec.md, step 4). */
+export const notInPractice = (item: Pick<PlayoutItem, 'adapter'> | null | undefined): boolean => !!item?.adapter && item.adapter !== 'casparcg';
+
 /** Why a server cue's adapter is unavailable in this production. The Take button, editor,
  *  One-by-one step and dispatcher all use this reason.
  *  An All-together folder still takes its other cues and marks such a member NOT TAKEN.
@@ -94,6 +99,7 @@ const addressOf = (ctx: TakeContext) => (i: PlayoutItem) => slotAddress(ctx.slot
  *  OGraf server. */
 export function serverCueOffRefusal(cue: ShowCue, casparOn: boolean, vmixOn = false, item?: PlayoutItem | null, obsOn = true, ografOn = true): string | null {
   if (!isServerCue(cue)) return null;
+  if (practised !== null && notInPractice(item)) return 'This cue is not in practice yet.';
   // Never CasparCG's, whatever this production uses and whatever became of its item.
   if (isOgrafCue(cue)) return ografOffRefusal(item, ografOn);
   // An OBS cue plays beside either server: only OBS being set up decides it.

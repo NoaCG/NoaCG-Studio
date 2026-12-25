@@ -3,6 +3,7 @@ import type { PlayoutItem, ShowCue } from '../../model/shows';
 import { slotAddress } from '../../control/playoutLink';
 import type { ServerPlayoutStore, ServerTiming, StorePart } from '../../control/serverPlayoutStore';
 import { clipClock, clockedClip, clockText, remainingAt, type ClipClock as ClockData } from '../../control/serverState';
+import { practised } from '../../model/practicePage';
 import { lengthText } from './clipLength';
 
 const monotonic = () => performance.now();
@@ -102,7 +103,7 @@ export default function ClipClock({
   const c = followed ? clipClock(ownership, timing, items, cues, now) : null;
   if (!c) return null;
   const words = clockWords(c);
-  const said = words.label ? `${words.label} ${words.number}` : words.number;
+  const time = words.label ? `${words.label} ${words.number}` : words.number;
   // TO STUDIO is a label, not a state: drawn smaller than HOLDING or PAUSED, so the number it names
   // keeps most of the column (the approved mockup, docs/research/clip-playback-2026-09-27).
   const small = words.label === 'TO STUDIO';
@@ -113,7 +114,7 @@ export default function ClipClock({
     <div
       className={`pd-clipclock pd-clipclock--${c.phase}`}
       role="timer"
-      aria-label={`${c.label} on ${c.slot}: ${said}, ${words.then}${c.estimated ? ', estimated' : ''}`}
+      aria-label={`${c.label} on ${c.slot}: ${time}, ${words.then}${c.estimated ? ', estimated' : ''}`}
       data-testid="clip-clock"
       data-phase={c.phase}
       data-estimated={c.estimated ? 'true' : 'false'}
@@ -124,7 +125,7 @@ export default function ClipClock({
       <div className="pd-clipclock-in">
         <div className="pd-clipclock-head">
           <span className="pd-dot" aria-hidden="true" />
-          <span className="pd-clipclock-where">ON AIR {c.slot}</span>
+          <span className="pd-clipclock-where">{practised === null && 'ON AIR '}{c.slot}</span>
           <span className="pd-clipclock-name" title={c.file}>
             {c.label}
           </span>

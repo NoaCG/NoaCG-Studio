@@ -15,7 +15,9 @@
         var named = /^#\/production\/([^/]+)(\/(data|audience|host))?\/?$/.exec(location.hash);
         var id = null;
         try { id = named && decodeURIComponent(named[1]); } catch (e) { /* not an address of ours */ }
-        if (location.search !== '?practice' || !id) {
+        // '=copy': the show practised is a copy made for it, which the page says.
+        var copy = location.search === '?practice=copy';
+        if ((!copy && location.search !== '?practice') || !id) {
           // Only one production's page can practise. Everything else is the ordinary app.
           query.delete('practice');
           set('leaving');
@@ -31,7 +33,7 @@
         // A frame may hold only a document made here: a page from the network brings no policy of ours.
         policy.content = 'default-src ' + own + " 'unsafe-inline' 'unsafe-eval'; frame-src blob:; object-src 'none'; form-action 'none'";
         document.head.prepend(policy);
-        set(Object.freeze({ production: id }));
+        set(Object.freeze({ production: id, copy: copy }));
       })();
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />

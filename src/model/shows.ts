@@ -998,12 +998,12 @@ function unpublishedCopy(source: Show): Show {
   return copy;
 }
 
-/** Personal rehearsal copy. */
-export function duplicateShowChecked(sourceId: string): { show: Show | null; error: string | null } {
+/** Personal rehearsal copy, named after its source and `as`. */
+export function duplicateShowChecked(sourceId: string, as = 'copy'): { show: Show | null; error: string | null } {
   const source = loadShows().find(s => s.id === sourceId);
   if (!source) return { show: null, error: 'That production no longer exists.' };
   const copy = unpublishedCopy(source);
-  copy.name = `${source.name} copy`;
+  copy.name = `${source.name} ${as}`;
   const all = loadAllShows();
   all.push(copy);
   return { show: copy, error: saveAll(all) };

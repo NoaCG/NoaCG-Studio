@@ -71,7 +71,8 @@ export interface Press {
 /** What one press does. */
 export type VerbDecision =
   | { do: 'none' }
-  | { do: 'note'; text: string }
+  /** `of`: the id of the cue or folder the refused Take was for. */
+  | { do: 'note'; text: string; of?: string }
   /** A cue's direct trigger: sent as a server Take or a graphic Take, or refused with `refused`. */
   | { do: 'trigger'; cue: ShowCue; label: string; refused: string | null }
   | { do: 'hold' }
@@ -155,7 +156,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     // dropping the press (docs/work-specs/osc-control-cues/spec.md AC-8).
     if (isControlCue(cue)) {
       const blocked = view.directBlocked(cue);
-      return blocked ? { do: 'note', text: `Take was not sent: ${blocked}` } : { do: 'take', cue };
+      return blocked ? { do: 'note', text: `Take was not sent: ${blocked}`, of: cue.id } : { do: 'take', cue };
     }
     return view.stepBlocked(cue) ? NONE : { do: 'take', cue };
   }
@@ -170,7 +171,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
       if (view.step) return { do: 'folder-step', folderId: view.folderId };
       if (view.folderSpace === 'take-off') return bounced(press, view, view.folderId) ? NONE : { do: 'folder-out-and-stage', folderId: view.folderId };
       if (!view.folderCanTake) return NONE;
-      if (view.folderBlocked) return { do: 'note', text: `Take was not sent: ${view.folderBlocked}` };
+      if (view.folderBlocked) return { do: 'note', text: `Take was not sent: ${view.folderBlocked}`, of: view.folderId };
       return { do: 'folder-take', folderId: view.folderId };
     }
     if (key === 'out' && view.allowed.out) return { do: 'folder-out', folderId: view.folderId };
