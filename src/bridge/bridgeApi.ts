@@ -36,6 +36,7 @@ import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
 import { importZipTemplate, type ImportedTemplateResult } from '../model/importTemplate';
 import { definitionUnreadable, replaceDefinitionInHtml } from '../model/spxDefinition';
 import { SHOW_ROW_KINDS } from '../model/deliveredCues';
+import { checkGraphicSheet, graphicDataSheet, graphicDataSheetFile, type CheckedSheet, type GraphicDataSheet } from '../control/dataSheet';
 import { sheetFields } from '../control/deliveredSheets';
 import type { SpxTemplate } from '../model/types';
 import { PALETTES, paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
@@ -736,6 +737,17 @@ export function sheetCues(template: SpxTemplate, bytes: Uint8Array<ArrayBuffer>,
   return deliveredSheetCues(template, new File([bytes], fileName), opts.timed);
 }
 
+/** The sheet to fill this graphic from, as rows and as an Excel file (control/dataSheet.ts). */
+export async function dataSheet(template: SpxTemplate): Promise<GraphicDataSheet & { xlsxBase64: string }> {
+  const bytes = await graphicDataSheetFile(template);
+  return { ...graphicDataSheet(template), xlsxBase64: btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')) };
+}
+
+/** What every field would take from a filled-in sheet: a Google Sheet's link, or a file's bytes. */
+export function checkSheet(template: SpxTemplate, from: { link: string } | { bytes: Uint8Array<ArrayBuffer>; fileName: string }): Promise<CheckedSheet> {
+  return checkGraphicSheet(template, 'link' in from ? from.link : new File([from.bytes], from.fileName));
+}
+
 /** That this deployment keeps a delivered cue's `duration`: its doors and Install are of this build. One
  *  from before has no such function, and would drop the timing without a word. */
 export function timesCues(): true {
@@ -783,6 +795,8 @@ export const bridgeApi = {
   overlayPackage,
   graphicDoc,
   sheetCues,
+  dataSheet,
+  checkSheet,
   timesCues,
   rundownTakes,
   sheetFields: (template: SpxTemplate) => sheetFields({ type: template.type, template }),

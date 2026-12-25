@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- **`noacg sheet` makes the spreadsheet a graphic is filled from, and checks it.** `noacg sheet ./bracket --out
+  bracket.xlsx` writes the graphic's values as a table with rows and columns, read from the names of its
+  fields. `noacg sheet ./bracket --check <file or Google Sheets link>` says what every field takes from the
+  filled-in sheet and what does not arrive, and prints the lines that connect it in a new production. The
+  skill now prepares this for a bracket, a line-up or another graphic with many values, and tells you where to
+  write what.
 - **Your agent can start an upright graphic through the MCP tool.** `scaffold` there takes `resolution`, as
   `noacg scaffold --resolution 1080x1920` does in a terminal, and the help and the guide now name it.
 - **The MCP tool refuses an argument it does not have**, and names it. Before, it dropped the argument

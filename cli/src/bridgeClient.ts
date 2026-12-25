@@ -180,6 +180,23 @@ export interface BridgeTypeSummary {
   capabilities: { maxLines: number; logo: string; defaultZone: string; defaultSteps: boolean };
 }
 
+/** The sheet made for one graphic, and what it takes from a filled-in one (src/control/dataSheet.ts). */
+export interface SheetFollows {
+  field: string;
+  label: string;
+  leaf: string;
+}
+export interface DataSheet {
+  shape: string;
+  rows: string[][];
+  follows: SheetFollows[];
+  left: string[];
+  xlsxBase64: string;
+}
+export type CheckedSheet =
+  | { ok: true; shape: string; fields: Array<SheetFollows & { value: string | null; problem?: string }>; missing: string[]; problems: string[] }
+  | { ok: false; error: string };
+
 /** A spreadsheet read as one graphic's cues (src/control/sheetCues.ts GraphicSheet). */
 export type SheetCues =
   | { ok: true; cues: Array<{ label: string; values: Record<string, string>; duration?: number }>; ignored: string[]; note?: string }
@@ -417,6 +434,29 @@ export class BridgeClient {
    *  nothing from one before it. */
   rundownTakes(): Promise<string[]> {
     return this.page.evaluate(() => (window as unknown as { noacgBridge: { rundownTakes?(): string[] } }).noacgBridge.rundownTakes?.() ?? []);
+  }
+
+  /** The sheet to fill this graphic from. */
+  dataSheet(template: SpxTemplate): Promise<DataSheet> {
+    return this.call<DataSheet>('dataSheet', template).catch((e) => this.noDataSheet(e));
+  }
+
+  /** What every field would take from a filled-in sheet. */
+  async checkSheet(template: SpxTemplate, from: { link: string } | { bytes: Uint8Array; fileName: string }): Promise<CheckedSheet> {
+    const sent = 'link' in from ? from : { base64: Buffer.from(from.bytes).toString('base64'), fileName: from.fileName };
+    return this.page.evaluate(
+      async ({ template, sent }) => {
+        const bridge = (window as unknown as { noacgBridge: { checkSheet?(t: unknown, from: unknown): Promise<unknown> } }).noacgBridge;
+        if (!bridge.checkSheet) throw new Error('has no function "checkSheet"');
+        return bridge.checkSheet(template, 'link' in sent ? sent : { bytes: Uint8Array.from(atob(sent.base64), (c) => c.charCodeAt(0)), fileName: sent.fileName });
+      },
+      { template, sent },
+    ).catch((e) => this.noDataSheet(e)) as Promise<CheckedSheet>;
+  }
+
+  private noDataSheet(e: unknown): never {
+    if (e instanceof Error && e.message.includes('has no function')) throw new Error(`The NoaCG at ${this.origin} cannot make or check a sheet yet - point NOACG_URL at a newer deployment.`);
+    throw e;
   }
 
   /** A spreadsheet's rows as this graphic's cues. A deployment from before the import says so. */
