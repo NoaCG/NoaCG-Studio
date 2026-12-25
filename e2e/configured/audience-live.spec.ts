@@ -1093,7 +1093,8 @@ test.describe(() => {
     /** A phone picks and presses Vote (or Change vote) once the question is on it, and reads back. */
     const voteFrom = async (n: number, option: number, words: string[]) => {
       const { phone } = phones[n];
-      await expect(phone.locator('#join .nj-opt')).toHaveCount(words.length, { timeout: 20_000 });
+      // The first question of the evening finds the phones at their slow pace (JOIN_POLL.idle).
+      await expect(phone.locator('#join .nj-opt')).toHaveCount(words.length, { timeout: 35_000 });
       await phone.locator('#join .nj-opt').nth(option).tap();
       await phone.locator('#join .nj-send').tap();
       await expect(phone.getByTestId('nj-voted')).toHaveText(`Your vote: ${LETTER[option]} ${words[option]}`, { timeout: 20_000 });

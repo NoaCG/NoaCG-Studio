@@ -26,7 +26,8 @@ import { NEVER_REFS, isLocalStackUrl } from './configured-target.mjs';
 import { metric } from './production-load.mjs';
 import { stagingRef } from './supabase-projects.mjs';
 
-/** The phone page's cadence (src/audience/audienceData.ts AUDIENCE_POLL.join). */
+/** A phone's pace while a question is live (src/audience/joinSurface.ts JOIN_POLL.live). A phone that
+ *  waits for the evening's first question asks less often, so the first run errs on the heavy side. */
 export const POLL_MS = 5_000;
 
 /** The refusal words a phone shows (src/audience/audienceTypes.ts), mapped as `refusalOf` does. */

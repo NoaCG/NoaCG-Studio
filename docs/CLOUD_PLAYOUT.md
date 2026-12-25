@@ -923,20 +923,21 @@ busiest minute of 24 December was 5 a second.
 |---|---|---|
 | operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192) |
 | `/output` | 1 | 5 a minute, and 1 per Take or Out |
-| phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 12 a minute, paused while hidden |
+| phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 3 a minute while nothing is asked, 12 while a question is live and for 5 minutes after (`JOIN_POLL`, `src/audience/joinSurface.ts`), paused while hidden |
 
 What that carries, a press every 10 s in each show:
 
 | each show has | requests/s per show | held on the local copy | plan for production |
 |---|---|---|---|
 | 2 operator pages, 1 output, no phones | 1.0 | 600 shows | about 300 shows |
-| the same and 30 phones | 7.0 | 100 shows | about 50 shows, 1,500 phones |
-| 5 operator pages, 2 outputs, 20 phones | 6.3 | 100 shows | about 50 shows |
+| the same and 30 phones, nothing asked | 2.5 | 300 shows | about 150 shows, 4,500 phones |
+| the same and 30 phones, a question live | 7.0 | 100 shows | about 50 shows, 1,500 phones |
+| 5 operator pages, 2 outputs, 20 phones, a question live | 6.3 | 100 shows | about 50 shows |
 | five people editing one production at once | 19 | not run at scale | counts as 19 quiet shows |
 
 Limits in the order they are met:
 
-1. **Requests a second**, almost all of them phones when a show has an audience. An operator sees Takes
+1. **Requests a second**, most of them phones when a show has an audience. An operator sees Takes
    seconds late or "Send it again"; a phone keeps its last picture and a vote takes seconds.
    Supabase's Medium size has the same 2 shared cores as Small and twice the memory, so it is not the
    answer to this one. Large has 2 cores of its own, XL has 4.

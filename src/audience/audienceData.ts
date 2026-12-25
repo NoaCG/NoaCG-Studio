@@ -54,10 +54,8 @@ import {
 } from './audienceTypes';
 import { inboxReader, type InboxChanges } from './inboxReader';
 
-/** How often each surface asks, in ms. The join page adds jitter and pauses when hidden. */
+/** How often each operator surface asks, in ms. The join page's pace is JOIN_POLL (joinSurface.ts). */
 export const AUDIENCE_POLL = {
-  /** A viewer's page: it is waiting for the operator to open or change the question. */
-  join: 5_000,
   /** The moderation inbox: fast enough that a question feels like it arrived, not appeared. */
   inbox: 4_000,
   /** A tally while a round is open — the only number that moves second by second. */
