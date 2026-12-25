@@ -8,8 +8,8 @@ neither type them one by one nor learn how data is connected. You prepare it; th
 Name each field **row, then column**, the same way everywhere, and the operator's boxes and the sheet
 become a table: `Quarter-final 1, upper player: name`, `Quarter-final 1, upper player: race`,
 `Quarter-final 1, upper player: score`. The part before the last comma is a heading over its rows, what
-follows the colon is the column, and a remark goes last in brackets: `Final, upper: score (winner of
-semi-final 1)`. It takes three rows and two columns, and no title twice. Later rounds use the same column
+follows the colon is the column, and a remark goes last in brackets, the same on every field of its
+row: `Final, upper: score (winner of semi-final 1)`. It takes three rows and two columns, and no title twice. Later rounds use the same column
 names, so that they are in the same table.
 
 A list whose length changes (standings, results) is better one list field than numbered fields.
@@ -19,7 +19,7 @@ Leave out of the operator's fields what nobody changes in a show: fixed words, "
 
 `noacg sheet ./bracket --out bracket.xlsx` writes it with the graphic's present values, `.csv` too. Put
 the real values in when you have them, in the columns that are there. Rows and columns may be moved and
-others added, but keep the names, and the words `NoaCG table` and `NoaCG values`.
+others added under names of their own (not `Score %` beside `Score`), but keep the names, and the words `NoaCG table` and `NoaCG values`.
 
 `noacg sheet ./bracket --check bracket.xlsx` says what every field takes from it, and names what does not
 arrive. Run it after every change, and look at one frame with a few of those values

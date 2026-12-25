@@ -19,7 +19,7 @@ import { fieldTable, type FieldTableRow } from './fieldTable.js';
 
 const TABLE = 'NoaCG table';
 const VALUES = 'NoaCG values';
-const words = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const words = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 const isHead = (cell: string | undefined): boolean => [TABLE, VALUES].some((head) => words(cell ?? '') === words(head));
 
 /** One value of such a tab: its key as a binding names it (`values.<key>`), its title, its cell. */
@@ -49,7 +49,14 @@ export function tableCells(rows: readonly (readonly string[])[]): TableCell[] {
       head = cells;
       return;
     }
-    if (!head || words(name) === '') return;
+    if (!head) return;
+    if (words(name) === '') {
+      // A row without a name that says the headings again opened a block of its own, and its first
+      // cell was lost. Read on, its rows would go under the headings of the block above.
+      const headings = head.slice(1).map(words).filter(Boolean);
+      if (cells.slice(1).some((c) => headings.includes(words(c)))) head = null;
+      return;
+    }
     const single = words(head[0]) === words(VALUES);
     const last = single ? 1 : head.length - 1;
     for (let col = 1; col <= last; col += 1) {
@@ -86,8 +93,9 @@ export function tableSheet(fields: readonly FieldDescriptor[], values: Record<st
   for (const cell of tableCells(rows)) {
     const field = at.get(`${cell.row}:${cell.col}`);
     if (!field) continue;
-    // Two fields of one title could not be told apart when the tab is read.
-    if (taken.has(cell.key)) return null;
+    // Two fields of one title could not be told apart when the tab is read, and a title that a cell
+    // does not give back (a remark on one column only) would not find its field.
+    if (taken.has(cell.key) || words(byKey.get(field)!.label) !== cell.key) return null;
     taken.add(cell.key);
     keys[field] = cell.key;
   }

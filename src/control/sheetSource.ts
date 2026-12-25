@@ -505,7 +505,7 @@ function tableValues(rows: string[][], noValue: readonly NoValueCell[], blanks: 
     const by = lost.get(`${cell.row}:${cell.col}`);
     if (again || by) {
       held.push(`values.${key}`);
-      if (again) problems.push(`${cell.label} is on rows ${cell.row + 1} and ${again.row + 1}, so it keeps its value`);
+      if (again) problems.push(`${cell.label} is in ${cellName(cell)} and ${cellName(again)}, so it keeps its value`);
       else unread.push({ row: cell.row, col: cell.col, by: by! });
       continue;
     }

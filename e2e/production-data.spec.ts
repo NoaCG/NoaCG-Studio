@@ -2129,6 +2129,29 @@ test('the Excel starter file links as it was downloaded, and its rows feed the t
   expect(Object.values(stored.bindings['League Table'] ?? {}).sort()).toEqual([`file.${id}.headers`, `file.${id}.rows`]);
 });
 
+// A graphic whose field titles make rows and columns (control/fieldTable.ts): the file is that table,
+// and every value finds its field again with nothing picked by hand.
+test('the Excel data template of a graphic with many values is a table, and links as it was downloaded', async ({ page }) => {
+  test.setTimeout(60_000);
+  await stubFilePicker(page, 'forecast.xlsx');
+  await bootstrapGraphic(page, { name: 'House Forecast' });
+  const showId = await productionFor(page, 'Forecast');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('cue-advanced-toggle').click();
+  const csv = (await downloaded(page, () => page.getByTestId('cue-data-template').click())).text.trimEnd().split('\r\n');
+  expect(csv[0]).toMatch(/^NoaCG table,/);
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  const [download] = await Promise.all([page.waitForEvent('download'), review.getByTestId('cue-connect-template-xlsx').click()]);
+  await saveLocalFile(page, readFileSync((await download.path())!).toString('base64'));
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review).toBeHidden();
+  const { bindings } = await storedBindings(page, showId);
+  const fields = await page.locator('[data-testid^="cue-bound-"]').count();
+  expect(Object.keys(bindings['House Forecast'] ?? {}).length).toBeGreaterThan(8);
+  expect(fields).toBeGreaterThan(8);
+});
+
 test('a workbook that is open in Excel cannot be chosen, and the dialog says to close it there first (#1507)', async ({ page }) => {
   await stubFilePicker(page, 'league.xlsx');
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
