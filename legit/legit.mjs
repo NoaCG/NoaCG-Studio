@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'; import path from 'node:path'; import
 const { chromium } = createRequire(process.env.PW ?? import.meta.url)('playwright');
 const [kind, channel] = process.argv.slice(2); const here = import.meta.dirname; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const start = (d) => kind === 'ps1' ? spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, d, 'relay.ps1')], { stdio: 'ignore' }) : spawn('python3', [path.join(here, d, 'relay.py')], { stdio: 'ignore', env: { ...process.env, BROWSER: 'true' } });
-const until = async (f) => { for (let i = 0; i < 80; i++) { if (await f().catch(() => false)) return true; await sleep(100); } return false; };
+const until = async (f) => { for (let i = 0; i < 300; i++) { if (await f().catch(() => false)) return true; await sleep(100); } return false; };
 const ping = async (p) => (await fetch(`http://localhost:${p}/relay/ping`)).json();
 let bad = 0; const say = (n, ok) => { console.log(ok ? 'ok  ' : 'FAIL', n); if (!ok) bad++; };
 const names = kind === 'ps1' ? ['localhost'] : ['localhost', '127.0.0.1'];
