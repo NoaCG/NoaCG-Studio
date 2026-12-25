@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { clearedStore } from '../../control/fieldTable';
 import { endPractice, routeHash, startPractice, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
 import { PanelBoundary } from '../PanelBoundary';
@@ -2436,6 +2437,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // per source, tab and world (unpublished, or the published slug), and reads the bindings and
   // Pause at every read, so connecting a field or pausing needs no new reader.
   // The route keys this page by production (S4, #1566), so both live exactly as long as it does.
+  const [clearedCues] = useState(clearedStore);
   const [sourceStatus] = useState(createSourceStatusStore);
   const [readerTab] = useState(() => `tab-${Math.random().toString(36).slice(2, 10)}`);
   const sourcesRef = useRef(show?.sources);
@@ -4603,7 +4605,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
   /** Type into the edited cue (control/cueDraft.ts `edit`). */
   const editDraft = (patch: CueEdit) => {
-    if (editingCue) cueDraft.edit(editingCue, patch);
+    if (!editingCue) return;
+    cueDraft.edit(editingCue, patch);
+    clearedCues.wrote(editingCue.id, Object.keys(patch.values ?? {}));
   };
   editingCueIdRef.current = editingCue?.id ?? null;
 
@@ -5121,13 +5125,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     boundReady: boundPressReady,
     shared: cueShare.settled,
     pressBound,
-    writeCue: (cueId, values) => (practised === null ? setShows(updateShowCueChecked(id, cueId, { values }).shows) : practice.pressed(cueId, values)),
+    writeCue: (cueId, values) => {
+      clearedCues.wrote(cueId, Object.keys(values));
+      if (practised === null) setShows(updateShowCueChecked(id, cueId, { values }).shows);
+      else practice.pressed(cueId, values);
+    },
     savedValues: (cueId) => cuesRef.current.find((c) => c.id === cueId)?.values,
     unsavedValues: (cueId) => {
       const draft = session.draft.get();
       return draft?.cueId === cueId ? draft.values : undefined;
     },
     writeLive: (cueId, values) => {
+      clearedCues.wrote(cueId, Object.keys(values));
       if (practised !== null) practice.pressed(cueId, values);
       else if (canAuthorAccount()) setShows(updateShowCue(id, cueId, { values }));
     },
@@ -7033,6 +7042,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             setEditTarget={setEditTarget}
             authoringAllowed={authoringAllowed}
             editDraft={editDraft}
+            clearedCues={clearedCues}
             flushDraft={flushDraft}
             rundownHistory={history}
             saveOnBlur={cueDraft.blurred}

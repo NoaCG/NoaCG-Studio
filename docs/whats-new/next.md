@@ -9,6 +9,9 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 - Practice: In Setup, run a whole show with pretend equipment. Nothing is sent, and a list shows what each press would have sent.
 - Your agent on air: Once you have read the risks and pressed Allow on air on its page, your agent can operate the graphics of a published show.
 - Results tables: Seat Board, the poll boards, Key Figures and the fact sheets take a two-column table from a Google Sheet, a file or a paste.
+- Many values as a table: A graphic whose field titles name rows and columns, such as a bracket, shows its boxes as a table. Clear all empties it, and nothing changes on air until you press Update.
+- Lists as tables: A list box whose title names its columns, such as Results (home | score | away), shows as rows and columns. Paste cells from a spreadsheet straight into it.
+- A ready sheet: Data template gives the same table for Excel or Google Sheets, and Connect data finds every value by its name.
 
 ## Graphics
 

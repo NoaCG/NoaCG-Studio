@@ -145,3 +145,49 @@ export function fieldTable(fields: readonly Titled[]): FieldTable | null {
     after: alone.filter((f) => f.i > first).map((f) => f.key),
   };
 }
+
+/** The fields in a table's cells. */
+export const tableCells = (table: Pick<FieldTable, 'rows'>) => table.rows.flatMap((row) => row.cells);
+
+/** What "Clear all" gives the cells of a table: a name goes empty, a score to nought, a switch off,
+ *  and a choice to its own none. What has no empty value, a colour or a choice between races, stays.
+ *  So does a cell that a button of the graphic sends as it stands: that press goes on air without an
+ *  Update, and only an Update may put an emptied cell there. And so does a clock: it is set and run,
+ *  not filled in. */
+export function clearedCells(
+  fields: readonly Pick<FieldDescriptor, 'key' | 'kind' | 'min' | 'max' | 'options'>[],
+  keys: readonly (string | null)[],
+  buttons: readonly { payload?: readonly string[] }[],
+  clocks: readonly string[] = [],
+): Record<string, string> {
+  const cells = new Set(keys);
+  const kept = new Set([...clocks, ...buttons.flatMap((b) => b.payload ?? [])]);
+  const cleared: Record<string, string> = {};
+  for (const f of fields) {
+    if (!cells.has(f.key) || kept.has(f.key)) continue;
+    if (f.kind === 'text' || f.kind === 'lines') cleared[f.key] = '';
+    else if (f.kind === 'number') cleared[f.key] = String(Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, 0)));
+    else if (f.kind === 'toggle') cleared[f.key] = '0';
+    else if (f.kind === 'select') {
+      const none = f.options?.find((o) => o.value === '' || o.value.toLowerCase() === 'none');
+      if (none) cleared[f.key] = none.value;
+    }
+  }
+  return cleared;
+}
+
+/** What Clear all took away and nobody has written in since, for each cue: what its Undo brings back.
+ *  A cell written in, typed or by a button, is that writer's, also when they wrote the nought it was
+ *  emptied to. */
+export function clearedStore() {
+  const cues = new Map<string, Record<string, string>>();
+  return {
+    of: (cueId: string): Readonly<Record<string, string>> => cues.get(cueId) ?? {},
+    cleared: (cueId: string, was: Record<string, string>) => void cues.set(cueId, { ...cues.get(cueId), ...was }),
+    wrote: (cueId: string, keys: Iterable<string>) => {
+      const was = cues.get(cueId);
+      if (was) for (const key of keys) delete was[key];
+    },
+  };
+}
+export type ClearedStore = ReturnType<typeof clearedStore>;
