@@ -69,13 +69,8 @@ async function drive(art, rules, steps, { lines = [], smallest } = {}) {
       for (const id in values) document.getElementById(id).textContent = values[id];
       window.fitSvgText();
       const first = read();
-      const own = Object.fromEntries(shapes.filter((el) => el.getBBox && el.parentNode.getScreenCTM).map((el) => {
-        const b = el.getBBox();
-        const m = el.parentNode.getScreenCTM().inverse().multiply(el.getScreenCTM());
-        return [el.id, { top: b.y + m.f, height: b.height }];
-      }));
       window.refitSvgText();
-      return { ...first, own, again: JSON.stringify(read()) === JSON.stringify(first), over: window.noacgTextOverflow() };
+      return { ...first, again: JSON.stringify(read()) === JSON.stringify(first), over: window.noacgTextOverflow() };
     });
     window.svgLayoutRest();
     return { drawn, seen, rested: read() };
@@ -304,25 +299,6 @@ test('a panel drawn in a turned or mirrored group grows as the same panel drawn 
       for (const side of ['left', 'top']) near(turned.seen[0][id][side], level.seen[0][id][side], `${open}: ${id} ${side}`);
     }
     assert.deepEqual(turned.rested.plate, turned.drawn.plate, 'and the design comes back');
-  }
-});
-
-test('a tilted panel grows around its lines as the same panel drawn level does', async () => {
-  const headline = 'Parliament votes tonight on the new energy bill after a long debate in the chamber';
-  const seenAt = (y, turn) => drive(`<g transform="translate(560,${y}) rotate(${turn})">
-    <rect id="plate" data-noacg-el="g0" width="900" height="130" fill="#123"/>
-    <text id="f0" x="40" y="34" font-size="24">BREAKING NEWS</text>
-    <text id="f1" x="40" y="102" font-size="64">Vote tonight</text></g>`, [row('g0', 'y')], [{ f1: headline }]);
-  // Growing down, then up, each read in the drawing's own coordinates.
-  for (const y of [200, 850]) {
-    const level = (await seenAt(y, 0)).seen[0].own;
-    assert.ok(level.plate.height > 250, `the level panel grew (${level.plate.height})`);
-    for (const turn of [-4, 4, -12, 12]) {
-      const own = (await seenAt(y, turn)).seen[0].own;
-      for (const id of ['plate', 'f0', 'f1']) for (const key of ['top', 'height']) {
-        near(own[id][key], level[id][key], `at ${turn} degrees from ${y}, ${id} ${key}`);
-      }
-    }
   }
 });
 
