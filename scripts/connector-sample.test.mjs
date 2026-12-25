@@ -105,21 +105,6 @@ describe('a report goes through the registration\'s recipe', () => {
     assert.deepEqual(answer.provenance, { sourceId: 'e1', recipe: { v: 1, configRevision: 1 } });
   });
 
-  test('the recipe it was evaluated with goes with the writes, unchanged reads included; a hold names none', async () => {
-    reset();
-    const context = db.rpc.control_source_context_by_key();
-    const payload = { parties: { kok: { share: 20.84 } } };
-    db.rpc.control_source_context_by_key = () => ({ ...context, payload });
-    const base = { v: 1, sourceId: 'e1', configRevision: 1, ownerEpoch: 2, acceptedRevision: 1, checkedAt: '2026-10-24T12:00:00.000Z' };
-    for (const acquisition of [{ ...base, status: 'changed', payload }, { ...base, status: 'unchanged' }, { ...base, status: 'stale' }])
-      assert.equal((await post({ v: 1, op: 'report', sourceId: 'e1', claim: 'agent:abc', acquisition })).status, 200);
-    const reports = db.calls.filter((c) => c.rpc === 'control_source_report_by_key').map((c) => c.args);
-    // What migration 0187 compares with the registration: the parts it is made of, null when absent.
-    const recipe = { lists: null, outputs: RECIPE.outputs };
-    assert.deepEqual(reports.map((r) => r.p_report.recipe), [recipe, recipe, undefined]);
-    assert.deepEqual(reports[1].p_writes, { 'external.e1.share': '20,8' });
-  });
-
   test('E7.2b: the published collections the context answers reach the writes as one revision\'s text', async () => {
     reset();
     const recipe = { v: 1, id: 'cands', sourceId: 'e1', schemaRevision: 1, graphic: 'Card', from: 'candidates', key: ['district', 'candidate'], fields: { f0: { from: 'name' } } };

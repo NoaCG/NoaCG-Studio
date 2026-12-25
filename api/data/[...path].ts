@@ -459,11 +459,8 @@ async function source(req: Request): Promise<Response> {
 
     const { acquisition } = envelope;
     let projection: ReturnType<typeof projectSource> | null = null;
-    /** The recipe the evaluator read, named to the database: it rewrites a value on an unchanged read
-     *  only where this differs from the recipe that wrote it (migration 0187; before it, ignored). */
-    let recipe: { lists: unknown; outputs: unknown } | null = null;
     // A changed report is evaluated as sent; an unchanged one against the accepted payload again, so
-    // a field bound since that revision is filled and one whose recipe changed since is rewritten.
+    // a field bound since that revision is filled (the database writes only paths never written).
     if (acquisition.status === 'changed' || acquisition.status === 'unchanged') {
       const context = await rpc<{ entry: unknown; payload: unknown; bindings: Record<string, Record<string, string>>; fields: Record<string, PanelField[]>; collections?: unknown } | null>(
         'control_source_context_by_key',
@@ -475,8 +472,6 @@ async function source(req: Request): Promise<Response> {
       // this source's ROWS against the shared budget, and a refused report must not spend /patch's.
       const read = readExternalRegistration(context.entry);
       const registration = read.ok ? read.registration : undefined;
-      const stored = (context.entry as { config?: { lists?: unknown; mapping?: { outputs?: unknown } | null } } | null)?.config;
-      recipe = { lists: stored?.lists ?? null, outputs: stored?.mapping?.outputs ?? null };
       projection = projectSource({
         sourceId: envelope.sourceId,
         payload: acquisition.status === 'changed' ? acquisition.payload : context.payload,
@@ -494,7 +489,7 @@ async function source(req: Request): Promise<Response> {
       rpc<Record<string, unknown>>('control_source_report_by_key', {
         p_key: key,
         p_source: envelope.sourceId,
-        p_report: { ...acquisition, claim: envelope.claim, ...(recipe ? { recipe } : {}) },
+        p_report: { ...acquisition, claim: envelope.claim },
         p_writes: writes,
       });
     const typedPaths = Object.keys(projection?.typedWrites ?? {});
