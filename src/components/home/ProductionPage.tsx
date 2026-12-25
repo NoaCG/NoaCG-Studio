@@ -414,6 +414,9 @@ import { midiControlOf, midiTake } from '../../control/midiSend';
 import { controlBlocker, neverSent, testBlocker } from '../../control/controlSend';
 import { cueToSend } from '../../control/practiceCues';
 import { deviceRow, practiceList } from '../../control/practiceList';
+import { practiceDoor, type PracticeWays } from '../../control/agentPractice';
+import { practiceProof } from '../../control/practiceSeal';
+import { showOpen } from '../../model/showOpen';
 import { said } from '../../control/practiceWords';
 import { createPracticeLayer, practisedCues, practisedItems } from '../../control/practiceLayer';
 import { openedCue, testAddress, testsNeeded } from '../../model/heldCue';
@@ -994,6 +997,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   } = publishState;
 
   const [note, setNote] = useState<string | null>(null);
+  const noteNow = useRef(note);
+  noteNow.current = note;
   const [exportOpen, setExportOpen] = useState(false);
   /** The header's Playout settings dialog (components/PlayoutSettingsDialog.tsx). Closing it bumps
    *  `playoutSettingsRev`, which re-reads the settings for the connection poll below. */
@@ -5254,6 +5259,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const stored = await commitDurableWrites();
     return stored ?? (typed && history.refusals() === refused ? null : 'what you typed was not saved.');
   };
+  /** End practice, and with it an agent's pass (Q17): told to the server while this page still can, or by
+   *  the next page when it does not answer. A Stop still on its way is waited for too. */
+  const endThisPractice = async () => {
+    const failed = await saveBeforeLeaving();
+    if (failed) return setNote(`Practice did not end: ${failed}`);
+    if (agentPass.view.at === 'on' ? agentPass.view.here : agentPass.view.at !== 'asked') await Promise.race([agentPass.stop(), new Promise((r) => setTimeout(r, 3_000))]);
+    endPractice();
+  };
   /** Practise this production, or a copy of a published one, in a page load of its own (Q8, Q9, Q12). */
   const practise = () => practiceStart({
     up: () => upBeforePractice.current(),
@@ -5719,6 +5732,42 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     (text) => logHere([(id) => noteEntry(id, text)]),
     panelOffer(),
   );
+  /** Every cue and folder, for an agent on a page that practises and on no other
+   *  (docs/work-specs/practice-run/spec.md Q16): a cue as its shortcut plays it, a folder as its row does. */
+  const practiceWays = (): PracticeWays => ({
+    folders,
+    membersOf: (folder) => rundown.members.get(folder.id) ?? [],
+    itemOf: playoutItemFor,
+    up: cueOnAirNow,
+    stepOf: (folder) => stepOf(folder.id),
+    busy: (folder) => folderPlayout.running(folder.id),
+    owes: (folder) => folderPlayout.owesOut(folder.id),
+    take: async (cue) => {
+      const judged = judgeTrigger(cue, { directBlocked: directBlocker, bridgeDown, answersItself: (x) => bridgeAnswers && answersForItself(x, playoutItemFor), taking: serverTakes.has });
+      if (judged.held) return { ok: false, note: TAKE_STILL_OUT };
+      const label = `Take of ${cue.label}`;
+      if (judged.blocked) return practiceList.pressed(cue, '', async () => ({ ok: false, note: `${label} was not sent: ${judged.blocked}` }));
+      if (!isControlCue(cue)) return serverVerb(judged.cue, 'take', label, { direct: true });
+      const since = folderPlayout.allOuts();
+      const done = await controlTake(judged.cue, label);
+      if (done.ok || done.uncertain) oweOscOut(judged.cue, since);
+      return done;
+    },
+    out: async (cue) => {
+      if (!isControlCue(cue)) return serverVerb(cue, 'out', `Out of ${cue.label}`);
+      const note = await folderPlayout.outCue(cue);
+      return note === null ? null : { ok: true, note };
+    },
+    server: (cue, verb) => serverVerb(cue, verb, `${verb === 'next' ? 'Next' : 'Update'} of ${cue.label}`),
+    takeFolder, stepFolder, outFolder,
+    stepAt: (folder) => session.folders.get().folderSteps[folder.id],
+    missed: (cue) => session.folders.get().takeMisses[cue.id],
+    said: () => noteNow.current ?? '',
+    allOut: async () => { await outAll(); },
+    keeps: (cue) => isGraphicCue(cue) && sceneGraphicNames(show).has(cueGraphicName(cue) ?? ''),
+    list: practiceList,
+    open: () => showOpen(show.cues, show.oscDestinations),
+  });
   // What an agent's press may touch: graphics, by the verbs themselves, and never a dispatch that also
   // reaches the Bridge or a device (control/agentOperate.ts). Air is the session's, read at the press.
   agentPass.feed(() => ({
@@ -5738,6 +5787,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     offer: panelOffer(),
     allOutKeeps: sceneGraphicNames(show),
     verbs,
+    ...practiceDoor(practiceProof(), practiceWays),
   }));
 
   /** LIVE ACTIONS FIRST (docs/research/control-surfaces-review-2026-10-02 slice 4; owner,
@@ -6528,7 +6578,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       panel={panel}
       onPanel={inStudio ? () => setPanelOpen(true) : undefined}
       practice={inStudio && !dock ? { label: hostedSlug ? 'Practise a copy' : 'Practice', start: () => void practise() } : undefined}
-      agentBar={<>{practised !== null && <PracticeBand onEnd={() => void saveBeforeLeaving().then((failed) => (failed ? setNote(`Practice did not end: ${failed}`) : endPractice()))} />}<AgentBar pass={agentPass} /></>}
+      agentBar={<>{practised !== null && <PracticeBand onEnd={() => void endThisPractice()} />}<AgentBar pass={agentPass} /></>}
       onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
       panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
       onPlayoutSettings={playoutSystemOn && inStudio ? () => setPlayoutSettingsOpen(true) : undefined}
