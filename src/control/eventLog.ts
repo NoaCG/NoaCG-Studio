@@ -45,8 +45,11 @@ export interface LogEntry {
   /** The values the row put on its graphic, as fingerprints: an Update sends every value, and its
    *  line says how many of them were new. A picture's value can be megabytes, so not the values. */
   sent?: Readonly<Record<string, number>>;
-  /** On a "Played in" line, the id of the Take's data row: the Take is this line's, not an Update. */
-  took?: number;
+  /** The ids of the update rows folded into the line: the data a Take or a button sent with it, and
+   *  the server's correction of an update. None of them is an Update of the operator's. */
+  took?: number[];
+  /** On an update line: the server's own row, which may correct the update right before it. */
+  corrects?: true;
 }
 
 /** The place and size of a graphic, beside its fields in `LogEntry.sent`. */
@@ -111,7 +114,7 @@ export function describeLogRow(
       const sent = fingerprints(msg.data, msg.typed?.values, msg.appearance && { [PLACE]: msg.appearance });
       if (vote) return { ...base, kind: 'update', text: voteText(1), votes: 1, round: vote.round, sent };
       // How many of them were new is known beside the lines before it (`appendLogEntries`).
-      return { ...base, kind: 'update', text: updateText(sent, {}), sent };
+      return { ...base, kind: 'update', text: updateText(sent, {}), sent, ...(src === 'operator' && !snd ? { corrects: true as const } : {}) };
     }
     case 'play':
       return { ...base, kind: 'play', text: 'Played in' };
@@ -174,16 +177,50 @@ function updateText(sent: Readonly<Record<string, number>>, before: Readonly<Rec
   return keys.some((key) => sent[key] !== before[key]) ? 'Updated the place and size' : 'Updated, nothing changed';
 }
 
-/** What `graphic` was last sent, from the lines older than `e`. */
-function sentBefore(list: LogEntry[], e: LogEntry): Record<string, number> {
-  const older = list.filter((line) => line.sent && line.graphic === e.graphic && !(e.id > 0 && line.id > e.id));
-  return Object.assign({}, ...older.reverse().map((line) => line.sent));
+/** Where the line's values stand in the order they were sent: a page's own rows (negative ids, the
+ *  newest lowest) before the log's, and a Take at its data row. */
+function sentAt(line: LogEntry): number {
+  const id = line.took ? Math.min(...line.took.map(Math.abs)) * Math.sign(line.id) : line.id;
+  return id < 0 ? -1e15 - id : id;
 }
 
-/** Whether an update line and a "Played in" line are one Take's. Rows without a stamp are a Take's
- *  only side by side. */
-const oneTake = (a: LogEntry, b: LogEntry, beside: boolean) =>
-  a.kind !== b.kind && !a.votes && !b.votes && a.press !== undefined && a.press === b.press && a.graphic === b.graphic && (a.press !== '' || beside);
+/** What `graphic` was last sent, from the lines older than `e`. */
+function sentBefore(list: LogEntry[], e: LogEntry): Record<string, number> {
+  const older = list.filter((line) => line.sent && line !== e && line.graphic === e.graphic && sentAt(line) < sentAt(e));
+  return Object.assign({}, ...older.sort((a, b) => sentAt(a) - sentAt(b)).map((line) => line.sent));
+}
+
+const counted = (list: LogEntry[], e: LogEntry): LogEntry => ({ ...e, text: updateText(e.sent ?? {}, sentBefore(list, e)) });
+
+/** The verbs that send data of their own ahead of themselves. */
+const CARRIES = new Set<LogEntry['kind']>(['play', 'event', 'snap']);
+
+/** Whether `update` is the data `verb` sent with it. Rows without a stamp are one press only as a
+ *  Take's, side by side. */
+const sentWith = (update: LogEntry, verb: LogEntry, beside: boolean) =>
+  update.kind === 'update' && !update.votes && CARRIES.has(verb.kind) && update.press !== undefined && update.press === verb.press
+  && update.graphic === verb.graphic && (update.press !== '' || (beside && verb.kind === 'play'));
+
+/** The server writes a correction in the statement of the update it corrects (migration 0125). */
+const CORRECTION_MS = 50;
+const correctedBy = (line: LogEntry | undefined, e: LogEntry): boolean =>
+  !!line && !!e.corrects && line.kind === 'update' && !!line.press && line.graphic === e.graphic
+  && Math.abs(Date.parse(e.at ?? '') - Date.parse(line.at ?? '')) <= CORRECTION_MS
+  && Object.keys(e.sent ?? {}).every((key) => line.sent?.[key] !== undefined);
+
+/** The newest lines, with what the dropped ones sent kept on their graphic's oldest line left: a
+ *  busy feed must not cost an Update its count. */
+function capped(list: LogEntry[]): LogEntry[] {
+  if (list.length <= LOG_LIMIT) return list;
+  const kept = list.slice(0, LOG_LIMIT);
+  for (const dropped of list.slice(LOG_LIMIT)) {
+    if (!dropped.sent) continue;
+    let at = kept.length - 1;
+    while (at >= 0 && !(kept[at].sent && kept[at].graphic === dropped.graphic)) at -= 1;
+    if (at >= 0) kept[at] = { ...kept[at], sent: { ...dropped.sent, ...kept[at].sent } };
+  }
+  return kept;
+}
 
 /** Whether `e` is a vote row already folded into `line`. */
 const foldedInto = (line: LogEntry, e: LogEntry) =>
@@ -194,24 +231,35 @@ const foldedInto = (line: LogEntry, e: LogEntry) =>
  *  time and the top; only that round's updates of other graphics may stand between. A row older than the line (a refill after a gap) is a line of its own, as any late row
  *  is, so it never folds across a press between.
  *
- *  A Take's data row takes no line: the Take sends it, and nobody pressed Update. */
+ *  The data a Take or a button sends with it takes no line, for nobody pressed Update; nor does the
+ *  server's correction of an update. */
 export function appendLogEntries(current: LogEntry[], incoming: LogEntry[]): LogEntry[] {
   if (incoming.length === 0) return current;
-  const seen = new Set(current.flatMap((e) => (e.took === undefined ? [e.id] : [e.id, e.took])));
+  const seen = new Set(current.flatMap((e) => [e.id, ...(e.took ?? [])]));
   const fresh = incoming.filter((e) => !seen.has(e.id) && !(e.votes && e.id > 0 && current.some((line) => foldedInto(line, e))));
   if (fresh.length === 0) return current;
   let list = current;
   for (let e of fresh) {
-    if (e.kind === 'update' || e.kind === 'play') {
-      const pair = list.find((line, i) => (line.kind === 'update' || line.kind === 'play') && line.took === undefined && oneTake(line, e, i === 0 && e.kind === 'play'));
-      if (pair && e.kind === 'update') {
-        list = list.map((line) => (line === pair ? { ...line, sent: e.sent, took: e.id } : line));
+    if (e.kind === 'update' && !e.votes) {
+      const update = e;
+      const verb = list.find((line) => sentWith(update, line, false));
+      if (verb) {
+        list = list.map((line) => (line === verb ? { ...line, sent: { ...update.sent, ...line.sent }, took: [...(line.took ?? []), update.id] } : line));
         continue;
       }
-      if (pair) {
-        list = list.filter((line) => line !== pair);
-        e = { ...e, sent: pair.sent, took: pair.id };
-      } else if (e.kind === 'update' && !e.votes && e.sent) e = { ...e, text: updateText(e.sent, sentBefore(list, e)) };
+      const sent = list[0];
+      if (correctedBy(sent, update)) {
+        list = [counted(list.slice(1), { ...sent, sent: { ...sent.sent, ...update.sent }, took: [sent.id, update.id] }), ...list.slice(1)];
+        continue;
+      }
+      e = counted(list, update);
+    } else if (CARRIES.has(e.kind)) {
+      const verb = e;
+      const update = list.find((line, i) => sentWith(line, verb, i === 0));
+      if (update) {
+        list = list.filter((line) => line !== update);
+        e = { ...verb, sent: { ...update.sent, ...verb.sent }, took: update.took ?? [update.id] };
+      }
     }
     const head = list[0];
     // A page's own lines (negative ids, the newest lowest) come in order; log rows by id.
@@ -223,7 +271,7 @@ export function appendLogEntries(current: LogEntry[], incoming: LogEntry[]): Log
       list = [{ ...e, text: voteText(votes), votes, from: line.from, sent: { ...line.sent, ...e.sent } }, ...list.filter((l) => l !== line)];
     } else list = [e.votes ? { ...e, from: e.id } : e, ...list];
   }
-  return list.slice(0, LOG_LIMIT);
+  return capped(list);
 }
 
 /** The clock an operator reads: local wall time, seconds included, because the question is

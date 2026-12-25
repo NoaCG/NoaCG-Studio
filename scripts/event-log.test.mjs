@@ -119,3 +119,33 @@ test('an Update says how many values changed, not how many were sent', () => {
   // Opened in the middle of a show: what was there before is not known, and no count is made up.
   assert.equal(appendLogEntries([], [update(20, { f1: 'a', f2: 'b' })])[0].text, 'Updated');
 });
+
+test('the server’s correction of a Take or an Update takes no line, and is what the next Update is held against', () => {
+  const [data, play, cue] = take(1, { n: 'a', s: '1' });
+  const fixed = (id, s) => row(id, 'Board', { t: 'update', data: { s }, src: 'operator' }, 1);
+  const rows = [data, fixed(1.5, '2'), play, cue];
+  let log = appendLogEntries([], rows);
+  assert.deepEqual(texts(log), ['Took “Vote”', 'Played in']);
+  assert.equal(appendLogEntries(log, rows), log);
+  log = appendLogEntries(log, [update(10, { n: 'b', s: '2' })]);
+  assert.equal(log[0].text, 'Updated 1 field');
+  // A feed's row between a Take's rows is newer than the Take's data.
+  const [d, p, c] = take(20, { n: 'b', s: '2' });
+  log = appendLogEntries(log, [d, row(20.5, 'Board', { t: 'update', data: { s: '3' }, src: 'api' }), p, c, update(30, { n: 'b', s: '3' })]);
+  assert.equal(log[0].text, 'Updated, nothing changed');
+});
+
+test('a vote board’s figures sent with its button are the button’s; an unstamped Update before a button keeps its line', () => {
+  const press = snd(50);
+  const log = appendLogEntries([], [row(1, 'Board', { t: 'update', data: { f1: '3' }, ...press }), row(2, 'Board', { t: 'event', event: 'close', ...press })]);
+  assert.deepEqual(texts(log), ['Pressed “close”']);
+  const own = [row(1, 'Board', { t: 'update', data: { f1: '3' } }), row(2, 'Board', { t: 'event', event: 'close' })].map((e) => ({ ...e, id: -e.id }));
+  assert.deepEqual(texts(appendLogEntries([], own)), ['Pressed “close”', 'Updated 1 field']);
+});
+
+test('a busy feed does not cost an Update its count', () => {
+  let log = appendLogEntries([], take(1, { n: 'a', s: '0' }));
+  for (let id = 10; id < 400; id += 1) log = appendLogEntries(log, [row(id, 'Board', { t: 'update', data: { s: String(id) }, src: 'api' }, 1)]);
+  assert.equal(log.length, 200);
+  assert.equal(appendLogEntries(log, [update(500, { n: 'b', s: '399' })])[0].text, 'Updated 1 field');
+});
