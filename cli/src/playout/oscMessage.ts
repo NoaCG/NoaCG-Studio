@@ -21,8 +21,11 @@ export const OSC_BURST = 20;
 export const OSC_PER_SECOND = 10;
 
 export class OscError extends Error {
-  constructor(message: string, readonly code: 'usage' | 'refused' | 'unreachable' | 'uncertain') {
+  readonly code: 'usage' | 'refused' | 'unreachable' | 'uncertain';
+
+  constructor(message: string, code: OscError['code']) {
     super(message);
+    this.code = code;
   }
 }
 
@@ -176,8 +179,10 @@ export function readOscRequest(body: Record<string, unknown>): OscRequest {
 export class SendBucket {
   private tokens = OSC_BURST;
   private filled: number;
+  private readonly now: () => number;
 
-  constructor(private readonly now: () => number) {
+  constructor(now: () => number) {
+    this.now = now;
     this.filled = now();
   }
 
@@ -196,8 +201,13 @@ export class SendBucket {
  *  answers the first outcome without sending, and the shared bucket refuses a flood. */
 export class SendGate<O extends object> {
   private readonly seen = new Map<string, { at: number; outcome: Promise<O> }>();
+  private readonly now: () => number;
+  private readonly bucket: SendBucket;
 
-  constructor(private readonly now: () => number, private readonly bucket: SendBucket) {}
+  constructor(now: () => number, bucket: SendBucket) {
+    this.now = now;
+    this.bucket = bucket;
+  }
 
   /** Run `work` for this send id, or answer the first outcome that carried it (`repeat`). A press
    *  refused for the rate (`flooded`) is not remembered, so it may be pressed again. */
@@ -223,8 +233,10 @@ export class SendGate<O extends object> {
 export class OscSending {
   private readonly io: OscIo;
   private readonly gate: SendGate<OscOutcome>;
+  private readonly allowPublic: boolean;
 
-  constructor(private readonly allowPublic: boolean, io: OscIo, bucket?: SendBucket) {
+  constructor(allowPublic: boolean, io: OscIo, bucket?: SendBucket) {
+    this.allowPublic = allowPublic;
     this.io = io;
     this.gate = new SendGate(this.io.now, bucket ?? new SendBucket(this.io.now));
   }

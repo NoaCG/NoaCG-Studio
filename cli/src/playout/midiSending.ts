@@ -20,8 +20,10 @@ export type MidiOutcome = { ok: true; value: { to: string; bytes: number } } | {
 
 export class MidiSending {
   private readonly gate: SendGate<MidiOutcome>;
+  private readonly driver: MidiDriver;
 
-  constructor(private readonly driver: MidiDriver, bucket?: SendBucket) {
+  constructor(driver: MidiDriver, bucket?: SendBucket) {
+    this.driver = driver;
     this.gate = new SendGate(Date.now, bucket ?? new SendBucket(Date.now));
   }
 

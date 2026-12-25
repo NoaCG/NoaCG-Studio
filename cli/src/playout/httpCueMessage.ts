@@ -17,10 +17,15 @@ export const HTTP_LOOKUP_MS = 1500;
 const CLOUD_METADATA = new Set(['169.254.169.254', '169.254.169.123', '169.254.170.2', '100.100.100.200']);
 
 export class HttpCueError extends Error {
-  /** `answered`: the device's own status line, when it received the request and answered other
-   *  than 2xx. The request arrived, so the operator reads it as the device's answer, not "not sent". */
-  constructor(message: string, readonly code: 'usage' | 'refused' | 'unreachable' | 'uncertain', readonly answered?: string) {
+  readonly code: 'usage' | 'refused' | 'unreachable' | 'uncertain';
+  /** The device's own status line, when it received the request and answered other than 2xx. The
+   *  request arrived, so the operator reads it as the device's answer, not "not sent". */
+  readonly answered?: string;
+
+  constructor(message: string, code: HttpCueError['code'], answered?: string) {
     super(message);
+    this.code = code;
+    this.answered = answered;
   }
 }
 
@@ -104,9 +109,11 @@ export function bodyType(body: string): string {
 export class HttpCueSending {
   private readonly io: HttpCueIo;
   private readonly gate: SendGate<HttpCueOutcome>;
+  private readonly allowPublic: boolean;
 
   /** `bucket` is the OSC sender's, so the two kinds share one flood limit. */
-  constructor(private readonly allowPublic: boolean, io: HttpCueIo, bucket?: SendBucket) {
+  constructor(allowPublic: boolean, io: HttpCueIo, bucket?: SendBucket) {
+    this.allowPublic = allowPublic;
     this.io = io;
     this.gate = new SendGate(this.io.now, bucket ?? new SendBucket(this.io.now));
   }

@@ -323,9 +323,9 @@ export async function fakeCasparServer(options = {}) {
         return `201 CALL OK\r\n${args[1].text}\r\n`;
       }
       case 'CG': {
-        const sub = args[1]?.text.toUpperCase();
+        const sub = args[0]?.text.toUpperCase();
         if (sub === 'ADD') {
-          const name = args[3]?.text ?? '';
+          const name = args[2]?.text ?? '';
           if (templates.length && !templates.some((t) => t.toUpperCase() === name.toUpperCase())) return reply.notFound(cmd);
           l.foreground = { producer: 'html', file: name, start: 0, length: Infinity, loop: false, loadedAt: now, startedAt: now, pausedAt: null, playedAt: now };
           return reply.ok(cmd);
