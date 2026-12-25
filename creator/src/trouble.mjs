@@ -5,18 +5,22 @@ const NAMED = {
   authentication_failed: 'sign-in', oauth_org_not_allowed: 'sign-in', unauthorized: 'sign-in',
   billing_error: 'limit', account_on_hold: 'limit', rate_limit: 'busy', usageLimitExceeded: 'limit', rateLimitExceeded: 'busy',
   overloaded: 'busy', server_error: 'busy', serverOverloaded: 'busy', internalServerError: 'busy',
-  contextWindowExceeded: 'long', httpConnectionFailed: 'offline', responseStreamConnectionFailed: 'offline',
+  contextWindowExceeded: 'long', httpConnectionFailed: 'offline', responseStreamConnectionFailed: 'offline', responseStreamDisconnected: 'offline',
 };
 /** ACP's own numbers: sign in first, and the one that both adapters use for a used up plan. */
 const CODES = { [-32000]: 'sign-in', [-32003]: 'limit' };
 const LIMIT = /usage limit|out of credit|credit balance|quota|billing|hit your (session|weekly|\w+) limit/i;
+const OFFLINE = /ECONN(RE|ABORTED)|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|fetch failed|network (error|is unreachable)|socket hang up|connection (error|dropped|refused|reset|closed)|unable to connect|stream disconnected|error sending request|no internet/i;
 const WORDS = [
   [/ENOSPC|EDQUOT|no space left on|not enough space on the disk|disk (is )?full/i, 'disk'],
   [LIMIT, 'limit'],
   [/not (logged|signed) in|log ?in again|sign ?in|authenticat|subscription sign-in|\/login/i, 'sign-in'],
   [/prompt is too long|context (length|window)/i, 'long'],
   [/overloaded|rate.?limit|too many requests|\b(HTTP(\/[\d.]+)?|status( code)?|API error)\W{0,3}(429|5\d\d)\b/i, 'busy'],
-  [/ECONNRE|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|fetch failed|network error|socket hang up/i, 'offline'],
+  [OFFLINE, 'offline'],
+  // Creator's own words, of src/session.mjs.
+  [/ took longer than \d+ seconds/, 'slow'],
+  [/ stopped \((code \d+|SIG\w+|E[A-Z]+)\)/, 'gone'],
 ];
 const FULL = 'The disk of this computer is full, so nothing can be saved. Make room on it, then try again.';
 const PLAIN = {
@@ -25,7 +29,9 @@ const PLAIN = {
   long: (name) => `This conversation has become too long for ${name}. Start a new one. The graphics stay.`,
   busy: (name) => `${name} is too busy at the moment. Try again in a minute.`,
   disk: () => FULL,
-  offline: (name) => `${name} cannot reach its servers. Check the internet connection.`,
+  offline: (name) => `${name} cannot reach its servers. Check the internet connection, then try again.`,
+  slow: (name) => `${name} did not answer. Check the internet connection, then try again.`,
+  gone: (name) => `The program of ${name} ended by itself. Try again, and it starts once more.`,
 };
 
 /** What the computer refused, in plain words. Everything else has its own words already. */
@@ -35,14 +41,14 @@ export function inWords(error) {
   return error.message;
 }
 
-/** @returns {{ kind: 'limit'|'sign-in'|'long'|'busy'|'offline'|'disk'|null, text: string, details: string }} */
+/** @returns {{ kind: 'limit'|'sign-in'|'long'|'busy'|'offline'|'slow'|'gone'|'disk'|null, text: string, details: string }} */
 export function plainly(name, error) {
   if (error.plain) return error.plain;
   const data = error.data ?? {};
   const info = data.codexErrorInfo;
   const said = [error.message, typeof data === 'string' ? data : data.details ?? data.message, error.detail].filter(Boolean).join('\n');
-  // A used up plan also comes under the name of a short rush. Then only its words tell.
-  const kind = CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
+  // A used up plan and a lost connection also come under the name of a short rush. Then only their words tell.
+  const kind = CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
   return { kind, text: kind ? PLAIN[kind](name, said) : inWords(error), details: kind ? said : error.detail ?? '' };
 }
 

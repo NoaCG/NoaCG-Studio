@@ -250,7 +250,11 @@ function drawState() {
   const now = by('now');
   now.hidden = !WORKING[view.state];
   now.className = 'now';
-  now.textContent = now.hidden ? '' : `${agentName(view.agent)}: ${((view.state === 'working' && view.doing) || WORKING[view.state]).toLowerCase()}`;
+  const minutes = view.quiet ? Math.floor((Date.now() - view.quiet) / 60_000) : 0;
+  const doing = view.state !== 'checking' && !navigator.onLine ? 'waits for the internet connection'
+    : minutes >= 2 ? `nothing heard for ${minutes} minutes. It can be thinking, or its connection is lost`
+      : ((view.state === 'working' && view.doing) || WORKING[view.state]).toLowerCase();
+  now.textContent = now.hidden ? '' : `${agentName(view.agent)}: ${doing}`;
   by('state').hidden = !text;
   by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
   by('starts').hidden = view.state !== 'idle';
@@ -258,6 +262,10 @@ function drawState() {
   by('state').className = how ?? '';
   by('state').replaceChildren(...({ good: [icon(CHECK)], bad: [icon(WARN)], ask: [icon(NOTE)] }[how] ?? []), text ?? '');
 }
+
+// A lost connection tells nothing, so this looks by itself.
+setInterval(() => { if (view) drawState(); }, 10_000);
+for (const change of ['online', 'offline']) addEventListener(change, () => { if (view) drawState(); });
 
 /** What an agent does in a project that is not on the screen. */
 const WORK = { working: ['now', 'Working'], waiting: ['ask', 'Waits for your answer'], done: ['good', 'Done'], failed: ['bad', 'Not finished'] };

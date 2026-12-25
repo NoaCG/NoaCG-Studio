@@ -551,3 +551,21 @@ test('what an agent did before a power cut is there again, with its step and its
   assert.equal((await bench.view()).entries.filter(({ end }) => end === 'interrupted').length, 1);
   await cut.end();
 });
+
+test('an agent that tells nothing is seen, unless one of its steps still runs', async () => {
+  await open();
+  assert.equal((await bench.view()).quiet, null);
+  const silent = bench.send('Explain in about 10 words');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  const since = (await bench.view()).quiet;
+  assert.ok(since > Date.now() - 5000);
+  await wait(100);
+  assert.equal((await bench.view()).quiet, since);
+  await bench.stop();
+  await silent;
+  const busy = bench.send('Work without a word');
+  await until(() => fs.existsSync(path.join(project, 'second', 'index.html')));
+  await until(async () => (await bench.view()).quiet === null);
+  await bench.stop();
+  await busy;
+});

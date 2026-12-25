@@ -104,6 +104,7 @@ export class Conversation {
   /** What the agent does now, in a few words, or null. */
   doing = null;
   entries = [];
+  #heard = 0;
   #session = null;
   #agent = null;
   #questions = [];
@@ -163,6 +164,10 @@ export class Conversation {
     // What was interrupted is known only this once.
     void this.#save().catch(() => {});
   }
+
+  /** Since when a working agent told nothing at all, or null while one of its steps runs. Its connection
+   *  can be lost: it tries again for minutes, without a word about it. */
+  get quiet() { return this.state === 'working' && !this.#session?.running ? this.#heard : null; }
 
   /** The questions that are open now. */
   get waiting() { return this.#questions.map(({ entry }) => entry); }
@@ -472,6 +477,7 @@ export class Conversation {
   }
 
   #hear(agent, event) {
+    this.#heard = Date.now();
     if (event.type === 'text') {
       this.#silent = false;
       this.doing = null;
@@ -567,6 +573,7 @@ export class Conversation {
   }
 
   #set(state) {
+    this.#heard = Date.now();
     this.state = state;
     if (state !== 'waiting' && state !== 'working') this.doing = null;
     this.onChange();

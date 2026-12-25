@@ -45,6 +45,13 @@ test('faults are told in plain words, whichever way an agent names them', () => 
   assert.equal(kind({ code: -32003, message: 'x' }), 'limit');
   assert.equal(kind({ code: -32000, message: 'Authentication required' }), 'sign-in');
   assert.equal(kind({ message: 'x', data: { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } } } }), 'offline');
+  // As Claude Code names a connection that is cut in the middle of an answer.
+  assert.equal(kind({ message: 'Internal error: API Error: Connection dropped (ECONNRESET).', data: { errorKind: 'server_error' } }), 'offline');
+  assert.equal(kind({ message: 'x', data: { errorKind: 'server_error' } }), 'busy');
+  assert.equal(kind({ message: 'Codex: session/new took longer than 120 seconds' }), 'slow');
+  assert.equal(kind({ message: 'Codex stopped (code 1)' }), 'gone');
+  assert.equal(kind({ message: 'Codex stopped (code 1)', detail: 'Error: not signed in' }), 'sign-in');
+  assert.equal(kind({ message: 'write ENOSPC' }), 'disk');
   assert.equal(kind({ message: 'API Error: 529 overloaded' }), 'busy');
   assert.equal(kind({ message: 'HTTP 503' }), 'busy');
   assert.equal(kind({ message: 'The agent ended', detail: 'at run (index.js:512:7)' }), null);

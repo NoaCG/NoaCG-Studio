@@ -215,6 +215,9 @@ export class AgentSession {
   /** Whether a NoaCG command of this turn is still running. It writes files of its own. */
   get checking() { return [...this.#calls.values()].some((call) => call.byNoacg && !call.done && call.turn === this.#turns); }
 
+  /** Whether any step of this turn is still running. A long one tells nothing meanwhile. */
+  get running() { return [...this.#calls.values()].some((call) => call.begun && !call.done && call.turn === this.#turns); }
+
   /** Where the agent's own image model puts the pictures of this conversation, or null. */
   get pictures() {
     const all = this.agent.pictures?.(process.env);

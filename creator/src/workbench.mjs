@@ -97,6 +97,7 @@ export class Workbench {
       // A moment before and after the agent's own work, nothing else can begin yet.
       state: open?.sending && talk.state === 'idle' ? 'working' : talk?.state ?? null,
       doing: talk?.doing ?? null,
+      quiet: talk?.quiet ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
       graphics: stage?.graphics ?? [],
