@@ -1418,6 +1418,9 @@ async function boot(): Promise<void> {
   const unreportedRun = new Set<string>();
   /** Graphics shown late without their entrance in the last minute: the page's panel names them. */
   const lateNotes = new Map<string, { ms: number; until: number }>();
+  /** Graphics released late and still hidden: they stay `late` in the report until they show, because
+   *  a page may keep its light green over a `placing` wait (#4447). */
+  const releasedLate = new Set<string>();
   const heldCount = () => {
     let n = 0;
     holds.forEach((hold) => (n += hold.rows.length));
@@ -1511,6 +1514,7 @@ async function boot(): Promise<void> {
     if (mode === 'late') {
       stage.hide(graphic, true);
       bootHidden.add(graphic);
+      if (!isCancelled(hold.rows)) releasedLate.add(graphic);
       // Its flag hides this frame now.
       flagWithoutFrame.delete(graphic);
       const take = hold.rows.filter((row) => isTake(row.msg.t)).pop();
@@ -1538,6 +1542,7 @@ async function boot(): Promise<void> {
       }
     } finally {
       bootHidden.delete(graphic);
+      releasedLate.delete(graphic);
       flagWithoutFrame.delete(graphic);
       stage.hide(graphic, false);
       // While the whole stage is still off air for the boot, the reveal counts it (`revealBoot`).
@@ -1728,6 +1733,7 @@ async function boot(): Promise<void> {
   const runHeld = (): RunReport => {
     const now = Date.now();
     const h: Record<string, HeldEntry> = {};
+    const unsettledKind = (graphic: string) => (releasedLate.has(graphic) ? 'late' : 'placing');
     holds.forEach((hold, graphic) => {
       h[graphic] = [hold.from, heldLate(hold.rows, now) ? 'late' : 'loading'];
     });
@@ -1739,12 +1745,12 @@ async function boot(): Promise<void> {
     });
     for (const graphic of stage.graphics.concat([...packages])) {
       const waiting = stage.waitingFor(graphic);
-      if (waiting !== null && !h[graphic]) h[graphic] = [waiting, 'placing'];
+      if (waiting !== null && !h[graphic]) h[graphic] = [waiting, unsettledKind(graphic)];
     }
     // Replayed off air by a restart: run only once it is back on air (G2 section 4, #2604).
     offAirFrom.forEach((from, graphic) => {
       const held = h[graphic];
-      if (!held) h[graphic] = [from, 'placing'];
+      if (!held) h[graphic] = [from, unsettledKind(graphic)];
       else if (from < held[0]) h[graphic] = [from, held[1], held[2]].filter((x) => x !== undefined) as HeldEntry;
     });
     // Work owed from before a republish reads from 0 in the new log until it settles (G2 section 4).
