@@ -19,6 +19,7 @@
 # relay-log.previous.jsonl and the graphics start clean. The log file's modified time says when a
 # relay last ran: a running relay renews it at least every minute.
 # relay-port.txt holds the port, so a second start opens the relay that is already running.
+# Only this computer is answered, and only this package's own pages may send: see Handler.allowed.
 
 import hashlib
 import http.client
@@ -163,7 +164,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def allowed(self):
+        """Only this computer connects: the socket listens on the loopback address alone. The name
+        in the request must be this computer's too, or another website could point its own name
+        here. A page of another website sends its own address as the Origin, and may not press
+        anything."""
+        host = self.headers.get('Host') or ''
+        if host.rsplit(':', 1)[0].lower() not in ('localhost', '127.0.0.1'):
+            return False
+        origin = self.headers.get('Origin')
+        return self.command != 'POST' or not origin or origin.lower() == 'http://' + host.lower()
+
+    def refuse(self):
+        return self.send_json({'error': 'only for this computer'}, 403)
+
     def do_GET(self):
+        if not self.allowed():
+            return self.refuse()
         url = urlparse(self.path)
         if url.path == '/relay/ping':
             return self.send_json({'ok': True, 'v': 1, 'head': HEAD, 'log': log_id(), 'folder': FOLDER})
@@ -198,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         # Read even when it is refused: left behind, it would be taken for the next request.
         body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        if not self.allowed():
+            return self.refuse()
         if url.path != '/relay/send':
             return self.send_json({'error': 'not found'}, 404)
         try:

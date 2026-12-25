@@ -3,7 +3,8 @@ on: { push: { branches: ['trial/launcher-ps51'] } }
 permissions: { contents: read }
 jobs:
   t:
-    runs-on: windows-latest
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025], v: [before, fixed] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -11,30 +12,21 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           $d = Join-Path $env:RUNNER_TEMP 'pkg'; New-Item -ItemType Directory $d | Out-Null
-          Copy-Item src/export/local-relay/relay.ps1 $d
-          'x' | Set-Content "$d/test.html"
+          Copy-Item "${{ matrix.v }}.ps1" "$d\relay.ps1"
           $p = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$d\relay.ps1",'-Port','8787'
           Start-Sleep 8
-          "ps $($PSVersionTable.PSVersion)"
-          Get-NetTCPConnection -State Listen -LocalPort 8787 | Select-Object LocalAddress,OwningProcess | Format-Table | Out-String
           $ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress
           function T($n, $a) { "$n $(& curl.exe -s -o NUL -w '%{http_code}' -m 5 @a)" }
           T 'a1' @('http://localhost:8787/relay/head')
-          T 'a2' @('http://127.0.0.1:8787/relay/head')
-          T 'a3' @("http://${ip}:8787/relay/head")
+          T 'a2' @('-4','http://localhost:8787/relay/head')
           T 'a4' @('-H','Host: localhost:8787',"http://${ip}:8787/relay/head")
-          T 'a5' @('-H','Host: localhost:8787','-H','Origin: https://example.com','-H','Content-Type: text/plain','-d','{\"graphic\":\"x\",\"msg\":{\"t\":\"none\"}}','http://localhost:8787/relay/send')
-          Get-NetFirewallProfile | Select-Object Name,Enabled,DefaultInboundAction | Format-Table | Out-String
-          docker version --format '{{.Server.Os}} {{.Server.KernelVersion}}'
-          $img = 'mcr.microsoft.com/windows/nanoserver:ltsc2025'
+          T 'a5' @('-H','Origin: https://example.com','-d','{\"graphic\":\"x\",\"msg\":{\"t\":\"none\"}}','http://localhost:8787/relay/send')
+          $img = if ('${{ matrix.os }}' -eq 'windows-2022') { 'mcr.microsoft.com/windows/nanoserver:ltsc2022' } else { 'mcr.microsoft.com/windows/nanoserver:ltsc2025' }
           docker pull -q $img
           $gw = (docker network inspect nat --format '{{(index .IPAM.Config 0).Gateway}}')
-          "gw $gw"
-          function C($n) { "$n $(docker run --rm $img curl.exe -s -o NUL -w '%{http_code}' -m 6 -H 'Host: localhost:8787' "http://${gw}:8787/relay/head")" }
-          C 'b1'
-          Set-NetFirewallProfile -All -Enabled True -DefaultInboundAction Block
-          C 'b2'
           New-NetFirewallRule -DisplayName t8787 -Direction Inbound -Protocol TCP -LocalPort 8787 -Action Allow | Out-Null
-          C 'b3'
+          docker run --rm $img curl.exe -s -i -m 6 -H 'Host: localhost:8787' "http://${gw}:8787/relay/head"
           Stop-Process $p
           exit 0
+      - if: matrix.v == 'fixed'
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run test:local-relay

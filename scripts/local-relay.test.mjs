@@ -6,7 +6,7 @@
 // Both are spawned for real against a temp package dir and must answer identically:
 // ping/head/log/send, ordered monotonic ids, batch sends, stream defaulting, static files
 // with a traversal guard, persistence across a relay restart (relay-log.jsonl), and a clean start
-// when the relay was off for two hours.
+// when the relay was off for two hours. Another computer and another website get nothing.
 // A second test per implementation runs the overlay's real relay block (localReceiver.ts) in
 // several pages at once against it, starting from a long log, and counts every press.
 //
@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, existsSync, readFileSync, statSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -108,11 +108,34 @@ async function runConformance(kind, basePort) {
     });
     assert.notEqual(outside, 200);
 
+    // Only this computer: its own network address gets nothing, whatever name the request carries.
+    const ask = (host, headers, body) => new Promise((resolve) => {
+      const req = http.request({ host, port, path: body ? '/relay/send' : '/relay/log?after=0', method: body ? 'POST' : 'GET', headers, timeout: 4000 },
+        (r) => { r.resume(); resolve(r.statusCode); });
+      req.on('timeout', () => req.destroy()).on('error', () => resolve(0));
+      req.end(body);
+    });
+    const press = JSON.stringify({ graphic: 'Strap', msg: { t: 'play' } });
+    const own = { Host: `localhost:${port}` };
+    const network = Object.values(networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
+    if (network) {
+      assert.ok([0, 403].includes(await ask(network, own)), `${kind}: reading from the network address`);
+      assert.ok([0, 403].includes(await ask(network, own, press)), `${kind}: sending to the network address`);
+    }
+    // Another website open in the browser here: under a name of its own that leads to this computer,
+    // and as a page that sends across to it.
+    assert.ok([400, 403].includes(await ask('localhost', { Host: `example.com:${port}` })), `${kind}: another name`);
+    for (const Origin of ['https://example.com', `http://localhost:${port + 1}`, 'null']) {
+      assert.equal(await ask('localhost', { ...own, Origin }, press), 403, `${kind}: a press from ${Origin}`);
+    }
+    assert.equal((await fetchJson(`${base}/relay/ping`)).body.head, 0, `${kind}: nothing refused reached the log`);
+
     // Sends append ordered rows; a batch keeps order; stream defaults to program.
     const sentFrom = Date.now();
     const one = await fetchJson(`${base}/relay/send`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // As the package's own pages send it.
+      headers: { 'Content-Type': 'application/json', Origin: base },
       body: JSON.stringify({ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Anna' } } }),
     });
     assert.equal(one.body.head, 1);
