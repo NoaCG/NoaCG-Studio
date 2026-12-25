@@ -923,7 +923,7 @@ busiest minute of 24 December was 5 a second.
 
 | surface | Realtime connections | requests |
 |---|---|---|
-| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192) |
+| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192), 18.5 in a production that does not use the audience (`src/components/home/useAudienceInbox.ts`) |
 | `/output` | 1 | 5 a minute, and 1 per Take or Out |
 | phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 3 a minute while nothing is asked, 12 while a question is live and for 5 minutes after (`JOIN_POLL`, `src/audience/joinSurface.ts`), paused while hidden |
 
@@ -931,7 +931,7 @@ What that carries, a press every 10 s in each show:
 
 | each show has | requests/s per show | held on the local copy | plan for production |
 |---|---|---|---|
-| 2 operator pages, 1 output, no phones | 1.0 | 600 shows | about 300 shows |
+| 2 operator pages, 1 output, no phones | 0.9 | 800 shows | about 400 shows |
 | the same and 30 phones, nothing asked | 2.5 | 300 shows | about 150 shows, 4,500 phones |
 | the same and 30 phones, a question live | 7.0 | 100 shows | about 50 shows, 1,500 phones |
 | 5 operator pages, 2 outputs, 20 phones, a question live | 6.3 | 100 shows | about 50 shows |

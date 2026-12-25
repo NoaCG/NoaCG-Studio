@@ -201,8 +201,8 @@ import ProductionDataWorkspace from './ProductionDataWorkspace';
 import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
 import ProductionHostWorkspace from './ProductionHostWorkspace';
-import { pollFieldMap, resultFigureFields } from '../../control/resultStaging';
-import { useAudienceInbox, useMessagesBackend } from './useAudienceInbox';
+import { resultFigureFields } from '../../control/resultStaging';
+import { hasAudienceGraphic, useAudienceInbox, useMessagesBackend } from './useAudienceInbox';
 import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
@@ -3974,7 +3974,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     looks: !sub,
   });
   const [agentsOpen, setAgentsOpen] = useState(false);
-  const audienceInbox = useAudienceInbox(show);
+  const audienceInbox = useAudienceInbox(show, sub === 'audience');
   // While answering, the panel also hears the timing part, after the whole fold: a reading moves
   // timing and then ownership, and a state pairing the two halves must never go out. What moves
   // with time alone (a counted clip reaching its end, a count turning estimated) is caught by the
@@ -6097,9 +6097,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     audience:
       audienceInbox.any ||
       show.pollLiveFigures === true ||
-      show.graphics.some(
-        (g) => g.template.type === 'audience' || g.template.type === 'poll' || pollFieldMap(g.template.fields ?? []) !== null,
-      ),
+      hasAudienceGraphic(show),
     // The Host tab, once it has been opened on this production (Show.hostPage).
     host: show.hostPage === true,
     waiting: audienceInbox.waiting,
