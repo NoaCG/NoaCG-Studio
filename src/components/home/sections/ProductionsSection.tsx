@@ -243,7 +243,7 @@ export default function ProductionsSection({
   const [stopError, setStopError] = useState<{ id: string; message: string } | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
   /** "Stop anyway" (#4387): what the server said at the press, put to the person before it stops. */
-  const [stopAsk, setStopAsk] = useState<{ id: string; message: string; onAir: 'nothing' | 'unknown' } | null>(null);
+  const [stopAsk, setStopAsk] = useState<{ id: string; message: string } | null>(null);
   const publishedKey = productions.filter((p) => p.hostedSlug).map((p) => p.id).sort().join(',');
   const productionKey = productions.map((p) => p.id).sort().join(',');
   useEffect(() => {
@@ -262,16 +262,16 @@ export default function ProductionsSection({
     return () => { live = false; };
   }, [backendConfigured, user?.id, productionKey, publishedKey]);
   const isPublished = (r: Show) => (published ? published.has(r.id) : !!r.hostedSlug);
-  const stopPublishingPress = (r: Show, confirmed: 'nothing' | 'unknown' | null = null) => {
+  const stopPublishingPress = (r: Show, agreed: string | null = null) => {
     setStopError(null);
     setStopAsk(null);
     setStopping(r.id);
     void (async () => {
-      const outcome = await stopPublishing(r.id, confirmed)
+      const outcome = await stopPublishing(r.id, agreed)
         .catch(() => ({ kind: 'refused' as const, message: 'Could not reach the server. Try again.' }));
       if (outcome.kind !== 'stopped') {
         setStopping(null);
-        if (outcome.kind === 'ask') setStopAsk({ id: r.id, message: outcome.message, onAir: outcome.onAir });
+        if (outcome.kind === 'ask') setStopAsk({ id: r.id, message: outcome.message });
         else setStopError({ id: r.id, message: outcome.message });
         return;
       }
@@ -689,7 +689,7 @@ export default function ProductionsSection({
       {stopAsk?.id === r.id && (
         <div className="prod-card-stop" role="alert" data-testid="stop-publishing-ask">
           <p>{stopAsk.message}</p>
-          <button className="destructive" onClick={() => stopPublishingPress(r, stopAsk.onAir)} data-testid="stop-publishing-anyway">Stop anyway</button>
+          <button className="destructive" onClick={() => stopPublishingPress(r, stopAsk.message)} data-testid="stop-publishing-anyway">Stop anyway</button>
           <button onClick={() => setStopAsk(null)} data-testid="stop-publishing-cancel">Cancel</button>
         </div>
       )}

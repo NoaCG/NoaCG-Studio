@@ -64,13 +64,13 @@ const refused = (message: string): StopOutcome => ({ kind: 'refused', message })
  * links. `stopVerdict` (publishedUse.ts) holds the rule; every fact it judges is read from the
  * server at this press, the press of the confirmation included.
  *
- * `confirmed` is what the person was told and agreed to. When the server now says something else
- * (it could say then that nothing is on air, and cannot now), the question is put again.
+ * `agreed` is the question the person said yes to. When the server's answer now reads differently,
+ * the new question is put instead.
  *
  * The delete names the heartbeat it was decided on, so an output that reports after the read keeps
- * its publication. A Take pressed in that same round trip, with no output reporting, is not seen.
+ * its publication. A Take pressed after the reads began, with no output reporting, is not seen.
  */
-export async function stopPublishing(id: string, confirmed: 'nothing' | 'unknown' | null = null): Promise<StopOutcome> {
+export async function stopPublishing(id: string, agreed: string | null = null): Promise<StopOutcome> {
   const sb = await getSignedInSupabase();
   if (!sb) return refused('Sign in to stop publishing.');
   const found = await sb.from('control_shows').select('slug').eq('id', id).maybeSingle();
@@ -89,19 +89,19 @@ export async function stopPublishing(id: string, confirmed: 'nothing' | 'unknown
   const outputSeenAt = (seen.data as { output_seen_at: string | null }).output_seen_at;
   const at = clock.error ? undefined : (clock.data as { at?: unknown } | null)?.at;
   const verdict = stopVerdict(
-    { outputSeenAt, onAir: state.error ? 'unknown' : onAirFrom(state.data), serverNow: typeof at === 'number' ? at : null },
+    { outputSeenAt, onAir: state.error ? null : onAirFrom(state.data), serverNow: typeof at === 'number' ? at : null },
     Date.now(),
   );
   if (verdict.kind === 'refused') return verdict;
-  // Told "could not check" covers "nothing on air"; the other way round it does not.
-  if (verdict.kind === 'ask' && confirmed !== verdict.onAir && confirmed !== 'unknown') return verdict;
+  if (verdict.kind === 'ask' && verdict.message !== agreed) return verdict;
   const gone = sb.from('control_shows').delete().eq('id', id);
   const { data, error } = await (outputSeenAt === null ? gone.is('output_seen_at', null) : gone.eq('output_seen_at', outputSeenAt)).select('id');
   if (error) return refused('Could not stop publishing. Try again.');
   if (!Array.isArray(data) || !data.length) {
     const after = await sb.from('control_shows').select('output_seen_at').eq('id', id).maybeSingle();
-    if (!after.error && !after.data) return { kind: 'stopped' };
-    if (after.data && (after.data as { output_seen_at: string | null }).output_seen_at !== outputSeenAt) {
+    if (after.error) return refused('Could not reach the server. Try again.');
+    if (!after.data) return { kind: 'stopped' };
+    if ((after.data as { output_seen_at: string | null }).output_seen_at !== outputSeenAt) {
       return refused('An output reported just now, so it may be on air. Nothing was stopped.');
     }
     // Row level security deletes nothing it does not allow: in a team, only its owner may.

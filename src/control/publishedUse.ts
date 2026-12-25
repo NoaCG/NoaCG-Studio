@@ -14,7 +14,7 @@ import { readLiveCue } from './liveCue.ts';
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Unused this long, a published production gets its quiet mark. */
 export const UNUSED_DAYS = 30;
-/** With no report for this long, Stop publishing goes ahead without a question. */
+/** With no report for this long and nothing on air, Stop publishing goes ahead without a question. */
 export const ON_AIR_WINDOW_MS = DAY_MS;
 /** With no report for this long, no output is reporting. An output beats every minute, and only every
  *  5 minutes once it has had no command for a day (output/checkin.ts): at five minutes flat a
@@ -76,44 +76,59 @@ export function isUnused(last: string | null | undefined, now: number): boolean 
   return days !== null && days >= UNUSED_DAYS;
 }
 
-/** What the server says is on air: `unknown` when it could not be read. */
-export type OnAirSays = 'nothing' | 'something' | 'unknown';
-
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** What `control_show_resolve` answered, as one word. `live_cue` holds the cue on each
- *  layer of the output; `graphics` holds the heads, whose `on` also covers a graphic played with no
- *  cue. A shape this cannot read is `unknown`, never `nothing`. What plays on a CasparCG, vMix, OBS
- *  or OGraf server is not on the server's record at all, and stopping sends it nothing. */
-export function onAirFrom(answer: unknown): OnAirSays {
-  if (!isObject(answer)) return 'unknown';
-  const { live_cue: cue, graphics } = answer;
+/**
+ * The graphics on air as `control_show_resolve` answered, or null when that cannot be told.
+ * `live_cue` holds the cue on each layer of the output; `graphics` holds the heads, whose `on` also
+ * covers a graphic played with no cue. `live` holds the output's own reports: one for a graphic the
+ * heads say nothing about can be a picture kept up across a republish, which starts the heads
+ * empty, or only typed text, so it makes the answer null. So does any shape this cannot read.
+ * What plays on a CasparCG, vMix, OBS or OGraf server is not on this record at all, and stopping
+ * sends it nothing.
+ */
+export function onAirFrom(answer: unknown): string[] | null {
+  if (!isObject(answer)) return null;
+  const { live_cue: cue, graphics: heads, live } = answer;
   // An instance with no command sequence yet keeps no heads, and one with no cue taken sends null.
-  if (!isObject(graphics) || cue === undefined || (cue !== null && !isObject(cue))) return 'unknown';
-  if (isObject(cue) && typeof cue.v === 'number' && cue.v >= 2 && !isObject(cue.layers)) return 'unknown';
-  if (Object.values(graphics).some((g) => isObject(g) && g.on === true)) return 'something';
-  return Object.keys(readLiveCue(cue)).length ? 'something' : 'nothing';
+  if (!isObject(heads) || cue === undefined || (cue !== null && !isObject(cue))) return null;
+  if (isObject(cue) && typeof cue.v === 'number' && cue.v >= 2 && !isObject(cue.layers)) return null;
+  const said = (name: string): boolean | undefined => {
+    const head = heads[name];
+    return isObject(head) && typeof head.on === 'boolean' ? head.on : undefined;
+  };
+  const on = [...new Set([...Object.keys(readLiveCue(cue)), ...Object.keys(heads).filter((name) => said(name))])];
+  if (on.length) return on;
+  return isObject(live) && Object.keys(live).some((name) => said(name) === undefined) ? null : [];
 }
 
 /** What the server said at the press. */
 export interface StopFacts {
   outputSeenAt: string | null | undefined;
-  onAir: OnAirSays;
+  /** `onAirFrom`: the graphics on air, or null when that is not known. */
+  onAir: string[] | null;
   /** The server's clock, or null when it did not answer. The heartbeat is the server's time, so a
    *  silence of minutes is never judged by this computer's clock, which may be wrong. */
   serverNow: number | null;
 }
 
-export type StopVerdict =
-  | { kind: 'go' }
-  | { kind: 'refused'; message: string }
-  /** No output reports and nothing is known to be on air: the person decides. */
-  | { kind: 'ask'; onAir: 'nothing' | 'unknown'; message: string };
+/** `ask`: the person decides, on what `message` says. */
+export type StopVerdict = { kind: 'go' } | { kind: 'refused' | 'ask'; message: string };
 
-/** "14:05", or "tomorrow at 14:05": every time named here is less than a day away. */
+/** "14:05", "yesterday at 14:05", or the date and time when it is further away. */
 function clockText(at: number, now: number): string {
   const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return new Date(at).toDateString() === new Date(now).toDateString() ? time : `${at > now ? 'tomorrow' : 'yesterday'} at ${time}`;
+  const start = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+  const days = Math.round((start(at) - start(now)) / DAY_MS);
+  if (days === 0) return time;
+  return `${days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : new Date(at).toLocaleDateString()} at ${time}`;
+}
+
+/** "Bug", or "Bug", "Logo" and 2 more. */
+function namesText(names: string[]): string {
+  const shown = names.slice(0, 3).map((n) => `"${n}"`);
+  if (names.length > 3) return `${shown.join(', ')} and ${names.length - 3} more`;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0];
 }
 
 /** Whether Stop publishing goes ahead, is refused, or is asked about. Every refusal says when
@@ -121,23 +136,28 @@ function clockText(at: number, now: number): string {
 export function stopVerdict({ outputSeenAt, onAir, serverNow }: StopFacts, localNow: number): StopVerdict {
   const seen = time(outputSeenAt);
   const now = serverNow ?? localNow;
-  if (seen === null || now - seen >= ON_AIR_WINDOW_MS) return { kind: 'go' };
-  const free = clockText(seen + ON_AIR_WINDOW_MS, now);
-  if (serverNow === null) {
-    return { kind: 'refused', message: `Could not check whether it is on air. Try again. If that keeps failing, you can stop publishing from ${free}, when no output has reported for a day.` };
+  const dayQuiet = seen !== null && now - seen >= ON_AIR_WINDOW_MS;
+  if (dayQuiet && onAir?.length === 0) return { kind: 'go' };
+  if (seen !== null && !dayQuiet) {
+    const free = clockText(seen + ON_AIR_WINDOW_MS, now);
+    if (serverNow === null) {
+      return { kind: 'refused', message: `Could not check whether an output is still open. Try again. If that keeps failing, you can stop publishing from ${free}, a day after the last report.` };
+    }
+    if (now - seen < OUTPUT_SILENT_MS) {
+      return { kind: 'refused', message: `Its output may be on air: last report ${clockText(seen, now)}. You can stop publishing once every output has been closed for ${Math.ceil(OUTPUT_SILENT_MS / 60_000)} minutes.` };
+    }
+    if (onAir?.length) {
+      return { kind: 'refused', message: `NoaCG has ${namesText(onAir)} on air. Take every graphic off in the production, OBS scene graphics included, and then you can stop publishing. Otherwise you can from ${free}.` };
+    }
   }
-  if (now - seen < OUTPUT_SILENT_MS) {
-    return { kind: 'refused', message: `Its output reported at ${clockText(seen, now)}, so it may be on air. You can stop publishing once every output has been closed for ${Math.ceil(OUTPUT_SILENT_MS / 60_000)} minutes.` };
-  }
-  if (onAir === 'something') {
-    return { kind: 'refused', message: `The server has a graphic on air. Press All out in the production, and then you can stop publishing. Otherwise you can from ${free}.` };
-  }
-  const known = onAir === 'nothing' ? 'and the server has nothing on air.' : 'but NoaCG could not check whether a graphic is on air.';
+  const quiet = seen === null ? 'No output has reported since it was published' : `No output has reported since ${clockText(seen, now)}`;
+  const known = !onAir
+    ? 'but NoaCG cannot tell whether a graphic is on air.'
+    : onAir.length ? `but NoaCG still has ${namesText(onAir)} on air.` : 'and NoaCG has no graphic on air.';
   return {
     kind: 'ask',
-    onAir,
     message:
-      `No output has reported since ${clockText(seen, now)}, ${known} ` +
+      `${quiet}, ${known} Playout servers such as CasparCG are not checked. ` +
       'An output that lost its connection can still show a graphic, and after this you cannot take it off from NoaCG. ' +
       'The output, join and presenter links stop working until you publish again.',
   };

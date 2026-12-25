@@ -171,13 +171,13 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   await setOutputSeen(hourAgo());
   expect(await send('play', 1)).toBe(true);
   await stop();
-  await expect(refusal).toContainText('Press All out in the production, and then you can stop publishing.');
+  await expect(refusal).toContainText('Take every graphic off in the production, OBS scene graphics included, and then you can stop publishing.');
   await expect(ask).toHaveCount(0);
 
   // Off air again: the question, and Cancel leaves everything up.
   expect(await send('stop', 2)).toBe(true);
   await stop();
-  await expect(ask).toContainText('the server has nothing on air');
+  await expect(ask).toContainText('NoaCG has no graphic on air');
   await expect(ask).toContainText('An output that lost its connection can still show a graphic');
   await expect(refusal).toHaveCount(0);
   await ask.getByTestId('stop-publishing-cancel').click();

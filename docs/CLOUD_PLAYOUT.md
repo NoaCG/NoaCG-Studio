@@ -1045,19 +1045,20 @@ so the productions list now helps without taking anything down by itself:
 
   | The server says | The press |
   | --- | --- |
-  | No output has reported for a day, or none ever did | Stops at once |
+  | No output has reported for a day, and nothing is on air | Stops at once |
   | An output reported in the last 7.5 minutes | Refused: possible once every output has been closed for 8 minutes |
-  | None reports, and a graphic is on air | Refused: possible after All out, or a day after the last report |
-  | None reports, and nothing is on air | Asks, with "Stop anyway" |
-  | None reports, and what is on air could not be read | Asks, and says it could not check |
-  | No server time | Refused inside the day: minutes are never judged by the browser's clock |
+  | The last report is minutes to a day old, and a graphic is on air | Refused: possible once every graphic is off, or a day after the last report |
+  | The last report is minutes to a day old, and the server gives no time | Refused: minutes are never judged by the browser's clock |
+  | Anything else: nothing on air, no way to tell, no report since the publish, or a graphic still on after a day | Asks, with "Stop anyway" |
 
   "On air" is any layer with a cue in `live_cue` or any head with `on`, both from
-  `control_show_resolve`. What plays on a CasparCG, vMix, OBS or OGraf server is not on that record,
-  and stopping sends it nothing. The server's time is `at` from `control_cue_arms_for`. The question names
+  `control_show_resolve`. It cannot be told when that read fails, or when an output's report (`live`)
+  names a graphic the heads say nothing about: a republish starts the heads empty while an output can
+  keep its picture. What plays on a CasparCG, vMix, OBS or OGraf server is not on that record, and
+  stopping sends it nothing. The server's time is `at` from `control_cue_arms_for`. The question names
   the last report and says that an output that lost its connection can still show a graphic: it does
-  not report, and nothing here can know. "Stop anyway" reads everything again, and asks again if the
-  answer got worse. The delete names the heartbeat it was decided on, so an output that reports in
+  not report, and nothing here can know. "Stop anyway" reads everything again, and puts the new
+  question if the answer now reads differently. The delete names the heartbeat it was decided on, so an output that reports in
   between keeps its publication. 7.5 minutes and not 5, because an output with no command for a day
   reports only every 5 minutes (`src/output/checkin.ts`).
   (`src/control/publishedUse.ts` holds the rules, `src/control/publishedTidy.ts` the reads.)
