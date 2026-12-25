@@ -46,6 +46,8 @@ let sent = [];
 let unrecorded = [];
 /** Whether the production page is running a practice, not a rehearsal. */
 let practice = false;
+/** Whether the production is published, and the agent operates it on air. */
+let onAir = false;
 let files;
 const environment = { ...process.env };
 const realFetch = globalThis.fetch;
@@ -58,7 +60,8 @@ async function website(url, init = {}) {
   if (rest['x-noacg-cli-version']) assert.equal(rest['x-noacg-cli-version'], cliVersion());
   const body = typeof init.body === 'string' ? JSON.parse(init.body) : init.body && { bytes: init.body.length };
   const request = plain({ method: init.method ?? 'GET', url: String(url).slice(SITE.length), token: authorization?.replace('Bearer ', ''), headers: rest, body });
-  const entry = requests.find((r) => isDeepStrictEqual(plain(r.request), request));
+  const recorded = requests.filter((r) => isDeepStrictEqual(plain(r.request), request));
+  const entry = recorded.find((r) => (r.answer.body.air === true) === onAir) ?? recorded[0];
   if (!entry) {
     unrecorded.push(request);
     // A refusal, so the command stops instead of sending it again.
@@ -96,7 +99,8 @@ async function sends(act) {
 async function command(run, ...words) {
   const said = [];
   const out = { result: () => {}, say: (line) => said.push(line), log: () => {} };
-  const { outcome, names } = await sends(() => run({ _: words, flags: {} }, out));
+  const flags = Object.fromEntries(words.filter((w) => w.startsWith('--')).map((w) => [w.slice(2), true]));
+  const { outcome, names } = await sends(() => run({ _: words.filter((w) => !w.startsWith('--')), flags }, out));
   assert.equal(outcome, 0, said.join('\n'));
   return names;
 }
@@ -121,6 +125,14 @@ test('the account, reading and operating commands send what is recorded', async 
     assert.deepEqual(await command(runOperate, 'operate', 'action', 'Score', 'Home', '1'), [`press a control${where}`, press]);
     assert.deepEqual(await command(runOperate, 'operate', 'all-out'), [`take everything out${where}`, press]);
   }
+  onAir = true;
+  const ran = 'read what came of a press on air';
+  assert.deepEqual(await command(runOperate, 'operate', 'ask', 'News', '--on-air'), ['ask to operate a show on air', 'read how operating a show on air stands']);
+  assert.deepEqual(await command(runOperate, 'operate', 'take', 'Anna'), ['press a cue on air', ran]);
+  assert.deepEqual(await command(runOperate, 'operate', 'next', 'Anna'), ['press next on air', ran]);
+  assert.deepEqual(await command(runOperate, 'operate', 'action', 'Score', 'Home', '1'), ['press a control on air', ran]);
+  assert.deepEqual(await command(runOperate, 'operate', 'all-out'), ['take everything out on air', ran]);
+  onAir = false;
   assert.deepEqual(await command(runOperate, 'operate', 'stop'), ['stop operating']);
 
   await storeKey(SITE, { key: KEY, prefix: 'noacg_ak_', name: 'Laptop', createdAt: '' });
