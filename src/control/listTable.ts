@@ -72,6 +72,14 @@ export function listEdits(columns: number) {
       return textOf(lines);
     },
     remove: (value: string, row: number) => textOf(linesOf(value).filter((_, i) => i !== row)),
+    /** What Clear all leaves: nothing, or the first column where it names the rows. It does where two
+     *  first cells are the same but for a number, as "Quarter-final 1" and "Quarter-final 2" are. */
+    emptied: (value: string) => {
+      const names = linesOf(value).map((line) => cellsOf(line)[0]);
+      const kinds = names.map((name) => name.replace(/\d+/g, '').trim().toLowerCase());
+      const named = kinds.some((kind, i) => kind !== '' && kinds.indexOf(kind) !== i);
+      return named ? textOf(names.map((name) => (name === '' ? '' : [name].concat(Array(columns - 1).fill('')).join(' | ')))) : '';
+    },
     /** Cells copied from a spreadsheet, or lines with "|", put in from this cell on; null for a plain
      *  word, which the box takes as any other. */
     paste: (value: string, row: number, col: number, text: string) => {

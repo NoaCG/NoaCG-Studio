@@ -2248,8 +2248,8 @@ function paintEditor() {
     };
     var input;
     if (c.list) {
-      var empty = c.list.cleared;
-      var list = listTable(c.list.columns, values[c.key] !== undefined ? String(values[c.key]) : '', stage, empty && function () { clearTable(cue, empty); }, undoOf(cue, empty));
+      var text = values[c.key] !== undefined ? String(values[c.key]) : '';
+      var list = listTable(c.list.columns, text, stage, c.list.clears && function () { clearTable(cue, emptiedList(c, cueValues(cue)[c.key])); }, undoOf(cue, emptiedList(c, text)));
       repaint[c.key] = function (value) { list.paint(String(value)); };
       box.appendChild(list.element);
       fields.appendChild(box);

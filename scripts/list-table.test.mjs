@@ -67,6 +67,13 @@ for (const [name, make] of [['the module', listEdits], ['the page script', page(
     assert.equal(e.set('a |  | \nd | e | f', 0, 0, ''), '\nd | e | f');
     assert.equal(e.remove('a\nb\nc', 1), 'a\nc');
   });
+  test(`${name}: Clear all keeps a first column that names the rows, and nothing else`, () => {
+    const left = 'Final 1 |  | \nFinal 1 |  | \nGroup A |  | ';
+    assert.equal(e.emptied('Final 1 | Ann | 3\nFinal 1|Bo|2\nGroup A | Cy | '), left);
+    assert.equal(e.emptied(left), left);
+    assert.equal(e.emptied('Ann | 3 | Bo\nCy | 1 | Di'), '');
+    assert.equal(e.emptied(''), '');
+  });
   test(`${name}: cells copied from a sheet land from the cell on; one word is typed`, () => {
     assert.equal(e.paste('a | b | c', 0, 1, 'x\ty\tz\r\nq\tw\r\n'), 'a | x | y\n | q | w');
     assert.equal(e.paste('', 0, 0, 'Ann | Zerg | 3\nBo |  | 2'), 'Ann | Zerg | 3\nBo |  | 2');

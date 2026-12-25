@@ -18,7 +18,7 @@ import { loadGraphics } from '../../model/library';
 import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../control/fieldTable';
 import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml } from '../../control/matchClockWire';
 import { eventButtons } from '../../control/controlModel';
-import { listColumns } from '../../control/listTable';
+import { listColumns, listEdits } from '../../control/listTable';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
 import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
@@ -1779,6 +1779,10 @@ export default function CueEditor({
   /** The two presses over a table of these fields; null where no cell of it can be emptied. */
   const clearing = (keys: readonly (string | null)[]) => {
     const empty = Object.fromEntries(Object.entries(clearedCells(descriptors, keys, buttons, clocks)).filter(([key]) => !fixed(key)));
+    for (const key of Object.keys(empty)) {
+      const columns = listColumns(descriptorByKey.get(key)!);
+      if (columns) empty[key] = listEdits(columns.length).emptied(valueNow(key));
+    }
     const back = Object.entries(clearedCues.of(editingCue.id)).filter(([key]) => key in empty && valueNow(key) === empty[key]);
     return {
       onClear: () => {
@@ -1946,7 +1950,7 @@ export default function CueEditor({
     // cue, through the same staging Messages uses (data-sources C0).
     if (listColumns(d)) {
       const { none, ...presses } = clearing([d.key]);
-      return <div key={d.key}>{!none && <ClearBar {...presses} />}{field}</div>;
+      return <div key={d.key} className="ctl-list-field">{!none && <ClearBar {...presses} />}{field}</div>;
     }
     if (!editingCue || !isMessageBodyField(show, poolGraphic.id, d.key)) return field;
     return (

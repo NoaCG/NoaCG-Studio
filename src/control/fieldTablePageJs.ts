@@ -32,6 +32,7 @@ export const FIELD_TABLE_PAGE_CSS = `
   .ftable td select { width:auto; min-width:100%; }
   .ftable td .step { width:30px; padding:6px 0; }
   .flist { padding:0; }
+  .field:has(> .flist) { grid-column:1 / -1; }
   .flist td:last-child { width:26px; }
   .flist td button { font:inherit; color:var(--dim); background:none; border:0; padding:4px 6px; cursor:pointer; }
 `;
@@ -49,6 +50,12 @@ function clearBar(clear, undo) {
   if (undo) bar.appendChild(tableElement('button', '${FIELD_TABLE_UNDO}', { type: 'button', 'data-testid': 'field-table-undo' })).onclick = undo;
   bar.appendChild(tableElement('button', '${FIELD_TABLE_CLEAR}', { type: 'button', title: '${FIELD_TABLE_CLEAR_HINT}', 'data-testid': 'field-table-clear' })).onclick = clear;
   return bar;
+}
+// What Clear all makes of a list box.
+function emptiedList(c, text) {
+  var empty = {};
+  empty[c.key] = listEdits(c.list.columns.length).emptied(String(text == null ? '' : text));
+  return empty;
 }
 // A list box as rows and columns (listTable.ts). changed(text) takes each edit; the answer is its
 // element and paint(text), which shows a text the page moved itself. A box being typed in is never

@@ -49,9 +49,9 @@ import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
 
 interface EmittedControl extends FieldDescriptor {
   value: string;
-  /** A list box drawn as a table (`listTable.ts`): its columns, and what Clear all gives it, null where
+  /** A list box drawn as a table (`listTable.ts`): its columns, and whether it has a Clear all: not where
    *  a button sends the list as it stands. */
-  list?: { columns: string[]; cleared: Record<string, string> | null };
+  list?: { columns: string[]; clears: boolean };
 }
 
 interface EmittedImage {
@@ -161,11 +161,10 @@ function emitControls(fields: SpxField[], events: ControlButton[]): EmittedContr
   const byId = new Map(fields.map((f) => [f.field, f]));
   return withPressMins(fieldDescriptors(fields), events).map((d) => {
     const columns = listColumns(d);
-    const cleared = columns && clearedCells([d], [d.key], events);
     return {
       ...d,
       value: byId.get(d.key)?.value ?? '',
-      ...(columns ? { list: { columns, cleared: cleared && d.key in cleared ? cleared : null } } : {}),
+      ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events) } } : {}),
     };
   });
 }
@@ -773,7 +772,7 @@ GRAPHICS.forEach(function (g) {
       if (c.step == null) kids.push(stepWrap);
       wrap.appendChild(el('div', { class: 'row' }, kids));
     } else if (c.list) {
-      var list = listTable(c.list.columns, v || '', function (text) { onChange(c.key, text); }, c.list.cleared && function () { clearTable(c.list.cleared); }, undoOf(c.list.cleared));
+      var list = listTable(c.list.columns, v || '', function (text) { onChange(c.key, text); }, c.list.clears && function () { clearTable(emptiedList(c, state[c.key])); }, undoOf(emptiedList(c, v)));
       repaint[c.key] = function () { list.paint(state[c.key] || ''); };
       wrap.appendChild(list.element);
     } else if (c.kind === 'lines') {

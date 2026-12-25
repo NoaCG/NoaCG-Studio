@@ -88,5 +88,7 @@
 .ctl-table input[type='text'], .ctl-table select { min-width: 90px; }
 .ctl-table .ctl-stepper { max-width: 130px; }
 
+/* A list box as a table (components/fields/ListTable.tsx) takes the width of the editor. */
+.ctl-list-field { grid-column: 1 / -1; max-width: 960px; }
 .ctl-list td:last-child { width: 24px; padding: 0; }
 .ctl-list .ctl-list-end button { padding: 2px 6px; background: none; border: 0; color: var(--text-dim); }
