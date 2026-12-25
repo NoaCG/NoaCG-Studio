@@ -134,12 +134,12 @@ try {
 
   note('\n## Stop and Undo');
   let pressedStop = false;
-  const had = (await view()).graphics.map((one) => `${one.name} ${one.stamp}`).join();
   await say('stopped in the middle', 'Make a full screen weather map of Finland with five cities. Choose the cities yourself.', { during: async () => {
     // Something is half made by then.
     const start = Date.now();
-    while (Date.now() - start < 240_000 && (await view()).state !== 'idle' && (await view()).graphics.map((one) => `${one.name} ${one.stamp}`).join() === had) await wait(1);
-    await wait(5);
+    // A new graphic is not on the picture before the agent looked at it, so what it does tells.
+    while (Date.now() - start < 240_000 && (await view()).state !== 'idle' && !/graphic|files/.test((await view()).doing ?? '')) await wait(0.3);
+    await wait(20);
     if ((await view()).state === 'idle') { note('- It ended before Stop could be pressed. NOT TRIED.'); return; }
     pressedStop = true;
     note(`- Stop pressed after ${Math.round((Date.now() - start) / 1000)} s, graphics then: ${(await view()).graphics.map((one) => one.name).join(', ')}`);
@@ -175,6 +175,13 @@ try {
     await say('upright', '', { press: async () => { await window.click('#which'); await window.click('#upright'); } });
     note(`- Sizes: ${(await view()).graphics.map((one) => `${one.name} ${one.width}x${one.height}`).join(', ')}`);
   } else note('- There was nothing to choose from. The rest is NOT TRIED.');
+
+  note('\n## Another kind, and the model');
+  await say('results of a round', 'All results of the round on the whole screen: Kotka Storm 6-4 Turku Rams, Espoo Blades 3-3 Porvoo Hawks, Lahti Sting 7-2 Vaasa Sails, Oulu North 5-6 Kuopio Wolves after overtime. Dark blue and orange.');
+  await window.click('#agent');
+  await wait(2);
+  note(`- The model: ${await window.innerText('#agent')}, in the list: ${(await window.locator('#model option').allInnerTexts()).join(' | ')} (picture: ${await see('the model')})`);
+  await window.keyboard.press('Escape');
 
   await window.click('#settings');
   await wait(3);

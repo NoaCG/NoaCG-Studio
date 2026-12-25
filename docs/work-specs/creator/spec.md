@@ -31,7 +31,7 @@ Antigravity. It works with its own tools on real files.
 - What Creator tells the agent stays short: the goal, the NoaCG format and the checks. No design rules.
 - The agent edits freely inside the project folder and uses the NoaCG tools. It asks before anything
   else. The whole project can always be undone, also after a restart.
-- One switch beside the message: Ask or Auto. In Ask, the agent asks before its commands, except harmless
+- One switch beside the message: Ask permission or Auto. In Ask, the agent asks before its commands, except harmless
   ones that only read or print and those that its own sandbox holds. The answers are allow once and don't allow. In Auto, which is on from the start, the agent's own auto mode
   reviews its steps and asks only when it needs to. Creator never falls back from Auto to a mode that
   approves everything: where an agent has no auto mode, it asks and the window says so. Saving to Studio,
@@ -520,3 +520,25 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   ideas. A change after the choice went to the kept one, and the upright one was laid out anew in a minute and a
   half. Found by it: the chat could say "Did not look again after its last change" when a NoaCG check had only
   renewed the files while it took its pictures. Repaired.
+
+### More kinds of graphics (28 December, begun on the 25th)
+
+- **Ten kinds, tried with the real Claude Code** through Creator's own workbench: a football line-up, a league table,
+  election results, the results of a round, two players against each other, the programme of an evening, a weather
+  forecast, an object with a photo, a product test and a series of photos. Each came from a few sentences without
+  design words, in three to seven minutes. Each was played, changed on air, filled with very long texts and stopped,
+  and read twice without knowing who made it: all ten fit for air both times. Four made once more were too.
+- **Typefaces without a question.** Seven of the ten looked for the `noacg fonts` command, did not have it, and most
+  then downloaded a typeface by hand, which is a question to the person in Ask permission. The NoaCG tool has it now,
+  and it runs without a question, because it takes open typefaces from Google Fonts only, with their licence, and
+  writes only into the graphic. Any other download is still a question.
+- **The model has a name.** An agent's "Default" stands in the list under the name of the model behind it, with what
+  the agent says about it, and the button under the message shows the model in use. When an agent does not tell what
+  is behind its default, its own word stays.
+- **"Ask" is "Ask permission".** It was taken for questions about the design. Those come in both, when the person asks
+  for them in words or with "Ask me questions first".
+- **No bare templates.** A new graphic comes on the picture when the agent has looked at its own version, or when its
+  work ends. Before that the window says that the first version is on its way.
+- **Less thinking at a time.** One or two whole sentences, each long enough to read. All of it still opens afterwards.
+- Known: a graphic with many values has a control panel of many equal boxes. A playoff bracket had 32 of them. A
+  table worked out from the titles of the boxes is proposed for the shared control panel.
