@@ -467,6 +467,12 @@ test('what the program of an agent says about itself is not taken for the agent,
   assert.equal(conversation.entries.filter(({ note }) => note).length, 1);
 });
 
+test('what an agent thinks is shown as it comes, and never as its answer', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Think');
+  assert.deepEqual(conversation.entries.filter(({ type }) => ['thought', 'agent'].includes(type)).map(({ type, text }) => [type, text]), [['thought', '**Which color.** Blue fits a morning.'], ['agent', 'Blue.'], ['thought', 'Is it readable?']]);
+});
+
 test('what an agent said before its question stands above it', async () => {
   const conversation = await talk();
   const sent = conversation.send(agent, 'Speak late');
@@ -506,12 +512,9 @@ test('a picture from a browser of the agent counts as one that nobody can judge'
   }
 });
 
-test('a command without a question shows in Ask when the window says that every command is asked about', async () => {
+test('a command that an agent runs without a question shows in Ask too', async () => {
   const conversation = await talk();
   await conversation.send(agent, 'Run unasked dir', { auto: false });
-  assert.equal(last(conversation, 'ran'), undefined);
-  await conversation.renew(agent);
-  await conversation.send({ ...agent, asksEveryCommand: true }, 'Run unasked dir', { auto: false });
   assert.equal(last(conversation, 'ran').command, 'dir');
 });
 

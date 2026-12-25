@@ -94,6 +94,7 @@ async function answer(sessionId, prompt) {
   // A note from Creator can come before the message itself.
   const { text } = prompt.at(-1);
   const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
+  const think = (words) => update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: words } });
   fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text)]));
   const graphic = process.env.STAND_IN_GRAPHIC;
   const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
@@ -139,6 +140,12 @@ async function answer(sessionId, prompt) {
     talk('I need the list first.');
     await asked;
     talk('Done.');
+  } else if (/^Think/.test(text)) {
+    think('**Which color.** ');
+    think('Blue fits a morning.');
+    if (/longer/.test(text)) await new Promise((resolve) => { setTimeout(resolve, 3000); });
+    talk('Blue.');
+    think('Is it readable?');
   } else if (/^Tell me/.test(text)) {
     update(sessionId, { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected' });
     update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'A tool did not start', description: 'noacg' });

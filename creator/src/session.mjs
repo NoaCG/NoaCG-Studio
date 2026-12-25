@@ -221,12 +221,6 @@ export class AgentSession {
     return all && this.agent.picturesByConversation ? this.sessionId && path.join(all, this.sessionId) : all ?? null;
   }
 
-  /** Whether the chat shows what was done without a question: always in the agent's own auto mode, and
-   *  where the window says that it asks first. */
-  #tells({ what }) {
-    return Boolean(this.agent.auto && this.mode === this.agent.auto) || Boolean(this.agent.asksEveryCommand && what === 'command');
-  }
-
   #decide(call) { return decide(call, this.project, this.agent.picturesByConversation ? this.pictures : null); }
 
   /** An old message that is told again, or one of another conversation. */
@@ -254,6 +248,8 @@ export class AgentSession {
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
       this.text += update.content.text;
       this.onEvent({ type: 'text' });
+    } else if (update.sessionUpdate === 'agent_thought_chunk' && update.content?.type === 'text') {
+      this.onEvent({ type: 'thought', text: update.content.text });
     } else if (update.sessionUpdate === 'notice') {
       // Its program speaks, not the agent. Only a warning matters to the person, not that a phone is connected.
       // What it says about its modes is told by `autoMissing`.
@@ -274,7 +270,7 @@ export class AgentSession {
         // An agent's own settings can allow things before this program hears of them.
         const rule = call.asked ? null : this.#decide(call);
         if (rule) this.unasked[rule.what] = (this.unasked[rule.what] ?? 0) + 1;
-        this.onEvent({ type: 'tool', call, ...(rule && this.#tells(rule) && { unasked: rule }) });
+        this.onEvent({ type: 'tool', call, ...(rule && { unasked: rule }) });
       }
     }
   }

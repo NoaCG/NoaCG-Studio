@@ -32,7 +32,8 @@ export const AGENTS = {
     signedIn: { args: ['auth', 'status', '--json'], yes: /"authMethod":\s*"(claude\.ai|oauth_token)"/, no: /"loggedIn":\s*false/, key: /"authMethod":\s*"(api_key|console)\w*"/ },
     // Only the person's own settings. The ones in a project's folder can name commands, and those would
     // run at the start without a question, also in a folder that came from somebody else.
-    session: { _meta: { claudeCode: { options: { settingSources: ['user'] } } } },
+    // And it tells of its thinking in short, as its own window does. It thinks no more or less by that.
+    session: { _meta: { claudeCode: { options: { settingSources: ['user'], extraArgs: { 'thinking-display': 'summarized' } } } } },
     asks: 'makes and changes graphics in this project without a question. It asks before it uses the web and before most commands on this computer. One that you allow can do anything your account can.',
     autos: 'A command can do anything your account can, such as download files.',
     unprotected: process.platform === 'win32'
@@ -72,8 +73,6 @@ export const AGENTS = {
     keys: /^(GEMINI_|GOOGLE_)/i,
     // It has no setting that leaves out what a project's folder brings (src/brought.mjs).
     readsFolder: true,
-    // Its own settings can let one run without a question. The chat then shows it, also in Ask.
-    asksEveryCommand: true,
     args: ['acp', '--process-per-session'],
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     update: 'agy update',

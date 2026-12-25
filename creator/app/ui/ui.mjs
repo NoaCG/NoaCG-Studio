@@ -165,6 +165,10 @@ const DRAW = {
     more(entry.details)),
   asked,
   ran: (entry) => make('details', {}, make('summary', {}, entry.web ? 'Used the web' : entry.count ? `Ran ${entry.count} commands` : 'Ran a command'), make('pre', {}, entry.command || entry.details)),
+  // Read along while it is thought. After that it is one line that opens.
+  thought: (entry, _open, last) => (last && view.state === 'working'
+    ? make('div', { class: 'thought' }, formatted(entry.text.length > 600 ? `…${entry.text.slice(-600).replace(/^\S*\s/, '')}` : entry.text))
+    : make('details', {}, make('summary', {}, 'What it thought'), make('div', { class: 'thought' }, formatted(entry.text)))),
   made: (entry) => make('img', { class: 'made', src: entry.picture, alt: `A picture that ${agentName(entry.agent)} made` }),
   done,
   fresh: (entry) => did(PEN, `New conversation with ${agentName(entry.agent)}. The graphics stay.`),
@@ -223,7 +227,7 @@ function drawTalk() {
       // What a person opened stays open while the text grows.
       const unfolded = was?.element?.querySelector?.('details')?.open;
       const element = DRAW[entry.type]?.(entry, open, last) ?? null;
-      if (unfolded && element.querySelector('details')) element.querySelector('details').open = true;
+      if (unfolded && element?.querySelector('details')) element.querySelector('details').open = true;
       if (was?.element) { if (element) was.element.replaceWith(element); else was.element.remove(); }
       drawn.set(entry.id, was = { key, element });
     }
@@ -336,6 +340,7 @@ function fit() {
     tell(one.name, { scale });
   });
   placeBar();
+  nameSelected();
 }
 function tell(name, message) {
   const frame = frames.get(name);
@@ -350,6 +355,7 @@ window.addEventListener('message', ({ source, origin, data }) => {
     return;
   }
   const [name, frame] = [...frames].find(([, one]) => one.element.contentWindow === source) ?? [];
+  if (frame && origin === frame.origin && Array.isArray(data?.creatorBox)) return void drag(data.creatorBox, data.end === true && [name]);
   if (!frame || origin !== frame.origin || data?.noacgPreview !== 1) return;
   if (data.ready) {
     frame.ready = true;
@@ -364,7 +370,7 @@ window.addEventListener('message', ({ source, origin, data }) => {
     frame.element.blur();
     window.focus();
     if (now) void pick({ graphic: name, selector: String(now.selector), text: String(now.text), box: now.box });
-    else if (selected?.graphic === name) select(null);
+    else void letGo(name);
   } else if (now && selected?.graphic === name && now.selector === selected.selector) {
     Object.assign(selected, { box: now.box, text: String(now.text) });
     nameSelected();
@@ -374,13 +380,45 @@ window.addEventListener('message', ({ source, origin, data }) => {
 
 // Several graphics lie on top of each other, each as large as the picture. The program finds the one
 // that shows something at this place, and clicks there.
+let from = null; // where a drag over the glass began
+let dragged = false;
+const boxTo = ({ clientX, clientY }) => { const { left, top } = by('glass').getBoundingClientRect(); return [...from, (clientX - left) / scale, (clientY - top) / scale]; };
+by('glass').addEventListener('pointerdown', ({ offsetX, offsetY, button }) => { dragged = false; from = button === 0 ? [offsetX / scale, offsetY / scale] : null; });
+by('glass').addEventListener('pointermove', (event) => {
+  if (!from) return;
+  const box = boxTo(event);
+  if (!dragged && Math.hypot(box[2] - box[0], box[3] - box[1]) * scale < 5) return;
+  if (!dragged) by('glass').setPointerCapture(event.pointerId);
+  dragged = true;
+  void drag(box, false);
+});
+by('glass').addEventListener('pointerup', (event) => { if (from && dragged) void drag(boxTo(event), view.graphics.map((one) => one.name)); from = null; });
 by('glass').addEventListener('click', async ({ offsetX, offsetY }) => {
+  if (dragged) return;
   const name = await act('click', view.graphics.map((one) => one.name).reverse(), offsetX / scale, offsetY / scale);
-  if (!name) return select(null);
+  if (!name) { points = []; return select(null); }
   if (name !== shown) { shown = name; draw(); }
 });
 
 // ── Selecting and editing by hand ──
+
+/** A box drawn over the picture selects what lies whole in it.
+ *  @param {number[]} box two corners, in the graphic's own pixels
+ *  @param {string[]|false} names the graphics to look in, once the box is done */
+async function drag([a, b, c, d], names) {
+  const [left, top, right, bottom] = [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
+  by('box').hidden = Boolean(names);
+  Object.assign(by('box').style, { left: `${left * scale}px`, top: `${top * scale}px`, width: `${(right - left) * scale}px`, height: `${(bottom - top) * scale}px` });
+  if (!names) return;
+  const parts = await act('within', names, [left, top, right, bottom]) ?? [];
+  const next = parts.at(-1) ?? null;
+  if (next && next.graphic !== shown) { shown = next.graphic; draw(); }
+  select(next);
+  points = parts.slice(0, -1);
+  if (next) tell(next.graphic, { select: next.selector });
+  nameSelected();
+  placeBar();
+}
 
 const same = (a, b) => Boolean(a && b) && a.graphic === b.graphic && a.selector === b.selector;
 let about = null; // what can be edited of the selected part
@@ -391,6 +429,12 @@ async function pick(next) {
   const more = await creator.do('more', next.graphic).catch(() => false);
   points = more ? [...points, before].filter((one) => one && !same(one, next)) : [];
   nameSelected();
+  placeBar();
+}
+/** A click on empty ground, or on the selected part once more. Without Ctrl nothing stays selected. */
+async function letGo(name) {
+  if (!await creator.do('more', name).catch(() => false)) points = [];
+  select(null);
 }
 function select(next) {
   const again = same(next, selected);
@@ -404,11 +448,13 @@ function select(next) {
 
 function nameSelected() {
   const all = [...points, selected].filter(Boolean);
+  // The selected one has its frame from the preview. The others get theirs here.
+  by('marks').replaceChildren(...points.filter(({ box }) => box).map(({ box }) => { const mark = make('i'); Object.assign(mark.style, { left: `${box.x * scale}px`, top: `${box.y * scale}px`, width: `${box.width * scale}px`, height: `${box.height * scale}px` }); return mark; }));
   by('points').hidden = !all.length;
   if (!fresh('points', all.map(({ graphic, selector, text }) => [graphic, selector, text]))) return;
   by('points').replaceChildren(...all.map((one) => make('button', {
     type: 'button', class: 'chip', title: 'Take this part out of the message. Ctrl and a click on another part adds it',
-    onclick: () => { if (same(one, selected)) select(null); else { points = points.filter((other) => other !== one); nameSelected(); } },
+    onclick: () => { if (same(one, selected)) select(null); else { points = points.filter((other) => other !== one); nameSelected(); placeBar(); } },
   }, `${one.text || 'Selected part'} ×`)));
 }
 
@@ -433,7 +479,8 @@ async function readAbout() {
 function placeBar() {
   const bar = by('bar');
   const words = Boolean(selected?.text);
-  bar.hidden = !selected || !about || !words || view.state !== 'idle';
+  // One part at a time. Several go into a message.
+  bar.hidden = !selected || points.length > 0 || !about || !words || view.state !== 'idle';
   if (bar.hidden) return;
   const picture = by('picture');
   const { x, y, height } = selected.box;

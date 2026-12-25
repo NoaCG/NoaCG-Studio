@@ -59,6 +59,9 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 .agent th, .agent td { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal; }
 .agent th { color: var(--dim); font-weight: 500; }
 .agent a { color: inherit; text-underline-offset: 2px; }
+.thought { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--dim); font-size: 13px; }
+.thought ul { padding-left: 18px; }
+details .thought { margin-top: 6px; }
 .did { display: flex; gap: 8px; color: var(--dim); font-size: 13px; }
 .did svg { margin-top: 2px; }
 .did.bad { color: var(--red); }
@@ -169,6 +172,9 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #room { flex: 1; min-height: 0; position: relative; }
 #picture { position: absolute; border-radius: 8px; overflow: hidden; }
 .making #picture { outline: 2px dashed var(--amber-edge); outline-offset: 3px; }
+#marks { position: absolute; inset: 0; z-index: 1001; pointer-events: none; }
+#marks i { position: absolute; outline: 2px solid #3aa0ff; }
+#box { position: absolute; z-index: 1002; pointer-events: none; border: 1px solid #3aa0ff; background: #3aa0ff22; }
 #glass { position: absolute; inset: 0; z-index: 1000; }
 #picture iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: none; color-scheme: light; }
 #fields { flex: none; display: flex; flex-direction: column; gap: 6px; }

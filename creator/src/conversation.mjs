@@ -16,6 +16,9 @@ import { plainly, warning } from './trouble.mjs';
 /** An agent may wait for an answer over night. Stopping it is a button, not a clock. */
 const LONGEST_TURN = 24 * 60 * 60_000;
 
+/** More of one thought is not kept. */
+const LONGEST_THOUGHT = 8000;
+
 /** Goes with the first message of a conversation. The person does not see it. */
 const FIRST = `You work in NoaCG Creator, a window for people who make broadcast graphics and do not read code.
 - This folder is one project. Each graphic is a NoaCG package in a folder of its own.
@@ -402,13 +405,23 @@ export class Conversation {
     return answers?.yes?.picks?.[0] === 0;
   }
 
-  /** In its own auto mode an agent runs commands without a question. The chat shows them, one line for
-   *  those in a row. */
+  /** The entry of this kind since the agent spoke last. Thoughts and commands take turns, and each one
+   *  on a line of its own would bury what it says. */
+  #lately(type, agent) {
+    for (const entry of this.entries.toReversed()) {
+      if (entry.agent !== agent.id || !['thought', 'ran'].includes(entry.type)) return null;
+      if (entry.type === type) return entry;
+    }
+    return null;
+  }
+
+  /** An agent runs commands without a question in its own auto mode, and in Ask those that it or its own
+   *  settings hold for harmless. The chat shows them, one line for those in a row. */
   #ran(agent, call, request) {
     const { command, details, web } = explain(agent.name, request, call);
     const what = command || details;
-    const last = this.entries.at(-1);
-    if (last?.type === 'ran' && last.agent === agent.id && Boolean(last.web) === Boolean(web)) this.#tell(last, { count: (last.count ?? 1) + 1, command: `${last.command}\n\n${what}`.slice(-20_000) });
+    const last = this.#lately('ran', agent);
+    if (last && Boolean(last.web) === Boolean(web)) this.#tell(last, { count: (last.count ?? 1) + 1, command: `${last.command}\n\n${what}`.slice(-20_000) });
     else this.#add({ type: 'ran', agent: agent.id, command: what, ...(web && { web }) });
   }
 
@@ -435,6 +448,18 @@ export class Conversation {
         // An agent waits at its question. Words that come now were said before it, only reported late.
         const asked = this.entries.indexOf(this.#questions[0]?.entry);
         if (asked >= 0) this.entries.splice(asked, 0, this.entries.pop());
+      }
+    } else if (event.type === 'thought') {
+      // As its program gives it: one after another is one entry, and the newest of it is what counts.
+      const last = this.#lately('thought', agent);
+      if (last) {
+        // What it thinks now stands at the end, below the commands of a moment ago.
+        const next = last !== this.entries.at(-1);
+        if (next) this.entries.push(...this.entries.splice(this.entries.indexOf(last), 1));
+        this.#tell(last, { text: `${last.text}${next ? '\n\n' : ''}${event.text}`.slice(-LONGEST_THOUGHT) });
+      } else if (event.text.trim() && ['working', 'waiting'].includes(this.state)) {
+        this.#speaking = null;
+        this.#add({ type: 'thought', agent: agent.id, text: event.text });
       }
     } else if (event.type === 'begins') {
       this.#looks.began(event.call);

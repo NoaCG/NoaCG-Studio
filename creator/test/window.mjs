@@ -37,7 +37,9 @@ async function open() {
   });
   window = await app.firstWindow();
   window.setDefaultTimeout(20_000);
-  window.on('pageerror', (error) => { throw error; });
+  // A graphic can load while this test still copies its files, and it loads again after that. The window's
+  // own scripts cannot be half there: without them nothing below works.
+  window.on('pageerror', (error) => { if (error.message !== 'Unexpected end of input') throw error; });
 }
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
@@ -277,6 +279,13 @@ try {
   await until(() => field('f0').inputValue(), name);
   await see('1 made');
 
+  // Its thinking is there to read along, and one line afterwards.
+  await say('Think longer');
+  await window.waitForSelector('#talk > .thought:has-text("Blue fits a morning.")');
+  await see('1a2 thinking');
+  await window.waitForSelector('#talk > details:has-text("What it thought")');
+  await until(async () => (await view()).state, 'idle');
+
   await say('Paint a stage');
   await until(() => window.evaluate(() => document.querySelector('#talk .made')?.naturalWidth > 0), true);
   await until(async () => (await view()).state, 'idle');
@@ -461,6 +470,26 @@ try {
   await press('#f1');
   await window.keyboard.up('Control');
   await until(() => window.locator('#points button').count(), 2);
+  // A box drawn around both takes them too, and a click beside them lets them go.
+  await window.keyboard.press('Escape');
+  const parts = await graphicFrame().locator('#f0').evaluate(() => ['#f0', '#f1'].map((one) => { const { left, top, right, bottom } = document.querySelector(one).getBoundingClientRect(); return [left, top, right, bottom].map((at, i) => at / (i % 2 ? innerHeight : innerWidth)); }));
+  const ground = await window.locator('#picture').boundingBox();
+  const corner = (i, beside, pick) => { const at = pick(...parts.map((one) => one[i])); return i % 2 ? ground.y + at * ground.height + beside : ground.x + at * ground.width + beside; };
+  await window.mouse.click(ground.x + ground.width - 20, ground.y + 20);
+  await until(() => window.isVisible('#points'), false);
+  const draw = async () => {
+    await window.mouse.move(corner(0, -8, Math.min), corner(1, -8, Math.min));
+    await window.mouse.down();
+    await window.mouse.move(corner(2, 0, Math.max), corner(3, 0, Math.max), { steps: 5 });
+    await window.mouse.move(corner(2, 8, Math.max), corner(3, 8, Math.max), { steps: 3 });
+  };
+  await draw();
+  await until(() => window.isVisible('#box'), true);
+  await see('4a box');
+  await window.mouse.up();
+  await until(() => window.locator('#points button').count(), 2);
+  assert.equal(await window.isVisible('#box'), false);
+  await see('4a2 boxed');
   await say('Hello parts');
   await until(async () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).some((part) => /points at these parts:\n- in the folder "lower-third": #f0.*\n- in the folder "lower-third": #f1/.test(part)), true);
   await until(async () => (await view()).state, 'idle');

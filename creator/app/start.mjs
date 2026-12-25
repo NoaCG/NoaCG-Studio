@@ -10,7 +10,7 @@ import { connect, look, signIn } from '../src/connect.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { clickAt, clickedMore, firstPlay, hearClicks, measure, panelLook, pressPanel } from './frames.mjs';
+import { clickAt, clickedMore, firstPlay, hearClicks, measure, panelLook, pressPanel, within } from './frames.mjs';
 import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
@@ -183,6 +183,8 @@ export async function start(options = {}) {
     click: async (names, x, y) => {
       for (const name of names) if (await run(frame(name), clickAt(x, y))) return name;
     },
+    /** The parts of these graphics that lie in a box. */
+    within: async (names, box) => (await Promise.all(names.map(async (name) => (await run(frame(name), within(box)) ?? []).map((part) => ({ ...part, graphic: name }))))).flat(),
     more: (name) => run(frame(name), clickedMore()),
     /** Presses Play, Next, Update or Stop below the picture. */
     press: (name, button) => run(webContents.mainFrame.frames.find((child) => child.url.startsWith(`${bench.graphics.find((one) => one.name === name)?.origin}/controlpanel.html`)), pressPanel(button)),

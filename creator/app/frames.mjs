@@ -123,6 +123,31 @@ function click(x, y) {
 }
 export const clickAt = (x, y) => `(${click})(${Number(x)}, ${Number(y)})`;
 
+/** What lies whole in a box and shows something: the texts and pictures, or else the shapes. */
+function inBox(left, top, right, bottom) {
+  const all = [...document.body.querySelectorAll('*')].filter((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return width > 0 && height > 0 && x >= left && y >= top && x + width <= right && y + height <= bottom && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  });
+  const told = (element) => {
+    const parts = [];
+    for (let at = element; at && at !== document.documentElement; at = at.parentElement) {
+      if (at.id && document.querySelectorAll(`#${CSS.escape(at.id)}`).length === 1) { parts.unshift(`#${CSS.escape(at.id)}`); break; }
+      if (at === document.body) { parts.unshift('body'); break; }
+      const alike = [...at.parentElement?.children ?? []].filter((one) => one.tagName === at.tagName);
+      parts.unshift(`${at.tagName.toLowerCase()}${alike.length > 1 ? `:nth-of-type(${alike.indexOf(at) + 1})` : ''}`);
+    }
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { selector: parts.join(' > '), text: (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160), box: { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) } };
+  };
+  const words = all.filter((element) => element.matches('img, video, canvas, svg image') || [...element.childNodes].some((node) => node.nodeType === 3 && node.data.trim()));
+  // A text cut into letters or words is one part, not many.
+  const whole = words.map((element) => { let at = element; while (!at.id && at.parentElement && all.includes(at.parentElement) && [...at.parentElement.children].every((one) => /^(SPAN|B|I|EM|STRONG)$/.test(one.tagName))) at = at.parentElement; return at; });
+  const shapes = () => all.filter((element) => { const { backgroundColor, backgroundImage } = getComputedStyle(element); return element.matches('svg *') || backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(backgroundColor); });
+  return [...new Set(whole.length ? whole : shapes())].slice(0, 20).map(told);
+}
+export const within = (box) => `(${inBox})(${box.map(Number).join(', ')})`;
+
 /** The size, typeface and color of an element, at the graphic's own size. */
 function look(selector) {
   const element = document.querySelector(selector);
@@ -143,8 +168,31 @@ function look(selector) {
 }
 export const measure = (selector) => `(${look})(${written(selector)})`;
 
-/** Remembers whether the last click was one that adds to what is selected. The preview does not tell. */
-export const hearClicks = () => '(() => { if (window.creatorClicks) return; window.creatorClicks = true; addEventListener("click", (event) => { window.creatorMore = event.ctrlKey || event.metaKey || event.shiftKey; }, true); })()';
+/** Remembers whether the last click was one that adds to what is selected: the preview does not tell.
+ *  And a drag over the graphic is a box, which the window draws. */
+function clicks() {
+  if (window.creatorClicks) return;
+  window.creatorClicks = true;
+  let [from, dragged] = [null, false];
+  const tell = (event, end) => parent.postMessage({ creatorBox: [from.x, from.y, event.clientX, event.clientY], end }, '*');
+  addEventListener('pointerdown', (event) => { dragged = false; from = event.isTrusted && event.button === 0 ? { x: event.clientX, y: event.clientY } : null; }, true);
+  addEventListener('pointermove', (event) => {
+    if (!from) return;
+    if (!dragged && Math.hypot(event.clientX - from.x, event.clientY - from.y) < 12) return;
+    if (!dragged) { dragged = true; document.documentElement.setPointerCapture?.(event.pointerId); getSelection()?.removeAllRanges(); }
+    event.preventDefault();
+    tell(event, false);
+  }, true);
+  addEventListener('pointerup', (event) => { if (from && dragged) tell(event, true); from = null; }, true);
+  addEventListener('dragstart', (event) => event.preventDefault(), true);
+  addEventListener('selectstart', (event) => { if (from) event.preventDefault(); }, true);
+  addEventListener('click', (event) => {
+    // The end of a drag is no click.
+    if (dragged && event.isTrusted) { dragged = false; event.stopImmediatePropagation(); event.preventDefault(); return; }
+    window.creatorMore = event.ctrlKey || event.metaKey || event.shiftKey;
+  }, true);
+}
+export const hearClicks = () => `(${clicks})()`;
 export const clickedMore = () => 'Boolean(window.creatorMore)';
 
 /** Presses a button of the panel by its name, as the keys of Studio do. */
