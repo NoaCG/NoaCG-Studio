@@ -73,6 +73,7 @@ import { dropsOnAdd } from '../../control/addAgainDrops';
 import { createShowNamedChecked, loadShows, setShowLook, type Show } from '../../model/shows';
 import { newestFirst } from '../../model/newestFirst';
 import { productionWrites } from './shell/productionWrites';
+import { openOnCue } from '../../control/openingCue';
 import { publishGate } from '../../validation/publishGate';
 import { keptWrite } from '../../model/keptWrite';
 import { raiseStorageAlert } from '../../store/storageAlert';
@@ -131,7 +132,7 @@ const STUDIO_DOOR_IO = {
   requestProductionExport: (showId: string) => useTemplateStore.setState({ pendingProductionExport: showId }),
   navigate: (route: Route) => useRouter.getState().navigate(route),
   replace: (route: Route) => useRouter.getState().replace(route),
-  raiseStorageAlert, publishGate, loadShows, ...productionWrites,
+  raiseStorageAlert, publishGate, loadShows, openOnCue, ...productionWrites,
   setShowLook, captureLookFromTemplate, saveTemplateSetToProduction, trackEvent,
 };
 /** Entry offers direct blank authoring or the existing guided creation walks. */
