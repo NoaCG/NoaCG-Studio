@@ -146,12 +146,14 @@ test('what a press gives a cue is drawn and sent, and a save holds only what was
 
   const text = (values) => ({ label: 'C', note: null, values });
   assert.deepEqual(layer.typing(drawn()[0]).values, stored.c, 'the history compares the stored text');
+  layer.typed('c', ['name']);
   assert.deepEqual(layer.toSave('c', text({ name: 'Anna', score: '3', side: 'home' })).values, { name: 'Anna', score: '0', side: 'home' });
   layer.pressed('c', { score: '4' });
   assert.deepEqual(layer.toSave('c', text({ name: 'Anna', score: '3', side: 'home' })).values.score, '0', 'a press while typing changes nothing of that');
   assert.equal(drawn()[0].values.score, '4');
 
   // Typed over: the person's figure is the show's from here on, typed back to the old one or not.
+  layer.typed('c', ['score']);
   assert.equal(layer.toSave('c', text({ name: 'Anna', score: '5', side: 'home' })).values.score, '5');
   assert.equal(drawn()[0].values.score, '0', 'the practised figure is gone, the stored one shows');
   assert.equal(layer.toSave('c', text({ name: 'Anna', score: '3', side: 'home' })).values.score, '3');
@@ -187,6 +189,14 @@ test('typing in a practice, by the cue draft itself: queued saves and a page tha
   hide(true);
   assert.deepEqual(owed.fields.values, { name: 'Anna', score: '0' });
   assert.deepEqual(owed.bases.map((b) => b.values), [{ name: 'Ann', score: '0' }]);
+
+  // Typed over and back before any save: it is still what the person typed.
+  layer.pressed('B', { name: 'Bill' });
+  draft.edit(drawn('B'), { values: { name: 'Bi' } });
+  draft.edit(drawn('B'), { values: { name: 'Bill' } });
+  void draft.flush();
+  assert.deepEqual(saves.pop(), ['B', { name: 'Bill' }]);
+  draft.cancel();
 
   // A's save waits in the history's queue while B is typed in.
   draft.edit(drawn('A'), { values: { name: 'Annika' } });

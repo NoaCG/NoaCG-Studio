@@ -32,15 +32,15 @@ const entry = (name, playback) => ({ item: clip(name), cueId: `cue ${name}`, med
 /** Both studios, and one way to put a request to them. */
 async function both(t) {
   const clock = manualClock(50_000);
-  const companion = await startFakeCompanion({ pages: { 2: { name: 'Mixer', buttons: { '0/0': { text: 'Logo on' }, '1/3': { text: 'Cut' } } } } });
-  const button = (row, column, name) => ({ v: 1, kind: 'companion', address: companion.address, page: 2, row, column, name, pageName: 'Mixer' });
+  const companion = await startFakeCompanion({ pages: { 2: { name: 'Mixer', buttons: { '0/0': { text: 'Logo on' }, '1/3': { text: 'Cut' } } }, 4: { name: '', buttons: { '0/1': { text: 'Fog' } } } } });
+  const button = (row, column, name, more) => ({ v: 1, kind: 'companion', address: companion.address, page: 2, row, column, name, pageName: 'Mixer', ...more });
   const show = {
     playoutItems: [
       ...Object.entries(MEDIA).map(([name, { kind, seconds }], i) => ({ id: `i${i}`, kind: 'media', name, layer: 10, mediaKind: kind, ...(seconds ? { frames: seconds * 25, fps: 25 } : {}) })),
       { id: 't', kind: 'template', name: 'HOUSE_STRAP/HOUSE_STRAP', layer: 20 },
     ],
     // One of its cues is still locked: practice opens it, so its button is known too.
-    cues: [{ control: button(0, 0, 'Logo on') }, { control: holdControl(button(1, 3, 'Cut')) }, { control: { ...emptyMidiControl(), port: 'Desk' } }].map(openedCue),
+    cues: [{ control: button(0, 0, 'Logo on') }, { control: holdControl(button(1, 3, 'Cut')) }, { control: button(0, 1, 'Fog', { page: 4, pageName: '' }) }, { control: { ...emptyMidiControl(), port: 'Desk' } }].map(openedCue),
   };
 
   const caspar = await fakeCasparServer({ clock, media: MEDIA, templates: ['HOUSE_STRAP/HOUSE_STRAP'], channels: { 2: { fps: 50 } }, version: '2.5.0 fake' });
@@ -213,6 +213,7 @@ test('Companion: the buttons the show names, pressed and refused as the real one
   assert.deepEqual((await ask('/companion/press', press)).sent, ['2/0/0']);
   assert.deepEqual((await ask('/companion/press', press, 'the same press again')).sent, []);
   await ask('/companion/press', { ...press, sendId: 'c2', row: 1, column: 3, name: undefined });
+  assert.deepEqual((await ask('/companion/press', { ...press, sendId: 'c3', page: 4, column: 1, name: 'Fog', pageName: '' }, 'a page without a name')).sent, ['4/0/1']);
   for (const [i, other] of [{ name: 'Logo off' }, { pageName: 'Lights' }, { row: 3 }, { page: 5 }, { page: 0 }, { address: 'http://x/' }].entries()) {
     assert.equal((await ask('/companion/press', { ...press, sendId: `cbad${i}`, ...other }, JSON.stringify(other))).reply.ok, false);
   }

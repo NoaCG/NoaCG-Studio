@@ -34,6 +34,8 @@ export interface PracticeLayer {
   learnt: (facts: ReadonlyMap<string, ItemFacts>) => void;
   /** Typing starts in a cue as the page shows it (null: it goes on); answers the cue as stored. */
   typing: <T extends { id: string; values: Record<string, string> }>(cue: T | null) => T | null;
+  /** The person typed into these fields, whatever they hold now. */
+  typed: (cueId: string, fields: readonly string[]) => void;
   /** The text to save of what was typed: every field the person did not type is the stored cue's own. What
    *  they did type replaces a practised value of that field. */
   toSave: (cueId: string, fields: CueFields) => CueFields;
@@ -56,6 +58,9 @@ export function createPracticeLayer(stored: (cueId: string) => Record<string, st
       from = { cueId: cue.id, values: { ...cue.values }, under: { ...under }, typed: new Set() };
       return { ...cue, values: under };
     },
+    typed: (cueId, fields) => {
+      if (from?.cueId === cueId) for (const key of fields) from.typed.add(key);
+    },
     stored: (cueId, base) => {
       if (from?.cueId !== cueId) return base;
       const { values, under } = from;
@@ -64,8 +69,7 @@ export function createPracticeLayer(stored: (cueId: string) => Record<string, st
     toSave: (cueId, fields) => {
       const own = practising ? stored(cueId) : undefined;
       if (from?.cueId !== cueId || !own) return fields;
-      const { typed, values: before } = from;
-      for (const [key, value] of Object.entries(fields.values)) if (value !== before[key]) typed.add(key);
+      const { typed } = from;
       const pressed = part.get().values[cueId];
       if (pressed && Object.keys(pressed).some((key) => typed.has(key))) {
         const left = Object.fromEntries(Object.entries(pressed).filter(([key]) => !typed.has(key)));

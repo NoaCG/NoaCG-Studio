@@ -104,7 +104,9 @@ export function pretendStudio({ show, now = () => performance.now(), leaves = ()
   const seen = (address: string, at: CompanionPlaceWire) => {
     const named = buttons(address);
     const button = named.find((b) => place(b) === place(at));
-    return { button: button ? { text: companionText(button.name) } : null, page: companionText((named.find((b) => b.page === at.page) ?? { pageName: null }).pageName ?? '') || null };
+    const page = named.find((b) => b.page === at.page);
+    // A page may have no name, which is not the same as no page.
+    return { button: button ? { text: companionText(button.name) } : null, page: page ? companionText(page.pageName) : null };
   };
   type Pressed = { ok: true; value: { to: string } } | { ok: false; error: CompanionError };
   const presses = new SendGate<Pressed>(Date.now, bucket);

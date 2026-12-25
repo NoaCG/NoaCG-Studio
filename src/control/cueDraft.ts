@@ -108,8 +108,9 @@ export interface CueDraftIo {
    *  control/resultFollow.ts): never typed, never saved by the draft. */
   overlay?: (cueId: string) => Record<string, string> | undefined;
   /** A practice page draws what presses changed over the cues (control/practiceLayer.ts), so what is typed over
-   *  them holds it too: the text to save of a typed one, and what the store held under one. */
-  practice?: { toSave: (cueId: string, typed: CueFields) => CueFields; stored: (cueId: string, base: CueFields) => CueFields };
+   *  them holds it too: which fields were typed, the text to save of a typed one, and what the store held
+   *  under one. */
+  practice?: { typed: (cueId: string, fields: readonly string[]) => void; toSave: (cueId: string, typed: CueFields) => CueFields; stored: (cueId: string, base: CueFields) => CueFields };
   /** The owed edit kept where a reload cannot drop it (model/owedCueEdit.ts): record it, read it
    *  back (null when none of a known version is there), and remove it. One per production. */
   owed: {
@@ -521,6 +522,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       io.editing(editGroup(cue.id, patch), continuing ? null : cue);
       const base: DraftPart = continuing ? d : { cueId: cue.id, label: cue.label, note: cue.note ?? '', values: { ...cue.values } };
       if (base !== d) started(base);
+      io.practice?.typed(cue.id, Object.keys(patch.values ?? {}));
       // Set before the timer, so a flush in this same tick sees the edit.
       const next = { ...base, ...patch, values: { ...base.values, ...(patch.values ?? {}) } };
       const stream = startedFrom?.stream;
