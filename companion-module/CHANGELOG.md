@@ -2,16 +2,16 @@
 
 What changed in each release of the module, written for the operator deciding whether to import the new file. The release workflow in the NoaCG Studio repository puts a version's section on its GitHub Release page and refuses a version that has no section here.
 
-To release, move `version` in `package.json`, write its section at the top and land that on NoaCG Studio's `main`, then run its Release NoaCG Companion module workflow with dry run off. Changes not ready to release wait under `## Unreleased`, which releases nothing and holds up a release until they are moved into a version.
+To release, move `version` in `package.json`, write its section at the top and land that on NoaCG Studio's `main`: the landing publishes it. Changes not ready to release wait under `## Unreleased`, which releases nothing and holds up a release until they are moved into a version.
 
 Write a section the way you would tell an operator what they get by importing again: what was wrong or missing, what it does now, and anything they have to do. No pull request lists, no usernames, no internal names.
 
-## Unreleased
+## 0.5.0 - 2026-12-26
 
-What to do: import the new file, then drag the presets onto your keys again to get the new look. Keys you leave as they are keep working.
+What to do: import the new file, then drag the presets onto your keys again to get the new look. Your pairing stays, and keys you leave as they are keep working.
 
 - A key the page would not run now no longer shows grey words on the full on-air red or selected green, which were hard to read (grey OUT on red when Take is refused with the Bridge down, for example). Such a key now goes a darker red, green or amber, with light grey words.
-- With a One-by-one folder part way through, the Take key reads NEXT and the name of the cue a press puts on air, in red words while part of the folder is on air. It used to read TAKE and the folder's name, whatever was up. A press is refused if the next cue changed after the key was drawn. Needs NoaCG Studio from this release on; with an older page the key reads as before.
+- With a One-by-one folder part way through, the Take key reads NEXT and the name of the cue a press puts on air, in red words while part of the folder is on air. It used to read TAKE and the folder's name, whatever was up. A press is refused if the next cue changed after the key was drawn. This needs a production page opened on or after 6 December 2026, so reload a page that has been open longer; on an older page the key reads as before.
 
 ## 0.4.1 - 2026-11-24
 

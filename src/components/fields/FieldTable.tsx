@@ -20,13 +20,14 @@ export function FieldTable({ table, cell, onClear, onUndo }: {
   table: Table;
   /** The box of one field, as the surface draws it anywhere else. Its label is not shown in a cell. */
   cell: (key: string) => ReactNode;
-  onClear: () => void;
+  /** Absent where the table is not emptied by hand, as the values of a connected sheet are not. */
+  onClear?: () => void;
   /** Null while there is nothing to bring back. */
-  onUndo: (() => void) | null;
+  onUndo?: (() => void) | null;
 }) {
   return (
     <div className="ctl-table" data-testid="field-table">
-      <ClearBar onClear={onClear} onUndo={onUndo} />
+      {onClear && <ClearBar onClear={onClear} onUndo={onUndo ?? null} />}
       <table>
         <thead>
           <tr>

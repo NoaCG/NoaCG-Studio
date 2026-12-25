@@ -28,16 +28,35 @@ export const SITE_NAV = [
   { label: 'Tools', href: '/tools', prominent: true },
 ];
 
-/** The footer's links, left to right (the landing's footer, which carried the fullest set). */
+/** The footer's links in four short lists, so that every public page is one press from every other
+ *  one: a page only the sitemap knew, or one three presses deep, was never found from the landing
+ *  (owner, 2026-12-25). A new public page gets its link here, or sits under one that is here, as each
+ *  /compare/<product> does under Compare. */
 export const SITE_FOOTER = [
-  { label: 'contact.noacg@gmail.com', href: 'mailto:contact.noacg@gmail.com' },
-  { label: 'Docs', href: '/docs' },
-  { label: 'Tools', href: '/tools' },
-  { label: "What's new", href: '/whats-new' },
-  { label: 'Roadmap', href: '/roadmap' },
-  { label: 'Terms', href: '/terms' },
-  { label: 'Privacy', href: '/privacy' },
-  { label: 'Source', href: 'https://github.com/NoaCG/NoaCG-Studio', external: true },
+  { name: 'Create', links: [
+    { label: 'Templates', href: '/templates' },
+    { label: 'SVG templates', href: '/svg-templates' },
+    { label: 'With your agent', href: '/agents' },
+    { label: 'OGraf', href: '/ograf' },
+  ] },
+  { name: 'Play out', links: [
+    { label: 'Tools', href: '/tools' },
+    { label: 'CasparCG', href: '/casparcg' },
+    { label: 'OBS scoreboard', href: '/obs-scoreboard' },
+    { label: 'Compare', href: '/compare' },
+  ] },
+  { name: 'Follow', links: [
+    { label: "What's new", href: '/whats-new' },
+    { label: 'Roadmap', href: '/roadmap' },
+    { label: 'Status', href: 'https://status.noacg.studio', external: true },
+    { label: 'Source', href: 'https://github.com/NoaCG/NoaCG-Studio', external: true },
+  ] },
+  { name: 'Help', links: [
+    { label: 'Docs', href: '/docs' },
+    { label: 'Contact', href: 'mailto:contact.noacg@gmail.com' },
+    { label: 'Terms', href: '/terms' },
+    { label: 'Privacy', href: '/privacy' },
+  ] },
 ];
 
 /** Every public page: its source file, and its name beside "NoaCG Studio" at the start of the
@@ -107,16 +126,19 @@ export function renderSiteFooter(path) {
   const here = pagePath(path);
   const page = SITE_PAGES[here];
   if (!page) throw new Error(`site-nav: ${path} carries the site footer but is not in SITE_PAGES`);
-  const links = SITE_FOOTER.map((link) => {
-    return `        <a href="${link.href}"${current(link.href, here)}${newTab(link)}>${link.label}</a> &middot;`;
-  });
+  const list = ({ name, links }) => [
+    '        <div>',
+    `          <p>${name}</p>`,
+    ...links.map((link) => `          <a href="${link.href}"${current(link.href, here)}${newTab(link)}>${link.label}</a>`),
+    '        </div>',
+  ];
   return [
     '<footer class="site">',
+    '      <div class="lists">',
+    ...SITE_FOOTER.flatMap(list),
+    '      </div>',
     `      <span class="fm">NoaCG Studio &middot; ${page.name}</span>`,
-    '      <span>',
-    ...links,
-    '        Free, AGPL-3.0',
-    '      </span>',
+    '      <span>Free, AGPL-3.0</span>',
     '    </footer>',
   ].join('\n');
 }

@@ -4,6 +4,15 @@ import type { Show } from '../../../model/shows';
 import { installPack, parsePack } from '../../../packs/graphicsPack';
 import WizardConfirm from '../WizardConfirm';
 
+// Duel Cup and Toon Cup are two looks of one set (packs/duel-cup), filled from the same sheet.
+const cupKeywords = 'starcraft sc2 esports e-sports gaming tournament cup playoffs knockout versus players races terran zerg protoss maps google sheet excel';
+const cupDetails = <>
+  <p>One Google Sheet or Excel file fills all six graphics. Open the <a href="/packs/duel-cup/cup-sheet-empty.xlsx" download>empty
+    sheet</a> or a <a href="/packs/duel-cup/cup-sheet-example.xlsx" download>filled example</a>: its first tab says how to
+    connect it. For an agent: <a href="/packs/duel-cup/HOW-TO.md" download>instructions</a>.</p>
+  <p>Drawn by NoaCG. Not connected to or endorsed by Blizzard Entertainment.</p>
+</>;
+
 // These kits reuse graphics across cues. The regular one-cue-per-design builder
 // would lose the running order, pins and shared data bindings.
 export const readyProductions = [
@@ -31,6 +40,24 @@ export const readyProductions = [
       <p><a href="/packs/monsoon-t20-scorer.html" download="Monsoon-T20-Scorer.html">Download the offline scorer</a> to
         set up teams and record deliveries. After each ball, copy the score into Data → Advanced → score.</p>
     </>,
+  },
+  {
+    id: 'duel-cup',
+    file: 'duel-cup',
+    name: 'Duel Cup',
+    description: 'StarCraft II events: opening, match, bracket, groups, casters and champion.',
+    keywords: cupKeywords,
+    cues: 6,
+    details: cupDetails,
+  },
+  {
+    id: 'toon-cup',
+    file: 'toon-cup',
+    name: 'Toon Cup',
+    description: 'StarCraft II events with a cartoon cast. The same six graphics as Duel Cup.',
+    keywords: cupKeywords,
+    cues: 6,
+    details: cupDetails,
   },
 ];
 

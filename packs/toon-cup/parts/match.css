@@ -1,0 +1,23 @@
+.fighter { position: absolute; top: 150px; width: 684px; height: 780px; }
+#fighterA { left: 26px; }
+#fighterB { right: 26px; }
+.fighter .toon { left: 0; top: 0; width: 684px; height: 780px; }
+#fighterB .toon { transform: scaleX(-1); }
+.round { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); min-width: 420px; max-width: 760px; padding: 16px 44px 20px; text-align: center; }
+.round .event { font-size: 36px; color: #c9c0ff; }
+.round .stage { font-size: 68px; line-height: 1.08; }
+.score { position: absolute; left: 660px; right: 660px; top: 440px; font-size: 270px; text-align: center; white-space: nowrap; }
+.who { position: absolute; bottom: 64px; width: 730px; height: 182px; padding: 0 34px 6px; display: flex; flex-direction: column; justify-content: center; }
+.who.a { left: 64px; }
+.who.b { right: 64px; text-align: right; }
+.who .name { line-height: 1.04; }
+.who .sub { font-size: 40px; line-height: 1.15; }
+#maps { position: absolute; left: 570px; right: 570px; top: 346px; }
+.map { position: relative; display: flex; align-items: center; margin-bottom: 14px; border-width: 8px; box-shadow: 0 7px 0 var(--ink); padding: 0 22px; }
+.map.b { flex-direction: row-reverse; }
+.map .label { flex: 1 1 0; min-width: 0; text-align: center; }
+.map .token { position: absolute; top: 50%; margin-top: -46px; width: 92px; height: 92px; }
+.map.a .token { left: -52px; }
+.map.b .token { right: -52px; }
+.map.open { background: rgba(23, 15, 51, 0.72); box-shadow: none; }
+.map.next { background: #ffffff; color: var(--ink); box-shadow: 0 7px 0 var(--ink); }
