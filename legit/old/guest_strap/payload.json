@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "show": {
+    "name": "Guest strap"
+  },
+  "graphics": [
+    {
+      "name": "Guest strap",
+      "file": "guest_strap.html",
+      "layer": 20,
+      "source": "guest_strap.html?stream=program"
+    }
+  ]
+}

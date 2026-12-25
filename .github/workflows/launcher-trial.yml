@@ -2,31 +2,23 @@ name: launcher trial
 on: { push: { branches: ['trial/launcher-ps51'] } }
 permissions: { contents: read }
 jobs:
-  t:
-    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025], v: [before, fixed] } }
+  use:
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - shell: powershell
-        run: |
-          $ErrorActionPreference = 'Continue'
-          $d = Join-Path $env:RUNNER_TEMP 'pkg'; New-Item -ItemType Directory $d | Out-Null
-          Copy-Item "${{ matrix.v }}.ps1" "$d\relay.ps1"
-          $p = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$d\relay.ps1",'-Port','8787'
-          Start-Sleep 8
-          $ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress
-          function T($n, $a) { "$n $(& curl.exe -s -o NUL -w '%{http_code}' -m 5 @a)" }
-          T 'a1' @('http://localhost:8787/relay/head')
-          T 'a2' @('-4','http://localhost:8787/relay/head')
-          T 'a4' @('-H','Host: localhost:8787',"http://${ip}:8787/relay/head")
-          T 'a5' @('-H','Origin: https://example.com','-d','{\"graphic\":\"x\",\"msg\":{\"t\":\"none\"}}','http://localhost:8787/relay/send')
-          $img = if ('${{ matrix.os }}' -eq 'windows-2022') { 'mcr.microsoft.com/windows/nanoserver:ltsc2022' } else { 'mcr.microsoft.com/windows/nanoserver:ltsc2025' }
-          docker pull -q $img
-          $gw = (docker network inspect nat --format '{{(index .IPAM.Config 0).Gateway}}')
-          New-NetFirewallRule -DisplayName t8787 -Direction Inbound -Protocol TCP -LocalPort 8787 -Action Allow | Out-Null
-          docker run --rm $img curl.exe -s -i -m 6 -H 'Host: localhost:8787' "http://${gw}:8787/relay/head"
-          Stop-Process $p
-          exit 0
-      - if: matrix.v == 'fixed'
-        run: npm ci --ignore-scripts --no-audit --no-fund && npm run test:local-relay
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node legit/legit.mjs ps1 msedge
+        timeout-minutes: 6
+      - if: always()
+        timeout-minutes: 6
+        run: node --test --test-name-pattern "ps1" scripts/local-relay.test.mjs
+  baseline:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: git fetch -q --depth 1 origin main; git checkout -q FETCH_HEAD -- src/export/local-relay scripts/local-relay.test.mjs; npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test --test-name-pattern "relay.py lists" scripts/local-relay.test.mjs
+        timeout-minutes: 3
