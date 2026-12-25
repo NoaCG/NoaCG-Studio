@@ -67,7 +67,7 @@ For the MCP server on its own: `claude mcp add noacg -- npx -y @noacg/cli mcp`.
 turns auto-update on only for Anthropic's own marketplaces, so the skill text stays the version
 you installed. Turn it on once in `/plugin`, **Marketplaces**, `noacg-studio`, **Enable
 auto-update**, and new versions arrive at the start of a session. Or update by hand:
-`claude plugin marketplace update noacg-studio && claude plugin update noacg@noacg-studio`.
+`claude plugin marketplace update noacg-studio`, then `claude plugin update noacg@noacg-studio`.
 `noacg doctor` names the installed version whenever it is behind the CLI you are running.
 
 **Codex**: the same plugin, from the same repository. `codex plugin add` installs the skill, so
@@ -79,8 +79,8 @@ codex plugin marketplace add NoaCG/NoaCG-Studio
 codex plugin add noacg@noacg-studio
 ```
 
-The same goes for Codex, in its own spelling: `codex plugin marketplace upgrade noacg-studio &&
-codex plugin add noacg@noacg-studio`.
+The same goes for Codex, in its own spelling: `codex plugin marketplace upgrade noacg-studio`,
+then `codex plugin add noacg@noacg-studio`.
 
 On a Codex without `codex plugin`, do it the long way instead: copy `skill/noacg-graphic/` from
 this package to `~/.codex/skills/noacg-graphic/`,

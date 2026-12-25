@@ -184,7 +184,7 @@ test('doctor names the stale install and the command that fixes it', async (t) =
 
   const stale = await run();
   assert.match(stale.stdout, /skill plugin 0\.2\.0 in Claude Code, but this CLI ships /);
-  assert.match(stale.stdout, /run: claude plugin marketplace update noacg-studio && claude plugin update noacg@noacg-studio/);
+  assert.match(stale.stdout, /run: claude plugin marketplace update noacg-studio\n +then: claude plugin update noacg@noacg-studio$/m);
   assert.doesNotMatch(stale.stdout, /^update /m, 'the CLI matches the planted latest, so it says nothing about itself');
 
   // The same run with the version the CLI ships: no row at all.

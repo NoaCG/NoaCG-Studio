@@ -224,8 +224,7 @@ show." So:
   that last leg only when production's build already makes it with the same argument names:
   production runs that code against that schema today, so the branch adds no risk and may be the
   one bringing the function. The old-build leg includes the Companion module and
-  Bridge versions the floor read lists, sends the old build's `/api` requests to the branch's
-  routes (L11), and joins and broadcasts on each topic prefix as an old client. After landing, a
+  Bridge versions the floor read lists, and joins and broadcasts on each topic prefix as an old client. After landing, a
   surface file goes to staging first; db-push compares staging's real surface diff with the
   declared kind, measures the stall (L3), calls each surface RPC with the argument shapes recorded
   per live protocol, and joins each topic prefix. Any failure holds that file on production with
@@ -238,7 +237,8 @@ show." So:
   on it. The older ones are read only when the branch changes an object that was already there: a new
   one cannot break them, and reading takes about a second a build. What the list calls unknown cannot
   be read and is only reported; a list more than 26 hours old fails the check. NoaCG Bridge calls no database function itself, so there is nothing of
-  it to check here; its `/api` requests, and every old build's, wait for the route leg.
+  it to check here; older pages' `/api` requests are checked apart (L11).
+  The command line tool's own requests to `/api/me/*`, `noacg operate`'s among them, are not covered.
 - **L5. Running clients are known durably, and absence must be shown, not assumed.** A client
   registry (`control_clients`) records each renderer, operator page, hosted control page, Bridge
   and paired panel by instance, with its role, build (or Bridge or module version), live protocol,
@@ -398,8 +398,12 @@ Sources for each platform claim are listed under "Sources" below, with the date 
   **As built (`scripts/live-paths.mjs`).** `scripts/live-paths.json` records every path and route a
   live page has asked for, and every font file. The build refuses a branch that stops answering one.
   A removal is declared there with its `unusedSince` commit, and the build then asks the same four
-  checks as a cleanup migration, with the floor in place of the registry. The build sees a path go, not
-  a field: whether a route still accepts what an older page sends is the old-build leg's question.
+  checks as a cleanup migration, with the floor in place of the registry.
+  `scripts/live-requests.json` records each request an open page sends to an `/api` route and what it
+  reads in the answer. The build sends every one to the branch's own routes, with the database
+  stubbed, and refuses a branch that answers one differently, edits an entry main holds, or sends a
+  new kind of request without recording it. So requests of older builds stay covered without running
+  those builds, in under a second. Ad measurement runs only on public pages and is not covered.
 - **L12. No update makes an output reload, and an output never reloads itself on air.** No live page
   checks for a new deploy. The output renderer reloads itself in exactly two cases: at boot, before
   it has shown anything, after three failed resolves (`src/output/main.ts:135-188`), and for Prepare
@@ -669,8 +673,8 @@ The build prints the unhashed paths and `/api` routes the live-client source fet
 deletes or renames a file under `public/fonts/` fails. A branch that removes `/panel.json` or stops
 accepting a field a live page sends to `/api/data/patch` fails unless it is a declared cleanup, and
 its CI refuses it while the floor read (L5) names a build older than its `unused since` commit. The
-old-build leg (AC-4) sends the production build's `/api` requests to the branch's routes and gets
-the same answers.
+build sends every `/api` request recorded from a live page to the branch's routes and gets the same
+answers.
 
 ### AC-15: No deploy reloads an output, and an output never reloads itself on air
 
@@ -727,7 +731,7 @@ replaces the process.
 - Offline gates in `npm run build`: AC-1, AC-2, the static half of AC-3, AC-8's first sentence,
   AC-9's hold and chain decisions as pure functions over fixture plans, AC-14's path and route
   checks, AC-15's call-site list and AC-16's static half.
-- CI legs on the branch for AC-4, AC-14's route leg and AC-16's Bridge leg, with the seeded
+- CI legs on the branch for AC-4, AC-16's Bridge leg, with the seeded
   failures in the receipt.
 - Staging only, never production, for AC-3's measurement, AC-5 to AC-9, AC-11 and AC-15; the
   receipt gives run ids and the figures. Production evidence is the first real surface landing
