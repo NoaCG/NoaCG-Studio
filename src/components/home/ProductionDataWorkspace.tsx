@@ -440,7 +440,7 @@ function AnotherSystemCard({ show, setShows, dataKey, publish }: { show: Show; s
                 Warn when quiet for{' '}
                 <select
                   value={show.feedQuietMs ?? ''}
-                  onChange={(e) => setShows(setFeedQuiet(show.id, e.target.value === '' ? null : Number(e.target.value)).shows)}
+                  onChange={(e) => setShows(setFeedQuiet(show.id, e.target.value === '' ? null : Number(e.target.value), Date.now() + (offset ?? 0)).shows)}
                   data-testid="data-api-quiet"
                 >
                   <option value="">Off</option>

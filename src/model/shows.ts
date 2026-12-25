@@ -595,6 +595,9 @@ export interface Show {
   /** ADDITIVE OPTIONAL (#974). Warn once Another system has sent nothing for this long, in ms
    *  (control/feedQuiet.ts). Absent = never. It decides a warning alone, never what is on air. */
   feedQuietMs?: number;
+  /** ADDITIVE OPTIONAL. When `feedQuietMs` was chosen, on the server's clock: a feed that has never
+   *  written is quiet from then. */
+  feedQuietSince?: number;
   /** THE OBS SCENES SWITCH (docs/work-specs/obs-scenes/spec.md D1, OS1a R2): folders may be OBS
    *  scenes, and a publish carries them (control/hostedControl.ts `OutputPayload.scenes`).
    *  ADDITIVE OPTIONAL: absent = off, and nothing about scenes shows or publishes. */
@@ -4239,12 +4242,18 @@ export function setShowLoudnessTarget(showId: string, target: number | null): Sh
   });
 }
 
-/** How long Another system may be quiet before the warning; null for never. */
-export function setFeedQuiet(showId: string, ms: number | null): { shows: Show[]; error: string | null } {
+/** How long Another system may be quiet before the warning; null for never. `since` is the server's
+ *  time now. */
+export function setFeedQuiet(showId: string, ms: number | null, since: number): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     if ((show.feedQuietMs ?? null) === ms) return false;
-    if (ms === null) delete show.feedQuietMs;
-    else show.feedQuietMs = ms;
+    if (ms === null) {
+      delete show.feedQuietMs;
+      delete show.feedQuietSince;
+    } else {
+      show.feedQuietMs = ms;
+      show.feedQuietSince = since;
+    }
     return true;
   });
 }

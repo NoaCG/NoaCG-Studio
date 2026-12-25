@@ -521,7 +521,7 @@ test('published again, a scene card is rebuilt once, from the new answer, never 
   await expect(stage).toHaveAttribute('data-plays', '1');
 });
 
-test('a data feed that goes quiet warns in the header, an operator edit does not clear it, and the next write does (#974)', async ({ page }) => {
+test('a data feed that never writes or goes quiet warns in the header, an operator edit does not clear it, and the next write does (#974)', async ({ page }) => {
   test.setTimeout(90_000);
   // The server's clock is an hour off this computer's.
   const HOUR = 3_600_000;
@@ -545,14 +545,23 @@ test('a data feed that goes quiet warns in the header, an operator edit does not
     serverNow = (await clock()) + HOUR;
     receivedAt = new Date(serverNow).toISOString();
   };
-  await write();
-  await page.evaluate(async () => {
+  // Chosen before the feed ever wrote: quiet from the choice.
+  serverNow = (await clock()) + HOUR;
+  await page.evaluate(async (since) => {
     const { loadShows, setFeedQuiet } = await __noacgImport('/src/model/shows.ts');
-    setFeedQuiet(loadShows()[0].id, 60_000);
-  });
+    setFeedQuiet(loadShows()[0].id, 60_000, since);
+  }, serverNow);
   await expect(indicator).toHaveAttribute('data-tone', 'ok');
   await indicator.click();
   const line = page.getByTestId('feed-line');
+  await expect(line).toHaveText('Another system · Nothing received yet');
+  await page.clock.fastForward(75_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'warn');
+  await expect(line).toHaveText('Another system · Nothing has arrived yet');
+
+  await write();
+  await page.clock.fastForward(11_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
   await expect(line).toHaveText(/^Another system · Received \d+ s ago$/);
 
   // Quiet for longer than the choice.
