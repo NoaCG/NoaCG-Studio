@@ -76,17 +76,29 @@ for (const [name, make] of [['the module', listEdits], ['the page script', page(
     assert.equal(e.emptied('Arsenal | 3 | Bo\nArsenal | 1 | Di'), '');
     assert.equal(e.emptied('# Day 1\nAnn | 3 | Bo\n# Day 2\nCy | 1 | Di'), '');
     assert.equal(e.emptied('# Day 1\nM 1 | 3 | Bo\nM 2 | 1 | Di'), '# Day 1\nM 1 |  | \nM 2 |  | ');
+    assert.equal(e.emptied('QF 1 | Ann | 3\n | Bo | 2\nQF 2 | Cy | 3\n | Di | 1'), 'QF 1 |  | \n\nQF 2 |  | ');
     assert.equal(e.emptied(''), '');
   });
-  test(`${name}: Undo gives a list back under what was typed since`, () => {
-    assert.equal(e.restored('Ann|3|Bo\nCy | 1 | Di', 'F |  | '), 'F | 3 | Bo\nCy | 1 | Di');
-    assert.equal(e.restored('M 1 | 3 | Bo', 'M 1 |  | \nM 2 | x | '), 'M 1 | 3 | Bo\nM 2 | x | ');
+  test(`${name}: Undo gives a list back with what was typed since, never one row's score beside another's name`, () => {
+    assert.equal(e.restored('Ann|3|Bo\nCy | 1 | Di', 'F |  | '), 'Ann|3|Bo\nCy | 1 | Di\nF |  | ');
+    const was = 'QF 1 | Ann | 3\nQF 2 | Bo | 5\nQF 3 | Cy | 7';
+    assert.equal(e.restored(was, 'QF 2 |  | \nQF 3 |  | '), was);
+    assert.equal(e.restored(was, 'QF 2 |  | 6\nQF 3 |  | '), 'QF 1 | Ann | 3\nQF 2 | Bo | 6\nQF 3 | Cy | 7');
+    assert.equal(e.restored(was, 'Final | Zed | \nQF 2 |  | '), `${was}\nFinal | Zed | `);
+    const pairs = 'QF 1 | Ann | 3\nQF 1 | Bo | 5\nQF 2 | Cy | 7';
+    assert.equal(e.restored(pairs, 'QF 1 |  | \nQF 1 |  | 6\nQF 2 |  | '), 'QF 1 | Ann | 3\nQF 1 | Bo | 6\nQF 2 | Cy | 7');
+    assert.equal(e.restored(pairs, 'QF 1 |  | 6\nQF 2 |  | '), `${pairs}\nQF 1 |  | 6`);
+    assert.equal(e.restored(was, 'QF 1 |  | \nQF 2 |  | \nQF 3 |  | \nQF 4 | x | '), `${was}\nQF 4 | x | `);
     assert.equal(e.restored('Ann|3|Bo', ''), 'Ann|3|Bo');
+    // A second Clear all takes what stands there, or what the first took from a list left alone.
+    assert.equal(e.taken('Ann|3|Bo', ''), 'Ann|3|Bo');
+    assert.equal(e.taken('Ann|3|Bo', 'Final | Zed | '), 'Final | Zed | ');
   });
   test(`${name}: cells copied from a sheet land from the cell on; one word is typed`, () => {
     assert.equal(e.paste('a | b | c', 0, 1, 'x\ty\tz\r\nq\tw\r\n'), 'a | x | y | z\n | q | w');
     assert.equal(e.paste('', 0, 0, 'Ann | Zerg | 3\nBo |  | 2'), 'Ann | Zerg | 3\nBo |  | 2');
     assert.equal(e.paste('', 0, 0, 'a\tb\tc\td\t\n'), 'a | b | c | d');
+    assert.equal(e.paste('', 0, 0, 'a|b|c||e'), 'a | b | c |  | e');
     assert.equal(e.paste('', 0, 0, 'Ann'), null);
   });
 }

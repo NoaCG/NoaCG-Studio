@@ -26,7 +26,7 @@ export function ListTable({ label, columns, value, onChange, testId }: {
         <tbody>
           {/* The last row is empty: typing in it adds one, and it keeps its box while it does. */}
           {drawn.map((cells, row) => (
-            <tr key={row} onFocus={() => setTypedIn(row)} onBlur={() => setTypedIn(-1)}>
+            <tr key={row} onFocus={() => setTypedIn(row)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTypedIn(-1)}>
               {cells.map((cell, col) => (
                 <td key={col}>
                   <input

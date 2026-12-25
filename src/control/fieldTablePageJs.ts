@@ -57,6 +57,7 @@ function emptiedList(c, text) {
   empty[c.key] = listEdits(c.list.columns.length).emptied(String(text == null ? '' : text));
   return empty;
 }
+function takenList(c, was, now) { return listEdits(c.list.columns.length).taken(was, String(now == null ? '' : now)); }
 function restoredList(c, was, now) { return listEdits(c.list.columns.length).restored(was, String(now == null ? '' : now)); }
 // A list box as rows and columns (listTable.ts). changed(text) takes each edit; the answer is its
 // element and paint(text), which shows a text the page moved itself. A box being typed in is never
