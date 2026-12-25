@@ -23,6 +23,8 @@
 // policy below confines every load to the package, and the lifecycle is driven over a
 // MessagePort the embedding page hands it, instead of `page.evaluate`.
 
+import { confinedNetworkPolicy, cspFolder } from '../model/networkPolicy.ts';
+
 /** What the host needs to mount one Graphic. */
 export interface OgrafHostOptions {
   /** Absolute or origin-relative base URL of the package (ends with '/'). */
@@ -73,37 +75,23 @@ const inScript = (value: unknown): string => JSON.stringify(value).replace(/</g,
  * a path that ends in '/' matches that path and below, so `../` out of the package is refused as
  * surely as another host is. (An ENCODED `..%2f` stays under the prefix, so the package's server
  * must never decode it into a separator; §3 lists what that server owes.) Inline script and eval
- * stay allowed: they are the frame's own code and fetch nothing, and a stranger's library may
- * need them. Workers are refused outright (`worker-src` would otherwise fall back to
- * `script-src`), and frames, manifests and prefetches by `default-src 'none'`. What a CSP cannot
- * stop is listed in §3 of docs/OGRAF_ECOSYSTEM.md.
+ * stay allowed, because a stranger's library may need them. What every confined frame refuses is
+ * in model/networkPolicy.ts, and what a CSP cannot stop in §3 of docs/OGRAF_ECOSYSTEM.md.
  */
 export function ografNetworkPolicy(packageBase: string): string {
   const base = packageScope(packageBase);
-  return [
-    "default-src 'none'",
-    `script-src 'unsafe-inline' 'unsafe-eval' ${base}`,
-    `style-src 'unsafe-inline' ${base}`,
-    `img-src ${base} data: blob:`,
-    `font-src ${base} data:`,
-    `media-src ${base} data: blob:`,
-    `connect-src ${base}`,
-    "worker-src 'none'",
-    "form-action 'none'",
-    "base-uri 'none'",
-  ].join('; ');
+  return confinedNetworkPolicy({
+    script: [base],
+    style: [base],
+    img: [base, 'data:', 'blob:'],
+    font: [base, 'data:'],
+    media: [base, 'data:', 'blob:'],
+    connect: [base],
+  });
 }
 
-/** The package base as a CSP source: an absolute http(s) URL ending in '/', with nothing in it
- *  that could end the source expression or the directive early. */
-function packageScope(packageBase: string): string {
-  const url = new URL(packageBase);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`package base must be http(s): ${packageBase}`);
-  if (url.search || url.hash) throw new Error(`package base carries a query or fragment: ${packageBase}`);
-  const href = url.href.endsWith('/') ? url.href : `${url.href}/`;
-  if (/[\s;,'"]/.test(href)) throw new Error(`package base is not a plain URL: ${packageBase}`);
-  return href;
-}
+/** The package base as a CSP source. */
+const packageScope = (packageBase: string): string => cspFolder(packageBase, 'package base');
 
 /** The host page. Transparent background, the stage sized to the canvas, no chrome. */
 export function ografHostDocument(opts: OgrafHostOptions): string {
