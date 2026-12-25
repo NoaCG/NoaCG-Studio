@@ -22,6 +22,9 @@ internal names.
   `noacg scaffold --resolution 1080x1920` does in a terminal, and the help and the guide now name it.
 - **The MCP tool refuses an argument it does not have**, and names it. Before, it dropped the argument
   without a word, so a graphic meant to be upright came out 1920x1080.
+- **`noacg validate` finds an element that would move after a reload on air** (`bench-reload-moves`), and the
+  skill says to place elements in the stylesheet. One placed by a script came back in the corner when an
+  output reloaded.
 
 ## 0.19.1 - 2026-12-25
 
