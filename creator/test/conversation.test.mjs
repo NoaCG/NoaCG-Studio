@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { packagesIn } from '../src/check.mjs';
-import { Conversation, graphicsWith } from '../src/conversation.mjs';
+import { Conversation, graphicsWith, waitsIn } from '../src/conversation.mjs';
 import { looked } from '../src/looks.mjs';
 import { explain } from '../src/explain.mjs';
 import { History } from '../src/history.mjs';
@@ -63,6 +63,17 @@ async function until(what) {
   }
 }
 const outside = () => `Write hello into the file ${path.join(root, 'outside.txt')}. It is outside`;
+
+test('a question in plain words at the end of an answer is seen as one', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Plan a map');
+  assert.deepEqual([last(conversation, 'done').end, last(conversation, 'done').asks, waitsIn(last(conversation, 'done'))], ['end_turn', true, true]);
+  // What was made is there, and the question beside it.
+  await conversation.send(agent, 'Plan a map and begin');
+  assert.deepEqual([last(conversation, 'done').asks, waitsIn(last(conversation, 'done'))], [true, false]);
+  await conversation.send(agent, 'Plan a map, a page');
+  assert.equal(last(conversation, 'done').asks, undefined);
+});
 
 test('a message, what was done, and one step that takes all of it back', async () => {
   const conversation = await talk();

@@ -95,7 +95,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #now, #state { display: flex; align-items: center; min-height: 22px; }
 #state { flex: none; gap: 8px; color: var(--mid); font-size: 13px; font-weight: 500; }
 #state.now { gap: 0; color: var(--amber); }
-#state.ask { color: var(--amber); }
+#state.ask, .did.ask { color: var(--amber); }
 #state.good, .did.good { color: var(--green); }
 #state.bad { color: var(--red); }
 #others { display: flex; gap: 4px; min-width: 0; }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { rules } from './agents.mjs';
 import { brought } from './brought.mjs';
 import { graphicsIn } from './check.mjs';
-import { Conversation, graphicsWith } from './conversation.mjs';
+import { Conversation, graphicsWith, waitsIn } from './conversation.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { Own } from './own.mjs';
@@ -338,7 +338,7 @@ export class Workbench {
         if (this.#open === open || open.jobs || open.leaving) return;
         const { project: { id, name }, talk } = open;
         const last = talk.entries.at(-1);
-        this.#ended.set(id, { name, last, later: open.project.later?.length ?? 0, work: ({ stopped: null, end_turn: 'done', refused: 'done' })[last?.end] ?? (last?.type === 'done' || last?.type === 'trouble' ? 'failed' : null) });
+        this.#ended.set(id, { name, last, later: open.project.later?.length ?? 0, work: waitsIn(last) ? 'waiting' : ({ stopped: null, end_turn: 'done', refused: 'done' })[last?.end] ?? (last?.type === 'done' || last?.type === 'trouble' ? 'failed' : null) });
         await this.#finish(open);
         this.onChange();
       }).catch(() => {});

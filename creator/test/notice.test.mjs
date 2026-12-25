@@ -30,6 +30,9 @@ test('a message comes when the agent waits or is done and nobody looks, and the 
   now('starting');
   assert.deepEqual(now('idle', { type: 'trouble' }), [['Codex could not finish'], 0]);
   assert.deepEqual(heard, ['waiting', 'waiting', 'done', 'done', 'failed'], 'one sound for each, and none after a stop');
+  now('working');
+  assert.deepEqual(now('idle', { type: 'done', end: 'end_turn', asks: true }), [['gone', 'Codex waits for your answer'], 0], 'it asked in plain words');
+  assert.equal(heard.pop(), 'waiting');
   // The person looks at another project, or wants no messages and no sounds.
   now('working');
   assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }, { looking: true, here: false }), [['gone', 'Codex is done in news'], 0]);

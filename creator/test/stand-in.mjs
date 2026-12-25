@@ -259,6 +259,9 @@ async function answer(sessionId, prompt) {
     talk('Left it.');
     if (text.includes('and go')) setTimeout(() => process.exit(3), 100);
     if (text.includes('and go')) return new Promise(() => {});
+  } else if (/^Plan a map/.test(text)) {
+    if (text.includes('and begin')) await edit(sessionId, 'lower-third/index.html', '<b>MAP</b>');
+    talk(text.includes('a page') ? 'It is on https://example.org/?map=1 now.' : 'I read what is there.\n\nWhich region should the map cover? I suggest five cities. You can leave it to me.');
   } else if (/^Which model/.test(text)) {
     talk(model);
   } else if (/^Explain in about/.test(text)) {

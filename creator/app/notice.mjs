@@ -2,6 +2,8 @@
 // window, a small one in the window for another project, and a sound. And the computer does not go to
 // sleep by itself while an agent works.
 
+import { waitsIn } from '../src/conversation.mjs';
+
 const BUSY = ['starting', 'working', 'checking'];
 
 export class Notices {
@@ -45,7 +47,8 @@ export class Notices {
     };
     if (state === 'waiting') return news('waiting', last?.type === 'asked' ? `${name} has a question` : `${name} waits for your answer`);
     if (state !== 'idle' || !before || last?.id === known.told) return;
-    if (last?.type === 'trouble' || last?.end === 'failed' || last?.end === 'lost') news('failed', `${name} could not finish`);
+    if (waitsIn(last)) news('waiting', `${name} waits for your answer`);
+    else if (last?.type === 'trouble' || last?.end === 'failed' || last?.end === 'lost') news('failed', `${name} could not finish`);
     // One that the person stopped is no news, and neither is one with a next message behind it.
     else if (last?.type === 'done' && last.end !== 'stopped' && !later) news('done', `${name} is done`);
     this.#known.set(id, { state, told: last?.id });

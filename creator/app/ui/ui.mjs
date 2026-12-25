@@ -119,7 +119,7 @@ function formatted(text) {
 
 const ENDS = {
   stopped: () => 'Stopped',
-  refused: (name) => `${name} stopped at your no`,
+  refused: (name) => `You said no, so ${name} stopped there`,
   lost: (name) => `${name} is gone. Your next message starts it again.`,
   interrupted: (name) => `Creator was closed before ${name} was done. What it had changed is kept`,
   timeout: (name) => `${name} took too long and was stopped`,
@@ -135,13 +135,17 @@ const LOOKED = [
 /** Whether what a message changed was undone. What is older than the oldest step cannot be. */
 const undone = (entry) => entry.kept >= view.steps[0] && !view.steps.includes(entry.kept);
 
+/** It ended with a question before it had changed anything. */
+const asksOnly = ({ asks, changed = [], gone = [] }) => Boolean(asks && !changed.length && !gone.length);
+
 function done(entry, open, last) {
   const name = agentName(entry.agent);
   const { changed = [], untouched = [], gone = [], checks = [] } = entry;
   const bad = checks.filter((check) => !check.ok);
   const lines = [];
   // Not while the check still runs, and an answer without a change needs it only until the next one.
-  if (entry.end === 'end_turn' && (last ? view.state === 'idle' : changed.length)) lines.push(did(CHECK, 'Done', 'good'));
+  if (asksOnly(entry)) { if (last && view.state === 'idle') lines.push(did(NOTE, `${name} waits for your answer`, 'ask')); }
+  else if (entry.end === 'end_turn' && (last ? view.state === 'idle' : changed.length)) lines.push(did(CHECK, entry.asks && last ? `Done. ${name} also has a question for you` : 'Done', 'good'));
   // What failed is told just above.
   if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
   if (changed.length) lines.push(did(PEN, `Changed ${listOf(changed.map(titleOf))}.${untouched.length ? ` Untouched: ${listOf(untouched.map(titleOf))}.` : ''}`));
@@ -234,6 +238,7 @@ function standing() {
   const name = agentName((state === 'idle' ? last : null)?.agent ?? view.agent);
   if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer in the chat`];
   if (WORKING[state]) return ['now', graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here`];
+  if (last?.type === 'done' && asksOnly(last)) return ['ask', `${name} waits for your answer in the chat`];
   if (!graphics.length || !last || last.type === 'person') return [];
   // What counts is the last message that changed the graphic on the picture. One that was undone does not.
   const ends = entries.filter((one) => one.type === 'done' && !undone(one)).reverse();

@@ -32,7 +32,9 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Add to Studio" in this window. The noacg command is not signed in here on purpose, so do not try to.
 - The way to air, when the person needs it: "Add to Studio" at the top of this window, sign in, name the production, then "Open ... in Studio" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated with "Add to Studio" too. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it.
 - You may use everything your own program offers, such as its image model and the web, whenever the graphic gets better by it. The "picture" command of the "noacg" tool puts a picture into a graphic.
-- Everything is set up. Do not run setup, "doctor", "whoami", "login" or "profile", whatever the docs say.
+- Everything is set up. Do not run setup, "doctor", "whoami", "login" or "profile", whatever the docs say. When the person asks for one, answer only that this window does not need it.
+- The person tries a graphic with the buttons under its picture: Play, Stop, Update and Next. Call them that.
+- When a detail is missing, choose what fits the show and say what you chose. Ask only when a wrong guess would waste the work.
 - Make every graphic at 1920 by 1080, and do not ask about it: on air it scales itself to 720p, 4K and any other size of that shape. Another shape, such as upright video for phones, needs a layout of its own: make it as a second graphic when it is asked for.
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
@@ -40,6 +42,12 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 const plain = (text, kind = null) => Object.assign(new Error(text), { plain: { text, kind, details: '' } });
 
 const shorten = (text, most = 80) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
+
+/** Whether an answer ends with a question. An agent can ask in plain words instead of with its question
+ *  tool, and its turn is over then. */
+export const asksIn = (entry) => entry?.type === 'agent' && /[?？؟]/.test(entry.text.trim().split(/\n\s*\n/).at(-1).replace(/`[^`]*`|https?:\/\/\S+/g, ''));
+/** It asked before it did anything, so the person is the next one to do something. */
+export const waitsIn = (entry) => entry?.type === 'done' && Boolean(entry.asks && !entry.changed?.length && !entry.gone?.length);
 
 /** What the noacg command makes from the rest of a package, and renews without being told. */
 const GENERATED = /(^|\/)(\.[^/]*|[^/]*\.ograf\.json|graphic\.mjs|FIELDS\.md|README\.md|GETTING-ON-AIR\.md|controlpanel\.html|thumbnail\.png)$/;
@@ -338,6 +346,7 @@ export class Conversation {
       // 'refused': some agents end their turn at a no, some of them without a word. The person can be
       // offered to go on.
       end: this.stopped ? 'stopped' : (end === 'cancelled' && this.#refused) || (end === 'end_turn' && this.#silent) ? 'refused' : end,
+      ...(end === 'end_turn' && !this.stopped && asksIn(this.entries.findLast(({ type }) => type === 'agent' || type === 'person')) && { asks: true }),
       pictures: this.#looks.pictures,
       checks: [],
     });

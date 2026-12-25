@@ -492,3 +492,7 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
   that it waits for the internet connection, or that nothing was heard for some minutes.
 - A Stop pressed in the instant after sending, before the agent had the message, was lost. Found after about
   2,400 jobs.
+- An agent can ask in plain words and end its turn, as Codex did on Windows when a map had no region. The window said
+  "Done". An answer whose last paragraph asks something, after which nothing was changed, now says that the agent
+  waits for an answer: in the chat, above the picture, in the list and as a message. With a change it says "Done"
+  and that there is a question. The agents are asked to choose small things themselves and to say what they chose.

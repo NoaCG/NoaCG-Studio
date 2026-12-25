@@ -130,12 +130,15 @@ try {
   await window.click('#auto');
 
   note('\n## Stop and Undo');
+  let pressedStop = false;
   const had = (await view()).graphics.map((one) => `${one.name} ${one.stamp}`).join();
-  await say('stopped in the middle', 'Make a full screen weather map with five cities.', { during: async () => {
+  await say('stopped in the middle', 'Make a full screen weather map of Finland with five cities. Choose the cities yourself.', { during: async () => {
     // Something is half made by then.
     const start = Date.now();
     while (Date.now() - start < 240_000 && (await view()).state !== 'idle' && (await view()).graphics.map((one) => `${one.name} ${one.stamp}`).join() === had) await wait(1);
     await wait(5);
+    if ((await view()).state === 'idle') { note('- It ended before Stop could be pressed. NOT TRIED.'); return; }
+    pressedStop = true;
     note(`- Stop pressed after ${Math.round((Date.now() - start) / 1000)} s, graphics then: ${(await view()).graphics.map((one) => one.name).join(', ')}`);
     const pressed = Date.now();
     await act('stop');
@@ -144,10 +147,16 @@ try {
   } });
   for (let left = 60; left && (await view()).busy; left -= 1) await wait(1);
   const { undo } = await view();
-  if (undo) await window.click('#undo');
+  // Undo takes back the last change, and that is another one when nothing was stopped.
+  if (undo && pressedStop) await window.click('#undo');
   await wait(4);
-  note(`- After Undo of "${undo}": ${(await view()).graphics.map((one) => one.name).join(', ')} (picture: ${await see('after Undo')})`);
+  note(`- ${pressedStop ? 'After' : 'Not pressed:'} Undo of "${undo}": ${(await view()).graphics.map((one) => one.name).join(', ')} (picture: ${await see('after Undo')})`);
   await say('the next message', 'Which graphics are in this project? Answer in one line.', { minutes: 5 });
+
+  await window.click('#settings');
+  await wait(3);
+  note(`- The sign-in at the end: ${(await window.innerText('#agents')).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('the settings at the end')})`);
+  await window.keyboard.press('Escape');
 
   // What the agent's program said about itself. The chat leaves it out.
   for (const file of fs.readdirSync(path.join(out, 'data'), { recursive: true }).filter((one) => path.basename(one) === 'notices.txt')) note(`- Not shown in the chat: ${fs.readFileSync(path.join(out, 'data', file), 'utf8').trim()}`);

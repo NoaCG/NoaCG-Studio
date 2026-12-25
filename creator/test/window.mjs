@@ -413,6 +413,12 @@ try {
   await window.click('#news button:has-text("Stand-in is done")');
   await until(async () => (await view()).project?.name, 'Evening news');
 
+  // A question in plain words ends its work. That is not "Done", and the list says so too.
+  await say('Plan a map');
+  await window.waitForSelector('#state.ask:has-text("Stand-in waits for your answer in the chat")');
+  await window.waitForSelector('#talk .did.ask:has-text("waits for your answer")');
+  await see('2e asked in words');
+
   // Another program puts a second graphic beside it. Nothing below may touch it.
   fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
   await say('Hello');
