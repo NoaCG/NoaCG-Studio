@@ -10,7 +10,7 @@ import { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } from '../lowerThirds/animPr
 import { ANIM_DECLARATION, animSounds, isAnimData, locateAnimData, serializeAnimData, spliceAnimData, type AnimData } from '../../blocks/animData';
 import { SOUND_RUNTIME_V1_JS } from '../../assets/graphicSoundRuntimeV1';
 import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
+import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_MARKUP_STYLE_HASH, ANIM_INTERPRETER_BEFORE_MARKUP_STYLE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH, ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
 import { NOACG_EASE_JS, needsEaseRuntime, needsHoldRuntime } from './easeRuntime';
 import { contentHash } from '../../model/contentHash';
 import { usesAuthoredLoops } from '../../model/animLoopClock';
@@ -99,6 +99,7 @@ function noacgWholeEase(text) {
 }
 function noacgBuildExit(step, interrupted, silent, early) {
   noacgNoteAllDrawn();
+  noacgNoteTracks(step);
   var speed = NOACG_ANIM.speed || 1;
   // Out's first "carried" seconds finish the motion of the cue before it, which Set Out cut
   // mid-motion; the exit proper starts after them. Out pressed at an earlier step never reached
@@ -262,6 +263,7 @@ function noacgRestoreRest() {
 function buildStepTimeline(index) {
   noacgNoteAllDrawn();
   var step = typeof index === 'number' ? NOACG_ANIM.steps[index] : index;
+  noacgNoteTracks(step);
   var speed = NOACG_ANIM.speed || 1;
   if (noacgLaterStep) noacgNoteStepRest(step);
   var tl = gsap.timeline(${loopCode("step.loops ? { smoothChildTiming: true } : undefined")});
@@ -1159,11 +1161,62 @@ function noacgNoteAllDrawn() {
   var all = document.querySelectorAll(NOACG_ANIM.root + ' svg *');
   for (var i = 0; i < all.length; i++) noacgNoteDrawn(all[i]);
 }
+// Capability: markup-style-v1. A design may place an element with a style attribute in its markup,
+// and the clear took that too: a board placed that way fell into the corner at the first reset. So
+// the markup's own styles are noted once, before anything plays, and the reset puts them back. Not
+// one the design's code has changed since, a logo shown once it has a picture: that is cleared as
+// before, unless a cue's keyframes write it, or it is a transform and GSAP holds the element's.
+function noacgNoteMarkup() {
+  if (noacgMarkupNoted || document.readyState === 'loading' || !document.querySelector(NOACG_ANIM.root)) return;
+  noacgMarkupNoted = true;
+  document.querySelectorAll(NOACG_ANIM.root + ', ' + NOACG_ANIM.root + ' [style]').forEach(function (element) {
+    if (!element.style || !element.style.length) return;
+    var values = {};
+    for (var i = 0; i < element.style.length; i++) values[element.style[i]] = element.style.getPropertyValue(element.style[i]);
+    element.__noacgMarkup = { text: element.style.cssText, values: values, tracks: [] };
+  });
+}
+var noacgMarkupNoted = false;
+noacgNoteMarkup();
+if (document.addEventListener) document.addEventListener('DOMContentLoaded', noacgNoteMarkup);
+function noacgNoteTracks(step) {
+  noacgNoteMarkup();
+  Object.keys(step.layers || {}).forEach(function (selector) {
+    document.querySelectorAll(selector).forEach(function (element) {
+      if (!element.__noacgMarkup) return;
+      Object.keys(step.layers[selector]).forEach(function (prop) {
+        ((gsap.plugins.css && gsap.plugins.css.aliases[prop]) || prop).split(',').forEach(function (channel) {
+          var css = channel.indexOf('--') === 0 ? channel : channel.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+          if (element.__noacgMarkup.tracks.indexOf(css) < 0) element.__noacgMarkup.tracks.push(css);
+        });
+      });
+    });
+  });
+}
+function noacgMarkupStyle(element) {
+  var markup = element.__noacgMarkup;
+  if (!markup) return null;
+  var gone = Object.keys(markup.values).filter(function (css) {
+    if (element.style.getPropertyValue(css) === markup.values[css]) return false;
+    if (/^(transform|transform-origin|translate|rotate|scale)$/.test(css)) return !element._gsap || !('x' in element._gsap);
+    // A keyframed shorthand (padding) writes its longhands.
+    return !markup.tracks.some(function (track) { return css === track || css.indexOf(track + '-') === 0; });
+  });
+  return function () {
+    element.style.cssText = markup.text;
+    gone.forEach(function (css) { element.style.removeProperty(css); });
+  };
+}
 function noacgClear(element) {
   var svg = noacgNoteDrawn(element);
+  var putBack = noacgMarkupStyle(element);
   gsap.set(element, { clearProps: 'all' });
+  if (svg) noacgPutBackDrawn(element);
+  if (putBack) putBack();
+}
+function noacgPutBackDrawn(element) {
   // Unnoted, GSAP moved it before any cue was built: the clear is all there is to put back.
-  if (!svg || element.__noacgDrawn === undefined) return;
+  if (element.__noacgDrawn === undefined) return;
   if (element.__noacgDrawn === null) element.removeAttribute('transform');
   else element.setAttribute('transform', element.__noacgDrawn);
   // The clear ends with GSAP reading the transform again, which leaves its own zero origin
@@ -1172,7 +1225,7 @@ function noacgClear(element) {
   element.removeAttribute('data-svg-origin');
 }
 
-// Return the graphic to its CSS rest: clear every inline style the animations wrote.
+// Return the graphic to its rest: clear every inline style but those its markup gave.
 // Self-contained (no editor needed), so snap works identically in exports.
 function noacgResetGraphic() {${loopCode(`
   noacgClearLoopHolds();`)}
@@ -1186,7 +1239,7 @@ function noacgResetGraphic() {${loopCode(`
     var all = root.querySelectorAll('*');
     for (var i = 0; i < all.length; i++) noacgClear(all[i]);
   }
-  // clearProps wipes INLINE styles, and one of them is not the animation's to wipe: an image
+  // The clear wipes what code wrote inline, and one of them is not the animation's to wipe: an image
   // field with no picture is hidden inline (setFieldValue removes the src and sets
   // display:none), so clearing it turns an empty field into a 52px broken-image box on air.
   // Re-hide every srcless field image — the data layer's truth, restated after the reset.
@@ -1682,6 +1735,8 @@ const EARLIER_BODIES: Record<string, boolean> = {
   [ANIM_INTERPRETER_BEFORE_TAKE_ENDS_LOOPS_HASH]: true,
   [ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_HASH]: false,
   [ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH]: true,
+  [ANIM_INTERPRETER_BEFORE_MARKUP_STYLE_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_MARKUP_STYLE_LOOPS_HASH]: true,
 };
 
 /** A recorded body may already carry the current sound runtime: preview and export swap an earlier

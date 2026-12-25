@@ -32,6 +32,8 @@
 // from the second clear on removes an SVG element's transform attribute. A small graphic no catalog
 // design is like is taken three times with a rest after each Out, through both resets.
 //
+// A STYLE ATTRIBUTE IN THE MARKUP SURVIVES THAT REST TOO, for the same reason and in the same two ways.
+//
 // Text is not compared: a time-of-day readout reads `new Date()`, which the driven clock leaves
 // real, and a frozen exit shows in opacity, visibility and transforms anyway.
 import test from 'node:test';
@@ -221,6 +223,53 @@ const DRAWN_TRANSFORM_PROBE = async () => {
   return results;
 };
 
+/** A design may place its elements with style attributes in the markup. `still` is only placed,
+ *  `moved` is keyframed over its place, `turned` over a transform, `padded` carries a shorthand its
+ *  parts do not spell out. The design's own code shows `logo` and `late`, which their markup hides.
+ *  Taken three times with a rest after each Out, then snapped to where it is, the way an output
+ *  that reloaded comes back. Runs in the browser. */
+const MARKUP_STYLE_PROBE = async () => {
+  const dot = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  const template = {
+    html: '<div class="probe" style="left: 10px; top: 20px">'
+      + '<div id="still" style="left:210px;top:120px">A</div><div id="moved" style="left:300px;top:150px">B</div>'
+      + '<div id="turned" style="left:100px;top:200px;transform:rotate(30deg)">C</div><div id="padded" style="padding:var(--pad);left:400px;top:0">D</div>'
+      + '<img id="logo" style="display:none" alt=""><div id="late" style="opacity:0">E</div></div>',
+    css: '.probe { opacity: 0; position: absolute; width: 600px; height: 300px; --pad: 14px; } .probe > * { position: absolute; }',
+    fields: [], assets: [], fps: 25, settings: {}, resolution: { width: 800, height: 400 },
+    js: window.NOACG_ANIM_RUNTIME.emitAnimRegion({ version: 2, root: '.probe', speed: 1, steps: [
+      { name: 'In', duration: 0.4, ease: 'none', layers: { '#moved': { left: [{ time: 0, value: 0 }, { time: 0.4, value: 320 }] }, '#turned': { rotation: [{ time: 0, value: 0 }, { time: 0.4, value: 90 }] } } },
+      { name: 'Out', duration: 0.4, ease: 'none', layers: {} },
+    ] }) + `\nfunction update() { var logo = document.getElementById('logo'); logo.src = '${dot}'; logo.style.display = ''; document.getElementById('late').style.opacity = '1'; }`
+      + '\nfunction play() { return buildInTimeline(); }\nfunction stop() { return buildOutTimeline(); }\n',
+  };
+  const read = (w) => Object.fromEntries(['still', 'moved', 'turned', 'padded', 'logo', 'late'].map((id) => {
+    const css = w.getComputedStyle(w.document.getElementById(id));
+    const spin = css.transform === 'none' ? 0 : Math.round(Math.atan2(...css.transform.match(/[-\d.e]+/g).slice(0, 2).map(Number).reverse()) * 180 / Math.PI);
+    return [id, `${css.left} ${css.top} ${spin} ${css.paddingLeft} ${css.display} ${css.opacity}`];
+  }).concat([['root', w.getComputedStyle(w.document.querySelector('.probe')).left]]));
+  const session = async (rest) => {
+    const w = await window.__mountDesign(template);
+    w.update('{}');
+    const drawn = read(w), takes = [], rests = [];
+    for (let take = 0; take < 3; take++) {
+      w.play(); w.__advance(1000);
+      takes.push(read(w));
+      w.stop(); w.__advance(1000);
+      rest(w); rests.push(read(w));
+    }
+    w.play(); w.__advance(1000);
+    w.noacgSnap(Object.assign({}, w.noacgCurrent));
+    return { drawn, takes, rests, settled: read(w) };
+  };
+  const results = {
+    snap: await session((w) => w.noacgSnap(null)),
+    preview: await session((w) => { window.NOACG_SIM.killAllTimelines(w); window.NOACG_SIM.resetGraphicInline(w); }),
+  };
+  document.getElementById('fx')?.remove();
+  return results;
+};
+
 /** A Take re-arms what a step after the entrance left (#3212). A judging graphic fades a "waiting"
  *  placeholder out as each score lands; after the reveals, Out and a second Take its slots aired
  *  empty. Here a step hides one layer, turns a second the entrance only slides, fades a third
@@ -341,7 +390,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   for (const id of SAVED_BEFORE_FIX) {
     if (ids.includes(id)) saved.push({ ...(await run(id, { source: GUARD_LINE.source, flags: GUARD_LINE.flags })), id: `${id} saved before the fix` });
   }
-  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE), stepRest: await page.evaluate(STEP_REST_PROBE), stepRestEdges: await page.evaluate(STEP_REST_EDGES_PROBE) };
+  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE), markup: await page.evaluate(MARKUP_STYLE_PROBE), stepRest: await page.evaluate(STEP_REST_PROBE), stepRestEdges: await page.evaluate(STEP_REST_EDGES_PROBE) };
 });
 const results = [...runs.current, ...runs.saved];
 
@@ -435,6 +484,17 @@ for (const [road, name] of [['snap', "the graphic's own snap"], ['preview', "the
       for (const take of [1, 2]) assert.equal(takes[take][id].box, takes[0][id].box, `${id}: Take ${take + 1} looks as the first did`);
     }
     assert.equal(rested.placed.transform, 'translate(300 250)', 'a group the design placed itself stays where that put it');
+  });
+}
+
+for (const [road, { drawn, takes, rests, settled }] of Object.entries(runs.markup)) {
+  test(`an element keeps the place its markup's style attribute gives it: ${road}`, () => {
+    assert.deepEqual([drawn.still.slice(0, 11), drawn.root], ['210px 120px', '10px'], 'the markup places them (the comparison below is not vacuous)');
+    assert.notEqual(takes[0].moved, drawn.moved);
+    assert.notEqual(takes[0].turned, drawn.turned);
+    for (const rest of rests) assert.deepEqual(rest, drawn, 'at rest, everything stands as at load');
+    for (const take of takes.slice(1)) assert.deepEqual(take, takes[0], 'each Take looks as the first did');
+    assert.deepEqual(settled, takes[0], 'snapped to where it is, it does not move');
   });
 }
 
