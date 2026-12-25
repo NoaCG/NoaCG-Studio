@@ -37,6 +37,8 @@ test('Toon Cup is found, created and filled from the workbook its card offers', 
   await page.getByTestId('select-cue').filter({ hasText: 'Groups' }).click();
   // The graphic's own sample has two groups; the workbook's third shows that its rows arrived.
   await expect(preview.locator('#f1')).not.toContainText('Juniper');
+  // Its title names the columns, so a list typed by hand is a table.
+  await expect(page.getByRole('columnheader', { name: 'Matches won' })).toBeVisible();
   await page.getByTestId('cue-connect').click();
   const menu = page.getByTestId('cue-connect-menu');
   await menu.getByTestId('cue-connect-file-pick').click();

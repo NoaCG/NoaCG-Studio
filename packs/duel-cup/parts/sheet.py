@@ -209,8 +209,8 @@ def build(filled):
     look = lambda col: f'=IF({champ}="","",IFERROR(INDEX(Players!${col}${P1}:${col}${PN},MATCH({champ},Players!$A${P1}:$A${PN},0))&"",""))'
     values = [
         ('Event', ev_(2)), ('Round', on('B')), ('Player 1', on('F')), ('Race 1', '=' + race('B4')), ('Team 1', team(4)), ('Player 2', on('G')), ('Race 2', '=' + race('B7')), ('Team 2', team(7)),
-        ('Maps', '=' + '&'.join(line(k) for k in range(1, 10))), ('Message', ev_(4)), ('Bracket title', ev_(5)), ('Bracket', '=' + nl.join(f'Matches!L{ROW[c]}' for c, _ in KNOCK)),
-        ('Groups title', ev_(6)), ('Groups', '=' + '&'.join(f'IF(Players!M{r}="","",Players!M{r}&CHAR(10))' for r in range(P1, PN + 1))),
+        ('Maps: map | winner 1/2', '=' + '&'.join(line(k) for k in range(1, 10))), ('Message', ev_(4)), ('Bracket title', ev_(5)), ('Bracket: match | round | player 1 | race 1 | score 1 | player 2 | race 2 | score 2 | winner 1/2 | on now', '=' + nl.join(f'Matches!L{ROW[c]}' for c, _ in KNOCK)),
+        ('Groups title', ev_(6)), ('Groups: group | place | player | race | matches won | matches lost | maps won | maps lost | through', '=' + '&'.join(f'IF(Players!M{r}="","",Players!M{r}&CHAR(10))' for r in range(P1, PN + 1))),
         ('Caster 1', ev_(9)), ('Under caster 1', ev_(10)), ('Caster 2', ev_(11)), ('Under caster 2', ev_(12)),
         ('Champion heading', ev_(8)), ('Champion', f'={champ}&""'), ('Champion race', look('B')), ('Champion team', look('C')),
         ('Champion result', f'=IF({champ}="","",MAX(Matches!$H${f},Matches!$I${f})&"\u2013"&MIN(Matches!$H${f},Matches!$I${f})&" against "&IF({champ}=Matches!$F${f},Matches!$G${f},Matches!$F${f}))'),

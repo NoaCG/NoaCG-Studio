@@ -2,7 +2,7 @@
 
 Two looks for your own StarCraft II event, with the same six graphics: Opening, Match, Bracket, Groups, Casters and Champion. The game's own observer view and its add-ons cover the screen during play, so these sets leave that alone.
 
-One Google Sheet or Excel file fills all six, in either look. You never type into the graphics.
+One Google Sheet or Excel file fills all six, in either look. You never need to type into the graphics.
 
 The sets, their characters and their race marks are drawn by NoaCG. They are not connected to or endorsed by Blizzard Entertainment.
 
@@ -39,6 +39,10 @@ In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, *
 ## Clear everything
 
 Select the yellow cells of a tab and press Delete, or start again from the empty file.
+
+## Without a sheet
+
+Maps, Bracket and Groups are tables in NoaCG, so a small event can type straight into them. **Clear all** empties a table. You then type the scores and places yourself, because only the sheet counts them.
 
 ## Your own race logos
 

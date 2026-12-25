@@ -1,6 +1,6 @@
 // The set's graphics and their fields: [title, kind, sample]. `race` is a menu of the races.
 // A title is the name of the row that fills it in the sheet's NoaCG tab, so connecting the sheet
-// matches every field by itself.
+// matches every field by itself. A list's title also names its columns, which makes it a table in NoaCG.
 const maps = 'Tidewater Reach | 1\nCinder Shelf | 2\nPale Orchard | 1\nGlass Meridian | 1\nLow Tide Station |\nOld Harrow |\nKestrel Point |';
 const bracket = [
   'Q1 | Quarter-final | Kessa | Terran | 3 | Fenn | Zerg | 1 | 1 |',
@@ -22,15 +22,15 @@ export const graphics = [
   },
   {
     slug: 'match', name: 'Match', layer: 6, steps: 2, description: 'The two players; Next shows the maps',
-    fields: [['Event', 'textfield', 'Winter Open'], ['Round', 'textfield', 'Semi-final'], ['Player 1', 'textfield', 'Kessa'], ['Race 1', 'race', 'Terran'], ['Team 1', 'textfield', ''], ['Player 2', 'textfield', 'Drayk'], ['Race 2', 'race', 'Zerg'], ['Team 2', 'textfield', ''], ['Maps', 'textarea', maps]],
+    fields: [['Event', 'textfield', 'Winter Open'], ['Round', 'textfield', 'Semi-final'], ['Player 1', 'textfield', 'Kessa'], ['Race 1', 'race', 'Terran'], ['Team 1', 'textfield', ''], ['Player 2', 'textfield', 'Drayk'], ['Race 2', 'race', 'Zerg'], ['Team 2', 'textfield', ''], ['Maps: map | winner 1/2', 'textarea', maps]],
   },
   {
     slug: 'bracket', name: 'Bracket', layer: 7, description: 'Knockout bracket for 8, 4 or 2 players',
-    fields: [['Bracket title', 'textfield', 'Playoffs'], ['Bracket', 'textarea', bracket]],
+    fields: [['Bracket title', 'textfield', 'Playoffs'], ['Bracket: match | round | player 1 | race 1 | score 1 | player 2 | race 2 | score 2 | winner 1/2 | on now', 'textarea', bracket]],
   },
   {
     slug: 'groups', name: 'Groups', layer: 8, description: 'Group tables, one to four groups',
-    fields: [['Groups title', 'textfield', 'Group stage'], ['Groups', 'textarea', groups]],
+    fields: [['Groups title', 'textfield', 'Group stage'], ['Groups: group | place | player | race | matches won | matches lost | maps won | maps lost | through', 'textarea', groups]],
   },
   {
     slug: 'casters', name: 'Casters', layer: 15, description: 'One or two caster names',
