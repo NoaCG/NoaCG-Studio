@@ -428,6 +428,23 @@ Creator. A reader who did not know which was which compared the pictures, four t
 - A look in a later message now counts for the last change, as long as nothing changed since. Before, the
   words "Did not look again" stayed when an agent stopped at a no and looked after "Go on without it".
 - On air without an account: `noacg pack --out` makes a folder that serves the graphics to OBS or vMix on this
-  computer. The first message names it for people who want no account, and Creator does not take the folder
-  for a graphic of the project. A run with Claude Code made it and told the steps in 4 minutes. That folder
-  was not tried in OBS, nor on Windows.
+  computer. It played in OBS 32 on Linux. The button for it in the window was taken out again, because OBS
+  gets the graphics from NoaCG Studio, and the first message no longer names it.
+
+### After the owner's first try (2026-12-25)
+
+- An agent goes on when its project is left. The list and the other projects show that it works, waits or is
+  done, and a project that nobody looks at is let go when its last message is through.
+- Above the picture stands whether it is finished. While the agent works the picture has a dashed frame, and
+  only the end says "Done". The chat has a turning ring for as long as something works.
+- A notice of an agent's program is never told as a fault. Claude Code said that its Remote Control could not
+  start, and the window made "not signed in" of that.
+- In Ask a graphic is often made without one question: the agent works in the project with the NoaCG tools,
+  and Claude Code runs harmless commands by itself. Three jobs with it had 1, 2 and 5 questions, a small
+  change none or 1. What ran without a question is now in the chat in Ask too, and the switch shows clearly
+  which one is on.
+- A lower third exported as OGraf shows the same at 1280 by 720, 1920 by 1080 and 3840 by 2160, when the
+  player says its size. One that does not gets it at 1920 by 1080. NoaCG Studio's output fits any size. An
+  upright picture shows it small in the middle, so that needs a layout of its own.
+- Claude Code tells of its thinking in short when it is asked to (`--thinking-display`). It is shown as it
+  comes. Codex does so by itself; not yet seen in the window.
