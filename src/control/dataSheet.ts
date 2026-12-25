@@ -6,7 +6,7 @@
 import { fieldDescriptors } from './controlModel';
 import { dataSheetRows, graphicListFormat, scalarFields, starterRows } from './contentFormats';
 import { readSheetFile, type SheetFile } from './quizSheet';
-import { fieldValue, listLeaves, offeredValues, parseSheetLink, readSheet, sheetContent, sheetShapeFor, SHEET_TIMEOUT_MS, type NoValueCell, type SheetShape } from './sheetSource';
+import { fieldValue, listLeaves, offeredValues, parseSheetLink, readSheet, sheetContent, sheetShapeFor, SHEET_TIMEOUT_MS, type Cell, type NoValueCell, type SheetShape } from './sheetSource';
 import { xlsxFile } from './xlsxFile';
 import { proposeMapping } from '../model/productionData';
 import type { FieldDescriptor } from '../model/fieldModel';
@@ -32,11 +32,11 @@ export interface GraphicDataSheet {
 const PREFIX = 'sheet.s.';
 
 /** What the rows give each field, matched by name as Connect data proposes it. */
-function match(template: SpxTemplate, rows: string[][], noValue?: readonly NoValueCell[]) {
+function match(template: SpxTemplate, rows: string[][], noValue?: readonly NoValueCell[], blanks?: readonly Cell[]) {
   const graphic = { type: template.type, template };
   const fields = fieldDescriptors(template.fields).filter((d) => d.kind !== 'image');
   const shape = sheetShapeFor(graphic, rows, fields);
-  const content = sheetContent(shape, rows, noValue, undefined, graphicListFormat(graphic)?.cells);
+  const content = sheetContent(shape, rows, noValue, blanks, graphicListFormat(graphic)?.cells);
   const offered = offeredValues('s', shape, content, 'sheet', graphic);
   return { fields, shape, content, offered, mapping: proposeMapping(fields, offered, {}, () => false) };
 }
@@ -77,18 +77,19 @@ const isLink = (from: string | SheetFile): from is string => typeof from === 'st
 export async function checkGraphicSheet(template: SpxTemplate, from: string | SheetFile): Promise<CheckedSheet> {
   let rows: string[][];
   let noValue: NoValueCell[] | undefined;
+  let blanks: Cell[] | undefined;
   if (isLink(from)) {
     const read = parseSheetLink(from);
     if ('error' in read) return { ok: false, error: read.error };
     const sheet = await readSheet((url, init) => fetch(url, init), read.link, AbortSignal.timeout(SHEET_TIMEOUT_MS));
     if (!sheet.ok) return { ok: false, error: `${sheet.error}. ${sheet.fix}` };
-    ({ rows, noValue } = sheet);
+    ({ rows, noValue, blanks } = sheet);
   } else {
     const file = await readSheetFile(from);
     if (!file.ok) return file;
-    ({ rows, noValue } = file);
+    ({ rows, noValue, blanks } = file);
   }
-  const { fields, shape, content, offered, mapping } = match(template, rows, noValue);
+  const { fields, shape, content, offered, mapping } = match(template, rows, noValue, blanks);
   const byKey = new Map<string, FieldDescriptor>(fields.map((d) => [d.key, d]));
   const followed = mapping.flatMap((m): CheckedField[] => {
     if (!m.path) return [];

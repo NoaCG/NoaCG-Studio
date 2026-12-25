@@ -1,4 +1,4 @@
-// guards: src/control/quizSheet.ts
+// guards: src/control/quizSheet.ts, src/control/dataSheet.ts
 //
 // A quiz from a spreadsheet (issue #764): which graphics qualify, how a header row and a file
 // without one read, every refusal naming its row, the values a question's cue gets, and the
@@ -208,4 +208,20 @@ test('files: a CSV with Excel\'s BOM and semicolons, an .xlsx, and what is refus
   assert.deepEqual(await readSheetFile({ ...asFile('gone.csv', 'x'), arrayBuffer: async () => { throw new Error('NotFoundError'); } }),
     { ok: false, error: 'That file could not be read. Save it again as .xlsx or CSV.' });
   assert.deepEqual(await readSheetFile({ ...asFile('big.csv', 'x'), size: 2_000_000 }), { ok: false, error: 'That file is larger than 1 MB.' });
+});
+
+test('the check of a graphic\'s sheet clears a cell that a formula empties on purpose, below one that failed', async () => {
+  const { checkGraphicSheet } = await load(path.join(root, 'src/control/dataSheet.ts'));
+  const template = { type: 'lower-third', js: '', html: '', fields: [field('f0', 'Name', 'Ann'), field('f1', 'Role', 'Host')] };
+  const zip = new JSZip();
+  zip.file('xl/workbook.xml', '<workbook xmlns:r="r"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>');
+  zip.file('xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');
+  const text = (at, t) => `<c r="${at}" t="inlineStr"><is><t>${t}</t></is></c>`;
+  zip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData>'
+    + `<row r="1">${text('A1', 'Field ID')}${text('B1', 'Label')}${text('C1', 'Value')}</row>`
+    + `<row r="2">${text('A2', 'f0')}${text('B2', 'Name')}<c r="C2" t="e"><f>X()</f><v>#N/A</v></c></row>`
+    + `<row r="3">${text('A3', 'f1')}${text('B3', 'Role')}<c r="C3" t="str"><f>""</f><v></v></c></row>`
+    + '</sheetData></worksheet>');
+  const check = await checkGraphicSheet(template, asFile('s.xlsx', await zip.generateAsync({ type: 'uint8array' })));
+  assert.deepEqual([check.fields.map((f) => [f.field, f.value]), check.missing], [[['f1', '']], ['Name']]);
 });
