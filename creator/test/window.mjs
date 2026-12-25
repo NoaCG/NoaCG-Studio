@@ -723,7 +723,9 @@ try {
   const page = path.join(strap, fs.readdirSync(strap).find((one) => /strap.*\.html$/.test(one)));
   const good = fs.readFileSync(page, 'utf8');
   fs.writeFileSync(page, good.replace('</body>', '<script>setTimeout(() => { for (;;); }, 300);</script></body>'));
-  await window.waitForSelector('#strip .broken:has-text("Cannot be shown")', { timeout: 60_000 });
+  // Playwright takes the end of the graphic's process for the end of the page, and gives up what it is doing.
+  for (let left = 120; left && !(await view().catch(() => null))?.cannot.length; left -= 1) await new Promise((resolve) => { setTimeout(resolve, 500); });
+  await window.waitForSelector('#strip .broken:has-text("Cannot be shown")');
   assert.deepEqual((await view()).graphics.map(({ title }) => title), ['Reporter']);
   await see('4d stuck');
   fs.writeFileSync(page, good);
