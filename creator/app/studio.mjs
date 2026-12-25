@@ -2,6 +2,7 @@
 // asked of NoaCG Studio before the person opens the list, and nothing is added before they saw the plan.
 import path from 'node:path';
 import { noacg } from '../src/check.mjs';
+import { folderName } from '../src/projects.mjs';
 import { moved, readRundown, Studio, writeRundown } from '../src/studio.mjs';
 
 /** Upright graphics have a production of their own: one production has one picture, and that would become
@@ -20,10 +21,11 @@ const cuesOf = async (bench) => await readRundown(bench.project.folder) ?? { cue
  * @param {() => void} parts.onChange
  * @param {(url: string) => unknown} parts.open Electron's shell.openExternal
  * @param {(name: string) => Promise<string | null>} parts.where asks for the place of a file to write
+ * @param {(graphic: string) => Promise<{ data: object, presses: string[] } | null>} [parts.shown] what is on the picture now
  * @param {Studio} [parts.studio]
  * @param {typeof noacg} [parts.command]
  */
-export function studioActions({ bench, scratch, onChange, open, where, studio = new Studio({ scratch }), command = noacg }) {
+export function studioActions({ bench, scratch, onChange, open, where, shown = async () => null, studio = new Studio({ scratch }), command = noacg }) {
   /** Whether the installed `noacg` can say what a save would do. Without that the button is not there. */
   let able = false;
   void studio.clear?.();
@@ -97,6 +99,13 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
       openstudio: (upright) => (pageOf(bench.project, upright === true) ? open(pageOf(bench.project, upright === true)) : undefined),
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
+      /** One graphic as it stands on the picture, in its full size and with nothing around it. */
+      still: async (graphic) => {
+        const { data = {}, presses = [] } = await shown(String(graphic)) ?? {};
+        const { title } = bench.graphics.find(({ name }) => name === String(graphic)) ?? {};
+        return write(`${folderName(title ?? path.basename(folderOf(graphic)))}.png`, [String(graphic)], (file, [folder]) => ['screenshot', folder, '--state', 'onair', '--background', 'transparent',
+          ...Object.entries(data).flatMap(([field, value]) => ['--data', `${field}=${value}`]), ...presses.flatMap((press) => ['--event', press]), '--out', file]);
+      },
       /** All the graphics in one file for NoaCG Studio. */
       pack: () => write(`${bench.project.name}.json`, bench.graphics.map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
     },

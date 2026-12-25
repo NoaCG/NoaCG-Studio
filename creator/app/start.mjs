@@ -11,7 +11,7 @@ import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { clickAt, clickedMore, firstPlay, hearClicks, measure, panelLook, pressPanel, within } from './frames.mjs';
+import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, within } from './frames.mjs';
 import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
@@ -133,9 +133,11 @@ export async function start(options = {}) {
   };
   const run = (child, code) => child?.executeJavaScript(code).catch(() => null) ?? null;
 
+  const panelOf = (name) => webContents.mainFrame.frames.find((child) => child.url.startsWith(`${bench.graphics.find((one) => one.name === name)?.origin}/controlpanel.html`));
   const material = materialActions({ bench, window, ...options.material });
   const studio = studioActions({
     bench, scratch: path.join(data, 'studio'), onChange: tell, open: (url) => shell.openExternal(url),
+    shown: (name) => run(panelOf(name), nowShown()),
     where: async (name) => (await dialog.showSaveDialog(window, { defaultPath: name })).filePath || null,
     ...options.studio,
   });
@@ -193,7 +195,7 @@ export async function start(options = {}) {
     within: async (names, box) => (await Promise.all(names.map(async (name) => (await run(frame(name), within(box)) ?? []).map((part) => ({ ...part, graphic: name }))))).flat(),
     more: (name) => run(frame(name), clickedMore()),
     /** Presses Play, Next, Update or Stop below the picture. */
-    press: (name, button) => run(webContents.mainFrame.frames.find((child) => child.url.startsWith(`${bench.graphics.find((one) => one.name === name)?.origin}/controlpanel.html`)), pressPanel(button)),
+    press: (name, button) => run(panelOf(name), pressPanel(button)),
     /** What can be edited of the selected element, and how it looks now. */
     about: async (graphic, selector) => ({ ...await run(frame(graphic), measure(selector)), ...await bench.about(graphic, selector) }),
     text: (graphic, selector, text) => bench.setText({ graphic, selector, text: String(text) }),

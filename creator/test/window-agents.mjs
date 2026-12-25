@@ -186,14 +186,24 @@ async function newest() {
 
   note('\n## Many values, and a spreadsheet');
   await say('a bracket', 'A playoff bracket for our StarCraft II tournament, full screen. Eight players, best of five in the quarter-finals and semi-finals, best of seven in the final. Each player has a name and a race (Terran, Zerg, Protoss), and I want to put in the scores as the evening goes on. Quarter-finals: Serral (Zerg) against Classic (Protoss), Maru (Terran) against Reynor (Zerg), herO (Protoss) against Clem (Terran), Dark (Zerg) against ByuN (Terran). Nothing has been played yet.', { minutes: 30 });
+  const still = path.join(out, 'the saved picture.png');
+  const drawn = (await view()).graphics[0]?.name;
+  if (drawn) {
+    await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
+    await act('still', drawn).catch((error) => note(`  "Picture (PNG)" failed: ${error.message}`));
+    for (let left = 60; left && !fs.existsSync(still); left -= 1) await wait(1);
+    await wait(1);
+    const head = fs.existsSync(still) ? fs.readFileSync(still) : null;
+    note(`- "Picture (PNG)": ${head ? `${head.readUInt32BE(16)}x${head.readUInt32BE(20)}, ${head[25] === 6 ? 'with' : 'without'} transparency (picture: the saved picture.png)` : 'nothing was saved'}`);
+  }
   await say('its spreadsheet', 'Yes please, make a spreadsheet for it.', { minutes: 15 });
   const open = window.locator('#data button:has-text("Open")');
   if (!await open.count()) { note('- The graphic follows no table, so there is no button "Open". NOT TRIED in Excel.'); return; }
   await open.click();
   await wait(10);
-  const { notice, project } = await view();
-  const folder = path.join(path.dirname(project.folder), 'Spreadsheets');
-  const file = fs.readdirSync(folder).filter((one) => one.startsWith(project.name) && one.endsWith('.xlsx')).map((one) => path.join(folder, one)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+  const { notice } = await view();
+  const folder = path.join(await app.evaluate(({ app: self }) => self.getPath('documents')), 'NoaCG Creator', 'Spreadsheets');
+  const file = fs.readdirSync(folder).filter((one) => one.startsWith(name) && one.endsWith('.xlsx')).map((one) => path.join(folder, one)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
   note(`- "Open" was pressed. The window says: ${notice} (picture: ${await see('Open was pressed')})`);
   note(`- SPREADSHEET: ${file}\n  Give the first match the scores 3 and 1, save, leave it open, and write "done" into ${path.join(out, 'sheet.txt')}. Write "no" when that cannot be done.`);
   for (const end = Date.now() + 15 * 60_000; !fs.existsSync(path.join(out, 'sheet.txt')) && Date.now() < end;) await wait(1);

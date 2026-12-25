@@ -108,6 +108,9 @@ test('the row is found again when the table was sorted anew, and not guessed whe
   const list = { lists: { f1: '{Name} | {Role}' } };
   assert.deepEqual(changedValues(score(''), score('4'), STRAP, list, { f1: 'Home |' }), { values: { f1: 'Home | 4' }, kept: [] });
   assert.deepEqual(changedValues(score(''), score('4'), STRAP, list, { f1: 'Home | 2' }).values, {});
+  // Nobody types into a hidden field, so its other capitals are the agent's own.
+  const unseen = { ...STRAP, fields: STRAP.fields.map((one) => (one.field === 'f1' ? { ...one, ftype: 'hidden' } : one)) };
+  assert.deepEqual(changedValues(score('3'), score('4'), unseen, list, { f1: 'HOME | 3' }), { values: { f1: 'Home | 4' }, kept: [] });
   assert.throws(() => changedValues(PLAYERS, [PLAYERS[0], PLAYERS[1]], STRAP, link, held), /"9" is not one row/);
   assert.throws(() => changedValues(PLAYERS, [...PLAYERS, ['9', 'Another', 'Coach']], STRAP, link, held), /"9" is not one row/);
 });

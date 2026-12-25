@@ -61,6 +61,9 @@ test('the button is there only when the command can plan, and the exports go whe
     ['validate', path.join('copy', 'strap'), '--zip', path.join(root, 'strap.zip')],
     ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', '--out', path.join(root, 'Evening.json')],
   ]);
+  // The picture has what is shown now, not what the files hold.
+  await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino | Mäki', f1: 3 }, presses: ['next', 'Reveal'] }) }).actions.still('strap');
+  assert.deepEqual(run.at(-1), ['screenshot', path.join('copy', 'strap'), '--state', 'onair', '--background', 'transparent', '--data', 'f0=Aino | Mäki', '--data', 'f1=3', '--event', 'next', '--event', 'Reveal', '--out', path.join(root, 'Strap.png')]);
   assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
 });
 

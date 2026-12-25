@@ -195,6 +195,21 @@ async function studio() {
   await window.waitForSelector('#saved:has-text("Saved as strap for air.zip")');
   assert.ok(fs.statSync(out).size > 1000);
   await see('5e saved');
+  // The picture shows the graphic as it stands now, also what was only typed below it, and nothing around it.
+  await window.keyboard.press('Escape');
+  const panel = window.frameLocator('#panels iframe[title="Strap"]');
+  await panel.locator('.field[data-key="f0"] input').fill('Only on air');
+  await panel.locator('.actions button:has-text("Update")').click();
+  await until(() => window.frameLocator('#picture iframe[title="Strap"]').locator('#f0').innerText(), 'Only on air');
+  const still = path.join(root, 'strap.png');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
+  await window.click('#tostudio');
+  if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
+  await window.click('#still');
+  await window.waitForSelector('#saved:has-text("Saved as strap.png")');
+  const saved = await app.evaluate(({ nativeImage }, file) => { const image = nativeImage.createFromPath(file); return { ...image.getSize(), corner: image.toBitmap()[3], filled: image.toBitmap().some((byte, i) => i % 4 === 3 && byte === 255) }; }, still);
+  assert.deepEqual(saved, { width: 1920, height: 1080, corner: 0, filled: true });
+  if (pictures) fs.copyFileSync(still, path.join(pictures, '5f still.png'));
   assert.ok(await window.locator('#studio').evaluate((list) => list.scrollWidth <= list.clientWidth), 'the list of Studio is cut at the side');
   await window.keyboard.press('Escape');
 }

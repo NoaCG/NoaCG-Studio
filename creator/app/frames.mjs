@@ -199,3 +199,13 @@ export const clickedMore = () => 'Boolean(window.creatorMore)';
 
 /** Presses a button of the panel by its name, as the keys of Studio do. */
 export const pressPanel = (name) => `window.creatorEnd?.(); [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(${written(String(name))}))?.click()`;
+
+/** What the graphic on the picture got from its panel: its values, and what was pressed since it came in.
+ *  A press that brought values is in the values already, so it is not pressed again. */
+function shownNow() {
+  const log = JSON.parse(localStorage.getItem(`noacg-log-${GRAPHICS[0].channel}`) ?? 'null');
+  const sent = (log?.sent ?? []).map(({ msg }) => msg);
+  const since = sent.slice(sent.findLastIndex(({ t }) => t === 'play' || t === 'stop') + 1);
+  return { data: log?.data ?? {}, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
+}
+export const nowShown = () => `(${shownNow})()`;

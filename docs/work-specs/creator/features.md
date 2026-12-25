@@ -17,7 +17,7 @@ the plan until this comparison.
 | Everything the agent's own program offers, with short instructions and no design rules | 3 |
 | The agent tests long, empty and multilingual text and presses every action, two repair rounds, a fresh reviewer | 4 |
 | Spreadsheets, refresh, brand, logo, reference, template, whole kit, interview, projects from earlier versions, Transcribe | 5 |
-| Add to Studio with a summary, off air, update or add as new; large media; Export OGraf | 6 |
+| Add to Studio with a summary, off air, update or add as new; large media; Export OGraf; a graphic as a transparent PNG | 6 |
 | Three versions of a design with one press, and one press to keep one; a second graphic for upright video | 3 |
 | Signed installer, clean computers, twenty briefs for each agent | 7 |
 | Dashboards as a prototype | 8 |

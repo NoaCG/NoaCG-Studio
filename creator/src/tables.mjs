@@ -194,7 +194,9 @@ export function changedValues(before, after, about, link, values) {
   // An agent may have written a number where the table has text.
   const held = (field) => String(values[field] ?? '');
   const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && held(field) !== value);
-  const byHand = ([field]) => old[field] !== undefined && loose(held(field)) !== loose(old[field]);
+  // A hidden field has no box to type in, so what it holds is the agent's own first writing of the table.
+  const hidden = new Set(about.fields.filter((one) => one.ftype === 'hidden').map((one) => one.field));
+  const byHand = ([field]) => old[field] !== undefined && !hidden.has(field) && loose(held(field)) !== loose(old[field]);
   return { values: Object.fromEntries(changed.filter((one) => !byHand(one))), kept: changed.filter(byHand).map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field) };
 }
 
