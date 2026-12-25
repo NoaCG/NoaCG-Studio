@@ -21,7 +21,11 @@ beforeEach(() => {
   checked = [];
 });
 afterEach(async () => {
+  const since = Date.now();
+  const slow = setInterval(async () => console.error(`Still ending after ${Date.now() - since}: ${JSON.stringify((await bench?.view())?.runs)} ${process.getActiveResourcesInfo().join(' ')}`), 15_000);
   for (const one of [bench, ...others.splice(0)]) await one?.end();
+  clearInterval(slow);
+  console.error(`ended after ${Date.now() - since}`);
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 // A program that still runs would hold this one open without a word.
