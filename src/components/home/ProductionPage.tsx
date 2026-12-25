@@ -311,7 +311,7 @@ import { createSendDebts, stoppedError } from '../../control/failedSends';
 import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, type LogEntry } from '../../control/eventLog';
 import { fastEventGraphics, needsServerInstant } from '../../control/matchClockWire';
 import { type ProgramStageHandle } from './ProgramStage';
-import PlayoutMonitors, { type PreviewCompanionFrame } from './PlayoutMonitors';
+import PlayoutMonitors, { type PreviewCompanionFrame, type PreviewSnap } from './PlayoutMonitors';
 import type { MultiviewHandle } from './Multiview';
 import { useLocalPayload } from './ProgramStage';
 import { multiviewCards, multiviewMode, outdatedPoses, outMoved, outRows, poseClock } from '../../control/multiview';
@@ -404,6 +404,7 @@ import { epochTag, readRun, withoutRun, type RunReport } from '../../control/run
 import { gatherBridgeFacts } from '../../control/prepareBridge';
 import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
+import type { CountState } from '../../model/countRecovery';
 import { isControlCue, isGraphicCue, isServerCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
 import { companionControlOf, companionTake, companionWarning } from '../../control/companionSend';
@@ -1332,7 +1333,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  the same answer: the local PROGRAM monitor's own state replies (fresh — the stage posts
    *  one after every applied command), and the wire's {t:'live'} report rows, which also cover
    *  what happened before this page opened. The event buttons grey against this. */
-  const [machineStates, setMachineStates] = useQuietState<Record<string, { groups?: Record<string, string> } | null>>({});
+  const [machineStates, setMachineStates] = useQuietState<Record<string, { groups?: Record<string, string>; count?: CountState } | null>>({});
   /** Per graphic, the field ids the PROGRAM monitor last reported as too long to fit
    *  (`noacgTextOverflow()`). This is the ON-AIR answer, which is why it is kept apart from the
    *  preview's below: the editor pointed at the live cue must warn about what air is showing,
@@ -4348,6 +4349,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const g = isGraphicCue(cue) ? graphicByPoolId.get(cue.sourceId) : undefined;
     return g && !isForeignGraphic(g.template) ? g.name : null;
   };
+  const snapOf = (graphic: string): PreviewSnap | null => {
+    const { groups, count } = machineStates[graphic] ?? {};
+    return groups && Object.keys(groups).length ? { snap: groups, ...(count ? { count } : {}) } : null;
+  };
+  // The previewed cue, when it is the one on air and its countdown is under way (#4414). Any other
+  // cue, one of the same graphic included, is drawn as its own Take will start it.
+  const previewedGraphic = previewCue ? previewGraphicName(previewCue) : null;
+  const previewedSnap = previewedGraphic && liveCue[previewedGraphic] === previewCue?.id ? snapOf(previewedGraphic) : null;
+  const previewUp = previewedSnap?.count ? previewedSnap : null;
   const previewCompanionList = previewCompanions({
     cue: previewCue,
     folder: previewFolder
@@ -4366,7 +4376,6 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // made since and not sent, which the previewed cue's Take does not send either.
     const applied = live ? appliedLooks[graphic] : undefined;
     const state = live ? null : adjustStateOf(cue);
-    const groups = live ? machineStates[graphic]?.groups : undefined;
     const aired = live ? airedData[graphic] : undefined;
     const settle = aired ? JSON.stringify(aired) : settleOf(cue, cue.values);
     const style: PreviewStyle | null = live
@@ -4382,7 +4391,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // What air holds for a graphic up (only these are measured for the overlap line).
       job: overlapJob(cue, g, aired ?? (JSON.parse(settle) as Record<string, string>), style),
       settle,
-      snap: groups && Object.keys(groups).length ? groups : null,
+      snap: live ? snapOf(graphic) : null,
       z: previewZ(graphic),
       look: live ? (applied ?? null) : (state?.look ?? null),
       style,
@@ -6187,6 +6196,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       previewTemplate={previewTemplate}
       previewCue={previewCue}
       previewZ={previewCue ? previewZ(previewGraphicName(previewCue) ?? '') : 0}
+      previewUp={previewUp}
       previewCompanions={previewCompanionList}
       overlap={{
         part: overlapBoxes,

@@ -915,3 +915,60 @@ test('a reloaded operator page shows a countdown in PROGRAM as the outputs repor
   await reopened(null);
   await expect.poll(left, { timeout: 20_000 }).toBeGreaterThan(full - 60);
 });
+
+// PREVIEW counts as PROGRAM does (#4414): every button that moves a running countdown moves it there
+// too, on its own cue and drawn behind another one.
+test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each clock button', async ({ page }) => {
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
+  await awaitDurableReady(page);
+  const id = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { createShowNamed, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+    const { id } = createShowNamed('Break');
+    for (const [variant, name] of [['gt01', 'Kick-off'], ['lt01', 'Strap']]) {
+      const { doc } = createGraphic(variantById(variant)!.create({}), { name });
+      addGraphicToShow(id, doc!.template, { graphicId: doc!.id });
+    }
+    return id;
+  });
+  await settleDurableWrites(page);
+  await page.goto(`/app#/production/${id}`);
+  const clockIn = (frame: string) => page.frameLocator(frame).locator('.game-timer-clock');
+  const own = 'iframe[title="Cue preview"]';
+  const behind = '[data-testid="preview-companion"][data-graphic="Kick-off"]';
+  const left = async (frame = '[data-testid="program-stage"] iframe[title="Kick-off"]') => {
+    const [m, s] = ((await clockIn(frame).textContent({ timeout: 1_000 }).catch(() => '')) ?? '').trim().split(':').map(Number);
+    return m * 60 + s;
+  };
+  const apart = async (frame = own) => Math.abs((await left(frame)) - (await left()));
+  const cues = page.getByTestId('cue-list').locator('.pd-cue .pd-cue-label');
+
+  await cues.first().click();
+  await expect.poll(() => left(own), { timeout: 20_000 }).toBe(180);
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => left(), { timeout: 20_000 }).toBeLessThan(178);
+  await expect.poll(() => apart(), { timeout: 20_000 }).toBeLessThanOrEqual(1);
+  await page.getByTestId('cue-action-addMinute').click();
+  await expect.poll(() => left(), { timeout: 20_000 }).toBeGreaterThan(180);
+  await expect.poll(() => apart(), { timeout: 20_000, message: 'after +1 min' }).toBeLessThanOrEqual(1);
+  await cues.nth(1).click();
+  await expect.poll(() => apart(behind), { timeout: 20_000, message: 'behind another cue' }).toBeLessThanOrEqual(1);
+
+  await cues.first().click();
+  await page.getByTestId('cue-action-pause').click();
+  await expect.poll(() => apart(), { timeout: 20_000, message: 'held' }).toBe(0);
+  const held = await left();
+  await page.waitForTimeout(2_500);
+  expect([await left(), await left(own)], 'still held').toEqual([held, held]);
+  await page.getByTestId('cue-action-resume').click();
+  await expect.poll(() => left(), { timeout: 20_000 }).toBeLessThan(held - 2);
+  await expect.poll(() => apart(), { timeout: 20_000, message: 'after Resume' }).toBeLessThanOrEqual(1);
+
+  // Off air, PREVIEW waits at the length its next Take starts from.
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => left(own), { timeout: 20_000 }).toBe(180);
+  await page.waitForTimeout(1_200);
+  expect(await left(own), 'PREVIEW after its Out').toBe(180);
+});
