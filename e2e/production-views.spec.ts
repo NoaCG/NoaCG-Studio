@@ -225,7 +225,7 @@ test('Data opens on an overview of sources and values in the one vocabulary, and
 // ONE SHEET, SEVERAL GRAPHICS: the sheet one graphic follows is offered to every other whose field
 // titles it names. One on air starts unticked, because connecting it changes it there at once.
 test('Fill more graphics connects the ones a sheet names, and one on air only when it is ticked', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(60_000);
   await page.context().route(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[^/]+\/export/, (route) =>
     route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: 'Name,Value\nName,Ann Lee\nTitle,Editor\n' }),
   );
@@ -248,6 +248,7 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   await page.getByTestId('cue-connect').click();
   const review = page.getByTestId('cue-connect-menu');
   await review.getByTestId('cue-connect-link').fill('https://docs.google.com/spreadsheets/d/1NoaCGStubSheet0000000000/edit#gid=0');
+  await review.getByTestId('cue-connect-read').click();
   await review.getByTestId('cue-connect-confirm').click();
   await expect(await openDataPanel(page)).toContainText('checked');
   await page.keyboard.press('Escape');
