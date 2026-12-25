@@ -693,7 +693,7 @@ function noacgMovesData(c) {
 // none: its first frame was painted with callbacks suppressed.
 function noacgCallsLeft(step, at) {
   return ((step && step.calls) || []).filter(function (c) {
-    return at === 0 || c.time / (NOACG_ANIM.speed || 1) > at + 0.001; // a timeline's time is rounded
+    return at === 0 || c.time / (NOACG_ANIM.speed || 1) > at + 0.000001; // GSAP rounds a time to 1e-7
   }).sort(function (a, b) { return a.time - b.time; });
 }
 
