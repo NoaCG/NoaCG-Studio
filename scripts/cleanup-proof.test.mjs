@@ -6,12 +6,12 @@
 // site are fixtures. The half that needs a hosted project (a renderer opened and closed) is not here.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 
-import { CHECKS, PROOF_DAYS, cleanupProof, namedIn, readRunning, repository, rollbackFloor, sourceProblems } from './cleanup-proof.mjs';
+import { CHECKS, PROOF_DAYS, REPORT_SLACK_S, cleanupProof, namedIn, readRunning, repository, rollbackFloor, sourceProblems } from './cleanup-proof.mjs';
 import {
   CLEANUP_ALARM_DAYS, cleanupBuildProblems, cleanupOf, classifyMigration, holdAlarms, isCleanup, liveHold, migrationObjects, objectCatalog,
   onlyRemoves, readQuietWindow, reportHold, rollbackLine, touching, waitingForQuiet,
@@ -194,6 +194,12 @@ test('check 4 alone: a record that went silent, is too young, or misses a sender
   assert.match(heldBy(CHECKS.health, prove({}, running({ sends: [send({ build: short(OLD) })] }))), /commands were sent by a page on build .*from before/);
   // A project nobody uses has nothing to miss.
   assert.deepEqual(prove({}, running({ oldest: null, clients: [], sends: [] })), []);
+});
+
+test('the public list of running versions keeps this proof\'s window and slack', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/0199_running_versions.sql', import.meta.url), 'utf8');
+  const body = sql.slice(sql.indexOf('as $$'), sql.indexOf('\n$$;'));
+  assert.deepEqual([...new Set(body.match(/interval '[^']+'/g))], [`interval '${PROOF_DAYS} days'`, `interval '${REPORT_SLACK_S / 60} minutes'`]);
 });
 
 test('an answer the database did not give holds both runtime checks', async () => {
