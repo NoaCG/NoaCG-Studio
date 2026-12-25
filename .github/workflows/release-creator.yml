@@ -1,7 +1,7 @@
 # Release NoaCG Creator: the Windows installer, tried on Windows, as a GitHub Release.
 #
-# A push to a branch that changes the packaging only rehearses: it builds the installer, installs it,
-# opens it, updates it and removes it, and keeps the file for a day. NOTHING IS RELEASED BY LANDING A CHANGE. A
+# A push to a branch that changes what is in the program only rehearses: it builds the installer, installs it,
+# opens it, updates it and removes it, and keeps the file for three days. NOTHING IS RELEASED BY LANDING A CHANGE. A
 # release is the "Run workflow" button on main with `publish` ticked, after the owner's yes.
 #
 # The version is creator/package.json's, and creator/CHANGELOG.md has a section for it. The Release is a
@@ -16,17 +16,12 @@ on:
     branches-ignore: [main]
     paths:
       - '.github/workflows/release-creator.yml'
-      - 'creator/scripts/icon.mjs'
-      - 'creator/scripts/installer.nsi'
-      - 'creator/scripts/licences.mjs'
-      - 'creator/scripts/package-deb.mjs'
-      - 'creator/scripts/package-installer.mjs'
-      - 'creator/scripts/package-window.mjs'
-      - 'creator/scripts/release-notes.mjs'
+      - 'creator/app/**'
+      - 'creator/src/**'
+      - 'creator/scripts/**'
       - 'creator/test/installer.mjs'
+      - 'creator/test/programs.mjs'
       - 'creator/test/window-package.mjs'
-      - 'creator/src/part-hook.mjs'
-      - 'creator/src/part.mjs'
       - 'creator/package.json'
       - 'creator/package-lock.json'
   workflow_dispatch:
@@ -92,7 +87,7 @@ jobs:
           path: ${{ runner.temp }}/out
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 3
 
   try:
     name: Install, open, update and remove it on Windows
