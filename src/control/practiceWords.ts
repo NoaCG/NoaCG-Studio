@@ -20,7 +20,7 @@ const WORDS: readonly [RegExp, string][] = [
   [/\bsent to\b/g, 'tried on'],
   [/(?<!not be )\bsent\b/g, 'tried'],
   // Nothing answered and nothing was pressed.
-  [/(\S+) answered \d{3}\b/g, 'tried on $1'],
+  [/(\S+) answered 200\b/g, 'tried on $1'],
   [/\bCompanion pressed\b/g, 'Companion would press'],
   [/ It does not say whether the device obeyed\./g, ''],
 ];
