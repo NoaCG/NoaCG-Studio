@@ -410,3 +410,8 @@ Creator. A reader who did not know which was which compared the pictures, four t
 - Five second messages, such as a fifty-fifty button and team fouls, were done in 0.5 to 3 minutes. Each
   changed only what was asked for. The agent then told people to add a graphic again to a published
   production, where Creator changes nothing, so the first message now says how that goes.
+- The same briefs with Codex and Antigravity on Windows: all ten were finished. In two of Antigravity's jobs
+  the window said that it had not looked at some graphics, or not again. Its pictures all have one name and
+  differ by their folders only, and Creator went by the name, so it took all of them for the graphic that was
+  shot last. It now goes by the folders too. Checked with calls of the same form, not yet again on Windows.
+  Creator does not send an agent back by itself to look again: no real job has been found that needed it.

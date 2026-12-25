@@ -11,6 +11,7 @@ import { onlyLabel } from '../src/files.mjs';
 import { warning } from '../src/trouble.mjs';
 import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
 import { explain } from '../src/explain.mjs';
+import { Looks, placeOf } from '../src/looks.mjs';
 import { decide, insideProject, webCall } from '../src/policy.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
@@ -303,4 +304,25 @@ test('what a folder would start with an agent is named, up to the top of its rep
   assert.equal(brought(inner).mark, second.mark);
   fs.writeFileSync(plugin, 'other');
   assert.notEqual(brought(inner).mark, second.mark);
+});
+
+test('pictures that all have one name are told apart by their folders', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'looks-'));
+  const graphics = ['host', 'guest', 'title'];
+  for (const name of graphics) fs.mkdirSync(path.join(root, name));
+  const looks = new Looks(root);
+  const own = path.join(root, '..', 'brain');
+  let at = 0;
+  const hear = (call, changed = []) => { at += 1; looks.hear({ raw: call, ...call }, { at, changed: changed.map((file) => placeOf(root, file)), made: at, own }); };
+  const shoot = (name, step) => hear({ kind: 'execute', name: 'call_mcp_tool', status: 'completed', args: { command: 'screenshot', path: name }, content: [{ type: 'content', content: { type: 'text', text: `[Resource offloaded to file:///C:/brain/a1/steps/${step}/media_0.jpg]` } }] });
+  const open = (step) => hear({ kind: 'read', name: 'read_file', status: 'completed', picture: true, rawInput: { Path: `C:\\brain\\a1\\steps\\${step}\\media_0.jpg` } });
+  hear({ kind: 'edit', name: 'edit_file' }, ['host/a.css', 'guest/a.css', 'title/a.css']);
+  // All are made first, and opened after that.
+  shoot('host', 85); shoot('title', 86); shoot('guest', 87);
+  open(85); open(87);
+  assert.deepEqual(graphics.map((name) => looks.at(name, graphics)), ['after', 'after', 'never']);
+  // One that no result told of could be of any of them.
+  open(99);
+  assert.equal(looks.order.at(-1).shows, null);
+  fs.rmSync(root, { recursive: true });
 });

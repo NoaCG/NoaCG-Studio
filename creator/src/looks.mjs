@@ -7,8 +7,12 @@ import { commandOf, makesPicture, noacgCall, realPlace } from './policy.mjs';
 
 /** The commands of the NoaCG tool that can show a graphic. */
 const SHOWS = new Set(['validate', 'inspect', 'screenshot']);
-/** A picture file that a result names, whatever stands before it. */
-const NAMED = /[\\/]([^\\/\r\n"'<>|:*?]+\.(?:png|jpe?g|webp|gif))/gi;
+/** A picture file that a result names, with up to three folders before it: an agent's program can call
+ *  every picture the same and tell them apart by their folders only. */
+const NAMED = /(?:[\\/]+[^\\/\r\n"'<>|:*?]+){1,4}\.(?:png|jpe?g|webp|gif)/gi;
+const partsOf = (file) => file.toLowerCase().split(/[\\/]+/).filter(Boolean).slice(-4);
+/** How many parts two places have in common, counted from the file's name. */
+const alike = (a, b) => { let n = 0; while (n < a.length && n < b.length && a.at(-1 - n) === b.at(-1 - n)) n += 1; return n; };
 const PICTURE_OUT = /^--(out|screenshots)$/;
 
 /** One form for a file's name, however an agent writes it. */
@@ -58,7 +62,7 @@ export function looked(log) {
 /** What an agent changed and saw while it worked on one message. */
 export class Looks {
   #log = [];
-  /** By the name of a picture file: the graphic that a NoaCG tool made it of. */
+  /** By the end of a picture's place: the graphic that a NoaCG tool made it of. */
   #named = new Map();
   #shell = [];
   /** The graphics whose pictures the agent's program saved as files, without a word about their names. */
@@ -82,7 +86,7 @@ export class Looks {
     if (makesPicture(raw)) this.#painted.push(String(raw.rawInput?.ImageName ?? '').toLowerCase());
     if (of) {
       const ours = new Set(assets.map(nameOf));
-      for (const text of texts([raw.content, raw.rawOutput])) for (const [, name] of text.matchAll(NAMED)) if (!ours.has(name.toLowerCase())) this.#named.set(name.toLowerCase(), of);
+      for (const text of texts([raw.content, raw.rawOutput])) for (const [name] of text.matchAll(NAMED)) if (!ours.has(nameOf(name))) this.#named.set(partsOf(name).join('/'), of);
       if (call.name === 'call_mcp_tool' && (args.screenshots || args.command === 'screenshot')) this.#saved.add(of);
     }
     if (call.kind === 'execute' && !args) this.#shell.push(...shotsInShell(commandOf(call.rawInput)).map((one) => ({ file: placeOf(this.project, one.file), of: folderOf(this.project, one.of) })));
@@ -102,11 +106,23 @@ export class Looks {
     const places = formsOf(file).map((form) => placeOf(this.project, form));
     const shot = this.#shell.findLast((one) => places.some((place) => within(one.file, place)));
     if (shot) return shot.of;
-    const name = formsOf(file).map(nameOf).find((one) => this.#named.has(one));
-    if (name) return this.#named.get(name);
+    const named = this.#namedLike(formsOf(file).map(partsOf));
+    if (named !== undefined) return named;
     if (!own || !this.#saved.size || !places.some((place) => within(placeOf(this.project, own), place))) return undefined;
     if (this.#painted.some((painted) => painted && nameOf(file).startsWith(painted))) return undefined;
     return this.#saved.size === 1 ? [...this.#saved][0] : null;
+  }
+
+  /** The graphic of the named picture whose place is most like this one. Null when two fit as well. */
+  #namedLike(forms) {
+    let best = 0;
+    let of = new Set();
+    for (const [end, graphic] of this.#named) {
+      const n = Math.max(...forms.map((form) => alike(form, end.split('/'))));
+      if (n > best) [best, of] = [n, new Set()];
+      if (n && n === best) of.add(graphic);
+    }
+    return of.size > 1 ? null : [...of][0];
   }
 
   /** Whether it looked at one graphic. @param {string[]} graphics all of them, by their folders in the project */
