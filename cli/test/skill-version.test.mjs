@@ -109,7 +109,7 @@ test('a plugin with two versions cached and no install record is ambiguous, so s
   const skills = await withHomes(path.join(home, 'no-claude'), home, installedPlugins);
   assert.equal(skills.length, 1, 'one cached version is unambiguous - that one is the install');
   assert.equal(skills[0].harness, 'Codex');
-  assert.equal(skills[0].update, 'codex plugin marketplace upgrade noacg-studio && codex plugin add noacg@noacg-studio');
+  assert.equal(skills[0].update, 'codex plugin marketplace remove noacg-studio && codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli && codex plugin add noacg@noacg-studio');
 
   await plantPlugin(home, { dir: '0.3.3', manifest: '.codex-plugin', manifestVersion: '0.3.3' });
   const both = await withHomes(path.join(home, 'no-claude'), home, installedPlugins);

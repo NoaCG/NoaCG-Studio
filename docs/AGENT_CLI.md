@@ -562,7 +562,7 @@ Every channel below ships the same one artifact; what differs is which entrance 
 | **npm** `@noacg/cli` (`cli/`) | the NoaCG CLI (`dist/`, which is the terminal AND the MCP server), the skill (`skill/` IS `cli/skill/noacg-graphic/`), README, LICENSE | `npx @noacg/cli <cmd>` / `npm i -g @noacg/cli` |
 | **Claude Code plugin** `noacg` (`cli/plugin/`, marketplace `noacg-studio` = root `.claude-plugin/marketplace.json`) | the skill copy, named `graphic` so it is `/noacg:graphic` - NO server; the skill drives the CLI from the terminal | in a session (2.1.275+) `/plugin install noacg --marketplace NoaCG/NoaCG-Studio`; from a shell `claude plugin marketplace add NoaCG/NoaCG-Studio` then `claude plugin install noacg@noacg-studio`; from a clone `claude plugin marketplace add ./`, or for one session `claude --plugin-dir ./cli/plugin` |
 | **Claude Code plugin** `noacg-mcp` (`cli/plugin-mcp/`, same marketplace) - OPTIONAL | `.mcp.json` running `node mcp-server.mjs`, the launcher that resolves `@noacg/cli` and imports it in-process (npx in-process as the zero-install fallback) | in a session `/plugin install noacg-mcp --marketplace NoaCG/NoaCG-Studio`; from a shell `claude plugin install noacg-mcp@noacg-studio`; for one session `--plugin-dir ./cli/plugin-mcp` with `NOACG_CLI=<checkout>/cli/dist/index.js` |
-| **Codex** (`.codex-plugin/plugin.json` in each plugin directory, the same `skills/`, the same root marketplace) | the whole plugin directory: the skill copy (`noacg`), or `.mcp.json` (`noacg-mcp`) | `codex plugin marketplace add NoaCG/NoaCG-Studio` then `codex plugin add noacg@noacg-studio` (and `noacg-mcp@noacg-studio` for the server) |
+| **Codex** (`.codex-plugin/plugin.json` in each plugin directory, the same `skills/`, the same root marketplace) | the whole plugin directory: the skill copy (`noacg`), or `.mcp.json` (`noacg-mcp`) | `codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli` then `codex plugin add noacg@noacg-studio` (and `noacg-mcp@noacg-studio` for the server) |
 | **In-repo dogfooding** | the thin adapter triple (`.agent-workflows/noacg-graphic.md`, `.claude/skills/`, `.agents/skills/`) - POINTERS at the source | already there |
 
 **The session prompt has one source**, `scripts/agent-prompt.mjs` (since 2026-10-15). It runs
@@ -590,6 +590,14 @@ because the agent runs its commands in a shell and cannot type a slash command, 
 terminal or a setup script" line beside each one-command form. Codex has no one-command form:
 `codex plugin add --marketplace` takes the name of a marketplace already added, not a source
 (codex-cli 0.161).
+
+**Codex's marketplace add carries `--sparse .claude-plugin --sparse cli`** (since 2026-12-25).
+Codex downloads the marketplace again whenever `main` has moved, and stops an update at 30 seconds,
+keeping the old plugin. The whole repository is about 11,000 files; the two folders hold everything
+the plugins need. The first `add` has no such limit, so a full download can work once and then fail every
+update. Codex refuses to add the marketplace again with other folders until it is removed, so
+`doctor` prints remove, add and install for a Codex plugin that is behind. Claude Code allows 120
+seconds and fetches only what changed, so its commands stay as they are.
 
 **Codex reads the SAME root marketplace manifest** (measured 2026-08-27, `codex plugin`): a
 `codex plugin marketplace add` of either `NoaCG/NoaCG-Studio` or a local checkout resolves the

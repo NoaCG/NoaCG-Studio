@@ -142,7 +142,7 @@ test('each card resolves its own channel: the newest bridge-v* exe, and npm late
   // rest are in the docs' Reference, which the card links.
   for (const command of [
     '/plugin install noacg --marketplace NoaCG/NoaCG-Studio',
-    'codex plugin marketplace add NoaCG/NoaCG-Studio',
+    'codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli',
     'codex plugin add noacg@noacg-studio',
     'npm i -g @noacg/cli',
     'npx @noacg/cli login',
