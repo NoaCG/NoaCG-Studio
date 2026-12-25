@@ -7,9 +7,9 @@ import { graphicsIn } from './check.mjs';
 import { doing, explain } from './explain.mjs';
 import { answersIn, lacksNumber } from './form.mjs';
 import { writeWhole } from './history.mjs';
-import { Looks, placeOf } from './looks.mjs';
+import { folderOf, Looks, placeOf, SHOWS } from './looks.mjs';
 import { formsOf, madeAt, madePicture, namedFiles, savedPicture, takenPicture } from './pictures.mjs';
-import { commandOf } from './policy.mjs';
+import { commandOf, noacgCall } from './policy.mjs';
 import { styleNote } from './style.mjs';
 import { plainly, warning } from './trouble.mjs';
 import { HOW, NOTE } from './versions.mjs';
@@ -119,6 +119,9 @@ export class Conversation {
   #agent = null;
   #questions = [];
   #looks = null;
+  /** What is new in this message: `known` was there before, `own` is what the agent made and looked at,
+   *  `from` the files, by name, that a graphic began with. */
+  #newest = null;
   /** The files as the last message left them. */
   #left = new Map();
   #files = new Map();
@@ -290,6 +293,25 @@ export class Conversation {
     return session?.autoMissing ? false : session?.auto && session.mode === session.agent.auto ? true : null;
   }
 
+  /** The new graphics that the agent did not look at yet, or only as the template that it starts from.
+   *  Nobody needs to see those. */
+  get bare() { return this.#newest ? this.#graphics().filter((name) => !this.#newest.known.has(name) && !this.#newest.own.has(name)) : []; }
+
+  /** After each NoaCG command: whether a new graphic is the agent's own by now. */
+  #grows(call, files) {
+    const args = call.args ?? noacgCall(call.raw ?? call);
+    const made = args?.command === 'scaffold';
+    const at = made ? args.out : SHOWS.has(args?.command) ? args.path : null;
+    if (!this.#newest || call.status !== 'completed' || typeof at !== 'string') return;
+    const place = folderOf(this.project, at);
+    const name = this.bare.find((one) => placeOf(this.project, one) === place);
+    if (!name) return;
+    const now = JSON.stringify([...files].filter(([file]) => file.startsWith(path.join(this.project, name) + path.sep)));
+    // A drawing of the person's is not a template, and looks as it should from the start.
+    if (made && !args.svg) this.#newest.from.set(name, now);
+    else if (this.#newest.from.get(name) !== now) this.#newest.own.add(name);
+  }
+
   async stop() {
     this.stopped = true;
     this.#halt.resolve(null);
@@ -317,6 +339,7 @@ export class Conversation {
     const news = [await this.#news(agent, material?.first), at, versions && NOTE, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
     this.#looks = new Looks(this.project, this.#looks);
     this.#files = start;
+    this.#newest = { known: new Set(this.#graphics()), own: new Set(), from: new Map() };
     this.#said = 0;
     let end = 'stopped';
     // Kept before the answer: after a power cut in the middle of it the agent still knows what it was asked.
@@ -341,6 +364,7 @@ export class Conversation {
         end = 'failed';
       }
     }
+    this.#newest = null;
     this.#set('checking');
     if (this.stopped && session) await this.#quiet(session);
     const done = this.#add({
@@ -538,10 +562,11 @@ export class Conversation {
       this.#files = now;
       const own = this.#session?.pictures ?? null;
       this.#looks.hear(event.call, { at, changed, made: madeAt(event.call, this.project, at, own), own, assets: [...now.keys()] });
+      this.#grows(event.call, now);
       if (event.unasked && ['command', 'web'].includes(event.unasked.what)) this.#ran(agent, event.call, event.unasked);
       const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, own) ?? takenPicture(event.call, this.project));
       if (made) this.#show(agent, made);
-      // A new graphic is on the picture as soon as its files are there, also when the agent says nothing.
+      // A new graphic is on the picture as soon as the agent looked at it, also when it says nothing.
       if (!reads) this.onChange();
     } else if (event.type === 'left') {
       const names = new Intl.ListFormat('en').format(event.programs);

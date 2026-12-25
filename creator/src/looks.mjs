@@ -6,7 +6,7 @@ import { formsOf, namedFiles, openedPicture } from './pictures.mjs';
 import { commandOf, makesPicture, noacgCall, realPlace } from './policy.mjs';
 
 /** The commands of the NoaCG tool that can show a graphic. */
-const SHOWS = new Set(['validate', 'inspect', 'screenshot']);
+export const SHOWS = new Set(['validate', 'inspect', 'screenshot']);
 /** A picture file that a result names, with up to three folders before it: an agent's program can call
  *  every picture the same and tell them apart by their folders only. */
 const NAMED = /(?:[\\/]+[^\\/\r\n"'<>|:*?]+){1,4}\.(?:png|jpe?g|webp|gif)/gi;
@@ -18,7 +18,7 @@ const PICTURE_OUT = /^--(out|screenshots)$/;
 /** One form for a file's name, however an agent writes it. */
 export const placeOf = (project, file) => { const at = realPlace(path.resolve(project, file)); return process.platform === 'win32' ? at.toLowerCase() : at; };
 /** The same for a folder that a tool is given. */
-const folderOf = (project, file) => { const all = formsOf(file).map((form) => placeOf(project, form)); return all.find((one) => fs.existsSync(one)) ?? all[0]; };
+export const folderOf = (project, file) => { const all = formsOf(file).map((form) => placeOf(project, form)); return all.find((one) => fs.existsSync(one)) ?? all[0]; };
 const within = (folder, file) => file === folder || file.startsWith(folder + path.sep);
 const nameOf = (file) => file.split(/[\\/]/).at(-1).toLowerCase();
 

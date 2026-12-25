@@ -157,6 +157,18 @@ async function answer(sessionId, prompt) {
     talk('I need the list first.');
     await asked;
     talk('Done.');
+  } else if (/^Start from a template/.test(text)) {
+    const own = (command, at) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, ...at } } });
+    const there = path.join(project, 'bracket');
+    await act(sessionId, own('scaffold', { out: there }), false, write('bracket/index.html', '<b>BLAND</b>'));
+    // Time for the window to see each state.
+    const moment = () => new Promise((resolve) => { setTimeout(resolve, 150); });
+    await moment();
+    await act(sessionId, own('validate', { path: there }), false, () => []);
+    await act(sessionId, { kind: 'edit', title: 'Edit', locations: [{ path: path.join(there, 'index.html') }] }, false, write('bracket/index.html', '<b>OWN</b>'));
+    await moment();
+    await act(sessionId, own('screenshot', { path: there }), false, () => []);
+    talk('Made it.');
   } else if (/^Think/.test(text)) {
     think('**Which color.** ');
     think('Blue fits a morning.');

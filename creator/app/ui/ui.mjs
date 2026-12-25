@@ -209,6 +209,22 @@ function trouble(entry, _open, last) {
       entry.kind && again && make('button', { onclick: () => act('send', again.text, again.points, again.versions) }, 'Try again')));
 }
 
+/** Of what an agent thinks right now, one or two whole sentences, and each long enough to read them. */
+const glimpsed = { id: null, text: '', until: 0 };
+function glimpse({ id, text }) {
+  const now = Date.now();
+  if (glimpsed.id === id && now < glimpsed.until) return glimpsed.text;
+  const said = text.trim().split(/(?<=[.!?:]\**)\s+|\n+/).filter(Boolean);
+  // The last one may still be coming.
+  if (said.length > 1 && !/[.!?:]\**$/.test(said.at(-1))) said.pop();
+  let next = said.pop() ?? '';
+  while (said.length && next.length + said.at(-1).length < 160) next = `${said.pop()} ${next}`;
+  if (next.length > 240) next = `${next.slice(0, 240).replace(/\s\S*$/, '')}…`;
+  if (next === glimpsed.text && glimpsed.id === id) return next;
+  Object.assign(glimpsed, { id, text: next, until: now + Math.max(3000, next.length * 40) });
+  return next;
+}
+
 const DRAW = {
   person: (entry) => make('div', { class: 'person' }, entry.points && make('small', {}, entry.points.map((one) => one.text || titleOf(one.graphic)).join(', ')), entry.given && make('small', {}, entry.given.join(', ')), entry.versions && make('small', {}, '3 versions'), entry.text),
   agent: (entry) => make('div', { class: 'agent' }, formatted(entry.text)),
@@ -225,7 +241,7 @@ const DRAW = {
   ran: (entry) => make('details', {}, make('summary', {}, entry.web ? 'Used the web' : entry.count ? `Ran ${entry.count} commands` : 'Ran a command'), make('pre', {}, entry.command || entry.details)),
   // Read along while it is thought. After that it is one line that opens.
   thought: (entry, _open, last) => (last && view.state === 'working'
-    ? make('div', { class: 'thought' }, formatted(entry.text.length > 600 ? `…${entry.text.slice(-600).replace(/^\S*\s/, '')}` : entry.text))
+    ? make('div', { class: 'thought' }, formatted(glimpse(entry)))
     : make('details', {}, make('summary', {}, 'What it thought'), make('div', { class: 'thought' }, formatted(entry.text)))),
   made: (entry) => make('img', { class: 'made', src: entry.picture, alt: `A picture that ${agentName(entry.agent)} made` }),
   done,
@@ -391,6 +407,7 @@ function drawPicture() {
   const layered = graphic ? layers() : [];
   if (layered.length < 2) together = false;
   by('empty').hidden = Boolean(graphic);
+  by('empty').querySelector('p').textContent = view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
   const { cannot } = view;
   by('strip').hidden = !graphic && !cannot.length;

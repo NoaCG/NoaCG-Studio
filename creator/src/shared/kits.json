@@ -1,5 +1,256 @@
 [
  {
+  "id": "sticker-quiz",
+  "name": "Sticker Quiz",
+  "description": "A bright, hand-cut game show: quiz board, running score, answer clock and straps.",
+  "graphics": [
+   {
+    "type": "quiz-show",
+    "design": "qz13",
+    "name": "Quiz show board",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card84",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt68",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "duel-score",
+    "design": "sb26",
+    "name": "Two-player score",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt07",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig40",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "logo-bug",
+    "design": "bug38",
+    "name": "Logo mark",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss22",
+    "name": "Sign-off",
+    "starter": true
+   }
+  ]
+ },
+ {
+  "id": "showtime-quiz",
+  "name": "Showtime Quiz",
+  "description": "A marquee-lit Saturday-night game show: quiz board, score, clock and straps.",
+  "graphics": [
+   {
+    "type": "quiz-show",
+    "design": "qz14",
+    "name": "Quiz show board",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card85",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt69",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "duel-score",
+    "design": "sb27",
+    "name": "Two-player score",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt08",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig41",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "logo-bug",
+    "design": "bug39",
+    "name": "Logo mark",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss23",
+    "name": "Sign-off",
+    "starter": true
+   }
+  ]
+ },
+ {
+  "id": "arcade-quiz",
+  "name": "Arcade Quiz",
+  "description": "A neon cabinet game show: quiz board, score, clock and straps.",
+  "graphics": [
+   {
+    "type": "quiz-show",
+    "design": "qz15",
+    "name": "Quiz show board",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card86",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt70",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "duel-score",
+    "design": "sb28",
+    "name": "Two-player score",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt09",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig42",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "logo-bug",
+    "design": "bug40",
+    "name": "Logo mark",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss24",
+    "name": "Sign-off",
+    "starter": true
+   }
+  ]
+ },
+ {
+  "id": "election",
+  "name": "Election",
+  "description": "Result bars, the live count, candidate straps and the ticker for civic broadcasts.",
+  "palette": "signal",
+  "graphics": [
+   {
+    "type": "poll",
+    "design": "ig13",
+    "name": "Poll result",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card07",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt02",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "live-poll",
+    "design": "pl04",
+    "name": "Live vote",
+    "starter": true
+   },
+   {
+    "type": "ticker",
+    "design": "tk10",
+    "name": "Ticker",
+    "starter": true
+   },
+   {
+    "type": "headline-card",
+    "design": "card22",
+    "name": "Headline card",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig14",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt01",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "live-bug",
+    "design": "bug12",
+    "name": "Live status",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss14",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "agenda",
+    "design": "ig06",
+    "name": "Agenda",
+    "starter": false
+   },
+   {
+    "type": "status-chip",
+    "design": "bug36",
+    "name": "Location chip",
+    "starter": false
+   },
+   {
+    "type": "public-notice",
+    "design": "pi09",
+    "name": "Two-language notice",
+    "starter": false
+   }
+  ]
+ },
+ {
   "id": "sports",
   "name": "Sports",
   "description": "Scorebug, match events, fixtures and the table - live match coverage for any sport.",
@@ -565,92 +816,6 @@
   ]
  },
  {
-  "id": "election",
-  "name": "Election",
-  "description": "Result bars, the live count, candidate straps and the ticker for civic broadcasts.",
-  "palette": "signal",
-  "graphics": [
-   {
-    "type": "poll",
-    "design": "ig13",
-    "name": "Poll result",
-    "starter": true
-   },
-   {
-    "type": "title-card",
-    "design": "card07",
-    "name": "Title card",
-    "starter": true
-   },
-   {
-    "type": "lower-third",
-    "design": "lt02",
-    "name": "Lower third",
-    "starter": true
-   },
-   {
-    "type": "live-poll",
-    "design": "pl04",
-    "name": "Live vote",
-    "starter": true
-   },
-   {
-    "type": "ticker",
-    "design": "tk10",
-    "name": "Ticker",
-    "starter": true
-   },
-   {
-    "type": "headline-card",
-    "design": "card22",
-    "name": "Headline card",
-    "starter": true
-   },
-   {
-    "type": "key-facts",
-    "design": "ig14",
-    "name": "Key facts",
-    "starter": true
-   },
-   {
-    "type": "countdown",
-    "design": "gt01",
-    "name": "Countdown",
-    "starter": true
-   },
-   {
-    "type": "live-bug",
-    "design": "bug12",
-    "name": "Live status",
-    "starter": true
-   },
-   {
-    "type": "sign-off",
-    "design": "ss14",
-    "name": "Sign-off",
-    "starter": true
-   },
-   {
-    "type": "agenda",
-    "design": "ig06",
-    "name": "Agenda",
-    "starter": false
-   },
-   {
-    "type": "status-chip",
-    "design": "bug36",
-    "name": "Location chip",
-    "starter": false
-   },
-   {
-    "type": "public-notice",
-    "design": "pi09",
-    "name": "Two-language notice",
-    "starter": false
-   }
-  ]
- },
- {
   "id": "corporate",
   "name": "Corporate Event",
   "description": "Agendas, speaker straps, session titles and Q&A for keynotes, webinars and lectures.",
@@ -1177,171 +1342,6 @@
     "design": "qq03",
     "name": "Question queue",
     "starter": false
-   }
-  ]
- },
- {
-  "id": "sticker-quiz",
-  "name": "Sticker Quiz",
-  "description": "A bright, hand-cut game show: quiz board, running score, answer clock and straps.",
-  "graphics": [
-   {
-    "type": "quiz-show",
-    "design": "qz13",
-    "name": "Quiz show board",
-    "starter": true
-   },
-   {
-    "type": "title-card",
-    "design": "card84",
-    "name": "Title card",
-    "starter": true
-   },
-   {
-    "type": "lower-third",
-    "design": "lt68",
-    "name": "Lower third",
-    "starter": true
-   },
-   {
-    "type": "duel-score",
-    "design": "sb26",
-    "name": "Two-player score",
-    "starter": true
-   },
-   {
-    "type": "countdown",
-    "design": "gt07",
-    "name": "Countdown",
-    "starter": true
-   },
-   {
-    "type": "key-facts",
-    "design": "ig40",
-    "name": "Key facts",
-    "starter": true
-   },
-   {
-    "type": "logo-bug",
-    "design": "bug38",
-    "name": "Logo mark",
-    "starter": true
-   },
-   {
-    "type": "sign-off",
-    "design": "ss22",
-    "name": "Sign-off",
-    "starter": true
-   }
-  ]
- },
- {
-  "id": "showtime-quiz",
-  "name": "Showtime Quiz",
-  "description": "A marquee-lit Saturday-night game show: quiz board, score, clock and straps.",
-  "graphics": [
-   {
-    "type": "quiz-show",
-    "design": "qz14",
-    "name": "Quiz show board",
-    "starter": true
-   },
-   {
-    "type": "title-card",
-    "design": "card85",
-    "name": "Title card",
-    "starter": true
-   },
-   {
-    "type": "lower-third",
-    "design": "lt69",
-    "name": "Lower third",
-    "starter": true
-   },
-   {
-    "type": "duel-score",
-    "design": "sb27",
-    "name": "Two-player score",
-    "starter": true
-   },
-   {
-    "type": "countdown",
-    "design": "gt08",
-    "name": "Countdown",
-    "starter": true
-   },
-   {
-    "type": "key-facts",
-    "design": "ig41",
-    "name": "Key facts",
-    "starter": true
-   },
-   {
-    "type": "logo-bug",
-    "design": "bug39",
-    "name": "Logo mark",
-    "starter": true
-   },
-   {
-    "type": "sign-off",
-    "design": "ss23",
-    "name": "Sign-off",
-    "starter": true
-   }
-  ]
- },
- {
-  "id": "arcade-quiz",
-  "name": "Arcade Quiz",
-  "description": "A neon cabinet game show: quiz board, score, clock and straps.",
-  "graphics": [
-   {
-    "type": "quiz-show",
-    "design": "qz15",
-    "name": "Quiz show board",
-    "starter": true
-   },
-   {
-    "type": "title-card",
-    "design": "card86",
-    "name": "Title card",
-    "starter": true
-   },
-   {
-    "type": "lower-third",
-    "design": "lt70",
-    "name": "Lower third",
-    "starter": true
-   },
-   {
-    "type": "duel-score",
-    "design": "sb28",
-    "name": "Two-player score",
-    "starter": true
-   },
-   {
-    "type": "countdown",
-    "design": "gt09",
-    "name": "Countdown",
-    "starter": true
-   },
-   {
-    "type": "key-facts",
-    "design": "ig42",
-    "name": "Key facts",
-    "starter": true
-   },
-   {
-    "type": "logo-bug",
-    "design": "bug40",
-    "name": "Logo mark",
-    "starter": true
-   },
-   {
-    "type": "sign-off",
-    "design": "ss24",
-    "name": "Sign-off",
-    "starter": true
    }
   ]
  }

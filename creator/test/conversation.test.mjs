@@ -480,6 +480,18 @@ test('what the program of an agent says about itself is not taken for the agent,
   assert.deepEqual(notices(), ['Stand-in: Plugin.', 'Stand-in: Codex']);
 });
 
+test('what an agent starts from is not shown before the agent looks at its own version', async () => {
+  const seen = [];
+  let conversation = null;
+  conversation = await talk('', { onChange: () => {
+    const file = path.join(project, 'bracket', 'index.html');
+    const now = !conversation || !fs.existsSync(file) ? null : `${fs.readFileSync(file, 'utf8')} ${conversation.bare.length ? 'hidden' : 'shown'}`;
+    if (now && now !== seen.at(-1)) seen.push(now);
+  } });
+  await conversation.send(agent, 'Start from a template');
+  assert.deepEqual(seen, ['<b>BLAND</b> hidden', '<b>OWN</b> hidden', '<b>OWN</b> shown']);
+});
+
 test('what an agent thinks is shown as it comes, and never as its answer', async () => {
   const conversation = await talk();
   await conversation.send(agent, 'Think');

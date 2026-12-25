@@ -102,7 +102,7 @@ export class Workbench {
       quiet: talk?.quiet ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
-      graphics: this.#withVersions(),
+      graphics: this.#withVersions().filter(({ name }) => !talk?.bare.includes(name)),
       // Half written by an agent is no fault yet.
       cannot: idle ? stage.failed : [],
       ...await this.own.view(project),
