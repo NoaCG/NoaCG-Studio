@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import { xlsxFile } from '../src/tables.mjs';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -374,6 +375,37 @@ test('a brand that came with the folder is followed only after the person took i
   assert.doesNotMatch(heard(), /has not agreed/);
   fs.writeFileSync(brand, 'Someone else');
   assert.equal((await bench.view()).brand, 'Someone else');
+});
+
+test('a table that an agent made becomes a spreadsheet of the person', async () => {
+  const [one] = await graphics();
+  fs.mkdirSync(path.join(project, 'material'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'material', 'results.csv'), 'Match,Player\nFinal,Aino\nFinal,Lee\n');
+  // The row of the note fits twice. A graphic that only lists the table is filled all the same.
+  fs.writeFileSync(path.join(project, 'material', 'data.json'), JSON.stringify({ [one]: { table: 'results.csv', row: { column: 'Match', value: 'Final' }, lists: { f1: '{Match} | {Player}' } } }));
+  await bench.own.follow(one, 'results.csv');
+  assert.equal((await values(one)).f1, 'Final | Aino\nFinal | Lee');
+  await bench.send('Hello');
+  assert.doesNotMatch(heard(), /in a file of their own/);
+  const { file: at } = await bench.own.edit('results.csv');
+  assert.equal(path.relative(path.join(bench.projects.documents, 'Spreadsheets'), at), 'News results.xlsx');
+  assert.equal((await bench.view()).tables[0].again, true);
+  assert.deepEqual(await bench.own.edit('results.csv'), { file: at });
+
+  fs.writeFileSync(at, await xlsxFile([['Match', 'Player'], ['Final', 'Aino'], ['Final', 'Kim']]));
+  await bench.own.refresh('results.csv');
+  await bench.settled();
+  assert.equal((await values(one)).f1, 'Final | Aino\nFinal | Kim');
+  await bench.send('Change Kim to Lee');
+  assert.match(heard(), /the person fills "material\/results\.csv" in a file of their own/);
+
+  // What was deleted is made again, and somebody else's file is never replaced.
+  fs.rmSync(at);
+  assert.deepEqual(await bench.own.edit('results.csv'), { file: at });
+  await bench.own.add([file('players.csv', CSV)]);
+  assert.deepEqual(await bench.own.edit('players.csv'), { file: path.join(root, 'from', 'players.csv') });
+  fs.rmSync(path.join(root, 'from', 'players.csv'));
+  await assert.rejects(bench.own.edit('players.csv'), /not where it was/);
 });
 
 test('a brand that the person brings is named to the agent', async () => {

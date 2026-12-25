@@ -12,7 +12,7 @@ start({
   data: path.join(root, 'data'),
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
   // The computer's own dictation is not here, so the press is only counted.
-  material: { start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
+  material: { open: { openPath: async (file) => { fs.appendFileSync(path.join(root, 'opened.txt'), file); return ''; } }, start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
   studio: { studio: studioAnswers(root) },
   bench: {
     own: { old: path.join(root, 'old') },

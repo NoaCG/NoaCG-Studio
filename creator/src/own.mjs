@@ -7,10 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { setValues, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
-import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, kindOf, LINKS, materialNote, NOT_YET, usesOf } from './material.mjs';
+import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, usesOf } from './material.mjs';
+import { folderName } from './projects.mjs';
 import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, placeOf, readLinks, readTable, sheetLink, toCsv, valuesFrom } from './tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, placeOf, readLinks, readTable, sheetLink, toCsv, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -169,12 +170,13 @@ export class Own {
     const [given, ask] = [this.#given, this.#ask];
     this.#clear();
     const all = await brought(project.folder);
+    const kept = (await this.#tables(project)).filter(({ again }) => again).map(({ name }) => name);
     const [there, brand] = [await this.#there(project, given), await this.brand(project)];
     return {
       given, ask,
       names: there.map(({ name, label = name }) => label),
       first: materialNote(all, brand?.agreed),
-      note: [givenNote(there), brand && !brand.agreed && NOT_YET, ask && INTERVIEW].filter(Boolean).join('\n\n') || null,
+      note: [givenNote(there), kept.length && keptNote(kept), brand && !brand.agreed && NOT_YET, ask && INTERVIEW].filter(Boolean).join('\n\n') || null,
     };
   }
 
@@ -256,6 +258,30 @@ export class Own {
       await this.#keepLinks(project, links);
       return [graphic];
     });
+  }
+
+  /** Where the person changes a table. One that an agent made becomes an Excel file of the person's own
+   *  first, outside the project: undo in the project does not reach what they write there.
+   *  @returns {Promise<{ file?: string, url?: string }>} */
+  async edit(name) {
+    const { project } = this.bench;
+    const source = project?.sources?.[name];
+    if (source?.sheet) return { url: `https://docs.google.com/spreadsheets/d/${source.sheet.sheetId}/edit${source.sheet.gid ? `#gid=${source.sheet.gid}` : ''}` };
+    const folder = path.join(this.bench.projects.documents, 'Spreadsheets');
+    if (source?.file && await fs.stat(source.file).catch(() => null)) return { file: source.file };
+    if (source?.file && path.dirname(source.file) !== folder) throw new Error(`${path.basename(source.file)} is not where it was. Add it again.`);
+    const bytes = await xlsxFile(await this.#rows(project, name));
+    await fs.mkdir(folder, { recursive: true });
+    const stem = folderName(`${project.name} ${path.parse(name).name}`);
+    let file = null;
+    for (let n = 1; !file; n += 1) {
+      const at = path.join(folder, `${stem}${n === 1 ? '' : ` ${n}`}.xlsx`);
+      try { await fs.writeFile(at, bytes, { flag: 'wx' }); file = at; } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    }
+    this.#here(project);
+    await this.#from(name, { file }, source?.label ?? name);
+    this.bench.say('Change the spreadsheet and save it. Then press Refresh here.');
+    return { file };
   }
 
   /** Reads a table again from where it came from. */

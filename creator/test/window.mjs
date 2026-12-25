@@ -218,7 +218,7 @@ async function own() {
   await until(shown('#f0'), 'Lee Taylor');
   await until(() => field('f1').inputValue(), 'Coach');
   guests('Head coach');
-  await window.click('#data button');
+  await window.click('#data button:has-text("Refresh")');
   await until(() => field('f1').inputValue(), 'Head coach');
   await until(shown('#f1'), 'HEAD COACH');
   await window.click('#more');
@@ -309,6 +309,10 @@ async function own() {
   await until(async () => (await graphicFrame().locator('body').innerText()).includes('HOME UNITED'), true);
   await until(async () => (await view()).busy, null);
   await window.waitForTimeout(2500);
+  // A pasted table has no file, so it becomes one that the person can open and read again.
+  await window.click('#data button:has-text("Open")');
+  await window.waitForSelector('#data button:has-text("Refresh")');
+  assert.match(fs.readFileSync(path.join(root, 'opened.txt'), 'utf8'), /Spreadsheets.*league\.xlsx$/);
   await see('11 standings');
 
   await window.click('#home');
@@ -479,7 +483,8 @@ try {
   await window.waitForSelector('#news button:has-text("Stand-in is done")');
   await see('2d a message');
   await window.click('#news button:has-text("Stand-in is done")');
-  await until(async () => (await view()).project?.name, 'Evening news');
+  // What is typed goes to the project that the page shows, which can come a moment later.
+  await until(() => window.innerText('#title'), 'Evening news');
 
   // A question in plain words ends its work. That is not "Done", and the list says so too.
   await say('Plan a map');

@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { dialog, Menu, net } from 'electron';
+import { dialog, Menu, net, shell } from 'electron';
 import { dictation } from '../src/dictate.mjs';
 import { USES } from '../src/material.mjs';
 import { KITS } from '../src/starts.mjs';
@@ -22,8 +22,8 @@ async function pictureOf(design) {
   return kept.get(design);
 }
 
-/** @param {{ bench: import('../src/workbench.mjs').Workbench, window: import('electron').BrowserWindow, start?: (() => void)|null }} parts */
-export function materialActions({ bench, window, start = dictation(Menu) }) {
+/** @param {{ bench: import('../src/workbench.mjs').Workbench, window: import('electron').BrowserWindow, start?: (() => void)|null, open?: Pick<typeof shell, 'openPath'|'openExternal'|'showItemInFolder'> }} parts */
+export function materialActions({ bench, window, start = dictation(Menu), open = shell }) {
   const { own } = bench;
   return {
     /** What the page has to know besides the view of the workbench. */
@@ -60,6 +60,12 @@ export function materialActions({ bench, window, start = dictation(Menu) }) {
       follow: (graphic, table) => own.follow(String(graphic), table === null ? null : String(table)),
       row: (graphic, place) => own.row(String(graphic), Number(place)),
       refresh: (table) => own.refresh(String(table)),
+      edit: async (table) => {
+        const { url, file } = await own.edit(String(table));
+        if (url) await open.openExternal(url);
+        // Without a program for spreadsheets the person at least sees where the file is.
+        else if (await open.openPath(file)) open.showItemInFolder(file);
+      },
       kits: () => own.kits(),
       pictures: async (designs) => Object.fromEntries(await Promise.all(designs.slice(0, ONCE).map(async (design) => [design, await pictureOf(design)]))),
       start: (kit, designs) => own.start(String(kit), designs.map(String)),

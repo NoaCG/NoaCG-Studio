@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { FILE_MAX_BYTES, fileFormatOf, fillList, graphicListFormat, parseCsvFile, parseJsonTable, parseSheetLink, parseXlsx, readGraphicSheet, readSheet, serializeCsv, SHEET_TIMEOUT_MS } from './shared/studio.mjs';
+import { FILE_MAX_BYTES, fileFormatOf, fillList, graphicListFormat, parseCsvFile, parseJsonTable, parseSheetLink, parseXlsx, readGraphicSheet, readSheet, serializeCsv, SHEET_TIMEOUT_MS, xlsxFile } from './shared/studio.mjs';
 import { fieldsOf } from './handedit.mjs';
 
 const norm = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -74,6 +74,9 @@ export async function readTable(source, request = fetch) {
   if (rows.length < 2) throw new Error(`${table.name} has no rows under its first row.`);
   return { ...table, rows };
 }
+
+/** An Excel file with these rows, in which every cell is text. */
+export { xlsxFile };
 
 export const toCsv = ([header, ...rows]) => serializeCsv(header, rows);
 export const fromCsv = (text) => parseCsvFile(text).filter(filled);
@@ -168,6 +171,8 @@ export function valuesFrom(rows, about, link) {
   if (!each.length) return values;
   const place = placeOf(rows, link.row);
   const row = each.find((one) => one.place === place);
+  // A graphic that only lists the table has no row of its own, even when the note names one.
+  if (!row && link.lists && !link.columns) return values;
   if (!row) throw new Error(`"${link.row?.value ?? 'The chosen row'}" is not one row of the table any more. Choose a row again.`);
   return { ...values, ...row.values };
 }

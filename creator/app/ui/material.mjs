@@ -54,8 +54,10 @@ async function drawData(graphic) {
   const row = now?.rows.length > 0 && make('select', { ariaLabel: 'Row', onchange: () => choose('row', name, Number(row.value)) },
     !now.rows.some((one) => one.now) && make('option', { value: '', disabled: true, selected: true }, 'Choose a row'),
     now.rows.map((one) => make('option', { value: String(one.place), selected: one.now }, one.label)));
-  const again = tables.find((one) => one.name === now?.table)?.again && make('button', { type: 'button', class: 'quiet', onclick: () => act('refresh', now.table) }, icon(REFRESH), 'Refresh');
-  data.replaceChildren(...[table, row, again].filter(Boolean));
+  const used = tables.find((one) => one.name === now?.table);
+  const open = used && make('button', { type: 'button', class: 'quiet', title: used.again ? 'Open the spreadsheet' : 'Open this table as a spreadsheet of your own', onclick: () => act('edit', used.name) }, 'Open');
+  const again = used?.again && make('button', { type: 'button', class: 'quiet', onclick: () => act('refresh', used.name) }, icon(REFRESH), 'Refresh');
+  data.replaceChildren(...[table, row, open, again].filter(Boolean));
 }
 
 // ── Templates ──

@@ -540,5 +540,8 @@ a row in an order that a number decides (`test/many-jobs.mjs`, on Linux and Wind
 - **No bare templates.** A new graphic comes on the picture when the agent has looked at its own version, or when its
   work ends. Before that the window says that the first version is on its way.
 - **Less thinking at a time.** One or two whole sentences, each long enough to read. All of it still opens afterwards.
-- Known: a graphic with many values has a control panel of many equal boxes. A playoff bracket had 32 of them. A
-  table worked out from the titles of the boxes is proposed for the shared control panel.
+- **A spreadsheet for many values.** The agent offers one, makes it with the values that are there, connects it, and
+  says what goes where. "Open" beside the table makes an Excel file of the person's own from it, in "Spreadsheets"
+  beside the projects, and "Refresh" reads that file again. The agent then leaves the table alone.
+- Known: without a sheet, a graphic with many values has a control panel of many equal boxes. A playoff bracket had 32. A
+  table made from those boxes, and a button that empties them, are being built in the shared control panel.

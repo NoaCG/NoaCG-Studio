@@ -563,8 +563,8 @@ var attrs = (text) => {
   for (const m of text.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)) out[/:id$/.test(m[1]) ? "r:id" : m[1]] = m[2];
   return out;
 };
-var runs = (xml) => xmlText(
-  [...xml.replace(/<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g, "").matchAll(/<(?:\w+:)?t\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?t>)/g)].map((m) => m[1] ?? "").join("")
+var runs = (xml2) => xmlText(
+  [...xml2.replace(/<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g, "").matchAll(/<(?:\w+:)?t\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?t>)/g)].map((m) => m[1] ?? "").join("")
 );
 var DATE_FORMATS = /* @__PURE__ */ new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
 var PERCENT_FORMATS = /* @__PURE__ */ new Set([9, 10]);
@@ -1192,6 +1192,51 @@ function quizCues(rows, sheet, quiz, fields, images) {
   }
   return { ok: true, cues, ignored: sheet.ignored.filter((name) => !columns.some((c) => c.name === name)) };
 }
+
+// src/control/xlsxFile.ts
+var NS = "http://schemas.openxmlformats.org";
+var HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+var TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+var XLSX_MIME = `${TYPE}.sheet`;
+var xml = (text) => text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/_(?=x[0-9a-f]{4}_)/gi, "_x005F_").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+var columnName = (at) => (at >= 26 ? columnName(Math.floor(at / 26) - 1) : "") + String.fromCharCode(65 + at % 26);
+async function xlsxFile(rows) {
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  const width = Math.max(1, ...rows.map((r) => r.length));
+  const cols = Array.from({ length: width }, (_, at) => {
+    const longest = Math.max(0, ...rows.map((r) => (r[at] ?? "").length));
+    return `<col min="${at + 1}" max="${at + 1}" width="${Math.min(60, Math.max(12, longest + 2))}" style="1" customWidth="1"/>`;
+  });
+  const data = rows.map(
+    (cells, r) => `<row r="${r + 1}">${cells.map((c, at) => c === "" ? "" : `<c r="${columnName(at)}${r + 1}" s="1" t="inlineStr"><is><t xml:space="preserve">${xml(c)}</t></is></c>`).join("")}</row>`
+  );
+  zip.file(
+    "[Content_Types].xml",
+    `${HEAD}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${TYPE}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${TYPE}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${TYPE}.styles+xml"/></Types>`
+  );
+  zip.file(
+    "_rels/.rels",
+    `${HEAD}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`
+  );
+  zip.file(
+    "xl/workbook.xml",
+    `${HEAD}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`
+  );
+  zip.file(
+    "xl/_rels/workbook.xml.rels",
+    `${HEAD}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`
+  );
+  zip.file(
+    "xl/styles.xml",
+    `${HEAD}<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
+  );
+  zip.file(
+    "xl/worksheets/sheet1.xml",
+    `${HEAD}<worksheet xmlns="${NS}/spreadsheetml/2006/main"><cols>${cols.join("")}</cols><sheetData>${data.join("")}</sheetData><ignoredErrors><ignoredError sqref="A1:${columnName(width - 1)}1048576" twoDigitTextYear="1" numberStoredAsText="1"/></ignoredErrors></worksheet>`
+  );
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
 export {
   FILE_MAX_BYTES,
   SHEET_TIMEOUT_MS,
@@ -1204,5 +1249,6 @@ export {
   parseXlsx,
   readGraphicSheet,
   readSheet,
-  serializeCsv
+  serializeCsv,
+  xlsxFile
 };
