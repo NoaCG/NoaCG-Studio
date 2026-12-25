@@ -5689,6 +5689,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     liveCue: session.air.get().liveCue,
     graphicOf: cueGraphicName,
     aired: session.air.get().aired,
+    typedAired: (graphic) => graphic in (session.air.get().typedAired ?? NO_TYPED_AIR),
     fieldsOf,
     typing: (cueId) => {
       // A typed form's settling edit would be saved by any Take, so it holds them all for that moment.

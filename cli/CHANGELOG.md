@@ -18,8 +18,10 @@ internal names.
 - **Your agent can read the score and the texts in a rehearsal.** `noacg operate` now shows every cue's texts
   and what each graphic that is on is showing. Before, it named the cues only, so the agent could not
   check a score, or see what had changed in a cue it was refused.
-- `noacg operate` says that a score or an answer changed in a rehearsal stays in the cue, so set it back before
-  the show. After you press Stop, a press says so, instead of telling the agent how to ask again.
+- `noacg operate` says that a score or an answer changed in a rehearsal stays in the show, so set it back before
+  air. After you press Stop, a press says so, instead of telling the agent how to ask again.
+- `noacg operate` right after a press waits until the graphic has acted on it. Before, a clock that had just
+  been paused could still be listed as running.
 
 ## 0.16.0 - 2026-12-25
 

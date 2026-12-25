@@ -38,6 +38,7 @@ function rig(over = {}) {
     offer: { list: () => ({ graphics: page.liveCue.Name ? [{ graphic: 'Name', pinned: false, live: page.liveCue.Name, cue: 'x', caps: [goal, pick, barred] }] : [] }), act: ok('act') },
     allOutKeeps: new Set(),
     aired: {},
+    typedAired: () => false,
     fieldsOf: (name) => (name === 'Name' ? [{ key: 'f0', label: 'Full name' }] : null),
     verbs: { takeGraphic: ok('take'), outGraphic: ok('out'), update: ok('update'), next: ok('next') },
     ...over,
@@ -136,7 +137,7 @@ test('what the agent reads names cues, what is on and the controls', () => {
 
 test('it reads a cue\'s texts as they are now, and what is up as it was last sent', () => {
   const { page } = rig();
-  page.cues = [{ ...anna, values: { f0: 'Anna Lind', f9: '' } }, { ...ben, values: { f0: 'x\n'.repeat(400), f1: 'data:image/png;base64,AAAA' } }, { ...anna, id: 'c6', typed: { v: 1 } }, { ...anna, id: 'c7', selection: { v: 1 } }, clip];
+  page.cues = [{ ...anna, values: { f0: 'Anna Lind', f9: '' } }, { ...ben, values: { f0: `${'x\n'.repeat(118)}\u{1F600}\n`.repeat(3), f1: 'data:image/png;base64,AAAA' } }, { ...anna, id: 'c6', typed: { v: 1 } }, { ...anna, id: 'c7', selection: { v: 1 } }, clip];
   page.liveCue = { Name: 'c1' };
   page.aired = { Name: { f0: 'Anna Berg' }, Gone: { f0: 'old' } };
   const state = agentState(page);
@@ -144,11 +145,23 @@ test('it reads a cue\'s texts as they are now, and what is up as it was last sen
   assert.deepEqual(state.onAir, [{ graphic: 'Name', cue: 'c1', texts: { 'f0 Full name': 'Anna Berg' } }]);
   // Short, on one line, and never a file's own bytes.
   assert.match(state.cues[1].texts['f0 Full name'], /^x x .*…$/);
-  assert.equal(state.cues[1].texts['f0 Full name'].length, 120);
+  assert.equal([...state.cues[1].texts['f0 Full name']].length, 120);
   assert.equal(state.cues[1].texts.f1, '(a file)');
   // Typed data or live data airs instead of these, so the state says to look elsewhere.
-  for (const i of [2, 3]) assert.deepEqual([state.cues[i].texts, state.cues[i].more], [undefined, true]);
-  assert.deepEqual([state.cues[4].texts, state.cues[4].more], [undefined, undefined]);
+  assert.deepEqual(state.cues.slice(2).map((c) => [c.texts, c.untold]), [[undefined, 'typed'], [undefined, 'live'], [undefined, undefined]]);
+  // A typed Take leaves the plain texts of the cue before it in `aired`.
+  page.typedAired = () => true;
+  assert.deepEqual(agentState(page).onAir, [{ graphic: 'Name', cue: 'c1', untold: 'typed' }]);
+});
+
+test('a text cut inside an emoji leaves nothing the database refuses', () => {
+  const { page } = rig();
+  for (let lead = 110; lead < 125; lead += 1) {
+    page.cues = [{ ...anna, values: { f0: `${'a'.repeat(lead)}${'\u{1F600}'.repeat(400)}`, f1: 'a\ud83d' } }];
+    const { texts } = agentState(page).cues[0];
+    assert.doesNotMatch(Object.values(texts).join(''), /[\ud800-\udfff]/u);
+    assert.equal([...texts['f0 Full name']].length, 120);
+  }
 });
 
 test('a long rundown keeps its state inside what the database takes, with what is up first', () => {
@@ -160,7 +173,7 @@ test('a long rundown keeps its state inside what the database takes, with what i
   const state = agentState(page);
   assert.ok(new TextEncoder().encode(JSON.stringify(state)).length < 262_144);
   assert.ok(state.onAir[0].texts && state.cues[0].texts);
-  assert.equal(state.cues[299].more, true);
+  assert.equal(state.cues[299].untold, 'room');
   assert.ok(state.cues[299].rev, 'it can still be taken');
 });
 

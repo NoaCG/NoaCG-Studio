@@ -56,8 +56,10 @@ Everything below is a derived choice.
   the cue holds. A cue edited since is refused `stale`. A control carries the cue it was offered for and
   its declared arguments, and is refused as the Stream Deck protocol refuses one (`judgeAction`).
   What the agent reads (`noacg operate`) therefore holds each cue's texts, and what each graphic that is up
-  was last sent, short and at most 50,000 characters in all. Its key may read them anyway
-  (`productions:read`). The state is cleared as the pass ends (R3), and the record holds none (R13).
+  was last sent, short and at most 60 KB in all; typed data is named, not shown. Its key may read the cues'
+  texts anyway (`productions:read`). What is up can also hold texts from the production's data, which that
+  permission does not give: seeing PROGRAM is part of what Allow gives. The state is cleared as the pass ends (R3), the
+  record holds none (R13), and the command keeps none on the agent's computer.
 - **R9, one press at a time.** A press is refused `busy` while another is waiting or running, and
   `slow-down` past 5 in 10 seconds, except `out` and `all-out`: taking something off never waits for the
   pace. The command waits its turn on `slow-down`, since that press was not taken. A press the page never confirmed having is settled `unknown` after 10
