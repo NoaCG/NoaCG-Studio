@@ -59,10 +59,21 @@ export function listEdits(columns: number) {
       const at = Math.min(col + i, columns - 1);
       if (text !== '') count = Math.max(count, at + 1);
       if (col + i >= columns) {
-        if (text !== '') cells[at] += ' | ' + text;
+        if (texts.slice(i).some((rest) => rest !== '')) cells[at] += ' | ' + text;
       } else cells[at] = at < columns - 1 ? plain(text) : text.replace(/[\r\n\t]+/g, ' ');
     });
     lines[row] = cells.some((c) => c.trim() !== '') ? cells.slice(0, Math.min(count, columns)).join(' | ') : '';
+  };
+  const emptied = (value: string) => {
+    const lines = linesOf(value);
+    const heading = (line: string) => /^\s*#/.test(line);
+    const kinds = lines.map((line) => (heading(line) ? '' : cellsOf(line)[0])).filter((name) => /\d/.test(name))
+      .map((name) => name.replace(/\d+/g, '').trim().toLowerCase());
+    if (!kinds.some((kind, i) => kind !== '' && kinds.indexOf(kind) !== i)) return '';
+    return textOf(lines.map((line) => {
+      const name = cellsOf(line)[0];
+      return name === '' || heading(line) ? line : [name].concat(Array(columns - 1).fill('')).join(' | ');
+    }));
   };
   return {
     /** The rows as cells. */
@@ -77,30 +88,37 @@ export function listEdits(columns: number) {
     /** What Clear all leaves: nothing, or the first column where it names the rows, and the "# Heading" lines
      *  among them. It does where two first cells are the same but for their number, as "Quarter-final 1"
      *  and "Quarter-final 2" are. */
-    emptied: (value: string) => {
-      const lines = linesOf(value);
-      const heading = (line: string) => /^\s*#/.test(line);
-      const kinds = lines.map((line) => (heading(line) ? '' : cellsOf(line)[0])).filter((name) => /\d/.test(name))
-        .map((name) => name.replace(/\d+/g, '').trim().toLowerCase());
-      if (!kinds.some((kind, i) => kind !== '' && kinds.indexOf(kind) !== i)) return '';
-      return textOf(lines.map((line) => {
-        const name = cellsOf(line)[0];
-        return name === '' || heading(line) ? line : [name].concat(Array(columns - 1).fill('')).join(' | ');
-      }));
-    },
-    /** What Undo makes of a list that Clear all took `was` from: `was`, with every cell written in
-     *  `now` since. */
+    emptied,
+    /** What a second Clear all takes: what stands there now, or what the first took where nobody has
+     *  written in the list since. */
+    taken: (was: string, now: string) => (now === emptied(was) ? was : now),
+    /** What Undo makes of a list that Clear all took `was` from, with what was written in `now` since. A
+     *  row still under a name Clear all kept gets its new cells back in that row; any other written row
+     *  is added at the end, so no row's score comes to stand beside another's name. */
     restored: (was: string, now: string) => {
+      const left = emptied(was);
+      if (now === left) return was;
       const lines = linesOf(was);
-      linesOf(now).forEach((line, row) => {
-        if (lines[row] === line) return;
-        const cells = cellsOf(line);
-        const before = row < lines.length ? cellsOf(lines[row]) : [];
-        cells.forEach((text, col) => {
-          if (text !== '' && text !== before[col]) put(lines, row, col, [text]);
+      const names = lines.map((line) => cellsOf(line)[0].trim());
+      const written = linesOf(now);
+      const typed = written.map((line) => cellsOf(line)[0].trim());
+      const count = (all: string[], name: string) => all.filter((other) => other === name).length;
+      const more: string[] = [];
+      written.forEach((line, row) => {
+        if (line.trim() === '' || linesOf(left).indexOf(line) >= 0) return;
+        const name = typed[row];
+        // Two rows of one name are told apart by their order, while both are there.
+        if (left === '' || name === '' || !count(names, name) || count(names, name) !== count(typed, name)) {
+          more.push(line);
+          return;
+        }
+        let at = names.indexOf(name);
+        for (let before = count(typed.slice(0, row), name); before > 0; before -= 1) at = names.indexOf(name, at + 1);
+        cellsOf(line).forEach((text, col) => {
+          if (col > 0 && text !== '') put(lines, at, col, [text]);
         });
       });
-      return textOf(lines);
+      return textOf(lines.concat(more));
     },
     /** Cells copied from a spreadsheet, or lines with "|", put in from this cell on; null for a plain
      *  word, which the box takes as any other. */

@@ -2163,7 +2163,7 @@ function clearTable(cue, empty) {
     var value = values[key] !== undefined ? String(values[key]) : '';
     if (value === empty[key]) continue;
     var c = listOf(cue, key);
-    was[key] = c && was[key] !== undefined ? restoredList(c, was[key], value) : value;
+    was[key] = c && was[key] !== undefined ? takenList(c, was[key], value) : value;
     now[key] = empty[key];
     any = true;
   }

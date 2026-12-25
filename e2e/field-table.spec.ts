@@ -115,11 +115,11 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   await expect(list.locator('tbody tr')).toHaveCount(1);
   await list.getByLabel('Home, row 1').fill('F');
   expect(await sent()).toHaveLength(before);
-  // Undo gives the list back under what was typed since.
+  // Undo gives the list back, and what was typed since stands under it.
   await list.getByTestId('field-table-undo').click();
-  await expect(list.getByLabel('Home, row 1')).toHaveValue('F');
+  await expect(list.getByLabel('Home, row 1')).toHaveValue('Cy');
   await expect(list.getByLabel('Away, row 1')).toHaveValue('Di');
-  await expect(list.getByLabel('Home, row 2')).toHaveValue('Eve Ek');
+  await expect(list.getByLabel('Home, row 3')).toHaveValue('F');
   // A row emptied under an empty one keeps the box being typed in.
   await list.getByLabel('Home, row 3').fill('x');
   for (const cell of ['Home, row 2', 'Home, row 3']) await list.getByLabel(cell).fill('');
@@ -188,8 +188,15 @@ test('the cue editor: a list box as a table, pasted into from a spreadsheet', as
   await expect(air).toContainText('Ann | 3 | Bo');
   await list.getByLabel('Home, row 1').pressSequentially('F G');
   await page.getByTestId('field-table-undo').click();
-  await expect(list.getByLabel('Home, row 1')).toHaveValue('F G');
   await expect(list.getByLabel('Away, row 3')).toHaveValue('Flo');
+  await expect(list.getByLabel('Home, row 4')).toHaveValue('F G');
+  // Tab goes on to the next box of a row that has just been emptied under an empty one.
+  for (const cell of ['Home, row 4', 'Home, row 3', 'Away, row 3']) await list.getByLabel(cell).fill('');
+  await list.getByLabel('Home, row 4').fill('x');
+  await list.getByLabel('Home, row 4').fill('');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('9');
+  await expect(list.getByLabel('Score, row 4')).toHaveValue('9');
 });
 
 test('the exported controller: Clear all stages, another page’s send does not refill it, and Update airs it', async ({ page, context }) => {
@@ -242,8 +249,8 @@ test('the exported controller: Clear all stages, another page’s send does not 
   await list.getByTestId('field-table-clear').click();
   await list.getByLabel('Home, row 1').fill('F');
   await list.getByTestId('field-table-undo').click();
-  await expect(list.getByLabel('Home, row 1')).toHaveValue('F');
   await expect(list.getByLabel('Score, row 1')).toHaveValue('3');
   await expect(list.getByLabel('Home, row 2')).toHaveValue('Bo Ek');
+  await expect(list.getByLabel('Home, row 3')).toHaveValue('F');
   expect(last()).toMatchObject({ f99: 'Ann | 3\nBo Ek | 2' });
 });

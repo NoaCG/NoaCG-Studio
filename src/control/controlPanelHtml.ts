@@ -545,16 +545,14 @@ GRAPHICS.forEach(function (g) {
   var held = false;
   var cleared = {};
   function sendsAsTyped() { return live() && !held; }
-  // What a cell held before Clear all. A list is one box for many cells, so what was typed in it since
-  // is laid over what it held.
+  // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
   var lists = {};
   g.controls.forEach(function (c) { if (c.list) lists[c.key] = c; });
-  function beforeClear(k) { return lists[k] && cleared[k] !== undefined ? restoredList(lists[k], cleared[k], state[k]) : cleared[k] !== undefined ? cleared[k] : state[k]; }
   function clearTable(empty) {
     var any = false;
     for (var k in empty) {
       if (state[k] === empty[k]) continue;
-      cleared[k] = beforeClear(k);
+      cleared[k] = cleared[k] === undefined ? state[k] : lists[k] ? takenList(lists[k], cleared[k], state[k]) : cleared[k];
       state[k] = empty[k];
       any = true;
     }
@@ -569,13 +567,13 @@ GRAPHICS.forEach(function (g) {
     return null;
   }
   function undoTable(empty) {
-    for (var k in empty) if (cleared[k] !== undefined) { state[k] = beforeClear(k); delete cleared[k]; }
+    for (var k in empty) if (cleared[k] !== undefined) { state[k] = lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]; delete cleared[k]; }
     held = false;
     for (var h in state) if (state[h] !== lastSent[h]) held = true;
     rebuildFields();
     paintStaged();
   }
-  function counted(key) { if (cleared[key] !== undefined) state[key] = lastSent[key]; }
+  function counted(key) { return cleared[key] !== undefined ? lastSent[key] : state[key]; }
   function sendUpdate() {
     // A COPY, not the live state object. log.sent keeps the message it was handed, so sending
     // the state object itself put a live reference into the transition history: a later edit rewrote
@@ -976,15 +974,16 @@ GRAPHICS.forEach(function (g) {
     function stage(key, value) {
       payload = payload || {};
       payload[key] = value;
-      state[key] = value;
+      // Rows typed in an emptied list and not sent yet stay in its box, staged.
+      var typed = lists[key] && cleared[key] !== undefined && state[key] !== lastSent[key] && takenList(lists[key], cleared[key], state[key]) === state[key];
+      state[key] = typed ? restoredList(lists[key], value, state[key]) : value;
       delete cleared[key];
       if (repaint[key]) repaint[key]();
     }
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
-      counted(ak);
-      stage(ak, adjustedValue(state[ak], adjust[ak], (e.min || {})[ak]));
+      stage(ak, adjustedValue(counted(ak), adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {
@@ -1002,8 +1001,7 @@ GRAPHICS.forEach(function (g) {
       if (!Object.prototype.hasOwnProperty.call(addTo, lk)) continue;
       var addLine = String(state[addTo[lk]] == null ? '' : state[addTo[lk]]).trim();
       if (!addLine) continue;
-      counted(lk);
-      var added = listLines(state[lk]);
+      var added = listLines(counted(lk));
       if (added.indexOf(addLine) === -1) added.push(addLine);
       stage(lk, added.join('\\n'));
     }
@@ -1011,7 +1009,7 @@ GRAPHICS.forEach(function (g) {
     for (var rk in removeFrom) {
       if (!Object.prototype.hasOwnProperty.call(removeFrom, rk)) continue;
       var removeLine = String(state[removeFrom[rk]] == null ? '' : state[removeFrom[rk]]).trim();
-      var kept = listLines(cleared[rk] !== undefined ? lastSent[rk] : state[rk]);
+      var kept = listLines(counted(rk));
       var at = removeLine ? kept.lastIndexOf(removeLine) : -1;
       if (at === -1) continue;
       kept.splice(at, 1);

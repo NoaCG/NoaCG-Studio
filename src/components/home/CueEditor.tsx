@@ -1780,23 +1780,24 @@ export default function CueEditor({
   const clearing = (keys: readonly (string | null)[]) => {
     const empty = Object.fromEntries(Object.entries(clearedCells(descriptors, keys, buttons, clocks)).filter(([key]) => !fixed(key)));
     const was = clearedCues.of(editingCue.id);
-    // A list is one box for many cells: what was typed in it since is laid over what it held.
+    // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
     const list = (key: string) => {
       const columns = listColumns(descriptorByKey.get(key)!);
       return columns && listEdits(columns.length);
     };
     for (const key of Object.keys(empty)) empty[key] = list(key)?.emptied(valueNow(key)) ?? empty[key];
-    const before = (key: string) => (was[key] === undefined ? valueNow(key) : (list(key)?.restored(was[key], valueNow(key)) ?? was[key]));
+    const restored = (key: string) => list(key)?.restored(was[key], valueNow(key)) ?? was[key];
+    const taken = (key: string) => (was[key] === undefined ? valueNow(key) : (list(key)?.taken(was[key], valueNow(key)) ?? was[key]));
     const back = Object.keys(empty).filter((key) => was[key] !== undefined && (list(key) || valueNow(key) === empty[key]));
     return {
       onClear: () => {
         const full = Object.keys(empty).filter((key) => valueNow(key) !== empty[key]);
         if (full.length === 0) return;
-        const held = Object.fromEntries(full.map((key) => [key, before(key)]));
+        const held = Object.fromEntries(full.map((key) => [key, taken(key)]));
         editDraft({ values: Object.fromEntries(full.map((key) => [key, empty[key]])) });
         clearedCues.cleared(editingCue.id, held);
       },
-      onUndo: back.length > 0 ? () => editDraft({ values: Object.fromEntries(back.map((key) => [key, before(key)])) }) : null,
+      onUndo: back.length > 0 ? () => editDraft({ values: Object.fromEntries(back.map((key) => [key, restored(key)])) }) : null,
       none: Object.keys(empty).length === 0,
     };
   };
