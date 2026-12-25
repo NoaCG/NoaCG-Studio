@@ -96,7 +96,7 @@ test('the footer shows the same links on every page, and marks only the page you
 // through one row of a table in the docs.
 test('every public page is in the footer, or linked from a page that is', () => {
   const inFooter = new Set(FOOTER_LINKS.map((l) => l.href));
-  const bodyLinks = (file) => [...read(file).replace(/<!--[\s\S]*?-->/g, '').matchAll(/<a[^>]*href="(\/[^"]*)"/g)].map((m) => pagePath(m[1]));
+  const bodyLinks = (file) => [...read(file).matchAll(/<!--[\s\S]*?-->|<a[^>]*href="(\/[^"]*)"/g)].filter((m) => m[1]).map((m) => pagePath(m[1])); // a link in a comment does not count
   const under = new Set(Object.entries(SITE_PAGES).filter(([p]) => inFooter.has(p)).flatMap(([, { file }]) => bodyLinks(file)));
   const lost = Object.keys(SITE_PAGES).filter((p) => p !== '/' && !inFooter.has(p) && !under.has(p));
   assert.deepEqual(lost, [], 'no way in from the landing: add the page to SITE_FOOTER, or link it from one that is there');
