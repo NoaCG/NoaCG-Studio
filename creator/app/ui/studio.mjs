@@ -128,6 +128,8 @@ async function forObs() {
     ...leftOut.length ? [line(`Not in the folder: ${leftOut.map((name) => LEFT[name] ?? name).join(', ').toLowerCase()}`)] : [],
     ...notices.map((notice) => line(notice)),
   );
+  // In a low window the steps would be below the edge of the list.
+  by('saved').scrollIntoView({ block: 'nearest' });
 }
 
 /** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask */
