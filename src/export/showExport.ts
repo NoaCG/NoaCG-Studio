@@ -75,8 +75,8 @@ import {
 import type { AssetFile, SpxTemplate } from '../model/types';
 import type { SavedGraphic } from '../model/packets';
 import { graphicLayer, type Show } from '../model/shows';
-import { obsScenesOf, sceneGraphicNames, sceneRoleOf, type ObsScene } from '../model/obsScenes';
-import { preparedCue } from '../model/productionData';
+import { obsScenesOf, sceneCueMap, sceneGraphicNames, sceneRoleOf, type ObsScene } from '../model/obsScenes';
+import { preparedCue, type ResolvedValues } from '../model/productionData';
 import { readAuto } from '../control/cueAuto';
 import { isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { isOgrafCue } from '../model/ografItem.ts';
@@ -94,6 +94,9 @@ export interface ShowExportOptions {
    *  fallback group per scene (docs/work-specs/obs-scenes/spec.md OS3 M11). Every other graphic's
    *  file, and every other target, is today's. */
   settledScenes?: boolean;
+  /** What each graphic's connected fields hold now, by pool graphic name (`resolveBindings`): a
+   *  settled scene file shows them over its cue's values, as its scene link does. */
+  bound?: ResolvedValues;
   /** One short line per problem the user should read beside the success message (a font licence
    *  that could not be fetched, export/googleFontLicences.ts). The export still completes. */
   onNotice?: (line: string) => void;
@@ -176,6 +179,22 @@ async function exportTemplateFor(
 export function activeEntryValues(graphic: SavedGraphic, library: GraphicDoc[]): Record<string, string> {
   const doc = resolveSavedGraphicDoc(graphic, library);
   return doc?.entries.find((e) => e.id === doc.activeEntryId)?.values ?? {};
+}
+
+/** What each settled scene file loads with, by pool graphic id: the scene's first cue of the graphic
+ *  (the one its link joins with, OS1a R11) and its connected values, since nothing else fills it when
+ *  the network is gone. The dialog measures place and size with these, so the bake fits the words. */
+export function settledLoads(show: Show, library: GraphicDoc[], bound?: ResolvedValues): Map<string, { values: Record<string, string>; cue?: NonNullable<Show['cues']>[number] }> {
+  const names = sceneGraphicNames(show);
+  const cues = [...sceneCueMap(show).values()].flat();
+  return new Map(
+    show.graphics.filter((g) => names.has(g.name)).map((g) => {
+      const cue = cues.find((c) => c.sourceId === g.id);
+      // A live candidate's or a typed cue's own values are not what it airs (`preparedCue`).
+      const own = cue && preparedCue(cue) ? cue.values : {};
+      return [g.id, { cue, values: { ...activeEntryValues(g, library), ...own, ...bound?.[g.name] } }];
+    }),
+  );
 }
 
 /** The aggregated operator page in the SPX production package, `.shtml` like the per-graphic
@@ -385,14 +404,17 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
   // target other than the overlay or with the switch off (obsScenesOf answers none then).
   const scenes = targetId === CONTROLLER_TARGET && opts?.settledScenes ? obsScenesOf(show) : [];
   const sceneGraphics = scenes.length > 0 ? sceneGraphicNames(show) : new Set<string>();
+  const settled = scenes.length > 0 ? settledLoads(show, library, opts?.bound) : undefined;
   for (const graphic of show.graphics) {
     // A Google font's licence is added here (#3104) rather than in target.build, so the families
     // it could not fetch are named once for the whole production.
     const template = await withGoogleFontLicences(await exportTemplateFor(graphic, library, usedSlugs, undefined, faces), (families) => families.forEach((f) => unreached.add(f)));
     const entries = entriesForSavedGraphic(graphic, library);
+    const load = settled?.get(graphic.id);
+    if (load?.cue && !preparedCue(load.cue)) opts?.onNotice?.(`${graphic.name}’s first cue takes its text from live data or an agent, so its settled file shows the graphic’s own text.`);
     const sub = await target.build(template, {
       entries,
-      sampleData: activeEntryValues(graphic, library),
+      sampleData: load?.values ?? activeEntryValues(graphic, library),
       graphicUsage: 'live',
       inProduction: true,
       appearance: opts?.appearances?.graphics[graphic.id],

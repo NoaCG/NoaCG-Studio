@@ -662,7 +662,9 @@ window.frames_ = [];
     const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
     const { createGraphic } = await __noacgImport('/src/model/library.ts');
     const shows = await __noacgImport('/src/model/shows.ts');
-    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { buildShowZipFor, settledLoads } = await __noacgImport('/src/export/showExport.ts');
+    const { loadGraphics } = await __noacgImport('/src/model/library.ts');
+    const { measureExportAppearances } = await __noacgImport('/src/components/home/exportAppearances.ts');
     const made = shows.createShowNamed('Fallback Show');
     // Each its own template name: the pool and the package name a graphic by it.
     for (const name of ['Base Strap', 'Promo Strap']) {
@@ -675,13 +677,35 @@ window.frames_ = [];
     shows.setFolderObsScene(made.id, folder, true);
     shows.setShowObsScenes(made.id, true);
     shows.setGraphicSceneRole(made.id, record.graphics[1].id, 'on-demand');
-    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === made.id)!, 'html-overlay', { settledScenes: true });
+    // The show's own words: one typed on the cue, one a connected field holds.
+    shows.updateShowCue(made.id, record.cues![0].id, { values: { ...record.cues![0].values, f0: 'Typed On The Cue', f1: 'Prepared Title' } });
+    // Placed against the right of the safe area, so its place depends on how wide its words are.
+    shows.setGraphicAdjust(made.id, record.graphics[0].id, { v: 1, place: 'br' } as never);
+    const fresh = shows.loadShows().find((s) => s.id === made.id)!;
+    const bound = { 'Base Strap': { f1: 'A </script> <b>Title</b> long enough to be the widest line of the whole graphic' } };
+    const appearances = await measureExportAppearances(fresh, 'html-overlay', settledLoads(fresh, loadGraphics(), bound));
+    const zip = await buildShowZipFor(fresh, 'html-overlay', { settledScenes: true, bound, appearances });
     const manifest = JSON.parse(await zip.file('fallback_show/payload.json')!.async('string')) as { graphics: { file: string; name: string; source: string }[] };
     const fileOf = (name: string) => zip.file(`fallback_show/${manifest.graphics.find((g) => g.name === name)!.file}`)!.async('string');
-    return { sources: manifest.graphics.map((g) => g.source), guide: await zip.file('fallback_show/GETTING-ON-AIR.md')!.async('string'), base: await fileOf('Base Strap'), promo: await fileOf('Promo Strap'), readme: await zip.file('fallback_show/README.md')!.async('string') };
+    return { dx: (appearances!.graphics[fresh.graphics[0].id] as { frame: { dx: number } }).frame.dx, sources: manifest.graphics.map((g) => g.source), guide: await zip.file('fallback_show/GETTING-ON-AIR.md')!.async('string'), base: await fileOf('Base Strap'), promo: await fileOf('Promo Strap'), readme: await zip.file('fallback_show/README.md')!.async('string') };
   });
   expect(show.base).toContain('Settled autoplay for an OBS scene fallback');
   expect(show.base).not.toContain('ON DEMAND');
+  // It loads with the cue's words and the connected values, not the design's sample text.
+  const fallback = await page.context().newPage();
+  await fallback.setViewportSize({ width: 1920, height: 1080 });
+  await fallback.setContent(show.base);
+  await expect(fallback.locator('#f0')).toHaveText('Typed On The Cue');
+  await expect(fallback.locator('#f1')).toHaveText(/^A <\/script> <b>Title<\/b> long enough/);
+  // Its place was measured with these words: they end at the safe area's edge, 120 px in
+  // (a baked file reports its boxes where the design has them, before the move).
+  const rightEdge = () => fallback.locator('#f1').evaluate((el) => {
+    const words = document.createRange();
+    words.selectNodeContents(el);
+    return words.getBoundingClientRect().right;
+  });
+  await expect.poll(async () => Math.abs((await rightEdge()) + show.dx - 1800), { message: 'the right edge of the words' }).toBeLessThan(3);
+  await fallback.close();
   expect(show.promo).toContain('Settled autoplay for an OBS scene fallback');
   expect(show.promo).toContain('ON DEMAND');
   // A fallback file has no address that waits, so the guide sets it apart (#4154).
