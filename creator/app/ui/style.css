@@ -144,6 +144,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #who:popover-open, #about:popover-open { display: flex; flex-direction: column; gap: 12px; }
 #who { width: 260px; }
 #who small { margin-left: auto; color: var(--dim); }
+#who #model + small { display: block; margin: 6px 0 0; max-width: 34ch; }
 #who button { justify-content: flex-start; }
 #who .rare { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin: 0 -8px -6px; padding-top: 8px; }
 #who select, #about input { width: 100%; }

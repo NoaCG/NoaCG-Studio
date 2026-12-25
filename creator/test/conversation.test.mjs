@@ -339,7 +339,7 @@ test('a chosen model is used, and a new conversation knows nothing of the old on
   const conversation = await talk();
   conversation.onModels = (...one) => heard.push(one);
   await conversation.prepare(agent);
-  assert.deepEqual(heard, [['stand-in', { id: 'model', value: 'large', choices: [{ value: 'large', name: 'Large' }, { value: 'small', name: 'Small' }] }, true]]);
+  assert.deepEqual(heard, [['stand-in', { id: 'model', value: 'large', choices: [{ value: 'large', name: 'Large 3', about: 'For complex work', usual: 'recommended' }, { value: 'small', name: 'Small', about: '' }] }, true]]);
   await conversation.send(agent, 'Which model', { model: 'small' });
   assert.equal(last(conversation, 'agent').text, 'small');
   await conversation.send(agent, 'Which model', { model: 'gone' });

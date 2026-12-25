@@ -91,7 +91,8 @@ export class Workbench {
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
       runs,
       project: open && { id: project.id, name: project.name },
-      models: models?.choices ?? null,
+      // An agent without a row for its own choice: the one it takes by itself.
+      models: models?.choices.map((one) => (one.value === models.own && !models.choices.some(({ usual }) => usual) ? { ...one, usual: 'default' } : one)) ?? null,
       model: this.#model() ?? null,
       later: project?.later ?? [],
       style: open && styleFrom(project.style),
@@ -135,7 +136,8 @@ export class Workbench {
       if (!problem) void this.#askSignedIn(agent, file);
       return { id: agent.id, name: agent.name, version, problem, note, hasKey, help };
     }));
-    this.#models = await fs.readFile(this.#modelsFile, 'utf8').then(JSON.parse).catch(() => ({}));
+    // A list from an earlier build does not say what each model is for, so it is asked for again.
+    this.#models = await fs.readFile(this.#modelsFile, 'utf8').then((text) => Object.fromEntries(Object.entries(JSON.parse(text)).filter(([, { choices }]) => choices.every(({ about }) => about !== undefined)))).catch(() => ({}));
     this.#take(this.#usable(this.#open?.project.agent) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
     this.onChange();
   }

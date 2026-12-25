@@ -16,7 +16,7 @@ let project = '';
 let mode = 'auto';
 let model = 'large';
 let stop = () => {};
-const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: 'Large' }, { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
+const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: 'Default (recommended)', description: 'Large 3' }, { value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }, { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
 const COLORS = { type: 'object', properties: {
   question_0: { type: 'string', title: 'Color', oneOf: [{ const: 'Red', title: 'Red', description: 'Like the logo' }, { const: 'Blue', title: 'Blue' }] },
   question_0_custom: { type: 'string', title: 'Other' },

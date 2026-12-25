@@ -416,7 +416,13 @@ try {
   await window.waitForSelector('#rules p:has-text("Its own settings can let it do more")');
   await window.click('#rules summary');
   await window.click('#agent');
+  // The agent's "Default" stands there under the name of its model, and what is chosen shows without opening the list.
+  await window.waitForSelector('#who:has-text("For complex work. Stand-in recommends it for your account.")');
+  assert.deepEqual(await window.locator('#model option').allInnerTexts(), ['Large 3 (recommended)', 'Small']);
+  await until(() => window.innerText('#agent'), 'Large 3');
+  await see('1c model');
   await window.selectOption('#model', 'small');
+  await until(() => window.innerText('#agent'), 'Small');
   await see('1c agent');
   await window.keyboard.press('Escape');
 

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AgentSession } from '../src/session.mjs';
+import { AgentSession, modelsIn } from '../src/session.mjs';
 import { Workbench } from '../src/workbench.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
@@ -486,10 +486,28 @@ test('an agent that does not listen to Stop is ended, and the next message goes 
   assert.equal((await bench.view()).entries.at(-1).end, 'end_turn');
 });
 
+test('"Default" gets the name of the model behind it, and keeps its own when the agent does not tell', () => {
+  const list = (currentValue, ...options) => modelsIn([{ id: 'model', type: 'select', currentValue, options }]);
+  const opus = { value: 'opus', name: 'Opus 5.6', description: 'Opus 5.6 · For complex work' };
+  const haiku = { value: 'haiku', name: 'Haiku 5.5', description: 'Haiku 5.5 · Fastest' };
+  const row = (description) => ({ value: 'default', name: 'Default (recommended)', description });
+  const named = { value: 'default', name: 'Opus 5.6', about: 'For complex work', usual: 'recommended' };
+  const other = { value: 'haiku', name: 'Haiku 5.5', about: 'Fastest' };
+  assert.deepEqual(list('default', row('Opus 5.6'), opus, haiku), { id: 'model', value: 'default', choices: [named, other] });
+  // The same model by its own name is the same choice.
+  assert.equal(list('opus', row('Opus 5.6'), opus, haiku).value, 'default');
+  assert.equal(list('haiku', row('Opus 5.6'), opus, haiku).value, 'haiku');
+  // An older program, with another sentence and without that model's own row.
+  assert.deepEqual(list('default', row('Use the default model (currently Opus 5.5) · $5/$25 per Mtok'), haiku).choices[0], { value: 'default', name: 'Opus 5.5', about: '', usual: 'recommended' });
+  assert.equal(list('default', row('The one for your plan'), opus).choices[0].name, 'Default (recommended)');
+  assert.equal(list('default', row(undefined), row('Opus 5.6'), opus).choices.length, 2);
+  assert.deepEqual(list('a', { value: 'a', name: 'A 1' }).choices, [{ value: 'a', name: 'A 1', about: '' }]);
+});
+
 test('a default model that the agent no longer offers is not asked for', async () => {
   await open();
   await bench.close();
-  fs.writeFileSync(path.join(root, 'data', 'models.json'), JSON.stringify({ 'stand-in': { own: 'gone', choices: [{ value: 'large', name: 'Large' }] } }));
+  fs.writeFileSync(path.join(root, 'data', 'models.json'), JSON.stringify({ 'stand-in': { own: 'gone', choices: [{ value: 'large', name: 'Large', about: '' }] } }));
   await bench.findAgents();
   const [{ id }] = await bench.projects.list();
   await bench.open(id);

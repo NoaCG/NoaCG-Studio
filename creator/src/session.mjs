@@ -24,12 +24,27 @@ export function within(promise, ms, what) {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
-/** The list of models among an agent's settings. Some agents put them in groups. */
-function modelsIn(options) {
+/** The model that a row called "Default" leads to, from what the agent says about it. Claude Code writes
+ *  "Opus 5.6", or "Use the default model (currently Opus 5.6)". Null when it does not tell. */
+const behind = (about, names) => names.filter((name) => about.includes(name)).sort((a, b) => b.length - a.length)[0]
+  ?? /\b[A-Z][a-z]+ \d+(\.\d+)*\b/.exec(about)?.[0] ?? null;
+
+/** The list of models among an agent's settings, each with what the agent says about it. Some agents put
+ *  them in groups. A row called "Default" gets the name of its model, and that model stands there once. */
+export function modelsIn(options) {
   const one = options?.find(({ category, id, type }) => type === 'select' && (category === 'model' || id === 'model'));
   if (!one) return null;
-  const choices = one.options.flatMap((entry) => entry.options ?? [entry]).map(({ value, name }) => ({ value, name }));
-  return choices.length ? { id: one.id, value: one.currentValue, choices } : null;
+  const rows = one.options.flatMap((entry) => entry.options ?? [entry]);
+  const all = rows.filter(({ value }, i) => rows.findIndex((row) => row.value === value) === i)
+    .map(({ value, name, description }) => ({ value, name, about: (description ?? '').trim() }));
+  const plain = ({ about, ...row }) => ({ ...row, about: about.startsWith(row.name) ? about.slice(row.name.length).replace(/^\s*·\s*/, '') : about });
+  const usual = all.find(({ name }) => /^default\b/i.test(name));
+  const others = all.filter((row) => row !== usual);
+  const real = usual && behind(usual.about, others.map(({ name }) => name));
+  if (!real) return all.length ? { id: one.id, value: one.currentValue, choices: all.map(plain) } : null;
+  const twin = others.find(({ name }) => name === real);
+  const first = { value: usual.value, name: real, about: twin ? plain(twin).about : '', usual: /recommended/i.test(usual.name) ? 'recommended' : 'default' };
+  return { id: one.id, value: twin && one.currentValue === twin.value ? usual.value : one.currentValue, choices: [first, ...others.filter((row) => row !== twin).map(plain)] };
 }
 
 export class AgentSession {
@@ -44,7 +59,7 @@ export class AgentSession {
   agentVersion = null;
   text = '';
   requests = [];
-  /** The agent's own models: `{ id, value, choices: [{ value, name }] }`, or null when it offers none. */
+  /** The agent's own models: `{ id, value, choices: [{ value, name, about, usual }] }`, or null when it offers none. */
   models = null;
   /** How many finished tool calls of each kind came without a question. */
   unasked = {};
