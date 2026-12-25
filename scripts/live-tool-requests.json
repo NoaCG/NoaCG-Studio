@@ -1828,6 +1828,227 @@
       "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": 1 } }
     },
     {
+      "name": "ask to operate a show on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" },
+        "body": { "do": "ask", "production": "News", "air": true }
+      },
+      "answer": { "status": 200, "body": { "production": { "id": "33333333-3333-4333-8333-333333333333", "name": "News" }, "status": "asked" } },
+      "database": {
+        "team_members": [],
+        "documents": [ { "id": "33333333-3333-4333-8333-333333333333", "kind": "show", "updated_at": "2026-12-01T10:00:00.000Z", "name": "News" } ],
+        "agent_air_ask": { "status": "asked" }
+      },
+      "reaches": { "agent_air_ask": { "p_user": "44444444-4444-4444-8444-444444444444", "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333" } }
+    },
+    {
+      "name": "ask to operate on air, with the production not published",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" },
+        "body": { "do": "ask", "production": "News", "air": true }
+      },
+      "answer": { "status": 200, "body": { "production": { "id": "33333333-3333-4333-8333-333333333333", "name": "News" }, "refused": "unpublished", "message": "/./" } },
+      "database": {
+        "team_members": [],
+        "documents": [ { "id": "33333333-3333-4333-8333-333333333333", "kind": "show", "updated_at": "2026-12-01T10:00:00.000Z", "name": "News" } ],
+        "agent_air_ask": { "refused": "unpublished" }
+      },
+      "reaches": { "agent_air_ask": { "p_user": "44444444-4444-4444-8444-444444444444", "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333" } }
+    },
+    {
+      "name": "ask to rehearse a published production",
+      "sentBy": "0.15.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.15.0" },
+        "body": { "do": "ask", "production": "News" }
+      },
+      "answer": { "status": 200, "body": { "production": { "id": "33333333-3333-4333-8333-333333333333", "name": "News" }, "refused": "published", "message": "/cli@latest/" } },
+      "database": {
+        "team_members": [],
+        "documents": [ { "id": "33333333-3333-4333-8333-333333333333", "kind": "show", "updated_at": "2026-12-01T10:00:00.000Z", "name": "News" } ],
+        "agent_pass_ask": { "refused": "published" }
+      },
+      "reaches": { "agent_pass_ask": { "p_user": "44444444-4444-4444-8444-444444444444", "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333" } }
+    },
+    {
+      "name": "read how operating a show on air stands",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&texts=1&rows=1&air=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "status": "allowed",
+          "air": true,
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "on": true, "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [ { "graphic": "Strap", "cue": "c1", "step": "x3", "texts": { "f0": "Anna" } } ],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "air": { "known": true, "output": true }
+          }
+        }
+      },
+      "database": {
+        "agent_pass_read": {
+          "status": "allowed",
+          "air": true,
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "on": true, "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [ { "graphic": "Strap", "cue": "c1", "step": "x3", "texts": { "f0": "Anna" } } ],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "air": { "known": true, "output": true }
+          }
+        }
+      },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": null } }
+    },
+    {
+      "name": "read how operating a show on air stands, knowing only rehearsals",
+      "sentBy": "0.18.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&texts=1&rows=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.18.0" }
+      },
+      "answer": { "status": 409, "body": { "error": { "message": "/cli@latest/" } } },
+      "database": {
+        "agent_pass_read": {
+          "status": "allowed",
+          "air": true,
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "on": true, "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [ { "graphic": "Strap", "cue": "c1", "step": "x3", "texts": { "f0": "Anna" } } ],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "air": { "known": true, "output": true }
+          }
+        }
+      },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": null } }
+    },
+    {
+      "name": "press a cue on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" },
+        "body": { "do": "press", "production": "33333333-3333-4333-8333-333333333333", "verb": "take", "target": "c1", "press": { "rev": "r1" }, "air": true }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_air_press": { "n": 1 } },
+      "reaches": {
+        "agent_air_press": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_verb": "take", "p_target": "c1", "p_press": { "rev": "r1" } }
+      }
+    },
+    {
+      "name": "press next on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" },
+        "body": { "do": "press", "production": "33333333-3333-4333-8333-333333333333", "verb": "next", "target": "c1", "press": { "rev": "r1", "step": "x3" }, "air": true }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_air_press": { "n": 1 } },
+      "reaches": {
+        "agent_air_press": {
+          "p_key": "55555555-5555-4555-8555-555555555555",
+          "p_production": "33333333-3333-4333-8333-333333333333",
+          "p_verb": "next",
+          "p_target": "c1",
+          "p_press": { "rev": "r1", "step": "x3" }
+        }
+      }
+    },
+    {
+      "name": "press a control on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" },
+        "body": {
+          "do": "press",
+          "production": "33333333-3333-4333-8333-333333333333",
+          "verb": "action",
+          "target": "Score",
+          "press": { "control": "step:f1", "cue": "c9", "rev": "k3", "args": { "delta": 1 } },
+          "air": true
+        }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_air_press": { "n": 1 } },
+      "reaches": {
+        "agent_air_press": {
+          "p_key": "55555555-5555-4555-8555-555555555555",
+          "p_production": "33333333-3333-4333-8333-333333333333",
+          "p_verb": "action",
+          "p_target": "Score",
+          "p_press": { "control": "step:f1", "cue": "c9", "rev": "k3", "args": { "delta": 1 } }
+        }
+      }
+    },
+    {
+      "name": "take everything out on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "POST",
+        "url": "/api/me/operate",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" },
+        "body": { "do": "press", "production": "33333333-3333-4333-8333-333333333333", "verb": "all-out", "target": "", "air": true }
+      },
+      "answer": { "status": 200, "body": { "n": 1 } },
+      "database": { "agent_air_press": { "n": 1 } },
+      "reaches": { "agent_air_press": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_verb": "all-out", "p_target": "", "p_press": null } }
+    },
+    {
+      "name": "read what came of a press on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&press=1&air=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" }
+      },
+      "answer": { "status": 200, "body": { "status": "allowed", "air": true, "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },
+      "database": { "agent_pass_read": { "status": "allowed", "air": true, "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": 1 } }
+    },
+    {
       "name": "stop operating",
       "sentBy": "0.15.0 and later",
       "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],

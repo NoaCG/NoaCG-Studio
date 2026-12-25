@@ -2638,8 +2638,14 @@ CG 1-20 STOP</code></pre>
             <strong>Codex.</strong> The same plugin, from the same repository. Codex has no
             one-command form, so run these two in a terminal:
           </p>
-          <pre><code>codex plugin marketplace add NoaCG/NoaCG-Studio</code></pre>
+          <pre><code>codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli</code></pre>
           <pre><code>codex plugin add noacg@noacg-studio</code></pre>
+          <p>
+            To update the plugin later, run <code>codex plugin marketplace upgrade noacg-studio</code>,
+            then the second command again. If Codex says the update timed out, it is still
+            downloading the whole NoaCG repository. Run this once, then the two commands above:
+          </p>
+          <pre><code>codex plugin marketplace remove noacg-studio</code></pre>
           <p>
             <strong>Any other agent that speaks MCP.</strong> Register the server over stdio,
             with the command <code>npx</code> and the arguments <code>-y @noacg/cli mcp</code>.

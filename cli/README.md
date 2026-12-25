@@ -75,12 +75,15 @@ there is nothing to copy by hand; `codex plugin add noacg-mcp@noacg-studio` adds
 always-on server the same way.
 
 ```
-codex plugin marketplace add NoaCG/NoaCG-Studio
+codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli
 codex plugin add noacg@noacg-studio
 ```
 
 The same goes for Codex, in its own spelling: `codex plugin marketplace upgrade noacg-studio`,
-then `codex plugin add noacg@noacg-studio`.
+then `codex plugin add noacg@noacg-studio`. Codex gives an update 30 seconds. The two `--sparse`
+options keep the download small enough for that; added without them, the marketplace is the whole
+repository, the update can time out, and the old plugin stays. To repair that, run
+`codex plugin marketplace remove noacg-studio` once, then the two commands above.
 
 On a Codex without `codex plugin`, do it the long way instead: copy `skill/noacg-graphic/` from
 this package to `~/.codex/skills/noacg-graphic/`,

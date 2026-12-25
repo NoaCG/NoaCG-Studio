@@ -121,7 +121,7 @@ test("the user's own coding agent is the recommended route, first and above the 
   await expect(body).toContainText('/plugin install noacg --marketplace NoaCG/NoaCG-Studio');
   await expect(body).not.toContainText('codex plugin');
   await route.getByRole('radio', { name: 'Codex' }).check();
-  await expect(body).toContainText('codex plugin marketplace add NoaCG/NoaCG-Studio');
+  await expect(body).toContainText('codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli');
   await expect(body).toContainText('codex plugin add noacg@noacg-studio');
   await expect(body).not.toContainText('/plugin install');
   // From a plugin route, one click to the paste-in prompt, on the reviewed CLI version.
@@ -179,7 +179,7 @@ test('each install block copies its lines whole, and says so', async ({ page, co
 
   await page.getByTestId('ai-agent-route').getByRole('radio', { name: 'Codex' }).check();
   await body.getByTestId('ai-agent-cmd-codex-copy').click();
-  expect(await clipboard()).toBe('codex plugin marketplace add NoaCG/NoaCG-Studio\ncodex plugin add noacg@noacg-studio');
+  expect(await clipboard()).toBe('codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli\ncodex plugin add noacg@noacg-studio');
 });
 
 test('the bring-your-own-key picker lists exactly the four providers a user can pay', async ({ page }) => {

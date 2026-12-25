@@ -405,7 +405,7 @@ Sources for each platform claim are listed under "Sources" below, with the date 
   new kind of request without recording it. So requests of older builds stay covered without running
   those builds, in under a second.
   `scripts/live-tool-requests.json` does the same for the installed command line tool: each request the
-  released versions send to `/api/me`, from 0.2.0 on, `noacg operate`'s for a rehearsal among them.
+  released versions send to `/api/me`, from 0.2.0 on, `noacg operate`'s for a rehearsal and on air among them.
   Nothing says which versions are still installed, so its entries never leave. The tool's own test
   (`cli/test/live-requests.test.mjs`) refuses a request of today's commands that is not recorded.
   Ad measurement runs only on public pages and is not covered.
