@@ -810,7 +810,9 @@ export default function CueRundown({
         // Armed from the + Add menu too, so the question is brought into view where it is asked.
         if (drops && drops !== addArmed) { setAddArmed(drops); libraryPick.current?.scrollIntoView({ block: 'nearest' }); return; }
         setAddArmed(null);
-        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId ?? undefined }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick(''); if (result.cueId) selectCue(result.cueId);
+        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId ?? undefined }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
+        // A folder held stays held, so the next graphic lands in it too (#3394).
+        if (result.cueId && !heldFolderId) selectCue(result.cueId);
       }
       else { libraryPick.current?.scrollIntoView({ block: 'nearest' }); libraryPick.current?.focus(); }
     } },

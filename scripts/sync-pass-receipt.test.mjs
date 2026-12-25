@@ -33,7 +33,7 @@ function controller(timers = [], browser = { navigator: {} }) {
   const noop = () => {};
   const stubs = {
     './config': { isBackendConfigured: () => true },
-    './pacing': { focusPassDue: () => true, backoffDelay: (failures, base, max) => Math.min(max, base * 2 ** (failures - 1)) },
+    './pacing': { focusPassDue: (last, gap, now) => now - last >= gap, backoffDelay: (failures, base, max) => Math.min(max, base * 2 ** (failures - 1)) },
     './supabase': { CLOUD_NO_ANSWER: 'no answer', cloudFailureWords: (message) => (/did not answer/.test(message) ? 'no answer' : message) },
     './auth': { getSignedInUserId: async () => user, subscribeAuth: cb => { auth = cb; }, consumeDeliberateSignOut: () => true },
     './accountLibrary': { followLibraryChangesInOtherTabs: noop, bindLibraryToAccount: async () => 'ready' },
@@ -79,14 +79,25 @@ test('a completed read with an unrelated apply failure still answers its caller'
   assert.equal(h.api.getSyncState().phase, 'error');
 });
 
-test('opening a library list looks in the cloud without a window focus, and never beside a running pass', async () => {
-  const h = controller();
+test('opening a library list looks in the cloud without a window focus: once per gesture, once per 30 s', async () => {
+  const clock = { at: 1_000_000 }, timers = [];
+  const h = controller(timers, { navigator: {}, Date: class extends Date { static now() { return clock.at; } } });
+  const later = () => timers.filter((t) => t.ms > 1000 && t.ms <= 30_000 && !t.fired && !t.cleared);
   h.api.checkCloudSoon(); await tick();
   assert.equal(h.passes.length, 1);
+  // The focus the press gives is the same gesture: no second pass now, and none armed for later.
+  clock.at += 50;
   h.api.checkCloudSoon(); await tick();
-  assert.equal(h.passes.length, 1);
   h.passes[0].resolve(result()); await tick();
-  h.api.checkCloudSoon(); await tick();
+  assert.equal(h.passes.length, 1);
+  assert.equal(later().length, 0);
+  // A new ask inside the gap runs once, at its end.
+  clock.at += 10_000;
+  h.api.checkCloudSoon(); h.api.checkCloudSoon(); await tick();
+  assert.equal(h.passes.length, 1);
+  assert.deepEqual(later().map((t) => t.ms), [19_950]);
+  clock.at += 19_950;
+  later()[0](); await tick();
   assert.equal(h.passes.length, 2);
   h.passes[1].resolve(result()); await tick();
 });

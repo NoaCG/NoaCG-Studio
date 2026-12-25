@@ -541,9 +541,10 @@ function focusPass(): void {
 /** Look for work saved elsewhere: the window came back into focus, or a list of the library is being
  *  opened in a window that never lost it. At most every 30 s: an operator moving between OBS and this
  *  window focuses it constantly, and a pass is six reads over every stored body of the account. An
- *  ask inside the gap runs at its end, so what another device saved still arrives. */
+ *  ask inside the gap runs at its end, so what another device saved still arrives. One gesture can ask
+ *  more than once (a press and the focus it gives): within a second of a pass it started, that is one. */
 export function checkCloudSoon(): void {
-  if (!started || focusLater !== undefined) return;
+  if (!started || focusLater !== undefined || Date.now() - lastFocusPass < 1000) return;
   if (focusPassDue(lastFocusPass, FOCUS_PASS_GAP_MS, Date.now())) focusPass();
   else focusLater = setTimeout(focusPass, lastFocusPass + FOCUS_PASS_GAP_MS - Date.now());
 }
