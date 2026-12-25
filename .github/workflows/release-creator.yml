@@ -19,6 +19,7 @@ on:
       - 'creator/scripts/icon.mjs'
       - 'creator/scripts/installer.nsi'
       - 'creator/scripts/licences.mjs'
+      - 'creator/scripts/package-deb.mjs'
       - 'creator/scripts/package-installer.mjs'
       - 'creator/scripts/package-window.mjs'
       - 'creator/scripts/release-notes.mjs'
@@ -138,3 +139,57 @@ jobs:
           node creator/scripts/release-notes.mjs > "$RUNNER_TEMP/notes.md"
           gh release create "creator-v${VERSION}" --target "${GITHUB_SHA}" --title "NoaCG Creator ${VERSION}" \
             --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false "$RUNNER_TEMP"/out/*
+
+  # Linux and Mac are not offered yet. This says whether they could be: each is packed, installed and opened on
+  # a machine of its own. No real agent is tried there.
+  elsewhere:
+    name: Pack and open it on ${{ matrix.for }}
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && !inputs.publish }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { for: linux-x64, os: ubuntu-latest }
+          - { for: darwin-arm64, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install
+        run: |
+          (cd cli && npm ci --no-audit --no-fund)
+          (cd creator && npm ci --omit=optional --no-audit --no-fund)
+      - name: Pack
+        working-directory: creator
+        run: node scripts/package-window.mjs "$RUNNER_TEMP/made" ../cli --without-claude --for=${{ matrix.for }}
+      - name: Install the package for Ubuntu and open it, with its own protection on
+        if: ${{ runner.os == 'Linux' }}
+        working-directory: creator
+        run: |
+          node scripts/package-deb.mjs "$RUNNER_TEMP/made" "$RUNNER_TEMP/out"
+          sudo apt-get install -y "$RUNNER_TEMP"/out/*.deb
+          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
+          sudo apt-get remove -y noacg-creator
+          test ! -e /opt/noacg-creator
+      - name: Check the signature on the Mac and open it
+        if: ${{ runner.os == 'macOS' }}
+        working-directory: creator
+        run: |
+          app="$RUNNER_TEMP/made/NoaCG Creator.app"
+          codesign --verify --deep --strict "$app"
+          # What a Mac says to a person who downloaded it. A refusal is expected without Apple's membership.
+          spctl --assess --type execute -vv "$app" || true
+          node test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
+          mkdir -p "$RUNNER_TEMP/out"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/out/NoaCG-Creator-mac-arm64.zip"
+          ls -l "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: opened-${{ matrix.for }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7
