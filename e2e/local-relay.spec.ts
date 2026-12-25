@@ -2188,7 +2188,7 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
       controller: renderProductionControllerHtml({
         show: 'Two clocks', width: 1920, height: 1080,
         graphics: [{ ...emitGraphic(template, null), file: 'g0.html', layer: 1 }],
-        cues: [{ id: 'c1', label: 'Board', graphic: 'Board', values, note: '' }],
+        cues: ['c1', 'c2'].map((id) => ({ id, label: `Board ${id}`, graphic: 'Board', values, note: '' })),
       }),
     };
   }, board);
@@ -2255,6 +2255,34 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
     await button('Stop clock').click();
     await expect.poll(() => last(relay.rows, SHOT_FIELD)).toMatch(HELD);
     expect(last(relay.rows, 'f5'), 'Stop banks the time on screen, not the time typed').toMatch(/^4:5\d@(p\d+)?\/10:00\/5:00$/);
+    // The box shows that time now, so the time last sent is an edit there.
+    await expect(matchBox).toHaveValue(/^4:5\d$/);
+    await matchBox.fill('5:00');
+    await send.click();
+    await expect.poll(() => last(relay.rows, 'f5'), at).toBe('5:00@/10:00/5:00');
+    if (at === 'controller') {
+      // Another cue of the board runs the clock and stops it: the first cue's Take sends its time,
+      // held, and never the start it was once sent with.
+      const take = async (id: string) => {
+        await ctl.locator(`#cue-${id}`).click();
+        await ctl.locator('#v-take').click();
+        await expect(ctl.locator(`#cue-${id}`)).toHaveClass(/on-air/);
+      };
+      await button('Start clock').click();
+      await expect.poll(() => last(relay.rows, 'f5')).toMatch(/^5:00@1\d{12}\//);
+      await expect(matchBox).toHaveValue('5:00');
+      await take('c2');
+      await button('Stop clock').click();
+      await expect.poll(() => last(relay.rows, 'f5')).toMatch(/^(10:00|9:5\d)@(p\d+)?\//);
+      await take('c1');
+      expect(last(relay.rows, 'f5')).toBe('5:00@/10:00/5:00');
+      // Off air and reopened, the page still has the time typed.
+      await ctl.locator('#v-out').click();
+      await expect(ctl.locator('#cue-c1')).not.toHaveClass(/on-air/);
+      await ctl.reload({ waitUntil: 'load' });
+      await ctl.locator('#cue-c1').click();
+      await expect(matchBox).toHaveValue('5:00');
+    }
     await ctl.close();
   }
 

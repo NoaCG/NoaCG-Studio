@@ -538,6 +538,7 @@ GRAPHICS.forEach(function (g) {
   var FIELD_CLOCKS = clocksInFields(g);
   var clockInput = null;               // the operator's correction box, so a banked time repaints
   var clockBoxes = {};                 // the same boxes of FIELD_CLOCKS, by field
+  var typedClocks = {};                // field -> true: typed into its box and not sent yet
   // AN IMPORTED CLOCK'S VALUE ON THE WIRE, as last sent (#1887). Its value carries its length and
   // what the cue last sent, so the field the operator types stays the plain time and this is what
   // the graphic is sent, as the hosted renderer sends it. Back from the log on a reload, where the
@@ -668,10 +669,14 @@ GRAPHICS.forEach(function (g) {
   // An Update's typed time is judged against the value last sent, which still says when it ran.
   function sendRow(msg, at, failed) {
     var stands = msg.t === 'update' ? lastSent : state;
-    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at);
+    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) {
+      return msg.t === 'update' && typedClocks[field] ? clockByHand(stands[field], state[field]) : stands[field];
+    }, at);
+    if (msg.t === 'update') typedClocks = {};
     step.rows.forEach(function (row) { post(row, row === step.row ? failed : undefined); });
     for (var field in step.values) {
       state[field] = step.values[field];
+      delete typedClocks[field];
       lastSent[field] = state[field];     // it just aired: not staged
       // Never under the hands of an operator typing with Live on.
       var clockBox = clockBoxes[field];
@@ -797,7 +802,7 @@ GRAPHICS.forEach(function (g) {
         clockBoxes[c.key] = t;
         t.value = clockPlain(v);
       }
-      t.oninput = function () { onChange(c.key, t.value); };
+      t.oninput = function () { typedClocks[c.key] = true; onChange(c.key, t.value); };
       // A set that clears a text box (a puzzle's New puzzle emptying the guess) repaints it
       // too; the clock box is repainted by its own verbs and keeps its plain-time reading.
       if (!isClock) repaint[c.key] = function () { t.value = state[c.key] || ''; };
@@ -1015,6 +1020,7 @@ GRAPHICS.forEach(function (g) {
       var en = g.entries[parseInt(entrySel.value, 10)];
       if (!en) return;
       for (var ek in en.values) { if (state[ek] !== undefined) state[ek] = en.values[ek]; }
+      typedClocks = {};
       rebuildFields();
       if (send || live()) sendUpdate(); else paintStaged();
     }

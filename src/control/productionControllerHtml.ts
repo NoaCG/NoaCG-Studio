@@ -599,6 +599,11 @@ function post(items, said, at, cues, press, done) {
   var reply = function (ok) {
     // An answer after the window holds nothing: there the log says when the typing is on air.
     if (ok && !answered) wholes.forEach(function (w) { sentTyped(w.cue, w.sent.data); });
+    // Refused: a clock's typed time is unsent again.
+    if (!ok) wholes.forEach(function (w) {
+      var typed = typedHere[w.cue] || {};
+      for (var k in typed) if (typed[k] === 'sent') typed[k] = true;
+    });
     answer(ok);
     if (ok) carried.forEach(function (c) { keepPressed(c.cue, c.out.figures, noted.stamp, c.out.was); });
     if (press && press.then) press.then(ok, noted.stamp);
@@ -653,8 +658,10 @@ function clockOn(g, field) {
 // the relay has. On the program stream the page also follows other pages' clock rows
 // (followClock), from the whole log at boot, and a send the relay refuses never becomes the clock.
 // A native clock and a declared one are followed on program the same way, a field each, so a time
-// typed while one runs is stamped on its way out (fieldClocked, #4406). Their cue keeps the wire's
-// value once the log shows it, and until then the plain time is read as that value (fieldClockAt).
+// typed while one runs is stamped on its way out (fieldClocked, #4406). Their cue holds the wire's
+// value as air was last sent it for that cue. A Take or an Update sends only the time in it
+// (clockSaid), folded into where the clock stands now: the cue's copy is older than another cue's
+// Stop. A time typed here and not sent yet is an edit even when it is the time last sent (typedClock).
 var clocks = {};
 function clockOf(key) { return clocks[key] || (clocks[key] = clockFollower(undefined)); }
 // Per program graphic: the id of the newest log row the clock was read from, raised to the log's
@@ -662,21 +669,46 @@ function clockOf(key) { return clocks[key] || (clocks[key] = clockFollower(undef
 // never taken for a newer one.
 var clockRowAt = {};
 function fieldKey(graphic, field) { return 'program|' + graphic + '|' + field; }
-function fieldClockAt(graphic, field, value) {
-  var held = clockOf(fieldKey(graphic, field)).held;
-  var read = clockSlots(held);
-  return read && String(value).indexOf('@') === -1 && clockPlain(value) === read.sent ? held : value;
+function clockSaid(value) {
+  var read = clockSlots(value);
+  return read ? read.sent : clockPlain(value);
+}
+// A plain time the graphic reads as a resend (matchClockUpdate) moves nothing.
+function clockResent(held, value) {
+  return !!clockSlots(held) && value.indexOf('@') === -1 && clockPlain(held) === clockPlain(value);
+}
+function typedClock(id, field) { return (typedHere[id] || {})[field] === true; }
+// Where a clock verb counts from: the time typed and not sent yet, else where the clock stands.
+function fieldClockAt(cue, field, value) {
+  var held = clockOf(fieldKey(cue.graphic, field)).held;
+  if (held === undefined || typedClock(cue.id, field)) return value;
+  return clockSlots(value) || clockSaid(value) === clockSaid(held) ? held : value;
 }
 function fieldClocked(it, at, fails) {
-  var fields = it.stream === 'preview' || it.msg.t !== 'update' ? [] : clocksInFields(graphicByName(it.graphic));
-  if (fields.length === 0) return [it];
-  fields.forEach(function (clock) { clockOf(fieldKey(it.graphic, clock.field)).settle(null); });
-  var step = clockVerbRows(fields, it.msg, function (field) { return clockOf(fieldKey(it.graphic, field)).held; }, at);
-  return step.rows.map(function (msg) {
+  var fields = it.stream === 'preview' ? [] : clocksInFields(graphicByName(it.graphic));
+  if (fields.length === 0 || !programData(it.msg)) return [it];
+  var rows = [it.msg];
+  if (it.msg.t === 'update') {
+    // A cue's whole value set (cueUpdate) says each clock's time; a clock verb's own row is the wire's.
+    var id = it.msg.cue;
+    var sent = Object.assign({}, it.msg.data);
     fields.forEach(function (clock) {
-      var value = msg.t === 'update' && msg.data ? msg.data[clock.field] : undefined;
-      if (value === undefined || !clockSlots(value)) return;
+      clockOf(fieldKey(it.graphic, clock.field)).settle(null);
+      if (id && sent[clock.field] !== undefined) sent[clock.field] = clockSaid(sent[clock.field]);
+    });
+    rows = clockVerbRows(fields, Object.assign({}, it.msg, { data: sent }), function (field) {
+      var held = clockOf(fieldKey(it.graphic, field)).held;
+      return id && typedClock(id, field) ? clockByHand(held, sent[field]) : held;
+    }, at).rows;
+    fields.forEach(function (clock) { if (id && typedClock(id, clock.field)) typedHere[id][clock.field] = 'sent'; });
+  }
+  return rows.map(function (msg) {
+    var data = programData(msg);
+    fields.forEach(function (clock) {
+      if (!data || data[clock.field] === undefined) return;
+      var value = String(data[clock.field]);
       var key = fieldKey(it.graphic, clock.field);
+      if (clockResent(clockOf(key).held, value)) return;
       clockOf(key).held = value;
       clockRowAt[key] = Math.max(clockRowAt[key] || 0, cursor);
       fails.push(clockOf(key).sent(value));
@@ -733,10 +765,14 @@ function withClocks(sent, at) {
 function followClock(row) {
   var m = row.msg || {};
   var g = graphicByName(row.graphic);
-  if (!g || row.stream === 'preview' || m.t !== 'update' || !m.data) return;
+  var data = programData(m);
+  if (!g || row.stream === 'preview' || !data) return;
+  // An imported clock is moved by its own rows alone, a native one by a time an event carries as well.
   var follow = function (clock, key) {
-    var value = m.data[clock.field];
-    if (value === undefined || !clockSlots(value) || row.id <= (clockRowAt[key] || 0)) return;
+    var value = data[clock.field];
+    if (value === undefined || row.id <= (clockRowAt[key] || 0)) return;
+    value = String(value);
+    if (clock.events ? !clockSlots(value) : clockResent(clockOf(key).held, value)) return;
     clockRowAt[key] = row.id;
     clockOf(key).row(value);
   };
@@ -884,7 +920,8 @@ var drafts = {};   // cueId -> edited values overlay
 // them into the draft. A field typed since the press is the operator's, and wins.
 // cueId -> field -> the figure a live press last wrote into the draft.
 var pressWrote = {};
-// cueId -> field -> true: typed here and not sent yet. Every other field of a cue on air follows
+// cueId -> field -> true: typed here and not sent yet ('sent': a clock's time, sent and not yet
+// answered). Every other field of a cue on air follows
 // what air is sent, by any page (followAir).
 var typedHere = {};
 function sentTyped(id, data) {
@@ -907,6 +944,11 @@ function isShowState(g, c) {
     return [e.adjust, e.set, e.add, e.remove].some(function (moves) { return !!moves && has(moves, c.key); });
   });
 }
+// A value as it is typed: a clock's is the time in it.
+function typedWord(id, key, value) {
+  var cue = cueById(id);
+  return cue && clockOn(graphicByName(cue.graphic), key) ? clockSaid(value) : value;
+}
 function readTyped() {
   try { return JSON.parse(localStorage.getItem(typedStore) || '{}') || {}; } catch (e) { return {}; }
 }
@@ -918,7 +960,7 @@ function noteTyped(cue, key, value, before) {
   (wholeSent[cue.id] || []).slice(-3).forEach(function (w) { if (has(w.data, key)) olds.push(String(w.data[key])); });
   // What another page put on air while this was being typed is older than the typing too.
   var onAir = sentTo(cue.graphic, cue.id);
-  if (pgmLive[cue.graphic] === cue.id && has(onAir, key)) olds.push(plainValue(cue.graphic, key, onAir[key]));
+  if (pgmLive[cue.graphic] === cue.id && has(onAir, key)) olds.push(typedWord(cue.id, key, onAir[key]));
   mine[key] = { value: String(value), from: preparedValue(cue, key), olds: olds, log: logId, row: cursor, unsent: true };
 }
 // Another controller window writes here too, so the store is read again each time, and an entry
@@ -932,8 +974,8 @@ function keepTyped(id, typedNow) {
   for (var k in byHand[id]) {
     var mine = byHand[id][k];
     if (typedNow !== true && k !== typedNow && !(kept[k] && kept[k].value === mine.value)) { delete byHand[id][k]; continue; }
-    if (String((drafts[id] || {})[k]) !== mine.value) { delete byHand[id][k]; delete kept[k]; continue; }
-    mine.unsent = !!(typedHere[id] || {})[k];
+    if (typedWord(id, k, String((drafts[id] || {})[k])) !== mine.value) { delete byHand[id][k]; delete kept[k]; continue; }
+    mine.unsent = (typedHere[id] || {})[k] === true;
     kept[k] = mine;
   }
   var after = JSON.stringify(all);
@@ -986,7 +1028,7 @@ function judgeTyped(air, row) {
   var id = row.msg.cue || air.pgm[row.graphic];
   typedBack.forEach(function (t) {
     if (t.cue.id !== id || t.cue.graphic !== row.graphic || row.id <= t.after || !has(data, t.key)) return;
-    var value = plainValue(row.graphic, t.key, String(data[t.key]));
+    var value = typedWord(t.cue.id, t.key, String(data[t.key]));
     if (value === t.entry.value) { t.met = true; t.gone = false; }
     else if (t.met || t.entry.olds.indexOf(value) === -1) t.gone = true;
   });
@@ -1387,7 +1429,7 @@ function fireEvent(g, cue, e, offAir) {
     // puts it on every later ⟳ TAKE and ✎ Update: a stamped value is idempotent, so re-sending it a
     // minute later still resolves to the right second, where a plain snapshot dragged a running
     // clock back to it on every score bump. An imported clock is folded on the way out (withClocks).
-    var step = clockVerbRows(clocksInFields(g), eventRow.msg, function (field) { return fieldClockAt(cue.graphic, field, values[field]); }, at);
+    var step = clockVerbRows(clocksInFields(g), eventRow.msg, function (field) { return fieldClockAt(cue, field, values[field]); }, at);
     for (var cf in step.values) moved[cf] = step.values[cf];
     var items = step.rows.map(function (msg) { return msg === eventRow.msg ? eventRow : { graphic: cue.graphic, stream: 'program', msg: msg }; });
     return { items: items, moved: moved, said: '⚡ ' + e.label + ': ' + cue.graphic };
@@ -1900,7 +1942,8 @@ function followAir(g) {
     if (clock && clock.events && clock.fixedInstant && k === clock.field) continue;
     var value = plain(k, rule.base(g, k, aired[k], cue.id));
     // What was typed is on air, and nothing of this page's is still out to replace it.
-    if (typed[k] && String(draft[k]) === value && value === plain(k, aired[k])) delete typed[k];
+    var said = typed[k] === 'sent' ? clockSaid(value) : value;
+    if (typed[k] && String(draft[k]) === said && value === plain(k, aired[k])) delete typed[k];
     if (typed[k] || value === values[k] || rule.overtaken(g, k)) continue;
     kept[k] = draft[k] = wrote[k] = value;
   }

@@ -150,6 +150,15 @@ function clockRowStep(clock, msg, held, at) {
   return clock.on.stop.indexOf(msg.event) !== -1 ? verb(CLOCK_NATIVE_EVENTS.stop, from) : null;
 }
 
+// clockByHand(): the held value as a time typed into its box is judged against it. The box shows the
+// clock's own time once a press has moved it, so typing the time last sent is an edit there (#4406),
+// where from a cue or a saved entry it is a resend. The time already in the box is no edit.
+function clockByHand(held, typed) {
+  var read = clockSlots(held);
+  if (!read || clockPlain(typed) === read.time) return held;
+  return clockSlotValue(read.time, read.slot, read.length, '');
+}
+
 // clocksInFields(): a graphic's clocks whose wire value a page keeps in the field itself: a native
 // clock and every declared one. An imported clock is not one (clockFollower).
 function clocksInFields(g) {
