@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { pageName } from '../../model/practicePage';
 
 interface Said {
   page: string;
@@ -17,7 +18,7 @@ export function useGraphicsOnAir(showId: string, own: ReadonlySet<string>): Read
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const page = Math.random().toString(36).slice(2);
-    const channel = new BroadcastChannel(`noacg-on-air-${showId}`);
+    const channel = new BroadcastChannel(pageName(`noacg-on-air-${showId}`));
     const send = (said: Omit<Said, 'page'>) => channel.postMessage({ page, ...said } satisfies Said);
     channel.onmessage = ({ data }: MessageEvent<Said>) => {
       const { graphics } = data;
