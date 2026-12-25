@@ -38,7 +38,7 @@
 // TIME IS INJECTED. The runner never reads a clock; `round()` is one pass, and the Bridge calls it
 // every RUNNER_INTERVAL_MS. A test calls it itself after moving the fake server's clock.
 
-import type { PlayoutAdapter } from './adapters/casparcg.js';
+import type { PlayoutAdapter } from './adapters/casparcgLogic.js';
 import type { CasparSlot, SlotState, Target } from './protocol.js';
 import { followingIndex, type SlotMemoryBank, type SlotReading } from './slots.js';
 

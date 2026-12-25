@@ -18,7 +18,7 @@
 //               total], the INCOMING file's fields beside it) or a queued background (type cut)
 // and `frames_left` on the FOREGROUND only while the background is queued with AUTO.
 
-import { UsageError } from '../output.js';
+import { UsageError } from '../usageError.js';
 
 /** One element: its text and its children in document order. */
 interface XmlNode {

@@ -21,6 +21,7 @@ import {
 } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { GraphicDoc } from '../../model/library';
+import { practised } from '../../model/practicePage';
 import type { PinnedItem } from '../../model/profile';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
@@ -468,6 +469,8 @@ export default function CueRundown({
 
   /** What a person still does before the delivered cues work; the line over the rundown is gone with it. */
   const open = useMemo(() => showOpen(cues, show.oscDestinations), [cues, show.oscDestinations]);
+  /** Nothing is allowed from a practice page. */
+  const lockedToReview = practised === null ? open.locked.length : 0;
   const openParts = [
     ...(open.files.length ? [{ key: 'files', cueId: open.files[0], text: `${open.files.length} ${open.files.length === 1 ? 'cue' : 'cues'} without a file` }] : []),
     ...open.devices.map((d) => ({ key: `device-${d.cueId}`, cueId: d.cueId, text: `${d.name} has no address` })),
@@ -815,7 +818,8 @@ export default function CueRundown({
     } },
     { id: 'production-new-graphic', label: 'New graphic…', help: 'Create a graphic using this production’s look.', disabled: false, footer: true, run: createGraphic },
     { id: 'add-pictures', label: 'Upload image…', help: `PNG/JPG graphics, up to ${MAX_PICTURES}.`, disabled: false, footer: true, run: () => pictureInput.current?.click() },
-    ...(casparOn ? [
+    // A practice page's pretend server has only the files the show names already.
+    ...(casparOn && practised === null ? [
       { id: 'add-from-server', label: 'CasparCG files…', help: playoutConfigured(playoutSettings) ? undefined : 'Set up NoaCG Bridge in Playout settings.', disabled: !playoutConfigured(playoutSettings), footer: true, run: () => openMedia() },
       { id: 'add-audio', label: 'Audio / effect…', help: 'A sound-only cue on its own audio layer.', disabled: !playoutConfigured(playoutSettings), footer: false, run: () => openMedia('audio') },
     ] : vmixMediaReady ? [
@@ -1002,9 +1006,9 @@ export default function CueRundown({
         </div>
       </div>
 
-      {(open.locked.length > 0 || openParts.length > 0) && authoring && (
+      {(lockedToReview > 0 || openParts.length > 0) && authoring && (
         <div className="pd-locked-line" data-testid="locked-line">
-          {open.locked.length > 0 && <button type="button" onClick={reviewLocked} data-testid="locked-review">{open.locked.length} locked {open.locked.length === 1 ? 'cue' : 'cues'}: Review…</button>}
+          {lockedToReview > 0 && <button type="button" onClick={reviewLocked} data-testid="locked-review">{lockedToReview} locked {lockedToReview === 1 ? 'cue' : 'cues'}: Review…</button>}
           {openParts.map((p) => <button key={p.key} type="button" onClick={() => goTo(p.cueId)} data-testid="open-part">{p.text}</button>)}
         </div>
       )}

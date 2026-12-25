@@ -1,12 +1,18 @@
 // covers: app.html, src/main.tsx, src/model/practicePage.ts, src/control/practiceSeal.ts, src/control/pretendBridge.ts
 // covers: src/backend/practiceGuard.ts, src/components/home/PracticePage.tsx, src/app/router.ts, src/control/playoutLink.ts
-// covers: scripts/practice-seal-engines.mjs
+// covers: scripts/practice-seal-engines.mjs, src/control/practiceCues.ts, src/control/practiceLayer.ts
+// covers: src/control/practiceStudio.ts, src/control/pretendStudio.ts, src/control/pretendCaspar.ts
+// covers: cli/src/usageError.ts, cli/src/playout/act.ts, cli/src/playout/action.ts, cli/src/playout/adapters/casparcgLogic.ts
+// covers: cli/src/playout/amcpText.ts, cli/src/playout/companionRequest.ts, cli/src/playout/cueAnswers.ts
+// covers: cli/src/playout/httpCueMessage.ts, cli/src/playout/info.ts, cli/src/playout/midiMessage.ts, cli/src/playout/midiSending.ts
+// covers: cli/src/playout/oscMessage.ts, cli/src/playout/picture.ts, cli/src/playout/protocol.ts, cli/src/playout/runner.ts
+// covers: cli/src/playout/slots.ts
 //
 // PRACTISING A WHOLE SHOW (docs/work-specs/practice-run/spec.md): the page at /app?practice runs a
 // production and nothing reaches any equipment. The first test needs no app: it tries every way a
 // browser can send, from a page and from a graphic's frame (AC-2). The others walk a production: a
-// practice in which a cue is taken and nothing is asked of the Bridge, then the ordinary page with
-// everything as it was (AC-1, AC-4); no show without the browser's refusal (AC-3); and no practice
+// practice in which every kind of cue is taken, a score is pressed and a name typed, and nothing is asked of the
+// Bridge, then the ordinary page with everything as it was but the name (AC-1, AC-4, AC-5); no show without the browser's refusal (AC-3); and no practice
 // of a published show (AC-7). NoaCG Bridge is faked at the network layer and counts.
 
 import { test, expect, type Page } from '@playwright/test';
@@ -19,9 +25,9 @@ import { judge, tryEveryWay } from '../scripts/practice-seal-engines.mjs';
 
 const practice = (id: string) => `/app?practice#/production/${id}`;
 
-/** A production with a graphic, then a light cue with an On Out message. */
+/** A production with a score, a light cue with an On Out message, one like it still locked, and a clip. */
 async function showWithLights(page: Page): Promise<string> {
-  await bootstrapGraphic(page, 'Hairline');
+  await bootstrapGraphic(page, { name: 'House Score' });
   const id = await openProductionWithCurrent(page, 'Quiz evening');
   await evaluateInPage(page, async (id) => {
     const m = await __noacgImport('/src/model/shows.ts');
@@ -31,6 +37,10 @@ async function showWithLights(page: Page): Promise<string> {
     landed(made);
     landed(m.setCueControl(id, made.cueId!, { v: 1, kind: 'osc', destinationId: 'desk', address: '/go', args: [], out: { address: '/release', args: [] } }));
     m.updateShowCue(id, made.cueId!, { label: 'Lights' });
+    landed(m.addPlayoutItems(id, [{ kind: 'media', name: 'OPENER', adapter: 'casparcg', channel: 2 }], { output: { channel: 1, layer: 20 } }));
+    const show = m.loadShows().find((s) => s.id === id)!;
+    const message = { v: 1, kind: 'osc', destinationId: 'desk', address: '/smoke', args: [] };
+    m.upsertShow({ ...show, cues: [...show.cues!, { id: 'smoke', sourceId: '', source: 'control', label: 'Smoke', values: {}, control: { v: 1, kind: 'held', message } } as never], updatedAt: new Date().toISOString() });
   }, id);
   await settleDurableWrites(page);
   return id;
@@ -70,13 +80,37 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   expect(settings, 'the studio\'s channels').toMatchObject({ clipChannel: 2, channels: [{ name: 'Graphics' }, { name: 'Inserts' }] });
   expect(JSON.stringify(settings), 'and not its pairing').not.toContain(TOKEN);
 
-  // The graphic goes on air in the page's own monitor. The light cue is refused: no equipment yet.
-  await take('Hairline');
-  await expect(cue('Hairline')).toHaveClass(/up-here/);
+  // The score goes up in the page's own monitor and takes a goal; then a name is corrected.
+  await take('House Score');
+  await expect(cue('House Score')).toHaveClass(/up-here/);
+  await page.getByTestId('cue-action-goalA').click();
+  await expect(page.getByTestId('cue-field-f1')).toHaveValue('1');
+  await page.getByTestId('cue-field-f0').fill('HOM');
+  await page.getByTestId('cue-field-f0').blur();
+  await page.getByTestId('cue-action-goalA').click();
+  await expect(page.getByTestId('cue-field-f1')).toHaveValue('2');
+  // The lights answer as the Bridge would, their On Out owed. The locked cue goes too, and stays locked.
   await take('Lights');
-  await expect(page.getByTestId('production-page')).toContainText('Lights was not sent');
-  await expect(cue('Lights').getByTestId('cue-osc-sent')).toHaveCount(0);
-  await expect(cue('Lights').getByTestId('cue-osc-owed')).toHaveCount(0);
+  await expect(cue('Lights').getByTestId('cue-osc-owed')).toHaveCount(1);
+  await take('Smoke');
+  await expect(cue('Smoke').getByTestId('cue-osc-sent')).toHaveCount(1);
+  await expect(cue('Smoke').getByTestId('cue-lock')).toHaveCount(1);
+  await expect(page.getByTestId('osc-send-test')).toHaveCount(0);
+  await expect(page.getByTestId('locked-review')).toHaveCount(0);
+  // The clip plays on the pretend CasparCG and is taken off.
+  await take('OPENER');
+  await expect(cue('OPENER')).toHaveClass(/on-air/);
+  await expect(cue('OPENER').getByTestId('cue-length')).toHaveText(/^-0:0\d/);
+  await page.keyboard.press('0');
+  await expect(cue('OPENER')).not.toHaveClass(/on-air/);
+
+  // Of all that the show keeps the typed name, and nothing a press did.
+  await settleDurableWrites(page);
+  const kept = await evaluateInPage(page, async (id) => {
+    const show = (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)!;
+    return { score: show.cues![0].values, smoke: (show.cues!.find((c) => c.id === 'smoke')!.control as { kind: string }).kind, frames: show.playoutItems![0].frames };
+  }, id);
+  expect(kept).toEqual({ score: expect.objectContaining({ f0: 'HOM', f1: '0' }), smoke: 'held' });
 
   // A page of the ordinary app is a load of the ordinary app.
   expect(asked, 'the practice asked the Bridge nothing').toBe(0);
@@ -93,7 +127,7 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   await expect(page).toHaveURL(new RegExp(`/app#/production/${id}$`));
   await expect(page.getByTestId('production-page')).toBeVisible();
   await expect(page.getByTestId('practice-band')).toHaveCount(0);
-  await expect(cue('Hairline')).not.toHaveClass(/up-here/);
+  await expect(cue('House Score')).not.toHaveClass(/up-here/);
   await expect.poll(() => asked, 'the ordinary page asks the Bridge').toBeGreaterThan(0);
   expect(fake.osc, 'opening it sends nothing').toEqual([]);
   await take('Lights');

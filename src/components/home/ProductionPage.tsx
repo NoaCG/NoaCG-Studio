@@ -408,6 +408,8 @@ import { companionControlOf, companionTake, companionWarning } from '../../contr
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
 import { controlBlocker, neverSent, testBlocker } from '../../control/controlSend';
+import { cueToSend } from '../../control/practiceCues';
+import { createPracticeLayer, practisedCues, practisedItems } from '../../control/practiceLayer';
 import { openedCue, testAddress, testsNeeded } from '../../model/heldCue';
 import OscCueEditor from './OscCueEditor';
 import WantedFileEditor from './WantedFileEditor';
@@ -2015,7 +2017,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     [applyCommand, folderPlayout, session, typedFollow],
   );
 
-  const cues = useMemo(() => show?.cues ?? [], [show]);
+  /** What presses changed while this page practises (control/practiceLayer.ts); empty on an ordinary page. */
+  const storedCues = useRef(show?.cues); storedCues.current = show?.cues;
+  const [practice] = useState(() => createPracticeLayer((cueId) => storedCues.current?.find((c) => c.id === cueId)?.values, practised !== null));
+  const inPractice = useStorePart(practice.part);
+  const cues = useMemo(() => practisedCues(show?.cues ?? [], inPractice), [show, inPractice]);
   /** Which folders THIS browser has closed (show-control-surfaces AC-5): drawn from here, never
    *  written to the production. */
   const folderCollapse = useFolderCollapse(show);
@@ -2044,7 +2050,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     [graphicByPoolId],
   );
   /** The playout server's item a cue drives, when it is that kind of cue (null for a graphic). */
-  const playoutItems = useMemo(() => show?.playoutItems ?? [], [show]);
+  const playoutItems = useMemo(() => practisedItems(show?.playoutItems ?? [], inPractice), [show, inPractice]);
   const playoutItemFor = useCallback(
     (cue: ShowCue): PlayoutItem | null => playoutItemOf({ playoutItems }, cue),
     [playoutItems],
@@ -2153,7 +2159,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         setPlayoutSettingsRev((n) => n + 1);
         setVmixMediaRev(vmixMediaFolderRevision());
       },
-      learnt: (showId, facts) => setShows(fillPlayoutItemFacts(showId, facts)),
+      learnt: (showId, facts) => (practised === null ? setShows(fillPlayoutItemFacts(showId, facts)) : practice.learnt(facts)),
       reload: () => reloadRef.current(),
     });
     bridgeWatch.current = watch;
@@ -2161,7 +2167,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       watch.stop();
       bridgeWatch.current = null;
     };
-  }, [session, serverPlayout]);
+  }, [session, serverPlayout, practice]);
   useEffect(() => {
     bridgeWatch.current?.update({
       target: statusTarget,
@@ -2204,7 +2210,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         canWrite: canAuthorAccount,
         editing: (group, freshCue) => {
           window.dispatchEvent(new CustomEvent('spx-account-edit-pending', { detail: { teamOnly: !personal.current } }));
-          historyRef.current?.beginGroup(group, freshCue);
+          // The history compares what is stored, never what a practice laid over it.
+          historyRef.current?.beginGroup(group, practice.typing(freshCue));
         },
         // The history is the page's, which moves on with the page: a draft of a production the
         // page has left is not written through it, and is saved at its session's end instead.
@@ -2220,6 +2227,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         hasUnstoredDraft: (cueId, fields) => historyRef.current?.hasUnstoredDraft(cueId, fields) ?? false,
         record: (cueId) => cuesRef.current.find((c) => c.id === cueId),
         overlay: (cueId) => followPart.get()[cueId],
+        practice,
         owed: {
           keep: (edit) => keepOwedCueEdit(session.key, edit, libraryInUse()),
           read: () => readOwedCueEdit(session.key, libraryInUse()),
@@ -2236,7 +2244,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         setTimeout: (run, ms) => setTimeout(run, ms),
         clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
       }),
-    [session, followPart],
+    [session, followPart, practice],
   );
   const { flush: flushCueDraft, cancel: cancelDraft } = cueDraft;
   /** A typed form's edit still settling (home/TypedForm, E2.1) lands with the draft: every verb's
@@ -4296,7 +4304,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     itemOf: playoutItemFor,
     graphicOf: graphicOfCue,
     slots: PLAYOUT_SLOTS,
-    controlBlocker: (cue) => controlBlocker(cue, show?.oscDestinations, bridgePaired(playoutSettings)),
+    controlBlocker: (cue) => controlBlocker(cueToSend(cue), show?.oscDestinations, bridgePaired(playoutSettings)),
     selectionBlocker: (cue) => {
       const take = candidateTake(cue);
       if (take.status === 'refused') return take.reason;
@@ -4667,7 +4675,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // Take blurs nothing, and must send what the operator sees.
     const onScreen = oscPending.current?.(cue.id) ?? null;
     onScreen?.flush();
-    const record = stored?.cues?.find((c) => c.id === cue.id) ?? cue;
+    const record = cueToSend(stored?.cues?.find((c) => c.id === cue.id) ?? cue);
     // Judged on its record as stored: a locked cue's editor shows its message in the open for its test.
     const never = neverSent(record);
     if (never) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: `${label} was not sent: ${never}` }));
@@ -5024,14 +5032,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     boundReady: boundPressReady,
     shared: cueShare.settled,
     pressBound,
-    writeCue: (cueId, values) => setShows(updateShowCueChecked(id, cueId, { values }).shows),
+    writeCue: (cueId, values) => (practised === null ? setShows(updateShowCueChecked(id, cueId, { values }).shows) : practice.pressed(cueId, values)),
     savedValues: (cueId) => cuesRef.current.find((c) => c.id === cueId)?.values,
     unsavedValues: (cueId) => {
       const draft = session.draft.get();
       return draft?.cueId === cueId ? draft.values : undefined;
     },
     writeLive: (cueId, values) => {
-      if (canAuthorAccount()) setShows(updateShowCue(id, cueId, { values }));
+      if (practised !== null) practice.pressed(cueId, values);
+      else if (canAuthorAccount()) setShows(updateShowCue(id, cueId, { values }));
     },
     playoutVerb,
     controlSend,
@@ -5167,7 +5176,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       items: playoutItems, addressOf: addressOfItem, graphicOf: graphicOfCue, ability: playbackAbility,
       blockerOf: c => cueServerOff(c) ? null : takeBlockerFor(c),
       serverOff: c => serverCueAdapterMismatch(c, takeContext),
-      controlBlockerOf: c => controlBlocker(c, show?.oscDestinations, bridgePaired(playoutSettings)),
+      controlBlockerOf: c => controlBlocker(cueToSend(c), show?.oscDestinations, bridgePaired(playoutSettings)),
     },
     ownership: serverPlayout.ownership.get,
     liveCueOf: () => liveCueRef.current,
@@ -5175,6 +5184,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     serverVerb,
     takeGraphic: takeGraphicCue,
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
+    asSent: cueToSend,
     controlOut: (cue) => controlTake(cue, `On Out of ${cue.label}`, 'out'),
     takeCue,
     send: sendVerb,
@@ -7042,7 +7052,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
         {/* A device cue nobody has tested (docs/work-specs/agent-whole-show/spec.md L2): its editor holds the
             message in the open, and only its Send test sends it. */}
-        {deviceCueLocked && (
+        {deviceCueLocked && practised === null && (
           <p className="pd-unsent-note" data-testid="cue-locked">
             Locked until you test it or allow it. Send test sends it to the real device once{deviceCueLocked.length > 1 ? ', and Send On Out test its On Out' : ''}.
           </p>
@@ -7058,7 +7068,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue) => void sendTest(cue)}
+            onSendTest={practised === null ? (cue) => void sendTest(cue) : undefined}
             writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
@@ -7074,7 +7084,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue) => void sendTest(cue)}
+            onSendTest={practised === null ? (cue) => void sendTest(cue) : undefined}
             writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
@@ -7091,7 +7101,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             warning={companionWarning(deviceCue, companionLooks)?.text ?? null}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue) => void sendTest(cue)}
+            onSendTest={practised === null ? (cue) => void sendTest(cue) : undefined}
             writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
@@ -7105,7 +7115,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             cue={editingCue}
             cueNo={editingCueNo}
             canChoose={vmixOn ? vmixMediaReady : casparOn && playoutConfigured(playoutSettings)}
-            onChoose={() => fillingRef.current?.(editingCue)}
+            onChoose={practised === null ? () => fillingRef.current?.(editingCue) : undefined}
             writeRundown={writeRundown}
           />
         )}
@@ -7121,7 +7131,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue, which) => void sendTest(cue, which)}
+            onSendTest={practised === null ? (cue, which) => void sendTest(cue, which) : undefined}
             setNote={setNote}
             writeRundown={writeDeviceCue}
             pendingRef={oscPending}

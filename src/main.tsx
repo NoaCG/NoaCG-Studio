@@ -70,7 +70,11 @@ if (!standsDown) {
 async function boot(): Promise<void> {
   // A practice page draws nothing before the browser has shown that it refuses every way to
   // equipment (control/practiceSeal.ts).
-  if (practised !== null && !(await (await import('./control/practiceSeal')).provePractice())) return renderNoPractice();
+  if (practised !== null) {
+    const [{ provePractice }, { openPracticeStudio }] = await Promise.all([import('./control/practiceSeal'), import('./control/practiceStudio')]);
+    if (!(await provePractice())) return renderNoPractice();
+    openPracticeStudio();
+  }
   await hydrateDurableStore();
   // Followed before the first sync pass: its tombstone purge announces the productions whose
   // delete became final once, and what this browser kept for their audience goes with them.
