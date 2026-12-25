@@ -130,12 +130,12 @@ async function press(selector) {
   // answered, so it has to stay the same page for a moment first.
   let at = null;
   await until(async () => {
-    const page = () => graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [x + width / 2, y + height / 2, innerWidth, performance.timeOrigin]; });
+    const page = () => graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); const middle = [x + width / 2, y + height / 2]; return [...middle, innerWidth, performance.timeOrigin, element.contains(document.elementFromPoint(...middle))]; });
     const before = await page();
     await window.waitForTimeout(400);
     at = await page();
-    // And it stands still: the part can still be on its way in.
-    return at.every((value, i) => value === before[i]);
+    // And it stands still, with nothing over it: the part can still be on its way in.
+    return at.at(-1) && at.every((value, i) => value === before[i]);
   }, true);
   const box = await window.locator('#picture').boundingBox();
   await window.mouse.click(box.x + at[0] * box.width / at[2], box.y + at[1] * box.width / at[2]);

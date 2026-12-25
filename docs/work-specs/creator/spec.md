@@ -556,8 +556,9 @@ Three versions and upright video worked. The repairs after it:
 - Claude Code tried to open its session to the phone (Remote Control), because the person's own settings ask for it in
   every session. It is off for the sessions of this window: questions would be answered where the window does not see it.
 - An agent that ends with only a question was tried with Claude Code: the window says that it waits for an answer.
-- "Refresh" kept old scores when the agent had written the names in capitals in the hidden field of the list: that looked
-  like a change by hand. Nobody can type into a hidden field, so there the table always wins.
+- "Refresh" kept old scores when the agent had filled the list in its own way, with names in capitals or a dash for an
+  empty cell: Creator took every difference for a change by hand. Now it writes down what a person really wrote into a
+  connected graphic (`hand` in `material/data.json`), and only that stays.
 - **Picture (PNG)**, under "Add to Studio" and "Other ways": the graphic as it stands on the picture, with the values that
   were typed and the buttons that were pressed since the last Play, in its full size and with a transparent background. It
   is a backup without NoaCG, and something to show for an approval. It is `noacg screenshot --background transparent`, so

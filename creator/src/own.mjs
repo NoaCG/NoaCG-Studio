@@ -233,6 +233,7 @@ export class Own {
       const rows = await this.#rows(project, table);
       const link = links[graphic]?.table === table ? links[graphic] : { table };
       delete link.last;
+      delete link.hand;
       let filled;
       try { filled = fill(rows, about, link); } catch (error) { throw new Error(`${error.message} The agent can connect them when you ask it to.`); }
       const [first] = filled.rows;
@@ -241,6 +242,20 @@ export class Own {
       await this.#keepLinks(project, links);
       return [graphic];
     });
+  }
+
+  /** Remembers what a person wrote into a graphic that follows a table, so that a refresh leaves it.
+   *  @param {() => Promise<void>} write changes the texts of the graphic */
+  async byHand(project, graphic, write) {
+    const { folder, entry } = this.bench.graphic(graphic);
+    const before = await valuesOf(folder, entry);
+    await write();
+    const links = await this.#links(project);
+    if (!links[graphic]) return;
+    const wrote = Object.entries(await valuesOf(folder, entry)).filter(([field, value]) => value !== before[field]);
+    if (!wrote.length) return;
+    links[graphic].hand = { ...links[graphic].hand, ...Object.fromEntries(wrote.map(([field, value]) => [field, String(value)])) };
+    await this.#keepLinks(project, links);
   }
 
   /** @param {number} place of the row in the table */
@@ -254,6 +269,7 @@ export class Own {
       if (!one) throw new Error('This row is not there any more.');
       links[graphic].row = one.mark;
       delete links[graphic].last;
+      delete links[graphic].hand;
       await setValues(folder, entry, valuesFrom(rows, about, links[graphic]));
       await this.#keepLinks(project, links);
       return [graphic];

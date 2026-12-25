@@ -580,7 +580,7 @@ export class Workbench {
   }
 
   setText({ graphic, selector, text }) {
-    return this.#edit(graphic, `Text: ${text}`, (folder) => setText(folder, this.#entry(graphic), selector, text));
+    return this.#edit(graphic, `Text: ${text}`, (folder, { project }) => this.own.byHand(project, graphic, () => setText(folder, this.#entry(graphic), selector, text)));
   }
 
   setTypeface({ graphic, selector, family }) {
@@ -681,7 +681,7 @@ export class Workbench {
   }
 
   #edit(graphic, label, work) {
-    return this.step(label, async () => { await work(this.#folder(graphic)); return [graphic]; });
+    return this.step(label, async (open) => { await work(this.#folder(graphic), open); return [graphic]; });
   }
 
   /** One change by the person as one step of undo.

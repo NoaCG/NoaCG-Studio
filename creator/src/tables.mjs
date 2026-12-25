@@ -177,9 +177,6 @@ export function valuesFrom(rows, about, link) {
   return { ...values, ...row.values };
 }
 
-/** An agent writes the lines of a list with spaces of its own, above all around empty cells. That is no change by hand. */
-const loose = (text) => String(text).split('\n').map((line) => line.split('|').map((cell) => cell.trim().replace(/\s+/g, ' ')).join('|')).join('\n').trim();
-
 /**
  * What a new reading of the table changes in a graphic.
  * @param {Record<string, string>} values what the graphic holds now
@@ -189,14 +186,14 @@ const loose = (text) => String(text).split('\n').map((line) => line.split('|').m
 export function changedValues(before, after, about, link, values) {
   const now = valuesFrom(after, about, link);
   let old = {};
-  // Its row can have been gone for a while. Then what it was filled with last tells what a person wrote.
+  // Its row can have been gone for a while. Then what it was filled with last tells what the table changed.
   try { old = valuesFrom(before, about, link); } catch { old = link.last ?? {}; }
   // An agent may have written a number where the table has text.
   const held = (field) => String(values[field] ?? '');
   const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && held(field) !== value);
-  // A hidden field has no box to type in, so what it holds is the agent's own first writing of the table.
-  const hidden = new Set(about.fields.filter((one) => one.ftype === 'hidden').map((one) => one.field));
-  const byHand = ([field]) => old[field] !== undefined && !hidden.has(field) && loose(held(field)) !== loose(old[field]);
+  // Written down when a person did it. What the graphic holds cannot tell: an agent fills a list in its own
+  // way, with a dash for an empty cell or a name in capitals. A text as in the table is no change.
+  const byHand = ([field]) => link.hand?.[field] !== undefined && link.hand[field] === held(field) && held(field) !== old[field];
   return { values: Object.fromEntries(changed.filter((one) => !byHand(one))), kept: changed.filter(byHand).map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field) };
 }
 
@@ -205,11 +202,12 @@ export function readLinks(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return {}; }
   const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
-  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, row, last }]) => [graphic, {
+  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, row, last, hand }]) => [graphic, {
     table,
     ...(words(columns) && { columns }),
     ...(words(lists) && { lists }),
     ...(words(last) && { last }),
+    ...(words(hand) && { hand }),
     ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row }),
   }]));
 }
