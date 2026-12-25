@@ -91,7 +91,7 @@ codex plugin add noacg@noacg-studio
 
 [Plugin setup](https://noacg.studio/docs#agent-install) · [Optional MCP plugin](cli/plugin-mcp/README.md) · [CLI reference](docs/AGENT_CLI.md)
 
-NoaCG Bridge connects NoaCG Playout to CasparCG or vMix. It has its own version number and its own Windows download on
+NoaCG Bridge is one program that connects NoaCG Playout to CasparCG, vMix, OBS and other equipment. It has its own version number and its own Windows download on
 [noacg.studio/tools](https://noacg.studio/tools#bridge), with Node inside, so the playout
 machine needs nothing installed. Its code lives in the CLI package as `noacg bridge`. How it
 works: [`docs/BRIDGE.md`](docs/BRIDGE.md).

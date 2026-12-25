@@ -1,4 +1,4 @@
-// guards: src/control/fileSource.ts, src/model/decodeText.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
+// guards: src/control/fileSource.ts, src/control/xlsxFile.ts, src/model/decodeText.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
 //
 // A LOCAL FILE AS A SOURCE (issue #2184), run in Node against the real module with fake file
 // handles, a fake clock and lease storage.
@@ -24,6 +24,7 @@ import './lib/tsResolve.mjs';
 const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, FILE_SETTLE_MS, createFileReader, fileAsk, fileChoice, fileFormatOf, fileHandleKey, fileNameOf, fileRead, parseCsvFile, parseXlsx, readCsvFile, readTextFile } = await import('../src/control/fileSource.ts');
 const { cellNames, offeredValues, sheetContent, SHEET_READ_MS } = await import('../src/control/sheetSource.ts');
 const { columnsFor, connectorPlan, jsonOffers, needsRepair, proposeConnector } = await import('../src/control/connectorReview.ts');
+const { xlsxFile } = await import('../src/control/xlsxFile.ts');
 const { readExternalRegistration, readFileSettings } = await import('../src/control/externalSource.ts');
 const { projectJson } = await import('../src/control/jsonSource.ts');
 const { bridgeFileHandle } = await import('../src/control/bridgeFile.ts');
@@ -1085,4 +1086,29 @@ test('what the Bridge says of a file reads as Chrome’s own answers do', async 
   assert.deepEqual(await says('busy'), [null, true]);
   assert.deepEqual(await says('unreadable'), [null, true]);
   assert.deepEqual(await says('a-later-word'), [null, true]);
+});
+
+test('a starter workbook is read back exactly as it was written, and stays text (#2184)', async () => {
+  const rows = [
+    ['Name', 'Pts', 'Form', ...Array.from({ length: 24 }, (_, i) => `C${i + 4}`)],
+    ['Järvinen & <Sons>', '007', '2-1', '=1+1'],
+    ['  two  spaces ', '', 'line one\nline two', '1e5', 'Team_x0041_', '_x005F_x000a_'],
+  ];
+  const bytes = await xlsxFile(rows);
+  const { rows: back } = await parseXlsx(bytes);
+  const full = (r) => Array.from({ length: 27 }, (_, i) => r[i] ?? '');
+  assert.deepEqual(back.map(full), rows.map(full));
+
+  // Every cell and column is Excel's Text format (49), so a typed "3-2" is not made a date.
+  const zip = await JSZip.loadAsync(bytes);
+  const sheet = await zip.file('xl/worksheets/sheet1.xml').async('string');
+  assert.match(sheet, /<c r="AA1" /);
+  assert.equal((sheet.match(/<c /g) ?? []).length, (sheet.match(/ s="1"/g) ?? []).length);
+  assert.equal((sheet.match(/<col /g) ?? []).length, 27);
+  assert.equal((sheet.match(/ style="1"/g) ?? []).length, 27);
+  assert.match(await zip.file('xl/styles.xml').async('string'), /<xf numFmtId="49"/);
+
+  // A control character would make the file unreadable; an empty graphic still gives a file.
+  assert.deepEqual((await parseXlsx(await xlsxFile([['a\u0007b']]))).rows, [['ab']]);
+  assert.deepEqual((await parseXlsx(await xlsxFile([]))).rows, []);
 });

@@ -32,6 +32,9 @@ import { defineFrameVariant } from './shared';
 /** When the label's lines start: after the tail and the bubble have landed. */
 const LEAD = 0.5;
 
+/** The label's lean, in degrees: the stylesheet's, and the one the entrance lands on and Out leaves. */
+const LEAN = -1.5;
+
 /** The pop, added to the preset's Enter and Out. The preset's window and plate tracks are
  *  replaced (this design moves them itself). The stage's Enter tracks and the line tracks are
  *  kept, the lines delayed until the label has been stuck on. */
@@ -56,7 +59,7 @@ function popMotion(data: AnimData): AnimData {
     opacity: [{ time: 0.08, value: 0 }, { time: 0.12, value: 1 }],
   };
   enter.layers['.frame-plate'] = {
-    rotation: [{ time: 0.3, value: -9 }, { time: 0.5, value: 0, ease: 'back.out(2.2)' }],
+    rotation: [{ time: 0.3, value: -9 }, { time: 0.5, value: LEAN, ease: 'back.out(2.2)' }],
     scale: [{ time: 0.3, value: 1.18 }, { time: 0.5, value: 1, ease: 'power3.out' }],
     opacity: [{ time: 0.3, value: 0 }, { time: 0.34, value: 1 }],
   };
@@ -66,7 +69,7 @@ function popMotion(data: AnimData): AnimData {
   // own exit, which is the part that says what shape this is.
   out.layers = {};
   out.layers['.frame-plate'] = {
-    rotation: [{ time: 0, value: 0 }, { time: 0.16, value: -6, ease: 'power2.in' }],
+    rotation: [{ time: 0, value: LEAN }, { time: 0.16, value: -6, ease: 'power2.in' }],
     opacity: [{ time: 0, value: 1 }, { time: 0.16, value: 0, ease: 'power1.in' }],
   };
   out.layers['.frame-window'] = {
@@ -194,7 +197,7 @@ export const fr16: TemplateVariant = defineFrameVariant(
   border-radius: var(--panel-radius);  /* cut square */
   box-shadow: 0 0 0 calc(4px * var(--scale)) var(--text-color),  /* the ink outline */
     calc(10px * var(--scale)) calc(10px * var(--scale)) 0 var(--text-color);  /* the hard offset shadow, as on the bubble */
-  transform: rotate(-1.5deg);      /* stuck on by hand */
+  transform: rotate(${LEAN}deg);      /* stuck on by hand */
   transform-origin: 20% 100%;      /* it slaps down from its leading corner */
   text-align: left;                /* set from the leading edge */
   will-change: transform, opacity; /* the label is stuck on last */

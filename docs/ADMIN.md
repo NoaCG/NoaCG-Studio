@@ -438,3 +438,20 @@ without an account; rate limiting and validation stay at the server boundary. Fe
 separate content channel: user messages never join AI telemetry or routine/public CI logs.
 The weekly brief reports new notes and all unresolved feedback, including old entries. Inspect
 messages only in a focused private operator session; triage changes status with an audit entry.
+
+## 11. What an operator dashboard may show
+
+A private dashboard may read production data through a read-only database connection for one
+signed-in operator. It is never shared or published, and it keeps no copy of user data.
+
+- **May show:** counts, times, versions, errors, output programs and equipment; production titles
+  and graphic names; the kinds of graphics and data sources in a production; account totals and
+  dates; an account's email only where the operator needs to tell accounts apart.
+- **Feedback:** messages on their own view, opened on purpose, without the sender (section 10).
+- **Never shows:** text typed into graphics, data source contents or addresses, audience names,
+  messages or votes of one person, uploaded files, keys, tokens or output links.
+- **Product analytics:** totals only. Visitors agreed to them being counted, not followed.
+- Read one production's details only when it is opened, and keep repeated queries light.
+
+A new kind of reading that is not on this list needs the owner's decision and a check against
+`privacy.html` first.

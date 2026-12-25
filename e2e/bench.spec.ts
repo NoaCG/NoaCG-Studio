@@ -389,6 +389,56 @@ test.describe('runtime bench detection fixtures', () => {
     expect(told).toEqual([]);
   });
 
+  test('a line that fits itself after the update is whole; a box sized by its entrance says it cuts on air only (#1244)', async ({ page }) => {
+    await toApp(page);
+    const told = async (js: string) => {
+      await page.evaluate((source) => { (window as unknown as { graphicJs: string }).graphicJs = source; }, js);
+      const res = await page.evaluate(`(async () => { ${HELPERS}
+        return bench(fixture({
+          html: doc('<div class="fx"><div style="position:absolute;left:200px;top:700px;width:520px;background:#123">' +
+            '<div class="fx-mask" style="overflow:hidden"><span id="f0" style="display:block;font-size:40px;color:#fff">High school league final</span></div></div></div>'),
+          js: FIXTURE_JS + window.graphicJs,
+          fields: [{ field: 'f0', ftype: 'textfield', title: 'League', value: 'High school league final' }, { field: 'f1', ftype: 'number', title: 'Round', value: '1' }],
+        }), { houseContract: false });
+      })()`);
+      return (res as { warnings: { rule: string; message: string }[] }).warnings.filter((w) => w.rule === 'bench-stress').map((w) => w.message);
+    };
+    // The text wraps 300 ms after the update, and a CSS transition grows the mask to its new height.
+    expect(await told("var u = window.update; window.update = function (d) { u(d); var s = document.getElementById('f0'); s.style.whiteSpace = 'nowrap'; setTimeout(function () { s.style.whiteSpace = 'normal'; }, 300); };")).toEqual([]);
+    expect(await told("var u = window.update; window.update = function (d) { var m = document.querySelector('.fx-mask'), from = m.offsetHeight; u(d); m.style.transition = 'none'; m.style.height = 'auto'; var to = m.offsetHeight; m.style.height = from + 'px'; m.offsetHeight; m.style.transition = 'height 2s'; m.style.height = to + 'px'; };")).toEqual([]);
+    // Measured at the Take and never again: cut on air, whole in the stress picture.
+    const entrance = await told("var p = window.play; window.play = function () { var m = document.querySelector('.fx-mask'); m.style.height = 'auto'; m.style.height = m.offsetHeight + 'px'; p(); };");
+    expect(entrance).toHaveLength(1);
+    expect(entrance[0]).toContain('a Take with the same values shows the text whole');
+    // Cut in both: nothing is said about the Take.
+    const always = await told("document.querySelector('.fx-mask').style.height = '50px';");
+    expect(always).toHaveLength(1);
+    expect(always[0]).not.toContain('a Take with the same values');
+  });
+
+  test('a figure broken onto two lines is named, and a long name in front of a number is tried (#769)', async ({ page }) => {
+    await toApp(page);
+    const res = await page.evaluate(`(async () => { ${HELPERS}
+      const score = (style) => bench(fixture({
+        html: doc('<div class="fx"><div id="f0" style="position:absolute;left:200px;top:700px;width:60px;font-size:48px;color:#fff;' + style + '">0</div></div>'),
+        js: FIXTURE_JS,
+        fields: [{ field: 'f0', ftype: 'number', title: 'Score', value: '0' }],
+      }), { houseContract: false });
+      const rows = await bench(fixture({
+        html: doc('<div class="fx"><div id="f0" hidden></div><div style="position:absolute;left:200px;top:700px;width:300px;overflow:hidden;white-space:nowrap;font-size:32px;color:#fff"><span id="name"></span></div></div>'),
+        js: FIXTURE_JS + "var u = window.update; window.update = function (d) { u(d); document.getElementById('name').textContent = JSON.parse(d).f0.split('|')[0]; };",
+        fields: [{ field: 'f0', ftype: 'textarea', title: 'Rows', value: 'Maya Okonkwo | 42' }],
+      }), { houseContract: false });
+      return { broken: await score('overflow-wrap:anywhere'), whole: await score('white-space:nowrap'), rows };
+    })()`);
+    const stress = (r: unknown) => (r as { warnings: { rule: string; message: string }[] }).warnings.filter((w) => w.rule === 'bench-stress').map((w) => w.message).join();
+    const { broken, whole, rows } = res as Record<string, unknown>;
+    expect(stress(broken)).toContain('#f0 breaks the figure "188" onto 2 lines');
+    expect(stress(whole)).not.toContain('breaks the figure');
+    expect(stress(rows)).toContain('#name is clipped by');
+    expect(stress(rows)).toContain('once the earlier parts of each list line are doubled too');
+  });
+
   test('a clip-path the text fits inside does not trip bench-overflow', async ({ page }) => {
     await toApp(page);
     // Same 240px clip, a 232px name - a near miss, so the detector must not fire.

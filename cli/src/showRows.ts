@@ -47,13 +47,15 @@ export async function showRowsProblem(rows: ShowRows, bridge: BridgeClient): Pro
   return missing.length ? `the rundown holds ${missing.map((k) => `"${k}"`).join(', ')}, which this NoaCG cannot keep yet. Leave ${missing.length === 1 ? 'it' : 'them'} out, and make those in the studio.` : null;
 }
 
-/** What a person still does in the studio before these rows work, a line each. */
+/** What a person still does in the studio before these rows work, a line each: what the production page
+ *  lists of the record (src/model/showOpen.ts), and the Sheets nobody has read yet. */
 export function leftToDo(rows: ShowRows): string[] {
   const cues = (rows.cues ?? []).map(kindOf);
   const locked = cues.filter((k) => k && k !== 'clip').length;
   const files = cues.filter((k) => k === 'clip').length;
   const noOutput = (rows.cues ?? []).filter((c) => c.midi && !(typeof c.midi.port === 'string' && c.midi.port.trim())).length;
-  const nowhere = (rows.devices ?? []).filter((d) => !(typeof d.host === 'string' && d.host.trim())).map((d) => `"${String(d.name)}"`);
+  const sentTo = new Set((rows.cues ?? []).flatMap((c) => (typeof c.osc?.device === 'string' ? [c.osc.device.trim()] : [])));
+  const nowhere = (rows.devices ?? []).filter((d) => sentTo.has(String(d.name).trim())).filter((d) => !(typeof d.host === 'string' && d.host.trim())).map((d) => `"${String(d.name)}"`);
   const one = (n: number, singular: string, plural: string) => `${n} ${n === 1 ? singular : plural}`;
   return [
     ...(locked ? [`${one(locked, 'cue is', 'cues are')} locked: nothing reaches a device until the user tests ${locked === 1 ? 'it' : 'each'} or allows ${locked === 1 ? 'it' : 'them'} in the production.`] : []),

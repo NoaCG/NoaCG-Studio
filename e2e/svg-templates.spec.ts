@@ -352,7 +352,11 @@ async function walkChoice(page: Page, air: FrameLocator, t: Template, name: stri
     await only(choice.start);
     // A level sent as data while the machine rests on the start: the start's button brings it back.
     await page.getByTestId('verb-out').click();
+    // Data sent before the Take's own reaches the graphic would be overwritten by it.
+    const program = page.getByTestId('program-stage');
+    const plays = Number(await program.getAttribute('data-plays'));
     await page.getByTestId('verb-take').click();
+    await expect(program).toHaveAttribute('data-plays', String(plays + 1));
     const other = choice.options.find((o) => o !== choice.start)!;
     await air.locator('svg').first().evaluate((_, v) => (window as unknown as { update(raw: string): void }).update(JSON.stringify({ [v.id]: v.value })), { id: state, value: other.toLowerCase() });
     await only(other);

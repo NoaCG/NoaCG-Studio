@@ -338,7 +338,8 @@ function splitObjects(list) {
  * nothing away - it did not exist a statement ago, so no privilege can be in use. And a DROP of an
  * object this migration also creates is a REPLACEMENT, not a removal: `drop trigger if exists x …;
  * create trigger x …` and `drop constraint … ; add constraint …` are how a migration redefines
- * something that has no `create or replace`, and net they change nothing about what exists.
+ * something that has no `create or replace`, and net they change nothing about what exists. A table
+ * is the exception, because its rows do not come back: see `ownTables`.
  */
 function createdObjects(statements) {
   const created = new Set();
@@ -356,6 +357,26 @@ function createdObjects(statements) {
     }
   }
   return created;
+}
+
+/** The tables a `drop table` names. */
+const DROPPED_TABLES = /^drop\s+table\s+(?:if\s+exists\s+)?([^;]+?)(?:\s+(?:cascade|restrict))?\s*(?:;|$)/;
+
+/** The tables `statements` create that `earlier` files did not, by each name a drop may use: dropping
+ *  one of these loses nothing. A temporary table never answers to `public.`, and a dropped one is no
+ *  longer there to answer: the next drop of its name reaches the permanent table. */
+function ownTables(statements, earlier) {
+  const own = new Set();
+  for (const { code } of statements) {
+    const dropped = DROPPED_TABLES.exec(code || '');
+    if (dropped) for (const t of dropped[1].split(',')) for (const n of [bareName(t), `public.${bareName(t)}`, `pg_temp.${bareName(t)}`]) own.delete(n);
+    const m = /^create (?:unlogged |((?:global |local )?temp(?:orary)? ))?table (?:if not exists )?([\w.]+)/.exec(code || '');
+    if (!m) continue;
+    const name = bareName(m[2]);
+    if (m[1]) own.add(name).add(name.startsWith('pg_temp.') ? name : `pg_temp.${name}`);
+    else if (!earlier.has(name)) own.add(name).add(`public.${name}`);
+  }
+  return own;
 }
 
 /** `drop default` / `drop not null` / `drop identity` relax a column constraint and remove no
@@ -420,6 +441,11 @@ const DANGER_RULES = [
       while ((m = re.exec(code))) {
         const rest = code.slice(m.index + 4);
         if (KEPT_AFTER_DROP.test(rest)) continue;
+        const tables = DROPPED_TABLES.exec(`drop${rest}`);
+        if (tables) {
+          if (tables[1].split(',').every((t) => ctx.ownTables.has(t.trim()))) continue;
+          return true;
+        }
         const named = DROPPED_NAME.exec(rest);
         if (named && ctx.created.has(bareName(named[1]))) continue;
         return true;
@@ -498,10 +524,11 @@ function revokeTargets(code) {
 }
 
 /**
- * Classify ONE statement against a set of objects the same migration creates.
+ * Classify ONE statement against a set of objects the same migration creates, and the tables it made
+ * itself before this statement (`ownTables`).
  * Returns `{ verdict: 'safe' | 'dangerous' | 'unknown', reasons: [{ id, why }] }`.
  */
-export function classifyStatement(raw, created = new Set()) {
+export function classifyStatement(raw, created = new Set(), own = new Set()) {
   const { code, bodies } = normalize(raw);
   if (!code) return { verdict: 'safe', reasons: [], code };
 
@@ -524,7 +551,7 @@ export function classifyStatement(raw, created = new Set()) {
     };
   }
 
-  const ctx = { created };
+  const ctx = { created, ownTables: own };
   const reasons = [];
   const scan = (text, rules, where) => {
     for (const rule of rules) {
@@ -1838,11 +1865,12 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
   // The live-path lock gate, from FIRST_LIVE_SAFE_MIGRATION on. Its row rule reads every file
   // there, since a locking read of a live table does not make a file live-path by itself.
   const gated = /^[0-9]+$/.test(version) && version >= FIRST_LIVE_SAFE_MIGRATION;
+  const earlier = earlierTables ?? checkoutTablesBefore(version);
   let tail = [];
   let ledgerInTail = false;
   if (gated) {
     const budgetMs = liveTailBudget(lockFloorMs ?? checkoutLockFloor());
-    const gate = liveLockProblems(statements, { budgetMs, livePath: livePath.is, earlier: earlierTables ?? checkoutTablesBefore(version) });
+    const gate = liveLockProblems(statements, { budgetMs, livePath: livePath.is, earlier });
     // A file the gate refused (applied with --allow) may hold slow work in its tail, so its 57014 is
     // not read as a lock wait.
     if (!gate.problems.length) {
@@ -1868,8 +1896,9 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
       });
     }
   }
-  for (const statement of statements) {
-    const { verdict, reasons } = classifyStatement(statement.raw, created);
+  for (const [n, statement] of statements.entries()) {
+    const own = /\bdrop\b/i.test(statement.raw) ? ownTables(statements.slice(0, n), earlier) : new Set();
+    const { verdict, reasons } = classifyStatement(statement.raw, created, own);
     if (verdict !== 'safe') {
       findings.push({
         verdict,

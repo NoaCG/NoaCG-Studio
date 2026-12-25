@@ -160,7 +160,7 @@ export function buildReport({ ceilings, runs, days, windowEnd, now, previous = n
   const priced = priceRuns(runs, { days });
   // An incomplete run list makes every tier partial BEFORE anything is judged from it.
   if (!listComplete) for (const t of TIERS) Object.assign(priced.tiers[t], { evidence: 'partial', lowerBound: true, why: 'the run list was cut short' });
-  let measurement = { source: 'weekly growth report', windowStart: new Date(Date.parse(windowEnd) - days * DAY).toISOString().slice(0, 10), windowEnd: windowEnd.slice(0, 10), landings: priced.landings, tiers: {}, jobs: priced.jobs };
+  let measurement = { source: 'weekly growth report', windowStart: new Date(Date.parse(windowEnd) - days * DAY).toISOString().slice(0, 10), windowEnd: windowEnd.slice(0, 10), measuredTo: windowEnd, landings: priced.landings, tiers: {}, jobs: priced.jobs };
   for (const t of TIERS) measurement.tiers[t] = Object.fromEntries(Object.entries(priced.tiers[t]).filter(([k]) => !k.startsWith('total')));
   const series = seriesOf(runs);
   const slowdowns = {};

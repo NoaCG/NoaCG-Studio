@@ -15,7 +15,9 @@ import { CueMessageFill, isMessageBodyField } from './ProductionAudienceWorkspac
 import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
-import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, scalarTemplateCsv, starterCsv, type ListFormat } from '../../control/contentFormats';
+import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, scalarTemplateCsv, scalarTemplateRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
+import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
+import { serializeCsv } from '../../model/csv';
 import type { OwnReaderGate } from '../../control/liveData';
 import { uuid } from '../../model/id';
 import {
@@ -70,11 +72,12 @@ export function useCueView(draft: Pick<CueDraft, 'part'>, cue: ShowCue | null): 
 }
 
 /** A file name a spreadsheet will not argue with, from the graphic's own name. */
-function csvName(graphic: string, what: string): string {
-  return `${graphic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'graphic'}-${what}.csv`;
+function rowsFileName(graphic: string, what: string, ext = 'csv'): string {
+  return `${graphic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'graphic'}-${what}.${ext}`;
 }
 
 const downloadCsv = (text: string, name: string) => saveAs(new Blob([text], { type: 'text/csv;charset=utf-8' }), name);
+const downloadXlsx = async (rows: string[][], name: string) => saveAs(new Blob([await xlsxFile(rows) as BlobPart], { type: XLSX_MIME }), name);
 
 /**
  * "Fill from… Paste rows" on a list field (data-sources C1a, AC-4): cells pasted from a
@@ -130,7 +133,7 @@ function CueRowsFill({
         >
           Fill this cue
         </button>
-        <button type="button" onClick={() => downloadCsv(starterCsv(format, values), csvName(graphicName, 'rows'))} data-testid="cue-rows-starter">
+        <button type="button" onClick={() => downloadCsv(starterCsv(format, values), rowsFileName(graphicName, 'rows'))} data-testid="cue-rows-starter">
           ⬇ Starter rows
         </button>
       </LibMenu>
@@ -201,7 +204,7 @@ function CueConnectedLine({ production, source, store, onDisconnect }: { product
  *  or Another system, which has nothing to read: its paths are offered from the fields (C5); or a
  *  connector's JSON sample (E5.2), read for the review and never applied. */
 type ConnectRead =
-  | { link: SheetLink; rows: string[][] }
+  | { link: SheetLink; rows: string[][]; noValue?: NoValueCell[] }
   | { feed: string; rows: string[][] }
   | { file: LocalFile; rows: string[][]; noValue?: NoValueCell[]; workbook?: WorkbookSheets }
   | { api: true }
@@ -478,6 +481,11 @@ function CueConnectReview({
   }
   /** Something was read (or Another system chosen), so the review has a mapping to show. */
   const reviewing = Boolean(content || api || json);
+  // What the cue holds now, as the rows to start a file or a Sheet from.
+  const listFormat = graphicListFormat(poolGraphic);
+  const templateRows = () => (listFormat ? starterRows(listFormat, values) : scalarTemplateRows(scalarFields(poolGraphic, descriptors), values));
+  const templateFile = listFormat ? 'rows' : 'data-template';
+  const templateWord = listFormat ? 'Starter rows' : 'Data template';
   const previewKey = reviewing ? JSON.stringify(previewValues) : null;
   useEffect(() => {
     previewRef.current(previewKey === null ? null : (JSON.parse(previewKey) as Record<string, string>));
@@ -520,7 +528,7 @@ function CueConnectReview({
     setRead(answer.ok ? as(answer.rows, answer.noValue) : { error: answer.error, fix: answer.fix });
   };
   const readTab = (link: SheetLink) =>
-    readInto(() => readSheet((url, init) => fetch(url, init), link, AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows) => ({ link, rows }));
+    readInto(() => readSheet((url, init) => fetch(url, init), link, AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows, noValue) => ({ link, rows, noValue }));
   const readFeed = (url: string) =>
     readInto(() => readFeedRoute((u, init) => fetch(u, init), url, AbortSignal.timeout(FEED_ROUTE_TIMEOUT_MS)), (rows) => ({ feed: url, rows }));
   /** Read a local file through its handle (control/fileSource.ts), for the review: the reader's own
@@ -1198,17 +1206,21 @@ function CueConnectReview({
         </>
       )}
       {!reviewing && (
-        <button
-          type="button"
-          onClick={() => {
-            const format = graphicListFormat(poolGraphic);
-            if (format) downloadCsv(starterCsv(format, values), csvName(poolGraphic.name, 'rows'));
-            else downloadCsv(scalarTemplateCsv(scalarFields(poolGraphic, descriptors), values), csvName(poolGraphic.name, 'data-template'));
-          }}
-          data-testid="cue-connect-template"
-        >
-          ⬇ {shape === 'values' ? 'Data template' : 'Starter rows'}
-        </button>
+        <div className="row">
+          <button type="button" onClick={() => void downloadXlsx(templateRows(), rowsFileName(poolGraphic.name, templateFile, 'xlsx'))} data-testid="cue-connect-template-xlsx">
+            ⬇ {templateWord} (Excel)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const [head, ...rows] = templateRows();
+              downloadCsv(head ? serializeCsv(head, rows) : '', rowsFileName(poolGraphic.name, templateFile));
+            }}
+            data-testid="cue-connect-template"
+          >
+            ⬇ {templateWord} (CSV)
+          </button>
+        </div>
       )}
     </>
   );
@@ -2209,7 +2221,7 @@ export default function CueEditor({
             <div className="row" style={{ marginTop: 8 }}>
               <button
                 type="button"
-                onClick={() => downloadCsv(scalarTemplateCsv(scalarFields(poolGraphic, descriptors), currentValues), csvName(poolGraphic.name, 'data-template'))}
+                onClick={() => downloadCsv(scalarTemplateCsv(scalarFields(poolGraphic, descriptors), currentValues), rowsFileName(poolGraphic.name, 'data-template'))}
                 data-testid="cue-data-template"
               >
                 ⬇ Data template

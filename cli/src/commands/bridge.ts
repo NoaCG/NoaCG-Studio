@@ -96,7 +96,8 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   out.say('  1. Pair your browser with this link. It works once, within two minutes.');
   out.say(`       ${pairUrl}`);
   out.say(`     To pair another browser, copy the link into it${keyboard ? ', or press Enter here for a new one' : ''}.`);
-  out.say('  2. On that page, enter the IP address of your CasparCG server.');
+  out.say('  2. vMix and OBS on this computer connect by themselves. For CasparCG, enter');
+  out.say('     the IP address of your server on that page.');
   out.say('');
   out.say(`  Bridge address    ${address}`);
   out.say(`  Allowed origins   ${origins.join(', ')} (plus any localhost port)`);
