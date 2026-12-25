@@ -33,7 +33,7 @@
       .fromTo('.three', { y: -900 }, { y: 0, duration: 0.55, ease: 'bounce.out' }, 0.5)
       .fromTo('.two', { y: 700 }, { y: 0, duration: 0.5, ease: 'back.out(1.6)' }, 0.75)
       .fromTo('#event', { scale: 0.3, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.55, ease: 'back.out(1.8)' }, 0.7)
-      .fromTo('.message', { scale: 0, rotation: 14, xPercent: -50, x: 0 }, { scale: 1, rotation: -2, duration: 0.5, ease: 'back.out(2)' }, 1.05)
+      .fromTo('.message', { scale: 0, rotation: 14, xPercent: -50, x: 0, autoAlpha: 1 }, { scale: 1, rotation: -2, duration: 0.5, ease: 'back.out(2)' }, 1.05)
       .fromTo('.nextup', { y: 280 }, { y: 0, duration: 0.5, ease: 'back.out(1.3)' }, 1.25);
     alive();
   };
