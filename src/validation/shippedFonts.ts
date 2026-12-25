@@ -3,6 +3,7 @@
 // the widths every fit check measures are the wrong face's too.
 
 import type { SpxTemplate } from '../model/types';
+import { FONTS, fontFaceCss } from '../model/fonts';
 import type { ValidationIssue } from './validateTemplate';
 
 /** Names that ask the machine for a kind of face rather than name one. */
@@ -25,11 +26,19 @@ function leadFamily(stack: string): string | null {
  * gets. A script may add an element or a class later, so a font rule that matches nothing yet is
  * asked too, on an element of its own.
  */
-export function unshippedFonts(template: Pick<SpxTemplate, 'html' | 'css'>): string[] {
+export function unshippedFonts(template: Pick<SpxTemplate, 'html' | 'css'> & Partial<Pick<SpxTemplate, 'assets'>>): string[] {
   const source = new DOMParser().parseFromString(template.html, 'text/html');
   source.querySelectorAll('script, link, meta, base, img, image, picture, video, audio, iframe, object, embed').forEach((el) => el.remove());
+  // A face whose file is neither in the package nor one of ours ships nothing: its address is dropped.
+  const carried = template.assets && new Set([...template.assets.map((a) => a.path), ...FONTS.flatMap((f) => fontFaceCss(f).match(/fonts\/[\w.-]+/g) ?? [])]);
   const styles = [template.css, ...Array.from(source.querySelectorAll('style'), (el) => el.textContent ?? '')];
   source.querySelectorAll('style').forEach((el) => el.remove());
+
+  const absent = (address: string) => {
+    const file = /^url\(\s*["']?(?:\.{1,2}\/)*(fonts\/[^"')?#]+)/i.exec(address)?.[1];
+    // An address may spell a space as %20, where the package holds the plain name.
+    return !!file && !!carried && !carried.has(file.trim()) && !carried.has(file.trim().replace(/%20/g, ' '));
+  };
 
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-same-origin');
@@ -43,7 +52,7 @@ export function unshippedFonts(template: Pick<SpxTemplate, 'html' | 'css'>): str
     for (const css of [':root { font-family: sans-serif; }', ...styles]) {
       const el = doc.createElement('style');
       // An address keeps its place, which is what says a face has a file, and is never requested.
-      el.textContent = css.replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, 'url(data:,)').replace(/@import\s*(?:"[^"]*"|'[^']*')?[^;]*;?/gi, '');
+      el.textContent = css.replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, (address) => (absent(address) ? 'local("")' : 'url(data:,)')).replace(/@import\s*(?:"[^"]*"|'[^']*')?[^;]*;?/gi, '');
       doc.head.append(el);
     }
 
@@ -96,7 +105,7 @@ export function unshippedFonts(template: Pick<SpxTemplate, 'html' | 'css'>): str
 const shown = (family: string) => family.replace(/[`"\s]+/g, ' ').trim();
 
 /** `noacg validate`'s non-blocking finding for each family, and how to supply it. */
-export function unshippedFontWarnings(template: Pick<SpxTemplate, 'html' | 'css'>): ValidationIssue[] {
+export function unshippedFontWarnings(template: Parameters<typeof unshippedFonts>[0]): ValidationIssue[] {
   return unshippedFonts(template).map((family) => ({
     rule: 'font-not-in-package',
     message: `"${shown(family)}" has no font file in this package, so a machine without it installed draws another font, with other widths. ${supplyFont(family)}`,

@@ -14,8 +14,9 @@ import type { PreviewMachineState } from '../../preview/previewProtocol';
  * reaches air, PREVIEW is one driven locally by the selected cue.
  */
 export interface PayloadStageHandle {
-  /** Apply commands, exactly as the published renderer would apply them off the log. */
-  apply(items: ControlSendItem[]): void;
+  /** Apply commands, exactly as the published renderer would apply them off the log. False when there
+   *  is no stage to take them yet: the host rebuilds the one that comes up (`onReady`). */
+  apply(items: ControlSendItem[]): boolean;
 }
 
 const PayloadStage = forwardRef<
@@ -138,7 +139,7 @@ const PayloadStage = forwardRef<
         // Status rows ('cue') are not renderer commands; the stage ignores them by contract,
         // so the whole batch can be handed over untouched.
         const built = stage.current;
-        if (!built) return;
+        if (!built) return false;
         for (const item of items) {
           built.apply(item.graphic, item.msg);
           if (item.msg.t === 'play') {
@@ -146,6 +147,7 @@ const PayloadStage = forwardRef<
             host.current?.setAttribute('data-plays', String(plays.current));
           }
         }
+        return true;
       },
     }),
     [],

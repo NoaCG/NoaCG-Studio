@@ -18,8 +18,9 @@ import { sourceDigest } from '../digest.js';
 import { pictureTextProblems } from '../pictureText.js';
 import { copies, earlierFrames, REVIEW_FILE, reviewFor, type SameFrame } from '../review.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { changedShare, composeStrip, GROUND_PLATES, mimeTypeOf, momentLabel, safe, shoot, shootSequence, viewingFrame, type FrameOp, type SequenceOptions, type SequenceShot } from '../screenshot.js';
+import { changedShare, composeStrip, GROUND_PLATES, mimeTypeOf, missingPictures, momentLabel, safe, shoot, shootSequence, viewingFrame, type FrameOp, type SequenceOptions, type SequenceShot } from '../screenshot.js';
 import { markFramesDir, readPackageInput } from '../workspace.js';
+import { dataFromFlags } from './screenshot.js';
 
 const PLATES: Record<Ground, string> = GROUND_PLATES;
 /** Renders at once: each is a page of its own, and four is what `validate --screenshots` runs. */
@@ -65,10 +66,11 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
   const input = args._[1];
   if (!input) throw new UsageError('coverage needs a package directory or .zip.');
   refuseStrayArgs(args, 1, 'noacg coverage "./My graphic" --out "./My coverage"');
-  refuseBareFlags(args, ['out', 'stress']);
+  refuseBareFlags(args, ['out', 'stress', 'data']);
   const outDir = flagString(args, 'out');
   if (!outDir) throw new UsageError('coverage needs --out <dir> for its frames.');
   const stress = await readStress(flagString(args, 'stress'));
+  const pressed = dataFromFlags(args) ?? undefined;
   // Each timeline (the Take, an event, a step, the update, Out) is ONE picture of its moments, so
   // the look costs a reader far fewer pictures. --frames writes a frame per moment instead, as a
   // judge that compares frames needs.
@@ -86,17 +88,22 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const pkg = await bridge.readPackage(bytes, fileName);
     if (!pkg.imported) throw new UsageError('coverage takes a NoaCG/SPX package; a third-party OGraf package is covered by `noacg validate --screenshots`.');
     const template = (await bridge.normalize(pkg.imported.template)).template;
+    const defaults = await bridge.stateData(template, 'onair');
+    const unknown = Object.keys(pressed ?? {}).filter((key) => !(key in defaults));
+    if (unknown.length) throw new UsageError(`--data: no field ${unknown.join(', ')} in this graphic. Its fields: ${Object.keys(defaults).join(', ')}.`);
     const digest = sourceDigest(template);
     const inspection = await bridge.inspect({ template });
     const plan = coveragePlan({
       type: template.type,
       html: template.html,
       fields: template.fields,
-      defaults: await bridge.stateData(template, 'onair'),
+      defaults,
       buttons: inspection.buttons,
       stepCount: inspection.steps.count,
       stress,
+      pressed,
     });
+    plan.notes.push(...missingPictures(template, pressed ?? {}));
     const size = { width: template.resolution.width, height: template.resolution.height };
     const offHtml = await bridge.compose(template, 'off');
 
@@ -245,7 +252,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const settled = new Map<string, Promise<SequenceShot>>();
     const settledWithout = (prefix: FrameOp[]) => {
       const key = JSON.stringify(prefix);
-      if (!settled.has(key)) settled.set(key, renderOne({ name: 'unpressed', values: 'sample', ground: 'video', state: '', ops: [...prefix, { kind: 'wait', ms: 0 }], offsets: moments }, false));
+      if (!settled.has(key)) settled.set(key, renderOne({ name: 'unpressed', values: plan.worked, ground: 'video', state: '', ops: [...prefix, { kind: 'wait', ms: 0 }], offsets: moments }, false));
       return settled.get(key)!;
     };
     const shows = async (without: SequenceShot, pressed: SequenceShot) => {
@@ -293,11 +300,11 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
 
     const pictureCheck = await checkPictures({
       keys: plan.pictureKeys,
-      sample: plan.valueSets.sample,
+      sample: plan.valueSets[plan.worked],
       title: (key) => template.fields.find((f) => f.field === key)?.title || key,
       path: plan.renders.find((r) => r.name === 'long-end')?.ops,
       presses: [...moved.map((b) => [b]), ...reached],
-      render: (ops, more) => renderOne({ name: 'picture', values: 'sample', ground: 'video', state: '', ops, offsets: [SETTLED_MS] }, true, more),
+      render: (ops, more) => renderOne({ name: 'picture', values: plan.worked, ground: 'video', state: '', ops, offsets: [SETTLED_MS] }, true, more),
       dir,
     });
     findings.push(...pictureCheck.findings);
