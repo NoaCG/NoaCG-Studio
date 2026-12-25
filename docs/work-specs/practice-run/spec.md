@@ -202,6 +202,12 @@ versions with one clip and one light cue added, and no vMix, OBS or OGraf server
 From "practise my show and tell me what is not ready", an agent runs the whole show after one Allow and
 names the planted faults, in each agent program. A bounded agent round, on the owner's go.
 
+Done with one program on 25 December 2026: two Claude agents, each with one of the shows of AC-8, the `noacg` command and its
+guide. Each asked once, ran every cue, and named the clip without a file, the locked cue and the device without an address.
+Both also reported sample texts that did not fit the show. One asked for practice answers to be cleared, which are
+forgotten anyway: the command and the guide now say so. A locked cue is tried in a practice, and the answer now says that the show itself
+refuses that press. Codex and Antigravity are not tried yet.
+
 ### AC-10: Against a real server
 With CasparCG running: practice moves nothing, then the ordinary page does.
 

@@ -12,6 +12,17 @@ internal names.
 
 ## Unreleased
 
+## 0.18.1 - 2026-12-25
+
+This version corrects two things an agent could tell you wrongly after a practice.
+
+- **Scores and answers from a practice need no setting back.** They are forgotten when the practice ends, and
+  `noacg operate` and the guide now say so. An agent could ask you to clear them.
+- **Texts that do not fit are part of the report.** The guide asks your agent to name sample texts and other
+  words that do not belong in your show.
+
+Update the `noacg` plugin too, so your agent reads the guide that matches this version.
+
 ## 0.18.0 - 2026-12-25
 
 This version lets your agent try a whole show, with clips, lights and sound, without any of it
