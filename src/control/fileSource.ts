@@ -40,7 +40,7 @@ import { detectSeparator, parseDelimited } from '../model/csv.js';
 import { decodeText } from '../model/decodeText.js';
 import { pastedCells } from './contentFormats.js';
 import { canonicalJson, type JsonValue } from './externalSource.js';
-import { createSheetReader, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions, type SheetShape, type SourceProject, type SourceRead } from './sheetSource.js';
+import { createSheetReader, withoutErrors, type Cell, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions, type SheetShape, type SourceProject, type SourceRead } from './sheetSource.js';
 
 /** The largest file read, as the server reads at most this much of a Sheet tab (api/_lib/dataTick.ts READ_BYTES). */
 export const FILE_MAX_BYTES = 1_000_000;
@@ -169,28 +169,6 @@ export function readTextFile(text: string, name: string, shape: SheetShape): She
   // A name of digits alone cannot be a value's (sheetSource `keyOf`), so it keeps its extension.
   const label = stem === '' || /^\d+$/.test(stem) ? words(name) : stem;
   return withoutErrors([['Name', 'Value'], [label, text.replace(/[\r\n]+$/, '')]]);
-}
-
-/** The words Excel writes for a failed formula when it saves a sheet as CSV or text: in its own language,
- *  so the Finnish ones too. Only a whole cell in these very letters is one: any other text that
- *  begins with # is text. */
-const ERROR_WORDS = new Set([
-  '#DIV/0!', '#N/A', '#REF!', '#VALUE!', '#NAME?', '#NUM!', '#NULL!', '#SPILL!', '#CALC!',
-  '#JAKO/0!', '#PUUTTUU!', '#VIITTAUS!', '#ARVO!', '#NIMI?', '#LUKU!', '#TYHJÄ!', '#LEVITTYMINEN!',
-]);
-
-/** Cells as `parseXlsx` gives a workbook's: an error is empty and named in `noValue`. */
-function withoutErrors(all: string[][]): SheetRead & { ok: true } {
-  const noValue: NoValueCell[] = [];
-  const rows = all.map((cells, row) =>
-    cells.map((cell, col) => {
-      const why = cell.trim();
-      if (!ERROR_WORDS.has(why)) return cell;
-      noValue.push({ row, col, why });
-      return '';
-    }),
-  );
-  return { ok: true, rows, ...(noValue.length > 0 ? { noValue } : {}) };
 }
 
 export const readCsvFile = (text: string, name?: string): SheetRead & { ok: true } => withoutErrors(parseCsvFile(text, name));
@@ -355,6 +333,7 @@ async function parseSheet(zip: JSZipType, target: string | undefined, only: bool
   // value far down cannot make the grid; its size is checked before it is built.
   const filled = new Map<number, Map<number, string>>();
   const noValue: NoValueCell[] = [];
+  const blanks: Cell[] = [];
   let width = 0;
   let height = 0;
   let nextRow = 0;
@@ -372,7 +351,7 @@ async function parseSheet(zip: JSZipType, target: string | undefined, only: bool
       // Excel marks a formula whose real result is an empty text `str`; any other has no result.
       const unsaved = !v?.trim() && a.t !== 'str' && a.t !== 'inlineStr' && /<(?:\w+:)?f\b/.test(inner);
       if (a.t === 'e' || unsaved) {
-        noValue.push({ row: at, col, why: unsaved ? 'no saved result' : xmlText(v ?? '').trim() });
+        noValue.push({ row: at, col, why: unsaved ? 'no saved result' : xmlText(v ?? '').trim(), ...(unsaved ? { fills: 'self' as const } : xmlText(v ?? '').trim() === '#SPILL!' ? { fills: 'stopped' as const } : {}) });
         continue;
       }
       let text: string;
@@ -386,7 +365,10 @@ async function parseSheet(zip: JSZipType, target: string | undefined, only: bool
         const f = formats[Number(a.s ?? 0)];
         text = !Number.isFinite(n) ? xmlText(v) : f?.percent ? `${plain(n * 100)}%` : f && (f.date || f.time) && n >= 0 ? serialText(n, f, date1904) : plain(n);
       }
-      if (text.trim() === '') continue;
+      if (text.trim() === '') {
+        if (a.t === 'str') blanks.push({ row: at, col });
+        continue;
+      }
       if (!filled.has(at)) filled.set(at, new Map());
       filled.get(at)!.set(col, text);
       width = Math.max(width, col + 1);
@@ -400,7 +382,7 @@ async function parseSheet(zip: JSZipType, target: string | undefined, only: bool
     const cells = filled.get(at);
     rows.push(Array.from({ length: width }, (_, col) => cells?.get(col) ?? ''));
   }
-  return { ok: true, rows, ...(noValue.length > 0 ? { noValue } : {}) };
+  return { ok: true, rows, ...(noValue.length > 0 ? { noValue, ...(blanks.length > 0 ? { blanks } : {}) } : {}) };
 }
 
 // ── One read ──────────────────────────────────────────────────────────────────

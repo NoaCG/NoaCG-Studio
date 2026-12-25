@@ -56,6 +56,8 @@ type Bridge = {
   readPackage(b: Uint8Array, n: string): Promise<{ kind: string; imported: { template: Template; noacg: { type: string | null; stale: boolean } | null } | null; ograf: { errors: string[]; noacg: { type: string; source?: unknown } | null; stale: boolean } | null }>;
   inspect(i: unknown): { descriptors: unknown[]; buttons: unknown[] };
   timesCues(): true;
+  packEntry(t: Template, o?: { layer?: number }): Promise<Record<string, unknown>>;
+  overlayPackage(pack: string): Promise<{ zipBase64: string; notices: string[] }>;
   rundownTakes(): string[];
   sheetCues(t: Template, b: Uint8Array, n: string, o?: { timed?: boolean }): Promise<{ ok: boolean; cues?: { label: string; duration?: number }[]; error?: string }>;
 };
@@ -105,6 +107,23 @@ test('a spreadsheet\'s Duration comes back with its cue, and is refused to a cal
   expect(read.timed.error).toBeUndefined();
   expect(read.timed.cues?.map((c) => [c.label, c.duration ?? null])).toEqual([['Anna', 8], ['Bo', null]]);
   expect(read.old.error).toContain('cannot set Duration');
+});
+
+test('a font or palette that does not exist is refused with the real ones, on both paths that take one', async ({ page }) => {
+  await toBridge(page);
+  const said = await page.evaluate(async () => {
+    const b = window.noacgBridge;
+    const ask = (req: unknown) => b.scaffold(req).then(() => 'scaffolded', (e: Error) => e.message);
+    const fields = [{ label: 'Name', kind: 'text', value: '' }];
+    return {
+      font: await ask({ type: 'lower-third', style: { fontId: 'cormorant' } }),
+      palette: await ask({ fields, name: 'Guest', style: { palette: 'nope' } }),
+      real: await ask({ fields, name: 'Guest', style: { palette: 'ivory', fontId: 'oswald' } }),
+    };
+  });
+  expect(said.font).toMatch(/"cormorant" is not a font\. Use one of: .*oswald/);
+  expect(said.palette).toMatch(/"nope" is not a palette\. Use one of: .*ivory/);
+  expect(said.real).toBe('scaffolded');
 });
 
 test('the three scaffold paths validate clean with every field id in the markup', async ({ page }) => {
@@ -745,4 +764,47 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
   const held = await shown();
   await page.waitForTimeout(1200);
   expect(await shown()).toBe(held);
+});
+
+test('a pack file becomes the folder that goes on air without an account, and nothing stays behind', async ({ page }) => {
+  await toBridge(page);
+  const made = await page.evaluate(async () => {
+    const b = window.noacgBridge;
+    const { template } = await b.scaffold({ fields: [{ label: 'Name', kind: 'text', value: 'Guest' }], name: 'Guest strap' });
+    const pack = {
+      format: 'noacg-pack',
+      version: 1,
+      name: 'Talk',
+      graphics: [{ ...(await b.packEntry(template, { layer: 12 })), origin: { tool: 'noacg-cli', item: 'a'.repeat(64) } }],
+      cues: [
+        { graphic: 'Guest strap', label: 'Аня', values: { f0: 'Anna' } },
+        { graphic: 'Guest strap', label: 'Боря', values: { f0: 'Boris' } },
+        { graphic: 'Guest strap', label: 'Guest', values: { f0: 'Carl' } },
+        { graphic: 'Guest strap', label: 'Guest', values: { f0: 'Dina' } },
+      ],
+    };
+    const library = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const first = await b.overlayPackage(JSON.stringify(pack));
+    // Written again with one cue more and the order turned around, the others are still the same cues.
+    const again = await b.overlayPackage(JSON.stringify({ ...pack, cues: [{ graphic: 'Guest strap', label: 'Вера', values: { f0: 'Vera' } }, ...pack.cues].reverse() }));
+    return { zip: first.zipBase64, again: again.zipBase64, graphics: library.loadGraphics().length, shows: shows.loadShows().length };
+  });
+  expect(made).toMatchObject({ graphics: 0, shows: 0 });
+  const zip = await JSZip.loadAsync(made.zip, { base64: true });
+  for (const file of ['Start controller.cmd', 'start-controller.command', 'relay.ps1', 'relay.py', 'controller.html', 'guest_strap/guest_strap.html']) {
+    expect(zip.files[`talk/${file}`], file).toBeTruthy();
+  }
+  expect(JSON.parse(await zip.file('talk/payload.json')!.async('string')).graphics).toEqual([
+    { name: 'Guest strap', file: 'guest_strap/guest_strap.html', layer: 12, source: 'guest_strap/guest_strap.html?stream=program' },
+  ]);
+  // The operator page finds what is on air by a cue's id after a restart (relay log), so the ids stay.
+  const cueIds = async (from: JSZip) =>
+    Object.fromEntries([...(await from.file('talk/controller.html')!.async('string')).matchAll(/"id":"(cue\/[^"]+)".*?"f0":"([^"]+)"/g)].map((m) => [m[2], m[1]]));
+  const before = await cueIds(zip);
+  const after = await cueIds(await JSZip.loadAsync(made.again, { base64: true }));
+  expect(Object.keys(before)).toEqual(['Anna', 'Boris', 'Carl', 'Dina']);
+  expect(Object.keys(after)).toEqual(['Dina', 'Carl', 'Boris', 'Anna', 'Vera']);
+  expect(after).toMatchObject(before);
+  expect(new Set(Object.values(after)).size).toBe(5);
 });

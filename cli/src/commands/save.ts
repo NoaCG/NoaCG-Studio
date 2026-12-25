@@ -148,7 +148,7 @@ export interface SaveOptions {
 
 /** The refusal every entrance gives before it starts a browser. */
 export function notLoggedIn(origin: string): string {
-  return `Not logged in to ${origin} - run \`noacg login\` first (or set NOACG_AGENT_KEY). No account? Zip the package and use the studio's Import door.`;
+  return `Not logged in to ${origin} - run \`noacg login\` first (or set NOACG_AGENT_KEY). No account? \`noacg pack <packages> --name "<show>" --out <new folder>\` writes a folder that goes on air in OBS or vMix without one.`;
 }
 
 /** The usage problem with these arguments, or null - checked before any browser starts. */
@@ -630,7 +630,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
     const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
     lines.push(`Storage: ${mb(used)} of ${mb(limit)} MB used, and this adds ${adds ? `at most ${mb(adds)} MB` : 'nothing'}.${used + adds > limit ? ' That does not fit: make the files smaller.' : ''}`);
   }
-  if (!plan.refused) lines.push('Off air: a save takes nothing, stops nothing and publishes nothing.');
+  if (!plan.refused) lines.push(production.published ? 'A save takes nothing and stops nothing. The outputs show it when the production is next published: Publish changes, or at once when automatic updates are on.' : 'Off air: a save takes nothing, stops nothing and publishes nothing.');
   return lines;
 }
 
@@ -645,7 +645,7 @@ function describeUpdate(outcome: SaveOutcome): string[] {
   if (graphics.length) lines.push('Added as new cues, Off:', ...graphics.map(line));
   if (kept.length) lines.push('Already this version, left as they were:', ...kept.map((g) => `${line(g)}${g.edited ? ' (edited in the studio since)' : ''}`));
   lines.push(...(outcome.leftOut ?? []));
-  if (updated.length) lines.push('Nothing on air changed. The outputs show a new version when the production is next published, and a graphic already on air keeps its frame until its next Take.');
+  if (updated.length) lines.push('Nothing on air changed. The outputs show a new version when the production is next published: Publish changes, or at once when automatic updates are on. A graphic already on air keeps its frame until its next Take.');
   return lines;
 }
 

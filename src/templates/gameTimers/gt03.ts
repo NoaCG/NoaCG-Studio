@@ -160,8 +160,14 @@ export const gt03: TemplateVariant = defineGameTimerVariant(
 /* The clock: big friendly digits centered on the face — the tick bounce (runtime GSAP)
    scales this element, so it gets the will-change hint. */
 .game-timer-clock {
-  position: absolute;              /* centered over the whole badge… */
-  top: 0; right: 0; bottom: 0; left: 0;  /* longhands, not inset - see the face above */
+  position: absolute;              /* centered on the badge… */
+  /* Only the middle of the badge, evenly inset: the tick bounce swells this whole box, and a
+     box as tall as the badge would reach into the heading below. Longhands, not inset - see
+     the face above. */
+  top: calc(100px * var(--scale));
+  right: 0;
+  bottom: calc(100px * var(--scale));
+  left: 0;
   display: flex;                   /* …with flexbox doing the centering */
   align-items: center;
   justify-content: center;

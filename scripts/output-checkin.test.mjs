@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { ABSENT_RETRY_BEATS, BEAT_CAP_MS, FAILED_RETRY_BEATS, NORMAL_BEAT_MS, OBS_ANSWER_MS, PARKED_BEAT_MS, PARK_AFTER_MS, createCheckin, createCheckinPace, keptActivity, wakesOutput, outputProgram, outputSessionId, pageReloaded, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
+const { ABSENT_RETRY_BEATS, BEAT_CAP_MS, FAILED_RETRY_BEATS, NORMAL_BEAT_MS, OBS_ANSWER_MS, PARKED_BEAT_MS, PARK_AFTER_MS, createCheckin, createCheckinPace, keptActivity, keptInstances, wakesOutput, outputProgram, outputSessionId, pageReloaded, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const OBS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.287 OBS/33.0.3 Safari/537.36';
@@ -16,6 +16,20 @@ const SLD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const CEF71_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.141 Safari/537.36';
 const VMIX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36';
+
+test('a reload names the package instances it replaced; a duplicated tab names none', () => {
+  const held = JSON.stringify({ Score: 'a1b2', Odd: 'not hex!' });
+  const tab = (value) => ({ value, getItem() { return this.value; }, setItem(_, v) { this.value = v; } });
+  assert.deepEqual(keptInstances('k', tab(held), true), { Score: 'a1b2' });
+  // The first tab still has them on air: named as replaced, its reports would be refused.
+  const copy = tab(held);
+  assert.deepEqual(keptInstances('k', copy, false), {});
+  assert.deepEqual(keptInstances('k', copy, true), {}, 'nor after the copy reloads itself');
+  assert.deepEqual(keptInstances('k', tab('{'), true), {});
+  assert.deepEqual(keptInstances('k', tab('["a1"]'), true), {});
+  assert.deepEqual(keptInstances('k', { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } }, true), {});
+  assert.deepEqual(keptInstances('k', null, true), {});
+});
 
 test('the program is read off the host: OBS, CasparCG, a named vMix, a browser tab, or unknown', () => {
   assert.deepEqual(outputProgram(OBS_UA, { obsstudio: {} }, ''), { program: 'obs', version: '33.0.3' });

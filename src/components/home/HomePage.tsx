@@ -31,21 +31,22 @@ import LooksSection from './sections/LooksSection';
 import TeamsSection from './sections/TeamsSection';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
 import { useTeamState } from '../teams/useTeamState';
+import { HOME_SECTIONS } from '../../app/pageTitle';
 import { openNewEditor } from '../editorFoundation/openNewEditor';
 import { IconFilm, IconGrid, IconPalette, IconSliders, IconTv, IconUsers } from '../icons';
 
-type Section = 'productions' | 'teams' | 'graphics' | 'videos' | 'looks';
+type Section = keyof typeof HOME_SECTIONS;
 
 /** Productions lead (docs/GOALS_ARCHIVE.md "Student release" step 8) — the production is the unit that
  *  airs, so it is the first thing Home offers. Recent/Control-panels are retired sections: the
  *  dashboard covers "recent", and every graphic row reaches its control panel. */
 const SECTIONS: { id: Section; label: string; icon: ReactNode }[] = [
-  { id: 'productions', label: 'Productions', icon: <IconTv /> },
+  { id: 'productions', label: HOME_SECTIONS.productions, icon: <IconTv /> },
   // Only while the account is in a team - see `sections` below.
-  { id: 'teams', label: 'Teams', icon: <IconUsers /> },
-  { id: 'graphics', label: 'Graphics', icon: <IconGrid /> },
-  { id: 'videos', label: 'Videos', icon: <IconFilm /> },
-  { id: 'looks', label: 'Brands', icon: <IconPalette /> },
+  { id: 'teams', label: HOME_SECTIONS.teams, icon: <IconUsers /> },
+  { id: 'graphics', label: HOME_SECTIONS.graphics, icon: <IconGrid /> },
+  { id: 'videos', label: HOME_SECTIONS.videos, icon: <IconFilm /> },
+  { id: 'looks', label: HOME_SECTIONS.looks, icon: <IconPalette /> },
 ];
 
 /** How often a burst of library changes may refresh Home (see the listener in HomePage). */

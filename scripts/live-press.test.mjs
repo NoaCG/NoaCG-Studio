@@ -245,6 +245,29 @@ for (const [name, create] of builds) {
     assert.equal(rule.base('Score', 'a', undefined), '88');
   });
 
+  test(`${name}: a row sent for one cue takes nothing sent for another past (#4267)`, () => {
+    const { rule, air, hear, send } = page(create, { byValue: true });
+    air.Score = { aired: { a: '5' }, cue: 'q2' };
+    const { entry } = send('Score', { a: '6' });
+    entry.cue = 'q2';
+    rule.settle('Score', entry, true);
+    // Another screen's press for the cue replaced here, read before this page's own row.
+    hear('Score', { t: 'event', payload: { a: '89' }, cue: 'q1' });
+    assert.equal(rule.base('Score', 'a', '5', 'q2'), '6');
+    hear('Score', { t: 'update', data: { a: '6' }, cue: 'q2' });
+    hear('Score', { t: 'update', data: { a: '7' }, cue: 'q2' });
+    assert.equal(rule.base('Score', 'a', '7', 'q2'), '7');
+    // A Take of another cue answered first does not replace a press for the cue it left.
+    assert.deepEqual({ ...rule.unreplaced('Score', { a: '5' }, entry.stamp - 1, 'q1') }, { a: '5' });
+    assert.deepEqual({ ...rule.unreplaced('Score', { a: '5' }, entry.stamp - 1, 'q2') }, {});
+    // A row that names no cue takes any.
+    const later = send('Score', { a: '8' }).entry;
+    later.cue = 'q2';
+    rule.settle('Score', later, true);
+    for (const a of ['8', '9']) hear('Score', { t: 'update', data: { a } });
+    assert.equal(rule.base('Score', 'a', '9', 'q2'), '9');
+  });
+
   test(`${name}: a figure heard as a number is the same figure as its text`, () => {
     const { rule, air, send } = page(create);
     air.Score = { aired: { a: '5' }, cue: 'q1' };

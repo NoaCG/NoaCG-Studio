@@ -127,7 +127,10 @@ test('each card resolves its own channel: the newest bridge-v* exe, and npm late
   await expect(page.getByTestId('cli-version')).toHaveText('0.4.2');
 
   // What each tool is FOR, before anything about installing it.
-  await expect(bridge).toContainText('CasparCG');
+  // One Bridge for every playout system (#1660): the card names them all.
+  for (const system of ['CasparCG', 'vMix', 'OBS', 'OGraf server', 'Companion']) {
+    await expect(bridge.getByTestId('bridge-systems')).toContainText(system);
+  }
   await expect(bridge.getByTestId('bridge-not-needed')).toContainText('OBS, vMix');
   // One Bridge: the download. A command line here would run the Bridge inside the newest CLI,
   // which can be newer than the release the button offers.
@@ -404,7 +407,7 @@ test('the Template Library page shows every template by package and serves each 
 test('the top bar is the landing top bar, with Tools as the current page', async ({ page }) => {
   await fakeChannels(page, 'down');
   await page.goto('/tools');
-  await expect(page).toHaveTitle('NoaCG Bridge for CasparCG, Companion module and CLI - NoaCG Studio');
+  await expect(page).toHaveTitle('NoaCG Bridge for CasparCG, vMix and OBS, Companion module and CLI - NoaCG Studio');
   const nav = page.locator('header.top nav');
   await expect(nav.locator('a')).toHaveText(["What's new", 'Docs', 'Status', 'Tools']);
   await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute('href', '/tools');

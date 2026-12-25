@@ -98,13 +98,14 @@ do not grow with the suite's file count.
    (`e2e/quarantine.json`, `scripts/e2e-traced.json`, `scripts/e2e-durations.json`, a revert that
    removes the files it reverts); any other file it touches is checked like any pull request.
 4. **Fixers cannot write exceptions or lower protection.** The build check `check:e2e-protection`
-   refuses a change that removes a spec, removes tests, adds `test.skip`/`fixme`, or
-   raises a per-test timeout above 120 s in the merge-gate set, unless the same change carries a
+   refuses a change that removes a spec, removes tests or adds `test.skip`/`fixme`, unless the same change carries a
    maintenance entry (section "Test maintenance" in a work spec: behaviours preserved, replacement
    check, evidence receipt). Since cf10 (#1911) Playwright's `--list` counts the tests, so a test
    declared in a loop counts, and an entry covers a removal only while it is current: it ends
    `, owner miwco, expires YYYY-MM-DD` (the accountable owner in `scripts/growth-ceilings.json`,
-   at most 30 days ahead). A lapsed or undated line stays on record and covers nothing. The root auto-fix rule gains: a repair never writes a budget exception
+   at most 30 days ahead). A lapsed or undated line stays on record and covers nothing. Since 2026-12-24 (owner) a
+   per-test timeout above 120 s in the merge-gate set is reported and kept on an issue
+   (`scripts/growth-note.mjs`) instead of refused. The root auto-fix rule gains: a repair never writes a budget exception
    or a maintenance entry. Both entries are reviewed by `/check` like any other claim.
 5. **Selection extends `scripts/e2e-affected.mjs`; nothing new selects.** The expired sprint focus
    is replaced by an explicit, reviewed `SHARED_CHANGE_SET` in `scripts/e2e-lists.mjs`: the specs

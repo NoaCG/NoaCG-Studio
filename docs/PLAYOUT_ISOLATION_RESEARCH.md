@@ -1179,6 +1179,9 @@ with the Take.
 
 ### 13.2 Scenarios
 
+*Estimates from before the load test of 2026-12-24. The measured numbers and today's plan limits are in
+`docs/CLOUD_PLAYOUT.md`, "Concurrency budget".*
+
 Per live production, assume 2 outputs and 2 operator pages (a desk and a phone), a Take or Update
 every 10 s on average, and one renderer report per command per output.
 

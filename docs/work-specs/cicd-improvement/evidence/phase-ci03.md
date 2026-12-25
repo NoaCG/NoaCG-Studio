@@ -96,13 +96,14 @@ no jobs started.
 | Row | When | Answer | Exit |
 | --- | --- | --- | --- |
 | A1 | no run ID came back, and a new dispatch run exists on the branch since the request | `unproven`: never a verdict; `--recover` once | 2 |
-| A2 | no run ID, no new run, the listing is complete, five minutes passed, GitHub never accepted the dispatch | `not-delivered`; `--recover` once | 2 |
+| A2 | no run ID, no new run, the listing is complete, and five minutes passed (thirty when GitHub accepted the dispatch) | `not-delivered`; `--recover` once | 2 |
 | A3 | no run ID otherwise | `absent`; reconcile again | 2 |
 | A4 | the returned run cannot be read | `unresolved` | 1 |
 | A5 | the returned run is not a dispatch of this workflow on this branch at this commit | `mismatch` | 1 |
 | V1 | the record names another workflow, or `main` (judged with the quarantine) | `refused` | 1 |
 | V2 | any run seen in any read (R's lookup or the listing, even a partial one) has a latest attempt that finished neither `success` nor `cancelled` | failing, naming it | 1 |
 | V3 | the listing is incomplete or does not show R | `running` while R runs, else `unresolved` | 3 / 1 |
+| V3 | a listed run names no workflow, or another one: it may be a run of this check nobody could read | `unresolved`, naming it | 1 |
 | V4 | an earlier attempt of any run in C, re-run or cancelled re-run alike, did not succeed (no conclusion included) | failing; a runner-death re-run is the coordinator's call | 1 |
 | V5 | an earlier attempt of a run in C cannot be read | `unresolved` | 1 |
 | V6 | a run in C was cancelled after its jobs started (or that cannot be read) | `cancelled` (or `unresolved`) | 1 |
@@ -131,14 +132,17 @@ reassessment of the rule model came before the repair. It agreed with correction
    `workflow_dispatch: {}`), so failures from every run at the commit are one check's failures.
 3. A run on another commit than requested is refused.
 4. Without a returned ID the record never gives a verdict. With no new run on the ref it is
-   `absent`, then `not-delivered` after a complete listing five minutes on; with any new run it
+   `absent`, then `not-delivered` after a complete listing five minutes on (thirty when GitHub
+   accepted the dispatch: a run may still be on its way); with any new run it
    is `unproven`. The way out is a fresh dispatch (`--recover`, once per record).
 5. Nothing unproven is persisted, and a run that turns up late changes nothing.
 6. Exit 0 only for R's own pass under rule 8 (table row V10).
 7. Nothing is sent before its claim is on disk, created exclusively: a dispatch's intent record
    (which names the record it recovers, if any), and for `--recover` a claim on the old record.
    A concurrent caller, or a restart after the send, finds the claim and sends nothing. A
-   recovery refused before anything was sent frees its claim.
+   recovery refused before anything was sent frees its claim. A claim ten minutes old that no
+   record followed was orphaned before its send, so the next numbered claim (`.recovery-2`) may be
+   made; a caller that finds a newer claim, or a record, before it sends stops.
 
 8. A commit's verdict covers every `configured-suite.yml` dispatch run at that commit, on any
    branch, listed by `head_sha` with no time window, and every attempt of each (earlier attempts

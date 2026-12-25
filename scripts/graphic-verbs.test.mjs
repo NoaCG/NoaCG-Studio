@@ -5164,11 +5164,24 @@ test("a page that starts sending a vote's counts never sends fewer votes than th
   assert.equal(await same, true);
   const fresh = r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, { round: 'r2', total: 1 });
   await settle();
+  // Its own row heard back changes nothing.
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 1\nNo | 0' }, vote: { round: 'r2', total: 1 } } }], () => false);
   r.sends[1].answer.resolve({ ...noneLeft });
   assert.equal(await fresh, true);
   // Its own landed send counts too: an older reading of r2 after it is not sent.
   assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 0\nNo | 0' }, { round: 'r2', total: 0 }), false);
   assert.equal(r.sends.length, 2);
+});
+
+test("a vote's counts that another screen's Take replaced while they were out did not land (#4281)", async () => {
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] } });
+  r.page.cueById = () => cue;
+  const going = r.verbs.followFigures('v1', { f1: 'Yes | 6\nNo | 0' }, { round: 'r1', total: 6 });
+  await settle();
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'update', data: { f0: 'Encore?', f1: 'Yes | 5\nNo | 0' } } }], () => false);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal(await going, false, 'so the next reading sends them again');
 });
 
 test("an output's own report after a Take leaves the vote's counts running, and does not delay them", async () => {

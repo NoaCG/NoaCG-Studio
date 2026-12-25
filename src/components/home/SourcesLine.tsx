@@ -15,6 +15,8 @@ import { heldListOnAir, heldListsWaiting } from '../../control/contentFormats';
 import { canAuthorAccount } from '../../model/durableStore';
 import { useAccountAuthoring } from '../AccountAuthoringGate';
 import type { LiveCueMap } from '../../control/liveCue';
+import { feedTone, feedWords, quietLimit, usesFeed, type FeedReading } from '../../control/feedQuiet';
+import { useFeedReading } from './useFeedReading';
 
 /** A graphic of the production whose own code reads a Sheet (the retired block, data-sources C6). */
 export interface OwnSheetReader {
@@ -310,6 +312,20 @@ export function SourceLine({ show, setShows, source, store, currentMatch }: { sh
   );
 }
 
+/** Another system's line (#974): when it last wrote, or that it has gone quiet. Its Pause is on the
+ *  Data tab's card. */
+function FeedLine({ show, reading }: { show: Show; reading: FeedReading }) {
+  const now = useNow(true, 1000, Date.now);
+  const limit = quietLimit(show);
+  return (
+    <div className="pd-source-line hint" data-testid="feed-line" data-state={feedTone(reading, limit)}>
+      <span data-testid="source-status">
+        Another system · <span className={feedTone(reading, limit) === 'warn' ? 'status-warn' : undefined}>{feedWords(reading, limit, now)}</span>
+      </span>
+    </div>
+  );
+}
+
 /** One source's tone in the header indicator, worst last: a source still on its first read, a
  *  healthy one, one paused by the operator, one with a problem (failing, empty, or rows it could
  *  not use), and one stale after three missed reads. */
@@ -390,9 +406,11 @@ export function DataIndicator({
   // A graphic's own reader reads by itself and nothing here sees its reads: it counts as reading,
   // and its line in the panel says Pause does not stop it. A permanent amber would teach the
   // operator to ignore amber.
-  const summary = dataSummary([...(tones ? (tones.split(' ') as DataTone[]) : []), ...ownReaders.map(() => 'ok' as const)]);
+  const read = useFeedReading(show, open);
+  const feed = usesFeed(show, read) ? read : null;
+  const summary = dataSummary([...(tones ? (tones.split(' ') as DataTone[]) : []), ...ownReaders.map(() => 'ok' as const), ...(feed ? [feedTone(feed, quietLimit(show))] : [])]);
   if (!summary) return null;
-  const total = sources.length + ownReaders.length;
+  const total = sources.length + ownReaders.length + (feed ? 1 : 0);
   const title =
     summary.tone === 'ok' ? `${total} data source${total === 1 ? '' : 's'}, all reading`
     : summary.tone === 'waiting' ? 'Reading the data sources…'
@@ -421,6 +439,7 @@ export function DataIndicator({
         {ownReaders.map((reader) => (
           <OwnReaderLine key={reader.graphic} reader={reader} />
         ))}
+        {feed && <FeedLine show={show} reading={feed} />}
       </LibMenu>
     </span>
   );

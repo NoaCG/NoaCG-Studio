@@ -54,7 +54,7 @@ function ConfiguredPasswordRecoveryPage() {
   const link = arrivingRecoveryLink();
 
   // The tab says what this page is. A reset link opens a new tab in most mail clients, so
-  // "NoaCG Studio - Editor" would be the only label the reader ever got for it.
+  // "NoaCG Studio" would be the only label the reader ever got for it.
   useEffect(() => {
     document.title = 'NoaCG - reset your password';
   }, []);

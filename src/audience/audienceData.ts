@@ -52,7 +52,7 @@ import {
   type RoundVote,
   type SubmitResult,
 } from './audienceTypes';
-import { INBOX_PAGE, readInbox } from './inboxPages';
+import { inboxReader, type InboxChanges } from './inboxReader';
 
 /** How often each surface asks, in ms. The join page adds jitter and pauses when hidden. */
 export const AUDIENCE_POLL = {
@@ -306,6 +306,12 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
     return data as T;
   };
 
+  // One value, never a set of rows (0185), so a large inbox is never cut at a page.
+  const inbox = inboxReader<SubmissionRow>(async (since) => {
+    const sb = await client();
+    return operator<InboxChanges<SubmissionRow>>(() => sb.rpc('audience_changes', { p_slug: control(), p_since: since }));
+  });
+
   const stateFrom = (raw: unknown, rounds: AudienceRound[]): AudienceState => {
     const s = (raw ?? {}) as {
       open?: boolean;
@@ -385,16 +391,7 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
 
     // ── The operator's half ─────────────────────────────────────────────────────────────────
     async list(): Promise<AudienceSubmission[]> {
-      const sb = await client();
-      const read = () => sb.rpc('audience_list', { p_slug: control() });
-      const rows = await readInbox<SubmissionRow>(
-        async () => (await operator<SubmissionRow[] | null>(read)) ?? [],
-        async (after) =>
-          (await operator<SubmissionRow[] | null>(() =>
-            (after === null ? read() : read().gt('id', after)).order('id').limit(INBOX_PAGE),
-          )) ?? [],
-      );
-      return rows.map(readSubmission);
+      return (await inbox()).map(readSubmission);
     },
 
     async addCandidates(items): Promise<AudienceSubmission[]> {
