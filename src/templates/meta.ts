@@ -329,11 +329,11 @@ export const VARIANT_META: Record<string, DeclaredTemplateMeta> = {
   // reaches for each of them by that word, not by "election" - and the programme format
   // ('election-night') is what actually gathers them, which is ranking, not filing.
   ig34: { category: 'results', subtype: 'seat-count', structures: ['bars', 'rows'], positionalSemantics: ['items', 'organization', 'topic', 'topic', 'number-style'], extraCapabilities: ['repeating'] },
-  ig35: { category: 'progress', subtype: 'progress-bar', structures: ['bars', 'single-line'], positionalSemantics: ['score', 'score', 'score', 'organization', 'topic', 'topic', 'topic', 'topic', 'number-style'], extraCapabilities: ['progress'] },
+  ig35: { category: 'progress', subtype: 'progress-bar', structures: ['bars', 'single-line'], positionalSemantics: ['score', 'score', 'score', 'organization', 'topic', 'topic', 'topic', 'topic', 'topic', 'number-style'], extraCapabilities: ['progress'] },
   ig36: { category: 'stats', subtype: 'stat-panel', structures: ['single-line'], positionalSemantics: ['percentage', 'headline', 'percentage', 'topic', 'topic', 'number-style'] },
   // The same boards in the minimal family, the Election kit's own versions.
   ig43: { category: 'results', subtype: 'seat-count', structures: ['bars', 'rows'], positionalSemantics: ['items', 'organization', 'topic', 'topic', 'number-style'], extraCapabilities: ['repeating'] },
-  ig44: { category: 'progress', subtype: 'progress-bar', structures: ['bars', 'single-line'], positionalSemantics: ['score', 'score', 'score', 'organization', 'topic', 'topic', 'topic', 'topic', 'number-style'], extraCapabilities: ['progress'] },
+  ig44: { category: 'progress', subtype: 'progress-bar', structures: ['bars', 'single-line'], positionalSemantics: ['score', 'score', 'score', 'organization', 'topic', 'topic', 'topic', 'topic', 'topic', 'number-style'], extraCapabilities: ['progress'] },
   ig45: { category: 'stats', subtype: 'stat-panel', structures: ['single-line'], positionalSemantics: ['percentage', 'headline', 'percentage', 'topic', 'topic', 'number-style'] },
   ig46: { category: 'results', subtype: 'vote-result', structures: ['side-panel', 'rows'], coverage: 'panel', positionalSemantics: ['items', 'topic', 'headline', 'description', 'topic', 'number-style'], extraCapabilities: ['repeating'] },
   // The WEATHER mini-pack (lt62 / ig37 / bug37). Its field TITLES are the Production Data API
