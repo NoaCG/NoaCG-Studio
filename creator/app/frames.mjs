@@ -27,6 +27,8 @@ const LOOK = `
 
 /** Runs in the panel, each time it or its graphic has loaded. `files` holds the values in the files. */
 function panel(look, files) {
+  // A page on its way in or out has nothing to work on. It is asked again when it has loaded.
+  if (!document.head) return;
   const graphics = typeof GRAPHICS === 'undefined' ? [] : GRAPHICS;
   const pending = () => sessionStorage.getItem('creator-press');
   if (!window.creatorRun && graphics.length) {
