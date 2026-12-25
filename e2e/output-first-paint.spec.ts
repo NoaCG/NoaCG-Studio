@@ -3,7 +3,7 @@
 // host document it loads, the ControlMessage -> OGraf call mapping, and the benign and hostile
 // fixtures. The one spec that proves the boundary, and output-first-paint because the stage
 // module is what the published graphics load through as well.
-// covers: {src/preview/composeDocument.ts,src/output/{stage.ts,foreignOgraf.ts,placeOnOutput.ts},src/control/ograf{Host.ts,Contract.ts},e2e/fixtures/foreign-ograf/**}
+// covers: {src/preview/composeDocument.ts,src/output/{stage.ts,foreignOgraf.ts,placeOnOutput.ts},src/control/ograf{Host.ts,Contract.ts},src/templates/shared/{animRuntime,animRuntimeLegacy}.ts,e2e/fixtures/foreign-ograf/**}
 // AC-4 of docs/work-specs/obs-scenes/spec.md (a scene link's settled Take) is the last describe.
 
 import { test, expect, type Page } from '@playwright/test';
@@ -584,5 +584,34 @@ test.describe('the /output shell, a scene link\'s settled Take', () => {
     }
     expect(new Set(readings).size, `playhead readings: ${readings.join(', ')}`).toBeGreaterThan(1);
     expect(new Set(shown).size, 'the countdown moves').toBeGreaterThan(1);
+  });
+
+  // The playhead above also moves on an animation with nothing left in it, so this reads the picture.
+  test('ss21: an instant update leaves the screen breathing where it was, and Stop still ends it', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto('/first-paint/output?designs=ss21&settled=1');
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    await take(page, 'ss21', { t: 'play' });
+    const root = () => frame.evaluate(() => Number(getComputedStyle(document.querySelector('.starting-soon')!).opacity)).catch(() => -1);
+    await expect.poll(root, { timeout: 8_000 }).toBe(1);
+    const seen = await frame.evaluate(async () => {
+      const w = window as unknown as { noacgSnap(groups: unknown): void; noacgMachineState(): { groups: unknown } };
+      const x = () => new DOMMatrix(getComputedStyle(document.querySelector('.starting-soon-ambient')!).transform).m41;
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const taken = [x()];
+      await wait(900);
+      taken.push(x());
+      w.noacgSnap(w.noacgMachineState().groups);
+      const updated = [x()];
+      await wait(900);
+      updated.push(x());
+      return { taken, updated };
+    });
+    expect(Math.abs(seen.taken[1] - seen.taken[0]), 'it moves after a settled Take').toBeGreaterThan(0.2);
+    expect(Math.abs(seen.updated[0] - seen.taken[1]), 'an instant update does not make it jump').toBeLessThan(0.05);
+    expect(Math.abs(seen.updated[1] - seen.updated[0]), 'and it moves on').toBeGreaterThan(0.2);
+    await take(page, 'ss21', { t: 'stop' });
+    await expect.poll(root, { timeout: 8_000 }).toBe(0);
   });
 });

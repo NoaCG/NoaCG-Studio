@@ -1,3 +1,4 @@
+import { dataFileScripts } from './dataFile';
 import { prepareOutRuntime, preparePlacedTextOutput } from '../blocks/animMigration';
 // Shared builder for SINGLE-FILE exports (CasparCG, H2R, HTML overlay): everything the graphic
 // needs — CSS, GSAP, template JS, images, fonts — inlined into one .html so the file is
@@ -80,7 +81,7 @@ export async function composeSelfContainedHtml(
   // carries the incident). Each appended tag lands after the one before, so the order holds.
   const images = template.assets.filter((a) => !a.audio);
   html = appendToBody(html, `<script>\n${await inlineSounds(template)}\n</script>`);
-  for (const { id, js } of extraBodyScripts) {
+  for (const { id, js } of [...dataFileScripts(template), ...extraBodyScripts]) {
     html = appendToBody(html, `<script id="${id}">\n${inlineAssetRefs(js, images)}\n</script>`);
   }
   return html;
