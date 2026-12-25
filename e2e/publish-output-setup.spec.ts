@@ -7,7 +7,7 @@
 // covers: src/control/{playoutStatus,livePath,hostedControl,prepareBridge,prepareLive}.ts, src/output/main.ts, src/packs/graphicsPack.ts
 // covers: e2e/_publish.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts, src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
-// covers: src/components/home/{CueActions,ProductionShell}.tsx
+// covers: src/components/home/{CueActions,ProductionShell}.tsx, src/components/home/useAudienceInbox.ts
 // covers: src/components/home/useProductionPublish.ts
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts
@@ -156,6 +156,61 @@ for (const refused of [false, true]) {
     await page.screenshot({ path: test.info().outputPath(refused ? 'interaction-vmix-setup.png' : 'interaction-vmix-on-air.png') });
   });
 }
+
+test('a published production without an audience is hardly asked for messages, and one that still comes is counted', async ({ page }) => {
+  const b = backend();
+  await account(page, b);
+  let reads = 0;
+  let rows: object[] = [];
+  await page.route('**/rest/v1/rpc/audience_changes', (r) => {
+    reads += 1;
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ at: new Date().toISOString(), total: rows.length, rows }) });
+  });
+  await page.clock.install();
+  await seed(page);
+  await publishProduction(page);
+  await expect.poll(() => reads).toBe(1);
+  await page.clock.runFor(20_000);
+  await expect.poll(() => reads).toBe(2);
+  // Two empty readings: no more for two minutes, where it used to ask every 12 to 16 seconds.
+  await page.clock.runFor(90_000);
+  expect(reads).toBe(2);
+
+  // One another operator pasted, or from Twitch: the rare reading finds it, and the full pace is back.
+  rows = [{ id: 'm1', created_at: '2026-12-25T10:00:00+00:00', author: 'Ana', body: 'Hello', broadcast_author: 'Ana', broadcast_body: 'Hello', anonymize: false, status: 'new', shortlisted: false, used_at: null, skipped_at: null }];
+  await expect(page.getByTestId('tab-audience')).toHaveCount(0);
+  await page.clock.runFor(40_000);
+  await expect(page.getByTestId('tab-audience-count')).toHaveText('1');
+  const found = reads;
+  await page.clock.runFor(20_000);
+  await expect.poll(() => reads).toBeGreaterThan(found);
+});
+
+test('a question makes a published production ask for messages at the full pace', async ({ page }) => {
+  const b = backend();
+  await account(page, b);
+  let reads = 0;
+  await page.route('**/rest/v1/rpc/audience_changes', (r) => {
+    reads += 1;
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ at: new Date().toISOString(), total: 0, rows: [] }) });
+  });
+  await page.clock.install();
+  const id = await seed(page);
+  await publishProduction(page);
+  await expect.poll(() => reads).toBe(1);
+  await page.clock.runFor(20_000);
+  await expect.poll(() => reads).toBe(2);
+  await page.evaluate(async (key) => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const show = S.loadShows().find((s) => s.id === key)!;
+    S.upsertShow({ ...show, questions: [{ id: 'q1', type: 'open', text: 'Who wins?' }], updatedAt: new Date(Date.now() + 1).toISOString() });
+  }, id);
+  await expect.poll(() => reads).toBe(3);
+  for (let more = 4; more < 7; more += 1) {
+    await page.clock.runFor(17_000);
+    await expect.poll(() => reads).toBeGreaterThanOrEqual(more);
+  }
+});
 
 test('Publish asks nothing, the account default starts the CasparCG switch, and Publish changes keeps every URL',async({page})=>{
   const b=backend();b.defaults[A]=choice('browser',true);await account(page,b);const id=await seed(page);

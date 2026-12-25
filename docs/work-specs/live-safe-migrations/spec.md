@@ -308,8 +308,29 @@ show." So:
     proven drop still waits for `--allow`. Whether a proven cleanup may pass that guard is the
     owner's decision, due with the first removal.
 
-  Still to build: the anonymous floor read (for CI), and AC-7's run against an open renderer on the
-  staging project (AC-5's environment).
+  **The floor read as built (0199).** One public row, `running_versions`, written once a day by a
+  scheduled job and read by anyone with a plain select. A row, not a function that works it out when
+  asked, so a stranger's request costs one row. It names no user or production, but a page runs the
+  build the site served when it was opened, so a listed commit says that somebody opened a page in about
+  that time, the day it leaves the list says when one was last used, and the list's length is roughly
+  the least number of pages opened. Where it differs from the text
+  above:
+  - It lists the distinct versions, not which is the oldest: that needs the repository, so the reader
+    works it out, and with it check 3. `complete` answers the rest of check 4, the same way the
+    dependency proof does.
+  - `builds` holds the web builds of check 3 and the sender builds of check 4 together, since both
+    must descend from the commit.
+  - Text without the shape of a commit id or a release number, and a list past its cap, read
+    `unknown`, which depends on everything: the reports are free text from anyone holding a slug.
+    A false report can hold a cleanup. Somebody holding a production's slug can also report for it and
+    so hide that its own pages are silent; the dependency proof shares that limit.
+  - A listed build is a claim. A reader never fetches or runs one that is not a commit of `main`, and
+    L4's legs run a bounded number of them; the rest count as unknown.
+  - It is up to a day old. A reader holds on a row older than that, and adds the build the site
+    serves now, as check 3 does.
+
+  Still to build: the old-build legs that take their builds from it (L4), and AC-7's run against an
+  open renderer on the staging project (AC-5's environment).
 - **L6. No gate reads activity.** Verified quiet is retired, by the owner's ruling of 2026-10-03.
   No db-push decision reads heartbeats, commands, what is on air or what is due, and no person is
   asked to say when. An *add* applies on landing; a *change* or *cleanup* applies when its proof
@@ -369,6 +390,11 @@ Sources for each platform claim are listed under "Sources" below, with the date 
   change only to new deployments, so a pinned old route would keep a rotated secret and keep calling
   the database surface for as long as the deployment lives. The build derives the paths and routes
   the live-client source fetches, as L1 does for RPCs. Revert: no route rule.
+  **As built (`scripts/live-paths.mjs`).** `scripts/live-paths.json` records every path and route a
+  live page has asked for, and every font file. The build refuses a branch that stops answering one.
+  A removal is declared there with its `unusedSince` commit, and the build then asks the same four
+  checks as a cleanup migration, with the floor in place of the registry. The build sees a path go, not
+  a field: whether a route still accepts what an older page sends is the old-build leg's question.
 - **L12. No update makes an output reload, and an output never reloads itself on air.** No live page
   checks for a new deploy. The output renderer reloads itself in exactly two cases: at boot, before
   it has shown anything, after three failed resolves (`src/output/main.ts:135-188`), and for Prepare

@@ -150,24 +150,49 @@ function clockRowStep(clock, msg, held, at) {
   return clock.on.stop.indexOf(msg.event) !== -1 ? verb(CLOCK_NATIVE_EVENTS.stop, from) : null;
 }
 
+// clockTyped(): the clock after a page sends the time in its box or cue. That is the clock's own time
+// once a press has moved it, so the same time moves nothing, as the graphic reads it
+// (matchClockUpdate), and any other is a correction, the time once last sent included (#4406).
+function clockTyped(held, incoming) {
+  var read = clockSlots(held);
+  if (!read || clockSlots(incoming)) return clockAfterUpdate(held, incoming);
+  if (clockPlain(incoming) === read.time) return held;
+  return clockAfterUpdate(clockSlotValue(read.time, read.slot, read.length, ''), incoming);
+}
+
 // clocksInFields(): a graphic's clocks whose wire value a page keeps in the field itself: a native
 // clock and every declared one. An imported clock is not one (clockFollower).
 function clocksInFields(g) {
   return (g && g.clock && !g.clock.events ? [g.clock] : []).concat((g && g.moreClocks) || []);
 }
 
-// clockVerbRows(): one event row with what it does to those clocks: rows, the messages to send in
-// order, and values, the clock fields it moved. valueOf(field) is what the page holds for a field. A
-// Stop or Start the native clock has sent with it reaches the declared clocks too.
+// clockVerbRows(): one row with what it does to those clocks: rows, the messages to send in order,
+// row, the one of them that is msg, and values, the clock fields it moved. valueOf(field) is where
+// that clock stands. An Update's time is folded into it (clockTyped), so a correction runs on
+// from this press and a resend moves nothing (#4406). A Stop or Start the native clock has sent with
+// an event reaches the declared clocks too; one sent with a typed time is left out if it would
+// (matchClockWire.ts pressBeside).
 function clockVerbRows(clocks, msg, valueOf, at) {
   var values = {}, before = {}, after = {}, press = null;
+  if (msg.t === 'update') {
+    var data = Object.assign({}, msg.data);
+    clocks.forEach(function (clock) {
+      if (data[clock.field] === undefined) return;
+      var folded = clockTyped(valueOf(clock.field), data[clock.field]);
+      if (folded !== data[clock.field]) data[clock.field] = values[clock.field] = folded;
+    });
+    for (var moved in values) { msg = Object.assign({}, msg, { data: data }); break; }
+  }
+  var heard = function (event) {
+    return clocks.some(function (c) { return c.on && c.on.start.concat(c.on.stop, c.on.reset).indexOf(event) !== -1; });
+  };
   var step = function (clock, row) {
     var held = values[clock.field] !== undefined ? values[clock.field] : valueOf(clock.field);
     var effect = clockRowStep(clock, row, held, at);
     if (!effect) return;
     values[clock.field] = effect.value;
     (effect.when === 'before' ? before : after)[clock.field] = effect.value;
-    if (effect.press) press = effect.press;
+    if (effect.press && !(msg.t === 'update' && heard(effect.press))) press = effect.press;
   };
   clocks.forEach(function (clock) {
     step(clock, msg);
@@ -178,7 +203,7 @@ function clockVerbRows(clocks, msg, valueOf, at) {
   rows.push(msg);
   if (press) rows.push({ t: 'event', event: press });
   for (var a in after) { rows.push({ t: 'update', data: after }); break; }
-  return { rows: rows, values: values };
+  return { rows: rows, row: msg, values: values };
 }
 
 // Every match clock: its verbs, a duration's Take and Out, and a running correction. A native clock

@@ -24,6 +24,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { routeHash, useRouter } from '../../app/router';
 import { useAuthState } from '../auth/useAuthState';
 import { useMyUsername, withUsernames } from '../../backend/username';
+import { teamDeleteRefusal } from '../../control/publishedTidy';
 import { shownName } from '../../backend/usernameRules';
 import { useModalGate } from '../spaceKey';
 import { copyLink } from '../home/copyLink';
@@ -287,7 +288,8 @@ function Dialog() {
     if (!selected) return;
     setBusy(true);
     setError(null);
-    const { error: err } = await deleteTeam(selected.id);
+    // Its productions go with it, so not while an output of one is open.
+    const err = (await teamDeleteRefusal(selected.id)) ?? (await deleteTeam(selected.id)).error;
     setBusy(false);
     setConfirmDelete(false);
     if (err) {

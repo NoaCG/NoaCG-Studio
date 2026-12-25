@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:net';
 import path from 'node:path';
 import { configDir } from '../config.js';
 import { VMIX_INPUT_KEY } from './protocol.js';
+import type { VmixOutputs, VmixOutputStore } from './vmixState.js';
 
 const VMIX_ALIAS = /^noacg-[0-9a-f]{32}\.localhost$/;
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -24,11 +25,6 @@ export function vmixOutputId(address: string): string | undefined {
   if (!url) return;
   url.searchParams.delete('name');
   return sha256(url.href);
-}
-
-interface RedirectBinding {
-  alias: string;
-  digest: string;
 }
 
 const authority = (alias: string, port: number) => port === 80 ? alias : alias + ':' + port;
@@ -57,23 +53,11 @@ export function vmixRedirectRequest(host: string | undefined, path: string | und
   }
 }
 
-interface VmixOutputs {
-  keys: Record<string, string>;
-  /** Listener that owns each Browser address, indexed by the same output digest as its key. */
-  bridgePorts?: Record<string, number>;
-}
-
 interface Document {
   v: 2;
   ports: Record<string, VmixOutputs>;
   /** A saved preset can still use the address after its live key has been forgotten. */
   redirects: Record<string, string>;
-}
-
-export interface VmixOutputStore {
-  read(port: number): Promise<VmixOutputs>;
-  redirect(alias: string): Promise<string | undefined>;
-  save(port: number, outputs: VmixOutputs, binding?: RedirectBinding): Promise<void>;
 }
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);

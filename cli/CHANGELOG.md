@@ -22,9 +22,27 @@ internal names.
   fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
   answers with the same Mapping.
 
+## 0.17.0 - 2026-12-25
+
+This version makes an agent's rehearsal of your show easier to trust: it reads what is on screen
+instead of guessing, and tells you what to set back before the show.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+
+What is new:
+
 - **A graphic can have several clocks that survive a reload.** Before, NoaCG's output kept the start
   time of one clock per graphic. A shot clock or a penalty clock now names the events that start,
   stop and reset it on its element; `noacg docs contract` shows how.
+- **Your agent can read the score and the texts in a rehearsal.** `noacg operate` now shows every cue's texts
+  and what each graphic that is on is showing. Before, it named the cues only, so the agent could not
+  check a score, or see what had changed in a cue it was refused.
+- `noacg operate` says that a score or an answer changed in a rehearsal stays in the show, so set it back before
+  air. After you press Stop, a press says so, instead of telling the agent how to ask again.
+- `noacg operate` right after a press waits until the graphic has acted on it. Before, a clock that had just
+  been paused could still be listed as running.
 
 ## 0.16.0 - 2026-12-25
 

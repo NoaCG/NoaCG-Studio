@@ -121,7 +121,7 @@ test('the Bridge files the bundle holds are named, and none of them needs Node',
   };
   const sources = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'src/**/*.ts', 'src/**/*.tsx', 'src/*.ts', 'src/*.tsx'], { cwd: root, encoding: 'utf8', windowsHide: true }).split('\n').filter(Boolean);
   const importers = sources.filter((file) => /from '[^']*\/cli\/src\//.test(read(file) ?? ''));
-  assert.deepEqual(importers, ['src/control/pretendCaspar.ts', 'src/control/pretendStudio.ts'], 'an ordinary page loads none of the Bridge');
+  assert.deepEqual(importers, ['Caspar', 'Obs', 'Ograf', 'Studio', 'Vmix'].map((name) => `src/control/pretend${name}.ts`), 'an ordinary page loads none of the Bridge');
   const held = new Set(importers.flatMap((file) => [...importClosure(file, read)]).filter((file) => file.startsWith('cli/')));
   assert.deepEqual([...held].sort(), [...DEPLOYED_BRIDGE_FILES].sort());
   for (const file of held) {

@@ -26,11 +26,13 @@ export interface AgentResult {
   label: string;
 }
 
-/** What the page tells the agent. No field values: `noacg productions` reads those. */
+/** What the page tells the agent. `texts` are short, by the field's id and title: a cue's as they are
+ *  now, and what a graphic that is up was last sent, which can differ. */
 export interface AgentState {
   v: 1;
-  cues: { id: string; label: string; graphic?: string; kind?: string; on?: true; rev?: string; timed?: true }[];
-  onAir: { graphic: string; cue: string }[];
+  /** `untold`: why the texts are not here. They did not fit, or typed or live data airs instead. */
+  cues: { id: string; label: string; graphic?: string; kind?: string; on?: true; rev?: string; timed?: true; texts?: Record<string, string>; untold?: 'room' | 'typed' | 'live' }[];
+  onAir: { graphic: string; cue: string; texts?: Record<string, string>; untold?: 'room' | 'typed' | 'live' }[];
   controls: { graphic: string; id: string; label: string; cue: string; rev: string; options?: string[]; args?: 'step' | 'json'; blocked?: string }[];
 }
 

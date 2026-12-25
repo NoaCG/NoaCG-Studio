@@ -6,12 +6,12 @@
 // site are fixtures. The half that needs a hosted project (a renderer opened and closed) is not here.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 
-import { CHECKS, PROOF_DAYS, cleanupProof, namedIn, readRunning, repository, rollbackFloor, sourceProblems } from './cleanup-proof.mjs';
+import { CHECKS, PROOF_DAYS, REPORT_SLACK_S, cleanupProof, namedIn, pathProof, readRunning, readRunningVersions, repository, rollbackFloor, sourceProblems } from './cleanup-proof.mjs';
 import {
   CLEANUP_ALARM_DAYS, cleanupBuildProblems, cleanupOf, classifyMigration, holdAlarms, isCleanup, liveHold, migrationObjects, objectCatalog,
   onlyRemoves, readQuietWindow, reportHold, rollbackLine, touching, waitingForQuiet,
@@ -194,6 +194,63 @@ test('check 4 alone: a record that went silent, is too young, or misses a sender
   assert.match(heldBy(CHECKS.health, prove({}, running({ sends: [send({ build: short(OLD) })] }))), /commands were sent by a page on build .*from before/);
   // A project nobody uses has nothing to miss.
   assert.deepEqual(prove({}, running({ oldest: null, clients: [], sends: [] })), []);
+});
+
+// ── A site path, judged in CI by the public list ─────────────────────────────────────────────────
+
+const row = (over = {}) => ({ as_of: new Date((NOW - 3600) * 1000).toISOString(), builds: [short(LATER)], bridges: ['0.2.0'], panels: ['0.1.0'], complete: true, ...over });
+const path = (over = {}, { path: name = '/old.json', since = SINCE, serving = { commit: LATER }, now = NOW } = {}) =>
+  pathProof({ path: name, since }, { repo, row: row(over), serving, now }).map((p) => p.why).join('\n');
+
+test('a path may go when every version still open is from after its last use', () => {
+  assert.equal(path(), '');
+});
+
+test('a path waits for each thing that is not proven', () => {
+  assert.match(path({ builds: [short(LATER), short(OLD)] }), new RegExp(`on build ${short(OLD)}, from before`));
+  assert.match(path({ builds: ['unknown'] }), /of unknown build/);
+  assert.match(path({ builds: [short(SIDE)] }), /not on main/);
+  assert.match(path({ bridges: ['9.9.9'] }), /of unknown version 9\.9\.9/);
+  assert.match(path({ complete: false }), /not whole/);
+  assert.match(path({ as_of: new Date((NOW - 27 * 3600) * 1000).toISOString() }), /more than 26 hours ago/);
+  assert.match(path({ as_of: 'never' }), /more than 26 hours ago/);
+  assert.match(path({ error: 'no answer' }), /could not be read: no answer/);
+  assert.match(path({}, { serving: { commit: OLD } }), /the site serves a page on build/);
+  assert.match(path({}, { serving: { error: 'down' } }), /could not be read \(down\)/);
+  assert.match(path({}, { since: 'fffffff' }), /not on main/);
+  assert.match(path({}, { now: COMMITTED + DAY }), /reached main on/);
+});
+
+test('a path still named in shipped source, or since the commit, may not go', () => {
+  const past = commit({ 'src/fetch.ts': "fetch(`${base}/slip.json?x=1`);\nfetch('/slip.json5');\nfetch(`/api/slips/${verb}`);\n" });
+  const clean = commit({ 'src/fetch.ts': 'export {};\n' });
+  git('update-ref', 'refs/remotes/origin/main', 'main');
+  try {
+    const fresh = repository(root);
+    const ask = (name, since) => pathProof({ path: name, since }, { repo: fresh, row: row({ builds: [] , panels: [], bridges: [] }), serving: { commit: clean }, now: NOW }).map((p) => p.why).join('\n');
+    assert.match(ask('/slip.json', SINCE), new RegExp(`${past.slice(0, 9)} on main names /slip\\.json`));
+    assert.equal(ask('/slip.json', clean), '');
+    assert.match(ask('/api/slips/one', SINCE), /names \/api\/slips\/one/);
+    assert.equal(ask('/slip', SINCE), '', 'a longer name is another path');
+  } finally {
+    git('update-ref', 'refs/remotes/origin/main', LATER);
+  }
+});
+
+test('a public list nobody can read is an error, never an empty list', async (t) => {
+  const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 404, json: async () => body });
+  const from = async (rows) => {
+    t.mock.method(globalThis, 'fetch', async (url) => (String(url).endsWith('/panel.json') ? answer({ supabaseUrl: 'https://db.example', supabaseKey: 'k' }) : rows));
+    return readRunningVersions();
+  };
+  assert.deepEqual(await from(answer([row()])), row());
+  for (const bad of [answer([]), answer([{}]), answer([{ ...row(), builds: null }]), answer({}, false)]) assert.ok((await from(bad)).error);
+});
+
+test('the public list of running versions keeps this proof\'s window and slack', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/0199_running_versions.sql', import.meta.url), 'utf8');
+  const body = sql.slice(sql.indexOf('as $$'), sql.indexOf('\n$$;'));
+  assert.deepEqual([...new Set(body.match(/interval '[^']+'/g))], [`interval '${PROOF_DAYS} days'`, `interval '${REPORT_SLACK_S / 60} minutes'`]);
 });
 
 test('an answer the database did not give holds both runtime checks', async () => {

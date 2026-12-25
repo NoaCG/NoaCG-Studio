@@ -81,3 +81,14 @@ export function alphaAt(ramp: AlphaRamp, now: number): number {
   const progress = ramp.durationMs > 0 ? Math.min(1, Math.max(0, (now - ramp.at) / ramp.durationMs)) : 1;
   return Math.round(ramp.from + (ramp.to - ramp.from) * progress);
 }
+
+export interface ClipLengthRead {
+  /** The settings fit any file at least this long: a reading that has counted this far may stop. */
+  enoughMs: number;
+  /** Called once the disk has delivered data from the file. */
+  answered: () => void;
+  signal: AbortSignal;
+}
+/** A file's length in milliseconds, or the part of it counted once that is `enoughMs`. Undefined:
+ *  it has no length this Bridge can be sure of. */
+export type ClipLength = (file: string, read: ClipLengthRead) => Promise<number | undefined>;
