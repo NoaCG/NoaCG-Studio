@@ -15,7 +15,7 @@ import { CueMessageFill, isMessageBodyField } from './ProductionAudienceWorkspac
 import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
-import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, scalarTemplateCsv, scalarTemplateRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
+import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
 import { serializeCsv } from '../../model/csv';
 import type { OwnReaderGate } from '../../control/liveData';
@@ -488,7 +488,7 @@ function CueConnectReview({
   /** Something was read (or Another system chosen), so the review has a mapping to show. */
   const reviewing = Boolean(content || api || json);
   // What the cue holds now, as the rows to start a file or a Sheet from.
-  const templateRows = () => (listFormat ? starterRows(listFormat, values) : scalarTemplateRows(scalarFields(poolGraphic, descriptors), values));
+  const templateRows = () => (listFormat ? starterRows(listFormat, values) : dataSheetRows(scalarFields(poolGraphic, descriptors), values));
   const templateFile = listFormat ? 'rows' : 'data-template';
   const templateWord = listFormat ? 'Starter rows' : 'Data template';
   const previewKey = reviewing ? JSON.stringify(previewValues) : null;
@@ -2234,13 +2234,17 @@ export default function CueEditor({
             </label>
             {layerRefusal && <p className="status-warn" data-testid="graphic-layer-refused">{layerRefusal}</p>}
 
-            {/* THE DATA TEMPLATE (data-sources C1a, AC-13): every value of this graphic as
+            {/* THE DATA TEMPLATE (data-sources C1a, AC-13): every value of this graphic, as a table
+                where its field titles make one (control/sheetTable.ts), else as
                 `Field ID,Label,Value`, keyed by id so a reordered row or a renamed label still
                 reaches its field. A spreadsheet coerces "007" and "=1+1" unless told not to. */}
             <div className="row" style={{ marginTop: 8 }}>
               <button
                 type="button"
-                onClick={() => downloadCsv(scalarTemplateCsv(scalarFields(poolGraphic, descriptors), currentValues), rowsFileName(poolGraphic.name, 'data-template'))}
+                onClick={() => {
+                  const [head, ...rows] = dataSheetRows(scalarFields(poolGraphic, descriptors), currentValues);
+                  downloadCsv(serializeCsv(head, rows), rowsFileName(poolGraphic.name, 'data-template'));
+                }}
                 data-testid="cue-data-template"
               >
                 ⬇ Data template

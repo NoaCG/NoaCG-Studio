@@ -54,6 +54,34 @@ test('types lists the registry', { skip }, async () => {
   assert.ok(json.types.some((t) => t.id === 'scoreboard'));
 });
 
+test('sheet writes a table, reads it back, and names what does not arrive', { skip }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-values-'));
+  try {
+    const pkg = path.join(dir, 'pkg');
+    const fields = ['Title:text=Playoffs', ...[1, 2, 3].flatMap((n) => [`Player ${n} name:text=P${n}`, `Player ${n} score:number=${n}`])].join(',');
+    assert.equal((await run(['scaffold', '--fields', fields, '--name', 'Bracket', '--out', pkg])).code, 0);
+    for (const ext of ['xlsx', 'csv']) {
+      const file = path.join(dir, `values.${ext}`);
+      const made = await run(['sheet', pkg, '--out', file, '--json']);
+      assert.equal(made.code, 0, made.stderr);
+      const { bindings, sheets } = JSON.parse(made.stdout);
+      assert.equal(sheets[0].shape, 'values');
+      assert.equal(Object.keys(bindings.Bracket).length, 7);
+      const read = await run(['sheet', pkg, '--check', file, '--json']);
+      assert.equal(read.code, 0, read.stdout + read.stderr);
+      assert.deepEqual(JSON.parse(read.stdout).fields.map((f) => f.value), ['Playoffs', 'P1', '1', 'P2', '2', 'P3', '3']);
+      assert.equal((await run(['sheet', pkg, '--out', file])).code, 2, 'a sheet somebody may have filled in was replaced');
+    }
+    const csv = path.join(dir, 'values.csv');
+    await fs.writeFile(csv, (await fs.readFile(csv, 'utf8')).replace('Player 2,P2,2', 'Player 2,P2,many').replace('Player 3,', 'Somebody,'));
+    const wrong = await run(['sheet', pkg, '--check', csv]);
+    assert.equal(wrong.code, 1, wrong.stdout);
+    assert.match(wrong.stdout, /Player 2 score +NOTHING: it cannot hold "many"[^]*Not found in the sheet: Player 3 name, Player 3 score\./);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('types --sheet refuses what it cannot draw before it opens a browser', async () => {
   for (const [args, said] of [
     [['types', '--sheet', 'designs.jpg'], /designs of one type/],

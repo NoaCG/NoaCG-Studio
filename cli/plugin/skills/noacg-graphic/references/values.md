@@ -1,0 +1,51 @@
+# A graphic with many values
+
+A bracket, a line-up, a results board: ten values or more that belong together. The operator should
+neither type them one by one nor learn how data is connected. You prepare it; they fill in one sheet.
+
+## 1. Titles that make a table
+
+Name each field **row, then column**, the same way everywhere, and the operator's boxes and the sheet
+become a table: `Quarter-final 1, upper player: name`, `Quarter-final 1, upper player: race`,
+`Quarter-final 1, upper player: score`. The part before the last comma is a heading over its rows, what
+follows the colon is the column, and a remark goes last in brackets, the same on every field of its
+row: `Final, upper: score (winner of semi-final 1)`. It takes three rows and two columns, and no title twice. Later rounds use the same column
+names, so that they are in the same table.
+
+A list whose length changes (standings, results) is better one list field than numbered fields.
+Leave out of the operator's fields what nobody changes in a show: fixed words, "best of", round names.
+
+## 2. The sheet
+
+`noacg sheet ./bracket --out bracket.xlsx` writes it with the graphic's present values, `.csv` too. Put
+the real values in when you have them, in the columns that are there. Rows and columns may be moved and
+others added under names of their own (not `Score %` beside `Score`), but keep the names, and the words `NoaCG table` and `NoaCG values`.
+
+`noacg sheet ./bracket --check bracket.xlsx` says what every field takes from it, and names what does not
+arrive. Run it after every change, and look at one frame with a few of those values
+(`noacg screenshot --data`).
+
+## 3. Connect it
+
+- **A Google Sheet** follows by itself: a change in it reaches the graphic within seconds, also on air. Make it with your own access to
+  the user's Google account if they gave you any. Otherwise give them the file: in Google Sheets, File,
+  Import, Upload, with "Convert text to numbers, dates and formulas" off. The Sheet has to be
+  shared with "Anyone with the link", so say that anyone who has the link can read it. Then run
+  `noacg sheet ./bracket --check "<link of the tab>"`. It prints the `sheets` and `bindings` of the rundown:
+  put them beside the cues and save a NEW production (`references/show.md`). Leave out the binding of
+  a value the operator changes in the show with a button or a list, such as which match is on now.
+- **An Excel or CSV file** on the studio computer, or a production that is there already: the user connects
+  it once. Open the production, select the cue, press Connect data, choose the file or paste the link. The
+  names match by themselves, so they only confirm.
+
+Never say that it is connected before `--check` has read the filled-in sheet without a complaint.
+
+## 4. What you tell the user
+
+At most five short lines, in their language and with the names they see, for example:
+
+1. The sheet: its link or file.
+2. Where to write: "Names, races and scores in the table. The title is under it."
+3. What happens: "A change shows on air within seconds", or "after you save the file".
+4. What stays in NoaCG: "You choose the match that is on now in the cue."
+5. What to do when something does not change: which of the two to look at first.

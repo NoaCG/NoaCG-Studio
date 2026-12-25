@@ -28,6 +28,7 @@
 // Pure and Node-importable (production-page spec §5.2): scripts/content-formats.test.mjs runs it.
 import type { TemplateType } from '../model/types';
 import type { FieldDescriptor } from '../model/fieldModel';
+import { tableSheet } from './sheetTable.js';
 import { detectSeparator, parseDelimited, serializeCsv } from '../model/csv.js';
 import { parseBehaviourData } from '../blocks/behaviourData.js';
 
@@ -493,6 +494,12 @@ export function scalarFields(graphic: GraphicShape, descriptors: FieldDescriptor
 /** The data template, filled with the values the cue holds now (its defaults where unset). */
 export function scalarTemplateRows(fields: FieldDescriptor[], values: Record<string, string>): string[][] {
   return [[...SCALAR_HEADER], ...fields.map((d) => [d.key, d.label, values[d.key] ?? String(d.defaultValue ?? '')])];
+}
+
+/** What a sheet for this graphic starts from: its values as a table where its field titles make one
+ *  (./sheetTable.ts), else the data template. Connect data reads either. */
+export function dataSheetRows(fields: FieldDescriptor[], values: Record<string, string>): string[][] {
+  return tableSheet(fields, values)?.rows ?? scalarTemplateRows(fields, values);
 }
 
 /** The data template as a CSV file. */
