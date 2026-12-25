@@ -49,7 +49,7 @@ export function explain(name, request, call) {
   return say('use a tool that Creator does not know');
 }
 
-const DOING = { scaffold: 'Starting a graphic', picture: 'Putting a picture in', validate: 'Checking the graphic', screenshot: 'Checking the graphic', inspect: 'Checking the graphic', docs: 'Reading', types: 'Reading' };
+const DOING = { scaffold: 'Starting a graphic', picture: 'Putting a picture in', fonts: 'Getting a typeface', validate: 'Checking the graphic', screenshot: 'Checking the graphic', inspect: 'Checking the graphic', docs: 'Reading', types: 'Reading' };
 
 /** What an agent is doing now, in a few words, or null when only it knows. */
 export function doing(call) {

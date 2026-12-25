@@ -669,6 +669,10 @@ try {
   await until(async () => fs.existsSync(path.join(project, 'material', 'Spare.png')), false);
   await given.locator('summary').click();
   await window.waitForSelector('#given pre:has-text("Always loud")');
+  await window.evaluate(() => window.creator.do('ask', true));
+  await window.waitForSelector('#given:has-text("Ask me questions first")');
+  assert.equal(await given.locator('details').evaluate((one) => one.open), true);
+  await window.evaluate(() => window.creator.do('ask', false));
   await see('4e brand');
   await given.locator('button:has-text("Follow it")').click();
   await window.waitForSelector('#given .given:has-text("brand.md")');

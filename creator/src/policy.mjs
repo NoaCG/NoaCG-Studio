@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const NOACG_VERBS = new Set(['types', 'scaffold', 'picture', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
+/** `fonts` can fetch a typeface: only from Google Fonts, with its licence, and only into the graphic. */
+const NOACG_VERBS = new Set(['types', 'scaffold', 'picture', 'fonts', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
 /** These can send work out of the project, so a person decides. `pack` also saves to the library of
  *  a person who is signed in to NoaCG. */
 const ASK_VERBS = new Set(['save', 'pack']);

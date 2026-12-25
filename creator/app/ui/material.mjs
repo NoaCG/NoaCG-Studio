@@ -20,6 +20,8 @@ function drawGiven() {
   if (!fresh('given', view.project.id, given, ask, dropped, brand)) return;
   by('given').hidden = !given.length && !ask && !dropped && brand === null;
   const away = (what, onclick) => make('button', { type: 'button', ariaLabel: `Take ${what} out of the message`, onclick }, '×');
+  // What the person opened to read stays open when something else in the message changes.
+  const open = by('given').querySelector('details')?.open ?? false;
   by('given').replaceChildren(
     ...given.map(({ name, label, use, uses }) => {
       const choice = use && make('select', { ariaLabel: `What ${label} is for`, onchange: () => act('use', name, choice.value) }, Object.entries(uses).map(([id, title]) => make('option', { value: id, selected: id === use }, title)));
@@ -27,7 +29,7 @@ function drawGiven() {
     }),
     ...(ask ? [make('span', { class: 'given' }, make('span', {}, 'Ask me questions first'), away('this', () => act('ask', false)))] : []),
     ...(dropped ? [make('span', { class: 'still' }, `${dropped.label} stays in the project.`, make('button', { type: 'button', class: 'quiet', onclick: () => act('erase', dropped.name) }, 'Delete it'))] : []),
-    ...(brand === null ? [] : [make('details', { class: 'still' }, make('summary', {}, 'This folder has its own brand file'), make('pre', {}, brand), make('button', { type: 'button', onclick: () => act('brand', brand) }, 'Follow it'))]),
+    ...(brand === null ? [] : [make('details', { class: 'still', open }, make('summary', {}, 'This folder has its own brand file'), make('pre', {}, brand), make('button', { type: 'button', onclick: () => act('brand', brand) }, 'Follow it'))]),
   );
 }
 
