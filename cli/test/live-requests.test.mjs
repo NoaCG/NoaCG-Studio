@@ -112,8 +112,8 @@ test('the account, reading and operating commands send what is recorded', async 
   assert.deepEqual(await command(runProductions, 'productions'), ['list the productions']);
   assert.deepEqual(await command(runProductions, 'productions', PRODUCTION), ['read one production']);
 
-  const read = 'read how operating stands, with texts and rows';
-  const press = 'read what came of a press';
+  const read = 'read how operating stands, knowing of shows on air';
+  const press = 'read what came of a press, knowing of shows on air';
   for (const where of ['', ' in a practice']) {
     practice = where !== '';
     assert.deepEqual(await command(runOperate, 'operate', 'ask', 'News'), ['ask to operate a production', read]);
