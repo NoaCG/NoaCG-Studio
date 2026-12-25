@@ -109,6 +109,23 @@ test('a spreadsheet\'s Duration comes back with its cue, and is refused to a cal
   expect(read.old.error).toContain('cannot set Duration');
 });
 
+test('a font or palette that does not exist is refused with the real ones, on both paths that take one', async ({ page }) => {
+  await toBridge(page);
+  const said = await page.evaluate(async () => {
+    const b = window.noacgBridge;
+    const ask = (req: unknown) => b.scaffold(req).then(() => 'scaffolded', (e: Error) => e.message);
+    const fields = [{ label: 'Name', kind: 'text', value: '' }];
+    return {
+      font: await ask({ type: 'lower-third', style: { fontId: 'cormorant' } }),
+      palette: await ask({ fields, name: 'Guest', style: { palette: 'nope' } }),
+      real: await ask({ fields, name: 'Guest', style: { palette: 'ivory', fontId: 'oswald' } }),
+    };
+  });
+  expect(said.font).toMatch(/"cormorant" is not a font\. Use one of: .*oswald/);
+  expect(said.palette).toMatch(/"nope" is not a palette\. Use one of: .*ivory/);
+  expect(said.real).toBe('scaffolded');
+});
+
 test('the three scaffold paths validate clean with every field id in the markup', async ({ page }) => {
   await toBridge(page);
   const result = await page.evaluate(async () => {
