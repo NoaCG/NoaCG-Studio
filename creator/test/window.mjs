@@ -718,6 +718,18 @@ try {
   await until(() => window.locator('#strip .broken').count(), 0);
   await until(async () => (await view()).state, 'idle');
 
+  // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.
+  await window.click('#strip button:has-text("Strap")');
+  const page = path.join(strap, fs.readdirSync(strap).find((one) => /strap.*\.html$/.test(one)));
+  const good = fs.readFileSync(page, 'utf8');
+  fs.writeFileSync(page, good.replace('</body>', '<script>setTimeout(() => { for (;;); }, 300);</script></body>'));
+  await window.waitForSelector('#strip .broken:has-text("Cannot be shown")', { timeout: 60_000 });
+  assert.deepEqual((await view()).graphics.map(({ title }) => title), ['Reporter']);
+  await see('4d stuck');
+  fs.writeFileSync(page, good);
+  await until(async () => (await view()).graphics.length, 2);
+  await until(() => window.locator('#strip .broken').count(), 0);
+
   // All together: the one in front is clicked, and its own fields come.
   await window.click('#strip button:has-text("Both together")');
   await until(() => window.locator('#picture iframe').count(), 2);

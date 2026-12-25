@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { History, writeWhole } from './history.mjs';
+import { History, NOT_OURS, writeWhole } from './history.mjs';
 
 const exists = (folder) => fs.stat(folder).then((at) => at.isDirectory(), () => false);
 
@@ -17,6 +17,27 @@ function holds(outer, inner) {
 export function folderName(name) {
   const plain = name.normalize('NFC').replace(/[<>:"/\\|?*\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).replace(/^[. ]+|[. ]+$/g, '');
   return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(plain) ? `${plain} project` : plain || 'Untitled';
+}
+
+/** Undo keeps a copy of everything in the project's folder. */
+const MOST = 1024 ** 3;
+const MOST_FILES = 20_000;
+
+/** Whether a folder is small enough for that. It stops as soon as it is not. */
+async function small(folder) {
+  let [bytes, files] = [0, 0];
+  const walk = async (dir) => {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      if (NOT_OURS.has(entry.name.toLowerCase())) continue;
+      if (entry.isDirectory()) { if (!await walk(path.join(dir, entry.name))) return false; } else if (entry.isFile()) {
+        files += 1;
+        bytes += (await fs.lstat(path.join(dir, entry.name)).catch(() => ({ size: 0 }))).size;
+        if (bytes > MOST || files > MOST_FILES) return false;
+      }
+    }
+    return true;
+  };
+  return walk(folder);
 }
 
 export class Projects {
@@ -63,7 +84,9 @@ export class Projects {
   async adopt(folder) {
     const real = await fs.realpath(folder);
     const known = await this.#fits(real);
-    return known ?? this.#add(path.basename(real), real);
+    if (known) return known;
+    if (!await small(real)) throw new Error('This folder is too large for a project. Creator keeps a copy of everything in it, so that you can undo. Choose a folder that holds only the graphics, with less than 1 GB');
+    return this.#add(path.basename(real), real);
   }
 
   /** The folder was moved or renamed outside Creator. Its undo history goes on. */
@@ -94,7 +117,12 @@ export class Projects {
   async open(id) {
     const { folder, name } = await this.#read(id);
     if (!await exists(folder)) throw new Error(`The folder of "${name}" is not there: ${folder}`);
-    const history = await History.open(folder, path.join(this.data, id, 'history'));
+    const store = path.join(this.data, id, 'history');
+    const history = await History.open(folder, store).catch(async (error) => {
+      // A first look that failed, as on a full disk, leaves copies that nothing would ever use.
+      if (!await fs.stat(path.join(store, 'history.json')).catch(() => null)) await fs.rm(store, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    });
     return { project: await this.update(id, { opened: new Date().toISOString(), removed: false }), history };
   }
 

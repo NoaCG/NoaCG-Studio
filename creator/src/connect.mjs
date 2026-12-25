@@ -13,7 +13,7 @@ export async function look(agent) {
     name: agent.name,
     version: found?.version ?? null,
     file: found?.file ?? null,
-    problem: !found ? `${agent.name} is not installed` : found.fit === 'older' ? `${agent.name} ${found.version} is too old for Creator. Update it: ${agent.update}` : null,
+    problem: !found ? `${agent.name} is not installed` : found.fit === 'older' ? `${agent.name} ${found.version} is too old for Creator. Update it in a terminal with: ${agent.update}` : found.fit === 'broken' ? `${agent.name} is on this computer, but it does not start. Run "${agent.command}" in a terminal to see why` : null,
     note: found?.fit === 'newer' ? `Version ${found.version} is newer than Creator was tried with. If something does not work, look for a new Creator.` : null,
     hasKey: hasKey(agent),
     help: found ? '' : agent.install,

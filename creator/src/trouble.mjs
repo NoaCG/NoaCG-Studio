@@ -20,6 +20,7 @@ const WORDS = [
   [OFFLINE, 'offline'],
   // Creator's own words, of src/session.mjs.
   [/ took longer than \d+ seconds/, 'slow'],
+  [/process (has )?exited with code/i, 'gone'],
   [/ stopped \((code \d+|SIG\w+|E[A-Z]+)\)/, 'gone'],
 ];
 const FULL = 'The disk of this computer is full, so nothing can be saved. Make room on it, then try again.';

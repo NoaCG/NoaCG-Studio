@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 /** Git has a history of its own, and the systems write the others by themselves. */
-const NOT_OURS = new Set(['.git', '.ds_store', 'thumbs.db', 'desktop.ini']);
+export const NOT_OURS = new Set(['.git', '.ds_store', 'thumbs.db', 'desktop.ini']);
 /** A file on its way into the project. Creator removes only those that it noted as its own. */
 const ARRIVING = '.noacg-creator-';
 /** How much disk space the undo of one project may take. */

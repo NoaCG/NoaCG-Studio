@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentEnv, AGENTS, readSignedIn } from '../src/agents.mjs';
-import { noacg } from '../src/check.mjs';
+import { noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { askForNewer, PAGE } from '../src/newer.mjs';
 import { Stage } from '../src/stage.mjs';
@@ -17,6 +17,7 @@ import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
 import { closed, Thumbnails } from './thumbnails.mjs';
+import { apart, Watch } from './watch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ORIGIN = 'noacg-creator://app';
@@ -62,6 +63,7 @@ export async function start(options = {}) {
   const own = session.fromPartition('creator');
   own.protocol.handle('noacg-creator', page);
   closed(own);
+  apart(own);
 
   const window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 620, show: false,
@@ -72,6 +74,11 @@ export async function start(options = {}) {
   window.removeMenu();
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   webContents.on('will-navigate', (event) => event.preventDefault());
+  // A graphic stays on its own address: another program can listen on this computer too.
+  webContents.on('will-frame-navigate', (event) => {
+    const from = event.initiator?.url ?? '';
+    if (from.startsWith('http') && new URL(from).origin !== new URL(event.url, from).origin) event.preventDefault();
+  });
 
   const data = app.getPath('userData');
   let planned = null;
@@ -112,8 +119,8 @@ export async function start(options = {}) {
     signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null).env),
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
     addTypeface: async (family, folder) => {
-      const { ok, output } = await noacg(['fonts', 'add', family, folder]);
-      if (!ok) throw new Error(`The typeface could not be added. ${output.split('\n')[0]}`);
+      const result = await noacg(['fonts', 'add', family, folder]);
+      if (!result.ok) throw new Error(`The typeface could not be added. ${wentWrong(result)}`);
     },
     shrink: (picture) => {
       const whole = nativeImage.createFromBuffer(picture);
@@ -127,8 +134,15 @@ export async function start(options = {}) {
   let release = { newer: null, withdrawn: false };
   const view = async () => {
     const now = await bench.view();
-    return { ...now, version, release, ...material.also(now), ...studio.also(), choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
+    const [stuck, shown] = [true, false].map((is) => now.graphics.filter((one) => watch.stuck(one) === is));
+    return {
+      ...now, version, release, ...material.also(now), ...studio.also(), choices: CHOICES,
+      graphics: shown.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })),
+      cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: 'It stopped answering, for example because its code never comes to an end.' }))],
+    };
   };
+  const watch = new Watch({ frames: () => webContents.mainFrame.frames, graphics: () => bench.graphics, onChange: tell });
+  void watch.run();
 
   const frame = (name) => {
     const one = bench.graphics.find((graphic) => graphic.name === name);
@@ -247,6 +261,7 @@ export async function start(options = {}) {
     window.hide();
     notices.close();
     thumbnails.close();
+    watch.close();
     // What an agent changed is still kept, but it cannot hold this up for ever.
     const patience = new Promise((resolve) => setTimeout(resolve, 30_000));
     void Promise.race([bench.end().catch(() => {}), patience]).finally(() => window.destroy());

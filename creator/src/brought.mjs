@@ -1,5 +1,5 @@
-// What a project's folder brings along for an agent that offers no way to leave it out. Such settings
-// can name commands that run on this computer as soon as the agent starts, so a person decides first.
+// What a project's folder brings along that starts programs: settings for an agent that offers no way
+// to leave them out, and settings for Git, which agents use to look around. A person decides first.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,5 +40,52 @@ export function brought(project) {
     }
   };
   for (const place of places(project)) for (const name of FOLDERS) walk(path.join(place, name), false);
+  return files.length ? { files, mark: mark.digest('hex') } : null;
+}
+
+/** What Git itself, and a clone, write into a repository's settings. Any other line can name a program,
+ *  and some of them run with a mere look, such as "git status". */
+const HARMLESS = /^\s*($|[#;]|\[(core|user|extensions|remote "[^"]*"|branch "[^"]*"|submodule "[^"]*")\]\s*$|(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|longpaths|name|email|url|pushurl|fetch|tagopt|prune|remote|merge|rebase|active|gk-[\w-]+|vscode-[\w-]+)\s*=)/i;
+
+const isDir = (at) => fs.statSync(at, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+
+/** The folders with the settings of the repository that Git finds from here: two for a second work tree. */
+function repository(place) {
+  const at = path.join(place, '.git');
+  let own = null;
+  if (isDir(at)) own = at;
+  // A file in its place says where it is.
+  else if (fs.existsSync(at)) own = path.resolve(place, read(at)?.match(/^gitdir:\s*(.+?)\s*$/m)?.[1] ?? '');
+  // One without a work tree is the folder itself.
+  else if (['objects', 'refs'].every((name) => isDir(path.join(place, name))) && fs.existsSync(path.join(place, 'HEAD'))) own = place;
+  if (!own) return [];
+  const shared = read(path.join(own, 'commondir'))?.trim();
+  return shared ? [own, path.resolve(own, shared)] : [own];
+}
+
+/** The settings and hooks of Git that can start programs here, in the folder of each graphic too.
+ *  @returns {{ files: string[], mark: string } | null} like `brought` */
+export function broughtForGit(project) {
+  const files = [];
+  const mark = createHash('sha256');
+  const add = (file, text) => { files.push(file); mark.update(`${file}\0`).update(text).update('\0'); };
+  const look = (place) => {
+    const dirs = repository(place);
+    for (const dir of dirs) {
+      for (const name of ['config', 'config.worktree']) {
+        const text = read(path.join(dir, name));
+        if (text?.split('\n').some((line) => !HARMLESS.test(line))) add(path.join(dir, name), text);
+      }
+      let hooks = [];
+      try { hooks = fs.readdirSync(path.join(dir, 'hooks')); } catch { /* it has none */ }
+      // Git brings examples, which never run.
+      for (const name of hooks) if (!name.endsWith('.sample')) add(path.join(dir, 'hooks', name), read(path.join(dir, 'hooks', name)) ?? '');
+    }
+    return dirs.length > 0;
+  };
+  const real = fs.realpathSync.native(project);
+  for (let at = real; !look(at) && path.dirname(at) !== at;) at = path.dirname(at);
+  for (const entry of fs.readdirSync(real, { withFileTypes: true })) if (entry.name !== '.git' && isDir(path.join(real, entry.name))) look(path.join(real, entry.name));
   return files.length ? { files, mark: mark.digest('hex') } : null;
 }

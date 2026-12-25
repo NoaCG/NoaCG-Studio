@@ -150,7 +150,7 @@ function done(entry, open, last) {
   const name = agentName(entry.agent);
   const { changed = [], untouched = [], gone = [], checks = [], titles } = entry;
   const named = (names) => listOf(names.map((one) => titleOf(one, titles)));
-  const bad = checks.filter((check) => !check.ok);
+  const bad = checks.filter((check) => !check.ok && !check.away);
   const lines = [];
   // Not while the check still runs, and an answer without a change needs it only until the next one.
   if (asksOnly(entry)) { if (last && view.state === 'idle') lines.push(did(NOTE, `${name} waits for your answer`, 'ask')); }
@@ -169,6 +169,7 @@ function done(entry, open, last) {
     if (those.length) lines.push(did(EYE, those.length === changed.length && looks.length === changed.length ? text : `${listOf(those)}: ${text[0].toLowerCase()}${text.slice(1)}`, bad));
   }
   for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), more(check.output));
+  if (checks.some(({ away }) => away)) lines.push(did(WARN, 'Not checked, because noacg.studio could not be reached'));
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
   if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
@@ -274,7 +275,7 @@ function standing() {
   const about = ends.find(({ changed = [] }) => (together ? changed.length : changed.includes(shown))) ?? ends.find(({ end }) => end === 'end_turn');
   if (!about) return [];
   if (about.end !== 'end_turn' && about.changed?.length) return ['bad', `Not finished. ${about.end === 'stopped' ? 'It was stopped' : `${agentName(about.agent)} stopped before the end`}`];
-  return about.checks?.some(({ ok, graphic }) => !ok && (together || graphic === shown)) ? ['bad', 'Done, but the check found problems'] : ['good', 'Done'];
+  return about.checks?.some(({ ok, away, graphic }) => !ok && !away && (together || graphic === shown)) ? ['bad', 'Done, but the check found problems'] : ['good', 'Done'];
 }
 function doingNow() {
   const { state, quiet, doing } = view;
@@ -726,7 +727,7 @@ function drawAgents() {
   // Without one nothing can start, so it stands on the first screen then.
   if (needed !== by('needed').contains(by('agents'))) { if (needed) by('needed').append(by('agents')); else by('heard').before(by('agents')); }
   if (fresh('settings', view.agents, needed, signing)) by('agents').replaceChildren(
-    ...(needed ? [make('h2', {}, 'Creator works with an AI agent of your own'), make('p', {}, 'Install one of these. On its page, take the one for the terminal, and come back here')] : []),
+    ...(needed ? [make('h2', {}, 'Creator works with an AI agent of your own'), view.agents.some((one) => one.help) && make('p', {}, 'Install one of these. On its page, take the one for the terminal, and come back here')] : []),
     ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', { class: !one.problem && one.signedIn === true ? 'good' : '' }, !one.problem && one.signedIn === true && icon(CHECK), signing === one.id ? GO_ON : (one.help && one.needs ? `${one.problem}. ${one.needs}` : one.problem) ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed. The first message shows whether you are signed in', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && one.signedIn !== true && signInButton(one.id))),
     ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
   );

@@ -5,6 +5,7 @@ import { firstPlay } from './frames.mjs';
 const WIDTH = 300; // twice what the page shows, for sharp screens
 const QUIET = 700; // files often change several at a time
 const SETTLED = 2500; // after this the graphic has come in
+const STUCK = 45_000; // a graphic whose code never ends gives no picture
 
 export class Thumbnails {
   #kept = new Map();
@@ -42,7 +43,14 @@ export class Thumbnails {
       const wait = one.due - Date.now();
       if (wait > 0) { await later(wait); continue; }
       one.due = null;
-      const picture = await this.#take(one).catch(() => null);
+      const taken = this.#take(one).catch(() => null);
+      const picture = await Promise.race([taken, later(STUCK).then(() => undefined)]);
+      if (picture === undefined && !this.#closed) {
+        // Its process answers nobody any more, so the next graphic gets a new one.
+        this.#window?.webContents.forcefullyCrashRenderer();
+        this.#window?.destroy();
+        this.#window = null;
+      }
       // Changed or gone in the meantime: its turn comes again, or not at all.
       if (picture && this.#kept.get(origin) === one) { one.picture = picture; this.onChange(); }
     }

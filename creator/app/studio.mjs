@@ -1,7 +1,7 @@
 // The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. Nothing is
 // asked of NoaCG Studio before the person opens the list, and nothing is added before they saw the plan.
 import path from 'node:path';
-import { noacg } from '../src/check.mjs';
+import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
 import { moved, readRundown, Studio, writeRundown } from '../src/studio.mjs';
 
@@ -48,8 +48,8 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
     const file = await where(name);
     if (!file) return false;
     // On a copy: the command also renews files of a package, and that would be a change without an undo.
-    const { ok, output } = await studio.onCopy(bench.project.folder, graphics, (folders) => command(args(file, folders)));
-    if (!ok) throw new Error(`It could not be written. ${output.split('\n')[0]}`);
+    const result = await studio.onCopy(bench.project.folder, graphics, (folders) => command(args(file, folders)));
+    if (!result.ok) throw new Error(`It could not be written. ${wentWrong(result)}`);
     return path.basename(file);
   };
   return {
