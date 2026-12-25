@@ -2438,6 +2438,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   liveDataRef.current = liveData;
   /** This page's source readers, by source id, while they run. */
   const readersRef = useRef(new Map<string, SheetReader>());
+  /** Bracket sources whose last read came before the production's data (`currentToSay`). */
+  const awaitingPick = useRef(new Set<string>());
   /** Sources the operator picked a current match on, under this page's lease, since its last read
    *  of them: that read takes the pick as new, so "None" then the held match recovers whatever the
    *  timing (control/bracketAdapter.ts `pickMarks`, #2473). */
@@ -2979,16 +2981,19 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 ? { freshen: async () => (session.data.get().optimistic ? undefined : dataSession.refresh()) }
                 : {}),
               // An open page knows the operator's current match (obs-scenes OS5b, B11, B12).
-              project: (payload, previous) =>
-                projectJson({
+              project: (payload, previous) => {
+                const current = currentToSay(!!hostedSlug, session.data.get(), sourceId, previous, freshPicks);
+                if (!current && registration.ok && registration.registration.adapter !== undefined) awaitingPick.current.add(sourceId);
+                return projectJson({
                   sourceId,
                   payload,
                   bindings: bindingsRef.current,
                   fieldsOf,
                   registration,
                   collections: collectionReads(collectionsRef.current, sourceId),
-                  current: currentToSay(!!hostedSlug, session.data.get(), sourceId, previous, freshPicks),
-                }),
+                  current,
+                });
+              },
             }),
           ] as const;
         }
@@ -3034,6 +3039,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       }
     };
   }, [readerPlan, hostedSlug, id, readerTab, session, dataSession, sourceStatus, sourceAccept, fieldsOf, freshPicks]);
+  // A read that could not say the current match, the production's data being unread, is made again
+  // once that data arrives, instead of a whole interval later (#4420).
+  useEffect(() => {
+    if (!treeRead) return;
+    for (const sourceId of awaitingPick.current) readersRef.current.get(sourceId)?.poke();
+    awaitingPick.current.clear();
+  }, [treeRead]);
   // PUBLISHED, a connection, a disconnection and a Pause reach the row at once (data-sources C2):
   // the operator door then takes the new path, the tick honours the Pause with every page closed,
   // and nothing waits for the next publish. One writer per published production, one write at a
