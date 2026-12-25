@@ -53,27 +53,28 @@ function broken(mine, main, livePaths) {
 
 // ── The routes, with the database stubbed ─────────────────────────────────────
 
-const realFetch = globalThis.fetch;
 const environment = { ...process.env };
 let routes;
 let entry;
 let reached;
 let client = 0;
 
+/** The database, answering as the entry being sent says. */
+async function database(url, init) {
+  const { pathname, search } = new URL(url instanceof Request ? url.url : url);
+  const name = /^\/rest\/v1\/(?:rpc\/)?(\w+)/.exec(pathname)?.[1] ?? /^\/storage\/v1\/(\w+)/.exec(pathname)?.[1];
+  assert.ok(String(url).startsWith(DATABASE) && name, `no request may leave the test: ${url}`);
+  const sent = init?.body ? JSON.parse(init.body) : decodeURIComponent(search);
+  reached.push({ name, sent });
+  const answer = entry.database?.[name] ?? null;
+  // A table read asks for a list; one object is a list of one.
+  const rows = !pathname.includes('/rpc/') && pathname.startsWith('/rest/') && !Array.isArray(answer) ? (answer === null ? [] : [answer]) : answer;
+  const single = new Headers(init?.headers).get('accept')?.includes('vnd.pgrst.object');
+  return Response.json(single ? answer : rows);
+}
+
 before(async () => {
   Object.assign(process.env, { SUPABASE_URL: DATABASE, SUPABASE_SECRET_KEY: 'sb_secret_test' });
-  globalThis.fetch = async (url, init) => {
-    const { pathname, search } = new URL(url instanceof Request ? url.url : url);
-    const name = /^\/rest\/v1\/(?:rpc\/)?(\w+)/.exec(pathname)?.[1] ?? /^\/storage\/v1\/(\w+)/.exec(pathname)?.[1];
-    assert.ok(String(url).startsWith(DATABASE) && name, `no request may leave the test: ${url}`);
-    const sent = init?.body ? JSON.parse(init.body) : decodeURIComponent(search);
-    reached.push({ name, sent });
-    const answer = entry.database?.[name] ?? null;
-    // A table read asks for a list; one object is a list of one.
-    const rows = !pathname.includes('/rpc/') && pathname.startsWith('/rest/') && !Array.isArray(answer) ? (answer === null ? [] : [answer]) : answer;
-    const single = new Headers(init?.headers).get('accept')?.includes('vnd.pgrst.object');
-    return Response.json(single ? answer : rows);
-  };
   const { feedNetwork } = await import('../api/_lib/feedFetch.ts');
   feedNetwork.current = {
     lookup: async () => [{ address: '93.184.215.14', family: 4 }],
@@ -86,12 +87,23 @@ before(async () => {
   };
 });
 after(() => {
-  globalThis.fetch = realFetch;
   process.env = environment;
 });
 
+/** Run `act` with `fetch` answered by `stub`, and only then: the removal proof asks the real network. */
+async function withFetch(stub, act) {
+  const real = globalThis.fetch;
+  globalThis.fetch = stub;
+  try {
+    return await act();
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+
 /** Send a recorded request to this branch's route: what is wrong with the answer, or null. */
-async function send(recorded) {
+const send = (recorded) => withFetch(database, () => answered(recorded));
+async function answered(recorded) {
   entry = recorded;
   reached = [];
   const { method, url, token, body } = recorded.request;
@@ -124,6 +136,12 @@ test('a request or answer on main is never edited, and leaves only with its proo
   assert.deepEqual(await removalProblems(newRemovals(record, main)), []);
 });
 
+test('the stubbed database is gone once a request is sent, so a removal proof reads the real network', async () => {
+  const real = globalThis.fetch;
+  await send(record.requests[0]);
+  assert.equal(globalThis.fetch, real);
+});
+
 test('every route a live page asks is here', () => {
   assert.deepEqual(paths.filter((p) => p.startsWith('/api/') && !record.requests.some((r) => pathOf(r) === p)), [], `add its requests to ${RECORD}`);
 });
@@ -137,7 +155,6 @@ test('what a page sends today is recorded', async () => {
   const { request: loadSound } = named('load a sound');
   const { request: openPackage } = named('open an OGraf package');
   const address = 'https://scores.example/live';
-  const stubbed = globalThis.fetch;
   let sent = [];
   const answers = [];
   const page = async (url, init = {}) => {
@@ -146,8 +163,7 @@ test('what a page sends today is recorded', async () => {
   };
   const sample = (key) => connect.readConnectorSample({ fetcher: page, endpoint: address, key, sourceId: key && 'scores', wait: async () => {}, now: () => 0 });
   const asked = named("read the agent's sample").request.body.asked;
-  try {
-    globalThis.fetch = page;
+  await withFetch(page, async () => {
     for (const [names, act] of [
       [["read the production's data"], () => data.fetchProductionData('key')],
       [["write the production's data"], () => data.patchProductionData('key', named("write the production's data").request.body)],
@@ -162,9 +178,7 @@ test('what a page sends today is recorded', async () => {
       await act();
       assert.deepEqual(sent, names.map((name) => named(name).request), `a page's request changed: keep the old entry in ${RECORD} and add the new one`);
     }
-  } finally {
-    globalThis.fetch = stubbed;
-  }
+  });
 });
 
 // ── Each way to break it ──────────────────────────────────────────────────────
