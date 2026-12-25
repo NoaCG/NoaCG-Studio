@@ -66,6 +66,7 @@ const FIELD_LABEL: Record<string, string> = {
   brandId: 'the brand',
   lookApplied: 'the look being on',
   ownReaderStops: 'the stopped Sheet readers',
+  feedQuietMs: 'the quiet feed warning',
 };
 
 /** Fields the merge never decides: the stamp is written fresh, and `teamId` is the server's. */
@@ -545,6 +546,12 @@ export function mergeTeamShow(
       const stops = mergeStops(b[key], o[key], t[key]);
       if (stops.length > 0) doc[key] = stops;
       else delete doc[key];
+      continue;
+    }
+    // When the feed's silence counts from: the later, whichever side's choice stands.
+    if (key === 'feedQuietSince') {
+      const since = Math.max(Number(o[key] ?? 0), Number(t[key] ?? 0));
+      if (since > 0) doc[key] = since;
       continue;
     }
     if (same(t[key], b[key]) || same(t[key], o[key])) {

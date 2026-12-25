@@ -683,3 +683,11 @@ test('two people score for one team at once: the figure pressed last stands, who
   stop();
   assert.equal(values(mergeTeamShow(base, eight, seven, AT)).home, '7');
 });
+
+test('two people choosing the quiet feed warning: the later start stands and nothing is reported; different times name it', () => {
+  const base = show([]);
+  const same = mergeTeamShow(base, show([], { feedQuietMs: 60_000, feedQuietSince: 5 }), show([], { feedQuietMs: 60_000, feedQuietSince: 9 }), AT);
+  assert.deepEqual([same.doc.feedQuietMs, same.doc.feedQuietSince, same.lost], [60_000, 9, []]);
+  const other = mergeTeamShow(base, show([], { feedQuietMs: 30_000, feedQuietSince: 5 }), show([], { feedQuietMs: 60_000, feedQuietSince: 4 }), AT);
+  assert.deepEqual([other.doc.feedQuietMs, other.lost], [60_000, ['the quiet feed warning']]);
+});
