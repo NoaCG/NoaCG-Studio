@@ -35,6 +35,7 @@ import {
   OVERFLOW_NOTE_ONE,
 } from './controlModel';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
+import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { LIVE_PRESS_PAGE_JS } from './livePress';
 import { ACTION_BUTTONS_PAGE_JS } from './actionButtons';
@@ -302,7 +303,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
      moment a cue went live would shove the field beside it sideways at the worst possible
      time. */
   .numrow .step:disabled { opacity:.4; cursor:default; }
-  /* What the pair DOES, said where the pair is (§7c's "act on air", as the production page's
+${FIELD_TABLE_PAGE_CSS}  /* What the pair DOES, said where the pair is (§7c's "act on air", as the production page's
      block kicker says it). Red, because that is the word for air on this page. */
   .field .airmark { color:var(--air); font-weight:700; letter-spacing:.06em; margin-left:6px; }
   .seg { display:inline-flex; }
@@ -636,6 +637,7 @@ function named(items, cue) {
 
 ${MATCH_CLOCK_PAGE_JS}
 ${ADJUSTED_VALUE_PAGE_JS}
+${FIELD_TABLE_PAGE_JS}
 
 // A graphic's clock on this field, the native one or a declared one (#769), whose box shows the plain
 // time of the value it holds.
@@ -2130,6 +2132,49 @@ function paintSteppers(onAir) {
   }
 }
 
+// What is typed into a cue's boxes, or emptied by Clear all: staged, on every value it holds at once.
+function stageValues(cue, values) {
+  if (!drafts[cue.id]) drafts[cue.id] = {};
+  for (var key in values) {
+    noteTyped(cue, key, values[key], cueValues(cue)[key]);
+    drafts[cue.id][key] = values[key];
+    (typedHere[cue.id] || (typedHere[cue.id] = {}))[key] = true;
+    keepTyped(cue.id, key);
+  }
+  // Live-edit the PREVIEW: editing refreshes the PVW monitor without touching air. A cue
+  // that is on both streams (the usual case after a Take) shows the staged version on PVW
+  // and the aired one on PGM — which is what makes the pair worth having.
+  if (pvwLive[cue.graphic] === cue.id) send([cueRow(cue, 'preview')]);
+}
+// CLEAR ALL empties the table of the cue in the editor, as if each cell were typed empty: it airs on
+// ⟳ TAKE or ✎ Update and never by itself. Undo brings back what is still empty.
+var undoClears = {};   // cueId -> what Clear all took away
+function clearTable(cue, g) {
+  var values = cueValues(cue);
+  var was = {}, now = {}, any = false;
+  for (var key in g.table.cleared) {
+    var value = values[key] !== undefined ? String(values[key]) : '';
+    if (value === g.table.cleared[key] || clockOn(g, key)) continue;
+    was[key] = value;
+    now[key] = g.table.cleared[key];
+    any = true;
+  }
+  if (!any) return;
+  undoClears[cue.id] = was;
+  stageValues(cue, now);
+  editorCueId = null;
+  paintEditor();
+}
+function undoClearTable(cue, g) {
+  var values = cueValues(cue);
+  var back = {};
+  for (var key in undoClears[cue.id]) if (String(values[key]) === g.table.cleared[key]) back[key] = undoClears[cue.id][key];
+  delete undoClears[cue.id];
+  stageValues(cue, back);
+  editorCueId = null;
+  paintEditor();
+}
+
 function paintEditor() {
   var wrap = document.getElementById('editor');
   var cue = cueById(selectedId);
@@ -2192,17 +2237,9 @@ function paintEditor() {
     // page used to push the whole value set on every keystroke of a live cue, so a name being
     // typed reached air letter by letter.
     var stage = function (val) {
-      if (!drafts[cue.id]) drafts[cue.id] = {};
-      noteTyped(cue, c.key, val, cueValues(cue)[c.key]);
-      drafts[cue.id][c.key] = val;
-      (typedHere[cue.id] || (typedHere[cue.id] = {}))[c.key] = true;
-      keepTyped(cue.id, c.key);
-      // Live-edit the PREVIEW: editing refreshes the PVW monitor without touching air. A cue
-      // that is on both streams (the usual case after a Take) shows the staged version on PVW
-      // and the aired one on PGM — which is what makes the pair worth having.
-      if (pvwLive[cue.graphic] === cue.id) {
-        send([cueRow(cue, 'preview')]);
-      }
+      var one = {};
+      one[c.key] = val;
+      stageValues(cue, one);
     };
     var input;
     if (c.kind === 'lines') { input = document.createElement('textarea'); }
@@ -2318,6 +2355,8 @@ function paintEditor() {
     box.appendChild(input);
     fields.appendChild(box);
   });
+  if (g) tabulateFields(fields, g.controls, g.table, function (key) { return overBoxes[key] && overBoxes[key].box; },
+    function () { clearTable(cue, g); }, undoClears[cue.id] ? function () { undoClearTable(cue, g); } : null);
   // The pairs just built have never seen the tally: paint them before they are looked at. The
   // boxes have never seen the overflow report either, for the same reason.
   paintSteppers(onAir);

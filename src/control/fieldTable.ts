@@ -141,3 +141,28 @@ export function fieldTable(fields: readonly Titled[]): FieldTable | null {
     after: alone.filter((f) => f.i > first).map((f) => f.key),
   };
 }
+
+/** What "Clear all" gives the cells of a table: a name goes empty, a score to nought, a switch off,
+ *  and a choice to its own none. What has no empty value, a colour or a choice between races, stays.
+ *  So does a cell that a button of the graphic sends as it stands: that press goes on air without an
+ *  Update, and only an Update may put an emptied cell there. */
+export function clearedCells(
+  fields: readonly Pick<FieldDescriptor, 'key' | 'kind' | 'min' | 'max' | 'options'>[],
+  table: Pick<FieldTable, 'rows'>,
+  buttons: readonly { payload?: readonly string[] }[],
+): Record<string, string> {
+  const cells = new Set(table.rows.flatMap((row) => row.cells));
+  const sent = new Set(buttons.flatMap((b) => b.payload ?? []));
+  const cleared: Record<string, string> = {};
+  for (const f of fields) {
+    if (!cells.has(f.key) || sent.has(f.key)) continue;
+    if (f.kind === 'text') cleared[f.key] = '';
+    else if (f.kind === 'number') cleared[f.key] = String(Math.min(f.max ?? 0, Math.max(f.min ?? 0, 0)));
+    else if (f.kind === 'toggle') cleared[f.key] = '0';
+    else if (f.kind === 'select') {
+      const none = f.options?.find((o) => o.value === '' || o.value.toLowerCase() === 'none');
+      if (none) cleared[f.key] = none.value;
+    }
+  }
+  return cleared;
+}
