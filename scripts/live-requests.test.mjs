@@ -1,4 +1,4 @@
-// guards: api/data/**, api/output/**, api/events.ts, api/_lib/**, src/control/**, src/backend/**, src/model/productionData.ts, scripts/live-requests.json, scripts/live-paths.json, scripts/live-paths.mjs, scripts/cleanup-proof.mjs, vercel.json
+// guards: api/data/**, api/output/**, api/me/**, api/events.ts, api/_lib/**, src/control/**, src/backend/**, src/model/productionData.ts, scripts/live-requests.json, scripts/live-tool-requests.json, scripts/live-paths.json, scripts/live-paths.mjs, scripts/cleanup-proof.mjs, vercel.json
 //
 // THE REQUESTS AN OPEN PAGE SENDS ARE ANSWERED AS BEFORE (#756; docs/work-specs/live-safe-migrations/
 // spec.md L11 and AC-14).
@@ -17,6 +17,11 @@
 // TO REMOVE A REQUEST: stop sending it, land that, wait 14 days, then move it to `removed` as
 // `{ "path": "<its name>", "unusedSince": "<commit on main>" }`. The build asks the same proof as for a
 // path (scripts/live-paths.mjs). When its whole path is removed there, the entry just goes.
+//
+// THE INSTALLED COMMAND LINE TOOL (#4435) asks `/api/me` the same way, from any version ever released.
+// scripts/live-tool-requests.json has each request the released versions send, by the versions that send
+// it. Nothing tells us which versions are still installed, so those entries never leave.
+// cli/test/live-requests.test.mjs refuses a request of today's tool that is not in it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
@@ -25,8 +30,13 @@ import './lib/tsResolve.mjs';
 import { mainRecord, newRemovals, readPathRecord, removalProblems } from './live-paths.mjs';
 
 const RECORD = 'scripts/live-requests.json';
+const TOOL_RECORD = 'scripts/live-tool-requests.json';
+const KEY = '55555555-5555-4555-8555-555555555555';
 const EMPTY = { requests: [], removed: [] };
 const record = JSON.parse(readFileSync(RECORD, 'utf8'));
+const tool = JSON.parse(readFileSync(TOOL_RECORD, 'utf8'));
+/** The tool's requests, each with the account they share and a key allowed what that version's login asks for. */
+const toolRequests = tool.requests.map(({ scopes, ...r }) => ({ ...r, database: { ...tool.database, agent_key_resolve: { id: KEY, user_id: tool.database.users.id, scopes }, ...r.database } }));
 const SITE = 'https://noacg.test';
 const DATABASE = 'http://127.0.0.1:9';
 const paths = readPathRecord().paths;
@@ -51,6 +61,9 @@ function broken(mine, main, livePaths) {
     .map((r) => r.name);
 }
 
+/** The same for the tool, whose entries never leave. */
+const brokenTool = (mine, main) => broken({ requests: mine.requests, removed: [] }, main, main.requests.map(pathOf));
+
 // ── The routes, with the database stubbed ─────────────────────────────────────
 
 const environment = { ...process.env };
@@ -61,12 +74,15 @@ let client = 0;
 
 /** The database, answering as the entry being sent says. */
 async function database(url, init) {
-  const { pathname, search } = new URL(url instanceof Request ? url.url : url);
-  const name = /^\/rest\/v1\/(?:rpc\/)?(\w+)/.exec(pathname)?.[1] ?? /^\/storage\/v1\/(\w+)/.exec(pathname)?.[1];
+  const { pathname, search, searchParams } = new URL(url instanceof Request ? url.url : url);
+  const name = /^\/rest\/v1\/(?:rpc\/)?(\w+)/.exec(pathname)?.[1] ?? /^\/(?:storage|auth)\/v1\/(?:admin\/|object\/(?=list|info))?(\w+)/.exec(pathname)?.[1];
   assert.ok(String(url).startsWith(DATABASE) && name, `no request may leave the test: ${url}`);
-  const sent = init?.body ? JSON.parse(init.body) : decodeURIComponent(search);
-  reached.push({ name, sent });
-  const answer = entry.database?.[name] ?? null;
+  reached.push({ name, sent: decodeURIComponent(search) });
+  if (typeof init?.body === 'string') reached.push({ name, sent: JSON.parse(init.body) });
+  const known = entry.database?.[name] ?? null;
+  // Of a list of rows, those the request asks for, by the columns the entry gives them.
+  const asked = [...searchParams].filter(([, v]) => v.startsWith('eq.'));
+  const answer = Array.isArray(known) ? known.filter((row) => asked.every(([column, v]) => row?.[column] === undefined || String(row[column]) === v.slice(3))) : known;
   // A table read asks for a list; one object is a list of one.
   const rows = !pathname.includes('/rpc/') && pathname.startsWith('/rest/') && !Array.isArray(answer) ? (answer === null ? [] : [answer]) : answer;
   const single = new Headers(init?.headers).get('accept')?.includes('vnd.pgrst.object');
@@ -84,6 +100,7 @@ before(async () => {
     '/api/data/': (await import('../api/data/[...path].ts')).default,
     '/api/output/assets': (await import('../api/output/assets.ts')).default,
     '/api/events': (await import('../api/events.ts')).default,
+    '/api/me/': (await import('../api/me/[...path].ts')).default,
   };
 });
 after(() => {
@@ -106,13 +123,14 @@ const send = (recorded) => withFetch(database, () => answered(recorded));
 async function answered(recorded) {
   entry = recorded;
   reached = [];
-  const { method, url, token, body } = recorded.request;
+  const { method, url, token, headers, body } = recorded.request;
+  const file = body?.bytes && new Uint8Array(body.bytes);
   const route = Object.entries(routes).find(([path]) => url.startsWith(path))?.[1];
   assert.ok(route, `this test does not run the route of ${url}: add it to \`routes\``);
   const response = await route.fetch(new Request(SITE + url, {
     method,
-    headers: { 'x-forwarded-for': `203.0.113.${++client}`, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
-    body: body && JSON.stringify(body),
+    headers: { 'x-forwarded-for': `203.0.113.${++client}`, ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': file ? 'application/octet-stream' : 'application/json' } : {}) },
+    body: file || (body && JSON.stringify(body)),
   }));
   const text = await response.text();
   if (response.status !== recorded.answer.status) return `it answers ${response.status}, not ${recorded.answer.status}: ${text}`;
@@ -126,14 +144,15 @@ async function answered(recorded) {
   return null;
 }
 
-test('this branch answers every request an open page may send as it was answered before', async () => {
-  for (const recorded of record.requests) assert.equal(await send(recorded), null, `${recorded.name} (${recorded.request.method} ${recorded.request.url})`);
+test('this branch answers every request an open page or an installed tool may send as it was answered before', async () => {
+  for (const recorded of [...record.requests, ...toolRequests]) assert.equal(await send(recorded), null, `${recorded.name} (${recorded.request.method} ${recorded.request.url})`);
 });
 
 test('a request or answer on main is never edited, and leaves only with its proof', async () => {
   const main = mainRecord(RECORD, EMPTY);
   assert.deepEqual(broken(record, main, paths), [], `${RECORD} edits or lacks what main records: add a new entry, or see the top of this file to remove one`);
   assert.deepEqual(await removalProblems(newRemovals(record, main)), []);
+  assert.deepEqual(brokenTool(tool, mainRecord(TOOL_RECORD, EMPTY)), [], `${TOOL_RECORD} edits or lacks what main records: an installed tool still sends it, so add a new entry`);
 });
 
 test('the stubbed database is gone once a request is sent, so a removal proof reads the real network', async () => {
@@ -188,6 +207,8 @@ test('a route that refuses, drops or renames is caught', async () => {
   assert.match(await send({ ...patch, request: { ...patch.request, method: 'PUT' } }), /answers 405, not 200/);
   assert.match(await send({ ...patch, answer: { status: 200, body: { tree: {} } } }), /the answer\.tree changed/);
   assert.match(await send({ ...patch, reaches: { control_data_patch: { p_other: 1 } } }), /control_data_patch is no longer given/);
+  const save = toolRequests.find((r) => r.name === 'save graphics');
+  assert.match(await send({ ...save, request: { ...save.request, headers: {} } }), /answers 400, not 201/);
 });
 
 test('an entry edited or dropped is refused, unless it is declared or its path is gone', () => {
@@ -198,4 +219,5 @@ test('an entry edited or dropped is refused, unless it is declared or its path i
   assert.deepEqual(broken({ ...record, requests: [{ ...first, database: {} }, ...rest] }, record, paths), []);
   assert.deepEqual(broken({ requests: rest, removed: [{ path: first.name, unusedSince: 'abc1234' }] }, record, paths), []);
   assert.deepEqual(broken({ ...record, requests: rest }, record, paths.filter((p) => p !== pathOf(first))), []);
+  assert.deepEqual(brokenTool({ requests: tool.requests.slice(1), removed: [{ path: tool.requests[0].name }] }, tool), [tool.requests[0].name]);
 });
