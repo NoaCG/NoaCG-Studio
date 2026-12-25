@@ -18,7 +18,7 @@ export interface ParsedArgs {
 }
 
 /** Flags that take no value, so a package named after one stays a package. */
-const SWITCHES = new Set(['plan', 'update', 'again', 'panel']);
+const SWITCHES = new Set(['plan', 'update', 'again', 'panel', 'on-air']);
 
 /** A small, predictable parser: long flags only, repeatable keys, `--` ends flags. */
 export function parseArgs(argv: string[]): ParsedArgs {

@@ -12,6 +12,28 @@ internal names.
 
 ## Unreleased
 
+## 0.19.0 - 2026-12-25
+
+This version lets your agent operate a show that is on air, once you allow it.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+- Open the published production in NoaCG, ask your agent to operate it on air, read what the page says and
+  press Allow on air. Keep that tab open.
+
+What is new:
+
+- **Your agent can operate a published production.** `noacg operate ask "<name>" --on-air` asks for it. After
+  you allow it once, the agent takes, changes and removes graphics that viewers see, without asking each time.
+  It can make mistakes. Stop agent is always on the page, and Setup, Agents lists every press.
+- **It plays graphics only.** Clips, lights and other devices are refused on air, as in a rehearsal.
+- **It says when something is wrong.** `noacg operate` tells when the page has lost its connection, when no
+  output is open, and when somebody else has changed a graphic since it last looked. A press that did not
+  arrive in time is given up, and the answer says so.
+- **A rehearsal stays a rehearsal.** Publishing the production ends it, and nothing pressed for a rehearsal ever goes on air.
+  An older version of this tool can only rehearse.
+
 ## 0.18.1 - 2026-12-25
 
 This version is about watching a graphic while your agent makes it: nothing is saved until you

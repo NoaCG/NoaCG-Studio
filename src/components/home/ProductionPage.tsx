@@ -378,6 +378,7 @@ import { PracticeBand, PracticeList } from './PracticePage';
 import { createPracticeStart } from '../../control/practiceStart';
 import { usePageTitle } from '../../app/pageTitle';
 import { AgentBar, AgentRecordDialog, useAgentPass } from './AgentBar';
+import { allOutTargets } from '../../control/allOut';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
 import { declaredForeign, graphicControls, panelGraphic, runCapability, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
@@ -675,6 +676,7 @@ const GRAPHIC_VERB_IO: GraphicVerbIo = {
   stopGeneration: sendStopGeneration,
   stopSending,
   sendsInOrder,
+  sentHere,
   graphicLog: async (slug, graphic) => (await readControlLog(slug, { after: null, graphic }))?.rows ?? null,
   setTimeout: (run, ms) => setTimeout(run, ms),
   clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
@@ -4014,12 +4016,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // hears that part directly; it publishes only when a key would show a difference.
   const panel = usePanelAnswer({ slug: operate ? null : hostedSlug, where: 'production', label: dock ? 'Live dock' : 'Production page', runs: PRODUCTION_PANEL_VERBS, auto: true });
   const [panelOpen, setPanelOpen] = useState(false);
-  // An agent rehearses this production (home/AgentBar.tsx): fed below, as the panel is.
+  // An agent operates this production (home/AgentBar.tsx): fed below, as the panel is.
   const agentPass = useAgentPass({
     production: id,
-    enabled: !!show && !dock && !operate && !hostedSlug && backendConfigured && authStatus === 'signed-in',
+    air: !!hostedSlug,
+    // A page that practises answers no pass for air.
+    enabled: !!show && !dock && !operate && backendConfigured && authStatus === 'signed-in' && !(practised !== null && !!hostedSlug),
     looks: !sub,
   });
+  /** This page has read what is on air and hears every change; true while unpublished. */
+  const airKnown = useRef(true);
+  /** A press of this page, or a folder's, is still on its way. */
+  const peopleSending = useRef(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const audienceInbox = useAudienceInbox(show, sub === 'audience');
   // While answering, the panel also hears the timing part, after the whole fold: a reading moves
@@ -5780,6 +5788,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   });
   // What an agent's press may touch: graphics, by the verbs themselves, and never a dispatch that also
   // reaches the Bridge or a device (control/agentOperate.ts). Air is the session's, read at the press.
+  airKnown.current = !hostedSlug || (liveRecovered && follow?.status === 'SUBSCRIBED' && !offline && !resolveWaiting);
+  peopleSending.current = sendingNow > 0 || pressesUnsent > 0 || sendingFolders.size > 0 || clearing;
   agentPass.feed(() => ({
     published: !!verbSender.current?.published,
     cues: cuesRef.current,
@@ -5796,7 +5806,26 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     offer: panelOffer(),
     allOutKeeps: sceneGraphicNames(show),
+    movedBy: verbs.movedBy,
     verbs,
+    ...(hostedSlug
+      ? {
+          air: {
+            known: () => airKnown.current,
+            output: () => usableOutputRef.current,
+            sending: () => stillSendingCount() > 0 || peopleSending.current,
+            stops: sendStopGeneration,
+            allOut: () =>
+              allOutTargets({
+                local: Object.entries(session.air.get().liveCue).flatMap(([g, cue]) => (cue ? [g] : [])),
+                heads: headsSay(hostedSlug),
+                all: show.graphics.map((g) => g.name),
+                published: true,
+                keep: sceneGraphicNames(show),
+              }),
+          },
+        }
+      : {}),
     ...practiceDoor(practiceProof(), practiceWays),
   }));
 
@@ -6225,7 +6254,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         sendingFolders.size > 0 ||
         clearing ||
         pressesUnsettled(dockPresses.get().values()),
-      airRead: !hostedSlug || (liveRecovered && follow?.status === 'SUBSCRIBED' && !offline && !resolveWaiting),
+      airRead: airKnown.current,
       linksRead: !hostedSlug || livePresence.status === 'joined',
       links: dockLinks,
       unlisted: !!dockSwitch?.choices && !dockSwitch.choices.some((c) => c.id === id),

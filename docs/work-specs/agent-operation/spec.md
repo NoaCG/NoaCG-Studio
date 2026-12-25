@@ -123,7 +123,7 @@ Everything below is a derived choice.
   reload too. Any other full production page shows the line with Stop. When the tab is gone the agent is refused `no-page`, and
   a person stops it and allows it again where they are. The Live dock, control links and outputs show nothing of it.
 - **R23, two at once.** While a press of a person on that page, or a folder, is still being sent, an agent's press waits up to 2
-  seconds and is then refused, except all-out: on a slow link it would end the person's press and then be given up itself. `next` and a
+  seconds and is then refused, also when the person pressed All out or stopped sending meanwhile, except all-out: on a slow link it would end the person's press and then be given up itself. `next` and a
   graphic's controls are refused when somebody else has moved that graphic (Take, Next, a control, Out) since the agent read
   it, so two people never turn two pages where one was meant. Between pages the server's order decides, and the press it
   refuses as overtaken is told so.
@@ -242,6 +242,17 @@ An agent that knows only the shipped guide runs a published test show of at leas
 local copy. Every press is what was asked; it says rightly what is on air; Stop holds. Before the page part lands.
 
 ## Phase notes
+
+First published show by an agent that knew only the shipped guide, 25 December 2026, on a local copy with an output page
+open: 12 cues, a match, a quiz, a clock and a ticker. The output showed what was asked each time. The person took a cue meanwhile, which
+the agent saw and reported, and the page's network was gone for 12 seconds, after which its press ran once. Asked to go on, it was
+stopped in the middle: nothing more aired, and it said what was up and what was not done.
+
+Second opinion on the page part, 25 December 2026: agree with corrections, all made. A press that waited for a person's could go up
+after their All out (R23). A Next straight after the agent's own Take accused somebody of moving the graphic. A press given up is now
+called the agent's. An all-out of very many graphics keeps the page's pace. A Take over a dead link and a person's Take still being
+sent are in the browser test; that a control's shared value goes no further is in `scripts/graphic-verbs.test.mjs` and
+`scripts/production-data-session.test.mjs`.
 
 Second opinion on the rules on air before building, 25 December 2026: agree with corrections. Taken in: shared values
 end with the press (R20), no take-over (R22), a person's press still being sent (R23), the publication itself (R15), PROGRAM
