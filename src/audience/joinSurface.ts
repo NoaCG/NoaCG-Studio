@@ -37,7 +37,7 @@ export interface JoinSurfaceClient {
 /** How often a phone asks, in ms: the one place to change it. Phones are most of a show's requests
  *  (docs/CLOUD_PLAYOUT.md, "Concurrency budget"), so `idle` decides how many shows fit at once. */
 export const JOIN_POLL = {
-  /** While a question is live, and until a first read has arrived. */
+  /** While a question is live, until a first read has arrived, and for a few tries after one failed. */
   live: 5_000,
   /** While none is: a new question reaches a phone up to this late. */
   idle: 20_000,
@@ -264,8 +264,9 @@ export function mountJoinSurface(
   let timer = 0;
   // When the last read that showed a live question arrived.
   let liveAt = -Infinity;
-  // Whether any read has arrived.
+  // Whether any read has arrived, and how many have failed since the last that did.
   let answered = false;
+  let failedReads = 0;
   // What the last read gave, as text (`load`).
   let read = '';
   // The cards a viewer types into, each made once and kept across renders (`settle`), so a re-read
@@ -705,6 +706,7 @@ export function mountJoinSurface(
       const text = JSON.stringify(next);
       const before = pace();
       answered = true;
+      failedReads = 0;
       if (next.state.round) liveAt = Date.now();
       // A question just found: the wait already running may be the long one.
       if (pace() < before) schedule();
@@ -715,6 +717,8 @@ export function mountJoinSurface(
       if (stale) note = null;
       if (!same || stale) render();
     } catch {
+      failedReads += 1;
+      if (failedReads === 1) schedule();
       // A failed poll is not an event a viewer needs told about: the next one is seconds
       // away, and the page keeps showing the last thing that was true. Before there is one, it
       // says the page is closed and updates by itself.
@@ -780,7 +784,11 @@ export function mountJoinSurface(
     render();
   };
 
-  const pace = (): number => (!answered || Date.now() - liveAt < JOIN_POLL.afterLive ? JOIN_POLL.live : JOIN_POLL.idle);
+  // A phone out of a pocket often asks before its Wi-Fi is back, so a failed read is tried again
+  // soon. Three times only (a wait is chosen before its read has answered, so the count lags one):
+  // a server that is failing must not get four times the requests.
+  const pace = (): number =>
+    !answered || view?.state.round || (failedReads > 0 && failedReads < 3) || Date.now() - liveAt < JOIN_POLL.afterLive ? JOIN_POLL.live : JOIN_POLL.idle;
 
   const schedule = () => {
     if (!polling || destroyed) return;

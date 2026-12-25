@@ -1733,6 +1733,35 @@ test('a waiting phone asks less often, and keeps the live pace for a while after
   await expect(phone.locator('#join .nj-opt')).toHaveCount(2);
 });
 
+test('a waiting phone whose read failed tries again soon, three times, then asks at its slow pace', async ({ page }) => {
+  await page.clock.install();
+  await phonePage(page);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
+  await page.evaluate(async () => {
+    const { mountJoinSurface } = await __noacgImport('/src/audience/joinSurface.ts');
+    const w = window as unknown as { __reads: number; __down: boolean };
+    w.__reads = 0;
+    w.__down = false;
+    const view = { productionName: 'Show', state: { open: false, mode: 'waiting', round: null, prompt: '' }, brand: null, mine: [], myVote: null };
+    const refuse = async () => ({ ok: false });
+    mountJoinSurface(document.getElementById('join')!, { load: async () => { w.__reads += 1; if (w.__down) throw new Error('offline'); return view; }, submit: refuse, vote: refuse });
+  });
+  const reads = () => page.evaluate(() => (window as unknown as { __reads: number }).__reads);
+  await expect.poll(reads).toBe(1);
+  await page.clock.runFor(6_000);
+  await expect.poll(reads).toBe(2);
+  await page.evaluate(() => { (window as unknown as { __down: boolean }).__down = true; });
+  // The phone comes back with no network: that read, then three more within 5 seconds of each other.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(reads).toBe(3);
+  await page.clock.runFor(17_000);
+  await expect.poll(reads).toBe(6);
+  await page.clock.runFor(10_000);
+  expect(await reads()).toBe(6);
+  await page.clock.runFor(12_500);
+  await expect.poll(reads).toBe(7);
+});
+
 test('unpublished, Interaction offers Publish where phones would join and publishes nothing by itself (AC-8)', async ({ page }) => {
   await bootstrapGraphic(page, { name: 'House Q&A' });
   const showId = await productionFor(page, 'Rehearsal');
