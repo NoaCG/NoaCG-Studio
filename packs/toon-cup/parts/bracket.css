@@ -1,0 +1,26 @@
+.title { position: absolute; left: 380px; right: 380px; top: 0; padding: 48px 20px 40px; text-align: center; }
+#wires { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#wires path { fill: none; stroke-linejoin: round; }
+.node { position: absolute; }
+.node .tag { position: absolute; left: 10px; right: 10px; bottom: 100%; margin: 0; padding-bottom: 12px; font-size: 32px; color: #cdc5ff; }
+.node.up .tag { bottom: auto; top: 100%; padding: 14px 0 0; }
+.node.final .tag { font-size: 54px; color: var(--accent); text-align: center; }
+.node.now .tag { color: #ffffff; }
+.node .plate { overflow: hidden; }
+.seat { height: 78px; display: flex; align-items: center; }
+.seat + .seat { border-top: 7px solid var(--ink); }
+.final .seat { height: 112px; }
+.seat .token { width: 60px; height: 60px; border-width: 5px; margin: 0 14px 0 14px; }
+.final .seat .token { width: 88px; height: 88px; }
+.seat .name { flex: 1 1 0; min-width: 0; }
+.seat .pts { flex: none; width: 72px; text-align: center; font-size: 58px; }
+.final .seat .pts { width: 100px; font-size: 88px; }
+.seat.lost { color: #a297ea; }
+.seat.lost .token { opacity: 0.55; }
+.node.now .plate { background: #ffffff; }
+.node.now .seat { color: var(--ink); }
+#crew .toon { width: 350px; height: 400px; top: 640px; }
+#crew .one { left: 600px; }
+#crew .two { left: 785px; top: 672px; }
+#crew .three { left: 970px; }
+#crew .hero { width: 438px; height: 500px; left: 741px; top: 556px; }
