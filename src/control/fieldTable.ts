@@ -50,7 +50,11 @@ interface Read {
   sure: boolean;
 }
 
-const upper = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+/** Only where it is the same letter still: "ß" and "ı" have no capital that reads back. */
+const upper = (text: string): string => {
+  const capital = text.charAt(0).toUpperCase();
+  return capital.toLowerCase() === text.charAt(0) ? capital + text.slice(1) : text;
+};
 
 function readTitle({ key, label }: Titled): Read | null {
   let title = label.trim().replace(/\s+/g, ' ');

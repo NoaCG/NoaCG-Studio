@@ -105,12 +105,34 @@ test('a title on two rows and a cell whose formula failed keep what the field ha
   const { rows, keys } = tableSheet(all, { f1: 'Serral', f4: 'Classic' });
   const twice = sheetContent('values', [...rows.slice(0, 2), rows[1], ...rows.slice(2)]);
   assert.ok(!(`values.${keys.f1}` in twice.leaves));
-  assert.match(twice.problems.join(), /is on rows 2 and 3, so it keeps its value/);
+  assert.match(twice.problems.join(), /Upper Player is in B2 and B3, so it keeps its value/);
   const failed = sheetContent('values', rows.map((r, i) => (i === 2 ? [r[0], '', ...r.slice(2)] : r)), [{ row: 2, col: 1, text: '#REF!', fills: 'self' }]);
   assert.ok(!(`values.${keys.f4}` in failed.leaves));
   assert.deepEqual(failed.held, [`values.${keys.f4}`]);
   assert.equal(failed.leaves[`values.${keys.f1}`], 'Serral');
   assert.equal(failed.problems.length, 1);
+});
+
+test('titles in any language reach their fields, and never the column beside', () => {
+  for (const [row, one, two] of [['Игрок', 'имя', 'счёт'], ['選手', '名前', '得点'], ['Ottelu', 'sää', 'sä'], ['Spiel', 'ßa', 'sa'], ['खिलाड़ी', 'नाम', 'अंक']]) {
+    const all = fields([1, 2, 3].flatMap((n) => [one, two].map((what) => `${row} ${n}: ${what}`)));
+    const { rows, keys } = tableSheet(all, Object.fromEntries(all.map((f) => [f.key, f.key])));
+    const matched = (sheet) => proposeMapping(all, offeredValues('s', 'values', sheetContent('values', sheet), 'sheet'), {}, () => false);
+    for (const m of matched(rows)) assert.equal(m.path, `sheet.s.values.${keys[m.fieldId]}`, m.label);
+    const without = matched(rows.map((r) => r.slice(0, 2)));
+    assert.deepEqual(without.map((m) => m.status), all.map((_, i) => (i % 2 ? 'unmatched' : 'name')), `${row}: a column taken away`);
+  }
+});
+
+test('a remark on one column only would be lost in the table, so the graphic keeps the data template', () => {
+  const all = fields([1, 2, 3].flatMap((n) => [`P ${n}: name`, `P ${n}: score (0-3)`]));
+  assert.equal(fieldTable(all).rows.length, 3, 'the boxes are a table still');
+  assert.equal(dataSheetRows(all, {})[0][0], 'Field ID');
+});
+
+test('a second table whose first cell was lost is not read under the headings of the first', () => {
+  const sheet = [['NoaCG table', 'Name', 'Score'], ['F 1', 'Z', '5'], ['', '', 'a note'], ['F 2', 'Y', '4'], [], ['', 'Score', 'Name'], ['F 3', '3', 'X']];
+  assert.deepEqual(sheetContent('values', sheet).leaves, { 'values.f 1 name': 'Z', 'values.f 1 score': '5', 'values.f 2 name': 'Y', 'values.f 2 score': '4' });
 });
 
 test('a graphic without such titles keeps the data template, and an ordinary sheet its reading', () => {

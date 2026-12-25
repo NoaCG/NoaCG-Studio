@@ -24,7 +24,8 @@ export interface GraphicDataSheet {
   shape: SheetShape;
   rows: string[][];
   follows: SheetFollows[];
-  /** The titles of the fields the sheet does not carry: a picture, or what stands beside a list. */
+  /** The titles of the fields the sheet does not carry: a picture, what stands beside a list, or a
+   *  title that two fields have. */
   left: string[];
 }
 
@@ -98,6 +99,8 @@ export async function checkGraphicSheet(template: SpxTemplate, from: string | Sh
     const options = byKey.get(m.fieldId)!.options?.map((o) => o.value);
     return [{ ...field, value, problem: `it cannot hold "${text}"${options ? `; it takes ${options.join(', ')}` : ''}` }];
   });
-  const expected = graphicDataSheet(template).follows;
+  // Counted from the graphic, never from what matches: a title no sheet can give back is missing too.
+  const sheet = graphicDataSheet(template);
+  const expected = sheet.shape === 'values' ? scalarFields({ type: template.type, template }, fields).map((d) => ({ field: d.key, label: d.label })) : sheet.follows;
   return { ok: true, shape, fields: followed, missing: expected.filter((e) => !followed.some((f) => f.field === e.field)).map((e) => e.label), problems: content.problems };
 }
