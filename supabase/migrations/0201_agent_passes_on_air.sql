@@ -147,8 +147,11 @@ $$;
 
 -- ── The page's side ──────────────────────────────────────────────────────────────────────────────
 
+-- `_as` decides and the two that a page calls word the answer.
+
+-- The open ask or pass this person may see here, of the kind asked for.
 create or replace function public.agent_look_as(p_production uuid, p_air boolean)
-returns jsonb language plpgsql security definer set search_path = '' as $$
+returns public.agent_passes language plpgsql security definer set search_path = '' as $$
 declare
   v public.agent_passes;
 begin
@@ -157,49 +160,57 @@ begin
   if not public.agent_production_open_to(p_production, (select auth.uid())) then return null; end if;
   v := public.agent_pass_held(p_production, null);
   if v.id is null or p_air <> (v.publication is not null) then return null; end if;
-  return jsonb_build_object('id', v.id, 'agent', v.agent, 'mine', v.user_id = (select auth.uid()), 'allowed', v.allowed_at is not null,
-    'page', v.page_id, 'answered', coalesce(v.page_seen_at >= now() - interval '15 seconds', false));
+  return v;
 end;
 $$;
 
 create or replace function public.agent_pass_look(p_production uuid)
 returns jsonb language sql security definer set search_path = '' as $$
-  select public.agent_look_as(p_production, false);
+  select case when v.id is not null then
+    jsonb_build_object('id', v.id, 'agent', v.agent, 'mine', v.user_id = (select auth.uid()), 'allowed', v.allowed_at is not null,
+      'page', v.page_id, 'answered', coalesce(v.page_seen_at >= now() - interval '15 seconds', false)) end
+    from public.agent_look_as(p_production, false) v;
 $$;
 create or replace function public.agent_air_look(p_production uuid)
 returns jsonb language sql security definer set search_path = '' as $$
-  select public.agent_look_as(p_production, true);
+  select case when v.id is not null then
+    jsonb_build_object('id', v.id, 'agent', v.agent, 'mine', v.user_id = (select auth.uid()), 'allowed', v.allowed_at is not null,
+      'page', v.page_id, 'answered', coalesce(v.page_seen_at >= now() - interval '15 seconds', false)) end
+    from public.agent_look_as(p_production, true) v;
 $$;
 
+-- Null when it is allowed, else the refusal.
 create or replace function public.agent_allow_as(p_pass uuid, p_page text, p_air boolean)
-returns jsonb language plpgsql security definer set search_path = '' as $$
+returns text language plpgsql security definer set search_path = '' as $$
 declare
   v public.agent_passes;
 begin
   if coalesce(p_page, '') !~ '^[a-z0-9]{16}$' then raise exception 'not a page' using errcode = '22023'; end if;
-  if public.is_suspended() then return jsonb_build_object('refused', 'gone'); end if;
+  if public.is_suspended() then return 'gone'; end if;
   select * into v from public.agent_passes a where a.id = p_pass;
   if v.id is null or not public.agent_production_open_to(v.production_id, (select auth.uid())) then
-    return jsonb_build_object('refused', 'gone');
+    return 'gone';
   end if;
   v := public.agent_pass_held(v.production_id, null);
   -- The ask that was shown, never one that took its place.
-  if v.id is distinct from p_pass or p_air <> (v.publication is not null) then return jsonb_build_object('refused', 'gone'); end if;
+  if v.id is distinct from p_pass or p_air <> (v.publication is not null) then return 'gone'; end if;
   if v.allowed_at is null then
     update public.agent_passes a set allowed_at = now(), allowed_by = (select auth.uid()), page_id = p_page, page_seen_at = now()
      where a.id = p_pass;
   end if;
-  return jsonb_build_object('allowed', true);
+  return null;
 end;
 $$;
 
 create or replace function public.agent_pass_allow(p_pass uuid, p_page text)
 returns jsonb language sql security definer set search_path = '' as $$
-  select public.agent_allow_as(p_pass, p_page, false);
+  select case when r is null then jsonb_build_object('allowed', true) else jsonb_build_object('refused', r) end
+    from public.agent_allow_as(p_pass, p_page, false) r;
 $$;
 create or replace function public.agent_air_allow(p_pass uuid, p_page text)
 returns jsonb language sql security definer set search_path = '' as $$
-  select public.agent_allow_as(p_pass, p_page, true);
+  select case when r is null then jsonb_build_object('allowed', true) else jsonb_build_object('refused', r) end
+    from public.agent_allow_as(p_pass, p_page, true) r;
 $$;
 
 create or replace function public.agent_pass_beat(p_pass uuid, p_page text, p_had integer, p_state jsonb, p_result jsonb)
