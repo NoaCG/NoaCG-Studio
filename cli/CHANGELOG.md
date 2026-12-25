@@ -12,6 +12,14 @@ internal names.
 
 ## Unreleased
 
+- When you ask to watch a graphic being made, your agent no longer saves it to your library on its
+  own. It says the graphic is ready and offers to save, so you can still move it, recolour it or
+  ask for a change first. A request that asks for the save is still saved at once, and so is a graphic
+  you did not ask to watch.
+- Your agent now tells you when the NoaCG plugin you have installed is an old one, with the command
+  that updates it. A plugin does not update itself unless you turn that on, and until now
+  `noacg doctor` said so only to the agent. Versions 0.12.4 and older have no live preview at all.
+
 ## 0.17.0 - 2026-12-25
 
 This version makes an agent's rehearsal of your show easier to trust: it reads what is on screen

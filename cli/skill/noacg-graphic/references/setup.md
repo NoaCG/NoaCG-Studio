@@ -23,6 +23,12 @@ changed graphic needs the CLI.
    naming what failed and the fix; for no browser, install system Chrome or Edge, or name a
    supported Chromium executable in `NOACG_BROWSER`. No browser is bundled. If it still fails,
    tell the user that line and stop.
+   A `skill plugin` or `mcp plugin` line means the installed NoaCG plugin is older than the newest
+   one, so these instructions are too. Tell the user once: "Your NoaCG plugin is <old>, the newest
+   is <new>. Update it with: <the command doctor printed>, then start a new session." In Claude
+   Code, add that `/plugin`, **Marketplaces**, `noacg-studio`, **Enable auto-update** keeps it
+   current. Run the update yourself only if they ask, and finish this graphic with the version you
+   have: the new one loads in the next session.
 4. Commands use https://noacg.studio by default. For a self-hosted deployment, explicitly set
    `NOACG_URL` to its origin and rerun doctor. Its `/bridge` page must serve the existing CLI
    protocol. Reachability or protocol failures are setup failures, not a validated graphic.
