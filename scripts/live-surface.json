@@ -101,6 +101,7 @@
     "team_designs_put",
     "team_designs_read",
     "team_designs_state",
+    "team_overview",
     "team_production_changes",
     "team_production_patch",
     "team_production_patch_v2",
