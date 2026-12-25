@@ -14,11 +14,13 @@
 // The bar behind each row is drawn as a WASH across the row rather than as a track beside the
 // label, because in a column this narrow a bar and a figure cannot both have the width they
 // need: the row itself becomes the bar, and the figure stays pinned at the rail's edge.
+// The figures are shares, so the wash runs to its share of 100, not of the leading district.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { ONE_LINE_TRIM_CSS } from '../shared/revealMask';
 import { seatBarsRuntimeJs } from './dataRuntimes';
+import { RESULTS_RAIL_WORDS } from './boardWords';
 import { defineInfographicVariant } from './shared';
 
 // One line per district, in the order the desk wants them read. The runtime keeps that order.
@@ -260,7 +262,8 @@ ${ONE_LINE_TRIM_CSS}
       ],
 
       numberStyle: true,
-      runtimeExtraJs: seatBarsRuntimeJs(),
+      words: RESULTS_RAIL_WORDS,
+      runtimeExtraJs: seatBarsRuntimeJs(100),
     };
   },
 );

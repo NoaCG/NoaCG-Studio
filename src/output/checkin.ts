@@ -29,6 +29,7 @@
 // Pure: the host, the timers and the calls come in through arguments (scripts/output-checkin.test.mjs).
 // Old CEF: CasparCG 2.3 runs this in Chromium 71, which has no crypto.randomUUID.
 import { hostEngine } from '../control/livePath';
+import { isOgrafInstance } from '../control/ografOutcome';
 
 export type OutputProgram = 'obs' | 'vmix' | 'casparcg' | 'browser' | 'unknown';
 
@@ -108,6 +109,30 @@ export function outputSessionId(storage: Kept | null = sessionStore(), reloaded:
     // nothing to keep it in; it lives as long as this page
   }
   return fresh;
+}
+
+/**
+ * The package instances (graphic -> its frame's instance) the document before this one had mounted,
+ * under `key`. Only after a reload: a duplicated tab copies the list while those instances are still
+ * on air in the first tab, and naming them as replaced would have its reports refused.
+ */
+export function keptInstances(key: string, storage: Kept | null = sessionStore(), reloaded: boolean = pageReloaded()): Record<string, string> {
+  const kept: Record<string, string> = {};
+  try {
+    if (!storage) return kept;
+    if (!reloaded) {
+      // The copy is dropped, so this tab's own reload does not name them either.
+      storage.setItem(key, '{}');
+      return kept;
+    }
+    const held: unknown = JSON.parse(storage.getItem(key) ?? '{}');
+    if (held && typeof held === 'object' && !Array.isArray(held)) {
+      for (const [graphic, i] of Object.entries(held)) if (isOgrafInstance(i)) kept[graphic] = i;
+    }
+  } catch {
+    // no storage, or not ours: nothing is named, and nothing breaks
+  }
+  return kept;
 }
 
 function sessionStore(): Storage | null {

@@ -5,6 +5,8 @@ import { agentState, runAgentPress, type AgentPage } from '../../control/agentOp
 import { createAgentSession, type AgentSession, type AgentView } from '../../control/agentSession';
 import { tabPageId } from '../../control/panelRelay';
 import { workerInterval } from '../../control/workerTicker';
+import { pageLocal } from '../../model/practicePage';
+import { plainCell } from '../../model/csv';
 import { useModalGate } from '../spaceKey';
 
 /**
@@ -18,7 +20,7 @@ const STOPS_KEY = 'noacg-agent-stops';
 const stops = {
   read: (): string[] => {
     try {
-      const kept: unknown = JSON.parse(localStorage.getItem(STOPS_KEY) ?? '[]');
+      const kept: unknown = JSON.parse(pageLocal().getItem(STOPS_KEY) ?? '[]');
       return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === 'string') : [];
     } catch {
       return [];
@@ -26,8 +28,8 @@ const stops = {
   },
   write: (ids: string[]) => {
     try {
-      if (ids.length) localStorage.setItem(STOPS_KEY, JSON.stringify(ids.slice(-20)));
-      else localStorage.removeItem(STOPS_KEY);
+      if (ids.length) pageLocal().setItem(STOPS_KEY, JSON.stringify(ids.slice(-20)));
+      else pageLocal().removeItem(STOPS_KEY);
     } catch {
       // no storage: the Stop still holds in this tab, and is told to the server from it
     }
@@ -168,8 +170,7 @@ export function AgentBar({ pass }: { pass: AgentPass }) {
   );
 }
 
-/** A spreadsheet reads a cell that starts like this as a formula. */
-const cell = (value: string) => `"${(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
+const cell = (value: string) => `"${plainCell(value).replace(/"/g, '""')}"`;
 
 function recordCsv(passes: AgentRecordPass[]): string {
   const rows = passes.flatMap((p) =>

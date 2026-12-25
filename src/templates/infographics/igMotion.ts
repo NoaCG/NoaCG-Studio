@@ -98,6 +98,7 @@ function infographicStat(el) {
 // target is their data, so it cannot be a keyframe — it is read here, at play time. A design
 // that pairs a progress bar with the stat grows it once the number lands.
 function infographicCountUp(target, opts) {
+  glideLand();                                   // a glide still running ends here, on its values
   var el = document.querySelector(target);
   var stat = infographicStat(el);
   if (!stat) return null;
@@ -132,7 +133,7 @@ function infographicCountUp(target, opts) {
   var bars = infographicBarsGrow('.infographic-bar-fill', { lead: lead + count });
   if (bars) tl.add(bars, 0);
   tl.noacgLeadApplied = true;                    // positioned from opts.lead (the zero rule)
-  return tl;
+  return glideOwnsEntrance(tl, lead);         // an Update meanwhile takes over from here
 }
 
 // infographicBarsGrow(): every bar grows to its OWN data-value percent, one after another.
@@ -142,6 +143,7 @@ function infographicCountUp(target, opts) {
 // fill's tip in CSS, so it rides the width tween for free, and its .infographic-bar-num
 // counts from 0 to its own figure in step with the growth.
 function infographicBarsGrow(target, opts) {
+  glideLand();                                   // a glide still running ends here, on its values
   var fills = document.querySelectorAll(target);
   if (!fills.length) return null;
   var speed = motionSpeed();
@@ -189,13 +191,14 @@ function infographicBarsGrow(target, opts) {
     })(num, stat, lead + i * stagger);           // aligned with this bar's stagger slot
   }
   tl.noacgLeadApplied = true;                    // positioned from opts.lead (the zero rule)
-  return tl;
+  return glideOwnsEntrance(tl, lead);         // an Update meanwhile takes over from here
 }
 
 // infographicRingFill(): the ring draws around the stat while the number counts up with it —
 // one measured motion, because both are the same figure. The ring is an SVG circle with
 // pathLength="100", so dashoffset 100 = empty and dashoffset (100 - percent) = filled.
 function infographicRingFill(target, opts) {
+  glideLand();                                   // a glide still running ends here, on its values
   var ring = document.querySelector(target);
   if (!ring) return null;
   var el = document.getElementById('f0');        // the stat the ring is drawn around
@@ -231,7 +234,7 @@ function infographicRingFill(target, opts) {
     tl.set(el, { textContent: stat.text }, lead + draw);  // the settle rule, at the draw's end
   }
   tl.noacgLeadApplied = true;                    // positioned from opts.lead (the zero rule)
-  return tl;
+  return glideOwnsEntrance(tl, lead);         // an Update meanwhile takes over from here
 }
 
 // infographicGoalRing(): the goal ring's twin of infographicRingFill().
@@ -243,6 +246,7 @@ function infographicRingFill(target, opts) {
 // appeal. So the RING carries its own data-value (the rebuild writes it from both fields) and
 // the NUMBER counts to what the operator actually typed. Two values, one motion.
 function infographicGoalRing(target, opts) {
+  glideLand();                                   // a glide still running ends here, on its values
   var ring = document.querySelector(target);
   if (!ring) return null;
   var speed = motionSpeed();
@@ -279,7 +283,7 @@ function infographicGoalRing(target, opts) {
     tl.set(el, { textContent: stat.text }, lead + draw);  // the settle rule, at the draw's end
   }
   tl.noacgLeadApplied = true;                    // positioned from opts.lead (the zero rule)
-  return tl;
+  return glideOwnsEntrance(tl, lead);         // an Update meanwhile takes over from here
 }
 
 // infographicCountText(): one frame of a count, in the notation the figure LANDS in.
@@ -309,6 +313,7 @@ function infographicCountText(n, stat) {
 // has NOT been reached is deliberately left alone — it stays in its CSS rest state, because a
 // milestone track that animates every node identically stops saying which ones are done.
 function infographicMilestoneRun(target, opts) {
+  glideLand();                                   // a glide still running ends here, on its values
   var fill = document.querySelector(target);
   if (!fill) return null;
   var speed = motionSpeed();
@@ -334,20 +339,21 @@ function infographicMilestoneRun(target, opts) {
       at * grow                                  // the moment the line arrives at this node
     );
   }
-  return tl;
+  return glideOwnsEntrance(tl, 0);         // an Update meanwhile takes over from here
 }
 
 // infographicRowsCascade(): the rows rise in one after another. The rebuild makes one row per
 // line the operator wrote, so the sequence's length is their content — the other thing a
 // keyframe model cannot express (there is no fixed number of rows to key).
 function infographicRowsCascade(target, opts) {
+  glideLand();                                   // a glide still running ends here, on its values
   var list = document.querySelector(target);
   if (!list) return null;
   var rows = list.children;                      // every direct child is one row
   if (!rows.length) return null;
   var speed = motionSpeed();
 
-  return gsap.fromTo(rows,
+  return glideOwnsEntrance(gsap.fromTo(rows,
     { y: 16, opacity: 0 },                       // fromTo = replay-safe (rows always start hidden)
     {
       y: 0,
@@ -356,5 +362,5 @@ function infographicRowsCascade(target, opts) {
       ease: (opts && opts.ease) || 'power3.out',
       stagger: 0.08 / speed                      // rows arrive one after another
     }
-  );
+  ));
 }`;

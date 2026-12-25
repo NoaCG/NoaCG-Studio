@@ -1784,6 +1784,45 @@ test('Sheet tabs fill a schedule, standings and credits on air, and each follows
   expect(await stage.getAttribute('data-plays')).toBe(plays);
 });
 
+test('a table of parties and seats feeds Seat Board, and one of figures Key Figures, straight from a Sheet (#4314)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const tabs: Record<string, string> = {
+    '1': 'Party,Seats\nCentre,28\nGreens,19\nLeft,\n',
+    '2': 'Revenue,€4.21bn\nStaff,"18,400"\n',
+  };
+  await page.context().route(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[^/]+\/export/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/csv',
+      headers: { 'access-control-allow-origin': '*' },
+      body: tabs[new URL(route.request().url()).searchParams.get('gid') ?? ''] ?? '',
+    }),
+  );
+  await bootstrapGraphic(page, { name: 'Seat Board' });
+  const showId = await productionFor(page, 'Election Boards');
+  await addCatalogGraphic(page, showId, 'Key Figures');
+  const cues = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(cues).toHaveCount(2);
+  for (const [i, gid] of ['1', '2'].entries()) {
+    await cues.nth(i).locator('.pd-cue-label').click();
+    const review = await readSheetTab(page, SHEET_LINK.replace('gid=0', `gid=${gid}`));
+    // The heading is no party, and the party without seats is flagged as on a schedule board.
+    if (gid === '1') await expect(review).toContainText('Needs a name and a figure');
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review).toBeHidden();
+    await page.getByTestId('verb-take').click();
+  }
+  const program = (title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
+  const parties = program('Seat Board').locator('.infographic-party');
+  const figures = program('Key Figures').locator('.infographic-stat-figure');
+  await expect(parties).toHaveText(['Centre', 'Greens'], { timeout: 12_000 });
+  await expect(figures).toHaveText(['€4.21bn', '18,400'], { timeout: 12_000 });
+
+  tabs['1'] = 'Party,Seats\nCentre,28\nGreens,31\nLeft,4\n';
+  await expect(parties).toHaveText(['Centre', 'Greens', 'Left'], { timeout: 12_000 });
+  await expect(program('Seat Board').locator('.infographic-row.is-leading .infographic-party')).toHaveText(/Greens/, { timeout: 12_000 });
+});
+
 test('a first Sheet connection is one button: the template rows connect live, the cue says so, and Another system cannot be picked on the way (#2185)', async ({ page }) => {
   test.setTimeout(120_000);
   await bootstrapGraphic(page, { name: 'League Table' });
@@ -1980,7 +2019,7 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'File Show');
   // European Excel's CSV: a BOM and semicolons.
-  await saveLocalFile(page, '\uFEFFName;Value\nName;Ann Lee\nRole;Editor\n');
+  await saveLocalFile(page, '\uFEFFName;Value\nName;Ann Lee\nTitle;Editor\n');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
 
   // One pick: read, matched and linked, as the Sheet's one button does.
@@ -2001,19 +2040,21 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   await expect(card.locator('body')).toContainText('Ann Lee', { timeout: 12_000 });
   const stage = page.locator('[data-testid="program-stage"] [data-plays], [data-testid="program-stage"][data-plays]').first();
   const plays = await stage.getAttribute('data-plays');
-  await saveLocalFile(page, 'Name;Value\nName;Cy Dale\nRole;Editor\n');
+  await saveLocalFile(page, 'Name;Value\nName;Cy Dale\nTitle;Editor\n');
   await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
   expect(await stage.getAttribute('data-plays')).toBe(plays);
-  // A formula that failed holds its field and marks the cue, never airs (#4121).
-  await saveLocalFile(page, 'Name;Value\nName;#DIV/0!\nRole;Editor\n');
+  // A formula that failed never airs and marks the cue (#4121). Its field holds, and so does the one
+  // below that it had filled and left empty (#4316).
+  await saveLocalFile(page, 'Name;Value\nName;#DIV/0!\nTitle;\n');
   await expect(page.getByTestId('cue-data-mark')).toHaveAttribute('aria-label', 'Data problem: results.csv', { timeout: 12_000 });
   await expect(card.locator('body')).toContainText('Cy Dale');
+  await expect(card.locator('body')).toContainText('Editor');
 
   // Chrome asks again: the line says so with one click, the value holds, and Allow reads on.
   await page.evaluate(() => localStorage.setItem('e2e-file-permission', 'prompt'));
   const ask = line.getByTestId('source-file-ask');
   await expect(ask).toHaveText('Allow reading results.csv', { timeout: 12_000 });
-  await saveLocalFile(page, 'Name;Value\nName;Di Fox\nRole;Editor\n');
+  await saveLocalFile(page, 'Name;Value\nName;Di Fox\nTitle;Editor\n');
   await expect(card.locator('body')).toContainText('Cy Dale');
   await ask.click();
   await expect(card.locator('body')).toContainText('Di Fox', { timeout: 12_000 });

@@ -34,7 +34,9 @@ const {
   sheetCsvUrl,
   sheetShapeFor,
   sheetWrites,
+  withoutErrors,
 } = await import('../src/control/sheetSource.ts');
+const { parseDelimited } = await import('../src/model/csv.ts');
 
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
 
@@ -752,6 +754,89 @@ test('a failed formula in a Sheet is no value: its field keeps what it shows and
   assert.equal(sheetContent('lines', list.rows, list.noValue).leaves.lines, 'One\n#yle', 'a hashtag is text');
 });
 
+test('a failed formula takes the empty cells it had filled with it: their fields keep what they show (#4316)', async () => {
+  const b = browser();
+  const paths = ['SDP', 'KOK', 'KESK', 'PS'].map((k) => `sheet.s1.values.${k}`);
+  b.sheet.csv = 'SDP,39.1\nKOK,31.2\nKESK,29.4\nPS,18\n';
+  const t = tab(b, 'A', { shape: 'values', paths });
+  const next = async (csv) => {
+    const before = t.writes.length;
+    b.sheet.csv = csv;
+    await b.clock.advance(SHEET_READ_MS);
+    return t.writes.slice(before).map((w) => w.sheet.s1.values);
+  };
+  await b.clock.advance(0);
+  assert.equal(t.writes.length, 1);
+  // One import fills B1 to B4 and fails.
+  assert.deepEqual(await next('SDP,#N/A\nKOK,\nKESK,\nPS,\n'), []);
+  assert.match(t.status().problems.join(' '), /No value in B1:B4 \(#N\/A\), so their fields keep what they have/);
+  // Still fetching is the same.
+  assert.deepEqual(await next('SDP,Loading...\nKOK,\nKESK,\nPS,\n'), []);
+  // A figure typed over inside the range stops the whole import: the typed one airs, the rest hold.
+  assert.deepEqual(await next('SDP,#REF!\nKOK,\nKESK,30\nPS,\n'), [{ KESK: '30' }]);
+  assert.match(t.status().problems.join(' '), /B1:B4 \(#REF!\)/);
+  // An empty cell past the failed one's own still clears, and so does every one once it is mended.
+  assert.deepEqual(await next('SDP,#N/A\nKOK,32\nKESK,30\nPS,\n'), [{ KOK: '32', PS: '' }]);
+  assert.deepEqual(await next('SDP,40\nKOK,\nKESK,30\nPS,18\n'), [{ SDP: '40', KOK: '', PS: '18' }]);
+  t.reader.stop();
+});
+
+test('a list keeps what it has when a failed formula emptied the rows below it (#4316)', () => {
+  const read = (shape, csv) => {
+    const { rows, noValue } = withoutErrors(parseDelimited(csv, ','));
+    return sheetContent(shape, rows, noValue);
+  };
+  const points = read('standings', 'Team,P,Pts\nAjax,1,#N/A\nPSV,1,\nAZ,1,\n');
+  assert.deepEqual([points.leaves, points.held], [{}, ['rows', 'headers']]);
+  assert.deepEqual(points.problems, ['No value in C2:C4 (#N/A), so the list keeps what it has']);
+  assert.deepEqual(read('lines', 'NEWS,#N/A\nSPORT,\n').leaves, {}, 'no bare labels');
+  assert.deepEqual(read('lines', 'One\n#N/A\n\n\nTyped by hand\n').leaves, {});
+  assert.deepEqual(read('credits', 'Director,#N/A\nCamera,\n,\nMusic,Cy\n').leaves, {});
+  // One bad cell alone changes nothing below or beside it.
+  assert.deepEqual(read('standings', 'Team,P,Pts\nAjax,#N/A,\nPSV,1,3\n').leaves, { headers: 'P | Pts', rows: 'Ajax\nPSV | 1 | 3' });
+  // A blank row between credits, and names under one role, are how credits are written.
+  assert.deepEqual(read('credits', 'Director,Ann\nCamera,#N/A\n,\nMusic,Cy\n').leaves, { lines: 'Director | Ann\nCamera:\n\nMusic | Cy' });
+  // So are a role or a heading on a row of its own, and a note beside the table is nothing to it.
+  assert.deepEqual(read('credits', 'Director,\n,#N/A\nCamera,\n,Bob\n# Crew,\nMusic,Cy\n').leaves, { lines: 'Director:\nCamera:\nBob\n# Crew\nMusic | Cy' });
+  assert.deepEqual(read('lines', 'NEWS,a,\nSPORT,#N/A,\n,,call Bob\n').leaves, { lines: 'NEWS\ta\nSPORT\n' });
+  // An import of both columns that failed between other credits would cut the list short.
+  assert.deepEqual(read('credits', 'Director,Ann\n#REF!,\n,\n,\nMusic,Cy\n').leaves, {});
+});
+
+test('a failed heading or a value typed over an import never puts a wrong or empty text on air (#4316)', () => {
+  const read = (csv) => {
+    const { rows, noValue } = withoutErrors(parseDelimited(csv, ','), 'sheet');
+    return sheetContent('values', rows, noValue);
+  };
+  for (const head of ['Field ID,Label,#REF!', '#REF!,Label,Value']) {
+    const lost = read(`${head}\nf0,Headline,\nf1,Name,\n`);
+    assert.deepEqual([lost.leaves, lost.held], [{}, ['values.f0', 'values.f1']], head);
+    assert.match(lost.problems[0], /^No value in [AC]1 \(#REF!\), a column heading/);
+  }
+  // A failed cell in a first row that is no such heading holds nothing else.
+  assert.equal(read('Label,#REF!\nHome score,4\n').leaves['values.Home score'], '4');
+  assert.deepEqual(read('Name,Value,#REF!\nHome score,4,\n').leaves, { 'values.Home score': '4' });
+  assert.deepEqual(read('Field ID,Label,Value,#REF!\nf0,Headline,Now,\n').leaves, { 'values.f0': 'Now' });
+  // The import fills Label and Value; its own first Value is typed over.
+  assert.deepEqual(read('Field ID,Label,Value\nf0,#REF!,typed\nf1,,\nf2,,\n').leaves, { 'values.f0': 'typed' });
+  // In a file #REF! is a deleted reference, never a stopped import: a cell emptied further down clears.
+  const file = withoutErrors([['Venue', '#REF!'], ['Home', 'Ajax'], ['Breaking', '']]);
+  assert.deepEqual(sheetContent('values', file.rows, file.noValue).leaves, { 'values.Home': 'Ajax', 'values.Breaking': '' });
+});
+
+test('a tab full of failed cells is read at once (#4316)', () => {
+  const tall = Array.from({ length: 50_000 }, (_, i) => [`k${i}`, i % 2 ? '#REF!' : '']);
+  const wide = Array.from({ length: 700 }, (_, r) => Array.from({ length: 700 }, (_, c) => (r === c ? '#REF!' : '')));
+  for (const all of [tall, wide]) {
+    for (const shape of ['values', 'standings', 'credits', 'lines']) {
+      const { rows, noValue } = withoutErrors(all, 'sheet');
+      const from = Date.now();
+      sheetContent(shape, rows, noValue);
+      assert.ok(Date.now() - from < 5_000, `${shape}: ${Date.now() - from} ms`);
+    }
+  }
+});
+
 test('storage that refuses the lease does not silence the only open page: it keeps its lease in memory and reads', async () => {
   const b = browser();
   b.io.writeLease = () => false; // full, or private mode
@@ -1375,5 +1460,35 @@ test('probe: a controlled public Sheet, read as the page reads it, edit to expor
     console.log(`probe: temporary tab deleted ${removed.status === 200 && !titles.includes(title) ? 'and confirmed gone' : 'FAILED: remove it by hand'}`);
     assert.equal(removed.status, 200);
     assert.ok(!titles.includes(title), 'the temporary tab is gone');
+  }
+});
+
+test('a board of names and figures reads a table, and still the keyed values it took before (#4314)', () => {
+  const seat = { type: 'infographic', template: { js: `document.getElementById('f0'); '<span class="infographic-party">'` } };
+  const fields = [{ key: 'f0', label: 'Parties' }, { key: 'f1', label: 'Chamber' }, { key: 'f2', label: 'Status' }];
+  const shape = (csv) => sheetShapeFor(seat, parseDelimited(csv, ','), fields);
+  assert.equal(shape('Party,Seats\nCentre,28\nGreens,19\n'), 'schedule');
+  assert.equal(shape('Field ID,Label,Value\nf0,Parties,x\n'), 'values');
+  assert.equal(shape('Name,Value\nChamber,PARLIAMENT\nStatus,94%\n'), 'values');
+  assert.equal(shape('Name,Value\nCentre,28\nGreens,19\n'), 'schedule');
+  // A tab shared by several graphics, of which this one takes a few names.
+  assert.equal(shape('Name,Value\nHost,Ann Lee\nClock,20:00\nVenue,Hall\nStatus,94%\n'), 'values');
+  assert.equal(shape('Centre,28\nGreens,19\nStatus,3\n'), 'schedule', 'one name in common is chance');
+  // The preview flags by the board's rule; what the reader writes needs only the saved shape.
+  const rows = parseDelimited('Party,Seats\nCentre,28\nGreens,tbc\n', ',');
+  assert.deepEqual(sheetContent('schedule', rows, [], [], 'numbers').preview.map((r) => Boolean(r.problem)), [false, false, true]);
+  assert.deepEqual(sheetContent('schedule', rows).leaves, { lines: 'Party | Seats\nCentre | 28\nGreens | tbc' });
+  // A fact alone in its row stays one text.
+  assert.deepEqual(sheetContent('schedule', [['Founded', '1921'], ['A fact alone', '']]).leaves, { lines: 'Founded | 1921\nA fact alone' });
+  // Every figure lost: the headings alone would empty the board.
+  for (const csv of ['Party,Seats\nCentre,#N/A\nGreens,#N/A\n', 'Party,Seats\n#REF!,\n,\n', 'Party,Seats\n#REF!,\n']) {
+    const failed = withoutErrors(parseDelimited(csv, ','), 'sheet');
+    const read = sheetContent('schedule', failed.rows, failed.noValue);
+    assert.deepEqual([read.leaves, read.held], [{}, ['lines']], csv);
+  }
+  // A first row that is no heading is still shown when the one after it failed.
+  for (const [csv, lines] of [['20:00,News\n21:00,#N/A\n', '20:00 | News'], ['Centre,31\nGreens,#N/A\n', 'Centre | 31']]) {
+    const failed = withoutErrors(parseDelimited(csv, ','), 'sheet');
+    assert.deepEqual(sheetContent('schedule', failed.rows, failed.noValue).leaves, { lines }, csv);
   }
 });

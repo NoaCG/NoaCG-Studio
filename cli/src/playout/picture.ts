@@ -1,4 +1,4 @@
-import { UsageError } from '../output.js';
+import { UsageError } from '../usageError.js';
 
 /** Standard channel raster and square-pixel canvas. Unknown/custom formats are refused. */
 export function pictureCanvas(format: string | undefined): { width: number; height: number; squareWidth: number } {

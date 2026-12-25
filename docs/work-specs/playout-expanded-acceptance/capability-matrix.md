@@ -85,7 +85,6 @@ Each can change what is on air or what the operator believes is on air. All are 
 | [#1726](https://github.com/NoaCG/NoaCG-Studio/issues/1726) | A candidate cue's label in the rundown keeps the old person's name after a pick, and a candidate card aired alone has no "synthetic results" label. | Read the cue editor's fields, not the rundown label. In a rehearsal with replayed results, keep a labelled graphic on air beside the card. |
 | [#1755](https://github.com/NoaCG/NoaCG-Studio/issues/1755) | Two quick type or colour changes on air can show one brief frame before the text refits. | Wait for one style change to show before making the next. |
 | [#1754](https://github.com/NoaCG/NoaCG-Studio/issues/1754) | An uploaded font named like a bundled one can be left out of a package. | Give uploaded fonts their own names. |
-| [#1784](https://github.com/NoaCG/NoaCG-Studio/issues/1784) (item 2) | After a production page reload, an imported OGraf graphic's outcome line under PROGRAM can show the replaced instance's line until the next report. The output is right. | Read the output; the line corrects at the next report. |
 
 ### Older on-air defects still open
 
@@ -121,7 +120,6 @@ on hosted staging and passed on retry).
 | [#1734](https://github.com/NoaCG/NoaCG-Studio/issues/1734) | A source only the agent can reach (a local replay server, a private feed) cannot be registered from Connect data on the published site; it needs a development build (see the runbook). |
 | [#1691](https://github.com/NoaCG/NoaCG-Studio/issues/1691) | Saving the Connect review over a stale or unreadable stored recipe replaces it and drops what other graphics connected. |
 | [#1690](https://github.com/NoaCG/NoaCG-Studio/issues/1690) | The Connect review's repair state shows a raw data path and cut labels. |
-| [#1679](https://github.com/NoaCG/NoaCG-Studio/issues/1679) | A changed mapping of an already written field waits for the provider's next change. |
 | [#1737](https://github.com/NoaCG/NoaCG-Studio/issues/1737) | Published collections have no byte cap of their own (the 256 KiB revision cap still holds). |
 | [#1733](https://github.com/NoaCG/NoaCG-Studio/issues/1733) | Adjustments: the rundown glyph, the pack install line and a nudge dead zone. |
 | [#796](https://github.com/NoaCG/NoaCG-Studio/issues/796) | Two tabs or two people editing one production can overwrite each other's change without a sign. While preparing a show, edit in one tab at a time. |

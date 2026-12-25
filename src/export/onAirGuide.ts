@@ -10,6 +10,7 @@
 // is worse than one that says nothing: it reads as a broken export. `localController` is what
 // the CALLER actually bundled (export/localControl.ts addLocalControlBundle), never a wish.
 
+import { GRAPHIC_LAUNCHERS, LAUNCHERS } from './launcherNames.ts';
 import type { PackagedSource } from './localControl';
 
 export interface OnAirGuideOptions {
@@ -112,6 +113,7 @@ sent then is lost.`;
 
 export function onAirGuideMd(opts?: OnAirGuideOptions): string {
   const localController = opts?.localController ?? false;
+  const launchers = opts?.inProduction ? GRAPHIC_LAUNCHERS : LAUNCHERS;
   const panel = opts?.controlPanel ?? '';
   const sources = opts?.sources ?? [];
   const spxNotes = opts?.spxNotes ? `\n${opts.spxNotes.trimEnd()}\n` : '';
@@ -170,8 +172,8 @@ ${
   localController
     ? `## Local control — the launcher
 
-This package bundles a tiny **local relay**: double-click **"Start controller.cmd"** (Windows)
-or **"start-controller.command"** (macOS; Linux: \`./start-controller.sh\`). It serves this folder
+This package bundles a tiny **local relay**: double-click **"${launchers.cmd}"** (Windows)
+or **"${launchers.command}"** (macOS; Linux: \`./${launchers.sh}\`). It serves this folder
 at \`http://localhost:<port>/\`, opens the operator page, and relays every command through an
 ordered log, so that page reaches a graphic loaded by OBS or vMix, which run their own browser
 engine.
@@ -189,7 +191,10 @@ ${sources.length > 0 ? `\n${sourceListMd(sources)}\n` : ''}
 back. After two hours or more without the launcher running, it starts a new show with nothing on
 air. A source that stayed open all that time keeps its picture until you take it off or reload it.
 To start clean sooner, take everything off air before you close the launcher.
-
+${sources.length > 0 ? `
+**What you type** on the operator page stays in that browser, at the same address, also after a
+reload or a restart. Numbers, choices and clocks start again with each new show.
+` : ''}
 The last show is kept in \`relay-log.previous.jsonl\`. To go back to it within two hours, close the
 launcher, delete \`relay-log.jsonl\` if it is there, rename \`relay-log.previous.jsonl\` to
 \`relay-log.jsonl\` and start the launcher again.

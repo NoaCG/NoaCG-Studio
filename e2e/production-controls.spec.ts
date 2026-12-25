@@ -286,6 +286,20 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
   return { sendsSeq: () => seq, sendsById: () => byId, numbered };
 }
 
+const OWNER = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: 'fixture@example.test', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
+
+/** Open every page signed in, as this browser's own account: what only an account may read is not
+ *  asked signed out (#2800). */
+async function signedIn(page: Page): Promise<void> {
+  const expires = Math.floor(Date.now() / 1000) + 36_000;
+  const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: OWNER.id, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
+  await page.addInitScript(({ user, token, expires }) => {
+    if (window.top !== window) return;
+    localStorage.setItem('spx-gfx-account', user.id);
+    localStorage.setItem('sb-status-auth-token', JSON.stringify({ access_token: token, refresh_token: 'test-refresh', expires_in: 36_000, expires_at: expires, token_type: 'bearer', user }));
+  }, { user: OWNER, token, expires });
+}
+
 /** An answer the test holds back until it calls `release`. */
 function held(): { until: Promise<void>; release: () => void } {
   let release!: () => void;
@@ -505,6 +519,112 @@ test('published again, a scene card is rebuilt once, from the new answer, never 
   // The page's paced reads of its session have passed: no second rebuild was waiting.
   await page.waitForTimeout(1_000);
   await expect(stage).toHaveAttribute('data-plays', '1');
+});
+
+test('a data feed that goes quiet warns in the header, an operator edit does not clear it, and the next write does (#974)', async ({ page }) => {
+  test.setTimeout(90_000);
+  // The server's clock is an hour off this computer's.
+  const HOUR = 3_600_000;
+  let receivedAt: string | null = null;
+  let down = false;
+  const clock = () => page.evaluate(() => Date.now());
+  let serverNow = 0;
+  let reads = 0;
+  await signedIn(page);
+  const { numbered } = await publishedPage(page, (rpc) => {
+    if (rpc === 'control_cue_arms_for') return { status: 200, body: { arms: {}, rev: 0, epoch: null, at: serverNow } };
+    if (rpc === 'user') return { status: 200, body: OWNER };
+    if (rpc !== 'control_shows') return null;
+    reads += 1;
+    return down ? { status: 503, body: { message: 'down' } } : { status: 200, body: [{ data_paused: false, data_received_at: receivedAt }] };
+  });
+  const indicator = page.getByTestId('data-indicator');
+  await expect(indicator, 'a production no feed writes to says nothing').toHaveCount(0);
+
+  const write = async () => {
+    serverNow = (await clock()) + HOUR;
+    receivedAt = new Date(serverNow).toISOString();
+  };
+  await write();
+  await page.evaluate(async () => {
+    const { loadShows, setFeedQuiet } = await __noacgImport('/src/model/shows.ts');
+    setFeedQuiet(loadShows()[0].id, 60_000);
+  });
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+  await indicator.click();
+  const line = page.getByTestId('feed-line');
+  await expect(line).toHaveText(/^Another system · Received \d+ s ago$/);
+
+  // Quiet for longer than the choice.
+  await page.clock.fastForward(75_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'warn');
+  await expect(line).toHaveText(/^Another system · No data for 1 min$/);
+  // The operator's own press is not the feed, and the warning sent nothing.
+  expect(numbered).toEqual([]);
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => numbered.length).toBeGreaterThan(0);
+  const before = reads;
+  await page.clock.fastForward(11_000);
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(indicator).toHaveAttribute('data-tone', 'warn');
+
+  // The feed writes again.
+  await write();
+  await page.clock.fastForward(11_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+
+  // A page that cannot read says so and does not call the feed quiet.
+  down = true;
+  for (let i = 0; i < 3; i += 1) {
+    const at = reads;
+    await page.clock.fastForward(30_000);
+    await expect.poll(() => reads).toBeGreaterThan(at);
+  }
+  // The press on the rundown closed the panel.
+  await indicator.click();
+  await expect(line).toHaveText(/^Another system · Not checked · Received/);
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+});
+
+test('the list of what went to air is saved as a table, in the order the log numbers it (#975)', async ({ page }) => {
+  const press = { i: 'page', b: 'x', p: 2, at: 1 };
+  const created_at = '2026-12-24T20:00:00Z';
+  const row = (seq: number, msg: object) => ({ id: 100 - seq, seq, graphic: 'Lower third', created_at, msg });
+  const log = [row(1, { t: 'update', data: { f0: '=Änna' }, snd: press }), row(2, { t: 'play', snd: press }), row(3, { t: 'cue', cue: 'gone', snd: press }), row(4, { t: 'stop' }), row(5, { t: 'cue', cue: null })];
+  let down = true;
+  const asked: string[] = [];
+  await signedIn(page);
+  const { numbered } = await publishedPage(page, (rpc) => (rpc === 'user' ? { status: 200, body: OWNER } : rpc === 'control_events' && down ? { status: 400, body: { message: 'down' } } : null));
+  await page.route('**/rest/v1/control_events?**', (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.search);
+    if (down) return route.fallback();
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const after = Number(url.searchParams.getAll('seq').find((v) => v.startsWith('gt.'))?.slice(3) ?? NaN);
+    // An instance that answers three rows at a time.
+    const rows = Number.isNaN(after) ? [{ seq: 5 }] : log.filter((r) => r.seq > after).slice(0, 3);
+    return route.fulfill({ status: 200, headers, body: JSON.stringify(rows) });
+  });
+  const panel = page.getByTestId('action-log');
+  await panel.locator('summary').click();
+  const save = page.getByTestId('as-run-save');
+  await save.click();
+  await expect(panel.getByRole('status')).toHaveText('The list did not load. Try again.');
+
+  down = false;
+  const [file] = await Promise.all([page.waitForEvent('download'), save.click()]);
+  expect(file.suggestedFilename()).toMatch(/ on air \d{4}-\d\d-\d\d\.csv$/);
+  const lines = readFileSync(await file.path(), 'utf8').trimEnd().split('\r\n');
+  expect(lines).toHaveLength(3);
+  expect(lines[0]).toBe('\ufeffTime,Action,Graphic,Layer,Cue,Values,Source');
+  expect(lines[1]).toContain(',Take,Lower third,');
+  expect(lines[1]).toContain('=Änna');
+  expect(lines[2]).toContain(',Out,Lower third,');
+  expect(asked.some((q) => q.includes('msg-%3E%3Et=not.in.'))).toBe(true);
+  // Reading it sent nothing.
+  expect(numbered).toEqual([]);
 });
 
 test('a press made before the resolve answers is not sent by row id (#1697)', async ({ page }) => {
@@ -2379,7 +2499,7 @@ test.describe('the cue editor groups fields by what they belong to', () => {
     // directly, with the shape that gets PAST the threshold: a poll whose options each carry a
     // colour. Without the lettered-list rule it groups A against B and hides C in "Both".
     const decided = await page.evaluate(async () => {
-      const { groupCueFields } = await __noacgImport('/src/control/cueFieldGroups.ts');
+      const { groupCueFields, groupHeading } = await __noacgImport('/src/control/cueFieldGroups.ts');
       const lettered = ['Option A', 'Option A colour', 'Option B', 'Option B colour', 'Option C', 'Option C colour']
         .map((label, i) => ({ key: `f${i}`, label }));
       const sided = ['Team A', 'Score A', 'Team B', 'Score B', 'Period'].map((label, i) => ({ key: `f${i}`, label }));
@@ -2387,16 +2507,23 @@ test.describe('the cue editor groups fields by what they belong to', () => {
       // thing. The sides of a real board are described by the SAME words.
       const unmirrored = ['Camera A', 'Camera A note', 'Sponsor B', 'Sponsor B url', 'Title']
         .map((label, i) => ({ key: `f${i}`, label }));
+      const rows = ['Name 1', 'Share 1', 'Name 2', 'Share 2', 'Name 3', 'Share 3', 'Status']
+        .map((label, i) => ({ key: `f${i}`, label }));
       return {
         lettered: groupCueFields(lettered).length,
         sided: groupCueFields(sided).length,
         unmirrored: groupCueFields(unmirrored).length,
+        shared: groupHeading(groupCueFields(sided).at(-1)!, {}),
+        rows: groupHeading(groupCueFields(rows).at(-1)!, {}),
       };
     });
     expect(decided.lettered, 'a lettered list must not be split into two sides').toBe(1);
     expect(decided.unmirrored, 'an unrelated A and B must not be drawn as two sides').toBe(1);
     // …and the same call still groups a real board, so this is a rule and not a switched-off one.
     expect(decided.sided).toBe(3);
+    // What the sides share is "Both"; three numbered rows are not two of anything (#4315).
+    expect(decided.shared).toBe('Both');
+    expect(decided.rows).toBe('All rows');
   });
 });
 

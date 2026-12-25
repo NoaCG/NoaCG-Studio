@@ -416,8 +416,8 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
   // show panel (inline assets: a single-file package has no images/ folder beside it) PLUS
   // the localhost relay + launchers, so panel-to-OBS control works offline with no
   // command-line setup. The per-graphic sub-packages each carry their own relay copy too
-  // (a single folder lifted out keeps working); the root bundle is the one the launcher
-  // story documents.
+  // (a single folder lifted out keeps working), under launcher names that say so; the root
+  // bundle is the one the launcher story documents.
   if (targetId === CONTROLLER_TARGET) {
     root.file(
       'show_controlpanel.html',
@@ -507,7 +507,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
       })),
       // Only the CasparCG flavour gets the CLIENT walkthrough: on the others the fields appear
       // by name in the host's own UI and nobody types an id, so the steps would be noise.
-      { usage: FIELD_USAGE_NOTES[targetId], clientSteps: targetId === 'casparcg', inlineAssets: ['casparcg', 'html-overlay', 'h2r'].includes(targetId) },
+      { usage: FIELD_USAGE_NOTES[targetId], clientSteps: targetId === 'casparcg', inlineAssets: ['casparcg', 'html-overlay', 'h2r'].includes(targetId), noDataFile: ['ograf', 'liveos'].includes(targetId) },
     ),
   );
   // The CasparCG client's rule for a hidden field Next writes. Each graphic's own README carries

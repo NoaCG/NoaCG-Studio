@@ -10,13 +10,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
   DEPLOY_AFFECTING_SCRIPTS,
+  DEPLOYED_BRIDGE_FILES,
   VITE_SERVE_ONLY_SCRIPTS,
   NEVER_DEPLOYED_DIRS,
   affectsDeployment,
@@ -25,6 +26,7 @@ import {
   maturedMainCommit,
   changedFiles,
 } from './deploy-affecting-paths.mjs';
+import { importClosure } from './e2e-affected.mjs';
 import { loadUpdates } from './whats-new.mjs';
 
 test('maturity ignores older side-branch merges while genuine stale production still fails', () => {
@@ -109,6 +111,24 @@ test('markdown never triggers a build, including the contracts inside src/', () 
   assert.equal(affectsDeployment('AGENTS.md'), false);
   assert.equal(affectsDeployment('README.md'), false);
   assert.equal(affectsDeployment('src/thing.MD'), false);
+});
+
+test('the Bridge files the bundle holds are named, and none of them needs Node', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const read = (file) => {
+    const at = join(root, file);
+    return statSync(at, { throwIfNoEntry: false })?.isFile() ? readFileSync(at, 'utf8') : null;
+  };
+  const sources = execFileSync('git', ['ls-files', '-co', '--exclude-standard', 'src/**/*.ts', 'src/**/*.tsx', 'src/*.ts', 'src/*.tsx'], { cwd: root, encoding: 'utf8', windowsHide: true }).split('\n').filter(Boolean);
+  const importers = sources.filter((file) => /from '[^']*\/cli\/src\//.test(read(file) ?? ''));
+  assert.deepEqual(importers, ['src/control/pretendCaspar.ts', 'src/control/pretendStudio.ts'], 'an ordinary page loads none of the Bridge');
+  const held = new Set(importers.flatMap((file) => [...importClosure(file, read)]).filter((file) => file.startsWith('cli/')));
+  assert.deepEqual([...held].sort(), [...DEPLOYED_BRIDGE_FILES].sort());
+  for (const file of held) {
+    assert.equal(affectsDeployment(file), true, file);
+    assert.doesNotMatch(read(file), /from 'node:|\bBuffer\.|\bprocess\.\w/, `${file} runs in a browser too`);
+  }
+  assert.equal(affectsDeployment('cli/src/playout/server.ts'), false);
 });
 
 test('scripts/ is denied except the ones build:vercel runs', () => {

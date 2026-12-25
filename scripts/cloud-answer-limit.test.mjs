@@ -18,11 +18,17 @@ async function clientFetch() {
   const timers = new Map();
   let nextTimer = 0;
   let options;
+  const request = (input, init) => new Promise((resolve, reject) => {
+    asked.push({ input, init, answer: resolve });
+    if (init?.signal?.aborted) reject(init.signal.reason);
+    init?.signal?.addEventListener('abort', () => reject(init.signal.reason));
+  });
   const compiled = ts.transpileModule(readFileSync(new URL('../src/backend/supabase.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const stubs = {
     './config': { loadBackendConfig: () => ({ url: 'https://cloud.invalid', anonKey: 'key' }), isBackendConfigured: () => true },
+    './practiceGuard': { showFetch: request },
     './realtimeReconnect': { realtimeReconnectAfterMs: () => 1000 },
     '@supabase/supabase-js': { createClient: (url, key, given) => { options = given; return {}; } },
   };
@@ -35,11 +41,6 @@ async function clientFetch() {
     URL, Request, Response, Headers, TransformStream, AbortController, DOMException, Blob, FormData,
     setTimeout: (fn, ms) => { timers.set(++nextTimer, { fn, ms }); return nextTimer; },
     clearTimeout: (id) => timers.delete(id),
-    fetch: (input, init) => new Promise((resolve, reject) => {
-      asked.push({ input, init, answer: resolve });
-      if (init?.signal?.aborted) reject(init.signal.reason);
-      init?.signal?.addEventListener('abort', () => reject(init.signal.reason));
-    }),
   });
   await exports.getSupabase();
   return { exports, fetch: options.global.fetch, asked, expire: () => { for (const [id, t] of [...timers]) { timers.delete(id); t.fn(); } }, timers };
@@ -318,10 +319,10 @@ const passFor = (timers, ms) => {
   for (const [id, t] of [...timers]) if (t.ms <= ms) { timers.delete(id); t.fn(); }
 };
 
-test("the output's payload resolve gives up at the first-byte bound, while other reads keep the minute and more (#1063)", async () => {
+test("the output's payload resolve and the message inbox give up at the first-byte bound, while other reads keep the minute and more (#1063)", async () => {
   const { RESOLVE_FIRST_BYTE_MS } = await clientExports();
   assert.ok(RESOLVE_FIRST_BYTE_MS >= 15_000 && RESOLVE_FIRST_BYTE_MS <= 30_000, 'past the server’s own limits, well short of the minute');
-  for (const fn of ['control_output_resolve', 'control_output_by_slug']) {
+  for (const fn of ['control_output_resolve', 'control_output_by_slug', 'audience_changes']) {
     const { fetch, timers } = await clientFetch();
     const answer = fetch(`https://cloud.invalid/rest/v1/rpc/${fn}`, { method: 'POST', body: '{"p_output_slug":"s"}' });
     passFor(timers, RESOLVE_FIRST_BYTE_MS + 1);

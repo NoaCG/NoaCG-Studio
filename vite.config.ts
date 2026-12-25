@@ -123,6 +123,18 @@ function templateLibraryDownloads(): Plugin {
   };
 }
 
+/** app.html's practice page may reach the build's own backend. An https one needs no word; a local or
+ *  self-hosted one on plain http is named, by its origin alone. */
+function practiceBackend(url: string): Plugin {
+  return {
+    name: 'practice-backend',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html) => html.replace('__NOACG_HTTP_BACKEND__', () => (/^http:\/\/[\w.:[\]-]+/i.exec(url.trim()) ?? [''])[0]),
+    },
+  };
+}
+
 function generatedPages(loadBuildHub: () => Promise<string>): Plugin {
   // The templates hub's list comes from the catalog, which only an SSR loader can read: the dev
   // server's own, on each request, and in the build a middleware-mode server shared with
@@ -272,6 +284,7 @@ export default defineConfig(({ command, mode }) => {
       react(),
       appCleanUrl(),
       generatedPages(loadBuildHub),
+      practiceBackend(String(loadEnv(mode, process.cwd(), 'VITE_SUPABASE_URL').VITE_SUPABASE_URL ?? '')),
       templateLibraryDownloads(),
       docsTextPlugin(),
       renderApiPlugin(),
@@ -359,6 +372,7 @@ export default defineConfig(({ command, mode }) => {
           ograf: 'ograf.html',
           bridge: 'bridge.html',
           tools: 'tools.html',
+          agents: 'agents.html',
           casparcg: 'casparcg.html',
           obsScoreboard: 'obs-scoreboard.html',
           compare: 'compare.html',

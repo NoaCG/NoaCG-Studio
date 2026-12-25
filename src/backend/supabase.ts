@@ -5,6 +5,7 @@
 
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { loadBackendConfig, isBackendConfigured } from './config';
+import { showFetch } from './practiceGuard';
 import { realtimeReconnectAfterMs } from './realtimeReconnect';
 
 let clientPromise: Promise<SupabaseClient | null> | null = null;
@@ -28,8 +29,9 @@ const SEND_BYTES_PER_MS = 32;
  * follows keeps `NO_ANSWER_MS` for each silence, so a slow link still gets its megabytes.
  */
 export const RESOLVE_FIRST_BYTE_MS = 25_000;
-/** The resolve's reads, by path: the ones Prepare for Live and the output's boot wait on. */
-const RESOLVE_PATH = /^\/rest\/v1\/rpc\/control_output_(resolve|by_slug)$/;
+/** The reads something waits on, by path: Prepare for Live and the output's boot on the resolve's, and
+ *  every later read of a message inbox on the one under way (audience/inboxReader.ts). */
+const RESOLVE_PATH = /^\/rest\/v1\/rpc\/(control_output_(resolve|by_slug)|audience_changes)$/;
 
 /** What a request ended by that limit fails with, wherever it shows up in a longer message. */
 export const NOT_ANSWERED = 'The cloud did not answer.';
@@ -80,7 +82,7 @@ function withCopiesMark(request: Request | null, init: RequestInit | undefined):
 export function answeredFetch(input: RequestInfo | URL, givenInit?: RequestInit): Promise<Response> {
   const request = input instanceof Request ? input : null;
   const { pathname } = new URL(request ? request.url : input.toString());
-  if (!/^\/(rest|auth|storage)\/v1\//.test(pathname)) return fetch(input, givenInit);
+  if (!/^\/(rest|auth|storage)\/v1\//.test(pathname)) return showFetch(input, givenInit);
   const init = pathname.startsWith('/rest/v1/') ? withCopiesMark(request, givenInit) : givenInit;
   const limit = new AbortController();
   const asked = init?.signal ?? request?.signal;
@@ -93,7 +95,7 @@ export function answeredFetch(input: RequestInfo | URL, givenInit?: RequestInit)
     clearTimeout(timer);
     timer = setTimeout(giveUp, NO_ANSWER_MS);
   };
-  return fetch(input, { ...init, signal: limit.signal }).then((response) => {
+  return showFetch(input, { ...init, signal: limit.signal }).then((response) => {
     clearTimeout(timer);
     // A Response refuses a body on these statuses, whatever the browser handed over. An engine
     // without the stream classes (a CasparCG server's old browser reads through this too) keeps the

@@ -14,7 +14,7 @@
 import { connect, type Socket } from 'node:net';
 import { Agent, request as httpGet } from 'node:http';
 import { HttpCueError, HttpCueSender, resolveHost } from './httpCue.js';
-import { companionText, CompanionError, readAddress } from './companionRequest.js';
+import { companionText, CompanionError, noButton, readAddress, wrongButton } from './companionRequest.js';
 import { SendBucket, SendGate, withDeadline } from './osc.js';
 import type { CompanionButtonWire, CompanionLookWire, CompanionPageWire, CompanionPlaceWire, CompanionPressWire } from './protocol.js';
 
@@ -32,8 +32,6 @@ const STANDARD_ROWS = 4;
 const STANDARD_COLUMNS = 8;
 const PICTURE_PX = 72;
 const MAX_REPLY_CHARS = 100_000;
-
-const placeName = (p: CompanionPlaceWire) => `page ${p.page}, row ${p.row}, column ${p.column}`;
 
 /** Raw RGB rows as a picture a browser shows. Companion before 5.0 sends no other format. */
 export function rgbPicture(rgb: Buffer, size: number): string | undefined {
@@ -277,14 +275,8 @@ export class Companion {
     const until = Date.now() + COMPANION_CHECK_MS;
     const ip = await this.find(url, until);
     const [button, pageName] = await Promise.all([this.seen(ip, url, p, until, false), this.pageName(ip, url, p.page, until, false)]);
-    const wanted = companionText(p.name ?? '');
-    if (pageName === null) throw new CompanionError(`Companion has no page ${p.page}. Nothing was pressed.`, 'refused');
-    if (pageName !== companionText(p.pageName)) throw new CompanionError(`Page ${p.page} in Companion is now “${pageName}”, not “${companionText(p.pageName)}”. Nothing was pressed.`, 'refused');
-    if (!button) throw noButton(p);
-    if (p.name === undefined || button.text === wanted) return ip;
-    const is = (text: string) => (text ? `“${text}”` : 'a button without text');
-    throw new CompanionError(`The button at ${placeName(p)} in Companion is now ${is(button.text)}, not ${is(wanted)}. Nothing was pressed.`, 'refused');
+    const moved = wrongButton(p, button, pageName);
+    if (moved) throw moved;
+    return ip;
   }
 }
-
-const noButton = (p: CompanionPlaceWire) => new CompanionError(`Companion has no button at ${placeName(p)}. Nothing was pressed.`, 'refused');

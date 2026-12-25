@@ -5,6 +5,8 @@
 // Nothing here runs unless the operator switches "Answer the panel on this page" on: a page with
 // the switch off makes no subscription and publishes nothing (spec, preserved behaviour).
 
+import { showFetch } from '../backend/practiceGuard';
+import { pageSession } from '../model/practicePage';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { loadBackendConfig } from '../backend/config';
 import { oneAtATime } from '../backend/pacing';
@@ -167,8 +169,8 @@ export function tabPageId(slug: string): string {
   const key = `noacg-panel-page:${slug}`;
   let id = '';
   try {
-    id = window.sessionStorage.getItem(key) ?? '';
-    window.sessionStorage.removeItem(key);
+    id = pageSession().getItem(key) ?? '';
+    pageSession().removeItem(key);
   } catch {
     // no storage: a reload is a new page, whose lease waits for this one's to lapse
   }
@@ -176,7 +178,7 @@ export function tabPageId(slug: string): string {
   tabPages.set(slug, id);
   window.addEventListener('pagehide', () => {
     try {
-      window.sessionStorage.setItem(key, id);
+      pageSession().setItem(key, id);
     } catch {
       // as above
     }
@@ -197,7 +199,7 @@ const handKey = (slug: string) => `noacg-panel-counts:${slug}`;
 
 function handOn(slug: string, counts: HandedOn): void {
   try {
-    window.sessionStorage.setItem(handKey(slug), JSON.stringify(counts));
+    pageSession().setItem(handKey(slug), JSON.stringify(counts));
   } catch {
     // no storage: the reloaded page counts from its claim's million, as a new claim does
   }
@@ -206,8 +208,8 @@ function handOn(slug: string, counts: HandedOn): void {
 /** The counts the document before this one handed on, taken out as they are read (as the page id). */
 function handedOn(slug: string): HandedOn | null {
   try {
-    const raw = window.sessionStorage.getItem(handKey(slug));
-    window.sessionStorage.removeItem(handKey(slug));
+    const raw = pageSession().getItem(handKey(slug));
+    pageSession().removeItem(handKey(slug));
     const counts = raw ? (JSON.parse(raw) as Partial<HandedOn>) : null;
     return counts && typeof counts.claim === 'number' && typeof counts.ver === 'number' && typeof counts.rowsVer === 'number'
       ? { claim: counts.claim, ver: counts.ver, rowsVer: counts.rowsVer, ...(typeof counts.actionsVer === 'number' ? { actionsVer: counts.actionsVer } : {}) }
@@ -582,7 +584,7 @@ export function answerPanel(opts: {
   const releaseNow = (which: number) => {
     const { url, anonKey } = loadBackendConfig();
     if (!url || !anonKey || !which) return;
-    const released: Promise<void> = fetch(`${url}/rest/v1/rpc/panel_release`, {
+    const released: Promise<void> = showFetch(`${url}/rest/v1/rpc/panel_release`, {
       method: 'POST',
       keepalive: true,
       headers: { apikey: anonKey, authorization: `Bearer ${anonKey}`, 'content-type': 'application/json' },

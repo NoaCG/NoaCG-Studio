@@ -904,6 +904,27 @@ tested against them rather than against the fake server:
   (`NOACG_FIXTURE/COUNT30.mp4`). Matching a reading to an item therefore ignores the extension, the
   case and the slashes' direction, on the Bridge (`playsItem`) and on the page (`namesItem`).
 
+### The files a practice page runs
+
+A practice page (`docs/work-specs/practice-run/spec.md`) plays a whole show with pretend equipment, inside
+the page. Its answers must be this Bridge's, so it runs this Bridge's own code: how a request is read, what
+is refused and in which words, what an action does to a slot and how a sequence goes on. Those rules sit in
+files of their own, apart from the sockets, the MIDI driver and Node:
+
+| The rules, shared | What only the Bridge has |
+| --- | --- |
+| `action.ts`, `act.ts`, `slots.ts`, `runner.ts` | `server.ts` |
+| `adapters/casparcgLogic.ts`, `info.ts`, `amcpText.ts` | `adapters/casparcg.ts`, `amcp.ts` |
+| `oscMessage.ts`, `httpCueMessage.ts`, `midiSending.ts`, `companionRequest.ts`, `cueAnswers.ts` | `osc.ts`, `httpCue.ts`, `midi.ts`, `companion.ts` |
+
+- A shared file imports nothing from Node, uses no `Buffer` or `process`, and has no TypeScript parameter
+  properties, because the site's tests load it as it is.
+- The site's bundle holds these files, so a change to one builds the site:
+  `DEPLOYED_BRIDGE_FILES` in `scripts/deploy-affecting-paths.mjs`, whose test walks the imports.
+- `src/control/pretendStudio.ts` puts them over `src/control/pretendCaspar.ts` and pretend devices.
+  `cli/test/practice.test.mjs` puts one table of requests to it and to the real Bridge, and the answers
+  and what would leave the computer must agree. A new route or refusal gets a row there.
+
 ### AMCP, precisely
 
 - **CRLF line protocol.** Every command ends `\r\n`; so does every response line. The wire is

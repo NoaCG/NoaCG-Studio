@@ -148,7 +148,7 @@ export interface SaveOptions {
 
 /** The refusal every entrance gives before it starts a browser. */
 export function notLoggedIn(origin: string): string {
-  return `Not logged in to ${origin} - run \`noacg login\` first (or set NOACG_AGENT_KEY). No account? Zip the package and use the studio's Import door.`;
+  return `Not logged in to ${origin} - run \`noacg login\` first (or set NOACG_AGENT_KEY). No account? \`noacg pack <packages> --name "<show>" --out <new folder>\` writes a folder that goes on air in OBS or vMix without one.`;
 }
 
 /** The usage problem with these arguments, or null - checked before any browser starts. */

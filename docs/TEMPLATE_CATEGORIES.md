@@ -34,7 +34,7 @@ first commit rather than starting as a paragraph here or in the parent.
 - **scoreboards/** - sb01…sb25, the sports boards and `shared/matchClock.ts` ->
   `scoreboards/AGENTS.md`
 - **cornerBug/** - bug01…bug36, the IDENTITY family -> `cornerBug/AGENTS.md`
-- **infographics/** - ig01…ig39, where every motion is MEASURED -> `infographics/AGENTS.md`
+- **infographics/** - ig01…ig46, where every motion is MEASURED -> `infographics/AGENTS.md`
 - **importedDesign/** - imp01 + svg01, the user's own artwork and the BEHAVIOUR pilot ->
   `importedDesign/AGENTS.md`
 - **audience/** - what the people watching sent in, five forms -> `audience/AGENTS.md`

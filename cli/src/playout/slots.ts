@@ -28,9 +28,7 @@
 // so the page shows what the server holds as unidentified rather than guessing, and whatever the
 // server already had queued plays by the server's own rule.
 
-import { randomBytes } from 'node:crypto';
-import type { ActResult, OgrafReading } from './adapters/casparcg.js';
-import type { ObsSourceReading } from './adapters/obs.js';
+import type { ActResult, ObsSourceReading, OgrafReading } from './adapters/casparcgLogic.js';
 import type { ItemRef, ObsSlot, ObsSlotState, ObsTarget, OgrafLoaded, OgrafPlaceState, OgrafSlot, OgrafTarget, PlayoutAction, SequenceEntry, Slot, SlotState, Target } from './protocol.js';
 
 /** One INFO layer as the adapter read it, before the Bridge adds what only it knows. `starting` is
@@ -222,6 +220,9 @@ function owned(m: SlotMemory): Pick<SlotState, 'instance' | 'cueId' | 'sequence'
  *  source for an OBS scene, by `slotKey` for OGraf places. */
 export type ReadingBefore = Map<string, { generation: number; reading: number }>;
 
+/** Eight hex digits no other process has. */
+const newSession = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
 export class SlotMemoryBank {
   /** This process. An instance id starts with it, so a page can tell a restart from a takeover. */
   readonly session: string;
@@ -231,7 +232,7 @@ export class SlotMemoryBank {
   /** The Bridge's clock in ms, injectable so a test moves time itself (plan §10). */
   private readonly now: () => number;
 
-  constructor(session = randomBytes(4).toString('hex'), now: () => number = () => performance.now()) {
+  constructor(session = newSession(), now: () => number = () => performance.now()) {
     this.session = session;
     this.now = now;
   }

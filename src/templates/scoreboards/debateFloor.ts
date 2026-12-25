@@ -116,6 +116,8 @@ var debateExpired = { a: false, b: false };
 var debateDocked = null;         // the side wearing a just-taken penalty, or null
 var debateOffAir = false;        // the board has gone down, and no Take or snap has brought it back
 var debateWireSince = 0;         // the instant the wire's stamp put the running side on, else 0
+var debateSnapping = false;      // a snap is running
+var debatePosing = false;        // it only draws the state the board is in: a penalty is not taken
 var debateWireRestamped = null;  // the side the wire last re-stamped while it held the floor (a dock)
 
 function debateClockEl(side) { return document.getElementById(side === 'a' ? '${parts.clockA}' : '${parts.clockB}'); }
@@ -324,7 +326,10 @@ if (typeof noacgSnap === 'function') {
   var debateMachineSnap = noacgSnap;
   noacgSnap = function (assignments, opts) {
     debateOffAir = false;
-    var pose = debateMachineSnap(assignments, opts);
+    var pose;
+    debateSnapping = true;
+    debatePosing = !debatePenaltyWaits();
+    try { pose = debateMachineSnap(assignments, opts); } finally { debateSnapping = debatePosing = false; }
     if (debateActive && pose.groups.floor === 'armed') {
       debateStopTimer();
       debateActive = null;
@@ -348,6 +353,20 @@ function resetClocks() {
   clearPenaltyMark();
 }
 
+// A SNAP TAKES NO PENALTY, as it takes none on the wire. It runs the calls of the states it lands in
+// again, so an instant update or a recovery while the penalty shows would dock it once more (#4354).
+// Only a press whose own call has not run yet is still taken by it, once.
+function debatePenaltyWaits() {
+  return noacgMachine.groups.some(function (group) {
+    var step = noacgStepFor(group, noacgCurrent[group.id]);
+    var press = noacgGroupTl[group.id];
+    var call = ((step && step.calls) || []).filter(function (c) { return c.call === 'applyPenalty'; })[0];
+    if (!call || !press) return false;
+    if (press.__noacgSwapped) return !press.__noacgSwapped();
+    return press.time() === 0 || press.time() < call.time / (NOACG_ANIM.speed || 1);
+  });
+}
+
 // Dock the penalty from whoever is speaking. The running clock keeps running, just shorter —
 // a penalty is a deduction, not a stoppage.
 function applyPenalty() {
@@ -355,6 +374,12 @@ function applyPenalty() {
   var cost = debatePenaltySeconds();
   if (badge) badge.textContent = '-' + cost;
   if (!debateActive) return;
+  if (debatePosing) {                      // taken when it was pressed: only its look comes back
+    debateDocked = debateDocked || debateActive;
+    debatePaintClockColors();
+    return;
+  }
+  debatePosing = debateSnapping;
   // THE WIRE HAS ALREADY DOCKED IT. On /output and PROGRAM the penalty's own stamp follows its
   // event, and this call runs a frame after the event, so the running side usually arrives here
   // stamped at this event's instant with the docked time. Docking again would take the penalty

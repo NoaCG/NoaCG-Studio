@@ -1,6 +1,8 @@
 // The pure half of the network bench (networkBench.ts): the policy that refuses every request
 // leaving a graphic, the script that reports each refusal to the page that loaded it, and the words
-// a finding uses. No DOM and no value imports, so a node test loads it as it is.
+// a finding uses. No DOM, and its one import has none either, so a node test loads it as it is.
+
+import { confinedNetworkPolicy, cspFolder } from '../model/networkPolicy.ts';
 
 /** What the bench posts to its parent for each refused request. */
 export const NETWORK_REQUEST_TYPE = 'noacg-network-request';
@@ -13,32 +15,15 @@ export const NETWORK_READY_TYPE = 'noacg-network-ready';
  * exception: a bundled font is `url("fonts/<file>")`, a file every export ships beside the graphic
  * and the studio serves under `fontBase`. Anything else it asks for leaves the graphic: another
  * site, or a file of the studio's own that a pack installed elsewhere will not have. Inline and
- * eval scripts stay allowed, because the composed document is built from them (the shape of
- * `ografNetworkPolicy`, with the font folder in place of a package base).
+ * eval scripts stay allowed, because the composed document is built from them.
  */
 export function networkPolicy(fontBase: string): string {
-  return [
-    "default-src 'none'",
-    "script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'",
-    "style-src 'unsafe-inline'",
-    'img-src data: blob:',
-    `font-src data: ${fontScope(fontBase)}`,
-    'media-src data: blob:',
-    "connect-src 'none'",
-    "worker-src 'none'",
-    "form-action 'none'",
-    "base-uri 'none'",
-  ].join('; ');
-}
-
-/** The bundled-font folder as a CSP source: an absolute http(s) URL ending in '/', with nothing
- *  in it that could end the source expression or the directive early. */
-function fontScope(fontBase: string): string {
-  const url = new URL(fontBase);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`font base must be http(s): ${fontBase}`);
-  const href = `${url.origin}${url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`}`;
-  if (/[\s;,'"]/.test(href)) throw new Error(`font base is not a plain URL: ${fontBase}`);
-  return href;
+  return confinedNetworkPolicy({
+    script: ["'wasm-unsafe-eval'"],
+    img: ['data:', 'blob:'],
+    font: ['data:', cspFolder(fontBase, 'font base')],
+    media: ['data:', 'blob:'],
+  });
 }
 
 /**
