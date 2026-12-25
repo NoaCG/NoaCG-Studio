@@ -116,8 +116,10 @@ async function runConformance(kind, basePort) {
     assert.notEqual(outside, 200);
 
     // Only this computer: its own network address gets nothing, whatever name the request carries.
+    // Each on a connection of its own: after refusing another name, PowerShell on Linux can answer
+    // the next request on that connection with an empty 200 the relay never saw.
     const ask = (host, headers, body) => new Promise((resolve) => {
-      const req = http.request({ host, port, path: body ? '/relay/send' : '/relay/log?after=0', method: body ? 'POST' : 'GET', headers, timeout: 4000 },
+      const req = http.request({ agent: false, host, port, path: body ? '/relay/send' : '/relay/log?after=0', method: body ? 'POST' : 'GET', headers, timeout: 4000 },
         (r) => { r.resume(); resolve(r.statusCode); });
       req.on('timeout', () => req.destroy()).on('error', () => resolve(0));
       req.end(body);

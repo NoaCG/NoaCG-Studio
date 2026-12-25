@@ -33,6 +33,8 @@ test('every independent ZIP extracts with verified CRCs and canonical bytes', as
   assert.match(result.packages.claude.get('skills/noacg-graphic/SKILL.md').toString(), /^---\nname: graphic\n/);
   assert.ok(!result.packages.codex.has('.mcp.json'));
   assert.ok(![...result.packages.repository.keys()].some((p) => /(^|\/)(src|research|benchmarks|node_modules|\.gitattributes)\//.test(p)));
+  // Without this file Vercel builds the distribution branch as a website, and that build always fails.
+  assert.deepEqual(JSON.parse(result.packages.repository.get('vercel.json')), { ignoreCommand: 'exit 0' });
 });
 
 test('both MCP manifests name every verb the tool has', () => {

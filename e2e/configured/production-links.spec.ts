@@ -2,6 +2,7 @@
 // covers: src/components/home/sections/ProductionsSection.tsx, src/control/{publishedTidy.ts,publishedUse.ts}
 // covers: src/model/profile.ts, supabase/migrations/0058_control_profile.sql
 
+import { randomUUID } from 'node:crypto';
 import { publishProduction } from '../_publish';
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
@@ -120,7 +121,8 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
   expect(decodeURIComponent(firstShown.presenter)).toContain(first.presenter!);
 
   // STOP PUBLISHING FROM THE PRODUCTIONS LIST (#2304): the card says when it was last used, and
-  // the one press is refused while the output reported in the last day.
+  // the press is refused while an output reports or a graphic is on air, and asked about when
+  // neither is so (#4387).
   /** The renderer's heartbeat, set with the service role as a check-in would. */
   const setOutputSeen = async (at: string) => {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${showId}`, {
@@ -145,12 +147,55 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
     await card.getByRole('button', { name: `More actions for ${showName}` }).click();
     await page.getByTestId('stop-publishing').click();
   };
+  const refusal = card.getByTestId('stop-publishing-error');
+  const ask = card.getByTestId('stop-publishing-ask');
   await stop();
-  await expect(card.getByTestId('stop-publishing-error')).toHaveText('Its output reported in the last day, so it may still be on air.');
+  await expect(refusal).toContainText('You can stop publishing once every output has been closed for 8 minutes.');
+  await expect(ask).toHaveCount(0);
   expect(await publishedRowCount(), 'a refused stop leaves the publication').toBe(1);
-  // Two days quiet: the press goes through.
-  await setOutputSeen(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString());
+
+  // Closed for an hour with a graphic still up, as the server's heads have it: refused, with the way out.
+  const hourAgo = () => new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const sender = randomUUID();
+  const send = (t: 'play' | 'stop', press: number) => page.evaluate(async ([slug, id, verb, from, n]) => {
+    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const graphic = loadShows().find((x) => x.id === id)!.graphics[0].name;
+    const { data, error } = await (await getSupabase())!.rpc('control_send_seq', {
+      p_slug: slug,
+      p_items: [{ graphic, msg: { t: verb } }],
+      p_sender: { id: from, press: n, base: {} },
+    });
+    return error?.message ?? (data as { ok?: boolean }).ok;
+  }, [first.control!, showId, t, sender, press] as const);
+  await setOutputSeen(hourAgo());
+  expect(await send('play', 1)).toBe(true);
   await stop();
+  await expect(refusal).toContainText('Take every graphic off in the production, OBS scene graphics included, and then you can stop publishing.');
+  await expect(ask).toHaveCount(0);
+
+  // Off air again: the question, and Cancel leaves everything up.
+  expect(await send('stop', 2)).toBe(true);
+  await stop();
+  await expect(ask).toContainText('NoaCG has no graphic on air');
+  await expect(ask).toContainText('An output that lost its connection can still show a graphic');
+  await expect(refusal).toHaveCount(0);
+  await ask.getByTestId('stop-publishing-cancel').click();
+  await expect(ask).toHaveCount(0);
+  expect(await publishedRowCount(), 'the question alone stops nothing').toBe(1);
+
+  // An output that comes back while the question stands refuses the press of "Stop anyway".
+  await stop();
+  await expect(ask).toBeVisible();
+  await setOutputSeen(new Date().toISOString());
+  await ask.getByTestId('stop-publishing-anyway').click();
+  await expect(refusal).toContainText('closed for 8 minutes');
+  expect(await publishedRowCount(), 'a reporting output keeps the publication').toBe(1);
+
+  // Silent again: "Stop anyway" goes through.
+  await setOutputSeen(hourAgo());
+  await stop();
+  await ask.getByTestId('stop-publishing-anyway').click();
   await expect(card.getByTestId('production-badge')).toHaveText('Idle');
   await expect(card.getByTestId('stop-publishing-error')).toHaveCount(0);
   await expect(card.getByTestId('production-last-use')).toHaveCount(0);
@@ -192,6 +237,24 @@ test('unpublishing and publishing again keeps every capability URL, and each pub
     pinnedGraphics: [graphicName],
   });
   expect(await shownLinks()).toEqual(firstShown);
+
+  // DELETE (#4405): refused only while an output is open. A production still published, with a graphic
+  // left on, goes on the one question once its output has been closed for a while.
+  await page.goto('/app#/home/productions');
+  const remove = async () => {
+    await card.getByRole('button', { name: `Delete ${showName}` }).click();
+    await expect(card.getByTestId('production-delete-confirm')).toHaveText('Delete and unpublish?');
+    await card.getByTestId('production-delete-confirm').click();
+  };
+  await setOutputSeen(new Date().toISOString());
+  await remove();
+  await expect(card.getByTestId('production-delete-error')).toContainText('Its output may still be open');
+  expect(await publishedRowCount(), 'a refused delete leaves the publication').toBe(1);
+  expect(await send('play', 3)).toBe(true);
+  await setOutputSeen(hourAgo());
+  await remove();
+  await expect(card).toHaveCount(0);
+  expect(await publishedRowCount(), 'the publication went with the production').toBe(0);
 
   // Teardown: this account is shared by the live suite, and a reserved join name is reserved for
   // good — leaving published productions behind would collide with the next run.

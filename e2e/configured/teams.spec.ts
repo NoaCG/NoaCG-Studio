@@ -35,7 +35,7 @@
 
 import { execFileSync, execSync } from 'node:child_process';
 import { publishProduction } from '../_publish';
-import { closeScene, isLocalStack, lastTexts, openProduction, openScene, pageCues, run, serverState, setSwitch, type Scene } from './_five';
+import { closeScene, isLocalStack, lastTexts, openProduction, openScene, pageCues, run, serverState, setSwitch, typeCue, type Scene } from './_five';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import {
   dismissWizard,
@@ -46,6 +46,7 @@ import {
   haveCreds,
   haveTeammateCreds,
   lastAppliedRow,
+  readyOf,
   haveServiceKey,
   serviceRoleKey,
   shot,
@@ -458,9 +459,11 @@ test.describe('teams: the share door', () => {
       while (guard-- > 0) {
         const stray = page.locator('[data-testid^="production-row-"]', { hasText: /Teams walk / }).first();
         if ((await stray.count()) === 0) break;
+        const gone = page.getByTestId((await stray.getAttribute('data-testid'))!);
         await stray.getByRole('button', { name: /^Delete Teams walk / }).click();
         // The confirm says "Delete and unpublish?" on a published row, so it is found by id.
         await stray.getByTestId('production-delete-confirm').click();
+        await expect(gone).toHaveCount(0);
       }
       await expect(page.locator('[data-testid^="production-row-"]', { hasText: showName })).toHaveCount(0);
     });
@@ -758,7 +761,8 @@ test.describe('teams: the share door', () => {
         expect(await owner.evaluate(async (id) => {
           const { deleteTeamProduction } = await __noacgImport('/src/backend/teamProductions.ts');
           const { loadTeamShow } = await __noacgImport('/src/model/teamShows.ts');
-          return (await deleteTeamProduction(loadTeamShow(id)!)).error;
+          const { unpublishForDelete } = await __noacgImport('/src/control/publishedTidy.ts');
+          return (await deleteTeamProduction(loadTeamShow(id)!, () => unpublishForDelete(id, { published: true, team: true }))).error;
         }, showId)).toBeNull();
         await refreshMate();
         await expect.poll(keptAudience, { timeout: 20_000 }).toEqual({ messages: [], rooms: [], team: null });
@@ -1175,6 +1179,51 @@ test.describe('five accounts at once', () => {
     for (const label of [...s.takes, s.score]) expect(state.cues[label], `${label}, which nobody writes, keeps its text`).toBe(before.cues[label]);
     for (const m of report.messages) expect(state.labels, `a cue from "${m.body}"`).toContain(m.body);
     expect(state.conflicted, 'no conflicted copy anywhere').toEqual([]);
+
+    // Two saves at once, forced (#2502): the first editor's publish is held on the wire until a
+    // teammate has saved over the same cue and that newer save is published. Arriving last, the
+    // older one changes nothing.
+    const [first, second] = s.people.filter((p) => p.role === 'editor');
+    const cue = first.cue!;
+    let release!: () => void;
+    const newerLanded = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const onTheWire = new Promise<void>((resolve) => (reached = resolve));
+    let answered!: (answer: { moved?: boolean } | null) => void;
+    const lateAnswer = new Promise<{ moved?: boolean } | null>((resolve) => (answered = resolve));
+    await first.page.route(
+      '**/rest/v1/rpc/control_publish_parts',
+      async (route) => {
+        reached();
+        await newerLanded;
+        const response = await route.fetch();
+        answered(await response.json());
+        await route.fulfill({ response }).catch(() => undefined);
+      },
+      { times: 1 },
+    );
+    await typeCue(first.page, cue, 'Older save');
+    await onTheWire;
+    await expect.poll(async () => (await pageCues(second.page, s.showId))[cue], { timeout: 20_000, message: 'the teammate has the older save' }).toBe('Older save');
+    await typeCue(second.page, cue, 'Newer save');
+    await expect.poll(async () => (await serverState(s)).published.includes('Newer save'), { timeout: 20_000, message: 'the newer save is published' }).toBe(true);
+    release();
+    expect(await lateAnswer, 'the older publish, arriving last, is told it is behind').toMatchObject({ moved: true });
+    await expect.poll(async () => (await pageCues(first.page, s.showId))[cue], { timeout: 20_000, message: 'the first editor has the newer save' }).toBe('Newer save');
+    const end = await serverState(s);
+    expect(end.cues[cue]).toBe('Newer save');
+    expect(end.published).toContain('Newer save');
+    expect(end.published).not.toContain('Older save');
+    // The open output took it all in: it holds the publication those texts are in (#2502).
+    await expect
+      .poll(
+        async () => {
+          const { ver } = JSON.parse((await serverState(s)).published) as { ver: { n: number } };
+          return ((await readyOf(s.output))?.v?.n ?? 0) - ver.n;
+        },
+        { timeout: 30_000, message: "the open output holds the publication with the teammates' texts" },
+      )
+      .toBe(0);
     test.info().annotations.push({ type: 'press to ran (ms)', description: JSON.stringify(report.takes.map((t) => Math.round(t.ranAt! - t.pressAt))) });
   });
 

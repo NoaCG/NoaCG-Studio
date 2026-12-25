@@ -48,6 +48,11 @@ function write(record, change, at = '2026-10-12T10:05:00.000Z') {
   return next;
 }
 
+test('the quiet feed warning is a status here: choosing it is no change to publish', () => {
+  const live = published(show());
+  assert.equal(recordChangedSincePublish(write(live, (s) => { s.feedQuietMs = 60_000; s.feedQuietSince = 1; })), false);
+});
+
 test('a cue changed reads as unpublished, and changed back reads clean again', () => {
   const live = published(show());
   assert.equal(recordChangedSincePublish(live), false);

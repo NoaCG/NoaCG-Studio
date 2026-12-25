@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { practised } from '../model/practicePage';
 import type { Route } from './router';
 
 /** Home's sections as the page and its tab name them. */
@@ -33,7 +34,7 @@ function routeTitle(route: Route): string | null {
 /** Name the browser tab, the page first: "Evening News - NoaCG Studio". Null leaves it to somebody else. */
 export function usePageTitle(name: string | null): void {
   useEffect(() => {
-    if (name !== null) document.title = name ? `${name} - NoaCG Studio` : 'NoaCG Studio';
+    if (name !== null) document.title = `${practised === null ? '' : 'PRACTICE '}${name ? `${name} - ` : ''}NoaCG Studio`;
   }, [name]);
 }
 

@@ -2230,7 +2230,7 @@ async function sendControlVerbOnce(opts: {
     // The items go with it as they were sent, minted ids and all, so the page can recognise the
     // row if this send commits after all.
     const failed = e as Error & { aired?: boolean; sent?: ControlSendItem[]; stopped?: boolean };
-    failed.aired = fast.length > 0;
+    failed.aired = fast.length > 0 && !!opts.applyHere;
     // A press ended before it left keeps its empty `sent`: none of it can land, so none is owed.
     if (!(failed.stopped && Array.isArray(failed.sent))) failed.sent = wire.map(({ graphic, msg }) => ({ graphic, msg }));
     throw failed;

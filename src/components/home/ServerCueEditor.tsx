@@ -49,6 +49,7 @@ import { isServerCue } from '../../model/controlCue.ts';
 import ClipTimeline, { MIN_PART_S } from './ClipTimeline';
 import NormalizeRow from './NormalizeRow';
 import type { TrimCandidate } from '../../control/trimEffects';
+import { said } from '../../control/practiceWords';
 
 /** A clip in a Play-through folder: the folder's name, the slot it plays on, and the clip's place. */
 export interface ThroughPlace {
@@ -195,7 +196,7 @@ export default function ServerCueEditor({
       <div className="pd-editor-head" inert={!authoringAllowed}>
         <span className="pd-editor-kicker">
           {media ? (item.mediaKind === 'audio' ? 'AUDIO' : item.mediaKind === 'still' ? 'SERVER IMAGE' : item.mediaKind === 'movie' ? 'VIDEO' : 'SERVER MEDIA (UNSPECIFIED)') : 'SERVER TEMPLATE'}
-          {live && !offProgram ? ' · ON AIR' : ''}
+          {live && !offProgram ? ` · ${said('ON AIR')}` : ''}
           {cueNo > 0 ? ` · ${cueNo}` : ''}
         </span>
         <input

@@ -548,15 +548,25 @@ setInterval(function () { if (clockSince !== null) paintClock(); }, 250);
   ] }
 ```
 
-A reload needs the start time to come from outside the page. NoaCG keeps it for ONE clock per
-graphic: the element carries the field's id, the class `<prefix>-clock` and `data-count="up"`, and
+A reload needs the start time to come from outside the page. NoaCG's output keeps it for this clock:
+the element carries the field's id, the class `<prefix>-clock` and `data-count="up"`, and
 the events are named exactly `clockStart`, `clockStop` and `clockReset`. Its output then sends the
 field stamped, `<time>@<start>/<reset time>/<last sent>`: `1:05@1766500000000/0:00/0:00` has run
 since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. `1:05@p700/0:00/0:00` is held
-700 ms into that second, and the next start is stamped 700 ms earlier. A second clock in the same graphic
-survives Out the same way (its own variables and events) but not a reload; where that matters, make
-each clock its own graphic. On another playout server a reload shows the last time it was sent: tell
-the user.
+700 ms into that second, and the next start is stamped 700 ms earlier. On another playout server a
+reload shows the last time it was sent: tell the user.
+
+**More clocks in one graphic** (a shot clock, two penalties) each get a field, variables, functions
+and a state group of their own, and name the events that move them on their element:
+
+`<span id="f6" data-count="down" data-start="0:24" data-start-on="shotStart shotNew" data-stop-on="shotStop clockStop" data-reset-on="shotNew">0:24</span>`
+
+List every event that starts, stops or resets that clock in your state groups, spaces between: here
+Stop clock stops both. Each clock's field then arrives stamped as above, and survives a reload too.
+An event in both start and reset (`shotNew`) starts the clock over: lead it to a state of its own
+whose function sets the time and `Date.now()`, but does nothing when the last value the clock was
+sent was stamped, because the stamp has already done both and is exact after a reload. A clock that
+counts down rounds up (`Math.ceil`) and stops at 0.
 
 **An action the operator can press in every state.** The panel greys a ⚡ button when no group's
 current state has an arrow for its event. A press that must always work (a goal, a correction)

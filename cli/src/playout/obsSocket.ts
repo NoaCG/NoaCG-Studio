@@ -17,28 +17,8 @@
 import { createHash } from 'node:crypto';
 import { connect as tcpConnect } from 'node:net';
 import type { AgentError, ObsSetupState } from './protocol.js';
+import { ObsFailure, type ObsHello, type ObsLine, type ObsReply } from './adapters/obsLogic.js';
 import { DEFAULT_OBS_PORT, type ObsSettingsRead } from './obsSettings.js';
-
-export class ObsFailure extends Error {
-  constructor(readonly error: AgentError) {
-    super(error.detail);
-  }
-}
-
-/** One obs-websocket answer: `code` 100 is success, 600 ResourceNotFound, 602 InvalidResourceType,
- *  207 NotReady. */
-export interface ObsReply {
-  ok: boolean;
-  code: number;
-  comment?: string;
-  data: Record<string, unknown>;
-}
-
-/** What OBS said about itself in its Hello. */
-export interface ObsHello {
-  obsWebSocketVersion?: string;
-  obsStudioVersion?: string;
-}
 
 export interface ObsConnectionOptions {
   /** Read at every open: a port or password changed in OBS is followed. */
@@ -100,7 +80,7 @@ interface Session {
   pending: Map<string, Pending>;
 }
 
-export class ObsConnection {
+export class ObsConnection implements ObsLine {
   private session: Session | null = null;
   private opening: Promise<Session> | null = null;
   private kicked = false;

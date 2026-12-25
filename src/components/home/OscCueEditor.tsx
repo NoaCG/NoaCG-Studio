@@ -13,6 +13,7 @@ import { uuid } from '../../model/id';
 import { oscBridgeState, type PlayoutSettings } from '../../control/playoutLink';
 import { useDeferredEdits } from './useDeferredEdits';
 import InfoTip from './InfoTip';
+import { practised } from '../../model/practicePage';
 
 const ARG_TYPES: { type: OscArgType; label: string }[] = [
   { type: 's', label: 'Text' },
@@ -204,7 +205,7 @@ export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, 
           {bridge === null ? 'Checking NoaCG Bridge…' : bridge.detail}
         </span>
       </div>
-      {rehearsing && <p className="hint" data-testid="osc-rehearsal">Graphics play on this page until you publish. OSC cues send to the device now.</p>}
+      {rehearsing && practised === null && <p className="hint" data-testid="osc-rehearsal">Graphics play on this page until you publish. OSC cues send to the device now.</p>}
       {takeBlocked && <p className="pd-unsent-note pd-take-blocked" data-testid="osc-take-blocked">{takeBlocked}</p>}
 
       <div className="pd-band-fields" data-testid="osc-fields">

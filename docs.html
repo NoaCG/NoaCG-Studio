@@ -2087,6 +2087,26 @@ CG 1-20 STOP</code></pre>
             fields.
           </p>
 
+          <h3 id="data-file">A file on this computer</h3>
+          <p>
+            An Excel, CSV, text or JSON file can feed a graphic too. On the Playout tab, select a
+            cue of the graphic, press <strong>Connect data&hellip;</strong> and then <strong>Local
+            file&hellip;</strong>. This works in Chrome and Edge, and in Firefox on Windows with
+            <a href="/tools#bridge">NoaCG Bridge</a> 0.18 or later. The file is read while the
+            production page is open, and again each time it is saved.
+          </p>
+          <ul>
+            <li><strong>Close the workbook in Excel before you connect it.</strong> Windows does not
+              hand over a file that is open there. Once it is connected, open it again and work in
+              it as usual.</li>
+            <li><strong>In desktop Excel, turn AutoSave off and press Ctrl+S.</strong> A saved change
+              was on air in 4 to 6 seconds when we measured it.</li>
+            <li><strong>AutoSave with OneDrive took about two minutes</strong> for each change.</li>
+            <li><strong>Do not rely on Excel for the web during a show.</strong> In our test, changes
+              made there had not reached the file on the computer after three minutes. For edits in a
+              browser, use a Google Sheet.</li>
+          </ul>
+
           <h3 id="data-api">The Production Data API</h3>
           <p>
             For a timing system, a results service or your own scripts: push values into a
@@ -2547,13 +2567,20 @@ CG 1-20 STOP</code></pre>
           <p>
             The key it stores can save graphics to your library, make productions of the graphics
             it saves, read your productions, and send packages to your Home. It cannot publish a
-            production or put a graphic on air. To revoke it, go to Settings, then Account, then
-            Agent access.
+            production, and it plays a show only while you allow it. To revoke it, go to Settings,
+            then Account, then Agent access.
           </p>
           <p>
             The agent can also play a rehearsal of a production that is not published. Open the
             production and ask the agent to rehearse it, then press Allow on the page. It can play
             the graphics until you press Stop agent. Every press is listed under Setup, Agents.
+          </p>
+          <p>
+            It can operate a published production too. Ask it to go on air, read what the page says
+            and press Allow on air. It then takes, changes and removes graphics that viewers see,
+            without asking each time, and it can make mistakes. Keep that tab open: Stop agent is
+            there, and the agent stops working when the tab closes. It never plays clips, lights
+            or other devices.
           </p>
           <p>
             <code>save</code> refuses a graphic that does not pass validation. A saved graphic is
@@ -2594,6 +2621,14 @@ CG 1-20 STOP</code></pre>
           <pre><code>claude plugin marketplace add NoaCG/NoaCG-Studio</code></pre>
           <pre><code>claude plugin install noacg@noacg-studio</code></pre>
           <p>
+            The plugin stays at the version you installed until you turn on updates: type
+            <code>/plugin</code>, then choose <strong>Marketplaces</strong>,
+            <code>noacg-studio</code>, <strong>Enable auto-update</strong>. To update it once, run
+            these two in a terminal and start a new session:
+          </p>
+          <pre><code>claude plugin marketplace update noacg-studio</code></pre>
+          <pre><code>claude plugin update noacg@noacg-studio</code></pre>
+          <p>
             An optional second plugin adds an MCP server that is always on. It puts the
             <code>noacg</code> tool in every session and keeps a browser ready between calls, at
             the cost of a process and some context in every session.
@@ -2603,8 +2638,14 @@ CG 1-20 STOP</code></pre>
             <strong>Codex.</strong> The same plugin, from the same repository. Codex has no
             one-command form, so run these two in a terminal:
           </p>
-          <pre><code>codex plugin marketplace add NoaCG/NoaCG-Studio</code></pre>
+          <pre><code>codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli</code></pre>
           <pre><code>codex plugin add noacg@noacg-studio</code></pre>
+          <p>
+            To update the plugin later, run <code>codex plugin marketplace upgrade noacg-studio</code>,
+            then the second command again. If Codex says the update timed out, it is still
+            downloading the whole NoaCG repository. Run this once, then the two commands above:
+          </p>
+          <pre><code>codex plugin marketplace remove noacg-studio</code></pre>
           <p>
             <strong>Any other agent that speaks MCP.</strong> Register the server over stdio,
             with the command <code>npx</code> and the arguments <code>-y @noacg/cli mcp</code>.

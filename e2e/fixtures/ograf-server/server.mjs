@@ -163,7 +163,9 @@ export async function startFakeOgrafServer(options = {}) {
       }
       if (route === 'playAction') {
         instance.step = typeof body.params.goto === 'number' ? body.params.goto : instance.step + (body.params.delta ?? 1);
-        const ended = instance.step >= (graphics.find((g) => g.id === instance.graphicId)?.stepCount ?? Infinity);
+        // Below zero the graphic decides as it goes.
+        const steps = graphics.find((g) => g.id === instance.graphicId)?.stepCount ?? -1;
+        const ended = steps >= 0 && instance.step >= steps;
         return { status: 200, body: { graphicInstanceId: instance.graphicInstanceId, statusCode: 200, statusMessage: 'Playing', ...(ended ? {} : { currentStep: instance.step }) } };
       }
       instance.step = -1;

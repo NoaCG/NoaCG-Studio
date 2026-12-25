@@ -1,12 +1,15 @@
 // covers: app.html, src/main.tsx, src/model/practicePage.ts, src/control/practiceSeal.ts, src/control/pretendBridge.ts
 // covers: src/backend/practiceGuard.ts, src/components/home/PracticePage.tsx, src/app/router.ts, src/control/playoutLink.ts
 // covers: scripts/practice-seal-engines.mjs, src/control/practiceCues.ts, src/control/practiceLayer.ts
-// covers: src/control/practiceStudio.ts, src/control/pretendStudio.ts, src/control/pretendCaspar.ts
+// covers: src/control/practiceList.ts, src/control/practiceWords.ts, src/control/practiceStudio.ts, src/control/pretendStudio.ts, src/control/pretendCaspar.ts
 // covers: cli/src/usageError.ts, cli/src/playout/act.ts, cli/src/playout/action.ts, cli/src/playout/adapters/casparcgLogic.ts
 // covers: cli/src/playout/amcpText.ts, cli/src/playout/companionRequest.ts, cli/src/playout/cueAnswers.ts
 // covers: cli/src/playout/httpCueMessage.ts, cli/src/playout/info.ts, cli/src/playout/midiMessage.ts, cli/src/playout/midiSending.ts
 // covers: cli/src/playout/oscMessage.ts, cli/src/playout/picture.ts, cli/src/playout/protocol.ts, cli/src/playout/runner.ts
-// covers: cli/src/playout/slots.ts
+// covers: cli/src/playout/slots.ts, cli/src/playout/readings.ts, cli/src/playout/vmixState.ts, cli/src/playout/vmixPlayers.ts
+// covers: cli/src/playout/vmixMediaRules.ts, cli/src/playout/vmixClipTimer.ts, cli/src/playout/adapters/vmixLogic.ts
+// covers: cli/src/playout/adapters/obsLogic.ts, cli/src/playout/adapters/ografLogic.ts
+// covers: src/control/pretendVmix.ts, src/control/pretendObs.ts, src/control/pretendOgraf.ts
 //
 // PRACTISING A WHOLE SHOW (docs/work-specs/practice-run/spec.md): the page at /app?practice runs a
 // production and nothing reaches any equipment. The first test needs no app: it tries every way a
@@ -25,7 +28,8 @@ import { judge, tryEveryWay } from '../scripts/practice-seal-engines.mjs';
 
 const practice = (id: string) => `/app?practice#/production/${id}`;
 
-/** A production with a score, a light cue with an On Out message, one like it still locked, and a clip. */
+/** A production with a score, a light cue with an On Out message, one like it still locked, a clip, and a
+ *  graphic in OBS and on an OGraf server. */
 async function showWithLights(page: Page): Promise<string> {
   await bootstrapGraphic(page, { name: 'House Score' });
   const id = await openProductionWithCurrent(page, 'Quiz evening');
@@ -38,13 +42,23 @@ async function showWithLights(page: Page): Promise<string> {
     landed(m.setCueControl(id, made.cueId!, { v: 1, kind: 'osc', destinationId: 'desk', address: '/go', args: [], out: { address: '/release', args: [] } }));
     m.updateShowCue(id, made.cueId!, { label: 'Lights' });
     landed(m.addPlayoutItems(id, [{ kind: 'media', name: 'OPENER', adapter: 'casparcg', channel: 2 }], { output: { channel: 1, layer: 20 } }));
+    landed(m.addPlayoutItems(id, [{ kind: 'template', name: 'Map vote', adapter: 'obs', obs: { scene: 'Game', source: 'Vote' } }]));
+    const place = { rendererId: 'r', rendererName: 'Studio A', renderTarget: { layerId: '2' }, targetName: 'Layer 2' };
+    landed(m.addOgrafGraphic(id, { id: 'strap', name: 'Strap', manifest: { id: 'strap', name: 'Strap', stepCount: 1 }, place } as never));
     const show = m.loadShows().find((s) => s.id === id)!;
     const message = { v: 1, kind: 'osc', destinationId: 'desk', address: '/smoke', args: [] };
-    m.upsertShow({ ...show, cues: [...show.cues!, { id: 'smoke', sourceId: '', source: 'control', label: 'Smoke', values: {}, control: { v: 1, kind: 'held', message } } as never], updatedAt: new Date().toISOString() });
+    // The score is timed and in a folder: a count over PROGRAM, and a folder to pin.
+    const [score, ...others] = show.cues!;
+    m.upsertShow({ ...show, folders: [{ id: 'break', name: 'Break', mode: 'together' }], cues: [{ ...score, folderId: 'break', auto: { after: 600, then: 'out' } }, ...others, { id: 'smoke', sourceId: '', source: 'control', label: 'Smoke', values: {}, control: { v: 1, kind: 'held', message } } as never], updatedAt: new Date().toISOString() });
   }, id);
   await settleDurableWrites(page);
   return id;
 }
+
+/** Every word on the production page, tooltips included, that claims air or a send (Q10). */
+const claims = (page: Page) => page.getByTestId('production-page').evaluate((root: HTMLElement) =>
+  [root.innerText, ...[...root.querySelectorAll('[title], [aria-label]')].filter((e) => (e as HTMLElement).offsetParent).flatMap((e) => [e.getAttribute('title'), e.getAttribute('aria-label')])]
+    .flatMap((text) => (text ?? '').split('\n')).filter((text) => /\bon air\b|\bsent\b/i.test(text.replace(/what would have been sent|would not be sent/gi, ''))));
 
 test('a practice page sends nothing to a device in any way a browser has', async ({ browser }) => {
   judge(await tryEveryWay(browser));
@@ -80,6 +94,22 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   expect(settings, 'the studio\'s channels').toMatchObject({ clipChannel: 2, channels: [{ name: 'Graphics' }, { name: 'Inserts' }] });
   expect(JSON.stringify(settings), 'and not its pairing').not.toContain(TOKEN);
 
+  await expect(page).toHaveTitle('PRACTICE Quiz evening - NoaCG Studio');
+  const rows = page.getByTestId('practice-row');
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByTestId('practice-untried')).toHaveText('Not tried yet: House Score, Lights, OPENER, Map vote, Strap, Smoke');
+  await expect(page.getByTestId('practice-not-ready')).toHaveText('1 locked cue');
+  // What acts on the studio is not there; the data page opens here, not as a second practice.
+  await page.getByTestId('production-setup').click();
+  for (const gone of ['setup-practice', 'setup-links', 'setup-playout-settings', 'panel-open', 'production-status']) await expect(page.getByTestId(gone)).toHaveCount(0);
+  await page.getByTestId('setup-data').click();
+  await expect(page).toHaveURL(/practice#\/production\/.*\/data$/);
+  await expect(page.getByTestId('practice-band')).toBeVisible();
+  await page.goBack();
+
+  // The pretend systems have only what the show names, so nothing is added from them.
+  await expect(page.getByRole('button', { name: /From (OBS|OGraf|vMix)|CasparCG files/ })).toHaveCount(0);
+
   // The score goes up in the page's own monitor and takes a goal; then a name is corrected.
   await take('House Score');
   await expect(cue('House Score')).toHaveClass(/up-here/);
@@ -96,13 +126,33 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   await expect(cue('Smoke').getByTestId('cue-osc-sent')).toHaveCount(1);
   await expect(cue('Smoke').getByTestId('cue-lock')).toHaveCount(1);
   await expect(page.getByTestId('osc-send-test')).toHaveCount(0);
+  await expect(rows.first()).toContainText('Smoke');
+  await expect(rows.first()).toContainText('Lighting desk 192.168.1.40:8830');
+  await expect(rows.first()).toContainText('/smoke');
+  await expect(rows.first()).toContainText('Locked in the show');
   await expect(page.getByTestId('locked-review')).toHaveCount(0);
   // The clip plays on the pretend CasparCG and is taken off.
   await take('OPENER');
   await expect(cue('OPENER')).toHaveClass(/on-air/);
   await expect(cue('OPENER').getByTestId('cue-length')).toHaveText(/^-0:0\d/);
-  await page.keyboard.press('0');
-  await expect(cue('OPENER')).not.toHaveClass(/on-air/);
+  await expect(rows.first()).toContainText('Play OPENER');
+  await expect(rows.first()).toContainText('Length not known');
+  // So do the graphics in OBS and on the OGraf server, though this studio has set up neither.
+  await take('Map vote');
+  await expect(cue('Map vote')).toHaveClass(/on-air/);
+  await expect(rows.first()).toContainText('OBS, scene Game, source Vote');
+  await take('Strap');
+  await expect(cue('Strap')).toHaveClass(/on-air/);
+  await expect(rows.first()).toContainText('Studio A · Layer 2');
+  await expect(page.getByTestId('practice-untried')).toHaveCount(0);
+  await expect(page.getByTestId('program-monitor-name')).toHaveText('PROGRAM · PRACTICE');
+  await page.getByTestId('folder-menu').click();
+  await page.getByRole('menuitem', { name: 'Pin folder' }).click();
+  await expect(page.getByTestId('pin-chip')).toHaveAttribute('data-live', 'true');
+  await expect(page.getByTestId('program-auto')).toBeVisible();
+  expect(await claims(page), 'nothing here is on air or sent').toEqual([]);
+  await page.getByTestId('verb-out-all').click();
+  for (const name of ['OPENER', 'Map vote', 'Strap']) await expect(cue(name)).not.toHaveClass(/on-air/);
 
   // Of all that the show keeps the typed name, and nothing a press did.
   await settleDurableWrites(page);
@@ -123,21 +173,43 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
 
   // The ordinary page: nothing is on air, nothing is owed, and it sends as before.
   await page.goto(practice(id));
+  await cue('House Score').getByTestId('select-cue').click();
+  await page.getByTestId('cue-field-f2').fill('AWY');
   await page.getByTestId('practice-end').click();
   await expect(page).toHaveURL(new RegExp(`/app#/production/${id}$`));
   await expect(page.getByTestId('production-page')).toBeVisible();
   await expect(page.getByTestId('practice-band')).toHaveCount(0);
   await expect(cue('House Score')).not.toHaveClass(/up-here/);
+  await cue('House Score').getByTestId('select-cue').click();
+  await expect(page.getByTestId('cue-field-f2'), 'typed as practice ended').toHaveValue('AWY');
   await expect.poll(() => asked, 'the ordinary page asks the Bridge').toBeGreaterThan(0);
   expect(fake.osc, 'opening it sends nothing').toEqual([]);
   await take('Lights');
   await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/go']);
+
+  // Practice opens from here, once what is up is off.
+  const start = async () => {
+    await page.getByTestId('production-setup').click();
+    await page.getByTestId('setup-practice').click();
+  };
+  await start();
+  await expect(page.getByTestId('production-note')).toHaveText('Take these off first: Lights');
+  await parkFocusOffControls(page);
+  await page.keyboard.press('0');
+  await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/go', '/release']);
+  await start();
+  await expect(page).toHaveURL(new RegExp(`/app\\?practice#/production/${id}$`));
+  await expect(page.getByTestId('practice-band')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test('a published production cannot be practised, nor one published while it is practised', async ({ page }) => {
+test('a published production cannot be practised, nor one published while it is practised; its copy can', async ({ page }) => {
   await bootstrapGraphic(page, 'Hairline');
   const id = await openProductionWithCurrent(page, 'Quiz evening');
+  await evaluateInPage(page, async (id) => {
+    const { error } = (await __noacgImport('/src/model/shows.ts')).addPlayoutItems(id, [{ kind: 'media', name: 'film.mp4', adapter: 'vmix', mediaKind: 'movie', frames: 750, fps: 25 }]);
+    if (error) throw new Error(error);
+  }, id);
   await settleDurableWrites(page);
   await page.goto(practice(id));
   await expect(page.getByTestId('production-page')).toBeVisible();
@@ -153,6 +225,27 @@ test('a published production cannot be practised, nor one published while it is 
   await page.reload();
   await expect(page.getByTestId('practice-ended')).toBeVisible();
   await expect(page.getByTestId('production-page')).toHaveCount(0);
+
+  // Its own page offers a copy to practise, which is not published (Q12).
+  await page.getByTestId('practice-open').click();
+  await page.getByTestId('production-setup').click();
+  await expect(page.getByTestId('setup-practice')).toHaveText('Practise a copy');
+  await page.getByTestId('setup-practice').click();
+  await expect(page.getByTestId('practice-copied')).toBeVisible();
+  // This show's clips are on vMix.
+  const film = page.locator('.pd-cue', { hasText: 'film.mp4' });
+  await film.getByTestId('select-cue').click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(film).toHaveClass(/on-air/);
+  await expect(film.getByTestId('cue-length')).toHaveText(/^-0:[12]\d/);
+  await expect(page.getByTestId('practice-row').first()).toContainText('vMix, NoaCG Clips');
+  await page.keyboard.press('0');
+  await expect(film).not.toHaveClass(/on-air/);
+  await expect(page.getByTestId('production-name')).toHaveText('Quiz evening practice');
+  expect(page.url()).not.toContain(id);
+  const shows = await evaluateInPage(page, async () => (await __noacgImport('/src/model/shows.ts')).loadShows().map((s) => [s.name, s.hostedSlug ?? null]));
+  expect(shows.filter(([name]) => name === 'Quiz evening practice')).toEqual([['Quiz evening practice', null]]);
 });
 
 test('an address that names no production to practise is the ordinary app', async ({ page }) => {

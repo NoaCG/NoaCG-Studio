@@ -84,7 +84,10 @@ const CREDITS_WORDS = [
   'kreditit',
 ];
 
+const BACKGROUND_WORDS = ['background', 'moving background', 'animated background', 'bakgrund', 'tausta'];
+
 const QUERIES = [
+  ...BACKGROUND_WORDS,
   'thanks for watching', // the owner's own words
   'goodbye', // the same moment, from a design NOT named after the phrase
   'be right back', // the measured failure: the right card was 11th
@@ -174,6 +177,17 @@ test('"technical difficulties" reaches all three of them, across two shelves', (
   const result = gathered.search['technical difficulties'];
   for (const id of ['ss08', 'al07', 'al10']) assert.ok(result.ids.includes(id), `${id} missing`);
   assert.deepEqual(result.ignored, [], '"difficulties" used to be dropped as an unreachable word');
+});
+
+test('a background, moving or not, brings up the holding screens (#4389)', () => {
+  // "background" reached no design, and "moving" alone led to the board whose description says
+  // that nothing moves.
+  for (const word of BACKGROUND_WORDS) {
+    const { ids, ignored, categoriesById } = gathered.search[word];
+    assert.deepEqual(ignored, [], word);
+    assert.ok(ids.includes('ss03'), `"${word}" does not reach Glass Hold`);
+    for (const id of ids) assert.equal(categoriesById[id], 'holding', `"${word}" brought up ${id}`);
+  }
 });
 
 test('an undeclared design behaves exactly as it did before facet I', () => {

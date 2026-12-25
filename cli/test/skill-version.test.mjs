@@ -109,7 +109,7 @@ test('a plugin with two versions cached and no install record is ambiguous, so s
   const skills = await withHomes(path.join(home, 'no-claude'), home, installedPlugins);
   assert.equal(skills.length, 1, 'one cached version is unambiguous - that one is the install');
   assert.equal(skills[0].harness, 'Codex');
-  assert.equal(skills[0].update, 'codex plugin marketplace upgrade noacg-studio && codex plugin add noacg@noacg-studio');
+  assert.equal(skills[0].update, 'codex plugin marketplace remove noacg-studio && codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli && codex plugin add noacg@noacg-studio');
 
   await plantPlugin(home, { dir: '0.3.3', manifest: '.codex-plugin', manifestVersion: '0.3.3' });
   const both = await withHomes(path.join(home, 'no-claude'), home, installedPlugins);
@@ -184,7 +184,7 @@ test('doctor names the stale install and the command that fixes it', async (t) =
 
   const stale = await run();
   assert.match(stale.stdout, /skill plugin 0\.2\.0 in Claude Code, but this CLI ships /);
-  assert.match(stale.stdout, /run: claude plugin marketplace update noacg-studio && claude plugin update noacg@noacg-studio/);
+  assert.match(stale.stdout, /run: claude plugin marketplace update noacg-studio\n +then: claude plugin update noacg@noacg-studio$/m);
   assert.doesNotMatch(stale.stdout, /^update /m, 'the CLI matches the planted latest, so it says nothing about itself');
 
   // The same run with the version the CLI ships: no row at all.

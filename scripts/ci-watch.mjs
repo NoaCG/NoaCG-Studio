@@ -44,7 +44,7 @@ export const DEFAULT_LIMIT = 40;
 export const RED = new Set(['failure', 'timed_out']);
 
 /**
- * The single member a failure set has when the ONLY failing job is ci.yml's `Reviewed` - the check
+ * The single member a failure set has when the ONLY failing job is `Reviewed` (reviewed.yml) - the check
  * that reads the `noacg/reviewed` commit status `/queue-merge` posts on a tip. `failureSet` gives a
  * failing job with no file annotations its own name, and that job annotates nothing with a path.
  */

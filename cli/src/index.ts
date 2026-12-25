@@ -20,6 +20,7 @@ import { runFonts } from './commands/fonts.js';
 import { runScaffold } from './commands/scaffold.js';
 import { runValidate } from './commands/validate.js';
 import { runInspect } from './commands/inspect.js';
+import { runSheet } from './commands/sheet.js';
 import { runScreenshot } from './commands/screenshot.js';
 import { runCoverage } from './commands/coverage.js';
 import { runPreview } from './commands/preview.js';
@@ -59,7 +60,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Kinds: text lines number color select toggle image hidden.
                                  A select lists its options: "Pick:select=|A|B" (leading | = none).
                                  A comma inside a value is written \\, ("Role:text=Chair\\, Board").
-                                 --font takes an id from noacg fonts.
+                                 --font takes an id from noacg fonts. --resolution 1080x1920 makes it
+                                 upright; without it the picture is 1920x1080.
   scaffold --svg <file.svg> [--as <type>] [--fill] [--name N] --out <dir>
                                  Your artwork as it is: layer names, then the drawing itself, decide
                                  fields and behaviour; prints the mapping. --as says what it is
@@ -70,6 +72,12 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.
+  sheet <dir|zip> --out <file.xlsx|file.csv>
+                                 A spreadsheet to fill the graphic from, holding its present values:
+                                 a table with rows and columns where the field titles make one.
+  sheet <dir|zip> --check <file|Google Sheets link>
+                                 What every field takes from the filled-in sheet, and what does not
+                                 arrive. Both print the lines that connect the sheet in a rundown.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]
              [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
                                  One frame. --event runs ops after the Take, in order: an event's
@@ -132,7 +140,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
-  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|design-notes]
+  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|values|design-notes]
   docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
@@ -146,12 +154,13 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   productions [<name|id>]        The user's productions and what is on air in each. With one: its
                                  graphics, its rundown with every cue's texts, and what is on air.
                                  It only reads: nothing here plays, stops or publishes.
-  operate [ask <name|id> | take|retake|update|next|out <cue> | action <graphic> <control> [value]
+  operate [ask <name|id> [--on-air] | take|retake|update|next|out <cue> | action <graphic> <control> [value]
            | all-out | stop]
                                  Play a rehearsal of a production the user has open and has not
-                                 published. ask waits until they press Allow on that page, once for
-                                 the whole rehearsal. Alone it says how it stands: the cues, what is
-                                 on and its controls. A cue edited since you looked is refused.
+                                 published, or with ask --on-air a published one, which viewers see.
+                                 ask waits until they press Allow on that page, once for the whole
+                                 show. Alone it says how it stands: the cues, what is on and its
+                                 controls. A cue edited since you looked is refused.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--plan] [--update | --again]
@@ -214,6 +223,7 @@ const COMMANDS: Record<string, Command> = {
   scaffold: runScaffold,
   validate: runValidate,
   inspect: runInspect,
+  sheet: runSheet,
   screenshot: runScreenshot,
   preview: runPreview,
   coverage: runCoverage,

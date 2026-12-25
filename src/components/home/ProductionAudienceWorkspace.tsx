@@ -45,6 +45,8 @@ import {
 import { revealedAnswers } from '../../model/leaderboard';
 import { leaderboardFollower, leaderboardGraphics, readPoints, restageLeaderboards, stageLeaderboard } from '../../control/leaderboardStaging';
 import {
+  JOIN_POLL,
+  waitingPace,
   mountJoinSurface,
   type JoinSurfaceClient,
   type JoinSurfaceHandle,
@@ -1049,6 +1051,7 @@ export default function ProductionAudienceWorkspace({
   // every change; which one is SELECTED is this screen's alone and calls nothing (R12).
   const questions = useMemo(() => showQuestions(show), [show]);
   const [rounds, setRounds] = useState<AudienceRound[]>([]);
+  const [roundsRead, setRoundsRead] = useState(false);
   const liveRound = openRoundOf(rounds);
   const roundOf = useMemo(() => new Map(rounds.filter((r) => r.questionId).map((r) => [r.questionId!, r] as const)), [rounds]);
   /** Each Questions and answers round's upvotes by message id, as last read. */
@@ -1217,6 +1220,7 @@ export default function ProductionAudienceWorkspace({
         async (list) => {
           if (!alive) return;
           setRounds(list);
+          setRoundsRead(true);
           // Every vote's count, for the list's answer column. A closed round's counts are final, so
           // each is read once per state it is in (reopened, cleared); the live one is re-read
           // below at the tally's own rate.
@@ -1434,7 +1438,7 @@ export default function ProductionAudienceWorkspace({
       const votes = `${counted} ${counted === 1 ? 'vote' : 'votes'}`;
       const how =
         counted === 0 ? '' : opened.id === was?.id ? ` Its earlier ${votes} still count.` : ` A new count starts from zero; the earlier ${votes} are kept under Earlier counts.`;
-      setNote(`✓ Phones now show “${q.text}”.${how}${sweepWords(swept)}${named ? '' : ' Phones are not offered a nickname for the leaderboard yet.'}${q.type === 'qa' && typeof opened.upvotes !== 'boolean' ? ' They can send questions, but cannot see or upvote approved ones yet.' : ''} Nothing is on air.`);
+      setNote(`✓ “${q.text}” is live. Phones show it within about ${(openRoundOf(before ?? []) ? JOIN_POLL.live : JOIN_POLL.idle) / 1000} seconds.${how}${sweepWords(swept)}${named ? '' : ' Phones are not offered a nickname for the leaderboard yet.'}${q.type === 'qa' && typeof opened.upvotes !== 'boolean' ? ' They can send questions, but cannot see or upvote approved ones yet.' : ''} Nothing is on air.`);
     } catch (err) {
       const message = (err as Error).message;
       // R8: another tab changed the words of a question that already has answers.
@@ -2828,6 +2832,12 @@ export default function ProductionAudienceWorkspace({
               onDelete={(q) => void remove(q)}
               onDisarm={() => setArmedClear(null)}
             />
+            {/* Before the first question, and after a quiet time: phones are on their slow pace. */}
+            {questions.length > 0 && roundsRead && waitingPace(rounds) === JOIN_POLL.idle && (
+              <p className="hint" data-testid="question-slow-start">
+                The next question takes up to about {JOIN_POLL.idle / 1000} seconds to reach phones.
+              </p>
+            )}
             {/* RUN AGAIN ASKS (owner, 2026-11-23): continue the count, or a new one that keeps it. */}
             {runChoice && runQuestion && (
               <div className="pd-aud-round-actions" data-testid="question-run-choice">

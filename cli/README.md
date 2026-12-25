@@ -67,7 +67,7 @@ For the MCP server on its own: `claude mcp add noacg -- npx -y @noacg/cli mcp`.
 turns auto-update on only for Anthropic's own marketplaces, so the skill text stays the version
 you installed. Turn it on once in `/plugin`, **Marketplaces**, `noacg-studio`, **Enable
 auto-update**, and new versions arrive at the start of a session. Or update by hand:
-`claude plugin marketplace update noacg-studio && claude plugin update noacg@noacg-studio`.
+`claude plugin marketplace update noacg-studio`, then `claude plugin update noacg@noacg-studio`.
 `noacg doctor` names the installed version whenever it is behind the CLI you are running.
 
 **Codex**: the same plugin, from the same repository. `codex plugin add` installs the skill, so
@@ -75,12 +75,15 @@ there is nothing to copy by hand; `codex plugin add noacg-mcp@noacg-studio` adds
 always-on server the same way.
 
 ```
-codex plugin marketplace add NoaCG/NoaCG-Studio
+codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli
 codex plugin add noacg@noacg-studio
 ```
 
-The same goes for Codex, in its own spelling: `codex plugin marketplace upgrade noacg-studio &&
-codex plugin add noacg@noacg-studio`.
+The same goes for Codex, in its own spelling: `codex plugin marketplace upgrade noacg-studio`,
+then `codex plugin add noacg@noacg-studio`. Codex gives an update 30 seconds. The two `--sparse`
+options keep the download small enough for that; added without them, the marketplace is the whole
+repository, the update can time out, and the old plugin stays. To repair that, run
+`codex plugin marketplace remove noacg-studio` once, then the two commands above.
 
 On a Codex without `codex plugin`, do it the long way instead: copy `skill/noacg-graphic/` from
 this package to `~/.codex/skills/noacg-graphic/`,
@@ -108,7 +111,7 @@ npx @noacg/cli save ./football-scoreboard
 | `types` | The graphic types the deployment knows: fields, operator events, designs, neutral scaffold. `types <id> --sheet designs.jpg` draws one type's designs side by side. |
 | `fonts` | The faces NoaCG ships with every graphic: the id `--font` takes, weights, and whether the digits hold one width. |
 | `fonts add "<family>" <dir>` | A Google font into the package: the files under `fonts/`, its licence beside them and in the stylesheet, and its `@font-face` rules. A family whose open licence cannot be checked is refused, with nothing written. |
-| `scaffold --type <id> [--design <id>\|neutral] [--name N] [--set key=value]... --out <dir>` | A complete, valid package from a type: a catalog chassis or the NEUTRAL scaffold (fields, machine, controls and runtime on a plain spine). |
+| `scaffold --type <id> [--design <id>\|neutral] [--name N] [--set key=value]... [--resolution 1080x1920] --out <dir>` | A complete, valid package from a type: a catalog chassis or the NEUTRAL scaffold (fields, machine, controls and runtime on a plain spine). It is 1920x1080 unless `--resolution` says otherwise. |
 | `scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>` | A typeless graphic with exactly the fields you declare. |
 | `scaffold --svg <file.svg> [--as <type>] [--name N] --out <dir>` | Your own SVG artwork, imported as the studio imports it: the layer names, then the drawing itself, decide the fields and any behaviour. `--as quiz` (or `score`, `vote`, `none`...) says what it is when you know. A live vote board (layers `Question`, `Option 1`, `Bar 1` drawn at full length, `Vote count`) gets the Question, Options and Vote count fields and draws each bar at its share; a layer named `QR` draws the `Join link` field as a QR code. The naming rules are in the studio's SVG guide. |
 | `validate <dir\|zip> [--no-bench] [--no-house-contract] [--screenshots <dir>]` | The static gate + the live runtime bench, every finding as a teaching line, readiness rows, how much text each line takes, optional off/on-air/stress frames - and the package's generated half regenerated from the sources. Third-party OGraf packages: manifest conformance + a host-driven lifecycle check. |
@@ -119,10 +122,10 @@ npx @noacg/cli save ./football-scoreboard
 | `pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...` | Several graphics as ONE package - layers plus an optional rundown of cues. With one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`) makes a cue per row. `--save` validates them and sends the package to your NoaCG Home, where it waits on Home → Productions with an Install button that creates the production; `--out` writes it as a file for the Import a package card. With `--save`, `--share --license cc-by-4.0 --shown-as S --description D` also sends it for review to Community packs, without cues, when you want it shared. |
 | `docs [topic]` | The skill's reference texts. |
 | `mcp [--root <dir>] [--no-save]` | The same verbs as an MCP server over stdio, held to one folder and without `save` if you ask for it ([MCP](#mcp)). |
-| `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The consent page lists what the key can do: save graphics and productions, and read your profile and your productions. It can never publish or put anything on air by itself: playing a rehearsal needs your Allow on the production page (`operate`). Revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
+| `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The consent page lists what the key can do: save graphics and productions, and read your profile and your productions. It can never publish, and it plays a show only after your Allow on the production page (`operate`). Revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
 | `logout [--local]` / `whoami` | Revoke + forget this machine's key / show which key is held and whether it is still valid. |
 | `productions [<name\|id>]` | Your productions and your teams', with what is on air in each; with a name, one production's graphics, its rundown with every cue's texts, and what is on air. It only reads: it cannot play, stop or publish. A key from before this command needs `login` once more. |
-| `operate ask "<production>"`, then `operate take\|retake\|update\|next\|out "<cue>"`, `operate action "<graphic>" "<control>" [value]`, `operate all-out`, `operate`, `operate stop` | Your agent plays a REHEARSAL of a production you have open and have not published. You press Allow once on that page; then it works until you press Stop agent there. The page's Setup menu, Agents, lists every press. Nothing goes on air. |
+| `operate ask "<production>" [--on-air]`, then `operate take\|retake\|update\|next\|out "<cue>"`, `operate action "<graphic>" "<control>" [value]`, `operate all-out`, `operate`, `operate stop` | Your agent plays a REHEARSAL of a production you have open and have not published. You press Allow once on that page; then it works until you press Stop agent there. The page's Setup menu, Agents, lists every press. Nothing goes on air. With `--on-air` it operates a PUBLISHED production, which viewers see: graphics only, never clips, lights or other devices, only while the tab where you pressed Allow stays open. In a practice (Setup, Practice) it runs every cue and folder of the show, clips and lights too: nothing reaches your equipment, and `operate` lists what each press would have sent and what is not ready. |
 | `save <dir\|zip>... [--name N] [--folder F] [--no-bench]` | Validate (gate + bench), refuse on errors, then put the graphics in your NoaCG library in one delivery and print each `#/graphic/<id>` link. All of them arrive or none; running the same command again after an interruption resumes it and never saves a second copy. Save = the library, never a production. |
 | `bridge [--port 8899] [--origin URL]… [--no-open] [--quiet]` | NoaCG Bridge: hold the AMCP socket a browser cannot, on a loopback-only HTTP surface the NoaCG page speaks the playout protocol to. It opens a link that pairs your browser with one click; binds `127.0.0.1` and refuses anything else; refuses origins that are not your NoaCG. Leave it running. `caspar agent` is its old name and still runs it. |
 | `companion [--address 127.0.0.1:8000] [--page N]` | The buttons of a Bitfocus Companion on your network: each one's page, row, column, text and page name, as a Companion cue names them. `--json` for an agent to pick from. It reads and never presses. |

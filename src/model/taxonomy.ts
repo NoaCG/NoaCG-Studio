@@ -936,6 +936,11 @@ const ALIASES_EN: Record<string, AliasTargets> = {
   'be right back': { categories: ['holding'] },
   'intermission': { categories: ['holding'] },
   'stream ending': { categories: ['holding'] },
+  // A full-frame background: the holding screens carry one, and it drifts while they are up.
+  'background': { categories: ['holding'] },
+  'moving background': { categories: ['holding'] },
+  'animated background': { categories: ['holding'] },
+  'motion background': { categories: ['holding'] },
   'outro': { categories: ['credits', 'holding'], occasions: ['sign-off'] },
   'roll': { categories: ['credits'] },
   'credit roll': { categories: ['credits'] },
@@ -1179,7 +1184,7 @@ const ALIASES_SV: Record<string, AliasTargets> = {
   'ram': { categories: ['frame'] },
   'webbkamera': { categories: ['frame'], subtypes: ['webcam'] },
   'delad skärm': { categories: ['frame'], subtypes: ['split-screen'] },
-  'bakgrund': { categories: ['frame'], subtypes: ['background'] },
+  'bakgrund': { categories: ['holding'] },
   'notis': { categories: ['notification'] },
   // programme vocabulary
   'fotboll': { families: ['sports'] },
@@ -1326,7 +1331,7 @@ const ALIASES_FI: Record<string, AliasTargets> = {
   'kehys': { categories: ['frame'] },
   'webbikamera': { categories: ['frame'], subtypes: ['webcam'] },
   'jaettu ruutu': { categories: ['frame'], subtypes: ['split-screen'] },
-  'tausta': { categories: ['frame'], subtypes: ['background'] },
+  'tausta': { categories: ['holding'] },
   'ilmoitus': { categories: ['notification'] },
   // programme vocabulary
   'jalkapallo': { families: ['sports'] },

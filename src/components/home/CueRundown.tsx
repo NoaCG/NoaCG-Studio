@@ -27,6 +27,7 @@ import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
 import { libraryKind } from '../../model/foreignPackage';
+import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
 import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
 import { folderMode, placeRefusal, throughPlayer, type Movable, type Place } from '../../model/showFolders';
@@ -77,12 +78,13 @@ import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { keptWrite } from '../../model/keptWrite';
-import { showOpen } from '../../model/showOpen.ts';
+import { openParts, showOpen } from '../../model/showOpen.ts';
 import { isControlCue, isGraphicCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
+import { said } from '../../control/practiceWords';
 
 /** "A, B and C" — a warning an operator reads under pressure has to be a sentence. */
 export function nameList(names: string[]): string {
@@ -471,11 +473,7 @@ export default function CueRundown({
   const open = useMemo(() => showOpen(cues, show.oscDestinations), [cues, show.oscDestinations]);
   /** Nothing is allowed from a practice page. */
   const lockedToReview = practised === null ? open.locked.length : 0;
-  const openParts = [
-    ...(open.files.length ? [{ key: 'files', cueId: open.files[0], text: `${open.files.length} ${open.files.length === 1 ? 'cue' : 'cues'} without a file` }] : []),
-    ...open.devices.map((d) => ({ key: `device-${d.cueId}`, cueId: d.cueId, text: `${d.name} has no address` })),
-    ...(open.outputs.length ? [{ key: 'outputs', cueId: open.outputs[0], text: `${open.outputs.length} MIDI ${open.outputs.length === 1 ? 'cue' : 'cues'} without an output` }] : []),
-  ];
+  const parts = openParts(open);
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
   const wordFields = useMemo(() => {
@@ -813,22 +811,24 @@ export default function CueRundown({
         if (drops && drops !== addArmed) { setAddArmed(drops); libraryPick.current?.scrollIntoView({ block: 'nearest' }); return; }
         setAddArmed(null);
         const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id, into: heldFolderId ?? undefined }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
+        // A folder held stays held, so the next graphic lands in it too (#3394).
+        if (result.cueId && !heldFolderId) selectCue(result.cueId);
       }
       else { libraryPick.current?.scrollIntoView({ block: 'nearest' }); libraryPick.current?.focus(); }
     } },
     { id: 'production-new-graphic', label: 'New graphic…', help: 'Create a graphic using this production’s look.', disabled: false, footer: true, run: createGraphic },
     { id: 'add-pictures', label: 'Upload image…', help: `PNG/JPG graphics, up to ${MAX_PICTURES}.`, disabled: false, footer: true, run: () => pictureInput.current?.click() },
-    // A practice page's pretend server has only the files the show names already.
-    ...(casparOn && practised === null ? [
+    // A practice page's pretend systems have only what the show names already.
+    ...(practised !== null ? [] : casparOn ? [
       { id: 'add-from-server', label: 'CasparCG files…', help: playoutConfigured(playoutSettings) ? undefined : 'Set up NoaCG Bridge in Playout settings.', disabled: !playoutConfigured(playoutSettings), footer: true, run: () => openMedia() },
       { id: 'add-audio', label: 'Audio / effect…', help: 'A sound-only cue on its own audio layer.', disabled: !playoutConfigured(playoutSettings), footer: false, run: () => openMedia('audio') },
     ] : vmixMediaReady ? [
       { id: 'add-from-vmix', label: 'From vMix…', help: undefined, disabled: false, footer: true, run: () => openMedia() },
     ] : []),
-    ...(obsReady ? [
+    ...(obsReady && practised === null ? [
       { id: 'add-from-obs', label: 'From OBS…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setOgrafPickerOpen(false); setObsPickerOpen(o => !o); } },
     ] : []),
-    ...(ografReady ? [
+    ...(ografReady && practised === null ? [
       { id: 'add-from-ograf', label: 'From OGraf server…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setObsPickerOpen(false); setOgrafPickerOpen(o => !o); } },
     ] : []),
     { id: 'add-osc', label: 'OSC cue', help: 'Sends one message to a lighting desk or show controller on Take.', disabled: false, footer: false, run: () => {
@@ -1006,10 +1006,10 @@ export default function CueRundown({
         </div>
       </div>
 
-      {(lockedToReview > 0 || openParts.length > 0) && authoring && (
+      {(lockedToReview > 0 || parts.length > 0) && authoring && (
         <div className="pd-locked-line" data-testid="locked-line">
           {lockedToReview > 0 && <button type="button" onClick={reviewLocked} data-testid="locked-review">{lockedToReview} locked {lockedToReview === 1 ? 'cue' : 'cues'}: Review…</button>}
-          {openParts.map((p) => <button key={p.key} type="button" onClick={() => goTo(p.cueId)} data-testid="open-part">{p.text}</button>)}
+          {parts.map((p) => <button key={p.key} type="button" onClick={() => goTo(p.cueId)} data-testid="open-part">{p.text}</button>)}
         </div>
       )}
 
@@ -1389,11 +1389,11 @@ export default function CueRundown({
                 <span
                   className="pd-tag unsent"
                   title={
-                    started || playoutItem
+                    (started || playoutItem) && practised === null
                       ? 'Edited since it was sent: air still shows the old values. Select it and press ✎ Update to send the edit.'
                       : 'Edited since it was taken: PROGRAM still shows the old values. Select it and press ✎ Update.'
                   }
-                  aria-label="Edited, not sent"
+                  aria-label={practised === null ? 'Edited, not sent' : 'Edited'}
                   data-testid="cue-unsent-mark"
                 >
                   EDITED
@@ -1407,12 +1407,12 @@ export default function CueRundown({
               {deviceLocked && <span className="pd-tag osc-warn" title="Nothing sends this cue until it is tested or allowed." data-testid="cue-lock">LOCKED</span>}
               {companionWarns && <span className="pd-tag osc-warn" title={companionWarns.title} data-testid="cue-companion-warning">{companionWarns.text}</span>}
               {sendTags.map((t) => (
-                <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={t.title} data-testid={t.testid}>
-                  {t.text}
+                <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={said(t.title)} data-testid={t.testid}>
+                  {said(t.text)}
                 </span>
               ))}
               {cueAirs ? (
-                <span className="pd-tag air" data-testid={ografSays ? 'cue-ograf-air' : undefined}>{ografSays ?? 'ON AIR'}</span>
+                <span className="pd-tag air" data-testid={ografSays ? 'cue-ograf-air' : undefined}>{said(ografSays ?? 'ON AIR')}</span>
               ) : ografSays ? (
                 <span className="pd-tag unsent pd-tag--two-line" title="Look at the output. Take, Out and All out still reach it." data-testid="cue-ograf-air">{ografSays}</span>
               ) : offProgram ? (
@@ -1428,7 +1428,7 @@ export default function CueRundown({
                 </span>
               ) : miss && !deviceTagsFull ? (
                 // A folder's Take did not put this cue on air: said on its own row, with why.
-                <span className="pd-tag miss" title={miss} aria-label={`Not taken: ${miss}`} data-testid="cue-take-miss">
+                <span className="pd-tag miss" title={said(miss)} aria-label={said(`Not taken: ${miss}`)} data-testid="cue-take-miss">
                   NOT TAKEN
                 </span>
               ) : adapterOff && ografItem ? (
@@ -1801,7 +1801,7 @@ export default function CueRundown({
           lives in the row's ⋯ menu, so the rundown is the only list (§5). */}
       <div className="pd-rail-foot" inert={!authoring}>
         <div className="row">
-          <select ref={libraryPick} aria-label="Add a graphic from your library" value={addPick} onChange={(e) => setAddPick(e.target.value)} data-testid="add-graphic-pick">
+          <select ref={libraryPick} aria-label="Add a graphic from your library" value={addPick} onChange={(e) => setAddPick(e.target.value)} onFocus={checkCloudSoon} onPointerDown={checkCloudSoon} data-testid="add-graphic-pick">
             <option value="">Add a graphic from your library…</option>
             {libraryNewestFirst.map((g) => (
               <option key={g.id} value={g.id}>{g.name}</option>

@@ -15,7 +15,12 @@ import { CueMessageFill, isMessageBodyField } from './ProductionAudienceWorkspac
 import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
-import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, scalarTemplateCsv, scalarTemplateRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
+import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../control/fieldTable';
+import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml } from '../../control/matchClockWire';
+import { eventButtons } from '../../control/controlModel';
+import { listColumns, listEdits } from '../../control/listTable';
+import { ClearBar, FieldTable } from '../fields/FieldTable';
+import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
 import { serializeCsv } from '../../model/csv';
 import type { OwnReaderGate } from '../../control/liveData';
@@ -488,7 +493,7 @@ function CueConnectReview({
   /** Something was read (or Another system chosen), so the review has a mapping to show. */
   const reviewing = Boolean(content || api || json);
   // What the cue holds now, as the rows to start a file or a Sheet from.
-  const templateRows = () => (listFormat ? starterRows(listFormat, values) : scalarTemplateRows(scalarFields(poolGraphic, descriptors), values));
+  const templateRows = () => (listFormat ? starterRows(listFormat, values) : dataSheetRows(scalarFields(poolGraphic, descriptors), values));
   const templateFile = listFormat ? 'rows' : 'data-template';
   const templateWord = listFormat ? 'Starter rows' : 'Data template';
   const previewKey = reviewing ? JSON.stringify(previewValues) : null;
@@ -638,7 +643,10 @@ function CueConnectReview({
     } else picked = await pickFile();
     if (no !== readNo.current) return dropBridgeFile();
     if (!picked) return;
-    if ('error' in picked) return setRead({ error: picked.error, fix: 'Choose a .xlsx, .csv, .tsv, .txt or .json file.' });
+    if ('error' in picked) {
+      const held = 'held' in picked && picked.held;
+      return setRead({ error: picked.error, fix: held ? 'If it is open in Excel, close it there, connect it here, then open it again.' : 'Choose a .xlsx, .csv, .tsv, .txt or .json file.' });
+    }
     setReuse(null);
     setLinkText('');
     setLabel(picked.handle.name);
@@ -883,7 +891,10 @@ function CueConnectReview({
         <div className="pd-connect-other" data-testid="cue-connect-file">
           {bridgeFiles || canPickFiles() ? (
             <>
-              <p className="hint">Or link a file on this computer: Excel, CSV, text or JSON. It is read again whenever it changes.</p>
+              <p className="hint">
+                Or link a file on this computer: Excel, CSV, text or JSON. It is read again each time it is saved. In Excel, turn AutoSave off and
+                press Ctrl+S: AutoSave can take minutes, and changes made in Excel for the web may not arrive.
+              </p>
               <button type="button" disabled={saving || bridgeOpen} onClick={() => void chooseFile()} data-testid="cue-connect-file-pick">
                 Local file…
               </button>
@@ -1584,6 +1595,7 @@ export default function CueEditor({
   setEditTarget,
   authoringAllowed,
   editDraft,
+  clearedCues,
   flushDraft,
   rundownHistory,
   saveOnBlur,
@@ -1652,6 +1664,8 @@ export default function CueEditor({
   setEditTarget: Dispatch<SetStateAction<'preview' | 'air'>>;
   authoringAllowed: boolean;
   editDraft: (patch: Partial<Pick<CueEditorView, 'label' | 'note'>> & { values?: Record<string, string> }) => void;
+  /** What Clear all took from each cue: every write into a cue tells it. */
+  clearedCues: ClearedStore;
   flushDraft: () => Promise<unknown>;
   /** The rundown history, whose group closes when focus leaves the editor. */
   rundownHistory: { closeGroup: () => Promise<boolean> };
@@ -1743,6 +1757,51 @@ export default function CueEditor({
         '',
     ]),
   );
+  /** Rows and columns, where the graphic's titles say them (control/fieldTable.ts): the bands are then
+   *  what stands before the table, the table, and what stands after it. */
+  const table = useMemo(() => {
+    const here = new Set(fieldGroups.flatMap((g) => g.keys));
+    return fieldTable(descriptors.filter((d) => here.has(d.key)));
+  }, [descriptors, fieldGroups]);
+  const inTable: CueFieldGroup | null = table && { id: 'table', side: null, keys: [] };
+  const bands = table
+    ? [{ id: 'before', side: null, keys: table.before }, inTable!, { id: 'after', side: null, keys: table.after }].filter((g) => g === inTable || g.keys.length > 0)
+    : fieldGroups;
+  /** CLEAR ALL empties the table as if each cell were typed empty: it airs on Take or Update and never
+   *  by itself. Undo brings back every cell nobody has written in since. */
+  const buttons = eventButtons(poolGraphic.template.js);
+  const clocks = clockFieldsOf(
+    clockSpecFromHtml(poolGraphic.template.html, poolGraphic.template.js),
+    speakingClocksFromHtml(poolGraphic.template.html),
+    declaredClocksFromHtml(poolGraphic.template.html),
+  );
+  const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
+  /** The two presses over a table of these fields; null where no cell of it can be emptied. */
+  const clearing = (keys: readonly (string | null)[]) => {
+    const empty = Object.fromEntries(Object.entries(clearedCells(descriptors, keys, buttons, clocks)).filter(([key]) => !fixed(key)));
+    const was = clearedCues.of(editingCue.id);
+    // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
+    const list = (key: string) => {
+      const columns = listColumns(descriptorByKey.get(key)!);
+      return columns && listEdits(columns.length);
+    };
+    for (const key of Object.keys(empty)) empty[key] = list(key)?.emptied(valueNow(key)) ?? empty[key];
+    const restored = (key: string) => list(key)?.restored(was[key], valueNow(key)) ?? was[key];
+    const taken = (key: string) => (was[key] === undefined ? valueNow(key) : (list(key)?.taken(was[key], valueNow(key)) ?? was[key]));
+    const back = Object.keys(empty).filter((key) => was[key] !== undefined && (list(key) || valueNow(key) === empty[key]));
+    return {
+      onClear: () => {
+        const full = Object.keys(empty).filter((key) => valueNow(key) !== empty[key]);
+        if (full.length === 0) return;
+        const held = Object.fromEntries(full.map((key) => [key, taken(key)]));
+        editDraft({ values: Object.fromEntries(full.map((key) => [key, empty[key]])) });
+        clearedCues.cleared(editingCue.id, held);
+      },
+      onUndo: back.length > 0 ? () => editDraft({ values: Object.fromEntries(back.map((key) => [key, restored(key)])) }) : null,
+      none: Object.keys(empty).length === 0,
+    };
+  };
+  const { onClear, onUndo } = clearing(table ? tableCells(table) : []);
   /** What a folded setup bar reads back: the words and figures the cue is set to, resolved the way
    *  the boxes resolve them (a bound field from the tree). Colours and pictures say nothing as
    *  text, so they stay out of it. */
@@ -1823,6 +1882,88 @@ export default function CueEditor({
             </button>
           </span>
         )}
+      </div>
+    );
+  };
+  /** The box of one field, in a band or in a cell of the table. */
+  const fieldBox = (key: string) => {
+    const d = descriptorByKey.get(key);
+    if (!d) return null;
+    // A BOUND field is not a cue value (plan §2.7): it takes the live tree's
+    // value at Take, at ✎ Update and in the preview, so an editable box here
+    // would show a number nothing will ever air. It reads out instead,
+    // wearing its path — the one override gesture is Unbind, on the Data tab.
+    const path = boundFields(selectedGraphic)[d.key];
+    const format = listFormatFor(poolGraphic, d.key);
+    // A LIVE CANDIDATE's field reads out like a bound one: its source corrects
+    // it, and Take and Update resolve it (E7.1).
+    if (candidate?.fields.has(d.key)) {
+      const shown = candidate.values[d.key] ?? '';
+      return (
+        <div className="field-row pd-field-bound" key={d.key} data-testid={`cue-candidate-${d.key}`}>
+          <div className="field-meta">
+            <label style={{ margin: 0 }}>
+              {d.key.toUpperCase()} · {d.label}
+            </label>
+            <span className="pd-bound-mark" title={candidate.label || candidate.mark}>
+              {candidate.mark ?? '🔗 Live candidate'}
+            </span>
+          </div>
+          {/* A list keeps its lines: an <input> would join them into one. */}
+          {format || d.kind === 'lines' ? (
+            <textarea aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} rows={3} readOnly tabIndex={-1} />
+          ) : (
+            <input aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} readOnly tabIndex={-1} />
+          )}
+        </div>
+      );
+    }
+    if (path) return boundRow(d, `${d.key.toUpperCase()} · ${d.label}`, path);
+    const row = (
+      <FieldRow
+        key={d.key}
+        descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
+        value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
+        onChange={(v) => {
+          const was = clearedCues.of(editingCue.id)[d.key];
+          editDraft({ values: { [d.key]: String(v) } });
+          if (was !== undefined && listColumns(d)) clearedCues.cleared(editingCue.id, { [d.key]: was });
+        }}
+        overflow={overflowSet.has(d.key)}
+        testIdPrefix="cue-field"
+        images={cueImages}
+        imageHint={
+          poolGraphic.type === 'picture'
+            ? 'Add pictures with Upload image…'
+            : "Add pictures in the graphic's Assets tab."
+        }
+      />
+    );
+    const { none, ...presses } = clearing(listColumns(d) ? [d.key] : []);
+    const field = listColumns(d) ? <div key={d.key} className="ctl-list-field">{!none && <ClearBar {...presses} />}{row}</div> : row;
+    // A LIST FIELD offers "Fill from… Paste rows" (data-sources C1a). A standings
+    // board's two fields fill together, from its rows field.
+    if (editingCue && format?.main === d.key) {
+      return (
+        <div className="pd-field-with-fill" key={d.key}>
+          {field}
+          <CueRowsFill
+            key={editingCue.id}
+            format={format}
+            values={currentValues}
+            graphicName={poolGraphic.name}
+            onFill={(values) => editDraft({ values: Object.fromEntries(Object.entries(values).filter(([k]) => !fixed(k))) })}
+          />
+        </div>
+      );
+    }
+    // A MESSAGE BODY offers "Fill from…": paste or pick a message into this
+    // cue, through the same staging Messages uses (data-sources C0).
+    if (!editingCue || !isMessageBodyField(show, poolGraphic.id, d.key)) return field;
+    return (
+      <div className="pd-field-with-fill" key={d.key}>
+        {field}
+        <CueMessageFill show={show} setShows={setShows} cueId={editingCue.id} graphicId={poolGraphic.id} beforeFill={flushDraft} />
       </div>
     );
   };
@@ -2027,7 +2168,10 @@ export default function CueEditor({
             replaced={(key, label) => (bound[key] ? boundRow({ key, label }, label, bound[key]) : null)}
           />
         ) : (
-        fieldGroups.map((group) => {
+        bands.map((group) => {
+          if (group === inTable) {
+            return <FieldTable key="table" table={table!} cell={fieldBox} onClear={onClear} onUndo={onUndo} />;
+          }
           // WHAT THE OPERATOR IS LOOKING AT, in the same order the field boxes resolve it:
           // a bound field shows the live tree's value, an unset one its authored default.
           // Reading `editingView.values` alone would head a band "Side A" while the box
@@ -2045,81 +2189,7 @@ export default function CueEditor({
                 </span>
               )}
               <div className="pd-band-fields">
-                {group.keys.map((key) => {
-                  const d = descriptorByKey.get(key);
-                  if (!d) return null;
-                  // A BOUND field is not a cue value (plan §2.7): it takes the live tree's
-                  // value at Take, at ✎ Update and in the preview, so an editable box here
-                  // would show a number nothing will ever air. It reads out instead,
-                  // wearing its path — the one override gesture is Unbind, on the Data tab.
-                  const path = boundFields(selectedGraphic)[d.key];
-                  const format = listFormatFor(poolGraphic, d.key);
-                  // A LIVE CANDIDATE's field reads out like a bound one: its source corrects
-                  // it, and Take and Update resolve it (E7.1).
-                  if (candidate?.fields.has(d.key)) {
-                    const shown = candidate.values[d.key] ?? '';
-                    return (
-                      <div className="field-row pd-field-bound" key={d.key} data-testid={`cue-candidate-${d.key}`}>
-                        <div className="field-meta">
-                          <label style={{ margin: 0 }}>
-                            {d.key.toUpperCase()} · {d.label}
-                          </label>
-                          <span className="pd-bound-mark" title={candidate.label || candidate.mark}>
-                            {candidate.mark ?? '🔗 Live candidate'}
-                          </span>
-                        </div>
-                        {/* A list keeps its lines: an <input> would join them into one. */}
-                        {format || d.kind === 'lines' ? (
-                          <textarea aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} rows={3} readOnly tabIndex={-1} />
-                        ) : (
-                          <input aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} readOnly tabIndex={-1} />
-                        )}
-                      </div>
-                    );
-                  }
-                  if (path) return boundRow(d, `${d.key.toUpperCase()} · ${d.label}`, path);
-                  const field = (
-                    <FieldRow
-                      key={d.key}
-                      descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
-                      value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
-                      onChange={(v) => editDraft({ values: { [d.key]: String(v) } })}
-                      overflow={overflowSet.has(d.key)}
-                      testIdPrefix="cue-field"
-                      images={cueImages}
-                      imageHint={
-                        poolGraphic.type === 'picture'
-                          ? 'Add pictures with Upload image…'
-                          : "Add pictures in the graphic's Assets tab."
-                      }
-                    />
-                  );
-                  // A LIST FIELD offers "Fill from… Paste rows" (data-sources C1a). A standings
-                  // board's two fields fill together, from its rows field.
-                  if (editingCue && format?.main === d.key) {
-                    return (
-                      <div className="pd-field-with-fill" key={d.key}>
-                        {field}
-                        <CueRowsFill
-                          key={editingCue.id}
-                          format={format}
-                          values={currentValues}
-                          graphicName={poolGraphic.name}
-                          onFill={(values) => editDraft({ values: Object.fromEntries(Object.entries(values).filter(([k]) => !fixed(k))) })}
-                        />
-                      </div>
-                    );
-                  }
-                  // A MESSAGE BODY offers "Fill from…": paste or pick a message into this
-                  // cue, through the same staging Messages uses (data-sources C0).
-                  if (!editingCue || !isMessageBodyField(show, poolGraphic.id, d.key)) return field;
-                  return (
-                    <div className="pd-field-with-fill" key={d.key}>
-                      {field}
-                      <CueMessageFill show={show} setShows={setShows} cueId={editingCue.id} graphicId={poolGraphic.id} beforeFill={flushDraft} />
-                    </div>
-                  );
-                })}
+                {group.keys.map(fieldBox)}
               </div>
             </div>
           );
@@ -2228,13 +2298,17 @@ export default function CueEditor({
             </label>
             {layerRefusal && <p className="status-warn" data-testid="graphic-layer-refused">{layerRefusal}</p>}
 
-            {/* THE DATA TEMPLATE (data-sources C1a, AC-13): every value of this graphic as
+            {/* THE DATA TEMPLATE (data-sources C1a, AC-13): every value of this graphic, as a table
+                where its field titles make one (control/sheetTable.ts), else as
                 `Field ID,Label,Value`, keyed by id so a reordered row or a renamed label still
                 reaches its field. A spreadsheet coerces "007" and "=1+1" unless told not to. */}
             <div className="row" style={{ marginTop: 8 }}>
               <button
                 type="button"
-                onClick={() => downloadCsv(scalarTemplateCsv(scalarFields(poolGraphic, descriptors), currentValues), rowsFileName(poolGraphic.name, 'data-template'))}
+                onClick={() => {
+                  const [head, ...rows] = dataSheetRows(scalarFields(poolGraphic, descriptors), currentValues);
+                  downloadCsv(serializeCsv(head, rows), rowsFileName(poolGraphic.name, 'data-template'));
+                }}
                 data-testid="cue-data-template"
               >
                 ⬇ Data template

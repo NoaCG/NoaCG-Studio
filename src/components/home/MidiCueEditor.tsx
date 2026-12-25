@@ -12,6 +12,7 @@ import { readMidiPorts, type PlayoutSettings } from '../../control/playoutLink';
 import { MIDI_COMMAND_NAMES, MIDI_TYPE_NAMES, midiControlOf } from '../../control/midiSend';
 import { useDeferredEdits } from './useDeferredEdits';
 import InfoTip from './InfoTip';
+import { practised } from '../../model/practicePage';
 
 const FORMAT_NAMES: Record<MidiShow['format'], string> = { lighting: 'Lighting', sound: 'Sound', all: 'All types' };
 
@@ -131,7 +132,7 @@ export default function MidiCueEditor({ show, cue, cueNo, takeBlocked, rehearsin
         />
         <span className={found && !ports?.length ? 'pd-editor-fate pd-unsent-note' : 'muted pd-editor-fate'} data-testid="midi-bridge-status">{status}</span>
       </div>
-      {rehearsing && <p className="hint" data-testid="midi-rehearsal">Graphics play on this page until you publish. MIDI cues send to the device now.</p>}
+      {rehearsing && practised === null && <p className="hint" data-testid="midi-rehearsal">Graphics play on this page until you publish. MIDI cues send to the device now.</p>}
       {takeBlocked && <p className="pd-unsent-note pd-take-blocked" data-testid="midi-take-blocked">{takeBlocked}</p>}
 
       <div className="pd-band-fields" data-testid="midi-fields">

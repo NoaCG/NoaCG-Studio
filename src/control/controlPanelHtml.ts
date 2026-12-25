@@ -39,13 +39,19 @@ import {
 } from './controlModel';
 import type { RemoteControlConfig } from './realtimeControl';
 import { pickOptions, type PickGroup } from './liveControls';
-import { clockSpecFromHtml, type ClockSpec } from './matchClockWire';
+import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml, type ClockSpec } from './matchClockWire';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { isImageAsset } from '../assets/assetUtils';
+import { listColumns } from './listTable';
+import { clearedCells, fieldTable, tableCells, type FieldTable } from './fieldTable';
+import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
 
 interface EmittedControl extends FieldDescriptor {
   value: string;
+  /** A list box drawn as a table (`listTable.ts`): its columns, and whether it has a Clear all: not where
+   *  a button sends the list as it stands. */
+  list?: { columns: string[]; clears: boolean };
 }
 
 interface EmittedImage {
@@ -83,6 +89,8 @@ export interface EmittedGraphic {
    *  is most of them. The page needs it to stamp the clock's time origin itself; see the
    *  clock block in the emitted script. */
   clock: ClockSpec | null;
+  /** Every other clock the graphic declares (#769). Absent for nearly all: most have none. */
+  moreClocks?: ClockSpec[];
   /** How the PRODUCTION presents the events above, resolved at generation time.
    *
    *  ARRANGE is authored state that cannot change while the package is offline, so it is
@@ -95,6 +103,9 @@ export interface EmittedGraphic {
    *  which is what `arrangeControls(events, undefined)` returns — so the page has ONE code path
    *  and a profile-less package renders exactly the panel it always did. */
   arranged: EmittedArrangement;
+  /** The rows and columns its boxes are drawn in, and what "Clear all" gives each cell
+   *  (`fieldTable.ts`). Absent for a graphic whose field titles say no table. */
+  table?: FieldTable & { cleared: Record<string, string> };
 }
 
 /** One control as the operator meets it on the exported page: which declaration to fire, and the
@@ -148,7 +159,14 @@ function emitArrangement(
 /** The descriptors + their current values, serialized into the page's generic renderer. */
 function emitControls(fields: SpxField[], events: ControlButton[]): EmittedControl[] {
   const byId = new Map(fields.map((f) => [f.field, f]));
-  return withPressMins(fieldDescriptors(fields), events).map((d) => ({ ...d, value: byId.get(d.key)?.value ?? '' }));
+  return withPressMins(fieldDescriptors(fields), events).map((d) => {
+    const columns = listColumns(d);
+    return {
+      ...d,
+      value: byId.get(d.key)?.value ?? '',
+      ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events) } } : {}),
+    };
+  });
 }
 
 export function emitGraphic(
@@ -186,10 +204,16 @@ export function emitGraphic(
         src: dataUrl ?? a.path,
       };
     });
+  const moreClocks = declaredClocksFromHtml(template.html ?? '');
+  const controls = emitControls(template.fields, events);
+  const table = fieldTable(controls);
+  const clock = clockSpecFromHtml(template.html ?? '', template.js);
+  const clocks = clockFieldsOf(clock, speakingClocksFromHtml(template.html ?? ''), moreClocks);
   return {
     name: template.name,
     channel: controlChannelName(template.name),
-    controls: emitControls(template.fields, events),
+    controls,
+    ...(table ? { table: { ...table, cleared: clearedCells(controls, tableCells(table), events, clocks) } } : {}),
     events,
     legal: eventLegality(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
@@ -200,7 +224,8 @@ export function emitGraphic(
     stateNames: machineStateNames(template.js),
     // The clock, read off the markup rather than declared: the same reader the hosted renderer
     // uses, run once here so the page ships with the answer instead of a DOM parse.
-    clock: clockSpecFromHtml(template.html ?? '', template.js),
+    clock,
+    ...(moreClocks.length > 0 ? { moreClocks } : {}),
     images,
     entries: (opts?.entries ?? []).map((e) => ({ id: e.id, label: e.label, values: e.values })),
     remote,
@@ -336,7 +361,7 @@ function renderPanelPage(title: string, graphics: EmittedGraphic[]): string {
   .thumb { width:40px; height:40px; object-fit:contain; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
   .nolisten { display:none; max-width:680px; margin:14px auto 0; padding:12px 16px; border:1px solid #8a4a2a; border-radius:10px; background:#2d1c12; color:#f0c9a8; font-size:13px; line-height:1.5; }
   .nolisten strong { color:#f5d8bd; }
-</style>
+${FIELD_TABLE_PAGE_CSS}</style>
 </head>
 <body>
 <header>
@@ -426,6 +451,7 @@ function relayPost(items, fails) {
 
 ${MATCH_CLOCK_PAGE_JS}
 ${ADJUSTED_VALUE_PAGE_JS}
+${FIELD_TABLE_PAGE_JS}
 
 function el(tag, attrs, kids) {
   var e = document.createElement(tag);
@@ -509,8 +535,45 @@ GRAPHICS.forEach(function (g) {
     if (!stagedChip) return;
     var dirty = false;
     for (var dk in state) { if (state[dk] !== lastSent[dk]) { dirty = true; break; } }
-    stagedChip.style.display = dirty && !live() ? 'inline' : 'none';
+    stagedChip.style.display = dirty && !sendsAsTyped() ? 'inline' : 'none';
   }
+  // CLEAR ALL EMPTIES THE TABLE HERE AND NEVER ON AIR. An Update carries every value, so with Live
+  // on the next letter typed would send the emptied table with it: until the operator presses
+  // ✎ Update or ▶ Play, nothing goes as it is typed (held). cleared keeps what each emptied cell
+  // held until something is written in it: Undo brings that back, and an ⚡ press that counts from
+  // such a cell counts from what air was sent (baseOf).
+  var held = false;
+  var cleared = {};
+  function sendsAsTyped() { return live() && !held; }
+  // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
+  var lists = {};
+  g.controls.forEach(function (c) { if (c.list) lists[c.key] = c; });
+  function clearTable(empty) {
+    var any = false;
+    for (var k in empty) {
+      if (state[k] === empty[k]) continue;
+      cleared[k] = cleared[k] === undefined ? state[k] : lists[k] ? takenList(lists[k], cleared[k], state[k]) : cleared[k];
+      state[k] = empty[k];
+      any = true;
+    }
+    if (!any) return;
+    held = true;
+    rebuildFields();
+    paintStaged();
+  }
+  // The press that brings an emptied table back, or null while nothing in it is to come back.
+  function undoOf(empty) {
+    for (var k in empty) if (cleared[k] !== undefined) return function () { undoTable(empty); };
+    return null;
+  }
+  function undoTable(empty) {
+    for (var k in empty) if (cleared[k] !== undefined) { state[k] = lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]; delete cleared[k]; }
+    held = false;
+    for (var h in state) if (state[h] !== lastSent[h]) held = true;
+    rebuildFields();
+    paintStaged();
+  }
+  function baseOf(key) { return cleared[key] !== undefined ? lastSent[key] : state[key]; }
   function sendUpdate() {
     // A COPY, not the live state object. log.sent keeps the message it was handed, so sending
     // the state object itself put a live reference into the transition history: a later edit rewrote
@@ -519,9 +582,10 @@ GRAPHICS.forEach(function (g) {
     for (var k in state) snapshot[k] = state[k];
     sendClocked({ t: 'update', data: snapshot });
     for (var uk in state) lastSent[uk] = state[uk];
+    held = false;
     paintStaged();
   }
-  function onChange(field, value) { state[field] = value; if (live()) press(sendUpdate); else paintStaged(); }
+  function onChange(field, value) { state[field] = value; if (!lists[field]) delete cleared[field]; if (sendsAsTyped()) press(sendUpdate); else paintStaged(); }
   // Per-field repainters for a value the PANEL moved itself (an event's adjust) - registered by
   // the controls that can show one; a field with none simply keeps its box.
   var repaint = {};
@@ -530,7 +594,10 @@ GRAPHICS.forEach(function (g) {
   // no clock — which is most of them. The arithmetic and the decision are the shared block above
   // (control/matchClockPageJs.ts); what follows is where this page keeps the clock and sends it.
   var CLOCK = g.clock || null;
+  // The clocks whose wire value lives in the field itself: a native one and every declared one (#769).
+  var FIELD_CLOCKS = clocksInFields(g);
   var clockInput = null;               // the operator's correction box, so a banked time repaints
+  var clockBoxes = {};                 // the same boxes of FIELD_CLOCKS, by field
   // AN IMPORTED CLOCK'S VALUE ON THE WIRE, as last sent (#1887). Its value carries its length and
   // what the cue last sent, so the field the operator types stays the plain time and this is what
   // the graphic is sent, as the hosted renderer sends it. Back from the log on a reload, where the
@@ -629,37 +696,48 @@ GRAPHICS.forEach(function (g) {
       collecting.push({ msg: msg, untouched: untouched, at: Date.now() });
       return;
     }
-    if (!CLOCK) { post(msg); return; }
+    if (at === undefined) at = Date.now();
+    if (!CLOCK || !CLOCK.events) { sendRow(msg, at); return; }
     // A send of this card's that never came back stops counting before the clock is read.
-    if (CLOCK.events) clock.settle(null);
+    clock.settle(null);
     // A duration never taken holds its start time off air until its first Take (#2117).
-    if (CLOCK.events) clock.held = clockHeldBefore(CLOCK, clock.held, onAirHere());
-    if (CLOCK.events && msg.t === 'update' && msg.data && msg.data[CLOCK.field] !== undefined) {
+    clock.held = clockHeldBefore(CLOCK, clock.held, onAirHere());
+    if (msg.t === 'update' && msg.data && msg.data[CLOCK.field] !== undefined) {
       clock.held = clockAfterUpdate(clock.held, msg.data[CLOCK.field]);
       msg.data[CLOCK.field] = clock.held;
       var failed = noteClockSent(clock.held);
     }
-    var effect = clockRowStep(CLOCK, msg, CLOCK.events ? clock.held : state[CLOCK.field], at === undefined ? Date.now() : at);
+    var effect = clockRowStep(CLOCK, msg, clock.held, at);
     if (effect && effect.when === 'before') applyClock(effect.value);
-    post(msg, failed);
+    sendRow(msg, at, failed);
     if (effect && effect.press) post({ t: 'event', event: effect.press });
     if (effect && effect.when === 'after') applyClock(effect.value);
   }
   // Bank the clock's new value onto the wire, which is what puts it in the log this panel replays
-  // when a rebooted graphic announces itself. That replay IS the recovery. A native clock's value
-  // also goes into the field state, so every later ✎ Update re-sends it (a STAMPED value is
-  // idempotent, where a raw counter snapshot pulled the clock backwards on every score bump); an
-  // imported clock's field keeps the plain time, since its Update is folded into what is held.
+  // when a rebooted graphic announces itself. That replay IS the recovery. An imported clock's field
+  // keeps the plain time, since its Update is folded into what is held.
   function applyClock(value) {
     var data = {};
     data[CLOCK.field] = value;
-    if (CLOCK.events) clock.held = value;
-    post({ t: 'update', data: data }, CLOCK.events ? noteClockSent(value) : undefined);
-    if (CLOCK.events) return;
-    state[CLOCK.field] = value;
-    lastSent[CLOCK.field] = value;     // it just aired: not staged
-    if (clockInput) clockInput.value = clockPlain(value);
-    paintStaged();
+    clock.held = value;
+    post({ t: 'update', data: data }, noteClockSent(value));
+  }
+  // Send one command with what it does to FIELD_CLOCKS. Their values also go into the field state, so
+  // every later ✎ Update re-sends them (a STAMPED value is idempotent, where a raw counter snapshot
+  // pulled the clock backwards on every score bump).
+  // An Update's typed time is judged against the value last sent, which still says when it ran.
+  function sendRow(msg, at, failed) {
+    var stands = msg.t === 'update' ? lastSent : state;
+    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at);
+    step.rows.forEach(function (row) { post(row, row === step.row ? failed : undefined); });
+    for (var field in step.values) {
+      state[field] = step.values[field];
+      lastSent[field] = state[field];     // it just aired: not staged
+      // Never under the hands of an operator typing with Live on.
+      var clockBox = clockBoxes[field];
+      if (clockBox && !(msg.t === 'update' && clockBox === document.activeElement)) clockBox.value = clockPlain(state[field]);
+      paintStaged();
+    }
   }
 
   function buildControl(c) {
@@ -696,6 +774,10 @@ GRAPHICS.forEach(function (g) {
       var kids = [minus, input, plus];
       if (c.step == null) kids.push(stepWrap);
       wrap.appendChild(el('div', { class: 'row' }, kids));
+    } else if (c.list) {
+      var list = listTable(c.list.columns, v || '', function (text) { onChange(c.key, text); }, c.list.clears && function () { clearTable(emptiedList(c, state[c.key])); }, undoOf(emptiedList(c, v)));
+      repaint[c.key] = function () { list.paint(state[c.key] || ''); };
+      wrap.appendChild(list.element);
     } else if (c.kind === 'lines') {
       var ta = el('textarea', { placeholder: 'one entry per line' });
       ta.value = v || '';
@@ -774,6 +856,11 @@ GRAPHICS.forEach(function (g) {
       var isClock = !!CLOCK && c.key === CLOCK.field;
       t.value = isClock ? clockPlain(v) : (v || '');
       if (isClock) clockInput = t;
+      if (FIELD_CLOCKS.some(function (other) { return other.field === c.key; })) {
+        isClock = true;
+        clockBoxes[c.key] = t;
+        t.value = clockPlain(v);
+      }
       t.oninput = function () { onChange(c.key, t.value); };
       // A set that clears a text box (a puzzle's New puzzle emptying the guess) repaints it
       // too; the clock box is repainted by its own verbs and keeps its plain-time reading.
@@ -887,13 +974,19 @@ GRAPHICS.forEach(function (g) {
     function stage(key, value) {
       payload = payload || {};
       payload[key] = value;
-      state[key] = value;
+      // Rows typed in an emptied list and not sent yet stay in its box, staged.
+      if (lists[key] && cleared[key] !== undefined && takenList(lists[key], cleared[key], state[key]) === state[key]) {
+        var aired = String(lastSent[key]).split('\\n');
+        var typed = String(state[key]).split('\\n').filter(function (line) { return aired.indexOf(line) === -1; });
+        state[key] = typed.length > 0 ? restoredList(lists[key], value, typed.join('\\n')) : value;
+      } else state[key] = value;
+      delete cleared[key];
       if (repaint[key]) repaint[key]();
     }
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
-      stage(ak, adjustedValue(state[ak], adjust[ak], (e.min || {})[ak]));
+      stage(ak, adjustedValue(baseOf(ak), adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {
@@ -911,7 +1004,7 @@ GRAPHICS.forEach(function (g) {
       if (!Object.prototype.hasOwnProperty.call(addTo, lk)) continue;
       var addLine = String(state[addTo[lk]] == null ? '' : state[addTo[lk]]).trim();
       if (!addLine) continue;
-      var added = listLines(state[lk]);
+      var added = listLines(baseOf(lk));
       if (added.indexOf(addLine) === -1) added.push(addLine);
       stage(lk, added.join('\\n'));
     }
@@ -919,7 +1012,7 @@ GRAPHICS.forEach(function (g) {
     for (var rk in removeFrom) {
       if (!Object.prototype.hasOwnProperty.call(removeFrom, rk)) continue;
       var removeLine = String(state[removeFrom[rk]] == null ? '' : state[removeFrom[rk]]).trim();
-      var kept = listLines(state[rk]);
+      var kept = listLines(baseOf(rk));
       var at = removeLine ? kept.lastIndexOf(removeLine) : -1;
       if (at === -1) continue;
       kept.splice(at, 1);
@@ -977,9 +1070,15 @@ GRAPHICS.forEach(function (g) {
   // into the fields (staged under the same Live rule as typing); ▶ plays the graphic with
   // it — the lower-third rundown flow: pick "Anna · Presenter", play, pick the next, play.
   var fieldHost = el('div', {});
+  function boxOf(key) {
+    var boxes = fieldHost.querySelectorAll('.field');
+    for (var i = 0; i < boxes.length; i++) if (boxes[i].getAttribute('data-key') === key) return boxes[i];
+    return null;
+  }
   function rebuildFields() {
     while (fieldHost.firstChild) fieldHost.removeChild(fieldHost.firstChild);
     g.controls.forEach(function (c) { fieldHost.appendChild(buildControl(c)); });
+    if (g.table) tabulateFields(fieldHost, g.controls, g.table, boxOf, function () { clearTable(g.table.cleared); }, undoOf(g.table.cleared));
     if (g.controls.length === 0) fieldHost.appendChild(el('p', {}, ['This graphic has no editable fields.']));
     // Loading an entry rebuilds every box, so the marks have to be put back — otherwise a
     // too-long entry loads looking clean until the graphic answers again a second later.
@@ -991,9 +1090,9 @@ GRAPHICS.forEach(function (g) {
     function applyEntry(send) {
       var en = g.entries[parseInt(entrySel.value, 10)];
       if (!en) return;
-      for (var ek in en.values) { if (state[ek] !== undefined) state[ek] = en.values[ek]; }
+      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; } }
       rebuildFields();
-      if (send || live()) sendUpdate(); else paintStaged();
+      if (send || sendsAsTyped()) sendUpdate(); else paintStaged();
     }
     var entryPlay = el('button', { class: 'primary', title: 'Play the graphic with this entry' }, ['▶ Play entry']);
     entryPlay.onclick = function () { press(function () { applyEntry(true); sendClocked({ t: 'play' }); }); };
@@ -1027,7 +1126,7 @@ GRAPHICS.forEach(function (g) {
       ? '\\u26A0 ' + labels[shown[0]] + ' ' + ${jsonForScript(OVERFLOW_NOTE_ONE)}
       : '\\u26A0 ' + shown.length + ' ' + ${jsonForScript(OVERFLOW_NOTE_MANY)};
     overNote.style.display = shown.length ? 'block' : 'none';
-    var boxes = fieldHost.children;
+    var boxes = fieldHost.querySelectorAll('.field');
     for (var b = 0; b < boxes.length; b++) {
       var key = boxes[b].getAttribute('data-key');
       var bad = !!key && shown.indexOf(key) !== -1;

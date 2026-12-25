@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import type { CountState } from '../../model/countRecovery';
 import type { GraphicDoc } from '../../model/library';
 import type { PlayoutItem, Show, ShowCue } from '../../model/shows';
 import type { Resolution, SpxTemplate } from '../../model/types';
@@ -6,7 +7,7 @@ import type { ServerLayer } from '../../control/serverPlayout';
 import { slotAddress } from '../../control/playoutLink';
 import type { CueDraft } from '../../control/cueDraft';
 import { staleWords, type AirState, type LostHop } from '../../control/playoutStatus';
-import { postPreviewCmd, PREVIEW_BOX_TYPE, PREVIEW_RESTYLED_TYPE, PREVIEW_STATE_TYPE, type PreviewStateMessage } from '../../preview/previewProtocol';
+import { postPreviewCmd, PREVIEW_BOX_TYPE, PREVIEW_RESTYLED_TYPE, PREVIEW_STATE_TYPE, snapCommand, type PreviewStateMessage } from '../../preview/previewProtocol';
 import { frameCss, isIdentity, qualifyStep, readMeasurement, safeInsets, QUALIFY_GAP_MS, type AppliedAppearance, type Measurement } from '../../control/cueAdjust';
 import { overlapNames } from '../../control/previewScene';
 import type { PreviewStyle } from './measureCue';
@@ -23,6 +24,8 @@ import Multiview, { type CardOuts, type MultiviewHandle } from './Multiview';
 import type { MultiviewCard } from '../../control/multiview';
 import type { OutputPayload } from '../../control/hostedControl';
 import { composeDocument } from '../../preview/composeDocument';
+import { said } from '../../control/practiceWords';
+import { practised } from '../../model/practicePage';
 
 /** A graphic PREVIEW draws beside its cue (issue #3381): one that would be up with it once taken. */
 export interface PreviewCompanionFrame {
@@ -38,12 +41,19 @@ export interface PreviewCompanionFrame {
   template: SpxTemplate;
   /** The values it settles with, as the settle command carries them. */
   settle: string;
-  /** The machine state it is drawn in, when it is up and reports one. */
-  snap: Record<string, string> | null;
+  /** The machine state it is drawn in, when it is up and reports one, with its countdown's count. */
+  snap: PreviewSnap | null;
   /** Its paint order: the layer, then its place in the pool, as the output stage paints a tie. */
   z: number;
   look: AppliedAppearance | null;
   style: PreviewStyle | null;
+}
+
+/** Where a graphic on air stands, as it last reported it: its state, and the count of a countdown
+ *  under way, which its values do not say (#4414). */
+export interface PreviewSnap {
+  snap: Record<string, string>;
+  count?: CountState;
 }
 
 /** One companion: its own document, told its style, settled with its values and parked in its state.
@@ -61,7 +71,7 @@ function CompanionFrame({ frame, library, rank }: { frame: PreviewCompanionFrame
     const win = ref.current?.contentWindow;
     postPreviewCmd(win, { cmd: 'style', vars: f.style?.vars ?? null, faces: f.style?.faces ?? '' });
     postPreviewCmd(win, { cmd: 'settle', data: f.settle });
-    if (f.snap) postPreviewCmd(win, { cmd: 'snap', assignments: f.snap });
+    if (f.snap) postPreviewCmd(win, snapCommand(f.snap));
   }, []);
   const snapKey = frame.snap ? JSON.stringify(frame.snap) : '';
   useEffect(() => {
@@ -159,6 +169,7 @@ export default function PlayoutMonitors({
   previewCompanions = [],
   draft,
   previewLabel,
+  previewUp = null,
   settleOf,
   hasCues,
   emptyHint,
@@ -207,6 +218,8 @@ export default function PlayoutMonitors({
   /** What PREVIEW's header names, given the previewed cue's label as typed (null with no cue on
    *  PREVIEW): the label, or what the empty monitor means. */
   previewLabel: (cueLabel: string | null) => string;
+  /** The previewed cue is on air with a countdown under way: where that stands (#4414). */
+  previewUp?: PreviewSnap | null;
   /** The values a Take of the cue would air, as the settle command carries them. */
   settleOf: (cue: ShowCue, values: Record<string, string>) => string;
   hasCues: boolean;
@@ -264,7 +277,12 @@ export default function PlayoutMonitors({
   guides?: boolean;
   /** Measure the previewed cue after each settle, for the identity `key`: on while its graphic is
    *  adjusted or the block is open, so a production nobody adjusts measures nothing. */
-  measure?: { keyOf: (settleData: string) => string; onMeasured: (key: string, m: Measurement) => void } | null;
+  measure?: {
+    keyOf: (settleData: string) => string;
+    onMeasured: (key: string, m: Measurement) => void;
+    /** Measures these values in a document of their own: this one counts, and its box moves with it. */
+    apart: (settleData: string) => void;
+  } | null;
   /** THE OVERLAP LINE's boxes (issue #3626 AC-2): a part of their own and the measurer that fills
    *  it, and the previewed cue's job. While graphics are up behind the cue this monitor asks for
    *  the cue and each of them, so a graphic nobody adjusted has a box too. Absent: no line. */
@@ -298,19 +316,38 @@ export default function PlayoutMonitors({
   /** The 250 ms asks still waiting: a new settle cancels them, so an older identity is never
    *  measured over the newer values. */
   const retries = useRef(new Set<ReturnType<typeof setTimeout>>());
+  /** A cue on air with its countdown under way counts here as it does there, and a length typed since
+   *  moves it as an Update would. */
+  const upRef = useRef(previewUp);
+  upRef.current = previewUp;
+  const upKey = previewUp ? JSON.stringify(previewUp) : '';
+  const postUp = useCallback((data: string) => {
+    if (!upRef.current) return;
+    postPreviewCmd(previewIframe.current?.contentWindow, snapCommand(upRef.current));
+    postPreviewCmd(previewIframe.current?.contentWindow, { cmd: 'update', data });
+  }, []);
+  /** Once it is down, or another cue is picked, the document starts afresh: a settle stops no count. */
+  const [counting, setCounting] = useState(false);
+  const [previewLoads, setPreviewLoads] = useState(0);
+  if (counting !== !!previewUp) {
+    setCounting(!!previewUp);
+    if (counting) setPreviewLoads(previewLoads + 1);
+  }
   const settlePreview = useCallback((data: string) => {
     retries.current.forEach(clearTimeout);
     retries.current.clear();
+    asked.current.clear();
     const want = measureRef.current;
-    if (!want) {
+    if (upRef.current) want?.apart(data);
+    if (!want || upRef.current) {
       postPreviewCmd(previewIframe.current?.contentWindow, { cmd: 'settle', data });
+      postUp(data);
       return;
     }
-    asked.current.clear();
     const id = ++serial.current;
     asked.current.set(id, { key: want.keyOf(data), first: null, tries: 0, done: want.onMeasured });
     postPreviewCmd(previewIframe.current?.contentWindow, { cmd: 'settle', data, id });
-  }, []);
+  }, [postUp]);
   useEffect(() => {
     const timers = retries.current;
     const onMessage = (ev: MessageEvent) => {
@@ -376,7 +413,7 @@ export default function PlayoutMonitors({
     const t = setTimeout(() => settlePreview(settleData), 150);
     return () => clearTimeout(t);
     // A new identity to measure (the block opened, the copy changed) settles again.
-  }, [previewDoc, settleData, settlePreview, measureKey]);
+  }, [previewDoc, settleData, settlePreview, measureKey, upKey]);
   /**
    * WHICH OF THE VALUES BEING TYPED DO NOT FIT — the warn half of the owner's fit ruling
    * (docs/SVG_IMPORT_PLAN.md §3). The graphic on PREVIEW has already settled with exactly the
@@ -507,7 +544,7 @@ export default function PlayoutMonitors({
     const names = serverLayers.filter((l) => !!l.unsure === unsure).map((l) => l.label);
     return names.length ? [`${says}: ${names.join(' · ')}`] : [];
   };
-  const serverUp = [...serverNames('On the server', false), ...serverNames('May be on air', true)].join('. ') || undefined;
+  const serverUp = [...serverNames('On the server', false), ...serverNames(said('May be on air'), true)].join('. ') || undefined;
   const serverBadge = serverLayers.length > 0 && (
     <span
       className={`pd-layer-badge pd-server-badge${serverLayers.some((l) => l.where) ? ' pd-server-badge--named' : ''}`}
@@ -603,6 +640,7 @@ export default function PlayoutMonitors({
                 style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}
               >
                 <iframe
+                  key={previewLoads}
                   ref={previewIframe}
                   title="Cue preview"
                   sandbox="allow-scripts"
@@ -681,7 +719,7 @@ export default function PlayoutMonitors({
           <h2>
             <span className="pd-dot" aria-hidden="true" />
             <span className="pd-monitor-name" data-testid="program-monitor-name">
-              {live ? 'PROGRAM · ON AIR' : 'PROGRAM · NOT PUBLISHED'}
+              {practised !== null ? 'PROGRAM · PRACTICE' : live ? 'PROGRAM · ON AIR' : 'PROGRAM · NOT PUBLISHED'}
             </span>
             {/* The names can run past the monitor's width and end in an ellipsis, so the title
                 carries them whole. The badge names EVERY live layer, in the names' order: with a
@@ -691,7 +729,7 @@ export default function PlayoutMonitors({
             <span className="pd-what" title={liveLayers.map((l) => `${l.label} (layer ${l.layer})`).join(', ')}>
               {liveLayers.length > 0
                 ? `${live && !graphicsAir ? 'up here: ' : ''}${liveLayers.map((l) => l.label).join(' · ')}`
-                : serverLayers.length > 0 ? '' : 'nothing on air'}
+                : serverLayers.length > 0 ? '' : said('nothing on air')}
             </span>
             {liveLayers.length > 0 && (
               <span className="pd-layer-badge">{liveLayers.map((l) => `L${l.layer}`).join(' · ')}</span>

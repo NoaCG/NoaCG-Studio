@@ -101,6 +101,7 @@ between the two columns is a handle: the rundown is as wide as the operator drag
   playout page is getting crowded, I think share, panel, export, at least could be under its
   own settings tab"). A menu, not a tab, so the monitors stay on screen. **Setup ▾**
   (`home/ProductionSetupMenu.tsx`), left of ■ All out, holds the doors opened before a show:
+  Practice (`docs/work-specs/practice-run/spec.md`; a published production offers **Practise a copy**),
   Share (signed in, personal production), the Stream Deck panel with its state, Playout settings,
   Export, and **Add data source…** / **Turn on audience…** while those views are not in the
   switcher. Each item keeps the test id and accessible name its header button had. Choosing one

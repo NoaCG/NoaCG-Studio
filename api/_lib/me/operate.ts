@@ -1,14 +1,21 @@
-// /api/me/operate - AN AGENT PLAYS A REHEARSAL (`noacg operate`, docs/work-specs/agent-operation/spec.md).
+// /api/me/operate - AN AGENT PLAYS A REHEARSAL, or a published production ON AIR (`noacg operate`,
+// docs/work-specs/agent-operation/spec.md).
 //
-//   POST { do: 'ask', production }                               ask the person on the production page
-//   POST { do: 'press', production, verb, target?, press? }      one press -> { n }
+//   POST { do: 'ask', production, air? }                         ask the person on the production page
+//   POST { do: 'press', production, verb, target?, press?, air? }  one press -> { n }
 //   POST { do: 'stop', production }                              give it back
 //   GET  ?production=<id>                                        how it stands, and what the page shows
+//        ...&texts=1                                             with the texts of the cues and of what is up
+//        ...&rows=1                                              with what a practice would have sent
+//        ...&air=1                                               the command knows of passes for air
 //   GET  ?production=<id>&press=<n>                              what came of one press
 //
-// The route checks the key and hands over to the `agent_pass_*` functions (migration 0182), which
-// decide everything: who holds the production, that a person allowed it, that it is not published,
-// one press at a time. There is no way to allow here. An agent KEY only, never a session: a pass
+// `air` is what the command means, on air or a rehearsal, never found out here: the two have functions of
+// their own (R16), so a press meant for one never runs as the other.
+//
+// The route checks the key and hands over to the `agent_pass_*` and `agent_air_*` functions (migrations
+// 0182, 0201), which decide everything: who holds the production, that a person allowed it, that it is
+// what the pass is for, one press at a time. There is no way to allow here. An agent KEY only, never a session: a pass
 // belongs to one key, which is what Stop and a revoked key end.
 //
 // A refusal is an answer (200 with `refused` and `message`), because the command reads the reason and
@@ -38,7 +45,8 @@ export interface OperateDeps {
 /** What each refusal means, for the agent that reads it. `asked` and `no-pass` say what to do next. */
 export const REFUSALS: Record<string, string> = {
   access: 'This production is not yours to operate.',
-  published: 'This production is published. An agent can operate only one that is not, as a rehearsal.',
+  published: 'This production is published, so what you press goes on air. If the user wants that, ask with `noacg operate ask "<name>" --on-air`. It needs @noacg/cli 0.19.0 or newer: `npm install -g @noacg/cli@latest`.',
+  unpublished: 'This production is not published, so there is nothing on air to operate. Ask without --on-air to rehearse it, or let the user publish it first.',
   taken: 'Another agent is on this production. It has to stop first.',
   elsewhere: 'You already asked for another production, or operate one. Run `noacg operate stop` first.',
   'slow-down': 'Too many in a short time. Wait a few seconds.',
@@ -49,11 +57,28 @@ export const REFUSALS: Record<string, string> = {
   busy: 'The press before this one is still running. Wait for its outcome.',
 };
 
+/** For a command that does not know of passes for air, and would say that nothing goes on air. */
+const TOO_OLD = 'You operate this production on air, and this command knows only rehearsals. Update it: `npm install -g @noacg/cli@latest`.';
+
 async function rpc(fn: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { data, error } = await (await serviceRoleDb()).rpc(fn, args);
   if (error?.code === 'PGRST202' || error?.code === '42883') throw new OperateUnavailable();
   if (error) throw new Error(error.message);
   return (data ?? {}) as Record<string, unknown>;
+}
+
+/** For a command that did not ask for texts: one before 0.17.0 keeps on disk whatever it is given. */
+function withoutTexts(standing: Record<string, unknown>): Record<string, unknown> {
+  const state = standing.state as { cues?: unknown; onAir?: unknown } | undefined;
+  if (!state) return standing;
+  const bare = (rows: unknown) => (Array.isArray(rows) ? rows.map(({ texts: _texts, untold: _untold, ...row }) => row) : rows);
+  return { ...standing, state: { ...state, cues: bare(state.cues), onAir: bare(state.onAir) } };
+}
+
+/** What a practice would have sent holds texts too, and 0.17.0 would keep it. */
+function withoutRows(standing: Record<string, unknown>): Record<string, unknown> {
+  const state = standing.state as { practice?: Record<string, unknown> } | undefined;
+  return state?.practice ? { ...standing, state: { ...state, practice: { ...state.practice, rows: [] } } } : standing;
 }
 
 const answer = (body: Record<string, unknown>): Response =>
@@ -81,7 +106,10 @@ export function createOperateHandler(deps: OperateDeps = {}): { fetch(req: Reque
           const production = query.get('production') ?? '';
           const n = query.get('press');
           if (!UUID.test(production) || (n !== null && !/^\d{1,9}$/.test(n))) return apiError('invalid', 'Name the production by its id.', 400);
-          return answer(await call('agent_pass_read', { p_key: keyId, p_production: production, p_n: n === null ? null : Number(n) }));
+          const standing = await call('agent_pass_read', { p_key: keyId, p_production: production, p_n: n === null ? null : Number(n) });
+          if (standing.air === true && standing.status !== 'ended' && query.get('air') !== '1') return apiError('invalid', TOO_OLD, 409);
+          const told = query.get('rows') === '1' ? standing : withoutRows(standing);
+          return answer(query.get('texts') === '1' ? told : withoutTexts(told));
         }
 
         let body: Record<string, unknown>;
@@ -97,12 +125,12 @@ export function createOperateHandler(deps: OperateDeps = {}): { fetch(req: Reque
           const { productions } = await (deps.productions ?? ((id: string) => supabaseLibraryStore().productions(id)))(userId);
           const row = productions.find((p) => p.id === wanted) ?? byName(productions, wanted);
           if ('refused' in row) return apiError('not_found', row.refused, 404);
-          return answer({ production: { id: row.id, name: row.name ?? '' }, ...(await call('agent_pass_ask', { p_user: userId, p_key: keyId, p_production: row.id })) });
+          return answer({ production: { id: row.id, name: row.name ?? '' }, ...(await call(body.air === true ? 'agent_air_ask' : 'agent_pass_ask', { p_user: userId, p_key: keyId, p_production: row.id })) });
         }
         if (!UUID.test(wanted)) return apiError('invalid', 'Name the production by its id.', 400);
         if (body.do === 'stop') return answer(await call('agent_pass_stop', { p_key: keyId, p_production: wanted }));
         if (body.do === 'press') {
-          return answer(await call('agent_pass_press', {
+          return answer(await call(body.air === true ? 'agent_air_press' : 'agent_pass_press', {
             p_key: keyId,
             p_production: wanted,
             p_verb: String(body.verb ?? ''),

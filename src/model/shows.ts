@@ -5,6 +5,8 @@
 // (localStorage, updatedAt for LWW sync, soft-delete tombstones) so the cloud sync engine
 // can adopt the kind without a second pattern.
 
+import { isApiPath } from './apiPath.ts';
+import { serverTime } from './serverTime.ts';
 import type { SpxTemplate, ProductionSounds } from './types';
 import { firstIndexById, type SavedGraphic } from './packets';
 import type { ProjectBrand } from './brand';
@@ -595,6 +597,9 @@ export interface Show {
   /** ADDITIVE OPTIONAL (#974). Warn once Another system has sent nothing for this long, in ms
    *  (control/feedQuiet.ts). Absent = never. It decides a warning alone, never what is on air. */
   feedQuietMs?: number;
+  /** ADDITIVE OPTIONAL. When `feedQuietMs` was chosen, on the server's clock, or a later publish from
+   *  nothing or first connection of a field: a feed that has never written is quiet from then. */
+  feedQuietSince?: number;
   /** THE OBS SCENES SWITCH (docs/work-specs/obs-scenes/spec.md D1, OS1a R2): folders may be OBS
    *  scenes, and a publish carries them (control/hostedControl.ts `OutputPayload.scenes`).
    *  ADDITIVE OPTIONAL: absent = off, and nothing about scenes shows or publishes. */
@@ -998,12 +1003,12 @@ function unpublishedCopy(source: Show): Show {
   return copy;
 }
 
-/** Personal rehearsal copy. */
-export function duplicateShowChecked(sourceId: string): { show: Show | null; error: string | null } {
+/** Personal rehearsal copy, named after its source and `as`. */
+export function duplicateShowChecked(sourceId: string, as = 'copy'): { show: Show | null; error: string | null } {
   const source = loadShows().find(s => s.id === sourceId);
   if (!source) return { show: null, error: 'That production no longer exists.' };
   const copy = unpublishedCopy(source);
-  copy.name = `${source.name} copy`;
+  copy.name = `${source.name} ${as}`;
   const all = loadAllShows();
   all.push(copy);
   return { show: copy, error: saveAll(all) };
@@ -1058,21 +1063,22 @@ export function upsertShows(shows: Show[]): string | null {
  *
  * A new graphic brings its library record's saved entries as cues, in their order (#783). With none,
  * or for a caller that fills the cue itself (an audience `pick`, a pack: `defaultCue`), it brings one
- * cue of its defaults.
+ * cue of its defaults. `cueId` is the first cue it brought, or null: adding again lands none.
  */
 export function addGraphicToShow(
   showId: string,
   added: SpxTemplate,
   opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string; defaultCue?: true },
-): { shows: Show[]; error: string | null } {
-  if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), error: 'That show no longer exists.' };
+): { shows: Show[]; cueId: string | null; error: string | null } {
+  if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), cueId: null, error: 'That show no longer exists.' };
   const entries = opts?.graphicId && !opts.pick && !opts.defaultCue ? (graphicById(opts.graphicId)?.entries ?? []) : [];
   // The one selection change an add may make: the recipes of a picture graphic that moves aside name
   // it by its new name. Each pass sets it to exactly what the rename made of the record it reads.
   const allowed: SelectionWrite = { cues: new Map() };
+  let cueId: string | null = null;
   // One write through the checked envelope, so an add obeys what every rundown write does (OBS scene
   // separation among them) and its stamps share one time.
-  return patchShowChecked(showId, (show, at) => {
+  const { shows, error } = patchShowChecked(showId, (show, at) => {
     // Never the production's own picture graphic for a same-named library graphic, or the reverse
     // (./poolIdentity.ts): those are two graphics, and replacing one with the other loses pictures.
     // The production's own one takes a free name instead, so pool names stay unique.
@@ -1127,10 +1133,12 @@ export function addGraphicToShow(
       // (#2683, SavedGraphic.pickSeed).
       show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seeds[0].id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
       show.cues = [...(show.cues ?? []), ...seeds];
+      cueId = seeds[0].id;
       if (opts?.into !== undefined) landCuesOfGraphicInto(show, seeds, opts.into);
     }
     return true;
   }, false, allowed);
+  return { shows, cueId: error ? null : cueId, error };
 }
 
 /** Several cues of one graphic into the folder held. An All together folder takes one cue of a graphic
@@ -3433,8 +3441,12 @@ export function removeRegisteredSource(showId: string, sourceId: string): { show
 export function connectApiFields(showId: string, entries: BindingEntry[]): { shows: Show[]; error: string | null; refused: BindingEntry[] } {
   let refused: BindingEntry[] = [];
   const result = patchShowChecked(showId, (show) => {
+    const fed = () => Object.values(show.bindings ?? {}).some((fields) => Object.values(fields).some(isApiPath));
+    const before = fed();
     const applied = applyBindings(show, entries);
     refused = applied.refused;
+    // The first connection starts the wait for its first value.
+    if (show.feedQuietMs && !before && fed()) show.feedQuietSince = serverTime();
     return applied.changed;
   }, true);
   return { ...result, refused };
@@ -4020,6 +4032,8 @@ export function setShowOutputSlug(showId: string, slug: string | undefined, reco
   return patchShow(showId, (show, at) => {
     if (slug) {
       show.outputSlug = slug;
+      // Nothing could write before this: a feed's silence counts from here.
+      if (show.feedQuietMs && !show.publishedAt) show.feedQuietSince = serverTime();
       // The SAME instant the write is stamped with, so a freshly published record reads clean.
       show.publishedAt = at;
       if (record) show.publishedRecord = record;
@@ -4243,8 +4257,13 @@ export function setShowLoudnessTarget(showId: string, target: number | null): Sh
 export function setFeedQuiet(showId: string, ms: number | null): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     if ((show.feedQuietMs ?? null) === ms) return false;
-    if (ms === null) delete show.feedQuietMs;
-    else show.feedQuietMs = ms;
+    if (ms === null) {
+      delete show.feedQuietMs;
+      delete show.feedQuietSince;
+    } else {
+      show.feedQuietMs = ms;
+      show.feedQuietSince = serverTime();
+    }
     return true;
   });
 }

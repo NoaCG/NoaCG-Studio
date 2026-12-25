@@ -13,7 +13,7 @@
 // emergencies; every use shows in the ruleset's insights.
 //
 // The required checks are the two the queue consumes: `CI gate` (ci.yml, on the pull request and
-// again on the merge group) and `Reviewed` (ci.yml, the /check stamp read off the pull request
+// again on the merge group) and `Reviewed` (reviewed.yml, the /check stamp read off the pull request
 // head). Requiring `Reviewed` before that job exists on main would wedge the queue, hence
 // `--without-review` for the one landing that brings it.
 //

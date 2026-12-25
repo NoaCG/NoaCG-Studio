@@ -716,7 +716,7 @@ test('a production moved in or deleted while teammates\' documents are read stay
   h.reads.held = true;
   const moved = await h.controller.moveProductionToTeam({ id: 'moved', version: 2, name: 'Moved', graphics: [] }, 'team');
   assert.equal(moved.error, null);
-  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' }, async () => null)).error, null);
   h.docs[0].resolve({ data: [row], error: null });
   await pass;
   assert.equal(h.name('moved'), 'Moved', 'the moved production stays on the page');
@@ -788,7 +788,7 @@ test('a production this tab deletes while the heads are read is not brought back
   const listed = h.heads(); // the list as the server answered before the delete
   h.reads.held = true;
   h.reads.headsHeld = false;
-  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' }, async () => null)).error, null);
   assert.deepEqual(Object.keys(h.outbox), [], 'its held edit went with it');
   // Another window of this account still held the edit and writes it back.
   h.outbox.show = { token: 'base', base: first, local: { ...first, name: 'Mine' }, teamId: 'team', updatedBy: 'owner' };
@@ -816,7 +816,7 @@ test('a save asked for while the delete is out does not go (#2568)', async () =>
   h.edit('show', 'Mine');
   const unsent = { data: { saved: true, updated_at: 't3', updated_by: 'owner' }, error: null };
   h.answers.push(unsent);
-  const deleting = h.controller.deleteTeamProduction({ id: 'show' });
+  const deleting = h.controller.deleteTeamProduction({ id: 'show' }, async () => null);
   const flushing = h.controller.flushTeamProduction('show');
   assert.equal((await deleting).error, null);
   await flushing;
@@ -829,11 +829,24 @@ test('a production deleted with an unsaved edit leaves no save owed (#2568)', as
   const h = refreshHarness();
   h.edit('show', 'Mine');
   assert.equal(h.controller.getTeamState().saving.show, 'pending');
-  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' }, async () => null)).error, null);
   await h.controller.refreshForTest();
   assert.equal(h.name('show'), undefined);
   assert.equal(h.controller.getTeamState().saving.show, undefined);
   assert.equal(h.controller.getTeamState().notes.show, undefined);
+});
+
+test('a delete refused while an output is open keeps the production and its unsaved edit (#4405)', async () => {
+  const h = refreshHarness();
+  h.edit('show', 'Mine');
+  for (const unpublish of [async () => 'Its output may still be open.', async () => { throw new Error('offline'); }]) {
+    assert.match((await h.controller.deleteTeamProduction({ id: 'show' }, unpublish)).error, /may still be open|Could not reach/);
+    assert.equal(h.name('show'), 'Mine');
+    assert.equal(h.controller.getTeamState().saving.show, 'pending', 'the edit is still owed');
+  }
+  h.answers.push({ data: { saved: true, updated_at: 't3', updated_by: 'owner' }, error: null });
+  assert.equal(await h.controller.flushTeamProduction('show'), null);
+  assert.equal(h.answers.length, 0, 'and it saves');
 });
 
 test('a production is not deleted while its save is on the way (#2568)', async () => {
@@ -842,7 +855,7 @@ test('a production is not deleted while its save is on the way (#2568)', async (
   const saving = h.controller.pushForTest('show');
   h.disk.resolve(null);
   while (h.requests.length === 0) await new Promise(resolve => setImmediate(resolve));
-  assert.match((await h.controller.deleteTeamProduction({ id: 'show' })).error, /finish saving/);
+  assert.match((await h.controller.deleteTeamProduction({ id: 'show' }, async () => null)).error, /finish saving/);
   assert.equal(h.local().name, 'Mine', 'the production stays as it was');
   h.request.resolve({ data: { saved: true, updated_at: 't2', updated_by: 'owner' }, error: null });
   await saving;

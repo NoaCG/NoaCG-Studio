@@ -775,7 +775,7 @@ test('the agent guide offers both install routes, and they are the real ones', a
   // Codex installs the same plugin from the same root marketplace manifest, which is what
   // replaced the manual `~/.codex/skills/` copy and the separate `codex mcp add`. Both halves
   // are pinned for the same reason as the Claude pair: a drift here installs nothing, silently.
-  await expect(agents).toContainText('codex plugin marketplace add NoaCG/NoaCG-Studio');
+  await expect(agents).toContainText('codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli');
   await expect(agents).toContainText('codex plugin add noacg@noacg-studio');
   // The server on its own stays documented for people who do not want the skill.
   await expect(agents).toContainText('claude mcp add noacg -- npx -y @noacg/cli mcp');
@@ -814,7 +814,7 @@ test('the page for agents sets up each agent, copies, and leads on to the guides
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://noacg.studio/mcp');
 
   // What needs a person's yes, in the words that matter.
-  await expect(page.locator('#you-decide')).toContainText('cannot publish a production or put a graphic on air');
+  await expect(page.locator('#you-decide')).toContainText('You publish the production; the agent cannot.');
 
   // Both guides open at their own section.
   for (const guide of ['claude-code', 'chat-connector']) {

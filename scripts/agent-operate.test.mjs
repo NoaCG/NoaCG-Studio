@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { agentState, cueRevision, runAgentPress } = await import('../src/control/agentOperate.ts');
-const { createAgentSession, LATE_MS, LOOK_MS } = await import('../src/control/agentSession.ts');
+const { createAgentSession, LATE_MS, LOOK_MS, PRESS_MS, practicePageId } = await import('../src/control/agentSession.ts');
 const { readRecord } = await import('../src/backend/agentPass.ts');
 
 // ── The judgement ───────────────────────────────────────────────────────────────────────────────
@@ -31,17 +31,34 @@ function rig(over = {}) {
   };
   const page = {
     published: false,
+    movedBy: () => 'x0',
     cues: [anna, ben, clip, place, device],
     liveCue: {},
     graphicOf: (c) => (c.sourceId === 'g1' ? 'Name' : null),
     typing: () => false,
     offer: { list: () => ({ graphics: page.liveCue.Name ? [{ graphic: 'Name', pinned: false, live: page.liveCue.Name, cue: 'x', caps: [goal, pick, barred] }] : [] }), act: ok('act') },
     allOutKeeps: new Set(),
-    verbs: { takeGraphic: ok('take'), outGraphic: ok('out'), update: ok('update'), next: ok('next') },
+    aired: {},
+    typedAired: () => false,
+    fieldsOf: (name) => (name === 'Name' ? [{ key: 'f0', label: 'Full name' }] : null),
+    verbs: { takeGraphic: ok('take'), outGraphic: ok('out'), update: ok('update'), next: ok('next'), under: (limit, run) => { page.limited = limit; return run(); } },
     ...over,
   };
-  const press = (verb, target = '', extra = {}) => runAgentPress({ n: 1, verb, target, ...extra }, page);
-  return { page, press, calls };
+  const pass = { air: false, limit: new AbortController().signal };
+  const press = (verb, target = '', extra = {}) => runAgentPress({ n: 1, verb, target, ...extra }, () => page, pass);
+  return { page, press, calls, pass };
+}
+
+/** The same page of a published production, with a pass for air. */
+function onAir(over = {}) {
+  const r = rig({ published: true, ...over });
+  const up = new AbortController();
+  Object.assign(r.pass, { air: true, limit: up.signal });
+  const moved = { Name: 'x0' };
+  const now = { known: true, output: true, sending: false, stops: 0, allOut: [] };
+  r.page.movedBy = (graphic) => moved[graphic];
+  r.page.air = { known: () => now.known, output: () => now.output, sending: () => now.sending, stops: () => now.stops, allOut: () => now.allOut };
+  return { ...r, now, moved, giveUp: () => up.abort() };
 }
 
 test('take, retake, update, next and out reach the graphic verbs, direct, and say the cue', async () => {
@@ -121,16 +138,57 @@ test('a control runs for the cue it was read on, with the arguments it declares,
   assert.equal(calls.length, 2);
 });
 
-test('what the agent reads names cues, what is on and the controls, and never a text', () => {
+test('what the agent reads names cues, what is on and the controls', () => {
   const { page } = rig();
-  page.cues = [{ ...anna, values: { f0: 'PRIVATE' } }, ben, clip];
+  page.cues = [anna, ben, clip];
   page.liveCue = { Name: 'c1' };
   const state = agentState(page);
-  assert.deepEqual(state.onAir, [{ graphic: 'Name', cue: 'c1' }]);
+  assert.deepEqual(state.onAir, [{ graphic: 'Name', cue: 'c1', texts: {} }]);
   assert.deepEqual(state.cues.map((c) => [c.label, c.kind ?? c.graphic, !!c.on, !!c.timed]), [['Anna', 'Name', true, false], ['Ben', 'Name', false, true], ['Intro', 'server item', false, false]]);
   assert.deepEqual(state.controls.find((c) => c.id === 'event:pick').options, ['a', 'b']);
   assert.equal(state.controls.find((c) => c.id === 'event:undo').blocked, 'Undo cannot fire now');
-  assert.doesNotMatch(JSON.stringify(state), /PRIVATE/);
+});
+
+test('it reads a cue\'s texts as they are now, and what is up as it was last sent', () => {
+  const { page } = rig();
+  page.cues = [{ ...anna, values: { f0: 'Anna Lind', f9: '' } }, { ...ben, values: { f0: `${'x\n'.repeat(118)}\u{1F600}\n`.repeat(3), f1: 'data:image/png;base64,AAAA' } }, { ...anna, id: 'c6', typed: { v: 1 } }, { ...anna, id: 'c7', selection: { v: 1 } }, clip];
+  page.liveCue = { Name: 'c1' };
+  page.aired = { Name: { f0: 'Anna Berg' }, Gone: { f0: 'old' } };
+  const state = agentState(page);
+  assert.deepEqual(state.cues[0].texts, { 'f0 Full name': 'Anna Lind', f9: '' });
+  assert.deepEqual(state.onAir, [{ graphic: 'Name', cue: 'c1', texts: { 'f0 Full name': 'Anna Berg' } }]);
+  // Short, on one line, and never a file's own bytes.
+  assert.match(state.cues[1].texts['f0 Full name'], /^x x .*…$/);
+  assert.equal([...state.cues[1].texts['f0 Full name']].length, 120);
+  assert.equal(state.cues[1].texts.f1, '(a file)');
+  // Typed data or live data airs instead of these, so the state says to look elsewhere.
+  assert.deepEqual(state.cues.slice(2).map((c) => [c.texts, c.untold]), [[undefined, 'typed'], [undefined, 'live'], [undefined, undefined]]);
+  // A typed Take leaves the plain texts of the cue before it in `aired`.
+  page.typedAired = () => true;
+  assert.deepEqual(agentState(page).onAir, [{ graphic: 'Name', cue: 'c1', untold: 'typed' }]);
+});
+
+test('a text cut inside an emoji leaves nothing the database refuses', () => {
+  const { page } = rig();
+  for (let lead = 110; lead < 125; lead += 1) {
+    page.cues = [{ ...anna, values: { f0: `${'a'.repeat(lead)}${'\u{1F600}'.repeat(400)}`, f1: 'a\ud83d' } }];
+    const { texts } = agentState(page).cues[0];
+    assert.doesNotMatch(Object.values(texts).join(''), /[\ud800-\udfff]/u);
+    assert.equal([...texts['f0 Full name']].length, 120);
+  }
+});
+
+test('a long rundown keeps its state inside what the database takes, with what is up first', () => {
+  const { page } = rig();
+  const values = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`f${i}`, '\u4e2d'.repeat(500)]));
+  page.cues = Array.from({ length: 300 }, (_, i) => ({ ...anna, id: `c${i}`, values }));
+  page.liveCue = { Name: 'c299' };
+  page.aired = { Name: values };
+  const state = agentState(page);
+  assert.ok(new TextEncoder().encode(JSON.stringify(state)).length < 262_144);
+  assert.ok(state.onAir[0].texts && state.cues[0].texts);
+  assert.equal(state.cues[299].untold, 'room');
+  assert.ok(state.cues[299].rev, 'it can still be taken');
 });
 
 test('a verb that throws, or that nobody answered, is not known', async () => {
@@ -141,10 +199,115 @@ test('a verb that throws, or that nobody answered, is not known', async () => {
   assert.equal((await press('take', 'c1', { rev: cueRevision(anna) })).outcome, 'unknown');
 });
 
+// ── On air (AC-9) ───────────────────────────────────────────────────────────────────────────────
+
+test('AC-9: on air the graphic verbs run under the limit, and server and device cues stay refused', async () => {
+  const { page, press, calls, pass } = onAir();
+  assert.equal((await press('take', 'c1', { rev: cueRevision(anna) })).outcome, 'ran');
+  assert.equal(page.limited, pass.limit);
+  for (const cue of [clip, place, device]) assert.match((await press('take', cue.id, { rev: cueRevision(cue) })).note, /graphics only/);
+  assert.deepEqual(calls, [['take', 'c1', 'Take', true]]);
+});
+
+test('AC-9: a pass for a rehearsal never presses on air, nor one for air off it', async () => {
+  const a = onAir();
+  a.pass.air = false;
+  assert.equal((await a.press('all-out')).note, 'The production is published.');
+  const b = onAir({ published: false });
+  assert.equal((await b.press('all-out')).note, 'The production is no longer published.');
+  assert.deepEqual([...a.calls, ...b.calls], []);
+});
+
+test('AC-9: until the page knows what is on air only Out and All out run, and Out goes to the cue\'s graphic', async () => {
+  const { page, press, calls, now } = onAir();
+  now.known = false;
+  page.liveCue = { Name: 'c1' };
+  for (const verb of ['take', 'retake', 'update', 'next', 'action']) assert.match((await press(verb, 'c1', { rev: cueRevision(anna), step: 'x0' })).note, /still reading/);
+  assert.deepEqual(calls, []);
+  page.liveCue = {};
+  assert.equal((await press('out', 'c1')).outcome, 'ran');
+  // Nothing known to be up is not nothing up.
+  assert.equal((await press('all-out')).outcome, 'unknown');
+  now.allOut = ['Name', 'Score'];
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.deepEqual(calls, [['out', 'Name'], ['out', 'Name'], ['out', 'Score']]);
+  assert.deepEqual(agentState(page).air, { known: false, output: true });
+});
+
+test('AC-9: a press waits for a person\'s that is still being sent, then is refused, and All out does not wait', async () => {
+  const { page, press, calls, now } = onAir();
+  now.sending = true;
+  setTimeout(() => { now.sending = false; page.liveCue = { Name: 'c1' }; }, 150);
+  assert.match((await press('take', 'c1', { rev: cueRevision(anna) })).note, /already on/, 'judged on the page as it is after the wait');
+  now.sending = true;
+  now.allOut = ['Name'];
+  assert.equal((await press('all-out')).outcome, 'ran');
+  const from = Date.now();
+  assert.match((await press('out', 'c1')).note, /still being sent/);
+  assert.ok(Date.now() - from < 3_000);
+  assert.deepEqual(calls, [['out', 'Name']]);
+});
+
+test('AC-9: Next and a control are refused once somebody else moved the graphic', async () => {
+  const { page, press, calls, moved } = onAir();
+  page.liveCue = { Name: 'c1' };
+  const seen = agentState(page);
+  const goalSeen = seen.controls.find((c) => c.id === 'event:goal');
+  assert.equal(seen.onAir[0].step, 'x0');
+  const control = { control: 'event:goal', cue: 'c1', rev: goalSeen.rev };
+  assert.equal((await press('next', 'c1', { step: 'x0' })).outcome, 'ran');
+  assert.equal((await press('action', 'Name', control)).outcome, 'ran');
+  moved.Name = 'x1';
+  assert.match((await press('next', 'c1', { step: 'x0' })).note, /Somebody else moved/);
+  assert.match((await press('next', 'c1')).note, /have not read Name since it went on/, 'a command that does not say accuses nobody');
+  assert.match((await press('action', 'Name', control)).note, /somebody else moved/);
+  assert.equal(calls.length, 2);
+});
+
+test('AC-9: a press that waited while the user pressed All out never goes up after it', async () => {
+  const { press, calls, now } = onAir();
+  now.sending = true;
+  setTimeout(() => { now.stops += 1; now.sending = false; }, 150);
+  assert.match((await press('take', 'c1', { rev: cueRevision(anna) })).note, /pressed All out/);
+  assert.deepEqual(calls, []);
+});
+
+test('AC-9: a press that waited while the page lost its live link is refused, and an Out still goes', async () => {
+  const { page, press, calls, now } = onAir();
+  const lose = () => { now.known = true; now.sending = true; setTimeout(() => { now.known = false; now.sending = false; }, 150); };
+  lose();
+  assert.match((await press('take', 'c1', { rev: cueRevision(anna) })).note, /lost its live link/);
+  assert.deepEqual(calls, []);
+  page.liveCue = { Name: 'c1' };
+  lose();
+  assert.equal((await press('out', 'c1')).outcome, 'ran');
+  assert.deepEqual(calls, [['out', 'Name']]);
+});
+
+test('AC-9: All out of many graphics leaves in the page\'s own waves', async (t) => {
+  const { press, calls, now } = onAir();
+  now.allOut = Array.from({ length: 26 }, (_, i) => `G${i}`);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pressing = press('all-out');
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 20);
+  t.mock.timers.tick(5_000);
+  assert.equal((await pressing).outcome, 'ran');
+  assert.equal(calls.length, 26);
+});
+
+test('AC-9: a press given up is not known, and one given up before it was judged never leaves', async () => {
+  const { page, press, calls, giveUp } = onAir();
+  page.verbs.takeGraphic = async () => { giveUp(); return { ok: false, note: 'stopped' }; };
+  assert.equal((await press('take', 'c1', { rev: cueRevision(anna) })).outcome, 'unknown');
+  assert.equal((await press('all-out')).outcome, 'refused');
+  assert.deepEqual(calls, []);
+});
+
 // ── The page's session with the database ────────────────────────────────────────────────────────
 
 /** A page on a made-up database: `answers` is what each beat brings, in turn. */
-function session({ seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me', answered: true }, answers = [], stops = [] } = {}) {
+function session({ air = false, seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me', answered: true }, answers = [], stops = [], me = 'me' } = {}) {
   let now = 1_000_000;
   let kept = stops;
   const w = { seen, answers, calls: [], ran: [], views: [], late: 0, down: false, hold: null, held: null };
@@ -152,9 +315,16 @@ function session({ seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me',
   w.advance = (ms) => { now += ms; };
   w.stops = () => kept;
   w.session = createAgentSession({
-    door: {
-      look: async () => { reach(); w.calls.push(['look']); const seen = w.seen; if (w.hold) await w.hold; return seen; },
-      allow: async (id, page) => { w.calls.push(['allow', id, page]); if (w.hold) await w.hold; return w.allows ?? true; },
+    door: w.door = {
+      look: async (_, forAir) => { reach(); assert.equal(forAir, air); w.calls.push(['look']); const seen = w.seen; if (w.hold) await w.hold; return seen; },
+      allow: async (id, page, forAir) => {
+        assert.equal(forAir, air);
+        w.calls.push(['allow', id, page]);
+        if (w.hold) await w.hold;
+        // As the database does: the first page to allow is the one that answers.
+        if (w.seen && !w.seen.allowed && w.allows !== false) w.seen = { ...w.seen, allowed: true, page, answered: true };
+        return w.allows ?? true;
+      },
       end: async (id, reason) => { reach(); w.calls.push(['end', id, reason]); },
       beat: async (id, page, had, state, result) => {
         reach();
@@ -165,8 +335,8 @@ function session({ seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me',
         return answer;
       },
     },
-    production: 's1', page: 'me', now: () => now,
-    run: async (press) => { w.ran.push(press.n); if (w.held) await w.held; return { n: press.n, outcome: 'ran', note: '', label: 'Anna' }; },
+    production: 's1', air, page: me, now: () => now,
+    run: async (press, limit) => { w.ran.push(press.n); w.limit = limit; if (w.held) await w.held; return { n: press.n, outcome: 'ran', note: '', label: 'Anna' }; },
     state: () => ({ v: 1, cues: [], onAir: [], controls: [] }),
     stops: { read: () => kept, write: (ids) => { kept = ids; } },
     unavailable: (e) => e.message === 'none',
@@ -186,7 +356,7 @@ test('an ask is shown, a press of Allow names this page, and only then does the 
   await w.session.tick();
   assert.equal(w.calls.length, 2);
   await w.session.allow();
-  assert.deepEqual(w.calls.at(-1), ['allow', 'p1', 'me']);
+  assert.deepEqual(w.calls.slice(-2), [['allow', 'p1', 'me'], ['look']], 'and it reads back that the pass is its own');
   assert.equal(w.session.view().at, 'on');
   await w.session.tick();
   assert.equal(w.calls.at(-1)[0], 'beat');
@@ -252,6 +422,45 @@ test('AC-3: a Stop the server never heard is kept through a reload, told again, 
   assert.deepEqual(reloaded.ran, []);
 });
 
+test('Q17: a Stop pressed in a practice holds in the next practice, and End practice waits for one on its way', async () => {
+  const hold = gate();
+  const w = session({ me: practicePageId('0123456789abcdef') });
+  await w.session.look();
+  const real = w.door.end;
+  w.door.end = async (...args) => { await hold.wait; return real(...args); };
+  const first = w.session.stop();
+  let told = false;
+  const again = w.session.stop().then(() => { told = true; });
+  await new Promise(setImmediate);
+  assert.equal(told, false);
+  hold.open();
+  await Promise.all([first, again]);
+  assert.equal(told, true);
+  const next = session({ me: practicePageId('zzzzzzzzzzzzzzzz'), stops: ['p1'], seen: { id: 'p1', agent: 'Codex', allowed: true, page: practicePageId('0123456789abcdef'), answered: false } });
+  await next.session.look();
+  assert.equal(next.session.view().at, 'none');
+  assert.ok(!next.calls.some((c) => c[0] === 'beat'));
+});
+
+test('a second pass allowed on the same page starts from its first press, and is sent the page again', async () => {
+  const w = session({ answers: [{ press: { n: 1, verb: 'take' } }] });
+  await w.session.look();
+  await w.session.tick();
+  await new Promise(setImmediate);
+  await w.session.stop();
+  w.seen = { id: 'p2', agent: 'Codex', allowed: false, page: null, answered: false };
+  w.advance(LOOK_MS + 1);
+  await w.session.look();
+  assert.equal(w.session.view().at, 'asked');
+  w.answers.push({ press: { n: 1, verb: 'take' } });
+  await w.session.allow();
+  const beats = w.calls.length;
+  await w.session.tick();
+  await new Promise(setImmediate);
+  assert.deepEqual(w.calls.slice(beats).find((c) => c[0] === 'beat'), ['beat', 0, null]);
+  assert.deepEqual(w.ran, [1, 1]);
+});
+
 test('AC-5: a press that took over 3 seconds to arrive is not run, and says so', async () => {
   const w = session({ answers: [{ press: { n: 1, verb: 'take' } }] });
   await w.session.look();
@@ -293,6 +502,84 @@ test('another page that answers keeps the pass; once it is gone this one takes o
   assert.equal(w.calls.at(-1)[0], 'beat');
 });
 
+test('Q17: a pass allowed in a practice is never continued by an ordinary page, nor the other way round', async () => {
+  const practice = practicePageId('0123456789abcdef');
+  assert.match(practice, /^[a-z0-9]{16}$/, 'an id the database takes');
+  for (const [me, theirs] of [['me', practice], [practice, 'other']]) {
+    const w = session({ me, seen: { id: 'p1', agent: 'Codex', allowed: true, page: theirs, answered: false }, answers: [{ press: { n: 1, verb: 'take' } }] });
+    await w.session.look();
+    assert.equal(w.session.view().here, false, 'it is said, with Stop, and not answered');
+    w.advance(LOOK_MS + 1);
+    await w.session.tick();
+    assert.deepEqual(w.calls, [['look'], ['look']]);
+    assert.deepEqual(w.ran, []);
+  }
+  // A practice opened again carries on with its own.
+  const again = session({ me: practicePageId('zzzzzzzzzzzzzzzz'), seen: { id: 'p1', agent: 'Codex', allowed: true, page: practice, answered: false } });
+  await again.session.look();
+  assert.equal(again.session.view().here, true);
+  // Allowed in a practice while this page still showed the ask, and the practice gone since.
+  const late = session({ seen: { id: 'p1', agent: 'Codex', allowed: false, page: null, answered: false } });
+  await late.session.look();
+  late.seen = { id: 'p1', agent: 'Codex', allowed: true, page: practice, answered: false };
+  await late.session.allow();
+  assert.equal(late.session.view().here, false);
+  await late.session.tick();
+  assert.ok(!late.calls.some((c) => c[0] === 'beat'));
+});
+
+test('AC-9: on air only the page where Allow was pressed answers; another says so, with Stop', async () => {
+  const w = session({ air: true, seen: { id: 'p1', agent: 'Codex', allowed: true, page: 'other', answered: false }, answers: [{ press: { n: 1, verb: 'take' } }] });
+  await w.session.look();
+  assert.deepEqual([w.session.view().here, w.session.view().away], [false, true]);
+  w.advance(LOOK_MS + 1);
+  await w.session.tick();
+  assert.deepEqual([w.calls, w.ran], [[['look'], ['look']], []]);
+  await w.session.stop();
+  assert.deepEqual(w.calls.at(-1), ['end', 'p1', 'stopped']);
+  // Its own tab goes on after a reload.
+  const again = session({ air: true, seen: { id: 'p1', agent: 'Codex', allowed: true, page: 'me', answered: false } });
+  await again.session.look();
+  assert.equal(again.session.view().here, true);
+});
+
+test('AC-9: Stop, an end that comes back and leaving the page each give up the press that is running', async () => {
+  for (const how of ['stop', 'close', 'ended']) {
+    const held = gate();
+    const w = session({ air: true, answers: [{ press: { n: 1, verb: 'take' } }] });
+    await w.session.look();
+    w.held = held.wait;
+    await w.session.tick();
+    assert.equal(w.limit.aborted, false);
+    if (how === 'ended') { w.answers.push({ ended: 'unpublished' }); await w.session.tick(); }
+    else void w.session[how]();
+    assert.equal(w.limit.aborted, true, how);
+    held.open();
+  }
+});
+
+test('AC-9: a press is given up 8 seconds after the page asked for it, its time on the way counted', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const held = gate();
+  const w = session({ air: true, answers: [{ press: { n: 1, verb: 'take' } }] });
+  await w.session.look();
+  w.held = held.wait;
+  w.late = 2_000;
+  await w.session.tick();
+  t.mock.timers.tick(PRESS_MS - 2_000 - 1);
+  assert.equal(w.limit.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(w.limit.aborted, true);
+  held.open();
+});
+
+test('AC-9: publishing a published production again ends nothing', async () => {
+  const w = session({ air: true });
+  await w.session.look();
+  await w.session.beforePublish();
+  assert.equal(w.session.view().at, 'on');
+});
+
 test('the server ending the pass is shown, and a database without passes is asked once', async () => {
   const w = session({ answers: [{ ended: 'idle' }] });
   await w.session.look();
@@ -316,7 +603,7 @@ test('Allow waits for a look on its way, and Don’t allow during it wins', asyn
   const allowing = w.session.allow();
   look.open();
   await Promise.all([looking, allowing]);
-  assert.deepEqual(w.calls.map((c) => c[0]), ['look', 'look', 'allow']);
+  assert.deepEqual(w.calls.map((c) => c[0]), ['look', 'look', 'allow', 'look']);
   assert.equal(w.session.view().at, 'on');
 
   const x = session({ seen: asked });

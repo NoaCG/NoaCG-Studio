@@ -16,17 +16,19 @@ import type { AgentPassDoor, AgentPress, AgentResult, AgentState } from '../back
 export type AgentView =
   | { at: 'none' }
   | { at: 'asked'; agent: string }
-  | { at: 'on'; agent: string; here: boolean; last: AgentResult & { verb: string } | null }
+  | { at: 'on'; agent: string; here: boolean; /** The page it works on has not answered lately. */ away?: boolean; last: AgentResult & { verb: string } | null }
   | { at: 'ended'; agent: string; reason: string };
 
 export interface AgentSessionIo {
   door: AgentPassDoor;
   production: string;
+  /** The production is published: only passes for air (R16), only on the page they were allowed on (R22). */
+  air: boolean;
   /** This tab's id, kept through a reload (control/panelRelay.ts `tabPageId`). */
   page: string;
   now: () => number;
   /** Run one press on this page (control/agentOperate.ts), and what the page shows now. */
-  run: (press: AgentPress) => Promise<AgentResult>;
+  run: (press: AgentPress, limit: AbortSignal) => Promise<AgentResult>;
   state: () => AgentState;
   /** The passes stopped here that the server has not confirmed, kept in this browser. */
   stops: { read: () => string[]; write: (ids: string[]) => void };
@@ -35,10 +37,18 @@ export interface AgentSessionIo {
   changed: (view: AgentView) => void;
 }
 
+/** A practice page's own id: a pass allowed there is never continued by an ordinary page, nor the other way
+ *  round (docs/work-specs/practice-run/spec.md Q17). The database keeps the id of the page that answers. */
+const PRACTICE = 'practice';
+export const practicePageId = (random: string): string => (PRACTICE + random).slice(0, 16);
+const practises = (page: string | null) => !!page?.startsWith(PRACTICE);
+
 /** How often a page asks whether an agent asks. */
 export const LOOK_MS = 15_000;
 /** An answer that took longer than this brings no press. */
 export const LATE_MS = 3_000;
+/** An agent's press is given up this long after the page asked for it (R20). */
+export const PRESS_MS = 8_000;
 const STATE_GAP_MS = 1_000;
 /** How long Publish waits for a press that is running. Unpublished, one takes milliseconds. */
 const PUBLISH_WAIT_MS = 5_000;
@@ -69,6 +79,8 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
   let had = 0;
   let owed: AgentResult | null = null;
   let running: Promise<void> | null = null;
+  /** Gives the running press up. */
+  let giveUp = () => {};
   let sentState = '';
   let sentStateAt = -Infinity;
 
@@ -80,19 +92,23 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
   /** Stopped here: never answered again, whatever the server still says of it. */
   const over = new Set<string>();
   const stopped = (id: string) => over.has(id) || io.stops.read().includes(id);
-  const start = (id: string, name: string, here: boolean) => {
-    if (pass !== id) {
-      had = 0;
-      owed = null;
-      sentState = '';
-      activeAt = io.now();
-    }
+  /** Another pass counts its presses from one and has been sent nothing yet. */
+  const adopt = (id: string) => {
+    if (pass === id) return;
+    had = 0;
+    owed = null;
+    sentState = '';
+    activeAt = io.now();
     pass = id;
-    show({ at: 'on', agent: name, here, last: view.at === 'on' ? view.last : null });
+  };
+  const start = (id: string, name: string, here: boolean, away = false) => {
+    adopt(id);
+    show({ at: 'on', agent: name, here, ...(away ? { away } : {}), last: view.at === 'on' ? view.last : null });
   };
   const ended = (reason: string) => {
     const name = agent();
     pass = null;
+    giveUp();
     show(name && reason !== 'refused' ? { at: 'ended', agent: name, reason } : { at: 'none' });
   };
   const failed = (e: unknown) => {
@@ -127,7 +143,7 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
   const lookNow = async () => {
     nextAt = io.now() + LOOK_MS;
     if (io.stops.read().length) await tellStops();
-    const seen = await io.door.look(io.production);
+    const seen = await io.door.look(io.production, io.air);
     if (closed || view.at === 'on' && pass && seen?.id === pass && view.here) return;
     if (!seen || stopped(seen.id)) {
       if (view.at === 'on') ended('gone');
@@ -136,18 +152,18 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
       return;
     }
     if (!seen.allowed) {
-      pass = seen.id;
+      adopt(seen.id);
       show({ at: 'asked', agent: seen.agent });
       return;
     }
-    const here = seen.page === io.page || !seen.answered;
-    start(seen.id, seen.agent, here);
+    const here = seen.page === io.page || (!io.air && !seen.answered && practises(seen.page) === practises(io.page));
+    start(seen.id, seen.agent, here, !here && !seen.answered);
     if (here) nextAt = 0;
   };
 
   const pace = () => {
     const quiet = io.now() - activeAt;
-    return quiet < 120_000 ? 0 : quiet < 900_000 ? 2_000 : 5_000;
+    return quiet < 120_000 ? 0 : quiet < 900_000 || io.air ? 2_000 : 5_000;
   };
 
   const take = (id: string, press: AgentPress, tookMs: number) => {
@@ -158,7 +174,11 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
       owed = { n: press.n, outcome: 'refused', note: tookMs > LATE_MS ? 'It reached the page too late.' : closed ? 'The page was closed or signed out.' : 'Stopped on the page.', label: '' };
       return;
     }
-    running = io.run(press).then((result) => {
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), PRESS_MS - tookMs);
+    giveUp = () => limit.abort();
+    running = io.run(press, limit.signal).then((result) => {
+      clearTimeout(timer);
       owed = result;
       running = null;
       nextAt = 0;
@@ -215,11 +235,13 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
     }
   };
 
-  const stop: AgentSession['stop'] = async (reason = 'stopped') => {
+  /** The last Stop until the server has it: a second one waits for the same. */
+  let telling: Promise<void> | undefined;
+  const stop: AgentSession['stop'] = (reason = 'stopped') => {
     const id = pass;
-    if (!id) return;
+    if (!id) return telling ?? Promise.resolve();
     ended(reason);
-    await end(id, reason);
+    return (telling = end(id, reason));
   };
 
   return {
@@ -236,13 +258,13 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
       // The click that brings the window forward starts a look too: Allow waits for it, never drops.
       while (calling) await calling;
       await once(async () => {
-        const allowed = await io.door.allow(id, io.page);
+        const allowed = await io.door.allow(id, io.page, io.air);
         // Stop or Publish may have come meanwhile.
         if (stopped(id)) return;
         if (allowed) {
-          start(id, name, true);
           activeAt = io.now();
-          nextAt = 0;
+          // Read again whose it is: another page may have been let in while this one still showed the ask.
+          await lookNow().catch((e) => { nextAt = 0; throw e; });
         } else {
           pass = null;
           show({ at: 'ended', agent: name, reason: 'lapsed' });
@@ -251,7 +273,8 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
     },
     stop,
     beforePublish: async () => {
-      if (!pass) return;
+      // Publishing a published show again ends nothing (R15).
+      if (!pass || io.air) return;
       const busy = running;
       const told = stop('published');
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -265,6 +288,7 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
     close: () => {
       closed = true;
       pass = null;
+      giveUp();
     },
   };
 }

@@ -286,7 +286,7 @@ re-create, or a revoke the file grants back as it was (0134's shape), counts as 
 
 **What it does not see**: what a replaced function body now answers (that is the old-build leg,
 L4: a pull request adding a live-path file runs `scripts/surface-legs.mjs` on a local stack, which
-compares the real catalog diff with the kind and proves production's build and the released
+compares the real catalog diff with the kind and proves production's build, the older ones still open and the released
 Companion module still work against it); privileges per overload (they are kept per function name); grants on objects no migration
 created, other than what earlier migrations granted. Every live-path file also waits for the quiet
 window ("Live-path migrations wait for a quiet window").

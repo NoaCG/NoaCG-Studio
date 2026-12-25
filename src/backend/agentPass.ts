@@ -16,6 +16,10 @@ export interface AgentPress {
   control?: unknown;
   cue?: unknown;
   args?: unknown;
+  /** `next`: what `onAir[].step` said when the agent read it. */
+  step?: unknown;
+  /** Set on a press made for a practice (docs/work-specs/practice-run/spec.md Q17). */
+  practice?: unknown;
 }
 
 export interface AgentResult {
@@ -26,12 +30,31 @@ export interface AgentResult {
   label: string;
 }
 
-/** What the page tells the agent. No field values: `noacg productions` reads those. */
+/** What the page tells the agent. `texts` are short, by the field's id and title: a cue's as they are
+ *  now, and what a graphic that is up was last sent, which can differ. */
 export interface AgentState {
   v: 1;
-  cues: { id: string; label: string; graphic?: string; kind?: string; on?: true; rev?: string; timed?: true }[];
-  onAir: { graphic: string; cue: string }[];
+  /** `untold`: why the texts are not here. They did not fit, or typed or live data airs instead. */
+  cues: { id: string; label: string; graphic?: string; kind?: string; on?: true; rev?: string; timed?: true; texts?: Record<string, string>; untold?: 'room' | 'typed' | 'live' }[];
+  /** `step`: on air only, another once somebody else has moved the graphic. */
+  onAir: { graphic: string; cue: string; step?: string; texts?: Record<string, string>; untold?: 'room' | 'typed' | 'live' }[];
   controls: { graphic: string; id: string; label: string; cue: string; rev: string; options?: string[]; args?: 'step' | 'json'; blocked?: string }[];
+  /** Only a published production's page. `known`: it hears what is on air; else `onAir` may be old. `output`:
+   *  something that could show a graphic reports. */
+  air?: { known: boolean; output: boolean };
+  /** Only a page that practises: there every cue and folder can be pressed, and nothing leaves the page. */
+  practice?: AgentPractice;
+}
+
+/** What a practice adds (docs/work-specs/practice-run/spec.md Q18). */
+export interface AgentPractice {
+  folders: { id: string; label: string; mode: 'manual' | 'through' | 'together'; rev: string; cues: string[]; on?: true; /** One by one: the cue its next press takes. */ next?: string }[];
+  /** The newest rows of what would have been sent, oldest first. */
+  rows: { n: number; at: string; cue: string; to: string; what: string; refused?: string; notes?: string[] }[];
+  /** What a person still does before the show is ready. */
+  open: string[];
+  /** The cues nobody has tried since the page opened, by id. */
+  untried: string[];
 }
 
 /** This database has no agent passes yet: do not ask again until the page is opened anew. */
@@ -62,6 +85,8 @@ export interface AgentRecordPress {
 export interface AgentRecordPass {
   id: string;
   agent: string;
+  /** It was for the published production. Absent from a database before 0201. */
+  air?: boolean;
   askedAt: string;
   allowedAt: string | null;
   allowedBy: string | null;
@@ -93,8 +118,8 @@ export async function readRecord(page: (after?: string, press?: number) => Promi
 }
 
 export interface AgentPassDoor {
-  look: (production: string) => Promise<AgentPassSeen | null>;
-  allow: (pass: string, page: string) => Promise<boolean>;
+  look: (production: string, air: boolean) => Promise<AgentPassSeen | null>;
+  allow: (pass: string, page: string, air: boolean) => Promise<boolean>;
   end: (pass: string, reason: 'stopped' | 'refused' | 'published') => Promise<void>;
   beat: (pass: string, page: string, had: number, state: AgentState | null, result: AgentResult | null) => Promise<BeatAnswer>;
   record: (production: string) => Promise<AgentRecordPass[]>;
@@ -110,8 +135,9 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 }
 
 export const agentPassDoor: AgentPassDoor = {
-  look: (production) => call('agent_pass_look', { p_production: production }),
-  allow: async (pass, page) => 'allowed' in (await call<object>('agent_pass_allow', { p_pass: pass, p_page: page })),
+  look: (production, air) => (air ? call('agent_air_look', { p_production: production }) : call('agent_pass_look', { p_production: production })),
+  allow: async (pass, page, air) =>
+    'allowed' in (await (air ? call<object>('agent_air_allow', { p_pass: pass, p_page: page }) : call<object>('agent_pass_allow', { p_pass: pass, p_page: page }))),
   end: async (pass, reason) => void (await call('agent_pass_end', { p_pass: pass, p_reason: reason })),
   beat: (pass, page, had, state, result) => call('agent_pass_beat', { p_pass: pass, p_page: page, p_had: had, p_state: state, p_result: result }),
   record: (production) => readRecord((after, press) => call('agent_pass_record', { p_production: production, p_after: after ?? null, p_press: press ?? null })),

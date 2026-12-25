@@ -1,16 +1,15 @@
 import { useState } from 'react';
-import { CONTACT, MAX_KINDS, REQUEST_KINDS, sendRequest, type RequestKind } from '../../../community/requests';
+import { CONTACT, sendRequest } from '../../../community/requests';
 
 const HAS_LINK = /https?:\/\/|www\./i;
 
 /**
  * REQUEST GRAPHICS - the form behind the Entry step's row (docs/work-specs/pack-requests/spec.md).
- * Four short questions, what happens with the result, and one press. The server decides whether
+ * Three short questions, what happens with the result, and one press. The server decides whether
  * the account may send (migration 0196); its refusal is shown here in its own words.
  */
 export default function RequestStep({ onSent }: { onSent: () => void }) {
   const [show, setShow] = useState('');
-  const [kinds, setKinds] = useState<RequestKind[]>([]);
   const [content, setContent] = useState('');
   const [look, setLook] = useState('');
   const [agreed, setAgreed] = useState(false);
@@ -18,13 +17,13 @@ export default function RequestStep({ onSent }: { onSent: () => void }) {
   const [failure, setFailure] = useState<string | null>(null);
 
   const link = [show, content, look].some((t) => HAS_LINK.test(t));
-  const complete = Boolean(show.trim() && kinds.length && content.trim() && look.trim() && agreed) && !link;
+  const complete = Boolean(show.trim() && content.trim() && look.trim() && agreed) && !link;
 
   const send = async () => {
     setBusy(true);
     setFailure(null);
     try {
-      await sendRequest({ show, kinds, content, look });
+      await sendRequest({ show, content, look });
       onSent();
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error));
@@ -49,28 +48,15 @@ export default function RequestStep({ onSent }: { onSent: () => void }) {
         <span>What is the show?</span>
         <textarea rows={2} maxLength={400} value={show} onChange={(e) => setShow(e.target.value)} />
       </label>
-      <fieldset className="wz-request-field">
-        <legend>Which graphics do you need? <small>Up to three.</small></legend>
-        <div className="wz-request-kinds">
-          {(Object.keys(REQUEST_KINDS) as RequestKind[]).map((k) => {
-            const on = kinds.includes(k);
-            return (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={on}
-                disabled={!on && kinds.length >= MAX_KINDS}
-                onClick={() => setKinds(on ? kinds.filter((x) => x !== k) : [...kinds, k])}
-              >
-                {REQUEST_KINDS[k]}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
       <label className="wz-request-field">
-        <span>What should they show?</span>
-        <textarea rows={3} maxLength={800} value={content} onChange={(e) => setContent(e.target.value)} />
+        <span>Which graphics do you need, and what should they show? <small>Up to three.</small></span>
+        <textarea
+          rows={5}
+          maxLength={800}
+          placeholder="For example: a scoreboard with team names and a clock, a tournament bracket, a starting screen with a countdown"
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+        />
       </label>
       <label className="wz-request-field">
         <span>How should they look?</span>

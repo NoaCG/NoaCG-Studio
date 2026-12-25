@@ -14,7 +14,7 @@ import {
   type VerbPress,
   type RundownEditKey,
 } from '../playoutKeys';
-import { ProductionSetupMenu } from './ProductionSetupMenu';
+import { ProductionSetupMenu, VIEW_TARGET } from './ProductionSetupMenu';
 import RailResizer, { useRailWidth } from './RailResizer';
 import StudioNav from '../StudioNav';
 import { IconTv } from '../icons';
@@ -49,6 +49,7 @@ export default function ProductionShell({
   allOutClearing = false,
   panel,
   onPanel,
+  practice,
   panelDialog,
   onPlayoutSettings,
   onNormalize,
@@ -88,7 +89,10 @@ export default function ProductionShell({
   /** Whether this page answers a hardware panel (control/PanelControl.tsx), the door to its
    *  dialog, and the dialog while it is open. */
   panel: PanelAnswerState;
-  onPanel: () => void;
+  /** Absent in a practice page, which no panel reaches. */
+  onPanel?: () => void;
+  /** The way into practice (home/PracticePage.tsx). Absent in a practice page. */
+  practice?: { label: string; start: () => void };
   panelDialog?: React.ReactNode;
   onPlayoutSettings?: () => void;
   /** Setup › Normalize audio (home/NormalizeAllDialog.tsx). */
@@ -232,8 +236,7 @@ export default function ProductionShell({
                 <a
                   key={tab}
                   href={routeHash({ view: 'production', id: show.id, sub: tab })}
-                  target="_blank"
-                  rel="noopener"
+                  {...VIEW_TARGET}
                   data-testid={`tab-${tab}`}
                 >
                   {label}
@@ -357,6 +360,7 @@ export default function ProductionShell({
           onShare={teamsAvailable && !show.teamId ? () => openShare(show.id, show.name) : undefined}
           panel={panel}
           onPanel={onPanel}
+          practice={practice}
           onPlayoutSettings={onPlayoutSettings}
           onNormalize={onNormalize}
           onLinks={onLinks}

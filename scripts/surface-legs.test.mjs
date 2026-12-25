@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   answerKeys, answerProblems, assertLocal, buildCalls, callProblems, decide, inputArgs, joinProblems, keyPaths, kindProblems,
-  resultColumns, surfaceChanges, topLevelKeys,
+  onlyAdds, openVersions, resultColumns, sharedProblems, surfaceChanges, topLevelKeys,
 } from './surface-legs.mjs';
+import { staleRow } from './cleanup-proof.mjs';
 import { scanSource } from './live-surface.mjs';
 
 const fn = (name, over = {}) => ({ name, identity: 'p_slug text', args: 'p_slug text', result: 'jsonb', acl: ['anon:EXECUTE'], definer: true, config: '', body: "select jsonb_build_object('ok', true)", ...over });
@@ -66,8 +67,25 @@ test('the snapshot leg holds a file whose diff needs a stronger kind than it dec
 test('reading a function: arguments, result columns and answer keys', () => {
   assert.deepEqual(inputArgs({ args: "p_slug text, p_n integer DEFAULT 1, OUT x int" }), [{ name: 'p_slug', defaulted: false }, { name: 'p_n', defaulted: true }]);
   assert.deepEqual(resultColumns({ result: 'TABLE(id uuid, last_event_id bigint)', args: 'p text' }), ['id', 'last_event_id']);
-  assert.deepEqual([...answerKeys("return jsonb_build_object('ok', true, 'key_id', v.id); -- 'gone', 1")], ['ok', 'key_id']);
-  assert.deepEqual([...answerKeys('select to_jsonb(x) from (select s.ver as ver, s.rev::text as "rev", cast(n as text)) x')], ['ver', 'rev']);
+  assert.deepEqual([...answerKeys({ body: "return jsonb_build_object('ok', true, 'key_id', v.id); -- 'gone', 1", result: 'jsonb' })], ['ok', 'key_id']);
+  assert.deepEqual([...answerKeys({ body: 'select to_jsonb(x) from (select s.ver as ver, s.rev::text as "rev", cast(n as text)) x', result: 'jsonb' })], ['ver', 'rev']);
+});
+
+// Issue #4367: team_designs_put answers text[], and its internal alias `earlier` read as a lost key.
+test('an alias is no answer key only where the result has no named parts and the body makes no JSON', () => {
+  const lost = (result, body, now = 'select 1', nowResult = result) => callProblems(calls(['f'], ['earlier']), snap([fn('f', { result, body })]), snap([fn('f', { result: nowResult, body: now })]), { label: 'b' });
+  const caught = ["b reads f's answer key earlier, which the new schema no longer answers"];
+  const alias = 'select sum(n) from (select 1 as earlier, 2 as n) x';
+  for (const result of ['smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision', 'boolean', 'uuid', 'void', 'text[]']) assert.deepEqual(lost(result, alias), [], result);
+  // Every other result may name its parts, plain text included: text can carry JSON.
+  for (const result of ['jsonb', 'json', 'text', 'record', 'jsonb[]', 'SETOF control_shows', 'control_shows', 'trigger']) assert.deepEqual(lost(result, alias), caught, result);
+  assert.deepEqual(lost('jsonb', alias, alias, 'integer'), caught);
+  // A stored record: the JSON name is still caught, and so is an alias that becomes one.
+  assert.deepEqual(lost('void', "update t set doc = jsonb_build_object('earlier', 1)"), caught);
+  assert.deepEqual(lost('text[]', "update t set doc = jsonb_set(doc, '{a}', f('earlier', 1))"), caught);
+  for (const make of ['to_jsonb(x)', 'to_json(x)', 'row_to_json(x)', 'jsonb_agg(x)', 'json_agg (x)', 'jsonb_agg_strict(x)', 'array_to_json(array_agg(x))', 'jsonb_object_agg(x.n, x)', "jsonb_build_object('a', x)", 'jsonb_build_array(x)', 'JSON_ARRAYAGG(x)', 'json_build_object(1, x)', 'json_array(x)', 'json_object(1: x)', 'json_objectagg(x.n : x)', "json_build_array('a -- b', x)", "concat('a -- b', to_jsonb(x))"]) {
+    assert.deepEqual(lost('void', `insert into t select ${make}\n from (select 1 as earlier) x`), caught, make);
+  }
 });
 
 const calls = (functions, words, args = new Map(), tables = [], columns = {}) => ({ surface: { functions, tables, columns, topics: [] }, words: new Set(words), strings: new Set(), args });
@@ -144,6 +162,33 @@ test('a build\'s use of a function: a call through a helper is counted, a commen
   assert.deepEqual(run(`${literal}await call('control_new', { p_show: id, p_x: 1 });\n`, literal), lacks);
   assert.deepEqual(run(`${literal}await sb.rpc('control_new', { ...rest });\n`, literal), lacks);
   assert.deepEqual(run(literal, `start(); // ${literal}`), lacks);
+});
+
+test('the versions still open: commits of main and released modules, each once, and a bound', () => {
+  const ids = { aaaaaaa: 'a1', bbbbbbb: 'b1', ccccccc: 'c1', ddddddd: 'd1', eeeeeee: 'e1', 'refs/tags/companion-v0.3.0': 't1', 'refs/tags/companion-v0.4.1': 't2' };
+  const repo = { main: () => 'm', commit: (r) => ids[r] ?? null, isAncestor: (id) => id !== 'd1', newestFirst: (list) => [...list].sort().reverse() };
+  const row = { builds: ['aaaaaaa', 'bbbbbbb', 'ccccccc', 'ddddddd', 'fffffff', 'unknown'], panels: ['0.3.0', '0.4.1', '9.9.9', 'unknown'] };
+  const ask = (over) => openVersions(row, { repo, production: 'ccccccc', newestCompanion: 'companion-v0.4.1', ...over });
+  assert.deepEqual(ask(), {
+    builds: ['b1', 'a1'], companions: ['companion-v0.3.0'],
+    skipped: ['build ddddddd', 'build fffffff', 'build unknown', 'Companion 9.9.9', 'Companion unknown'],
+  });
+  assert.deepEqual(ask({ max: 1 }).builds, ['b1']);
+  assert.ok(ask({ max: 1 }).skipped.includes('1 older builds past the first 1'));
+});
+
+test('a list of running versions older than its daily rewrite is refused', () => {
+  const at = Date.parse('2026-12-25T04:08:00Z') / 1000;
+  const row = { as_of: '2026-12-25T04:08:00Z' };
+  assert.equal(staleRow(row, at + 26 * 3600), null);
+  assert.match(staleRow(row, at + 26 * 3600 + 1), /more than 26 hours ago/);
+});
+
+test('older builds are read only when something they could use changed, and a shared problem is said once', () => {
+  assert.ok(onlyAdds(base, snap([...base.functions, fn('control_new')], base.tables)));
+  assert.ok(!onlyAdds(base, snap([fn('control_send', { body: 'select null' })], base.tables)));
+  assert.ok(!onlyAdds(base, snap(base.functions, [])));
+  assert.deepEqual(sharedProblems([['a', ['x']], ['b', ['x', 'y']], ['c', []]]), ['x (2 still open: a, b)', 'y (1 still open: b)']);
 });
 
 test('answers: a call that fails now, or a key path the client reads that went', () => {

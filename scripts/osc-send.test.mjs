@@ -76,7 +76,7 @@ test('a held Take key fires an OSC cue once; a graphic keeps its own rule', () =
   assert.equal(decideVerb('take', { repeat: true }, v).do, 'none');
   // Companion's take_cue on an OSC cue sends it, or says why not; it never drops the press.
   assert.deepEqual(decideVerb('take-cue', { repeat: false, cue: 'L' }, v), { do: 'take', cue: L });
-  assert.deepEqual(decideVerb('take-cue', { repeat: false, cue: 'L' }, { ...v, directBlocked: () => 'L has no OSC address.' }), { do: 'note', text: 'Take was not sent: L has no OSC address.' });
+  assert.deepEqual(decideVerb('take-cue', { repeat: false, cue: 'L' }, { ...v, directBlocked: () => 'L has no OSC address.' }), { do: 'note', text: 'Take was not sent: L has no OSC address.', of: 'L' });
 });
 
 test('Out on a selected OSC cue goes only while it owes its On Out (owner request 2026-11-23)', () => {

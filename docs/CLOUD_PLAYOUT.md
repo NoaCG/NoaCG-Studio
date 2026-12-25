@@ -448,6 +448,14 @@ The page:
   moves the stamp with it, and one to armed holds both clocks; after an Out both clocks are marked
   off air and come back up on what the cue sends.
   `e2e/output-debate-clock.spec.ts` walks that on a real `/output`.
+- **EVERY OTHER CLOCK OF A GRAPHIC DECLARES ITS EVENTS (#769).** The match clock is found by its class
+  and answers to fixed names, so a graphic has one. A further clock (a shot clock, a penalty) names the
+  events that move it on its element: `data-start-on`, `data-stop-on` and `data-reset-on`, each a list,
+  beside its field id, `data-count` and `data-start`. The wire then treats it as a native clock with
+  those verbs (`declaredClocksFromHtml`, `declaredClocksEffect`), on the output, both PROGRAM monitors
+  and the exported pages. One event may move several clocks; one in both the start and the reset list
+  starts the clock over. A Stop or Start the match clock has sent along with a row moves the declared
+  clocks that name it, as the graphic hears it too. No catalog design declares one.
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
   guard can only compare against the value it last RECEIVED, so once a clock has moved away from
@@ -696,9 +704,11 @@ answer: the log read back in the words an operator would use, newest first.
   now, and old ones stay hidden); `live` is the RENDERER reporting back, a different fact with
   its own surfaces (the live chips, the renderer-connected indicator). A feed carrying all three
   is unreadable, which is the usual failure of an event log.
-- **A verb is several rows and the log says so.** A Take is `update` + `play` + `cue`, and it
-  prints as three lines. Collapsing them would mean inventing a grouping the log does not carry;
-  the log's whole value is that it is what actually happened.
+- **A Take prints as two lines, "Played in" and "Took".** It is `update` + `play` + `cue`, and its
+  data row takes no line: "Updated" is kept for an Update. The rows of one press are known by the
+  sender's stamp (`livePath.ts` `withSender`).
+- **An Update says how many values changed.** It sends every value, so the line holds them against
+  what the graphic was last sent. When that is not known, it says only "Updated".
 - **It can be saved.** On a published production the panel's **Save as CSV** reads the log again, as
   far back as it goes, and writes what was sent to air with one line per press (`src/control/asRun.ts`
   holds the folding rules, #975). It says what was sent, never that a screen showed it.
@@ -921,22 +931,23 @@ busiest minute of 24 December was 5 a second.
 
 | surface | Realtime connections | requests |
 |---|---|---|
-| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192) |
+| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192), 18.5 in a production that does not use the audience (`src/components/home/useAudienceInbox.ts`) |
 | `/output` | 1 | 5 a minute, and 1 per Take or Out |
-| phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 12 a minute, paused while hidden |
+| phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 3 a minute while nothing is asked, 12 while a question is live and for 5 minutes after (`JOIN_POLL`, `src/audience/joinSurface.ts`), paused while hidden |
 
 What that carries, a press every 10 s in each show:
 
 | each show has | requests/s per show | held on the local copy | plan for production |
 |---|---|---|---|
-| 2 operator pages, 1 output, no phones | 1.0 | 600 shows | about 300 shows |
-| the same and 30 phones | 7.0 | 100 shows | about 50 shows, 1,500 phones |
-| 5 operator pages, 2 outputs, 20 phones | 6.3 | 100 shows | about 50 shows |
+| 2 operator pages, 1 output, no phones | 0.9 | 800 shows | about 400 shows |
+| the same and 30 phones, nothing asked | 2.5 | 300 shows | about 150 shows, 4,500 phones |
+| the same and 30 phones, a question live | 7.0 | 100 shows | about 50 shows, 1,500 phones |
+| 5 operator pages, 2 outputs, 20 phones, a question live | 6.3 | 100 shows | about 50 shows |
 | five people editing one production at once | 19 | not run at scale | counts as 19 quiet shows |
 
 Limits in the order they are met:
 
-1. **Requests a second**, almost all of them phones when a show has an audience. An operator sees Takes
+1. **Requests a second**, most of them phones when a show has an audience. An operator sees Takes
    seconds late or "Send it again"; a phone keeps its last picture and a vote takes seconds.
    Supabase's Medium size has the same 2 shared cores as Small and twice the memory, so it is not the
    answer to this one. Large has 2 cores of its own, XL has 4.
@@ -1014,7 +1025,13 @@ publication live, with a working output URL and control page. Five of the ninete
 changes close it:
 
 - **The studio unpublishes on delete** (`ProductionsSection.tsx`): a published production's delete
-  confirm reads "Delete and unpublish?", and it sends the unpublish before the tombstone.
+  confirm reads "Delete and unpublish?", and the publication goes before the tombstone. The delete is
+  refused only while an output is open: one that reported in the last 7.5 minutes, by the server's
+  clock, read at the press (`unpublishForDelete`, #4405). Nobody unpublishes first, and a graphic
+  left on with no output open does not hold it, unlike "Stop publishing" below. Deleting a team takes
+  its productions with it, so it is refused while an output of any of them is open; their publications are left to the sweep. In a
+  browser that is offline, or signed out, a personal production goes with nothing asked, and its
+  publication is left to the sweep too.
 - **A nightly sweep** (migration `0061`, pg_cron `noacg-unpublish-deleted-productions`, 03:41
   UTC) catches the deletes that request missed - made offline, on another device, or in a tab that
   closed. It removes a publication only when its owner's own document for that production is a
@@ -1038,12 +1055,28 @@ so the productions list now helps without taking anything down by itself:
   slug back, so a synced record cannot tell a stop on one device from a republish on another.
 - **The quiet mark.** Unused for 30 days, that line turns amber ("Not used for 45 days"). No
   reminder, no prompt.
-- **Stop publishing**, in the card's menu wherever Delete is offered: one press removes the
-  publication and keeps the addresses, so the next publish gets the same four links. It is refused
-  while the output reported in the last day ("Its output reported in the last day, so it may
-  still be on air."). The heartbeat is read fresh at the press; an output that reports in the one
-  round trip between that read and the delete loses its publication, accepted because the press
-  is the owner's own decision. In a team, only its owner may stop it (0054).
+- **Stop publishing**, in the card's menu wherever Delete is offered, removes the publication and
+  keeps the addresses, so the next publish gets the same four links. In a team, only its owner may
+  (0054). Everything it judges is read from the server at the press (#4387):
+
+  | The server says | The press |
+  | --- | --- |
+  | No output has reported for a day, and nothing is on air | Stops at once |
+  | An output reported in the last 7.5 minutes | Refused: possible once every output has been closed for 8 minutes |
+  | The last report is minutes to a day old, and a graphic is on air | Refused: possible once every graphic is off, or a day after the last report |
+  | The last report is minutes to a day old, and the server gives no time | Refused: minutes are never judged by the browser's clock |
+  | Anything else: nothing on air, no way to tell, no report since the publish, or a graphic still on after a day | Asks, with "Stop anyway" |
+
+  "On air" is any layer with a cue in `live_cue` or any head with `on`, both from
+  `control_show_resolve`. It cannot be told when that read fails, or when an output's report (`live`)
+  names a graphic the heads say nothing about: a republish starts the heads empty while an output can
+  keep its picture. What plays on a CasparCG, vMix, OBS or OGraf server is not on that record, and
+  stopping sends it nothing. The server's time is `at` from `control_cue_arms_for`. The question names
+  the last report and says that an output that lost its connection can still show a graphic: it does
+  not report, and nothing here can know. "Stop anyway" reads everything again, and puts the new
+  question if the answer now reads differently. The delete names the heartbeat it was decided on, so an output that reports in
+  between keeps its publication. 7.5 minutes and not 5, because an output with no command for a day
+  reports only every 5 minutes (`src/output/checkin.ts`).
   (`src/control/publishedUse.ts` holds the rules, `src/control/publishedTidy.ts` the reads.)
 
 **When to revisit.** If `control_shows` passes about 1 GB or 2,000 rows, consider an automatic

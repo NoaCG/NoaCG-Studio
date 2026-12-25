@@ -10,7 +10,8 @@ publishes it in Community packs, where the user and everyone else can install it
   getting it free. Graphics made only for one person are agreed by email instead.
 - A person at NoaCG looks at the result before it is published.
 - Limits, so that nobody can fill the list.
-- The form is four short questions.
+- The form is a few short questions. People ask for any graphic in their own words, with the usual
+  kinds only as examples (2026-12-25; before that they picked from eight buttons).
 - It is built switched off. It opens to users only after the owner has clicked through it and seen
   the new Privacy Policy text.
 
@@ -20,6 +21,8 @@ publishes it in Community packs, where the user and everyone else can install it
   Companion module builds ids that start with it (`scripts/live-surface.mjs`).
 - The switch is a row in the database that an admin flips from the Requests list. While it is off,
   admins still see the row and the form, so they can click through it.
+- A request in its own words is stored with the kind `something-else`, so the table and the send
+  function stay as they are and requests from the first form keep their names.
 - The first trial ends when ten requests have been started. A request sent by an admin is a
   rehearsal and is not counted.
 - The answers never go anywhere by themselves: an admin starts a request, copies a brief without
@@ -36,7 +39,7 @@ migration's self-check.
 
 ### AC-2: A user sends one request and can take it back
 
-Four answers, up to three graphics, no links, and a tick that the result is public. Signed out, the
+Three answers, up to three graphics, no links, and a tick that the result is public. Signed out, the
 row asks for an account. The Entry step still fits 1366x768. A waiting request can be cancelled, and
 its answers are deleted at once. Layer: configured suite.
 

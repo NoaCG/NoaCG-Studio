@@ -11,9 +11,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MATCH_CLOCK_PAGE_JS } from '../src/control/matchClockPageJs.ts';
-import { clockHeldBeforeRow, clockRowEffect, clockValueAfterUpdate } from '../src/control/matchClockWire.ts';
+import { clockHeldBeforeRow, clockRowEffect, clockValueAfterUpdate, declaredClocksEffect, pressBeside } from '../src/control/matchClockWire.ts';
 
-const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, clockRowStep, clockHeldBefore };`)();
+const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, clockRowStep, clockHeldBefore, clockVerbRows };`)();
 
 const IMPORTED = { start: 'clock_start', stop: 'clock_pause', reset: 'clock_reset' };
 const CLOCKS = {
@@ -22,6 +22,8 @@ const CLOCKS = {
   nativeHolds: { field: 'f5', countsDown: false, seed: '0:00', resetTo: '0:00', holds: ['final', 'interval'] },
   // A scoreboard whose Next period takes the clock back to its start (#4346).
   nativeResets: { field: 'f5', countsDown: true, seed: '10:00', resetTo: '10:00', resets: ['nextPeriod'] },
+  // A clock that declares its own events (#769), one of them shared with the match clock.
+  declared: { field: 'f7', countsDown: true, seed: '0:24', resetTo: '0:24', on: { start: ['shotStart', 'shotNew'], stop: ['shotStop', 'clockStop'], reset: ['shotReset', 'shotNew'] } },
   nativeDown: { field: 'f5', countsDown: true, seed: '45:00', resetTo: '45:00' },
   importedUp: { field: 'f2', countsDown: false, seed: '0:00', resetTo: '0:00', events: IMPORTED, startsOnTake: false },
   duration: { field: 'f2', countsDown: true, seed: '0:30', resetTo: '0:30', events: IMPORTED, startsOnTake: true },
@@ -36,7 +38,7 @@ const HELD = [
 ];
 const ROWS = [
   { t: 'play' }, { t: 'stop' }, { t: 'next' },
-  ...['clockStart', 'clockStop', 'clockReset', 'clock_start', 'clock_pause', 'clock_reset', 'goal', 'interval', 'final', 'nextPeriod'].map((event) => ({ t: 'event', event })),
+  ...['clockStart', 'clockStop', 'clockReset', 'clock_start', 'clock_pause', 'clock_reset', 'goal', 'interval', 'final', 'nextPeriod', 'shotStart', 'shotStop', 'shotReset', 'shotNew'].map((event) => ({ t: 'event', event })),
   { t: 'event', event: 'nextPeriod', payload: { f5: '5:00' } }, { t: 'event', event: 'nextPeriod', payload: { f6: '2' } },
 ];
 const INCOMING = ['0:30', '0:25', '0:18', '1:10', '0:30@1800000005000', '0:20@/0:30/0:20'];
@@ -100,6 +102,73 @@ test('Interval and Full time hold a running clock that they stop, and move no ot
     assert.equal(step(CLOCKS.nativeHolds, event, '1:00@/0:00/0:00'), null, 'already held');
     assert.equal(step(CLOCKS.native, event, running), null, 'a graphic whose clock runs through it');
   }
+});
+
+test('a declared clock answers to its own events, alone or beside the match clock (#769)', () => {
+  const { declared: shot, nativeHolds: match } = CLOCKS;
+  const held = { f5: `0:00@${T - 60_000}/0:00/0:00`, f7: `0:24@${T - 5_000}/0:24/0:24` };
+  // Both sides give the same rows: the page its list, the wire the values around the row.
+  const press = (event, values = held) => {
+    const msg = { t: 'event', event };
+    const page1 = page.clockVerbRows([match, shot], msg, (field) => values[field], T);
+    const own = clockRowEffect({ msg }, match, values.f5, T);
+    const more = declaredClocksEffect({ msg }, [shot], values, T, own?.press);
+    const want = { ...(own ? { f5: own.value } : {}), ...more?.before, ...more?.after };
+    assert.deepEqual(page1.values, want, event);
+    return { values: want, sent: page1.rows };
+  };
+  assert.deepEqual(press('shotStop').values, { f7: '0:19@/0:24/0:24' }, 'its own Stop leaves the match clock running');
+  assert.deepEqual(press('clockStop').values, { f5: '1:00@/0:00/0:00', f7: '0:19@/0:24/0:24' });
+  assert.deepEqual(press('shotReset').values, { f7: '0:24@/0:24/0:24' });
+  assert.deepEqual(press('shotNew').values, { f7: `0:24@${T}/0:24/0:24` }, 'back to its start, and running');
+  assert.deepEqual(press('shotNew').sent.map((m) => m.t), ['update', 'event'], 'the origin goes before the press');
+  assert.deepEqual(press('clockStart', { ...held, f7: '0:19@/0:24/0:24' }).values, { f5: `1:00@${T}/0:00/0:00` }, 'a start it does not name');
+  // Interval has the match clock's own Stop sent with it, which the shot clock hears.
+  const interval = press('interval');
+  assert.deepEqual(interval.values, { f5: '1:00@/0:00/0:00', f7: '0:19@/0:24/0:24' });
+  assert.deepEqual(interval.sent.map((m) => m.event ?? m.data), ['interval', 'clockStop', interval.values]);
+  assert.deepEqual(press('goal'), { values: {}, sent: [{ t: 'event', event: 'goal' }] });
+});
+
+test('a time typed into a running clock runs on from its press on the exported pages, as the wire says (#4406)', () => {
+  const match = CLOCKS.nativeDown;
+  const shot = { ...CLOCKS.declared, on: { ...CLOCKS.declared.on, start: ['shotStart', 'clockStart'] } };
+  const held = { f5: `10:00@${T - 10_000}/45:00/10:00`, f7: '0:19@/0:24/0:24' };
+  const update = (clocks, data, stands = held) => {
+    const msg = { t: 'update', data };
+    const got = page.clockVerbRows(clocks, msg, (field) => stands[field], T);
+    // The wire's own decision: the Update folded into what it holds, then what the row does.
+    const folded = { ...stands, ...data };
+    for (const { field } of clocks) if (data[field] !== undefined) folded[field] = clockValueAfterUpdate(stands[field], data[field]);
+    const own = clockRowEffect({ msg }, clocks[0], folded.f5, T);
+    const press = pressBeside(msg, own, clocks.slice(1));
+    const more = clocks.length > 1 ? declaredClocksEffect({ msg }, clocks.slice(1), folded, T, press) : null;
+    const want = { ...folded, ...(own ? { f5: own.value } : {}), ...more?.before, ...more?.after };
+    assert.deepEqual({ ...stands, ...data, ...got.values }, { ...data, ...want });
+    assert.equal(got.rows.find((m) => m.t === 'event')?.event, press);
+    assert.deepEqual(msg.data, data, 'the row handed in is left as it was');
+    return got;
+  };
+  const typed = update([match], { f1: '2', f5: '5:00' });
+  assert.equal(typed.values.f5, `5:00@${T}/45:00/5:00`);
+  assert.deepEqual(typed.rows.map((m) => m.event ?? m.data), [{ f1: '2', f5: `5:00@0z${T + 590_000}/45:00/5:00` }, 'clockStart', typed.values]);
+  assert.equal(typed.row, typed.rows[0]);
+  // The Stop a minute later banks the time on screen, not the time typed.
+  const stop = page.clockVerbRows([match], { t: 'event', event: 'clockStop' }, () => typed.values.f5, T + 60_000);
+  assert.equal(stop.values.f5, '4:00@/45:00/5:00');
+  // The same time once more, with a score, moves nothing.
+  assert.deepEqual(update([match], { f1: '3', f5: '5:00' }, typed.values).rows, [{ t: 'update', data: { f1: '3', f5: typed.values.f5 } }]);
+  // Typed into the box, which shows the time a Stop banked, the time last sent is an edit.
+  const byHand = (stands, time) => page.clockVerbRows([match], { t: 'update', data: { f5: time } }, () => stands, T).values.f5;
+  assert.equal(byHand('9:32@p200/45:00/10:00', '10:00'), '10:00@/45:00/10:00');
+  assert.equal(byHand(`9:32@${T - 5_000}/45:00/10:00`, '10:00'), `10:00@${T}/45:00/10:00`);
+  assert.equal(byHand('9:32@p200/45:00/10:00', '9:32'), '9:32@p200/45:00/10:00', 'the time in the box moves nothing');
+  // Beside a held shot clock that starts with the match clock, no Start is sent; its own time takes a correction.
+  assert.deepEqual(update([match, shot], { f5: '5:00' }).values, { f5: `5:00@${T}/45:00/5:00` });
+  assert.deepEqual(update([match, shot], { f7: '0:14' }, { ...held, f7: `0:24@${T - 5_000}/0:24/0:24` }).values, { f7: `0:14@${T}/0:24/0:14` });
+  // Nothing sent yet, or an Update with no clock in it: the row goes as it is.
+  assert.deepEqual(update([match], { f5: '10:00' }, {}).values, {});
+  assert.deepEqual(update([match], { f1: '4' }).rows, [{ t: 'update', data: { f1: '4' } }]);
 });
 
 test('an event that resets the clock takes the next Update with it (#4346)', () => {

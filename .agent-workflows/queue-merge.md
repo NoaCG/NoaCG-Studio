@@ -183,9 +183,10 @@ writes work; the `cloud-queue-merge.yml` dispatch in step 3 stays the fallback w
    a dispatch acknowledgement is not a verdict. Main's helper refuses a moved tip and recovers
    the PR's own stale `Reviewed`; a denied read or timeout requires the repair owner's action.
 4. Inspect the PR's own CI run on the reviewed head. After a late stamp, re-run its failed or
-   cancelled `Reviewed` once that run finishes (the existing `reviveReviewed` helper does this).
+   cancelled `Reviewed` once that job's own run, `reviewed.yml`, finishes, within three minutes
+   (the existing `reviveReviewed` helper does this).
    A separate green dispatch does not clear a red job in that PR run. No PR run: check conflicts
-   and held-run approval first; dispatch `ci.yml` with `require_review=true` only on confirmed
+   and held-run approval first; dispatch `ci.yml` and `reviewed.yml` only on confirmed
    absence. Never treat an API error as absence or a green stamp workflow as finished CI.
 5. Turn auto-merge on with `mcp__github__enable_pr_auto_merge`, pre-approved like local
    `queue:merge` (`gh pr merge <n> --auto --match-head-commit <sha>` where gh works; in Claude Code

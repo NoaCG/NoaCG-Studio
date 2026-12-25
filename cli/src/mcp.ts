@@ -45,32 +45,37 @@ import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspa
 export const MCP_COMMANDS = ['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'] as const;
 export type McpCommand = (typeof MCP_COMMANDS)[number];
 
+/** Text by name. Not `z.record`, whose JSON Schema also says that a key is a string, 37 characters
+ *  that tell the model nothing. */
+const texts = () => z.object({}).catchall(z.string());
+
 const arg = <S extends z.ZodTypeAny>(schema: S, about = '') => ({ schema, about });
 
 /** Every argument a verb can read, with the one line the schema says about it. The verbs that
  *  read it are prefixed from READS, never typed here. */
 const ARGUMENTS = {
   path: arg(z.string(), 'package dir or .zip'),
-  paths: arg(z.array(z.string()), 'package dirs or .zips, in order'),
+  paths: arg(z.array(z.string()), 'dirs or .zips, in order'),
   out: arg(z.string(), 'new dir; pack: OBS dir, or .json'),
-  type: arg(z.string(), 'type id'),
-  design: arg(z.string(), 'design id, or "neutral"'),
-  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select: Label:select=a|b|c; comma in a value: \\,'),
+  type: arg(z.string()),
+  design: arg(z.string(), 'design id or neutral'),
+  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; Label:select=a|b|c; comma in a value: \\,'),
   name: arg(z.string(), 'graphic/production name'),
-  values: arg(z.record(z.string(), z.string()), 'field values'),
+  values: arg(texts()),
   palette: arg(z.string()),
   font: arg(z.string()),
   zone: arg(z.string()),
+  resolution: arg(z.string(), 'as 1080x1920'),
   bench: arg(z.boolean(), 'default true'),
   houseContract: arg(z.boolean(), 'editability'),
   screenshots: arg(z.boolean(), 'designs | off/onair/stress + states | per event'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
-  data: arg(z.record(z.string(), z.string()), 'field values'),
+  data: arg(texts(), 'field values'),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
   at: arg(z.string(), 'since last op, as 4s'),
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
   topic: arg(z.string(), 'skill, or its topic'),
-  folder: arg(z.string(), 'library folder'),
+  folder: arg(z.string()),
   // A list of cues, or { cues, folders?, pins? } as the --rundown file takes (show-control-surfaces
   // AC-6): typed as a list or an object, and checked in full by `rundownInput`.
   rundown: arg(z.array(z.unknown()).or(z.looseObject({})), '[{graphic,label,values}] | {cues,…}'),
@@ -87,7 +92,7 @@ type ArgName = keyof typeof ARGUMENTS;
 /** Which verb reads which argument - the one source for the descriptions and the refusals. */
 const READS: Record<McpCommand, readonly ArgName[]> = {
   types: ['type', 'screenshots'],
-  scaffold: ['out', 'type', 'design', 'fields', 'name', 'values', 'palette', 'font', 'zone'],
+  scaffold: ['out', 'type', 'design', 'fields', 'name', 'values', 'palette', 'font', 'zone', 'resolution'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
   screenshot: ['path', 'state', 'data', 'events', 'screenshots', 'at', 'background'],
@@ -261,6 +266,7 @@ async function scaffold(input: Input): Promise<Result> {
   if (input.palette) argv.push(`--palette=${input.palette}`);
   if (input.font) argv.push(`--font=${input.font}`);
   if (input.zone) argv.push(`--zone=${input.zone}`);
+  if (input.resolution) argv.push(`--resolution=${input.resolution}`);
   const request = scaffoldRequestFrom(parseArgs(argv));
   if (!(await isEmptyDir(out))) return refuse(`${out} is not empty - scaffold into a new directory.`);
   const b = await bridge();
@@ -470,7 +476,8 @@ export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
       description: 'NoaCG Studio broadcast graphics (lower third, scoreboard, ticker, countdown, any on-air graphic; SPX/CasparCG/OGraf packages): make, check and deliver them. The verbs of the `noacg` CLI; docs "skill" is the procedure, "contract" the rulebook.'
         + (root ? ` Works only inside ${root}, where relative paths start.` : '')
         + (flags.saves ? '' : ' Cannot save to NoaCG: the user does that.'),
-      inputSchema: inputShape(offer),
+      // Strict: a name this tool does not have is refused by name, where a plain object drops it unsaid.
+      inputSchema: z.strictObject(inputShape(offer)),
     },
     // A throw - a usage error, an IO error, the bridge refusing - becomes a tool error carrying
     // the message; the SDK does that itself, so nothing is caught here.

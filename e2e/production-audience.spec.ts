@@ -1697,6 +1697,75 @@ test('a stale phone keeps its words, sees the new question, and files nothing un
   expect(text).not.toContain(token!);
 });
 
+test('a waiting phone asks less often, and keeps the live pace for a while after a question', async ({ page, context }) => {
+  await bootstrapGraphic(page, { name: 'House Q&A' });
+  const showId = await productionFor(page, 'Pace Night');
+  const ws = await openWorkspace(page, 'audience');
+  await addQuestion(ws, 'choice', 'Pick one', ['Red', 'Blue']);
+  const phone = await context.newPage();
+  await phone.clock.install();
+  await phone.goto(`/join?rehearse=${showId}`);
+  await expect(phone.locator('#join .nj-waiting')).toBeVisible();
+  await phone.clock.pauseAt((await phone.evaluate(() => Date.now())) + 500);
+  // The wait started at load was the short one; from the next read on it is the long one.
+  await phone.clock.runFor(6_000);
+  await expect(ws.getByTestId('question-slow-start')).toHaveText('The next question takes up to about 20 seconds to reach phones.');
+  await goLive(ws, 'Pick one');
+  await expect(ws.getByTestId('audience-note')).toContainText('Phones show it within about 20 seconds.');
+  await expect(ws.getByTestId('question-slow-start')).toHaveCount(0);
+  await phone.clock.runFor(10_000);
+  await expect(phone.locator('#join .nj-opt')).toHaveCount(0);
+  await phone.clock.runFor(12_500);
+  await expect(phone.locator('#join .nj-opt')).toHaveCount(2);
+
+  // Live, and for five minutes after: every 5 seconds.
+  await stopLive(ws, 'Pick one');
+  await phone.clock.runFor(6_000);
+  await expect(phone.locator('#join .nj-waiting')).toBeVisible();
+  await phone.clock.runFor(4 * 60_000);
+  await expect(ws.getByTestId('question-slow-start')).toHaveCount(0);
+  await goLive(ws, 'Pick one');
+  await expect(ws.getByTestId('audience-note')).toContainText('Phones show it within about 20 seconds.');
+  await phone.clock.runFor(6_000);
+  await expect(phone.locator('#join .nj-opt')).toHaveCount(2);
+  await stopLive(ws, 'Pick one');
+  await phone.clock.runFor(6 * 60_000);
+  await goLive(ws, 'Pick one');
+
+  // A phone taken out of a pocket asks at once, whatever its pace.
+  await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(phone.locator('#join .nj-opt')).toHaveCount(2);
+});
+
+test('a waiting phone whose read failed tries again soon, three times, then asks at its slow pace', async ({ page }) => {
+  await page.clock.install();
+  await phonePage(page);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
+  await page.evaluate(async () => {
+    const { mountJoinSurface } = await __noacgImport('/src/audience/joinSurface.ts');
+    const w = window as unknown as { __reads: number; __down: boolean };
+    w.__reads = 0;
+    w.__down = false;
+    const view = { productionName: 'Show', state: { open: false, mode: 'waiting', round: null, prompt: '' }, brand: null, mine: [], myVote: null };
+    const refuse = async () => ({ ok: false });
+    mountJoinSurface(document.getElementById('join')!, { load: async () => { w.__reads += 1; if (w.__down) throw new Error('offline'); return view; }, submit: refuse, vote: refuse });
+  });
+  const reads = () => page.evaluate(() => (window as unknown as { __reads: number }).__reads);
+  await expect.poll(reads).toBe(1);
+  await page.clock.runFor(6_000);
+  await expect.poll(reads).toBe(2);
+  await page.evaluate(() => { (window as unknown as { __down: boolean }).__down = true; });
+  // The phone comes back with no network: that read, then three more within 5 seconds of each other.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(reads).toBe(3);
+  await page.clock.runFor(17_000);
+  await expect.poll(reads).toBe(6);
+  await page.clock.runFor(10_000);
+  expect(await reads()).toBe(6);
+  await page.clock.runFor(12_500);
+  await expect.poll(reads).toBe(7);
+});
+
 test('unpublished, Interaction offers Publish where phones would join and publishes nothing by itself (AC-8)', async ({ page }) => {
   await bootstrapGraphic(page, { name: 'House Q&A' });
   const showId = await productionFor(page, 'Rehearsal');

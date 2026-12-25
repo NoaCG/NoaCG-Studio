@@ -70,3 +70,25 @@
 .show-graphic-row { margin-top: 6px; gap: 4px; }
 .show-row-btn { padding: 2px 8px; font-size: 12px; flex: 0 0 auto; }
 
+
+/* A graphic with a name, a race and a score for each player: a table, not one long column
+   (components/fields/FieldTable.tsx). A cell's box is the ordinary row without what the table
+   already says, so its label, its reset and its step size are not drawn. */
+.ctl-table { max-width: 960px; overflow-x: auto; }
+.ctl-table-bar { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 4px; }
+.ctl-table-bar button { font-size: 11px; padding: 3px 9px; }
+.ctl-table table { width: 100%; border-collapse: collapse; }
+.ctl-table th { text-align: left; font-size: 12px; font-weight: 400; padding: 2px 10px 2px 0; }
+.ctl-table thead th, .ctl-table small { color: var(--text-dim); }
+.ctl-table small { display: block; }
+.ctl-table .ctl-table-section th { padding-top: 8px; font-weight: 600; }
+.ctl-table td { padding: 2px 6px 2px 0; }
+.ctl-table .field-row { margin: 0; }
+.ctl-table .field-meta > :not(.row), .ctl-table .field-reset, .ctl-table .ctl-stepsize { display: none; }
+.ctl-table input[type='text'], .ctl-table select { min-width: 90px; }
+.ctl-table .ctl-stepper { max-width: 130px; }
+
+/* A list box as a table (components/fields/ListTable.tsx) takes the width of the editor. */
+.ctl-list-field, .pd-field-with-fill:has(> .ctl-list-field) { grid-column: 1 / -1; max-width: 960px; }
+.ctl-list td:last-child { width: 24px; padding: 0; }
+.ctl-list .ctl-list-end button { padding: 2px 6px; background: none; border: 0; color: var(--text-dim); }

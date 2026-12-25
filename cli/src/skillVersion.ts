@@ -66,9 +66,13 @@ const HARNESSES: Harness[] = [
   {
     name: 'Codex',
     home: () => process.env.CODEX_HOME?.trim() || path.join(homedir(), '.codex'),
-    // Codex spells the same two steps differently and has no `update` verb - `add` re-installs.
+    // Codex has no `update` verb - `add` re-installs. Its `marketplace upgrade` stops at 30 seconds,
+    // often too short for the whole repository, which is what a marketplace added without `--sparse`
+    // downloads. Codex refuses to change that in place, so ours is removed and added again.
     update: (plugin, marketplace) =>
-      `codex plugin marketplace upgrade ${marketplace} && codex plugin add ${plugin}`,
+      marketplace === 'noacg-studio'
+        ? `codex plugin marketplace remove ${marketplace} && codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli && codex plugin add ${plugin}`
+        : `codex plugin marketplace upgrade ${marketplace} && codex plugin add ${plugin}`,
   },
 ];
 
