@@ -1183,6 +1183,10 @@ function noacgNoteMarkup() {
     element.__noacgMarkup = { text: element.style.cssText, values: values, cues: {}, own: {} };
   };
   document.querySelectorAll(NOACG_ANIM.root + ', ' + NOACG_ANIM.root + ' [style]').forEach(note);
+  // The entrance itself shows the root, so its opacity is a cue's from the start.
+  document.querySelectorAll(NOACG_ANIM.root).forEach(function (element) {
+    if (element.__noacgMarkup) element.__noacgMarkup.cues.opacity = true;
+  });
   // A press-revealed layer may sit outside the root, and the reset clears it too.
   NOACG_ANIM.steps.forEach(function (step) {
     (step.reveals || []).forEach(function (selector) { document.querySelectorAll(selector).forEach(note); });
@@ -1199,6 +1203,10 @@ function noacgNoteCueStyles(step) {
       var markup = element.__noacgMarkup;
       if (!markup) return;
       props.forEach(function (prop) {
+        if (noacgTransformChannel.test(prop) && markup.values.transform && !markup.cues.transform) {
+          markup.cues.transform = true;
+          markup.own.transform = !noacgHoldsTransform(element) && element.style.transform !== markup.values.transform;
+        }
         ((gsap.plugins.css && gsap.plugins.css.aliases[prop]) || prop).split(',').forEach(function (channel) {
           var name = channel.indexOf('--') === 0 ? channel : channel.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
           Object.keys(markup.values).forEach(function (css) {
@@ -1215,12 +1223,16 @@ function noacgNoteCueStyles(step) {
   (step.hides || []).forEach(function (selector) { note(selector, ['opacity']); });
   Object.keys(step.spans || {}).forEach(function (selector) { note(selector, ['visibility']); });
 }
-// Read before the clear, run after it. GSAP holds a transform it has written since the last clear.
+// GSAP has read or written this element's transform since the last clear.
+function noacgHoldsTransform(element) {
+  var cache = element._gsap;
+  return !!cache && 'x' in cache && !cache.uncache;
+}
+// Read before the clear, run after it.
 function noacgMarkupStyle(element) {
   var markup = element.__noacgMarkup;
   if (!markup) return null;
-  var cache = element._gsap;
-  var held = cache && 'x' in cache && !cache.uncache;
+  var held = noacgHoldsTransform(element);
   var gone = Object.keys(markup.values).filter(function (css) {
     if (markup.own[css]) return true;
     if (element.style.getPropertyValue(css) === markup.values[css]) return false;
