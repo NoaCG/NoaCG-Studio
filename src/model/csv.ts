@@ -203,6 +203,9 @@ export function parseTableFile(name: string, text: string): ParsedTable & { erro
   return { header: parsed.header, rows: parsed.rows, error: null };
 }
 
+/** A cell as a spreadsheet shows it: one that starts like this would be read as a formula. */
+export const plainCell = (value: string): string => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+
 /**
  * The WRITER, here beside the reader so the two cannot drift: what this emits is what
  * `parseCsv` reads back, and scripts/csv.test.mjs proves the round trip rather than trusting it.
