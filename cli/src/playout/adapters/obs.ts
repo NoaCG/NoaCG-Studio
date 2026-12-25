@@ -11,27 +11,16 @@
 // `refreshnocache`. The operator cuts scenes, and Put on air never reloads a page already on its URL.
 
 import { openSync, readSync, closeSync } from 'node:fs';
-import type { AgentError, ItemRef, ListItem, ObsInfo, ObsSlot, ObsSlotState, ObsTarget, PlayoutAction, Slot, SlotData } from '../protocol.js';
+import type { AgentError, ItemRef, ListItem, ObsInfo, ObsSlot, ObsTarget, PlayoutAction, Slot, SlotData } from '../protocol.js';
 import { ObsConnection, ObsFailure, type ObsReply } from '../obsSocket.js';
 import { obsConfigDirs, readObsSettings, type ObsSettingsRead } from '../obsSettings.js';
 import { isLoopbackHost } from '../loopback.js';
-import type { ActResult, AdapterResult, PlayoutAdapter } from './casparcg.js';
+import type { ActResult, AdapterResult, ObsSceneReading, ObsSourceReading, PlayoutAdapter } from './casparcg.js';
 
 /** The protocol's actions with an OBS slot in place of the others. */
 export type ObsAction = PlayoutAction extends infer A ? (A extends { slot: Slot } ? Omit<A, 'slot'> & { slot: ObsSlot } : never) : never;
 
-/** One scene as OBS shows it, before the Bridge adds the generation, instance and cue per slot from
- *  its own memory (slots.ts). `link` changes when the Bridge opened a new session with OBS. */
-export interface ObsSceneReading {
-  scene: string;
-  link: number;
-  onProgram: boolean;
-  onPreview: boolean;
-  slots: ObsSourceReading[];
-}
-
-/** One browser source as OBS shows it. */
-export type ObsSourceReading = Pick<ObsSlotState, 'source' | 'shown' | 'producer' | 'page'>;
+export type { ObsSceneReading, ObsSourceReading } from './casparcgLogic.js';
 
 export interface ObsAdapter extends PlayoutAdapter<ObsTarget> {
   readonly id: 'obs';

@@ -921,12 +921,11 @@ busiest minute of 24 December was 5 a second.
 
 | surface | Realtime connections | requests |
 |---|---|---|
-| operator page | 1 | 30 a minute; 22 once pages ask `team_overview` (migration 0192) |
+| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192) |
 | `/output` | 1 | 5 a minute, and 1 per Take or Out |
 | phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 12 a minute, paused while hidden |
 
-What that carries, a press every 10 s in each show, once pages ask `team_overview`. Until they do
-(#4318), the first row is 250 shows on the local copy, so about 125 in production:
+What that carries, a press every 10 s in each show:
 
 | each show has | requests/s per show | held on the local copy | plan for production |
 |---|---|---|---|
@@ -941,7 +940,7 @@ Limits in the order they are met:
    seconds late or "Send it again"; a phone keeps its last picture and a vote takes seconds.
    Supabase's Medium size has the same 2 shared cores as Small and twice the memory, so it is not the
    answer to this one. Large has 2 cores of its own, XL has 4.
-2. **Teams that exist, live or not, until pages ask `team_overview`** (#4318): their three team
+2. **Teams that exist, live or not, for pages that do not use `team_overview`** (#4318): their three team
    reads slow down with each one, and at 3,000 the local copy stopped with 100 shows. With it, 3,000
    teams make no difference.
 3. **Realtime messages: 2,500 a second**, sends and deliveries together. A show above costs about 2.2,

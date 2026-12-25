@@ -27,7 +27,9 @@
 // so another browser or account paired with it opens with the same channels; the copy here is what
 // every surface reads, and the only one with an older Bridge.
 
+import { pageName, practised } from '../model/practicePage';
 import { noteBridge } from './clientSeen';
+import { pretendBridge, PRETEND_ADDRESS, PRETEND_TOKEN } from './pretendBridge';
 import type { ObsSceneAnswer } from './obsTally';
 import type { OgrafPlaceRow, OgrafReading } from './ografTally';
 import type { OgrafAction } from './ografVerbs';
@@ -227,7 +229,11 @@ interface StoredSettings extends Partial<PlayoutSettings> {
  */
 export function loadPlayoutSettings(): PlayoutSettings {
   try {
-    return readPlayoutSettings(localStorage.getItem(STORE_KEY));
+    const kept = readPlayoutSettings(localStorage.getItem(STORE_KEY));
+    // A practice page works on the studio's channels with a pretend pairing. The real token goes no
+    // further than this line, and nothing waits for the real Bridge. Where no server is set up, the
+    // pretend one stands at the usual address, so clips can be practised at home.
+    return practised === null ? kept : { ...kept, host: kept.host.trim() || PLAYOUT_DEFAULTS.host, agentUrl: PRETEND_ADDRESS, agentToken: PRETEND_TOKEN, studioPending: undefined };
   } catch {
     return { ...PLAYOUT_DEFAULTS };
   }
@@ -284,6 +290,8 @@ export function watchPlayoutPairing(onChange: () => void): () => void {
 }
 
 function writeSettings(settings: PlayoutSettings, previous: PlayoutSettings): void {
+  // The studio's record, with its pairing: a practice never changes it.
+  if (practised !== null) return;
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({ ...settings, v: STORE_V }));
   } catch {
@@ -618,6 +626,11 @@ function hasUniqueJsonMembers(text: string): boolean {
   return true;
 }
 
+/** THE ONE DOOR TO THE BRIDGE, and so to equipment, chosen once as the page loads: an ordinary page's
+ *  is `fetch` itself, looked up at the call; a practice page's is the pretend Bridge
+ *  (docs/work-specs/practice-run/spec.md Q2). */
+const bridgeDoor: (url: string, init: RequestInit) => Promise<Response> = practised === null ? (url, init) => fetch(url, init) : (url, init) => pretendBridge(url, init);
+
 async function callBridge(
   bridgeUrl: string,
   path: string,
@@ -641,7 +654,7 @@ async function callBridge(
     // running for another deployment.
     const headers: Record<string, string> = body ? { 'content-type': 'application/json' } : {};
     if (token) headers.authorization = `Bearer ${token}`;
-    const response = await fetch(`${bridgeUrl.replace(/\/+$/, '')}${path}`, {
+    const response = await bridgeDoor(`${bridgeUrl.replace(/\/+$/, '')}${path}`, {
       method: body ? 'POST' : 'GET',
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -668,7 +681,7 @@ async function callBridge(
       if (path === '/health' && bodyKind === 'object') {
         const { agent, version } = parsed as BridgeReply;
         // `noacg-caspar` is the Bridge's first name; it sends no version.
-        if (agent === 'noacg-bridge' || agent === 'noacg-caspar') noteBridge(bridgeUrl, version);
+        if ((agent === 'noacg-bridge' || agent === 'noacg-caspar') && practised === null) noteBridge(bridgeUrl, version);
       }
       return { http, body: parsed as BridgeReply, bodyKind };
     } catch {
@@ -1022,6 +1035,7 @@ export async function bridgeReadsFiles(): Promise<boolean> {
 export async function askDataFile(
   route: 'choose' | 'read' | 'forget', ref: { production: string; source: string }, extra: Record<string, unknown> = {}, leave?: AbortSignal,
 ): Promise<DataFileAnswer> {
+  if (practised !== null) return { refused: { error: 'practice does not read files on this computer', fix: 'The last values stay.' } };
   const settings = loadPlayoutSettings();
   if (!bridgePaired(settings)) return { refused: { error: 'NoaCG Bridge is not connected in this browser', fix: 'Connect it in Playout settings to go on reading the file.' } };
   const call = await callBridge(settings.agentUrl, `/data-file/${route}`, { ...ref, ...extra }, route === 'choose' ? undefined : DATA_FILE_TIMEOUT_MS, settings.agentToken, undefined, leave);
@@ -1936,7 +1950,7 @@ function mediaBridgeUrl(settings: Pick<PlayoutSettings, 'agentUrl'>): string {
 export function watchVmixMediaFolder(onChange: () => void): () => void {
   mediaFolderListeners.add(onChange);
   if (!mediaFolderChannel && typeof BroadcastChannel === 'function') {
-    mediaFolderChannel = new BroadcastChannel(VMIX_MEDIA_FOLDER_CHANGED);
+    mediaFolderChannel = new BroadcastChannel(pageName(VMIX_MEDIA_FOLDER_CHANGED));
     mediaFolderChannel.onmessage = ({ data }) => {
       if (data === mediaBridgeUrl(loadPlayoutSettings())) {
         signalVmixMediaFolderChange();
@@ -1955,7 +1969,7 @@ export function watchVmixMediaFolder(onChange: () => void): () => void {
 function announceVmixMediaFolder(settings: PlayoutSettings): void {
   if (mediaBridgeUrl(settings) === mediaBridgeUrl(loadPlayoutSettings())) signalVmixMediaFolderChange();
   if (typeof BroadcastChannel !== 'function') return;
-  const channel = mediaFolderChannel ?? new BroadcastChannel(VMIX_MEDIA_FOLDER_CHANGED);
+  const channel = mediaFolderChannel ?? new BroadcastChannel(pageName(VMIX_MEDIA_FOLDER_CHANGED));
   channel.postMessage(mediaBridgeUrl(settings));
   if (channel !== mediaFolderChannel) channel.close();
 }

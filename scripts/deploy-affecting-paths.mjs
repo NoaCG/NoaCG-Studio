@@ -40,7 +40,7 @@ export const NEVER_DEPLOYED_DIRS = [
   '.github/', // CI - it gates main, it is not served from it
   '.vscode/',
   'benchmarks/', // measurement harnesses, never imported by src/
-  'cli/', // the NoaCG CLI, released by release-cli.yml on its own
+  'cli/', // the NoaCG CLI, released by release-cli.yml on its own, but for DEPLOYED_BRIDGE_FILES
   'contracts/', // the rule store; compiled into .claude/rules, not into the bundle
   'docs/',
   'e2e/', // Playwright specs
@@ -60,6 +60,29 @@ export const DEPLOYED_DOCS = ['docs/tutorials/template-library/', 'docs/template
 /** The notes /whats-new and the landing show (scripts/whats-new.mjs); README.md and next.md beside
  *  them reach no page. */
 const DEPLOYED_NOTE = /^docs\/whats-new\/\d{4}-\d{2}-\d{2}\.md$/;
+
+/**
+ * NoaCG Bridge's own rules, which a practice page runs too, so the bundle holds them
+ * (docs/BRIDGE.md, "The files a practice page runs"). deploy-affecting-paths.test.mjs walks the imports.
+ */
+export const DEPLOYED_BRIDGE_FILES = new Set([
+  'cli/src/playout/act.ts',
+  'cli/src/playout/action.ts',
+  'cli/src/playout/adapters/casparcgLogic.ts',
+  'cli/src/playout/amcpText.ts',
+  'cli/src/playout/companionRequest.ts',
+  'cli/src/playout/cueAnswers.ts',
+  'cli/src/playout/httpCueMessage.ts',
+  'cli/src/playout/info.ts',
+  'cli/src/playout/midiMessage.ts',
+  'cli/src/playout/midiSending.ts',
+  'cli/src/playout/oscMessage.ts',
+  'cli/src/playout/picture.ts',
+  'cli/src/playout/protocol.ts',
+  'cli/src/playout/runner.ts',
+  'cli/src/playout/slots.ts',
+  'cli/src/usageError.ts',
+]);
 
 /** Single files that cannot reach the deployed artifact. */
 export const NEVER_DEPLOYED_FILES = ['LICENSE'];
@@ -133,7 +156,7 @@ export function affectsDeployment(file) {
   const p = String(file).trim().replace(/\\/g, '/').replace(/^\.\//, '');
   if (p === '') return false;
   if (DEPLOYED_DOCS.some((prefix) => p === prefix || (prefix.endsWith('/') && p.startsWith(prefix)))) return true;
-  if (DEPLOYED_NOTE.test(p)) return true;
+  if (DEPLOYED_NOTE.test(p) || DEPLOYED_BRIDGE_FILES.has(p)) return true;
   if (isMarkdown(p)) return false;
   if (NEVER_DEPLOYED_FILES.includes(p)) return false;
   if (NEVER_DEPLOYED_DIRS.some((dir) => p.startsWith(dir))) return false;

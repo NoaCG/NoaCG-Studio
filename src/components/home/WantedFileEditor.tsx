@@ -12,7 +12,8 @@ interface Props {
   cueNo: number;
   /** A playout server is set up whose files can be listed. */
   canChoose: boolean;
-  onChoose: () => void;
+  /** Absent in a practice page, whose pretend server has only the files the show names. */
+  onChoose?: () => void;
   /** The page's undoable rundown write (useRundownAuthoring `writeRundown`). */
   writeRundown: (write: () => { shows: Show[]; error: string | null }, label: string, failed?: string) => Promise<boolean>;
 }
@@ -36,12 +37,12 @@ export default function WantedFileEditor({ show, cue, cueNo, canChoose, onChoose
         />
       </div>
       <p className="pd-unsent-note">Wanted: {wanted.name}</p>
-      <div className="pd-osc-tests">
+      {onChoose && <div className="pd-osc-tests">
         <button type="button" data-testid="wanted-file-choose" disabled={!canChoose} onClick={() => { edits.flush(); onChoose(); }}>
           Choose file…
         </button>
         {!canChoose && <span className="hint">Connect CasparCG or vMix in the Playout panel first.</span>}
-      </div>
+      </div>}
     </div>
   );
 }

@@ -20,7 +20,7 @@
     "@agentclientprotocol/claude-agent-acp": "0.119.2",
     "@agentclientprotocol/codex-acp": "2.17.0",
     "@agentclientprotocol/sdk": "2.16.0",
-    "@noacg/cli": "0.15.0",
+    "@noacg/cli": "0.16.0",
     "jszip": "3.10.1",
     "parse5": "8.1.1",
     "saxes": "6.0.0"

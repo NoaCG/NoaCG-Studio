@@ -17,7 +17,7 @@ import {
 } from '../dist/playout/osc.js';
 import { createBridgeServer } from '../dist/playout/server.js';
 
-const hex = (buf) => buf.toString('hex');
+const hex = (bytes) => Buffer.from(bytes).toString('hex');
 const s = (value) => ({ type: 's', value });
 
 test('the encoder writes OSC 1.0 bytes: padding, type tags, big-endian numbers', () => {

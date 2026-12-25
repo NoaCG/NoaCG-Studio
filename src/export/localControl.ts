@@ -8,6 +8,7 @@
 // ordered log (BroadcastChannel can never cross into another browser engine).
 
 import type JSZip from 'jszip';
+import { LAUNCHERS } from './launcherNames.ts';
 import relayPs1 from './local-relay/relay.ps1?raw';
 import relayPy from './local-relay/relay.py?raw';
 
@@ -63,11 +64,11 @@ export function packageBlob(zip: JSZip): Promise<Blob> {
 }
 
 /** Write the relay + launchers + manifest into the package root. */
-export function addLocalControlBundle(root: JSZip, payload: LocalControlPayload): void {
+export function addLocalControlBundle(root: JSZip, payload: LocalControlPayload, names = LAUNCHERS): void {
   root.file('relay.ps1', relayPs1);
   root.file('relay.py', relayPy);
-  root.file('Start controller.cmd', LAUNCHER_CMD);
-  root.file('start-controller.command', LAUNCHER_POSIX, { unixPermissions: EXECUTABLE });
-  root.file('start-controller.sh', LAUNCHER_POSIX, { unixPermissions: EXECUTABLE });
+  root.file(names.cmd, LAUNCHER_CMD);
+  root.file(names.command, LAUNCHER_POSIX, { unixPermissions: EXECUTABLE });
+  root.file(names.sh, LAUNCHER_POSIX, { unixPermissions: EXECUTABLE });
   root.file('payload.json', JSON.stringify(payload, null, 2));
 }

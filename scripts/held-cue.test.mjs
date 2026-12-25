@@ -15,6 +15,7 @@ const { readControl, readLocked, controlReadOnly, controlKeep, controlFrozen, CO
 const { allowedBy, holdControl, openedCue, seenNow, stillLocked, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
 const { controlBlocker, neverSent, controlDetails, testBlocker, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
 const { oscRequest, hasOscOut } = await import('../src/control/oscSend.ts');
+const { cueToSend } = await import('../src/control/practiceCues.ts');
 const { httpTake } = await import('../src/control/httpSend.ts');
 const { midiTake } = await import('../src/control/midiSend.ts');
 const { companionTake, companionPlaces } = await import('../src/control/companionSend.ts');
@@ -58,12 +59,20 @@ test('a send refuses a locked cue and one without its file, on the cue as stored
   for (const message of [osc(), http, midi, companion]) assert.equal(neverSent(cue('A', message)), null);
 });
 
-test('the modules that send never name the reader of locked cues', () => {
+test('the modules that send never name the reader of locked cues, but for the one that opens them in practice', () => {
   const dir = fileURLToPath(new URL('../src/control/', import.meta.url));
   const senders = readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'controlSend.ts');
   assert.ok(senders.length > 50);
   const naming = senders.filter((f) => /readLocked|openedCue|shownControl|heldCue/.test(readFileSync(join(dir, f), 'utf8')));
-  assert.deepEqual(naming, []);
+  assert.deepEqual(naming, ['practiceCues.ts']);
+});
+
+test('a locked cue is opened for a send only with the proof of a practice page', () => {
+  const cue = locked('Lights');
+  assert.equal(cueToSend(cue), cue, 'an ordinary page has no proof');
+  assert.equal(cueToSend(cue, null), cue);
+  assert.equal(controlBlocker(cueToSend(cue), [desk], true), stillLocked('Lights'));
+  assert.equal(controlBlocker(cueToSend(cue, {}), [desk], true), null);
 });
 
 test('an All together folder with a locked cue refuses the whole Take and names it', () => {

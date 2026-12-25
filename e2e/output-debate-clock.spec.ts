@@ -606,6 +606,67 @@ test('a penalty docks the running clock and keeps it running, and the next Updat
   await expect(clockA(page)).toHaveText('04:00');
 });
 
+// An exported board gets no server time with its events, so nothing on the wire tells a repeat apart.
+test('a penalty is taken once however many instant updates follow, and one made with a skipped animation is taken too (#4354)', async ({ page }) => {
+  const debate = await openDebate(page);
+  await takeTheBoard(page, debate);
+  const seen = await board(page).locator('.scoreboard').evaluate(async (root) => {
+    const doc = root.ownerDocument;
+    const w = doc.defaultView as unknown as {
+      noacgEventAt: number | null;
+      noacgDispatch: (event: string) => unknown;
+      noacgSnap: (groups: Record<string, string>) => void;
+      noacgMachineState: () => { groups: Record<string, string> };
+      update: (data: string) => void;
+      NOACG_ANIM: { machine: { groups: { id: string; states: { id: string; timeline?: { calls: { time: number }[] } }[] }[] } };
+    };
+    w.noacgEventAt = null;
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const left = () => {
+      const [m, s] = doc.getElementById('f5')!.textContent!.split(':').map(Number);
+      return m * 60 + s;
+    };
+    const badge = () => doc.querySelector('.scoreboard-penalty')!.textContent;
+    const colour = () => doc.getElementById('f5')!.style.color;
+    const instant = (data = {}) => {
+      w.update(JSON.stringify(data));
+      w.noacgSnap(w.noacgMachineState().groups);
+    };
+    w.noacgDispatch('switch');
+    await wait(300);
+    const start = left();
+    const from = performance.now();
+    w.noacgDispatch('penalty');
+    await wait(300);
+    instant();
+    instant();
+    instant({ [doc.querySelector('[data-speaking="penalty"]')!.id]: '20' });
+    const looks = [badge(), colour(), w.noacgMachineState().groups.penalty];
+    const pressed = Math.round((start - left()) - (performance.now() - from) / 1000);
+    // The same press with its animation skipped: the event and the snap in one moment.
+    w.noacgDispatch('penalty');
+    w.noacgSnap(w.noacgMachineState().groups);
+    await wait(300);
+    instant();
+    const skipped = Math.round((start - left()) - (performance.now() - from) / 1000);
+    // An author's penalty with its call later in the flash, and an instant update before that moment.
+    const states = w.NOACG_ANIM.machine.groups.find((g) => g.id === 'penalty')!.states;
+    const call = states.find((s) => s.id === 'docked')!.timeline!.calls[0];
+    call.time = 0.25;
+    w.noacgDispatch('penalty');
+    await wait(100);
+    instant();
+    instant();
+    await wait(400);
+    const later = Math.round((start - left()) - (performance.now() - from) / 1000);
+    return { looks, pressed, skipped, later };
+  });
+  expect(seen.looks).toEqual(['-20', 'var(--penalty-color)', 'docked']);
+  expect(Math.abs(seen.pressed - 10), `${seen.pressed} s taken by one penalty of 10`).toBeLessThanOrEqual(1);
+  expect(Math.abs(seen.skipped - 30), `${seen.skipped} s taken once a penalty of 20 is added`).toBeLessThanOrEqual(1);
+  expect(Math.abs(seen.later - 50), `${seen.later} s taken once another of 20 is added`).toBeLessThanOrEqual(1);
+});
+
 // A BOARD SAVED ON AN OLDER ENGINE runs the current one on air (#2182): its library record still
 // holds the engine it was made with, and /output composes it through prepareOutRuntime.
 test('a board saved before #2175: a Take on air in A\'s turn, and the next Switch hands over to B on the wire and on the screen', async ({ page }) => {

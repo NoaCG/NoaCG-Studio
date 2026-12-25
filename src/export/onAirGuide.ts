@@ -10,6 +10,7 @@
 // is worse than one that says nothing: it reads as a broken export. `localController` is what
 // the CALLER actually bundled (export/localControl.ts addLocalControlBundle), never a wish.
 
+import { GRAPHIC_LAUNCHERS, LAUNCHERS } from './launcherNames.ts';
 import type { PackagedSource } from './localControl';
 
 export interface OnAirGuideOptions {
@@ -112,6 +113,7 @@ sent then is lost.`;
 
 export function onAirGuideMd(opts?: OnAirGuideOptions): string {
   const localController = opts?.localController ?? false;
+  const launchers = opts?.inProduction ? GRAPHIC_LAUNCHERS : LAUNCHERS;
   const panel = opts?.controlPanel ?? '';
   const sources = opts?.sources ?? [];
   const spxNotes = opts?.spxNotes ? `\n${opts.spxNotes.trimEnd()}\n` : '';
@@ -170,8 +172,8 @@ ${
   localController
     ? `## Local control — the launcher
 
-This package bundles a tiny **local relay**: double-click **"Start controller.cmd"** (Windows)
-or **"start-controller.command"** (macOS; Linux: \`./start-controller.sh\`). It serves this folder
+This package bundles a tiny **local relay**: double-click **"${launchers.cmd}"** (Windows)
+or **"${launchers.command}"** (macOS; Linux: \`./${launchers.sh}\`). It serves this folder
 at \`http://localhost:<port>/\`, opens the operator page, and relays every command through an
 ordered log, so that page reaches a graphic loaded by OBS or vMix, which run their own browser
 engine.

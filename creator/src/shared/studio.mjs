@@ -227,6 +227,13 @@ function isBehaviourData(raw) {
 }
 
 // src/control/contentFormats.ts
+var TABLE_ROWS = [
+  ["infographic-party", "numbers"],
+  ["infographic-bar-label", "bars"],
+  ["infographic-node-target", "numbers"],
+  ["infographic-stat-label", "figures"],
+  ["infographic-fact-term", "facts"]
+];
 var STARTER_HEADERS = {
   lines: null,
   schedule: ["Time", "Programme"],
@@ -244,6 +251,10 @@ function listFormatFor(graphic, fieldId) {
   if (graphic.type === "end-credits" && fieldId === "f0") return { adapter: "credits", main: "f0" };
   if (graphic.type === "infographic" && fieldId === "f0" && js.includes("infographic-time")) {
     return { adapter: "schedule", main: "f0" };
+  }
+  if (graphic.type === "infographic" && fieldId === "f0" && js.includes("getElementById('f0')")) {
+    const cells = TABLE_ROWS.find(([mark]) => js.includes(`<span class="${mark}">`))?.[1];
+    if (cells) return { adapter: "schedule", main: "f0", cells };
   }
   if (graphic.type === "results-board" && (fieldId === "f2" || fieldId === "f3") && js.includes("-row-cells")) {
     return { adapter: "standings", main: "f2", headers: "f3" };
@@ -288,15 +299,15 @@ function contentRows(adapter, cells) {
   const trimmed = trimmedRows(cells);
   const lead = cells.findIndex((r) => trimRow(r).length > 0);
   const raw = lead < 0 ? [] : cells.slice(lead, lead + trimmed.length);
-  if (header && trimmed.length > 0 && (sameRow(trimmed[0], header) || sameRow(splitPipes(trimmed[0], false), header))) {
+  if (header && trimmed.length > 0 && (sameRow(trimmed[0], header) || sameRow(splitPipes(trimmed[0]), header))) {
     return { rows: trimmed.slice(1), raw: raw.slice(1) };
   }
   return { rows: trimmed, raw };
 }
-function splitPipes(row, firstOnly) {
+function splitPipes(row, only) {
   if (row.length !== 1 || !row[0].includes("|")) return row;
-  if (!firstOnly) return row[0].split("|").map((c) => c.trim());
-  const at = row[0].indexOf("|");
+  if (!only) return row[0].split("|").map((c) => c.trim());
+  const at = only === "first" ? row[0].indexOf("|") : row[0].lastIndexOf("|");
   return [row[0].slice(0, at).trim(), row[0].slice(at + 1).trim()];
 }
 function fillList(format, cells) {
@@ -309,15 +320,18 @@ function fillList(format, cells) {
   switch (format.adapter) {
     case "lines":
       return finish(format, rows.map((r) => split(r, r.length, tickerRow(r))));
-    case "schedule":
-      return finish(format, rows.filter((r) => r.length > 0).map((r) => scheduleRow(splitPipes(r, true))));
+    case "schedule": {
+      const filled = rows.filter((r) => r.length > 0).map((r) => splitPipes(r, splitAt(format)));
+      const { cells: cells2 } = format;
+      return finish(format, cells2 ? boardRows(filled, cells2) : filled.map(scheduleRow));
+    }
     case "credits":
       return finish(format, rows.map((r, i) => {
         const width = raw[i]?.length ?? r.length;
         return split(r, width, creditsRow(r, width));
       }));
     case "standings":
-      return standings(format, rows.filter((r) => r.length > 0).map((r) => splitPipes(r, false)));
+      return standings(format, rows.filter((r) => r.length > 0).map((r) => splitPipes(r)));
   }
 }
 function finish(format, rows) {
@@ -334,6 +348,28 @@ function scheduleRow(row) {
   const text = `${time} | ${programme}`.trim();
   if (time === "" || programme === "") return { text, problem: "Needs a time and a programme" };
   if (time.includes("|")) return { text, problem: "A time cannot contain |" };
+  if (rest.some((c) => c !== "")) return { text, problem: "Only the first two cells are used" };
+  return { text };
+}
+var splitAt = (format) => format.cells === "figures" ? "last" : "first";
+var HEADINGS = /* @__PURE__ */ new Set(["value", "figure", "number", "amount", "text", "fact", "explanation", "description", "detail", "details", "arvo", "luku", "teksti", "selite", "värde", "siffra", "förklaring"]);
+function boardRows(rows, cells) {
+  const numbers = cells === "numbers" || cells === "bars";
+  const digit = (row) => /\d/.test(row[1] ?? "");
+  return rows.map((row, i) => {
+    const made = boardRow(row, cells);
+    if (i > 0 || rows.length < 2 || !row[0] || !row[1] || digit(row)) return made;
+    if (numbers) return { text: made.text, note: "not shown, as it has no number" };
+    const heading = HEADINGS.has(row[1].toLowerCase()) || cells === "figures" && rows.slice(1).every(digit);
+    return heading ? { text: made.text, problem: "Shown as a row. Remove it if it is a heading" } : made;
+  });
+}
+function boardRow([name = "", figure = "", ...rest], cells) {
+  const text = cells === "facts" && figure === "" ? name : `${name} | ${figure}`.trim();
+  if (cells !== "facts" && (name === "" || figure === "")) return { text, problem: "Needs a name and a figure" };
+  if (cells === "figures" ? figure.includes("|") : name.includes("|")) return { text, problem: `The ${cells === "figures" ? "second" : "first"} cell cannot contain |` };
+  if (cells === "bars" && !/^[+-]?[.,]?\d/.test(figure)) return { text, problem: "The second cell must start with a number" };
+  if (cells === "numbers" && !/^[^\p{L}\d-]*\d/u.test(figure)) return { text, problem: "The second cell must be a number" };
   if (rest.some((c) => c !== "")) return { text, problem: "Only the first two cells are used" };
   return { text };
 }
