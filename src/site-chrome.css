@@ -92,6 +92,17 @@ footer.site {
   display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between;
   padding: 30px 0 44px; border-top: 1px solid var(--line); color: var(--faint); font-size: 13px;
 }
+/* Four short lists on a row of their own, two by two on a phone. */
+footer.site .lists {
+  flex-basis: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 24px;
+  padding-bottom: 14px;
+}
+footer.site .lists p { margin: 0 0 6px; font-size: 13px; line-height: 1.55; color: var(--faint); }
+footer.site .lists a { display: block; width: fit-content; padding: 4px 0; font-size: 14px; }
+@media (max-width: 680px) {
+  footer.site .lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  footer.site .lists a { padding: 6px 0; }
+}
 footer.site .fm { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
 footer.site a { color: var(--dim); text-decoration: none; }
 footer.site a:hover, footer.site a[aria-current="page"] { color: var(--paper); }
