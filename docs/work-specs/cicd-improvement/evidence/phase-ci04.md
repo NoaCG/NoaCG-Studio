@@ -113,7 +113,7 @@ workload), projects to roughly +15 to +18 graphics runner-minutes per landing. T
 frozen graphics ceiling. ci18 owns enforcement; this row reports the overrun as the intentional
 safety cost P1(b) may add (spec, P1 and AC-8). The largest avoidable share is unmapped paths that
 escalate both the focus set and the catalog; mapping them is a selection change outside ci04
-(follow-up issue, section 6).
+(follow-up issue #1862, section 6).
 
 ## 5. Phase notes
 

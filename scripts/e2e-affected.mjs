@@ -742,9 +742,12 @@ export function catalogReachOf(specs, readFile) {
   return pageImports ? reach : null;
 }
 
-/** Source text with whole-line comments dropped: what `importSpecifiers` and the reach walk read. */
+/**
+ * Source text with whole-line comments dropped: what `importSpecifiers` and the reach walk read.
+ * Code after a comment that closes on its own line (a JSX pragma, `@vite-ignore`) is kept.
+ */
 function withoutLineComments(text) {
-  return text.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n');
+  return text.split('\n').map((l) => l.replace(/^\s*(\/\*.*?\*\/\s*)+/, '')).filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n');
 }
 
 /** The file a bundler resolves `base` to, or null: as written, `.js` that is TypeScript, an added extension, or an index. */
@@ -1174,6 +1177,11 @@ export function workflowContext(base, changed, cwd = undefined) {
  * the import walk can see, and that it did not reach. Anything else - a dependency manifest, the
  * build config, app.html, a public/ asset fetched by URL, an unknown root file, or any file at all
  * when the reach is unknown - is a dependency the walk cannot resolve, and fails toward the gate.
+ *
+ * "Outside" is about the measurement, not the page. `e2e/_bench.ts` opens `/app` before every
+ * catalog spec, so app code runs in the gate's page too; the designs are measured in iframes that
+ * `composeDocument` writes, which that code cannot style. An app that no longer starts fails the
+ * offline suite, which every such change still plans.
  */
 export function outsideCatalog(file, reach) {
   return reach !== null && /^src\/.+\.(m?[jt]sx?|css)$/.test(file) && !inCatalogReach(file, reach);
@@ -1667,7 +1675,7 @@ export function planFor(
     tracedProblem: tracedEscalated.length > 0 ? traced.problem : null,
     tracedEscalated,
     tracedBroad,
-    catalogReachUnknown: focusApplied && reachAsked && reach === null,
+    catalogReachUnknown: reachAsked && reach === null,
   };
 }
 
@@ -2505,7 +2513,7 @@ function narratePlan(log, { mode, specs: plan, catalog: catalogAffected, configu
   // What made the plan escalate, so the line that says so names the cause the reader has to fix.
   const why = ['core/unmapped', tracedProblem && 'untraced', tracedBroad.length > 0 && BROAD_ESCALATES && 'broad'].filter(Boolean).join('/');
   if (catalogReachUnknown) {
-    log('e2e-affected: the catalog reach could not be read off e2e/catalog (an import it cannot resolve), so every escalation raises the catalog gate (checkoutCatalogReach).');
+    log('e2e-affected: the catalog reach could not be read off e2e/catalog (an import it cannot resolve), so every escalation raises the catalog gate, and any other file raises it only by its path (checkoutCatalogReach).');
   }
   if (tracedProblem) {
     log(`e2e-affected: ${tracedProblem} - so these escalate instead of trusting it (scripts/e2e-traced.mjs):`);

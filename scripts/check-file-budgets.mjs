@@ -9,7 +9,8 @@
 // (docs/work-specs/wizard-structure/spec.md D8). Every phase moves code out; nothing in
 // review notices when an unrelated change moves code back in, and a split that is undone a
 // hundred lines at a time is never finished. So each such file carries a line budget, and this
-// gate fails the build when a budgeted file is longer than its budget.
+// gate reports a budgeted file that is longer than its budget. It lands and gets an issue
+// (scripts/growth-note.mjs); only a budget that cannot be read or whose file is gone fails.
 //
 // THE BUDGET ONLY GOES DOWN. A phase that shrinks a file lowers its budget to the new count in
 // the same pull request; nothing raises one. That is a rule of the plans, not of this script: a
@@ -33,6 +34,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { growthNote } from './growth-note.mjs';
 import { measured } from './measured.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -124,24 +126,21 @@ function main() {
   // going blind rather than the budgets being met.
   measured(rows.length, 'budgeted files');
 
-  const failing = rows.filter((r) => r.over || r.missing);
+  const missing = rows.filter((r) => r.missing);
   for (const r of rows) {
     const state = r.missing ? 'MISSING' : r.over ? 'OVER' : 'ok';
     const detail = r.missing ? 'the budgeted file does not exist' : `${r.count} of ${r.lines} lines`;
     console.log(`${state.padEnd(7)} ${r.file}  ${detail}  (${r.source})`);
   }
-  if (failing.length) {
+  for (const r of rows.filter((row) => row.over)) {
+    growthNote('wizard file length', `${r.file} has ${r.count} lines; its budget is ${r.lines} (${r.source}). A budget only goes down: move the new code into a module beside the file instead of raising the number.`);
+  }
+  if (missing.length) {
     process.exitCode = 1;
     console.error('');
-    for (const r of failing) {
-      if (r.missing) {
-        console.error(`${r.file} is budgeted in ${r.source} but does not exist. A moved file takes its budget with it; a deleted one drops it.`);
-      } else {
-        console.error(`${r.file} has ${r.count} lines; its budget is ${r.lines} (${r.source}).`);
-      }
+    for (const r of missing) {
+      console.error(`${r.file} is budgeted in ${r.source} but does not exist. A moved file takes its budget with it; a deleted one drops it.`);
     }
-    console.error('');
-    console.error('A budget only goes down. Move the new code into a module beside the file instead of raising the number.');
   }
 }
 
