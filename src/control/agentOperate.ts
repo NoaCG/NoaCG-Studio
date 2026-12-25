@@ -30,6 +30,10 @@ export interface AgentPage {
   cues: readonly ShowCue[];
   liveCue: LiveCueMap;
   graphicOf: (cue: ShowCue) => string | null;
+  /** What each graphic was last sent, by field id. */
+  aired: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** A graphic's fields, for their titles. */
+  fieldsOf: (graphic: string) => readonly { key: string; label: string }[] | null;
   /** Somebody has typed something in this cue that is not saved yet. */
   typing: (cueId: string) => boolean;
   /** The page's own graphic controls, as a hardware panel is offered them. */
@@ -49,13 +53,43 @@ export function cueRevision(cue: ShowCue): string {
 
 const controlRevision = (c: PanelCapability): string => contentHash(JSON.stringify([c.kind, c.args]));
 
+/** One text in the state stays this short: it is there to be recognised. */
+const TEXT_CHARS = 120;
+/** All texts of one state, well inside the 256 KB the database takes (0182). */
+const STATE_CHARS = 50_000;
+
+/** A graphic's texts by field id and title, as `noacg productions` prints them, while there is room. */
+function textsWithin(page: AgentPage, left: { chars: number }) {
+  return (graphic: string, values: Readonly<Record<string, unknown>> | undefined): Record<string, string> | null => {
+    const titles = new Map(page.fieldsOf(graphic)?.map((f) => [f.key, f.label]));
+    const texts = Object.fromEntries(
+      Object.entries(values ?? {}).flatMap(([id, value]) => {
+        if (typeof value !== 'string') return [];
+        const flat = value.startsWith('data:') ? '(a file)' : value.slice(0, 4 * TEXT_CHARS).replace(/\s+/g, ' ').trim();
+        return [[`${id} ${titles.get(id) ?? ''}`.trim(), flat.length > TEXT_CHARS ? `${flat.slice(0, TEXT_CHARS - 1)}…` : flat]];
+      }),
+    );
+    const size = JSON.stringify(texts).length;
+    if (size > left.chars) return null;
+    left.chars -= size;
+    return texts;
+  };
+}
+
 export function agentState(page: AgentPage): AgentState {
+  const textsOf = textsWithin(page, { chars: STATE_CHARS });
+  const onAir = Object.entries(page.liveCue).flatMap(([graphic, cue]) => {
+    const texts = cue ? textsOf(graphic, page.aired[graphic]) : null;
+    return cue ? [{ graphic, cue, ...(texts ? { texts } : {}) }] : [];
+  });
   return {
     v: 1,
     cues: page.cues.map((cue) => {
       if (!isGraphicCue(cue)) return { id: cue.id, label: cue.label, kind: KIND_WORDS[cueKind(cue)] };
       const graphic = page.graphicOf(cue);
       const ends = readAuto(cue);
+      // Typed data airs instead of the plain values, and a cue tied to live data takes its texts from there.
+      const texts = graphic && !cue.typed && !cue.selection ? textsOf(graphic, cue.values) : null;
       return {
         id: cue.id,
         label: cue.label,
@@ -63,9 +97,10 @@ export function agentState(page: AgentPage): AgentState {
         ...(graphic && page.liveCue[graphic] === cue.id ? { on: true as const } : {}),
         rev: cueRevision(cue),
         ...(ends && playsOut(ends.then) ? { timed: true as const } : {}),
+        ...(texts ? { texts } : { more: true as const }),
       };
     }),
-    onAir: Object.entries(page.liveCue).flatMap(([graphic, cue]) => (cue ? [{ graphic, cue }] : [])),
+    onAir,
     // Only of graphics that are up: a control presses what is on, and off air every one is refused.
     controls: page.offer.list().graphics.flatMap((g: PanelGraphic) =>
       g.live

@@ -5688,6 +5688,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     cues: cuesRef.current,
     liveCue: session.air.get().liveCue,
     graphicOf: cueGraphicName,
+    aired: session.air.get().aired,
+    fieldsOf,
     typing: (cueId) => {
       // A typed form's settling edit would be saved by any Take, so it holds them all for that moment.
       if ([...typedFlushers.current.values()].some((typing) => typing())) return true;

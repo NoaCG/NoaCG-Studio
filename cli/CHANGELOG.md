@@ -15,6 +15,11 @@ internal names.
 - **A graphic can have several clocks that survive a reload.** Before, NoaCG's output kept the start
   time of one clock per graphic. A shot clock or a penalty clock now names the events that start,
   stop and reset it on its element; `noacg docs contract` shows how.
+- **Your agent can read the score and the texts in a rehearsal.** `noacg operate` now shows every cue's texts
+  and what each graphic that is on is showing. Before, it named the cues only, so the agent could not
+  check a score, or see what had changed in a cue it was refused.
+- `noacg operate` says that a score or an answer changed in a rehearsal stays in the cue, so set it back before
+  the show. After you press Stop, a press says so, instead of telling the agent how to ask again.
 
 ## 0.16.0 - 2026-12-25
 

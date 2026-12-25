@@ -37,6 +37,8 @@ function rig(over = {}) {
     typing: () => false,
     offer: { list: () => ({ graphics: page.liveCue.Name ? [{ graphic: 'Name', pinned: false, live: page.liveCue.Name, cue: 'x', caps: [goal, pick, barred] }] : [] }), act: ok('act') },
     allOutKeeps: new Set(),
+    aired: {},
+    fieldsOf: (name) => (name === 'Name' ? [{ key: 'f0', label: 'Full name' }] : null),
     verbs: { takeGraphic: ok('take'), outGraphic: ok('out'), update: ok('update'), next: ok('next') },
     ...over,
   };
@@ -121,16 +123,45 @@ test('a control runs for the cue it was read on, with the arguments it declares,
   assert.equal(calls.length, 2);
 });
 
-test('what the agent reads names cues, what is on and the controls, and never a text', () => {
+test('what the agent reads names cues, what is on and the controls', () => {
   const { page } = rig();
-  page.cues = [{ ...anna, values: { f0: 'PRIVATE' } }, ben, clip];
+  page.cues = [anna, ben, clip];
   page.liveCue = { Name: 'c1' };
   const state = agentState(page);
-  assert.deepEqual(state.onAir, [{ graphic: 'Name', cue: 'c1' }]);
+  assert.deepEqual(state.onAir, [{ graphic: 'Name', cue: 'c1', texts: {} }]);
   assert.deepEqual(state.cues.map((c) => [c.label, c.kind ?? c.graphic, !!c.on, !!c.timed]), [['Anna', 'Name', true, false], ['Ben', 'Name', false, true], ['Intro', 'server item', false, false]]);
   assert.deepEqual(state.controls.find((c) => c.id === 'event:pick').options, ['a', 'b']);
   assert.equal(state.controls.find((c) => c.id === 'event:undo').blocked, 'Undo cannot fire now');
-  assert.doesNotMatch(JSON.stringify(state), /PRIVATE/);
+});
+
+test('it reads a cue\'s texts as they are now, and what is up as it was last sent', () => {
+  const { page } = rig();
+  page.cues = [{ ...anna, values: { f0: 'Anna Lind', f9: '' } }, { ...ben, values: { f0: 'x\n'.repeat(400), f1: 'data:image/png;base64,AAAA' } }, { ...anna, id: 'c6', typed: { v: 1 } }, { ...anna, id: 'c7', selection: { v: 1 } }, clip];
+  page.liveCue = { Name: 'c1' };
+  page.aired = { Name: { f0: 'Anna Berg' }, Gone: { f0: 'old' } };
+  const state = agentState(page);
+  assert.deepEqual(state.cues[0].texts, { 'f0 Full name': 'Anna Lind', f9: '' });
+  assert.deepEqual(state.onAir, [{ graphic: 'Name', cue: 'c1', texts: { 'f0 Full name': 'Anna Berg' } }]);
+  // Short, on one line, and never a file's own bytes.
+  assert.match(state.cues[1].texts['f0 Full name'], /^x x .*…$/);
+  assert.equal(state.cues[1].texts['f0 Full name'].length, 120);
+  assert.equal(state.cues[1].texts.f1, '(a file)');
+  // Typed data or live data airs instead of these, so the state says to look elsewhere.
+  for (const i of [2, 3]) assert.deepEqual([state.cues[i].texts, state.cues[i].more], [undefined, true]);
+  assert.deepEqual([state.cues[4].texts, state.cues[4].more], [undefined, undefined]);
+});
+
+test('a long rundown keeps its state inside what the database takes, with what is up first', () => {
+  const { page } = rig();
+  const values = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`f${i}`, '\u4e2d'.repeat(500)]));
+  page.cues = Array.from({ length: 300 }, (_, i) => ({ ...anna, id: `c${i}`, values }));
+  page.liveCue = { Name: 'c299' };
+  page.aired = { Name: values };
+  const state = agentState(page);
+  assert.ok(new TextEncoder().encode(JSON.stringify(state)).length < 262_144);
+  assert.ok(state.onAir[0].texts && state.cues[0].texts);
+  assert.equal(state.cues[299].more, true);
+  assert.ok(state.cues[299].rev, 'it can still be taken');
 });
 
 test('a verb that throws, or that nobody answered, is not known', async () => {

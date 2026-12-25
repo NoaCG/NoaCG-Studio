@@ -26,6 +26,9 @@ export interface OperateCue {
   on?: boolean;
   rev?: string;
   timed?: boolean;
+  /** Its texts now, by field id and title; `more` when the page left them out. A page from before 0.17.0 tells neither. */
+  texts?: Record<string, string>;
+  more?: boolean;
 }
 
 export interface OperateControl {
@@ -41,7 +44,7 @@ export interface OperateControl {
 
 export interface OperateState {
   cues: OperateCue[];
-  onAir: Array<{ graphic: string; cue: string }>;
+  onAir: Array<{ graphic: string; cue: string; texts?: Record<string, string> }>;
   controls: OperateControl[];
 }
 
@@ -66,7 +69,7 @@ const PRESS_WAIT_MS = 12_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ENDED: Record<string, string> = {
-  stopped: 'The user pressed Stop. Do not ask again unless they want you to.',
+  stopped: 'The user pressed Stop. What was on stays on. Do not ask again unless they want you to.',
   refused: 'The user did not allow it.',
   agent: 'You stopped.',
   published: 'The production was published, and an agent operates only one that is not.',
@@ -97,6 +100,8 @@ async function remember(origin: string, value: Remembered): Promise<void> {
 
 // ── Words ───────────────────────────────────────────────────────────────────────────────────
 
+const textsText = (texts: Record<string, string> | undefined) => Object.entries(texts ?? {}).map(([field, value]) => `${field}: "${value}"`).join(', ');
+
 /** How it stands, as text. Pure. */
 export function standingText(name: string, s: Standing): string {
   if (s.status === 'none') return `You have not asked to operate "${name}". ${askAgain(name)}`;
@@ -107,13 +112,17 @@ export function standingText(name: string, s: Standing): string {
   if (!s.state) return lines.join('\n');
   const { cues, onAir, controls } = s.state;
   const labelOf = new Map(cues.map((c) => [c.id, c.label]));
-  lines.push(onAir.length ? `On: ${onAir.map((g) => `${g.graphic} with "${labelOf.get(g.cue) ?? 'a cue that is gone'}"`).join(', ')}` : 'No graphic is on.');
+  lines.push(onAir.length ? 'On:' : 'No graphic is on.');
+  for (const g of onAir) {
+    const showing = textsText(g.texts);
+    lines.push(`- ${g.graphic} with "${labelOf.get(g.cue) ?? 'a cue that is gone'}"${showing ? `, showing ${showing}` : ''}`);
+  }
   lines.push(cues.length ? 'Cues:' : 'Cues: none');
   cues.forEach((c, i) => {
     const what = c.kind ? `${c.kind}, not for an agent` : (c.graphic ?? 'a graphic that is no longer in the production');
-    lines.push(`${i + 1}. ${c.label || '(no label)'} [${c.id}], ${what}${c.on ? ', on' : ''}${c.timed ? ', goes off by itself' : ''}`);
+    lines.push(`${i + 1}. ${c.label || '(no label)'} [${c.id}], ${what}${c.on ? ', on' : ''}${c.timed ? ', goes off by itself' : ''}${c.more ? ', its texts are in `noacg productions`' : ''}${textsText(c.texts) ? `: ${textsText(c.texts)}` : ''}`);
   });
-  if (controls.length) lines.push('Controls of what is on:');
+  if (controls.length) lines.push('Controls of what is on. A score or an answer they change stays in the cue after the rehearsal:');
   for (const c of controls) {
     const value = c.options ? ` <${c.options.join(' | ')}>` : c.args === 'step' ? ' <1 | -1>' : c.args === 'json' ? ' (its cue’s arguments, or --args <json>)' : '';
     lines.push(`- "${c.graphic}" ${c.id}${value}: ${c.label}${c.blocked ? `, not now: ${c.blocked}` : ''}`);
@@ -246,6 +255,11 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
       for (let left = 5; taken.refused === 'slow-down' && left; left -= 1) {
         await sleep(2_000);
         taken = await post(body);
+      }
+      // The pass is over, or was never given: say which, since after Stop asking again is wrong.
+      if (taken.refused === 'no-pass') {
+        const now = await read(held.id).catch(() => null);
+        if (now?.status === 'ended') return say(false, standingText(held.name, now), { outcome: 'refused', refused: taken.refused, reason: now.reason });
       }
       if (taken.refused) return say(false, String(taken.message), { outcome: 'refused', refused: taken.refused });
       n = Number(taken.n);

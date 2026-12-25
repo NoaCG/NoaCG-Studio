@@ -55,6 +55,9 @@ Everything below is a derived choice.
   Take, Re-take or Update carries the revision of the cue the agent read: a hash the page makes of what
   the cue holds. A cue edited since is refused `stale`. A control carries the cue it was offered for and
   its declared arguments, and is refused as the Stream Deck protocol refuses one (`judgeAction`).
+  What the agent reads (`noacg operate`) therefore holds each cue's texts, and what each graphic that is up
+  was last sent, short and at most 50,000 characters in all. Its key may read them anyway
+  (`productions:read`). The state is cleared as the pass ends (R3), and the record holds none (R13).
 - **R9, one press at a time.** A press is refused `busy` while another is waiting or running, and
   `slow-down` past 5 in 10 seconds, except `out` and `all-out`: taking something off never waits for the
   pace. The command waits its turn on `slow-down`, since that press was not taken. A press the page never confirmed having is settled `unknown` after 10
@@ -157,3 +160,10 @@ at the Publish click (R5), a way of its own to the verbs (R6), typing (R7), conf
 checks by id (R3), one pass per key (R2), timers and the kept Stop (R4, R11), timed cues (R14), what is
 cleared (R3, R13). Left out: a trigger on `control_shows`, which would touch a live table for a case that
 does no harm (published and unpublished again within 15 minutes with every page closed).
+
+First whole show by an agent that knew only the shipped guide, 25 December 2026, on a local copy: 12 cues,
+30 presses, one of them refused rightly because a person had edited the cue. PROGRAM showed what was asked each
+time, and Stop held. Three faults, all in what the agent was told. It could not read the score that was up, or
+what a refused cue had been changed to (R8 now gives the texts). It told the person that the score starts from
+0 again, while a control's change stays in the cue (R6), which the command now says. And a press after Stop was
+answered with how to ask again, where the reason belongs.
