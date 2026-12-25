@@ -8,18 +8,19 @@
 
 const MAX_COLUMNS = 10;
 
-/** The columns a list field's title names, or null: they stand in the brackets at its end, or after its
- *  colon ("Results: home | score | away"). Each has to read as a heading, so "Items (use | between the
- *  two languages)" is no table. */
+/** The columns a list field's title names, or null: they stand in the brackets at its end, after its
+ *  colon ("Results: home | score | away"), or are the whole title when there are three or more. Each has
+ *  to read as a heading, so "Items (use | between the two languages)" is no table. */
 export function listColumns(field: { kind: string; label: string }): string[] | null {
   if (field.kind !== 'lines' || field.label.length > 300) return null;
   const label = field.label.trim();
   const open = label.endsWith(')') ? label.lastIndexOf('(') : -1;
-  const said = open >= 0 ? label.slice(open + 1, -1) : label;
+  // The cue editor writes the field's id before its title: "F2 · Match | Player | Score".
+  const said = (open >= 0 ? label.slice(open + 1, -1) : label).replace(/^F\d+ · /i, '');
   const colon = said.lastIndexOf(': ');
-  if (open < 0 && colon < 0) return null;
+  const least = open < 0 && colon < 0 ? 3 : 2;
   const columns = said.slice(colon + 1).split('|').map((c) => c.trim().replace(/\s+/g, ' '));
-  if (columns.length < 2 || columns.length > MAX_COLUMNS) return null;
+  if (columns.length < least || columns.length > MAX_COLUMNS) return null;
   if (columns.some((c) => c === '' || c.length > 24 || c.split(' ').length > 3)) return null;
   return columns.map((c) => c.charAt(0).toUpperCase() + c.slice(1));
 }

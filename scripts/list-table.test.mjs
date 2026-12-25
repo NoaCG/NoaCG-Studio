@@ -39,6 +39,7 @@ test('a list title that names its columns makes a table, any other does not', ()
   assert.deepEqual(lines('Results (home | 6-4 | away | note)'), ['Home', '6-4', 'Away', 'Note']);
   assert.deepEqual(lines('F2 · Teams (one a line: team | games | goals)'), ['Team', 'Games', 'Goals']);
   assert.deepEqual(lines('Line-up: name | role'), ['Name', 'Role']);
+  assert.deepEqual(lines('F2 · Match | Player | Race | Score'), ['Match', 'Player', 'Race', 'Score']);
   for (const plain of ['Items (use | between the two languages)', 'Items', 'Items (one per line)', 'Name | role', 'Teams (a | | b)']) assert.equal(lines(plain), null, plain);
   assert.equal(listColumns({ kind: 'text', label: 'A (b | c)' }), null);
 });
