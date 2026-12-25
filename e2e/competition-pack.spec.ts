@@ -746,11 +746,13 @@ test('a typed list on an infographic stays in the picture at thirteen rows, and 
       };
       const own = read(0);
       const thirteen = read(13);
+      const back = read(0);                       // off air, where an Update changes at once
+      read(13);
       win.play();
       const size = parseFloat(win.getComputedStyle(host).getPropertyValue('--scale'));
       win.noacgSnap(null);
       const snapped = parseFloat(win.getComputedStyle(host).getPropertyValue('--scale'));
-      out.push({ id: variant.id, own, thirteen, back: read(0), taken: [size, snapped] });
+      out.push({ id: variant.id, own, thirteen, back, taken: [size, snapped] });
     }), 4);
     return out;
   })()`) as ({ id: string; taken: number[] } & Record<'own' | 'thirteen' | 'back', Read>)[];
