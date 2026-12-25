@@ -61,8 +61,11 @@ export interface ClockSpec {
    *  holds or replaces it. Absent: false. */
   fixedInstant?: boolean;
   /** The other events that stop this clock when it runs, read off the graphic's own code
-   *  (`holdingEvents`): Interval and Full time on a scorebug. Absent: none. */
+   *  (`eventsBesideTheVerbs`): Interval and Full time on a scorebug. Absent: none. */
   holds?: string[];
+  /** The other events that take it back to its start, read off the same code: a "Next period" that
+   *  resets the clock (#4346). Absent: none. */
+  resets?: string[];
 }
 
 /** What the match clock's three verbs are called on one graphic. */
@@ -124,8 +127,8 @@ export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
 }
 
 function withHolds(spec: ClockSpec, js: string): ClockSpec {
-  const holds = holdingEvents(js, spec.events ?? NATIVE_CLOCK_EVENTS);
-  return holds.length > 0 ? { ...spec, holds } : spec;
+  const { holds, resets } = eventsBesideTheVerbs(js, spec.events ?? NATIVE_CLOCK_EVENTS);
+  return { ...spec, ...(holds.length > 0 ? { holds } : {}), ...(resets.length > 0 ? { resets } : {}) };
 }
 
 /**
@@ -139,11 +142,17 @@ function withHolds(spec: ClockSpec, js: string): ClockSpec {
  * Left out: one that can also start or reset the clock, since which it does depends on a state the
  * wire cannot see, and one whose state Stop leads out of, since the Stop sent with it
  * (`ClockEffect.stop`) would undo the press.
+ *
+ * AND THE EVENTS THAT RESET IT WITHOUT BEING ITS RESET (#4346). A wire that did not know a scoreboard's
+ * "Next period" resets the clock kept the old period's time, and the next Update put it back on air.
+ * An event resets when every arrow it has in the clock's group leads where Reset does, or into a state
+ * that calls `resetMatchClock`, and every other state of that group has such an arrow: one that resets
+ * from some states only depends on a state the wire cannot see.
  */
-function holdingEvents(js: string, events: ClockEvents): string[] {
+function eventsBesideTheVerbs(js: string, events: ClockEvents): { holds: string[]; resets: string[] } {
   try {
     const at = locateAnimData(js);
-    if (!at) return [];
+    if (!at) return { holds: [], resets: [] };
     const { machine } = JSON.parse(js.slice(at.start, at.end)) as { machine?: { groups?: HoldGroup[] } };
     const holds = new Set<string>();
     const others = new Set<string>(Object.values(events));
@@ -160,14 +169,34 @@ function holdingEvents(js: string, events: ClockEvents): string[] {
         else if (stops.has(t.to)) holds.add(t.event!);
       }
     }
-    return [...holds].filter((event) => !others.has(event)).sort();
+    return { holds: [...holds].filter((event) => !others.has(event)).sort(), resets: resetEvents(machine?.groups ?? [], events) };
   } catch {
     // Hand-edited code this cannot read keeps the three verbs, never a page that will not open.
-    return [];
+    return { holds: [], resets: [] };
   }
 }
 
-/** What `holdingEvents` reads of a state group (blocks/animData.ts has the whole shape). */
+/** The other events that take the clock back to its start from wherever it stands. */
+function resetEvents(groups: HoldGroup[], events: ClockEvents): string[] {
+  const calling = (group: HoldGroup, call: RegExp) => (group.states ?? []).filter((s) => (s.timeline?.calls ?? []).some((c) => call.test(c.call))).map((s) => s.id);
+  // The clock's group is the one whose states move it. An author who wrote the clock under other
+  // names has none; theirs is the one Reset leads through.
+  const moving = groups.filter((group) => calling(group, MOVES_CLOCK).length > 0);
+  const clocks = moving.length > 0 ? moving : groups.filter((group) => (group.transitions ?? []).some((t) => t.event === events.reset));
+  const found = clocks.map((group) => {
+    const arrows = (group.transitions ?? []).filter((t) => t.trigger === 'operator' && t.event);
+    const into = (event: string) => arrows.filter((t) => t.event === event).map((t) => t.to);
+    const starts = new Set([...into(events.start), ...calling(group, /^startMatchClock$/)]);
+    const zero = new Set([...into(events.reset), ...calling(group, /^resetMatchClock$/)].filter((id) => !starts.has(id)));
+    return [...new Set(arrows.map((t) => t.event!))].filter((event) =>
+      into(event).every((to) => zero.has(to)) &&
+      (group.states ?? []).every((s) => zero.has(s.id) || arrows.some((t) => t.event === event && t.from === s.id)));
+  });
+  const verbs = Object.values(events);
+  return (found[0] ?? []).filter((event) => !verbs.includes(event) && found.every((list) => list.includes(event))).sort();
+}
+
+/** What `eventsBesideTheVerbs` reads of a state group (blocks/animData.ts has the whole shape). */
 interface HoldGroup {
   states?: { id: string; timeline?: { calls?: { call: string }[] } | null }[];
   transitions?: { from: string; to: string; trigger: string; event?: string }[];
@@ -503,7 +532,9 @@ function slottedRowEffect(
   const holds = clock.holds?.includes(msg.event) && clockOriginOf(from) !== null;
   // The second it stands in is kept through the stop and runs on at the start (#4112).
   const part = clockPartAt(from, clock.countsDown, at);
-  switch (holds ? events.stop : msg.event) {
+  // A time the event itself carries changes nothing: the graphic takes it, then resets over it.
+  const resets = clock.resets?.includes(msg.event);
+  switch (holds ? events.stop : resets ? events.reset : msg.event) {
     case events.start:
       return { value: durationValue(clockValueAt(from, clock.countsDown, at), at - part, length, sent), when: 'before' };
     case events.stop:

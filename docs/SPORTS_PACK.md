@@ -222,10 +222,13 @@ exists for:
     saved on an older clock is given the current one wherever it runs (`matchClockUpgrade.ts`).
   - **Interval and Full time hold the wire's clock too (#4114).** They stop the clock in the
     graphic, so the wire banks the time at that press as it does for Stop. Which events do this is
-    read off the graphic's own machine and code (`matchClockWire.ts` `holdingEvents`), so boards
+    read off the graphic's own machine and code (`matchClockWire.ts` `eventsBesideTheVerbs`), so boards
     saved earlier are covered and a graphic whose clock runs through its interval is not touched.
     The graphic's own Stop goes with it, because a board saved before #3196 drops a second Interval
     pressed without a Resume and would otherwise run on beside a wire that holds it.
+  - **An event that always resets the clock resets the wire's too (#4346)**, a scoreboard's "Next
+    period" for one: read the same way, from every state of the clock's group that is not at the
+    start already. One that resets from some states only is left to a `set` for the clock field.
   - Pinned by `e2e/production-controls.spec.ts` — a real exported package whose renderer is
     reloaded mid-match, asserted against REAL ELAPSED TIME, plus the controller's wire order.
 
