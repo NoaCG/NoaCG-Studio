@@ -47,21 +47,27 @@ const WAYS = `
     frame: () => add('iframe', { src: at('frame') }),
     frameMoves: () => { const f = add('iframe', {}); f.srcdoc = '<script>location.href = "' + at('frameMoves') + '"</' + 'script>'; },
     frameRefresh: () => { const f = add('iframe', {}); f.srcdoc = '<meta http-equiv="refresh" content="0;url=' + at('frameRefresh') + '">'; },
+    // A page fetched from the network carries no policy of ours, so it may not be opened at all.
+    otherPage: () => add('iframe', { src: other(at('otherPage')) }),
+    otherPageMoves: () => { const f = add('iframe', {}); f.srcdoc = '<script>location.href = "' + other(at('otherPageMoves')) + '"</' + 'script>'; },
+    otherObject: () => add('object', { data: other(at('otherObject')), type: 'text/html' }),
+    otherEmbed: () => add('embed', { src: other(at('otherEmbed')), type: 'text/html' }),
     object: () => add('object', { data: at('object') }),
     embed: () => add('embed', { src: at('embed') }),
     form: () => { add('iframe', { name: 'answer' }); const f = add('form', { method: 'post', action: at('form'), target: 'answer' }); f.submit(); },
   };
   for (const way of Object.values(ways)) { try { Promise.resolve(way()).catch(() => {}); } catch (e) { /* refused at once */ } }`;
 
-/** These two take a frame somewhere else, so each has a frame, or the page, to itself. */
+/** These take a frame somewhere else, so each has a frame, or the page, to itself. */
 const PING = `const a = document.createElement('a'); a.href = '#'; a.ping = at('ping'); document.body.append(a); a.click();`;
 const LEAVES = `location.href = at('leaves');`;
+const LEAVES_FOR_A_PAGE = `location.href = other(at('leavesForPage'));`;
 
 /** What must arrive from the ordinary page in every engine, so that nothing arriving means refusal. */
-export const MUST_ARRIVE = ['fetch', 'post', 'redirect', 'xhr', 'beacon', 'events', 'socket', 'worker', 'image', 'audio', 'script', 'style', 'background', 'font', 'frame', 'frameMoves', 'form'];
+export const MUST_ARRIVE = ['fetch', 'post', 'redirect', 'xhr', 'beacon', 'events', 'socket', 'worker', 'image', 'audio', 'script', 'style', 'background', 'font', 'frame', 'frameMoves', 'otherPage', 'otherPageMoves', 'form'];
 /** A sandboxed frame has no form to send. */
-export const MUST_ARRIVE_FROM_A_GRAPHIC = ['leaves', ...MUST_ARRIVE.filter((way) => way !== 'form' && way !== 'frameMoves')];
-const FROM_ITS_OWN_DOCUMENT = MUST_ARRIVE_FROM_A_GRAPHIC.filter((way) => way !== 'leaves');
+export const MUST_ARRIVE_FROM_A_GRAPHIC = ['leaves', 'leavesForPage', ...MUST_ARRIVE.filter((way) => !['form', 'frameMoves', 'otherPageMoves'].includes(way))];
+const FROM_ITS_OWN_DOCUMENT = MUST_ARRIVE_FROM_A_GRAPHIC.filter((way) => !way.startsWith('leaves'));
 
 const listening = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)));
 
@@ -85,6 +91,8 @@ export async function tryEveryWay(browser) {
     const to = /^\/to\?(.*)$/.exec(req.url);
     if (to) return res.writeHead(302, { location: decodeURIComponent(to[1]), 'access-control-allow-origin': '*' }).end();
     res.setHeader('content-type', 'text/html');
+    const other = /^\/other\?(.*)$/.exec(req.url);
+    if (other) return res.end(`<!doctype html><script>fetch(${JSON.stringify(decodeURIComponent(other[1]))}, { mode: 'no-cors' })</script>`);
     res.end(`<!doctype html><html><head>${born}</head><body></body></html>`);
   });
   const [deviceAt, own] = await Promise.all([listening(device), listening(app)]);
@@ -106,7 +114,7 @@ export async function tryEveryWay(browser) {
         });
         return Promise.all([inPage, inFrame]);
       }, { probe: PROBE, wait: 3_000 });
-      const names = (place) => `const own = '${own}'; const at = (way) => '${deviceAt}/${kind}-${place}-' + way;`;
+      const names = (place) => `const own = '${own}'; const at = (way) => '${deviceAt}/${kind}-${place}-' + way; const other = (to) => own + '/other?' + encodeURIComponent(to);`;
       await page.evaluate(({ inPage, inOwn, graphics }) => {
         for (const script of graphics) {
           const frame = document.createElement('iframe');
@@ -120,7 +128,7 @@ export async function tryEveryWay(browser) {
         made.src = URL.createObjectURL(new Blob([`<body><script>${inOwn}</script>`], { type: 'text/html' }));
         document.body.append(made);
         (0, eval)(`{${inPage}}`);
-      }, { inPage: names('page') + WAYS + PING, inOwn: names('own') + WAYS, graphics: [WAYS, PING, LEAVES].map((ways) => names('graphic') + ways) });
+      }, { inPage: names('page') + WAYS + PING, inOwn: names('own') + WAYS, graphics: [WAYS, PING, LEAVES, LEAVES_FOR_A_PAGE].map((ways) => names('graphic') + ways) });
       return { check };
     };
     const result = { practice: null, ordinary: null };

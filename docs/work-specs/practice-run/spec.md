@@ -48,7 +48,8 @@ Read in the code at 1bd9fdb2, and tried there with pretend equipment (24 Decembe
   backend, with the inline and eval permissions graphics need. Every kind of request is covered, not only
   `connect-src`, and frames of graphics inherit it. It stops plain http and ws to any other address, which is how
   every device and the Bridge are reached. A device on `https:` rests on Q2 alone, and WebRTC in a graphic is not
-  covered. At start the page, and one sandboxed frame made like a graphic's, each try a closed local port and must
+  covered. A page fetched from the network carries no such policy, so frames may hold only documents made in the page.
+  At start the page, and one sandboxed frame made like a graphic's, each try a closed local port and must
   see this policy refuse it. If either does not, practice does not open and says so.
 - **Q4, it cannot reach a published show.** A published production cannot be practised (Q12). A practice page gives
   no slug to any hosted, panel or audience module and joins none of their channels, except the agent's own (Q16).
@@ -210,7 +211,7 @@ Half an hour on the owner's Windows computer with CasparCG running: practice mov
   practice), Q18, AC-2, AC-4 and AC-7, and moved what a person sees before vMix, OBS and OGraf.
 - Tried in Chromium on Linux only. Not tried: Firefox, Safari, Windows, vMix, OBS, OGraf servers and agents in practice.
 - Step 1, how it was built. What a practice keeps lives in memory rather than under names of its own in the browser:
-  nothing is left to clear after a crash. Q3's proof is `scripts/practice-seal-engines.mjs`: 29 ways to send, from the
+  nothing is left to clear after a crash. Q3's proof is `scripts/practice-seal-engines.mjs`: 33 ways to send, from the
   page, a graphic's frame and a foreign graphic's document, in Chromium with the browser suite and in Firefox and WebKit in
   `practice-seal.yml`, which runs only when the seal changes. AC-7's page half is a browser spec with the record a
   teammate's publish brings; that nothing is asked of the server is a Node test of the guard.
