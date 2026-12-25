@@ -1,7 +1,7 @@
 // The decisions of .github/workflows/release-companion.yml: may this run release the Companion
 // module, may these notes go on the Release page, and is this .tgz what Companion imports.
 //
-//   node scripts/companion-release.mjs decide          write dry_run= and version= for the workflow
+//   node scripts/companion-release.mjs decide          write release=, dry_run= and version= for the workflow
 //                                                      (GITHUB_OUTPUT), or refuse
 //   node scripts/companion-release.mjs notes           print the Release page, or exit 1 when the
 //                                                      version's notes are not fit
@@ -28,24 +28,40 @@ const PACKAGED = ['companion-module/src', 'companion-module/companion', 'compani
 const TAG_PREFIX = 'companion-v';
 
 /**
- * Pure: what one run does. A rehearsal unless a real release was asked for by name. A refusal says
- * why a run that asked to publish must not, and fails the workflow.
+ * Pure: what one run does. A rehearsal unless a landing brought a new version or a real release was
+ * asked for by name. A refusal says why a run that asked to publish must not, and fails the workflow.
+ *
+ * A push to main is a release request only when it brought the version's notes: a later landing of
+ * unfinished work must not publish that work as this version while the first run is still building it.
  *
  * Notes under `## Unreleased` say main holds work this version's notes do not describe, and a run
  * packages all of main, so they refuse it. So does a module change with no notes at all: it would
  * ship under notes that do not mention it.
  *
- * @param {{ version: string, released: boolean, onMain: boolean, unreleased?: string | null, changedSinceNotes?: boolean, dispatchDryRun?: boolean }} run
- * @returns {{ dryRun: boolean, why: string, refusal?: string }}
+ * @param {{ event: string, version: string, released: boolean, onMain: boolean, notesAreNew?: boolean, unreleased?: string | null, changedSinceNotes?: boolean, dispatchDryRun?: boolean }} run
+ * @returns {{ release: boolean, dryRun: boolean, why: string, refusal?: string }}
  */
-export function decideRelease({ version, released, onMain, unreleased = null, changedSinceNotes = false, dispatchDryRun = true }) {
-  const refused = (refusal) => ({ dryRun: true, why: refusal, refusal });
-  if (dispatchDryRun) return { dryRun: true, why: 'A dry run rehearses the release.' };
-  if (!onMain) return refused('this commit is not on main. Land it first, then run this from main.');
+export function decideRelease({ event, version, released, onMain, notesAreNew = false, unreleased = null, changedSinceNotes = false, dispatchDryRun = true }) {
+  const nothing = (why) => ({ release: false, dryRun: true, why });
+  const refused = (refusal) => ({ release: false, dryRun: true, why: refusal, refusal });
+  if (event === 'push') {
+    if (released) return nothing(`Module ${version} is already on the Releases page.`);
+    if (!notesAreNew) return nothing(`This landing did not bring the notes of module ${version}, so it is no release request.`);
+  } else if (event !== 'workflow_dispatch') {
+    return nothing(`A ${event} event does not release the module.`);
+  } else if (dispatchDryRun) {
+    return { release: true, dryRun: true, why: 'A dry run rehearses the release.' };
+  }
+  if (!onMain) return refused('this commit is not on main. Land it first; landing a new version releases it.');
   if (released) return refused(`module ${version} is already on the Releases page. Move the version in companion-module/package.json and write its section in ${CHANGELOG}.`);
   if (unreleased) return refused(`${CHANGELOG} has notes under ## Unreleased, so this commit holds work the notes of ${version} do not describe. Move them into a new version and land that first.`);
   if (changedSinceNotes) return refused(`the module changed after the last edit of ${CHANGELOG}, so the notes of ${version} do not describe it. Say what changed there, in a new version, and land that first.`);
-  return { dryRun: false, why: `Module ${version} is not released yet, so this run releases it.` };
+  return { release: true, dryRun: false, why: `Module ${version} is not released yet, so this run releases it.` };
+}
+
+/** Pure: this version has no notes in the changelog as it stood before the push. */
+export function notesNewSince(previousChangelog, version) {
+  return sectionOf(previousChangelog, version) === null;
 }
 
 /** Pure: why this changelog cannot release this version - an empty list when it can. The version
@@ -112,12 +128,21 @@ export function changedSinceNotes(cwd = ROOT) {
   return spawnSync('git', ['diff', '--quiet', `${notes}..HEAD`, '--', ...PACKAGED], { cwd, stdio: 'ignore', windowsHide: true }).status !== 0;
 }
 
+/** The changelog on main before this push. What git cannot answer reads as every version already
+ *  noted, so a broken history releases nothing; a run by hand can still release. */
+function notesAreNew(version) {
+  const before = spawnSync('git', ['show', `${process.env.BEFORE_SHA}:${CHANGELOG}`], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
+  return before.status === 0 && notesNewSince(before.stdout, version);
+}
+
 function decide() {
   const version = moduleVersion();
   const decision = decideRelease({
+    event: process.env.GITHUB_EVENT_NAME ?? '',
     version,
     released: succeeds('gh', ['release', 'view', `${TAG_PREFIX}${version}`, '--json', 'tagName']),
     onMain: succeeds('git', ['merge-base', '--is-ancestor', 'HEAD', 'origin/main']),
+    notesAreNew: notesAreNew(version),
     unreleased: sectionOf(readFileSync(path.join(ROOT, CHANGELOG), 'utf8'), 'Unreleased'),
     changedSinceNotes: changedSinceNotes(),
     dispatchDryRun: process.env.DISPATCH_DRY_RUN !== 'false',
@@ -127,7 +152,7 @@ function decide() {
     console.error(`::error title=Refused::${decision.refusal}`);
     return 1;
   }
-  appendFileSync(process.env.GITHUB_OUTPUT, `dry_run=${decision.dryRun}\nversion=${version}\n`);
+  appendFileSync(process.env.GITHUB_OUTPUT, `release=${decision.release}\ndry_run=${decision.dryRun}\nversion=${version}\n`);
   return 0;
 }
 

@@ -1,7 +1,7 @@
 # Request graphics
 
-A signed-in user tells NoaCG what their show needs. If it can be made, NoaCG makes it for free and
-publishes it in Community packs, where the user and everyone else can install it.
+A wish list. A signed-in user tells NoaCG what their show needs. A person at NoaCG reads every
+request, picks the ones that would help many shows, and NoaCG makes those as free community packs.
 
 ## Owner decisions (2026-12-24)
 
@@ -12,6 +12,9 @@ publishes it in Community packs, where the user and everyone else can install it
 - Limits, so that nobody can fill the list.
 - The form is a few short questions. People ask for any graphic in their own words, with the usual
   kinds only as examples (2026-12-25; before that they picked from eight buttons).
+- The requests are a wish list (2026-12-25). NoaCG picks what to make, and learns from the list what
+  people need. Nothing promises an answer, a date or that a certain request is made. This replaces
+  making each accepted request to order, and any plan to make them automatically.
 - It is built switched off. It opens to users only after the owner has clicked through it and seen
   the new Privacy Policy text.
 
@@ -23,10 +26,12 @@ publishes it in Community packs, where the user and everyone else can install it
   admins still see the row and the form, so they can click through it.
 - A request in its own words is stored with the kind `something-else`, so the table and the send
   function stay as they are and requests from the first form keep their names.
-- The first trial ends when ten requests have been started. A request sent by an admin is a
-  rehearsal and is not counted.
-- The answers never go anywhere by themselves: an admin starts a request, copies a brief without
-  the sender's name or address, and marks it ready with a pack that is already on the shelf.
+- A request sent by an admin is a rehearsal and takes no place on the list.
+- The answers are a stranger's words and stay on the admin's list. The admin describes what to make
+  in their own words, and there is no button that copies a request out. A request is marked ready
+  with a pack that is already on the shelf.
+- A request nobody picks: the sender can cancel it at any time and send another, and it is deleted
+  90 days after it was sent if it has no answer by then. An admin can also decline it as not picked.
 - The answer is emailed by hand, from a prepared draft.
 
 ## Acceptance criteria
@@ -39,19 +44,19 @@ migration's self-check.
 
 ### AC-2: A user sends one request and can take it back
 
-Three answers, up to three graphics, no links, and a tick that the result is public. Signed out, the
+Three answers, no links, and a tick that the result is public. Signed out, the
 row asks for an account. The Entry step still fits 1366x768. A waiting request can be cancelled, and
 its answers are deleted at once. Layer: configured suite.
 
 ### AC-3: The limits hold on the server
 
-One open request per account, two sent in seven days (a cancelled one counts), ten waiting in all,
-and no more requests than the trial can still start. An account that may not submit packs may not
-send one. Layer: the self-check, the configured suite.
+One open request per account, two sent in seven days (a cancelled one counts), and 100 waiting
+in all (2026-12-26; ten during the first trial, which also ended after ten started). An account
+that may not submit packs may not send one. Layer: the self-check, the configured suite.
 
 ### AC-4: An admin takes a request from waiting to its answer
 
-Requests stand above Waiting for review on the Community packs shelf: Start, Copy brief, Decline
+Requests stand above Waiting for review on the Community packs shelf: Start, Decline
 with one of five reasons, Mark ready with a live pack. The user's row says what happened, and
 opens the pack. Layer: configured suite.
 

@@ -15,10 +15,10 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 
 ## Graphics
 
-- Duel Cup and Toon Cup: Two ready sets for StarCraft II events, with opening, match, bracket, groups, casters and champion, all filled from one Google Sheet or Excel file.
-- Request graphics: Tell us in your own words what your show needs. If we can make it, you get it free in Community packs, where others can use it too.
+- Request graphics: Tell us in your own words what your show needs. We read every request and make the ones that would help many people, as free community packs.
 - Six new lower thirds: Ticket, Sunrise, Monogram, Slope, Stairs and Talk Bubble, each with its own shape and colours.
 - Election boards in Finnish and Swedish: Set Board language on a seat board, majority meter, turnout dial or goal meter, and its words and figures change together.
+- Duel Cup and Toon Cup: Two ready sets for StarCraft II events, with opening, match, bracket, groups, casters and champion, all filled from one Google Sheet or Excel file.
 - Four new boards in the Election kit: Clean Seats, Clean Majority, Clean Turnout and Clean Rail.
 - Boards that move to new numbers: On a chart, seat board, meter or vote board added from now on, Update makes bars grow, figures count and rows change places instead of jumping.
 - What went to air: Save the last days of a published show, press by press, as a CSV file from Activity.
