@@ -422,6 +422,8 @@ Creator. A reader who did not know which was which compared the pictures, four t
   gets one more line in the first message, with sizes. A repeat with the same briefs decides
   whether it stays.
 - Repeated on Windows with that line, three briefs once each: names 62 pixels, the quiz question 60, other
-  lines 34 to 46, titles 88 to 96. Whether it also looks better is being judged.
+  lines 34 to 46, titles 88 to 96. The new ones won 11 of 12
+  readings against the old ones and all 12 were fit for air, against 8, so the line stays. Against plain
+  Claude Code Antigravity still won none. One job for each brief is a small sample.
 - A look in a later message now counts for the last change, as long as nothing changed since. Before, the
   words "Did not look again" stayed when an agent stopped at a no and looked after "Go on without it".
