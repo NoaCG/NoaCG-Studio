@@ -6686,7 +6686,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           resolved={resolved}
           dataKey={dataKey ?? null}
           sourceStatus={sourceStatus}
-          onAir={selectionSeeded ? graphicsOnAir : null}
+          onAir={airKnown.current ? graphicsOnAir : null}
           publish={started || !inStudio ? null : { run: () => void publish(), unavailable: backendConfigured ? null : 'Publishing needs the cloud backend, and this build runs offline' }}
         />
         </AccountAuthoringGate>
