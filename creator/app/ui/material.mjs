@@ -57,7 +57,7 @@ async function drawData(graphic) {
     now.rows.map((one) => make('option', { value: String(one.place), selected: one.now }, one.label)));
   const used = tables.find((one) => one.name === now?.table);
   const open = used && make('button', { type: 'button', class: 'quiet', title: used.again ? 'Open the spreadsheet' : 'Open this table as a spreadsheet of your own', onclick: () => act('edit', used.name) }, 'Open');
-  const again = used?.again && make('button', { type: 'button', class: 'quiet', onclick: () => act('refresh', used.name) }, icon(REFRESH), 'Refresh');
+  const again = used?.again && quiet('Refresh', () => act('refresh', used.name), icon(REFRESH));
   const fill = (another) => () => choose('fill', name, another);
   const own = now?.sheet
     ? [make('span', { title: now.sheet.label }, now.sheet.label), quiet('Open', fill(false)), quiet('Refresh', () => choose('refreshfrom', name), icon(REFRESH)), now.sheet.old && quiet('New spreadsheet', fill(true))]

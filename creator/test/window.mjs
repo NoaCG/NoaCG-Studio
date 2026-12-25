@@ -204,6 +204,8 @@ async function studio() {
   const still = path.join(root, 'strap.png');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
   await window.click('#tostudio');
+  // What will be added comes a moment later, and moves everything below it.
+  await window.waitForSelector('#studioplan button');
   if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
   await window.click('#still');
   await window.waitForSelector('#saved:has-text("Saved as strap.png")');
@@ -737,16 +739,17 @@ try {
   await upright();
   // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.
   await window.click('#strip button:has-text("Strap")');
-  const page = path.join(strap, fs.readdirSync(strap).find((one) => /strap.*\.html$/.test(one)));
+  const here = await view();
+  const page = path.join(root, 'documents', here.project.name, ...['name', 'entry'].map((part) => here.graphics.find(({ title }) => title === 'Strap')[part]));
   const good = fs.readFileSync(page, 'utf8');
   fs.writeFileSync(page, good.replace('</body>', '<script>setTimeout(() => { for (;;); }, 300);</script></body>'));
   // Playwright takes the end of the graphic's process for the end of the page, so this comes last.
   for (let left = 120; left && !(await view().catch(() => null))?.cannot.length; left -= 1) await new Promise((resolve) => { setTimeout(resolve, 500); });
   await window.waitForSelector('#strip .broken:has-text("Cannot be shown")');
-  assert.deepEqual((await view()).graphics.map(({ title }) => title), ['Reporter']);
+  assert.deepEqual((await view()).graphics.map(({ title }) => title), ['Reporter', 'Reporter upright']);
   await see('4d stuck');
   fs.writeFileSync(page, good);
-  await until(async () => (await view()).graphics.length, 2);
+  await until(async () => (await view()).graphics.length, 3);
   await until(() => window.locator('#strip .broken').count(), 0);
   assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);

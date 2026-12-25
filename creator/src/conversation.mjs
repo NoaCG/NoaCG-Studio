@@ -297,9 +297,10 @@ export class Conversation {
     return session?.autoMissing ? false : session?.auto && session.mode === session.agent.auto ? true : null;
   }
 
-  /** The new graphics that the agent did not look at yet, or only as the template that it starts from.
-   *  Nobody needs to see those. */
-  get bare() { return this.#newest ? this.#graphics().filter((name) => !this.#newest.known.has(name) && !this.#newest.own.has(name)) : []; }
+  /** Whether a graphic is new and the agent did not look at it yet, or only as the template that it starts
+   *  from. Nobody needs to see those. */
+isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && !this.#newest.own.has(name); }
+  get bare() { return this.#newest ? this.#graphics().filter((name) => this.isBare(name)) : []; }
 
   /** After each NoaCG command: whether a new graphic is the agent's own by now. */
   #grows(call, files) {

@@ -46,8 +46,7 @@ export class Watch {
   async look() {
     const graphics = this.graphics();
     for (const map of [this.#silent, this.#stuck]) for (const origin of map.keys()) if (!graphics.some((one) => one.origin === origin)) map.delete(origin);
-    await Promise.all(graphics.filter((one) => !this.stuck(one)).map(async (one) => {
-      const { origin, stamp } = one;
+    await Promise.all(graphics.filter((one) => !this.stuck(one)).map(async ({ origin, stamp }) => {
       const frames = this.frames();
       const alive = frames.filter(living);
       const own = alive.filter((frame) => frame.url.startsWith(`${origin}/`));

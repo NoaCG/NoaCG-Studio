@@ -220,7 +220,15 @@ try {
   await wait(15);
   await window.click('#settings');
   note(`- The first screen: ${(await window.innerText('#agents')).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('first screen')})`);
-  await window.keyboard.press('Escape');
+  // Claude Code needs a part that does not come with Creator. A person gets it with this button.
+  const part = window.locator('#agents .row:has-text("Claude Code") button:has-text("Get it")');
+  if (id === 'claude' && await part.count()) {
+    const pressed = Date.now();
+    await part.click();
+    const gone = await window.locator('#agents .row:has-text("Claude Code"):has-text("one more part")').waitFor({ state: 'detached', timeout: 150_000 }).then(() => true, () => false);
+    note(`- "Get it" beside Claude Code: ${gone ? `ready after ${Math.round((Date.now() - pressed) / 1000)} s` : 'NOT ready after 150 s'}. The row says: ${(await window.locator('#agents .row:has-text("Claude Code")').innerText()).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('the part for Claude Code')})`);
+  }
+  if (await window.locator('#options[open]').count()) await window.keyboard.press('Escape');
   await act('agent', id);
   await window.fill('#name', name);
   await window.click('#new button');

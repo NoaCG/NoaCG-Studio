@@ -129,8 +129,7 @@ export function startStudio(ask) {
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
   by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio', upright); });
-  by('still').addEventListener('click', () => exported(by('still'), 'still', (graphic ?? view.graphics[0]).name));
-  by('ograf').addEventListener('click', () => exported(by('ograf'), 'ograf', (graphic ?? view.graphics[0]).name));
+  for (const what of ['still', 'ograf']) by(what).addEventListener('click', () => exported(by(what), what, (graphic ?? view.graphics[0]).name));
   by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
 }
 

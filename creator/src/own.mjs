@@ -101,8 +101,7 @@ export class Own {
     const sheet = sheetLink(text);
     if (!sheet) throw new Error('This is not a link to a Google Sheet.');
     const { project } = this.bench;
-    this.#work('Reading the Google Sheet');
-    try { await this.#table(project, await readTable({ sheet }, this.request), { sheet }); } finally { this.#work(null); }
+    await this.during('Reading the Google Sheet', async () => this.#table(project, await readTable({ sheet }, this.request), { sheet }));
   }
 
   use(name, use) {
@@ -346,12 +345,11 @@ export class Own {
     const { project } = this.bench;
     const { label, ...source } = project.sheets?.[graphic] ?? {};
     if (!canRead(source)) throw new Error('Creator does not know where this spreadsheet is. Add it again.');
-    this.#work('Reading the spreadsheet');
-    try {
+    await this.during('Reading the spreadsheet', async () => {
       const read = await readTable(source, this.request);
       this.#here(project);
       await this.#fillFrom(graphic, read, { ...source, label });
-    } finally { this.#work(null); }
+    });
   }
 
   async #fillFrom(graphic, read, { file, sheet, label }) {
@@ -407,12 +405,11 @@ export class Own {
     const { project } = this.bench;
     const source = project?.sources?.[name];
     if (!canRead(source)) throw new Error('Creator does not know where this table came from. Add it again.');
-    this.#work('Reading the table');
-    try {
+    await this.during('Reading the table', async () => {
       const read = await readTable(source, this.request);
       this.#here(project);
       await this.#again(name, read, source);
-    } finally { this.#work(null); }
+    });
   }
 
   /** A table that was added before is read again. Another one gets a name of its own. */

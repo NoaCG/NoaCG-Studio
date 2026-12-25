@@ -1577,7 +1577,7 @@ async function readSheetFile(file) {
     const text = format === "csv" ? decodeText(bytes) : "";
     if (text === null) return { ok: false, error: CUT_FILE };
     const read = format === "csv" ? readCsvFile(text, file.name) : await parseXlsx(bytes);
-    return read.ok ? { ok: true, rows: read.rows, ...read.noValue ? { noValue: read.noValue, note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {} } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
+    return read.ok ? { ok: true, rows: read.rows, ...read.noValue ? { noValue: read.noValue, ...read.blanks ? { blanks: read.blanks } : {}, note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {} } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
   } catch {
     return { ok: false, error: "That file could not be read. Save it again as .xlsx or CSV." };
   }
@@ -1639,11 +1639,11 @@ async function xlsxFile(rows) {
 
 // src/control/dataSheet.ts
 var PREFIX = "sheet.s.";
-function match(template, rows, noValue) {
+function match(template, rows, noValue, blanks) {
   const graphic = { type: template.type, template };
   const fields = fieldDescriptors(template.fields).filter((d) => d.kind !== "image");
   const shape = sheetShapeFor(graphic, rows, fields);
-  const content = sheetContent(shape, rows, noValue, void 0, graphicListFormat(graphic)?.cells);
+  const content = sheetContent(shape, rows, noValue, blanks, graphicListFormat(graphic)?.cells);
   const offered = offeredValues("s", shape, content, "sheet", graphic);
   return { fields, shape, content, offered, mapping: proposeMapping(fields, offered, {}, () => false) };
 }
@@ -1662,18 +1662,19 @@ var isLink = (from) => typeof from === "string";
 async function checkGraphicSheet(template, from) {
   let rows;
   let noValue;
+  let blanks;
   if (isLink(from)) {
     const read = parseSheetLink(from);
     if ("error" in read) return { ok: false, error: read.error };
     const sheet2 = await readSheet((url, init) => fetch(url, init), read.link, AbortSignal.timeout(SHEET_TIMEOUT_MS));
     if (!sheet2.ok) return { ok: false, error: `${sheet2.error}. ${sheet2.fix}` };
-    ({ rows, noValue } = sheet2);
+    ({ rows, noValue, blanks } = sheet2);
   } else {
     const file = await readSheetFile(from);
     if (!file.ok) return file;
-    ({ rows, noValue } = file);
+    ({ rows, noValue, blanks } = file);
   }
-  const { fields, shape, content, offered, mapping } = match(template, rows, noValue);
+  const { fields, shape, content, offered, mapping } = match(template, rows, noValue, blanks);
   const byKey = new Map(fields.map((d) => [d.key, d]));
   const followed = mapping.flatMap((m) => {
     if (!m.path) return [];
