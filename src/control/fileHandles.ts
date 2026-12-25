@@ -164,15 +164,18 @@ export async function pickBridgeFile(
   return { handle: bridgeFileHandle(ref, file.name, askDataFile), format };
 }
 
-/** Open Chrome's picker for one file. Null when the operator cancelled. */
-export async function pickFile(): Promise<{ handle: FileHandleLike; format: FileFormat } | { error: string } | null> {
+/** Open Chrome's picker for one file. Null when the operator cancelled. `held`: the picker gave no file.
+ *  Windows' file window, which a page cannot change, refuses a workbook that is open in Excel (measured in
+ *  docs/work-specs/file-and-excel-sources/evidence/onedrive-latency.md). Once linked, the same file can be
+ *  open there. */
+export async function pickFile(): Promise<{ handle: FileHandleLike; format: FileFormat } | { error: string; held?: true } | null> {
   const picker = (window as unknown as { showOpenFilePicker: (o: unknown) => Promise<FileHandleLike[]> }).showOpenFilePicker;
   let handles: FileHandleLike[];
   try {
     handles = await picker({ multiple: false, excludeAcceptAllOption: false, types: FILE_PICKER_TYPES });
   } catch (error) {
     if ((error as { name?: string })?.name === 'AbortError') return null;
-    return { error: 'The file could not be opened' };
+    return { error: 'The file could not be opened', held: true };
   }
   const handle = handles[0];
   if (!handle) return null;

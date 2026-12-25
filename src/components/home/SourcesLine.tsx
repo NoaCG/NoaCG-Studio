@@ -201,7 +201,7 @@ export function FileAskButton({ production, source, status, store }: { productio
     }
     // The same file, so the line never names a file it is not reading.
     if ('error' in picked || (!bridge && picked.handle.name !== name)) {
-      setRefused(`Choose ${name}`);
+      setRefused('held' in picked && picked.held ? `If ${name} is open in Excel, close it there, then choose it again` : `Choose ${name}`);
       return;
     }
     await saveFileHandle(file, picked.handle);

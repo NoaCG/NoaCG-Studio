@@ -2129,6 +2129,24 @@ test('the Excel starter file links as it was downloaded, and its rows feed the t
   expect(Object.values(stored.bindings['League Table'] ?? {}).sort()).toEqual([`file.${id}.headers`, `file.${id}.rows`]);
 });
 
+test('a workbook that is open in Excel cannot be chosen, and the dialog says to close it there first (#1507)', async ({ page }) => {
+  await stubFilePicker(page, 'league.xlsx');
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await productionFor(page, 'Open Workbook');
+  // Windows' file window refuses the file, and Chrome then gives the page none.
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>).showOpenFilePicker = async () => {
+      throw new DOMException('no file', 'NotAllowedError');
+    };
+  });
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  await expect(review.getByTestId('cue-connect-file')).toContainText('turn AutoSave off');
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review.getByTestId('cue-connect-error')).toHaveText('The file could not be opened. If it is open in Excel, close it there, connect it here, then open it again.');
+});
+
 test('a workbook with several sheets asks which one, and a text file fills the field it is named after (#1507)', async ({ page }) => {
   test.setTimeout(120_000);
   await stubFilePicker(page, 'show.xlsx');
