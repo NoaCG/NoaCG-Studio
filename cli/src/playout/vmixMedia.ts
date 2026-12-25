@@ -6,7 +6,7 @@ import path from 'node:path';
 import { powershell, windowsDialog } from './powershell.js';
 import { VMIX_INPUT_KEY, vmixMediaKind, type ListItem, type VmixPlayer } from './protocol.js';
 import {
-  safePart, VmixDeadline, VmixMediaError, vmixMediaName, VmixOutsideFolder, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia, type VmixPortSetup,
+  addingMarked, levelKept, playerKept, safePart, VmixDeadline, VmixMediaError, vmixMediaName, VmixOutsideFolder, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia, type VmixPortSetup,
 } from './vmixMediaRules.js';
 
 export * from './vmixMediaRules.js';
@@ -244,39 +244,9 @@ export function createVmixMedia(options: {
       pickerController?.abort();
     },
 
-    markAdding(port: number, player: VmixPlayer, attempt: string, adding: boolean, until: number) {
-      return update(port, player, until, previous => {
-        const pending = { ...previous.adding };
-        if (adding) {
-          if (pending[player]) throw new VmixMediaError('A vMix player creation is already recorded. Check the input in vMix.');
-          pending[player] = attempt;
-        } else {
-          if (pending[player] !== attempt) return previous;
-          delete pending[player];
-        }
-        return { ...previous, adding: pending };
-      });
-    },
-
-    keepPlayer(port: number, player: VmixPlayer, key: string, ready: boolean, until = Infinity) {
-      return update(port, player, until, previous => {
-        const adding = { ...previous.adding };
-        delete adding[player];
-        const kept = previous.players[player];
-        const levelTouched = kept?.key === key && kept.levelTouched;
-        return { ...previous, adding, players: { ...previous.players, [player]: { key, ready, ...(levelTouched ? { levelTouched } : {}) } } };
-      });
-    },
-
-    /** Kept on disk, so a restarted Bridge still knows to reset the level. */
-    keepLevelTouched(port: number, player: VmixPlayer, touched: boolean, until: number) {
-      return update(port, 'level', until, previous => {
-        const kept = previous.players[player];
-        if (!kept || !!kept.levelTouched === touched) return previous;
-        const { key, ready } = kept;
-        return { ...previous, players: { ...previous.players, [player]: { key, ready, ...(touched ? { levelTouched: true as const } : {}) } } };
-      });
-    },
+    markAdding: (port, player, attempt, adding, until) => update(port, player, until, addingMarked(player, attempt, adding)),
+    keepPlayer: (port, player, key, ready, until = Infinity) => update(port, player, until, playerKept(player, key, ready)),
+    keepLevelTouched: (port, player, touched, until) => update(port, 'level', until, levelKept(player, touched)),
 
     async chooseFolder(
       port: number, publish: (save: (until: number) => Promise<string>) => Promise<string> = save => save(Infinity),

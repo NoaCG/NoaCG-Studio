@@ -137,7 +137,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import LockedCuesDialog from './LockedCuesDialog';
-import { notInPractice, serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
+import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
 import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp } from '../../control/ografCues';
@@ -4594,8 +4594,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // server, and refused for its own reasons only.
     const obs = item.adapter === 'obs';
     const now = obs ? loadPlayoutSettings() : null;
-    // Practice has no OBS yet, whatever this studio's settings say.
-    const mismatch = now && practised === null
+    const mismatch = now
       ? obsCueRefusal(verb, item, now.obs, show.outputSlug ? obsSourceName(now, show.outputSlug) : null, bridgePaired(now))
       : serverCueAdapterMismatch(cue, takeContext);
     if (mismatch) return { ok: false, note: `${label} was not sent: ${mismatch}`, accepted: [] };
@@ -7223,7 +7222,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         </PanelBoundary>
         {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
-        {!inStudio && <PanelBoundary name="practice"><PracticeList show={show} notYet={(cue) => notInPractice(playoutItemFor(cue))} /></PanelBoundary>}
+        {!inStudio && <PanelBoundary name="practice"><PracticeList show={show} /></PanelBoundary>}
         <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} onSave={user && hostedSlug && backendConfigured ? () => saveAsRun(show, asRunNames) : undefined} /></PanelBoundary>
         </div>
       </section>

@@ -69,6 +69,9 @@ export const DEPLOYED_BRIDGE_FILES = new Set([
   'cli/src/playout/act.ts',
   'cli/src/playout/action.ts',
   'cli/src/playout/adapters/casparcgLogic.ts',
+  'cli/src/playout/adapters/obsLogic.ts',
+  'cli/src/playout/adapters/ografLogic.ts',
+  'cli/src/playout/adapters/vmixLogic.ts',
   'cli/src/playout/amcpText.ts',
   'cli/src/playout/companionRequest.ts',
   'cli/src/playout/cueAnswers.ts',
@@ -79,8 +82,13 @@ export const DEPLOYED_BRIDGE_FILES = new Set([
   'cli/src/playout/oscMessage.ts',
   'cli/src/playout/picture.ts',
   'cli/src/playout/protocol.ts',
+  'cli/src/playout/readings.ts',
   'cli/src/playout/runner.ts',
   'cli/src/playout/slots.ts',
+  'cli/src/playout/vmixClipTimer.ts',
+  'cli/src/playout/vmixMediaRules.ts',
+  'cli/src/playout/vmixPlayers.ts',
+  'cli/src/playout/vmixState.ts',
   'cli/src/usageError.ts',
 ]);
 

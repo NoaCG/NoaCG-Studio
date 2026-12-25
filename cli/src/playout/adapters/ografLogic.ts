@@ -501,7 +501,7 @@ export function ografAdapterOver(send: OgrafFetch, options: { timeoutMs?: number
     },
 
     async thumbnail() {
-      return { ok: false, error: { hop: 'agent', code: 'unsupported', detail: 'The OGraf adapter does not fetch thumbnails yet.' } };
+      return { ok: false, error: { hop: 'agent', code: 'unsupported', detail: 'The OGraf adapter has no thumbnails yet.' } };
     },
 
     async act(target, action, context): Promise<ActResult> {

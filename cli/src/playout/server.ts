@@ -39,7 +39,7 @@ import {
   type RememberedServer,
   type Target,
 } from './protocol.js';
-import { graphicOf, listOf, readTarget, stateElsewhere } from './readings.js';
+import { graphicOf, listOf, readTarget, stateElsewhere, statusOf } from './readings.js';
 import { SequenceRunner } from './runner.js';
 import { ServerLinks } from './links.js';
 import { fileServerMemory, readMediaFolder, readStudio, type ServerMemory } from './servers.js';
@@ -596,25 +596,10 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
         if (url === '/status' || url === '/connect') {
           const connect = url === '/connect';
           if (connect && target.adapter === 'ograf') throw new UsageError('An OGraf server is not connected to: name it in each request.');
-          // OBS's Connect (the page's Try again) is the one request that clears a 4011 latch.
-          const r = connect && adapter.connect ? await adapter.connect(target) : await adapter.status(target, receivedAt);
-          log(`${at} ${connect ? 'connect' : 'status'} -> ${r.ok ? r.raw : r.error.code}`);
-          if (!r.ok) {
-            send(200, { ok: false, v: PLAYOUT_V, error: r.error }, true);
-            return;
-          }
+          const r = await statusOf(asked, connect, receivedAt);
           send(
             200,
-            {
-              ok: true,
-              v: PLAYOUT_V,
-              version: r.value.version,
-              raw: r.raw,
-              capabilities: adapter.capabilities(r.value.version).target,
-              ...(r.value.vmix ? { vmix: r.value.vmix } : {}),
-              ...(r.value.obs ? { obs: r.value.obs } : {}),
-              ...(connect ? { servers: target.adapter === 'casparcg' ? await rememberServer({ host: target.host, port: target.port }) : await servers.list() } : {}),
-            },
+            r.ok && connect ? { ...r, servers: target.adapter === 'casparcg' ? await rememberServer({ host: target.host, port: target.port }) : await servers.list() } : r,
             true,
           );
           return;

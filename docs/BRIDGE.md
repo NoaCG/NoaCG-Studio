@@ -913,15 +913,19 @@ files of their own, apart from the sockets, the MIDI driver and Node:
 
 | The rules, shared | What only the Bridge has |
 | --- | --- |
-| `action.ts`, `act.ts`, `slots.ts`, `runner.ts` | `server.ts` |
+| `action.ts`, `act.ts`, `readings.ts`, `slots.ts`, `runner.ts` | `server.ts` |
 | `adapters/casparcgLogic.ts`, `info.ts`, `amcpText.ts` | `adapters/casparcg.ts`, `amcp.ts` |
+| `adapters/vmixLogic.ts`, `vmixPlayers.ts`, `vmixClipTimer.ts`, `vmixMediaRules.ts`, `vmixState.ts` | `adapters/vmix.ts`, `vmixTcp.ts`, `vmixMedia.ts`, `vmixOutputs.ts`, `vmixClipLength.ts` |
+| `adapters/obsLogic.ts` | `adapters/obs.ts`, `obsSocket.ts`, `obsSettings.ts` |
+| `adapters/ografLogic.ts` | `adapters/ograf.ts` |
 | `oscMessage.ts`, `httpCueMessage.ts`, `midiSending.ts`, `companionRequest.ts`, `cueAnswers.ts` | `osc.ts`, `httpCue.ts`, `midi.ts`, `companion.ts` |
 
 - A shared file imports nothing from Node, uses no `Buffer` or `process`, and has no TypeScript parameter
   properties, because the site's tests load it as it is.
 - The site's bundle holds these files, so a change to one builds the site:
   `DEPLOYED_BRIDGE_FILES` in `scripts/deploy-affecting-paths.mjs`, whose test walks the imports.
-- `src/control/pretendStudio.ts` puts them over `src/control/pretendCaspar.ts` and pretend devices.
+- `src/control/pretendStudio.ts` puts them over a pretend CasparCG, vMix, OBS and OGraf server (`pretendCaspar.ts` and
+  the files beside it) and pretend devices.
   `cli/test/practice.test.mjs` puts one table of requests to it and to the real Bridge, and the answers
   and what would leave the computer must agree. A new route or refusal gets a row there.
 

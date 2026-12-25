@@ -1,4 +1,5 @@
-// WHAT THE BRIDGE ANSWERS WITHOUT ACTING, over any adapter: which target a request names, what a vMix, OBS or OGraf
+// WHAT THE BRIDGE ANSWERS WITHOUT ACTING, over any adapter: which target a request names, whether it
+// is there (`/status`, `/connect`), what a vMix, OBS or OGraf
 // target holds (`/state`), and what a library offers (`/list`, `/graphic`). A CasparCG channel's reading is
 // ./server.ts's own, since it follows the connection. Nothing here may import Node: a practice page answers by this
 // same file (docs/BRIDGE.md, "The files a practice page runs").
@@ -43,8 +44,18 @@ export function readTarget(body: Record<string, unknown>, adapters: PlayoutAdapt
   return readCasparTarget(t);
 }
 
-const failed = (error: AgentError): BridgeWireReply => ({ ok: false, v: PLAYOUT_V, error });
+const failed = (error: AgentError): { ok: false; v: typeof PLAYOUT_V; error: AgentError } => ({ ok: false, v: PLAYOUT_V, error });
 const observedAt = () => Math.round(performance.now());
+
+/** `/status`, and with `connect` a `/connect`: what the target is and can do. */
+export async function statusOf({ adapter, target, at, log }: Pick<ActOn, 'adapter' | 'target' | 'at' | 'log'>, connect: boolean, receivedAt?: number): Promise<BridgeWireReply<'/status'>> {
+  // OBS's Connect (the page's Try again) is the one request that clears a 4011 latch.
+  const r = connect && adapter.connect ? await adapter.connect(target) : await adapter.status(target, receivedAt);
+  log(`${at} ${connect ? 'connect' : 'status'} -> ${r.ok ? r.raw : r.error.code}`);
+  if (!r.ok) return failed(r.error);
+  const { version, vmix, obs } = r.value;
+  return { ok: true, v: PLAYOUT_V, version, raw: r.raw, capabilities: adapter.capabilities(version).target, ...(vmix ? { vmix } : {}), ...(obs ? { obs } : {}) };
+}
 
 /** `/state` of a vMix, OBS or OGraf target; undefined for any other. A page polls these while a cue is up,
  *  so none is logged: the log is for commands. */

@@ -51,6 +51,37 @@ export interface VmixPortSetup {
   players: Partial<Record<VmixPlayer, VmixPlayerSetup>>;
   adding: Partial<Record<VmixPlayer, true | string>>;
 }
+type SetupChange = (previous: VmixPortSetup) => VmixPortSetup;
+
+/** A player's input is being made (or no longer is), under this attempt's name. */
+export const addingMarked = (player: VmixPlayer, attempt: string, adding: boolean): SetupChange => previous => {
+  const pending = { ...previous.adding };
+  if (adding) {
+    if (pending[player]) throw new VmixMediaError('A vMix player creation is already recorded. Check the input in vMix.');
+    pending[player] = attempt;
+  } else {
+    if (pending[player] !== attempt) return previous;
+    delete pending[player];
+  }
+  return { ...previous, adding: pending };
+};
+
+/** The input a player is, and whether it is set up. */
+export const playerKept = (player: VmixPlayer, key: string, ready: boolean): SetupChange => previous => {
+  const adding = { ...previous.adding };
+  delete adding[player];
+  const kept = previous.players[player];
+  const levelTouched = kept?.key === key && kept.levelTouched;
+  return { ...previous, adding, players: { ...previous.players, [player]: { key, ready, ...(levelTouched ? { levelTouched } : {}) } } };
+};
+
+export const levelKept = (player: VmixPlayer, touched: boolean): SetupChange => previous => {
+  const kept = previous.players[player];
+  if (!kept || !!kept.levelTouched === touched) return previous;
+  const { key, ready } = kept;
+  return { ...previous, players: { ...previous.players, [player]: { key, ready, ...(touched ? { levelTouched: true as const } : {}) } } };
+};
+
 /** The media folder and each player's setup, per vMix port (./vmixMedia.ts). */
 export interface VmixMedia {
   /** Two paths name one file. */

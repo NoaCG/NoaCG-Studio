@@ -1,30 +1,42 @@
 // THE PRETEND STUDIO (docs/work-specs/practice-run/spec.md Q13 to Q15): what NoaCG Bridge's routes answer in a
-// practice page, over a pretend CasparCG (./pretendCaspar.ts) and pretend devices. Reading a request, refusing it,
+// practice page, over a pretend CasparCG, vMix, OBS and OGraf server (./pretendCaspar.ts and the files beside it) and
+// pretend devices. Reading a request, refusing it,
 // what an action does to a slot and how a sequence goes on are the Bridge's own files (docs/BRIDGE.md, "The files a
 // practice page runs"), so practice refuses what the Bridge refuses. What would leave the computer is handed to `leaves`.
 //
 // It claims nothing about the studio it cannot see. A device named by a name counts as found, and the
 // buttons of Companion are the ones the show's cues name.
 
-import { actOnSlot } from '../../cli/src/playout/act.ts';
-import { isRecord, readAction, readCasparTarget } from '../../cli/src/playout/action.ts';
-import { casparcgAdapterOver } from '../../cli/src/playout/adapters/casparcgLogic.ts';
+import { actOn } from '../../cli/src/playout/act.ts';
+import { readAction } from '../../cli/src/playout/action.ts';
+import { casparcgAdapterOver, type PlayoutAdapter } from '../../cli/src/playout/adapters/casparcgLogic.ts';
+import { obsAdapterOver } from '../../cli/src/playout/adapters/obsLogic.ts';
+import { ografAdapterOver } from '../../cli/src/playout/adapters/ografLogic.ts';
+import { vmixAdapterOver } from '../../cli/src/playout/adapters/vmixLogic.ts';
 import { CompanionError, companionText, readCompanionLook, readCompanionPage, readCompanionPress, wrongButton } from '../../cli/src/playout/companionRequest.ts';
 import { answerHttp, answerMidi, answerOsc } from '../../cli/src/playout/cueAnswers.ts';
 import { HttpCueError, HttpCueSending } from '../../cli/src/playout/httpCueMessage.ts';
 import { MidiSending } from '../../cli/src/playout/midiSending.ts';
 import { isIPv4, OscSending, SendBucket, SendGate } from '../../cli/src/playout/oscMessage.ts';
+import { graphicOf, listOf, readTarget, stateElsewhere, statusOf } from '../../cli/src/playout/readings.ts';
 import { SequenceRunner } from '../../cli/src/playout/runner.ts';
 import { SlotMemoryBank } from '../../cli/src/playout/slots.ts';
+import { vmixClock, type VmixClock } from '../../cli/src/playout/vmixClipTimer.ts';
 import { UsageError } from '../../cli/src/usageError.ts';
 import { readControl, type CompanionControlV1 } from '../model/controlCue.ts';
 import type { PlayoutItem, ShowCue } from '../model/shows.ts';
-import { pretendCaspar, type PretendFile } from './pretendCaspar.ts';
-import { PLAYOUT_V, type AgentError, type BridgeFeature, type BridgeWireReply, type CompanionPlaceWire, type CompanionPressWire } from './playoutProtocol.ts';
+import { pretendCaspar, UNKNOWN_LENGTH_S, type PretendFile } from './pretendCaspar.ts';
+import { pretendObs } from './pretendObs.ts';
+import { pretendOgraf } from './pretendOgraf.ts';
+import { pretendVmix } from './pretendVmix.ts';
+import { PLAYOUT_V, type AgentError, type BridgeFeature, type BridgeWireReply, type CompanionPlaceWire, type CompanionPressWire, type Target } from './playoutProtocol.ts';
 
 /** Something that would have left this computer. */
 export type Leaving =
   | { kind: 'casparcg'; to: string; line: string }
+  | { kind: 'vmix'; line: string }
+  | { kind: 'obs'; type: string; data: Record<string, unknown> }
+  | { kind: 'ograf'; method: string; path: string; body: unknown }
   | { kind: 'osc'; to: string; packet: Uint8Array }
   | { kind: 'http'; to: string; method: string; url: string; body?: string }
   | { kind: 'midi'; to: string; bytes: number[] }
@@ -36,13 +48,16 @@ export interface PretendStudioOptions {
   show: () => { cues?: readonly Pick<ShowCue, 'control'>[]; playoutItems?: readonly PlayoutItem[] } | undefined;
   /** Milliseconds, for clips and readings. */
   now?: () => number;
+  /** What a vMix clip's out point and fades wait on. */
+  wait?: VmixClock['wait'];
   leaves?: (what: Leaving) => void;
 }
 
 /** What the page may ask of this Bridge. Setups, media folders, audio and data files are the real one's. */
-const FEATURES: BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'ending', 'image-fit', 'gain-20', 'osc', 'http', 'midi', 'companion'];
+const FEATURES: BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'ending', 'image-fit', 'gain-20', 'osc', 'http', 'midi', 'companion', 'vmix-output-key', 'vmix-media', 'vmix-player-out-guard', 'vmix-player-transport-guard', 'vmix-player-timed', 'ograf-types', 'ograf-cues'];
 
-const SYSTEMS: Record<string, string> = { vmix: 'vMix', obs: 'OBS', ograf: 'OGraf server' };
+/** Where the output is a page the system opens. */
+const OUTPUT_ELSEWHERE = new Set<Target['adapter']>(['vmix', 'obs']);
 
 /** A name counts as found. An address in numbers stands for itself, so the Bridge's rule for it holds. */
 async function found(host: string): Promise<string> {
@@ -60,8 +75,9 @@ export interface PretendStudio {
   runner: SequenceRunner;
 }
 
-export function pretendStudio({ show, now = () => performance.now(), leaves = () => {} }: PretendStudioOptions): PretendStudio {
-  const items = (kind: PlayoutItem['kind']) => (show()?.playoutItems ?? []).filter((i) => i.kind === kind && (i.adapter ?? 'casparcg') === 'casparcg');
+export function pretendStudio({ show, now = () => performance.now(), wait = vmixClock.wait, leaves = () => {} }: PretendStudioOptions): PretendStudio {
+  const itemsOf = (system: NonNullable<PlayoutItem['adapter']>) => (show()?.playoutItems ?? []).filter((i) => (i.adapter ?? 'casparcg') === system);
+  const items = (kind: PlayoutItem['kind']) => itemsOf('casparcg').filter((i) => i.kind === kind);
   const files = (): PretendFile[] => items('media').map(({ name, mediaKind, frames, fps }) => ({
     name, kind: mediaKind ?? 'movie', ...(frames && fps ? { seconds: frames / fps } : {}),
   }));
@@ -69,13 +85,30 @@ export function pretendStudio({ show, now = () => performance.now(), leaves = ()
   const buttons = (address: string) => messages().filter((m): m is CompanionControlV1 => m.kind === 'companion' && m.page > 0 && m.address.trim() === address.trim());
 
   const caspar = pretendCaspar({ files, templates: () => items('template').map((i) => i.name), now });
-  const adapter = casparcgAdapterOver((target, line) => {
+  const casparcg = casparcgAdapterOver((target, line) => {
     // The Bridge's questions are no part of what a press sends.
     if (!/^(INFO|VERSION|CLS|TLS|THUMBNAIL)\b/.test(line)) leaves({ kind: 'casparcg', to: `${target.host}:${target.port}`, line });
     return caspar(target, line);
   }, now);
+  const vmix = vmixAdapterOver({
+    ...pretendVmix({
+      files: () => itemsOf('vmix').map(({ name, mediaKind, frames, fps }) => {
+        const known = !!frames && !!fps;
+        return { name, known, ...(known ? { frames, fps } : {}), lengthMs: mediaKind === 'still' ? 0 : Math.round((known ? frames / fps : UNKNOWN_LENGTH_S) * 1000) };
+      }),
+      now, heard: (line) => leaves({ kind: 'vmix', line }),
+    }),
+    clock: { now, wait },
+  });
+  const obsParts = pretendObs({
+    sources: () => itemsOf('obs').flatMap(({ name, obs }) => (obs ? [{ ...obs, graphic: name }] : [])),
+    heard: (type, data) => leaves({ kind: 'obs', type, data }),
+  });
+  const obs = obsAdapterOver({ line: () => obsParts.line, readPage: obsParts.readPage, now });
+  const ograf = ografAdapterOver(pretendOgraf({ items: () => itemsOf('ograf'), heard: (method, path, body) => leaves({ kind: 'ograf', method, path, body }) }));
+  const adapters: PlayoutAdapter[] = [casparcg, vmix, obs, ograf];
   const memory = new SlotMemoryBank(undefined, now);
-  const runner = new SequenceRunner({ memory, adapters: [adapter] });
+  const runner = new SequenceRunner({ memory, adapters: [casparcg] });
 
   // One flood limit for every kind of cue, as in the Bridge.
   const bucket = new SendBucket(Date.now);
@@ -169,35 +202,43 @@ export function pretendStudio({ show, now = () => performance.now(), leaves = ()
     if (route.startsWith('/companion/')) return companion(route, body);
     if (route.startsWith('/data-file/')) return bad('target', 'unsupported', 'Practice does not read files on this computer. The last values stay.');
 
-    const t = body.target;
-    const system = isRecord(t) && typeof t.adapter === 'string' ? SYSTEMS[t.adapter] : undefined;
-    if (system) return bad('target', 'unsupported', `Practice has no ${system} yet, so nothing was tried.`);
-    if (!isRecord(t) || t.adapter !== 'casparcg') throw new UsageError('The request names no target this Bridge knows.');
-    const target = readCasparTarget(t);
+    const target = readTarget(body, adapters);
+    const on = { memory, target, adapter: adapters.find((a) => a.id === target.adapter)!, at: '', log: quiet };
     const failed = (error: AgentError): BridgeWireReply => ({ ok: false, v: PLAYOUT_V, error }) as BridgeWireReply;
     switch (route) {
-      case '/status': {
-        const r = await adapter.status(target);
-        return r.ok ? good({ version: r.value.version, raw: r.raw, capabilities: adapter.capabilities(r.value.version).target }) : failed(r.error);
+      case '/status':
+        return statusOf(on, false);
+      case '/connect': {
+        if (target.adapter === 'ograf') throw new UsageError('An OGraf server is not connected to: name it in each request.');
+        const reply = await statusOf(on, true);
+        return reply.ok ? { ...reply, servers: [] } : reply;
       }
-      case '/list': {
-        if (body.kind !== 'template' && body.kind !== 'media') throw new UsageError('A list is of kind "template" or "media".');
-        const r = await adapter.list(target, body.kind);
-        return r.ok ? good({ items: r.value }) : failed(r.error);
-      }
+      case '/studio':
+        if (target.adapter === 'vmix') return good({ mediaFolder: await vmix.mediaFolder(target) });
+        break;
+      case '/list':
+        return listOf(on, body);
+      case '/graphic':
+        return graphicOf(on, body);
       case '/thumbnail': {
-        const r = await adapter.thumbnail(target, typeof body.name === 'string' ? body.name : '');
+        const r = await on.adapter.thumbnail(target, typeof body.name === 'string' ? body.name : '');
         return r.ok ? good({ png: r.value.png }) : failed(r.error);
       }
       case '/state': {
+        const elsewhere = await stateElsewhere(on, body);
+        if (elsewhere) return elsewhere;
         const { channel } = body;
         if (typeof channel !== 'number' || !Number.isInteger(channel) || channel < 1) throw new UsageError('A state reading names a whole channel from 1.');
-        const r = await adapter.state!(target, channel);
+        const r = await on.adapter.state!(target, channel);
         // Its one connection to the pretend server never drops, so every reading carries the same link.
         return r.ok ? good({ channel, session: memory.session, link: 'practice', observedAt: Math.round(now()), slots: memory.annotate(target, channel, r.value) }) : failed(r.error);
       }
-      case '/act':
-        return actOnSlot({ memory, adapter, target, at: `${target.host}:${target.port}`, log: quiet }, readAction(body));
+      case '/act': {
+        const action = readAction(body);
+        // The production's own output is a page of the site: in practice it plays in the page alone.
+        if (OUTPUT_ELSEWHERE.has(target.adapter) && 'item' in action && action.item?.kind === 'url') return bad('target', 'unsupported', `Practice does not put the output in ${target.adapter === 'vmix' ? 'vMix' : 'OBS'}, so nothing was tried.`);
+        return actOn(on, action);
+      }
     }
     return bad('target', 'unsupported', 'Practice does not do this.');
   }
@@ -206,7 +247,7 @@ export function pretendStudio({ show, now = () => performance.now(), leaves = ()
     runner,
     ask: async (route, body) => {
       if (route === '/health') {
-        return { status: 200, reply: { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: 'practice', adapters: ['casparcg'], features: FEATURES } as BridgeWireReply };
+        return { status: 200, reply: { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: 'practice', adapters: adapters.map((a) => a.id), features: FEATURES } as BridgeWireReply };
       }
       try {
         return { status: 200, reply: await answer(route, body ?? {}) };

@@ -1,11 +1,18 @@
 // PRACTICE ANSWERS AS THE BRIDGE DOES (docs/work-specs/practice-run/spec.md Q13, AC-6). One table of requests goes to
 // a practice page's pretend studio (src/control/pretendStudio.ts) and to the real Bridge over this
-// folder's fake CasparCG, its fake Companion and senders that record. The answers, and what would
-// leave the computer, must be the same. The two CasparCG models share no code, so an error in one shows.
+// folder's fakes of CasparCG, vMix, OBS, an OGraf server and Companion, and senders that record. The answers, and what would
+// leave the computer, must be the same. The pretend and the fake systems share no code, so an error in one shows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createBridgeServer } from '../dist/playout/server.js';
 import { createCasparcgAdapter } from '../dist/playout/adapters/casparcg.js';
+import { createObsAdapter } from '../dist/playout/adapters/obs.js';
+import { createOgrafAdapter } from '../dist/playout/adapters/ograf.js';
+import { createVmixAdapter } from '../dist/playout/adapters/vmix.js';
+import { createVmixMedia } from '../dist/playout/vmixMedia.js';
 import { SlotMemoryBank } from '../dist/playout/slots.js';
 import { SequenceRunner, RUNNER_INTERVAL_MS } from '../dist/playout/runner.js';
 import { OscSender } from '../dist/playout/osc.js';
@@ -13,6 +20,9 @@ import { HttpCueSender } from '../dist/playout/httpCue.js';
 import { MidiSender } from '../dist/playout/midi.js';
 import { fakeCasparServer, manualClock } from './_fakeCasparServer.mjs';
 import { startFakeCompanion } from './_fakeCompanion.mjs';
+import { startFakeObs } from './_fakeObs.mjs';
+import { startFakeVmix } from './_fakeVmix.mjs';
+import { startFakeOgrafServer } from '../../e2e/fixtures/ograf-server/server.mjs';
 
 await import('../../scripts/lib/tsResolve.mjs');
 const { pretendStudio } = await import('../../src/control/pretendStudio.ts');
@@ -233,16 +243,246 @@ test('a still fitted to the picture is on under its own name', async () => {
   assert.deepEqual([slots[0].file, slots[0].producer], ['LOGO', 'still']);
 });
 
-test('a file the show knows no length of plays ten seconds, and systems practice lacks say so', async () => {
+test('a file the show knows no length of plays ten seconds', async () => {
   let ms = 0;
-  const studio = pretendStudio({ show: () => ({ playoutItems: [{ id: 'a', kind: 'media', name: 'NEW', layer: 10 }] }), now: () => ms });
+  const studio = pretendStudio({ show: () => ({ playoutItems: [{ id: 'a', kind: 'media', name: 'NEW', layer: 10 }, { id: 'b', adapter: 'vmix', kind: 'media', name: 'NEW.mp4', layer: 0 }] }), now: () => ms, wait: () => new Promise(() => {}) });
   const target = { adapter: 'casparcg', host: 'x', port: 1 };
   await studio.ask('/act', { target, action: { verb: 'take', item: clip('NEW'), slot: at } });
+  // Nothing knows its real length, so a part beyond the ten seconds is no fault of the cue.
+  const taken = await studio.ask('/act', { target: { adapter: 'vmix' }, action: { verb: 'take', item: clip('NEW.mp4'), slot: { adapter: 'vmix', player: 'clips' } } });
+  assert.equal(taken.reply.ok, true, JSON.stringify(taken.reply));
   ms = 4_000;
   const { slots } = (await studio.ask('/state', { target, channel: 2 })).reply;
   assert.deepEqual([slots[0].segment.length, slots[0].position], [10, 4]);
-  for (const [adapter, name] of [['vmix', 'vMix'], ['obs', 'OBS'], ['ograf', 'OGraf server']]) {
-    const { reply } = await studio.ask('/act', { target: { adapter }, action: {} });
-    assert.equal(reply.error.detail, `Practice has no ${name} yet, so nothing was tried.`);
+  const { players } = (await studio.ask('/state', { target: { adapter: 'vmix' } })).reply;
+  assert.equal(players[0].position, 4);
+});
+
+// ── vMix, OBS and an OGraf server ───────────────────────────────────────────────────────────
+
+/** Time that both sides' timed steps wait on. */
+function sharedClock() {
+  let now = 1_000;
+  const waiters = [];
+  return {
+    now: () => now,
+    wait: (ms) => new Promise((resolve) => waiters.push({ at: now + ms, resolve })),
+    async advance(ms, settled) {
+      const end = now + ms;
+      for (;;) {
+        for (let i = 0; i < 5; i++) {
+          await new Promise((r) => setImmediate(r));
+          await settled();
+        }
+        waiters.sort((a, b) => a.at - b.at);
+        if (!waiters.length || waiters[0].at > end) break;
+        const next = waiters.shift();
+        now = Math.max(now, next.at);
+        next.resolve();
+      }
+      now = end;
+    },
+  };
+}
+
+/** Names what each side made up for itself by the order it came in: vMix's input keys. */
+function named(value) {
+  const keys = [];
+  return JSON.parse(JSON.stringify(value ?? null).replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, (key) => `K${(keys.includes(key) ? keys.indexOf(key) : keys.push(key) - 1) + 1}`));
+}
+
+/** The real Bridge with one adapter, and the pretend studio over the same show. `sent`: what the
+ *  real side has sent since last asked, written as the pretend side's `leaves` writes it. */
+async function beside(t, { adapter, playoutItems, target, sent, clock = manualClock(1_000), leaves = (what) => what, plain = (body) => body }) {
+  const memory = new SlotMemoryBank('real', clock.now);
+  const server = createBridgeServer({ token: 'tok', origins: [], adapters: [adapter], version: '0', memory }, () => {});
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const pretend = [];
+  const studio = pretendStudio({ show: () => ({ playoutItems }), now: clock.now, wait: clock.wait, leaves: ({ kind, ...what }) => pretend.push(leaves(what)) });
+  const same = (note) => {
+    const real = named(sent());
+    const practice = named(pretend.splice(0));
+    assert.deepEqual(practice, real, `${note}: what leaves`);
+    return practice;
+  };
+  const shown = ({ status, body }) => {
+    const { observedAt, link, version, raw, ...rest } = body;
+    return { status, read: observedAt !== undefined, linked: link !== undefined, version: version !== undefined, body: named(JSON.parse(JSON.stringify(plain(rest)).replaceAll(body.session ?? 'no session', 'S'))) };
+  };
+  async function ask(route, body, note = `${route} ${JSON.stringify(body)}`) {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer tok', connection: 'close' }, body: JSON.stringify({ target, ...body }) });
+    const theirs = { status: res.status, body: await res.json() };
+    const { status, reply } = await studio.ask(route, JSON.parse(JSON.stringify({ target, ...body })));
+    assert.deepEqual(shown({ status, body: reply }), shown(theirs), note);
+    return { reply, sent: same(note) };
   }
+  const wait = async (ms, note) => {
+    await clock.advance(ms, () => adapter.settled?.());
+    same(note ?? `${ms} ms later`);
+  };
+  return { ask, wait, studio, act: (action, note) => ask('/act', { action }, note) };
+}
+
+test('vMix: clips and audio in its two players, timed, followed on and refused as the Bridge does', async (t) => {
+  const FILES = { 'opener.mp4': 10, 'news/interview.mp4': 30, 'logo.png': 0, 'sting.wav': 4 };
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'noacg-practice-')));
+  await mkdir(join(root, 'news'));
+  for (const name of Object.keys(FILES)) await writeFile(join(root, name), 'x');
+  const clock = sharedClock();
+  const files = Object.fromEntries(Object.entries(FILES).map(([name, s]) => [join(root, name), s * 1000]));
+  const fake = await startFakeVmix({ now: clock.now, files });
+  const media = createVmixMedia({ defaultFolder: async () => root });
+  const adapter = createVmixAdapter({ port: fake.port, media, clock, clipLength: async (file) => files[file] });
+  t.after(async () => { adapter.close(); await fake.stop(); await rm(root, { recursive: true, force: true }); });
+  // Each side has its own media folder.
+  const folder = (text) => decodeURIComponent(text).replaceAll(root + '/', '').replaceAll('C:\\Practice\\', '').replaceAll('\\', '/');
+  const { ask, act, wait } = await beside(t, {
+    adapter, clock, target: { adapter: 'vmix' },
+    playoutItems: Object.entries(FILES).map(([name, s], i) => ({ id: `i${i}`, adapter: 'vmix', kind: 'media', name, layer: 0, mediaKind: name.endsWith('png') ? 'still' : name.endsWith('wav') ? 'audio' : 'movie', ...(s ? { frames: s * 25, fps: 25 } : {}) })),
+    sent: () => fake.lines.splice(0).filter((l) => l.startsWith('FUNCTION')).map((line) => ({ line: folder(line) })),
+    leaves: ({ line }) => ({ line: folder(line) }),
+    plain: ({ vmix, mediaFolder, items, error, ...rest }) => ({ ...rest, ...(error ? { error: { ...error, detail: folder(error.detail), raw: error.raw && folder(error.raw) } } : {}), ...(vmix ? { vmix: { ...vmix, edition: 'E' } } : {}), ...(mediaFolder ? { mediaFolder: true } : {}), ...(items ? { items: items.map(({ frames, fps, bytes, changed, ...item }) => item) } : {}) }),
+  });
+  const entryOf = (name, seconds, playback) => ({ item: clip(name), cueId: `cue ${name}`, media: { kind: 'movie', seconds }, ...(playback ? { playback } : {}) });
+  const on = (player = 'clips') => ({ adapter: 'vmix', player });
+  const take = (name, playback, player) => act({ verb: 'take', slot: on(player), item: clip(name), cueId: `cue ${name}`, ...(playback ? { playback } : {}) });
+  const players = async (note) => (await ask('/state', {}, note)).reply.players;
+
+  await ask('/status', {});
+  await ask('/studio', {});
+  await ask('/list', { kind: 'media' });
+  await ask('/list', { kind: 'media', path: 'news' });
+  await ask('/list', { kind: 'template' });
+  await players('before anything');
+  assert.equal((await take('opener.mp4')).reply.ok, true);
+  await wait(3_000);
+  assert.equal((await players('running'))[0].position, 3);
+  await act({ verb: 'pause', slot: on() });
+  await wait(2_000);
+  await act({ verb: 'resume', slot: on() });
+  await wait(12_000);
+  await players('at its end');
+  await take('news/interview.mp4', { trim: { in: 2, out: 6 }, fadeIn: 0.4, fadeOut: 0.4, gain: 0.5, end: 'clear' });
+  await wait(1_000);
+  await players('in its part');
+  await wait(5_000);
+  assert.equal((await players('cleared at its end'))[0].producer, 'empty');
+  await take('opener.mp4', { trim: { in: 1, out: 3 }, end: 'loop' });
+  await wait(5_000);
+  await act({ verb: 'ending', slot: on(), item: clip('opener.mp4'), playback: { trim: { in: 1, out: 3 }, end: 'hold' } });
+  await wait(5_000);
+  await players('held');
+  await act({ verb: 'sequence', slot: on(), entries: [entryOf('opener.mp4', 10), entryOf('news/interview.mp4', 30, { trim: { out: 4 } })] });
+  await wait(12_000);
+  await players('the second of two');
+  await act({ verb: 'out', slot: on(), item: clip('news/interview.mp4'), fadeOut: 0.2 });
+  await wait(1_000);
+  await take('logo.png');
+  await take('sting.wav', undefined, 'audio');
+  await wait(1_000);
+  await players('a still and a sound');
+  for (const [name, playback, player] of [['missing.mp4'], ['../opener.mp4'], ['opener.mp4', { trim: { in: 20 } }], ['opener.mp4', { fadeIn: 60 }], ['opener.mp4', undefined, 'audio'], ['opener.mp4', { gain: 100 }]]) {
+    assert.equal((await take(name, playback, player)).reply.ok, false, JSON.stringify([name, playback, player]));
+  }
+  await act({ verb: 'next', slot: on() });
+  await act({ verb: 'take', slot: on('screen'), item: clip('opener.mp4') });
+  await act({ verb: 'clear', slot: on() });
+  await act({ verb: 'clear', slot: on('audio') });
+  await players('empty');
+});
+
+test('OBS: each graphic shown, changed and hidden in its scene', async (t) => {
+  const pages = { 'http://p/strap': 'House "strap" & <co>', 'http://p/bug': 'Bug' };
+  const fake = await startFakeObs({
+    scenes: [{ name: 'Show', items: [{ source: 'Strap', enabled: false }, { source: 'Bug', enabled: false }] }, { name: 'Break', items: [{ source: 'Bug', enabled: false }] }],
+    inputs: { Strap: { settings: { url: 'http://p/strap' } }, Bug: { settings: { url: 'http://p/bug' } } },
+  });
+  const escaped = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const adapter = createObsAdapter({
+    readSettings: () => ({ found: true, settings: { file: 'x', enabled: true, port: fake.port, authRequired: false } }),
+    readPage: async (page) => (pages[page] ? `<meta name="noacg-graphic" content="${escaped(pages[page])}">` : null),
+  });
+  t.after(async () => { adapter.close(); await fake.close(); });
+  const { ask, act } = await beside(t, {
+    adapter, target: { adapter: 'obs' },
+    playoutItems: [['Show', 'Strap', pages['http://p/strap']], ['Show', 'Bug', 'Bug'], ['Break', 'Bug', 'Bug']].map(([scene, source, name], i) => ({ id: `o${i}`, adapter: 'obs', kind: 'template', name, layer: 0, obs: { scene, source } })),
+    sent: () => fake.requests.splice(0).filter((r) => /^(Set|Call|Create)/.test(r.type)),
+    // Which scene is in Preview, and where a page is, are the real one's own.
+    plain: ({ obs, onPreview, slots, ...rest }) => ({ ...rest, ...(slots ? { slots: slots.map(({ page, ...slot }) => ({ ...slot, paged: !!page })) } : {}), ...(obs ? { obs: { ...obs, previewScene: undefined } } : {}) }),
+  });
+  const on = (source, scene = 'Show') => ({ adapter: 'obs', scene, source });
+  const strap = { kind: 'template', name: pages['http://p/strap'] };
+  const shown = async (scene = 'Show') => (await ask('/state', { scene })).reply.slots;
+  await ask('/status', {});
+  await ask('/connect', {});
+  await ask('/list', { kind: 'template' });
+  await ask('/list', { kind: 'media' });
+  await shown();
+  assert.equal((await act({ verb: 'take', slot: on('Strap'), item: strap, data: { f0: 'Ada' } })).reply.ok, true);
+  await shown();
+  await act({ verb: 'update', slot: on('Strap'), data: { f0: 'Bo' } });
+  await act({ verb: 'next', slot: on('Strap') });
+  await act({ verb: 'take', slot: on('Bug', 'Break'), item: { kind: 'template', name: 'Bug' } });
+  await shown('Break');
+  await act({ verb: 'out', slot: on('Strap'), item: strap });
+  await shown();
+  await act({ verb: 'clear', slot: on('Strap') });
+  await act({ verb: 'take', slot: on('Strap'), item: { kind: 'template', name: 'Another' } });
+  assert.equal((await act({ verb: 'take', slot: on('Gone'), item: strap })).reply.ok, false);
+  assert.equal((await act({ verb: 'take', slot: on('Strap', 'Gone'), item: strap })).reply.ok, false);
+  await act({ verb: 'pause', slot: on('Strap') });
+  await act({ verb: 'take', slot: on('Strap'), item: { kind: 'media', name: 'x' } });
+  await act({ verb: 'take', slot: at, item: strap });
+  await ask('/state', {});
+});
+
+test('an OGraf server: graphics loaded, stepped and stopped on their places', async (t) => {
+  const manifests = [{ id: 'strap', name: 'Strap', stepCount: 2, schema: { type: 'object' } }, { id: 'loop', name: 'Loop', stepCount: -1 }];
+  const places = ['1', '2'].map((layerId) => ({ renderTarget: { layerId }, name: `Layer ${layerId}` }));
+  const fake = await startFakeOgrafServer({ graphics: manifests, renderers: [{ id: 'r', name: 'Studio A', targets: places }] });
+  t.after(() => fake.close());
+  const { ask, act } = await beside(t, {
+    adapter: createOgrafAdapter(), target: { adapter: 'ograf', baseUrl: fake.url },
+    playoutItems: manifests.map((manifest, i) => ({ id: `g${i}`, adapter: 'ograf', kind: 'template', name: manifest.id, layer: 0, ograf: { rendererId: 'r', rendererName: 'Studio A', renderTarget: places[i].renderTarget, targetName: places[i].name, manifest } })),
+    sent: () => fake.requests.splice(0).filter((r) => r.method !== 'GET').map(({ method, path, body }) => ({ method, path, body })),
+    // The real server names a place while it holds something; practice names the show's places.
+    plain: ({ renderers, manifest, ...rest }) => ({ ...rest, ...(renderers ? { renderers: renderers.map(({ id, name }) => ({ id, name })) } : {}), ...(manifest ? { manifest: { id: manifest.id, name: manifest.name } } : {}) }),
+  });
+  const on = (layerId, rendererId = 'r') => ({ adapter: 'ograf', rendererId, renderTarget: { layerId } });
+  const item = (name) => ({ kind: 'template', name });
+  const held = async () => (await ask('/state', { slots: [on('1'), on('2')] })).reply.slots;
+  await ask('/status', {});
+  await ask('/connect', {});
+  await ask('/list', { kind: 'template' });
+  await ask('/graphic', { name: 'strap' });
+  await ask('/graphic', { name: 'gone' });
+  await held();
+  assert.equal((await act({ verb: 'take', slot: on('1'), item: item('strap'), data: { f0: 'Ada', live: true } })).reply.ok, true);
+  await act({ verb: 'take', slot: on('2'), item: item('loop') });
+  await held();
+  await act({ verb: 'update', slot: on('1'), data: { f0: 'Bo' } });
+  await act({ verb: 'next', slot: on('1') });
+  await act({ verb: 'next', slot: on('1') }, 'past its last step');
+  await held();
+  for (let i = 0; i < 4; i++) await act({ verb: 'next', slot: on('2') });
+  await act({ verb: 'take', slot: on('1'), item: item('loop') });
+  await act({ verb: 'out', slot: on('1'), item: item('loop') });
+  await act({ verb: 'clear', slot: on('2') });
+  await held();
+  assert.equal((await act({ verb: 'take', slot: on('1'), item: item('gone') })).reply.ok, false);
+  assert.equal((await act({ verb: 'take', slot: on('9'), item: item('strap') })).reply.ok, false);
+  assert.equal((await act({ verb: 'take', slot: on('1', 'nobody'), item: item('strap') })).reply.ok, false);
+  await act({ verb: 'update', slot: on('2'), data: {} });
+  await act({ verb: 'pause', slot: on('1') });
+});
+
+test('the output goes to no vMix or OBS in practice, and says so', async () => {
+  const left = [];
+  const studio = pretendStudio({ show: () => ({}), leaves: (what) => left.push(what) });
+  for (const [adapter, name, slot] of [['vmix', 'vMix', { adapter: 'vmix', overlay: 1 }], ['obs', 'OBS', { adapter: 'obs', scene: 'Show', source: 'NoaCG' }]]) {
+    const { reply } = await studio.ask('/act', { target: { adapter }, action: { verb: 'take', slot, item: { kind: 'url', name: 'https://noacg.studio/output/x', label: 'X' } } });
+    assert.equal(reply.error.detail, `Practice does not put the output in ${name}, so nothing was tried.`);
+  }
+  assert.deepEqual(left, []);
 });

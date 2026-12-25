@@ -53,7 +53,7 @@ import { obsSetUp } from '../../control/obsCues';
 import { ografAirWords, ografSetUp, ografSure, ografUpAt } from '../../control/ografCues';
 import { isOgrafItem, ografGraphicName, ografPlaceName } from '../../model/ografItem';
 import type { LiveCueMap } from '../../control/hostedControl';
-import { notInPractice, serverCueOffRefusal } from '../../control/takeBlockers';
+import { serverCueOffRefusal } from '../../control/takeBlockers';
 import { serverCueLive, THROUGH_END, type ThroughRole } from '../../control/serverPlayout';
 import type { ServerOwnership, ServerTiming, StorePart } from '../../control/serverPlayoutStore';
 import { namesItem } from '../../control/serverState';
@@ -1428,8 +1428,6 @@ export default function CueRundown({
                 <span className="pd-tag miss" title={said(miss)} aria-label={said(`Not taken: ${miss}`)} data-testid="cue-take-miss">
                   NOT TAKEN
                 </span>
-              ) : adapterOff && practised !== null && notInPractice(playoutItem) ? (
-                <span className="pd-tag off pd-tag--two-line" title={adapterOff} data-testid="cue-not-in-practice">Not in practice yet</span>
               ) : adapterOff && ografItem ? (
                 <span className="pd-tag off" title={adapterOff} data-testid="cue-ograf-off">{ografReady ? 'No place' : 'Not set up'}</span>
               ) : adapterOff ? (
