@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { PRESENCE_CALL_INTERVAL_MS, createPresenceGate } = await import('../src/control/presenceGate.ts');
+const { FIRST_WORD_MS, PRESENCE_CALL_INTERVAL_MS, createFirstWord, createPresenceGate } = await import('../src/control/presenceGate.ts');
 
 /** A gate on a fake clock. `advance` moves the clock and fires the timers that fall due, in order. */
 function rig() {
@@ -196,4 +196,40 @@ test('#3364: an ordinary change made after an urgent one, before it went, stays 
   ask('e');
   advance(30_000);
   assert.deepEqual(calls.map((c) => [c.at - t0, c.state]), [[0, 'a'], [0, 'b'], [0, 'c'], [30_000, 'e']]);
+});
+
+test('an output’s first call waits for its graphics, a moment at most, and never again after it has spoken (#4419)', () => {
+  const run = (readyAfter) => {
+    let clock = 0;
+    let timer = null;
+    const calls = [];
+    const first = createFirstWord({
+      ready: () => clock >= readyAfter,
+      release: () => ask(),
+      setTimer: (go, ms) => (timer = { at: clock + ms, go }),
+      clearTimer: () => (timer = null),
+    });
+    const ask = () => {
+      if (first.waits()) return;
+      first.spoke();
+      calls.push(clock);
+    };
+    // The join, then a touch as each graphic is ready.
+    ask();
+    for (clock = 100; clock <= 5_000; clock += 100) {
+      if (timer && timer.at <= clock) {
+        const due = timer;
+        timer = null;
+        due.go();
+      }
+      if (clock === readyAfter) ask();
+    }
+    return { calls, first };
+  };
+  assert.deepEqual(run(0).calls, [0], 'ready at the join: at once');
+  assert.deepEqual(run(600).calls, [600], 'one call, and it says ready');
+  assert.deepEqual(run(4_000).calls, [FIRST_WORD_MS, 4_000], 'a slow one says it is preparing');
+  // Its graphics being rebuilt later, or a rejoin: no wait.
+  const slow = run(4_000).first;
+  assert.equal(slow.waits(), false);
 });

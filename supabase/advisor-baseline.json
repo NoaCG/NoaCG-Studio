@@ -393,6 +393,16 @@
       "level": "WARN",
       "detail": "Function `public.admin_user_suspended(p_user uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/admin_user_suspended`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "authenticated_security_definer_function_executable_public_agent_air_allow_p_pass uuid, p_page text": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.agent_air_allow(p_pass uuid, p_page text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_air_allow`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_agent_air_look_p_production uuid": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.agent_air_look(p_production uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_air_look`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "authenticated_security_definer_function_executable_public_agent_pass_allow_p_pass uuid, p_page text": {
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",

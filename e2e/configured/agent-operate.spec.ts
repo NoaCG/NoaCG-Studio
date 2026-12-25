@@ -204,7 +204,7 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     expect(inPractice).toContain('Smoke is locked until a person tests or allows it');
     expect((await run(['next', 'Opening'])).text).toBe('next Opening: done. It took Anna.');
     await expect(name.locator('#f0')).toHaveText('Anna Ek');
-    expect((await run(['next', 'Opening'])).text).toBe('next Opening: done. It took Smoke.');
+    expect((await run(['next', 'Opening'])).text).toBe('next Opening: done. It took Smoke. Outside a practice this press is refused until a person tests or allows Smoke.');
     expect((await run(['take', 'Smoke'])).code).toBe(0);
     await expect(page.getByTestId('practice-row')).toHaveCount(2);
     await expect(page.getByTestId('practice-row').first(), 'the person reads all of it').toContainText('HIDDEN');

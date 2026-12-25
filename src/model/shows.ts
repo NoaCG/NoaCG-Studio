@@ -1063,21 +1063,22 @@ export function upsertShows(shows: Show[]): string | null {
  *
  * A new graphic brings its library record's saved entries as cues, in their order (#783). With none,
  * or for a caller that fills the cue itself (an audience `pick`, a pack: `defaultCue`), it brings one
- * cue of its defaults.
+ * cue of its defaults. `cueId` is the first cue it brought, or null: adding again lands none.
  */
 export function addGraphicToShow(
   showId: string,
   added: SpxTemplate,
   opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string; defaultCue?: true },
-): { shows: Show[]; error: string | null } {
-  if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), error: 'That show no longer exists.' };
+): { shows: Show[]; cueId: string | null; error: string | null } {
+  if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), cueId: null, error: 'That show no longer exists.' };
   const entries = opts?.graphicId && !opts.pick && !opts.defaultCue ? (graphicById(opts.graphicId)?.entries ?? []) : [];
   // The one selection change an add may make: the recipes of a picture graphic that moves aside name
   // it by its new name. Each pass sets it to exactly what the rename made of the record it reads.
   const allowed: SelectionWrite = { cues: new Map() };
+  let cueId: string | null = null;
   // One write through the checked envelope, so an add obeys what every rundown write does (OBS scene
   // separation among them) and its stamps share one time.
-  return patchShowChecked(showId, (show, at) => {
+  const { shows, error } = patchShowChecked(showId, (show, at) => {
     // Never the production's own picture graphic for a same-named library graphic, or the reverse
     // (./poolIdentity.ts): those are two graphics, and replacing one with the other loses pictures.
     // The production's own one takes a free name instead, so pool names stay unique.
@@ -1132,10 +1133,12 @@ export function addGraphicToShow(
       // (#2683, SavedGraphic.pickSeed).
       show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seeds[0].id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
       show.cues = [...(show.cues ?? []), ...seeds];
+      cueId = seeds[0].id;
       if (opts?.into !== undefined) landCuesOfGraphicInto(show, seeds, opts.into);
     }
     return true;
   }, false, allowed);
+  return { shows, cueId: error ? null : cueId, error };
 }
 
 /** Several cues of one graphic into the folder held. An All together folder takes one cue of a graphic

@@ -457,6 +457,8 @@ test('+ Add makes a folder in an empty rundown, which can be an OBS scene with n
   await page.getByTestId('add-graphic-pick').selectOption({ label: 'Bumper' });
   await page.getByTestId('add-graphic').click();
   await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '  Bumper', '[Folder 2]']);
+  // The folder is still held, so the next graphic would land in it too.
+  await expect(folder(page, 'Folder 3')).toHaveClass(/selected/);
   await folder(page, 'Folder 2').getByTestId('select-folder').click();
   await page.getByTestId('rundown-add').click();
   await page.getByTestId('menu-add-osc').click();
