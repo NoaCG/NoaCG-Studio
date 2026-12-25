@@ -10,8 +10,8 @@
 -- ten minutes) and the date a design was first found unnamed, which removes nothing by itself. As
 -- before 0195, the table grows by one design per design change until the production is deleted.
 --
--- A later removal must not trust the dates alone: by then many are old, and the first put would
--- remove them at once.
+-- A later removal must not trust the dates alone: by then many are old, and it would start on them
+-- at the first put.
 --
 -- Revert: restore 0195's team_designs_put, only once removing is decided.
 
@@ -48,7 +48,7 @@ begin
   for v_name, v_body in
     select distinct on (n.name) n.name, p_bodies->(n.at::int - 1) from unnest(v_names) with ordinality n(name, at) order by n.name
   loop
-    -- Put again: wanted now, so its day starts over.
+    -- Put again: wanted now, so its date is cleared.
     insert into public.team_production_designs as d (production_id, name, body, bytes)
     values (p_id, v_name, v_body, octet_length(v_body::text))
     on conflict (production_id, name) do update set unnamed_at = null where d.unnamed_at is not null;
