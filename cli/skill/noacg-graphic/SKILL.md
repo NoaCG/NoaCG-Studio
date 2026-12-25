@@ -389,6 +389,9 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   during the show; a thing done live with a press is a ⚡ button, never a field to retype. A goal
   is one button that adds 1 to the score (`"adjust": { "f1": 1 }` in `machine.controls`); the
   number field stays for corrections.
+- **Many values, little typing.** Ten values or more that belong together (a bracket, a line-up, a
+  results board): read `references/values.md` before you name the fields. The titles make the
+  operator's table, `noacg sheet` makes a spreadsheet to fill in and checks that every value arrives.
 - **A button label is a word or two.** "Final", "Reset 0-0", "Start clock", never the explanation
   ("Take one back from player 1"): the section names the group and the button's hover already says
   what the press does. A label that acts on a player names the player in braces, `"+1 {f0|P1}"`,
@@ -502,6 +505,8 @@ does not apply to a fixed broadcast frame.
   authors resolve it.
 - `references/control.md` - how NoaCG derives the operator surface; the two markup conventions
   the control layer reads; the OGraf contract (`schema`, `customActions`, `stepCount`).
+- `references/values.md` - a graphic with many values: titles that make a table, the spreadsheet to fill
+  it from, checking that the values arrive, and what to tell the user.
 - `references/preview.md` - the live preview: showing it to the user, reading what they clicked
   or tuned (`noacg preview status`), and which values to give them as sliders.
 - `references/self-check.md` - checking what was asked, part by part, in at most two repair rounds;

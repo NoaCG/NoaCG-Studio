@@ -34,6 +34,7 @@
 // scripts/sheet-source.test.mjs drives it with a fake clock, fetch and storage.
 
 import { fillList, STARTER_HEADERS, graphicListFormat, valueFor, type FilledRow, type GraphicShape, type ListAdapter, type ListFormat } from './contentFormats.js';
+import { isTableSheet, tableCells, type TableCell } from './sheetTable.js';
 import { parseDelimited } from '../model/csv.js';
 import { isSourcePath, mergePatch, patchForPath, sourcePrefix, type JsonObject, type OfferedValue } from '../model/productionData.js';
 
@@ -240,6 +241,7 @@ export function sheetShapeFor(graphic: GraphicShape, rows?: readonly (readonly s
   const format = graphicListFormat(graphic);
   if (!format) return 'values';
   if (format.cells && rows) {
+    if (isTableSheet(rows)) return 'values';
     const word = (cell: string | undefined) => (cell ?? '').trim().toLowerCase();
     const names = new Set(fields.flatMap((f) => [word(f.key), word(f.label)]));
     const filled = rows.filter((r) => !isBlank(r));
@@ -486,6 +488,38 @@ const keyOf = (cell: string): string | null => {
 };
 
 /**
+ * The cells of a table tab (./sheetTable.ts) as `values.<key>`, by `keyedValues`' rules: a title on two
+ * cells and a cell without a value keep what their field has.
+ */
+function tableValues(rows: string[][], noValue: readonly NoValueCell[], blanks: readonly Cell[]): Omit<SheetContent, 'empty'> {
+  const cells = tableCells(rows);
+  const lost = failedCells(rows, noValue, blanks, true);
+  const at = new Map<string, TableCell[]>();
+  for (const cell of cells) at.set(cell.key, [...(at.get(cell.key) ?? []), cell]);
+  const leaves: Record<string, string> = {};
+  const labels: Record<string, string> = {};
+  const held: string[] = [];
+  const problems: string[] = [];
+  const unread: FailedCell[] = [];
+  for (const [key, [cell, again]] of at) {
+    const by = lost.get(`${cell.row}:${cell.col}`);
+    if (again || by) {
+      held.push(`values.${key}`);
+      if (again) problems.push(`${cell.label} is in ${cellName(cell)} and ${cellName(again)}, so it keeps its value`);
+      else unread.push({ row: cell.row, col: cell.col, by: by! });
+      continue;
+    }
+    leaves[`values.${key}`] = (rows[cell.row][cell.col] ?? '').replace(/\r\n?/g, '\n');
+    labels[`values.${key}`] = cell.label;
+  }
+  // A heading or a row's name that failed: its cells carry no title, so nothing takes them.
+  for (const c of noValue) if (c.col === 0 || !cells.some((o) => o.row === c.row)) unread.push({ row: c.row, col: c.col, by: c });
+  if (unread.length > 0) problems.push(`No value in ${cellNames(failedRanges(unread))}, so ${unread.length === 1 ? 'its field keeps what it has' : 'their fields keep what they have'}`);
+  const preview = Object.keys(leaves).map((leaf) => ({ text: `${labels[leaf]}: ${leaves[leaf]}` }));
+  return { leaves, labels, preview, problems, held, byFieldId: false };
+}
+
+/**
  * Name/Value rows, or the data template's `Field ID,Label,Value` rows, as `values.<key>`.
  *
  * Every row is read before anything is decided, so a duplicate is caught whichever copy comes
@@ -494,6 +528,7 @@ const keyOf = (cell: string): string | null => {
  * does an empty one its failed formula may have filled (`failedCells`).
  */
 function keyedValues(rows: string[][], noValue: readonly NoValueCell[], blanks: readonly Cell[]): Omit<SheetContent, 'empty'> {
+  if (isTableSheet(rows)) return tableValues(rows, noValue, blanks);
   const filled = rows.map((cells, i) => ({ cells, row: i + 1 })).filter((r) => r.cells.some((c) => c.trim() !== ''));
   const head = filled[0]?.cells.map((c) => c.trim().toLowerCase()) ?? [];
   // The data template's Field ID or Value heading failed: which column holds the values is not known,
