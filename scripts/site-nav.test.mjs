@@ -25,6 +25,7 @@ const PAGES = Object.fromEntries(Object.entries(SITE_PAGES).map(([p, { file }]) 
 const ROOT_PAGES = readdirSync(ROOT).filter((f) => f.endsWith('.html'));
 const read = (file) => readFileSync(path.join(ROOT, file), 'utf8');
 const linksOf = (html) => [...html.matchAll(/<a([^>]*)>([^<]+)<\/a>/g)].map((m) => m[2]);
+const FOOTER_LINKS = SITE_FOOTER.flatMap((list) => list.links);
 const count = (html, needle) => html.split(needle).length - 1;
 
 test('every public page takes the shared top bar and footer, and links their stylesheet first', () => {
@@ -41,7 +42,7 @@ test('every public page takes the shared top bar and footer, and links their sty
 // What's new page's bar, and eight footers with eight different sets of links. Every page at the
 // root is checked, so a new public page that copies one in fails here too.
 test('no page writes its own top bar or footer', () => {
-  const siteHrefs = new Set([...SITE_NAV, ...SITE_FOOTER].map((l) => l.href).filter((h) => h.startsWith('/')));
+  const siteHrefs = new Set([...SITE_NAV, ...FOOTER_LINKS].map((l) => l.href).filter((h) => h.startsWith('/')));
   for (const file of ROOT_PAGES) {
     const raw = read(file);
     const marked = raw.includes(SITE_HEADER_MARKER) || raw.includes(SITE_FOOTER_MARKER);
@@ -80,15 +81,25 @@ test('the top bar shows the same links on every page, and marks only the page yo
 });
 
 test('the footer shows the same links on every page, and marks only the page you are on', () => {
-  const expected = SITE_FOOTER.map((l) => l.label);
+  const expected = FOOTER_LINKS.map((l) => l.label);
   for (const [file, here] of Object.entries(PAGES)) {
     const footer = renderSiteFooter(`/${file}`);
     assert.deepEqual(linksOf(footer), expected, file);
     const current = [...footer.matchAll(/href="([^"]+)" aria-current="page"/g)].map((m) => m[1]);
-    assert.deepEqual(current, SITE_FOOTER.some((l) => l.href === here) ? [here] : [], file);
+    assert.deepEqual(current, FOOTER_LINKS.some((l) => l.href === here) ? [here] : [], file);
   }
   assert.match(renderSiteFooter('/docs.html'), /NoaCG Studio &middot; Documentation/);
   assert.match(renderSiteFooter('/'), /target="_blank" rel="noopener noreferrer">Source<\/a>/);
+});
+
+// The agents page could be reached from the landing only through Tools, and the comparison pages only
+// through one row of a table in the docs.
+test('every public page is in the footer, or linked from a page that is', () => {
+  const inFooter = new Set(FOOTER_LINKS.map((l) => l.href));
+  const bodyLinks = (file) => [...read(file).replace(/<!--[\s\S]*?-->/g, '').matchAll(/<a[^>]*href="(\/[^"]*)"/g)].map((m) => pagePath(m[1]));
+  const under = new Set(Object.entries(SITE_PAGES).filter(([p]) => inFooter.has(p)).flatMap(([, { file }]) => bodyLinks(file)));
+  const lost = Object.keys(SITE_PAGES).filter((p) => p !== '/' && !inFooter.has(p) && !under.has(p));
+  assert.deepEqual(lost, [], 'no way in from the landing: add the page to SITE_FOOTER, or link it from one that is there');
 });
 
 // The owner's four (2026-12-03, Status added 2026-12-23): What's new, Docs, Status and Tools, Tools
