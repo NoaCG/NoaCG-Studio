@@ -282,7 +282,7 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   await expect(air).toContainText('Ann Lee');
 
   // A graphic whose titles name rows and columns shows its values as that table. A value of two lines
-  // is not a cell of it: a one-line box would join them, and send that on air at the next edit.
+  // is only read there: a one-line box would join them, and send that on air at the next edit.
   await page.evaluate(async (showId) => {
     const shows = await __noacgImport('/src/model/shows.ts');
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
@@ -296,8 +296,7 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   await expect(list.locator('label').filter({ hasText: 'Board' })).toContainText('6 of 6 fields');
   await list.getByTestId('data-fill').click();
   await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Board too.');
-  const values = data.getByTestId('data-source-values');
-  await expect(values.locator('table').getByLabel('Player 2: club')).toHaveValue('HIFK');
-  await expect(values.locator('table').getByLabel('Player 1: club')).toHaveCount(0);
-  await expect(values.getByTestId(/^data-item-sheet\..*\.Player 1: club$/).getByTestId('data-item-value')).toHaveText('2 lines: Home … · edit it in the Sheet');
+  const table = data.getByTestId('data-source-values').locator('table');
+  await expect(table.getByLabel('Player 2: club')).toHaveValue('HIFK');
+  await expect(table.locator('tr').filter({ hasText: 'Player 1' }).locator('span[data-testid="data-item-value"]')).toHaveText('2 lines: Home … · edit it in the Sheet');
 });

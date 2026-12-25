@@ -443,19 +443,26 @@ function ValueBox({ leaf, name, edits }: { leaf: DataLeaf; name: string; edits: 
   );
 }
 
+/** A value of several lines, read and not edited: a one-line box would join them. */
+function LinesRead({ leaf, connected }: { leaf: DataLeaf; connected: boolean }) {
+  const lines = leaf.text.split('\n');
+  return (
+    <span className="hint" data-testid="data-item-value">
+      {lines.length} line{lines.length === 1 ? '' : 's'}: {lines[0]}
+      {lines.length > 1 ? ' …' : ''}
+      {connected ? ' · edit it in the Sheet' : ' · edit it under Advanced'}
+    </span>
+  );
+}
+
 /** One value on the overview: its name, what it holds and who shows it. A list is read here and
  *  edited where it comes from, the Sheet or Advanced. */
 function OverviewValue({ leaf, name, users, list, connected, edits }: { leaf: DataLeaf; name: string; users: string[]; list: boolean; connected: boolean; edits: ValueEdits }) {
-  const lines = leaf.text.split('\n');
   return (
     <div className="pd-live-row" data-testid={`data-item-${leaf.path}`}>
       <span className="pd-live-path">{name}</span>
       {list ? (
-        <span className="hint" data-testid="data-item-value">
-          {lines.length} line{lines.length === 1 ? '' : 's'}: {lines[0]}
-          {lines.length > 1 ? ' …' : ''}
-          {connected ? ' · edit it in the Sheet' : ' · edit it under Advanced'}
-        </span>
+        <LinesRead leaf={leaf} connected={connected} />
       ) : (
         <ValueBox leaf={leaf} name={name} edits={edits} />
       )}
@@ -514,12 +521,11 @@ function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, ro
     const fields = follows.filter((p) => p.graphic === graphic);
     return { graphic, of: fields.length, arrive: fields.filter((p) => byPath.has(p.path)).length };
   });
-  // One table, of the first graphic whose titles name one; every other value is a row under it. A value
-  // of several lines is a row too: a cell is one line, and an edit there would join them.
+  // One table, of the first graphic whose titles name one; every other value is a row under it.
   const tables = graphics.flatMap(({ graphic }) => {
     const bound = show.bindings?.[graphic] ?? {};
     const fields = fieldDescriptors(show.graphics.find((g) => g.name === graphic)?.template.fields ?? [], { includeHidden: true });
-    const table = fieldTable(fields.filter((d) => d.kind !== 'lines' && byPath.get(bound[d.key])?.text.includes('\n') === false));
+    const table = fieldTable(fields.filter((d) => byPath.has(bound[d.key]) && d.kind !== 'lines'));
     return table ? [{ table, bound, label: (key: string) => fields.find((d) => d.key === key)?.label ?? key }] : [];
   });
   const shown = tables[0];
@@ -562,7 +568,10 @@ function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, ro
           {shown && (
             <FieldTable
               table={shown.table}
-              cell={(key) => <ValueBox leaf={byPath.get(shown.bound[key])!} name={shown.label(key)} edits={edits} />}
+              cell={(key) => {
+                const leaf = byPath.get(shown.bound[key])!;
+                return leaf.text.includes('\n') ? <LinesRead leaf={leaf} connected /> : <ValueBox leaf={leaf} name={shown.label(key)} edits={edits} />;
+              }}
             />
           )}
           {leaves.filter((leaf) => !inTable.has(leaf.path)).map((leaf) => row(leaf, leaf.path.slice(sourcePrefix(source.id, source.kind).length + 1)))}
