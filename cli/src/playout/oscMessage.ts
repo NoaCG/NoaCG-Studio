@@ -113,6 +113,17 @@ export function readOscArgs(raw: unknown): OscArg[] {
 /** Whether this is an IPv4 address written as four numbers. */
 export const isIPv4 = (host: string): boolean => /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?!$)|$)){4}$/.test(host);
 
+/** Whether this is an IPv6 address, with or without its brackets or its network interface. */
+export function isIPv6(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, '').replace(/%[^%]+$/, '');
+  if (!/^[\da-f:.]*:[\da-f:.]*$/i.test(bare)) return false;
+  try {
+    return new URL(`http://[${bare}]/`).hostname.length > 2;
+  } catch {
+    return false;
+  }
+}
+
 export type AddressClass = 'loopback' | 'private' | 'link-local' | 'cgnat' | 'public' | 'refused';
 
 /** Where an IPv4 address points, for the destination rule. */
@@ -258,6 +269,7 @@ export class OscSending {
       if (this.io.now() - startedAt > OSC_DEADLINE_MS) throw new OscError('The request took too long to arrive, so nothing was sent.', 'unreachable');
       const packet = encodeOscMessage(request.address, request.args);
       const late = () => this.io.now() - startedAt > OSC_DEADLINE_MS;
+      if (isIPv6(request.host)) throw new OscError(`${request.host} is an IPv6 address. This NoaCG Bridge sends OSC over IPv4.`, 'refused');
       let ip: string;
       try {
         ip = await withDeadline(this.io.resolve(request.host), OSC_DEADLINE_MS - (this.io.now() - startedAt));

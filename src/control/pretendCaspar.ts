@@ -4,7 +4,7 @@
 // press sends, what is refused and how a sequence follows on come from there and not from here.
 //
 // What the server does with a line is measured and written at the head of cli/test/_fakeCasparServer.mjs, which
-// models it for the Bridge's tests. scripts/pretend-studio.test.mjs runs one table of requests on both.
+// models it for the Bridge's tests. cli/test/practice.test.mjs runs one table of requests on both.
 //
 // A fade is not drawn as one: the layer reads as the incoming clip from its first frame.
 

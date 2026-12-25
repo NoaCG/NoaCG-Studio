@@ -17,7 +17,7 @@
 import { createSocket } from 'node:dgram';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { OscError, OscSending, type OscIo, type SendBucket } from './oscMessage.js';
+import { OscSending, type OscIo, type SendBucket } from './oscMessage.js';
 
 export * from './oscMessage.js';
 
@@ -25,7 +25,6 @@ const realIo: OscIo = {
   now: () => Date.now(),
   resolve: async (host) => {
     if (isIP(host) === 4) return host;
-    if (isIP(host.replace(/^\[|\]$/g, '')) === 6) throw new OscError(`${host} is an IPv6 address. This NoaCG Bridge sends OSC over IPv4.`, 'refused');
     return (await lookup(host, { family: 4 })).address;
   },
   send: (packet, ip, port) =>

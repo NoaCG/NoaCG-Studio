@@ -2218,19 +2218,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         writeCue: (cueId, fields, recoveredFrom, confirm, commit, laterSaves) =>
           draftOwner.current === session.key
             ? historyRef.current!.writeDraft(cueId, (expectedText, options, carry) => {
-              const typed = practice.toSave(cueId, fields);
-              const text = carry ? carry(typed) : typed;
+              const text = carry ? carry(fields) : fields;
               return text ? updateShowCueChecked(session.key, cueId, text, expectedText, options) : { shows: loadShows(), error: RUNDOWN_CHANGED };
             }, recoveredFrom, confirm, commit, laterSaves)
             : Promise.resolve(false),
         retainCue: (cueId, fields, confirm, commit) => historyRef.current?.retainDraft(cueId,
-          (expectedText, options) => updateShowCueChecked(session.key, cueId, practice.toSave(cueId, fields), expectedText, options), confirm, commit) ?? false,
-        hasUnstoredDraft: (cueId, fields) => historyRef.current?.hasUnstoredDraft(cueId, practice.toSave(cueId, fields)) ?? false,
+          (expectedText, options) => updateShowCueChecked(session.key, cueId, fields, expectedText, options), confirm, commit) ?? false,
+        hasUnstoredDraft: (cueId, fields) => historyRef.current?.hasUnstoredDraft(cueId, fields) ?? false,
         record: (cueId) => cuesRef.current.find((c) => c.id === cueId),
         overlay: (cueId) => followPart.get()[cueId],
+        practice,
         owed: {
-          // Its text would hold what a practice laid over the cue, and the save beside it does not.
-          keep: (edit) => { if (!practice.part.get().values[edit.cueId]) keepOwedCueEdit(session.key, edit, libraryInUse()); },
+          keep: (edit) => keepOwedCueEdit(session.key, edit, libraryInUse()),
           read: () => readOwedCueEdit(session.key, libraryInUse()),
           forget: () => forgetOwedCueEdit(session.key, libraryInUse()),
         },

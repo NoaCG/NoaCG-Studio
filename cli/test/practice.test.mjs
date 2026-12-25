@@ -190,7 +190,7 @@ test('OSC, HTTP and MIDI: the same bytes leave, and the same sends are refused',
   assert.equal((await ask('/osc', osc)).sent[0].kind, 'osc');
   assert.deepEqual((await ask('/osc', osc, 'the same press again')).sent, []);
   await ask('/osc', { ...osc, sendId: 'o2', host: 'desk.local' });
-  for (const [i, bad] of [{ host: '' }, { host: '8.8.8.8' }, { host: '255.255.255.255' }, { port: 0 }, { address: 'cue' }, { args: [{ type: 'i', value: 'x' }] }, { sendId: '' }].entries()) {
+  for (const [i, bad] of [{ host: '' }, { host: '8.8.8.8' }, { host: '255.255.255.255' }, { host: 'fe80::1' }, { host: '[::1]' }, { port: 0 }, { address: 'cue' }, { args: [{ type: 'i', value: 'x' }] }, { sendId: '' }].entries()) {
     assert.equal((await ask('/osc', { ...osc, sendId: `bad${i}`, ...bad }, JSON.stringify(bad))).reply.ok, false);
   }
   const http = { sendId: 'h1', method: 'POST', url: 'http://10.0.0.6:8080/scene?key=1', body: '{"on":true}' };

@@ -220,6 +220,6 @@ Half an hour on the owner's Windows computer with CasparCG running: practice mov
   Bridge's reader reads them. `cli/test/practice.test.mjs` compares it with the real Bridge. What practice cannot know it
   says: a named device counts as found, Companion has the buttons the show names, a file of unknown length
   plays ten seconds, and a fade is not drawn. vMix, OBS and OGraf cues say practice has none yet.
-- For step 3: the list says which clip lengths were not known.
+- For step 3: the list says which clip lengths were not known, and that a device's name was not looked up.
 - For step 3: the data and audience pages open in a new tab, which would be a second practice with a memory of its own,
   so in practice they open in the same tab. "+ New graphic" leaves practice, as every other page does.

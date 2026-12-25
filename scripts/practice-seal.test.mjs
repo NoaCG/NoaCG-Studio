@@ -18,6 +18,7 @@ const { memoryStorage, pageStorage, pageName, pageLocal, pageSession, practised 
 const { sealHolds, practiceProof, provePractice } = await import('../src/control/practiceSeal.ts');
 const { pretendBridge, PRETEND_ADDRESS } = await import('../src/control/pretendBridge.ts');
 const { createPracticeLayer, practisedCues, practisedItems } = await import('../src/control/practiceLayer.ts');
+const { createCueDraft } = await import('../src/control/cueDraft.ts');
 const { DEPLOYED_BRIDGE_FILES } = await import('./deploy-affecting-paths.mjs');
 const { reachesAShow } = await import('../src/backend/practiceGuard.ts');
 
@@ -160,6 +161,39 @@ test('what a press gives a cue is drawn and sent, and a save holds only what was
   const ordinary = createPracticeLayer((id) => stored[id], false);
   assert.equal(ordinary.typing(cues[0]), cues[0]);
   assert.equal(ordinary.toSave('c', same), same, 'and on an ordinary page every text is');
+});
+
+test('typing in a practice, by the cue draft itself: queued saves and a page that goes', () => {
+  const store = { A: { id: 'A', label: 'A', note: null, values: { name: 'Ann', score: '0' } }, B: { id: 'B', label: 'B', note: null, values: { name: 'Bob' } } };
+  const layer = createPracticeLayer((id) => store[id]?.values, true);
+  let part = null;
+  const session = { alive: () => true, onDispose() {}, draft: { get: () => part }, apply: (fold) => { part = fold({ draft: part }).draft; } };
+  const drawn = (id) => practisedCues([store[id]], layer.part.get())[0];
+  const saves = [];
+  let owed = null;
+  let hide;
+  const draft = createCueDraft(session, {
+    canWrite: () => true, editing: (_group, cue) => void layer.typing(cue), practice: layer, record: drawn,
+    writeCue: (id, fields) => { saves.push([id, fields.values]); return new Promise(() => {}); },
+    retainCue: () => true, owed: { keep: (edit) => { owed = structuredClone(edit); }, read: () => owed, forget: () => { owed = null; } },
+    setTimeout: () => 1, clearTimeout() {},
+  });
+  draft.listen({ onPageHide: (run) => { hide = run; return () => {}; }, onPageShown: () => () => {}, onFlushAsked: () => () => {}, onSendsFirstPress: () => () => {} });
+  layer.pressed('A', { score: '3' });
+  draft.edit(drawn('A'), { values: { name: 'Anna' } });
+  assert.deepEqual(draft.view(store.A).values, { name: 'Anna', score: '3' }, 'the person sees both');
+
+  // The page may go before the save commits: the next visit applies the name over the stored text.
+  hide(true);
+  assert.deepEqual(owed.fields.values, { name: 'Anna', score: '0' });
+  assert.deepEqual(owed.bases.map((b) => b.values), [{ name: 'Ann', score: '0' }]);
+
+  // A's save waits in the history's queue while B is typed in.
+  draft.edit(drawn('A'), { values: { name: 'Annika' } });
+  void draft.flush();
+  draft.cancel();
+  draft.edit(drawn('B'), { values: { name: 'Bo' } });
+  assert.deepEqual(saves, [['A', { name: 'Annika', score: '0' }]]);
 });
 
 test('a length the pretend server told is drawn, and fills only what the show does not know', () => {

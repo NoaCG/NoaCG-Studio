@@ -37,21 +37,29 @@ export interface PracticeLayer {
   /** The text to save of what was typed: every field the person did not type is the stored cue's own. What
    *  they did type replaces a practised value of that field. */
   toSave: (cueId: string, fields: CueFields) => CueFields;
+  /** A text the typing started from or went through, as the store held it: without what was practised. */
+  stored: (cueId: string, base: CueFields) => CueFields;
 }
 
 /** `stored`: the show's own values of a cue. `practising` false: nothing is ever kept here, and a text
  *  passes through as it is. */
 export function createPracticeLayer(stored: (cueId: string) => Record<string, string> | undefined, practising: boolean): PracticeLayer {
   const part = storePart<Practised>(NOTHING);
-  let from: { cueId: string; values: Record<string, string>; typed: Set<string> } | null = null;
+  let from: { cueId: string; values: Record<string, string>; under: Record<string, string>; typed: Set<string> } | null = null;
   return {
     part,
     pressed: (cueId, values) => part.set((was) => ({ ...was, values: { ...was.values, [cueId]: { ...was.values[cueId], ...values } } })),
     learnt: (facts) => part.set((was) => ({ ...was, facts: new Map([...was.facts, ...facts]) })),
     typing: (cue) => {
       if (!practising || !cue) return cue;
-      from = { cueId: cue.id, values: { ...cue.values }, typed: new Set() };
-      return { ...cue, values: stored(cue.id) ?? cue.values };
+      const under = stored(cue.id) ?? cue.values;
+      from = { cueId: cue.id, values: { ...cue.values }, under: { ...under }, typed: new Set() };
+      return { ...cue, values: under };
+    },
+    stored: (cueId, base) => {
+      if (from?.cueId !== cueId) return base;
+      const { values, under } = from;
+      return { ...base, values: Object.fromEntries(Object.entries(base.values).map(([key, value]) => [key, value === values[key] ? (under[key] ?? value) : value])) };
     },
     toSave: (cueId, fields) => {
       const own = practising ? stored(cueId) : undefined;
