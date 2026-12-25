@@ -1418,8 +1418,8 @@ async function boot(): Promise<void> {
   const unreportedRun = new Set<string>();
   /** Graphics shown late without their entrance in the last minute: the page's panel names them. */
   const lateNotes = new Map<string, { ms: number; until: number }>();
-  /** Graphics released late and still hidden: they stay `late` in the report until they show, because
-   *  a page may keep its light green over a `placing` wait (#4447). */
+  /** Graphics released late: they stay `late` in the report until they show and
+   *  their queue has run, because a page may keep its light green over a `placing` wait (#4447). */
   const releasedLate = new Set<string>();
   const heldCount = () => {
     let n = 0;
@@ -1542,7 +1542,6 @@ async function boot(): Promise<void> {
       }
     } finally {
       bootHidden.delete(graphic);
-      releasedLate.delete(graphic);
       flagWithoutFrame.delete(graphic);
       stage.hide(graphic, false);
       // While the whole stage is still off air for the boot, the reveal counts it (`revealBoot`).
@@ -1733,6 +1732,9 @@ async function boot(): Promise<void> {
   const runHeld = (): RunReport => {
     const now = Date.now();
     const h: Record<string, HeldEntry> = {};
+    releasedLate.forEach((graphic) => {
+      if (!bootHidden.has(graphic) && stage.waitingFor(graphic) === null) releasedLate.delete(graphic);
+    });
     const unsettledKind = (graphic: string) => (releasedLate.has(graphic) ? 'late' : 'placing');
     holds.forEach((hold, graphic) => {
       h[graphic] = [hold.from, heldLate(hold.rows, now) ? 'late' : 'loading'];
