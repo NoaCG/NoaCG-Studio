@@ -85,38 +85,47 @@ Everything below is a derived choice.
 
 ## Rules on air (phase B)
 
-- **R15, a pass is for a rehearsal or for air, never both.** Which one is fixed at the ask, by whether the
-  production is published then, and kept in `agent_passes.air`. A pass ends for good when that stops being
-  true: a rehearsal's at Publish (R5), one for air when the production is unpublished. So a yes given
-  while nothing could reach air never becomes a yes on air. Publishing a published show again, by hand or
-  by itself, ends nothing. This replaces R5's refusal of a published production.
-- **R16, all three say which they mean.** The page (look, Allow), the agent (ask, press) and the pass must
-  agree on `air`, or the database refuses. A page or a command from before phase B cannot say it, so
-  it is treated as meaning a rehearsal: an old page never sees, allows or answers a pass for air, an
-  old command cannot ask for one or press with it, and a press read off a rehearsal never runs on air. The
-  page also refuses a press when what it shows is not what the pass is for.
+- **R15, a pass is for a rehearsal or for one publication.** Which is fixed at the ask, by whether the
+  production is published then: `agent_passes.publication` holds that publication's `control_shows.created_at`,
+  or nothing. A pass ends for good once that differs: a rehearsal's at Publish (R5), one for air when the production is
+  unpublished, also when it was published again before anybody looked. So a yes given while nothing could
+  reach air never becomes a yes on air. Publishing a published show again, by hand or by itself, keeps the
+  row and ends nothing. This replaces R5's refusal of a published production.
+- **R16, all three say which they mean.** For air there are functions of their own to ask, press, look and allow. Those
+  of phase A mean a rehearsal and refuse or hide a pass for air, so a page, a command or a server from before phase
+  B never sees, allows or presses one. The agent asks for air in so many words (`noacg operate ask --on-air`),
+  and each press carries what the agent last read the pass to be. A command that does not say it knows of air is
+  told to update, never that it rehearses. A practice page never answers a pass for air.
 - **R17, the risks are read at Allow.** The line says that the show is published, that the agent takes, changes
   and removes graphics on air without asking each time, that it can make mistakes, and that this page must
   stay open. The button says "Allow on air". While the pass lasts the line says "on air" beside Stop, on
   every view of the production page.
-- **R18, graphics only, by the page's own verbs.** R6 holds unchanged: an agent's press leaves through the same
-  one sender as the operator's buttons (`graphicVerbs.ts`), so the numbered road, refusal of an overtaken press,
-  timed cues, scene layers, place and size, and what the outputs lack all count as for a person. It never
-  uses the dispatch that reaches Bridge, OBS, vMix, CasparCG, OGraf servers or a device.
+- **R18, graphics only, by the page's own verbs.** R6 holds: an agent's press leaves through the same one sender
+  as the operator's buttons (`graphicVerbs.ts`), so the numbered road, refusal of an overtaken press, timed cues, scene
+  layers, place and size, and what the outputs lack all count as for a person. It never uses the dispatch that
+  reaches Bridge, OBS, vMix, CasparCG, OGraf servers or a device.
 - **R19, the page must know what is on air.** Until it has read the log and joined it, and whenever that link is
-  down, every press but `out` and `all-out` is refused, and what the agent reads says that the list may be old.
-  It also says when no output reports that it could show a graphic.
+  down, every press but `out` and `all-out` is refused, and what the agent reads says that the list may be old. `out` then
+  goes to the cue's graphic whatever the page believes is up. The agent also reads when no output reports that
+  could show a graphic.
 - **R20, an agent's press does not linger.** A person's press is sent until it lands, with "still sending" and
-  Stop sending beside it. An agent's is given up 8 seconds after the page had it, and at once when Stop is
-  pressed, the pass ends or the page closes; what had not left never leaves. A copy already on its way can still
-  land, so the answer is then `unknown`. Only the agent's own press ends: never a person's. Shared values that a
-  button moves follow their event as they do for a person (R6, and fix-2617 R8a).
-- **R21, all out.** Takes off every graphic this page or the server's record says is up, except those of OBS scenes,
-  each by its own Out. It does not stop a person's presses, folders or clips.
-- **R22, one page answers, and it is a production page.** R11 holds. The page counts only while it is signed in and
-  is the full production page: the Live dock, the control links and the output pages never answer and never show Allow.
-- **R23, two at once.** A press by a person and one by an agent on the same page go in the order they were made. From
-  another page, the server's order decides, and the one it refuses as overtaken is told so.
+  Stop sending beside it. An agent's is given up 8 seconds after the page asked for it, and at once when Stop is
+  pressed here, the page closes or it hears that the pass ended; a Stop made elsewhere therefore holds within
+  those 8 seconds. What had not left never leaves, shared values that a button moves included: none is queued after that, and one
+  still waiting is taken out. A copy already on its way can still land, so the answer is then `unknown`. Only the agent's own
+  press ends, never a person's. PROGRAM on this page moves when the server's row comes back, never ahead of it, so one given up
+  leaves no picture that is not on air.
+- **R21, all out.** Takes off what the page's own All out would (`allOutTargets`: what this page or the server's record says
+  is up, and when neither knows, every graphic without a record), except those of OBS scenes, each by its own Out. It
+  stops no folder and no clip. It never answers that nothing was up while the page has not read it.
+- **R22, the page where Allow was pressed.** On air R11's take-over does not hold: only that tab answers, through a
+  reload too. Any other full production page shows the line with Stop. When the tab is gone the agent is refused `no-page`, and
+  a person stops it and allows it again where they are. The Live dock, control links and outputs show nothing of it.
+- **R23, two at once.** While a press of a person on that page, or a folder, is still being sent, an agent's press waits up to 2
+  seconds and is then refused, except all-out: on a slow link it would end the person's press and then be given up itself. `next` and a
+  graphic's controls are refused when somebody else has moved that graphic (Take, Next, a control, Out) since the agent read
+  it, so two people never turn two pages where one was meant. Between pages the server's order decides, and the press it
+  refuses as overtaken is told so.
 - **R24, the record says on air.** The list and its download say which passes were for air.
 
 A show on air when phase B deploys changes nothing until somebody asks and a person presses "Allow on air".
@@ -147,11 +156,10 @@ The page may not call a function that production does not have yet (`scripts/sur
 lands twice: first the tables, functions and the server route (0182), which no page uses; then the page
 and the command, with 0184, which puts the page's functions on the live surface.
 
-Phase B lands twice the same way. First the database: `agent_passes.air`, the bodies of the functions that judge
-a pass, and a form of `ask`, `press`, `look` and `allow` that takes `p_air`; the forms without it stay and mean a
-rehearsal. No page or route calls the new forms yet. Once production has them, the route, the page and the
-command. Going back is the page's and the route's previous build: with them no pass for air can be asked for,
-allowed or answered, and an open one ends after 15 minutes without its page.
+Phase B lands twice too. First the database: `agent_passes.publication`, the functions that judge a pass, and those for air
+(`agent_air_ask`, `_press`, `_look`, `_allow`). They are on the live surface since 0184, so the file waits for a quiet
+moment. Once production has it, the route, the page and the command. Going back is the previous build of the site: its
+route presses with phase A's function, which refuses a pass for air at once.
 
 ## Preserved behaviour
 
@@ -207,9 +215,9 @@ The existing panel, production and configured suites pass unchanged. A page with
 
 ### AC-8: Nobody is let on air without reading that it is on air
 
-Database: a published production asked for without `p_air` is refused; its ask is not seen or allowed by a page that
-does not say `p_air`; a rehearsal's pass ends at publishing and one for air at unpublishing; a press that
-means the other is refused. Page: "Allow on air" with the risks, and Stop in view on every view of the page.
+Database: phase A's functions refuse a published production and neither show, allow nor press a pass for air; a rehearsal's pass
+ends at publishing and one for air at unpublishing, also when it was published again at once; a page other than the
+one Allow was pressed on gets no press. Page: "Allow on air" with the risks, and Stop in view on every view of the page.
 
 ### AC-9: A published show by command
 
@@ -219,12 +227,13 @@ it as on air. Clips and device cues are refused by name.
 
 ### AC-10: What goes wrong on air
 
-- Stop pressed while an agent's Take is being resent over a dead link: nothing of it lands when the link is back, and
-  a person's own press made meanwhile still does.
-- The page's link is lost: Take is refused, and the command says why. The page closes: `no-page`.
-- Two production pages: one answers, Stop on the other ends it, and a press runs once.
-- A person takes the same graphic at the same time: one order for every page, no graphic up twice, an honest answer.
-- Unpublished during a pass: it ends.
+- Stop pressed while an agent's Take, or its control that moves a shared value, is being resent over a dead link: nothing of it
+  lands when the link is back, PROGRAM never showed it, and a person's own press made meanwhile still lands.
+- A person's Take still being sent: the agent's press on that graphic is refused, and the Take lands.
+- The page's link is lost: Take is refused, and the command says why. The page closes: `no-page`, and another open page does not carry on.
+- Stop on another page ends it. A press runs once.
+- A person presses Next between the agent's look and its Next: the agent's is refused.
+- Unpublished during a pass: it ends, and publishing again does not bring it back.
 
 ### AC-11: A fresh agent on a published test show
 
@@ -232,6 +241,11 @@ An agent that knows only the shipped guide runs a published test show of at leas
 local copy. Every press is what was asked; it says rightly what is on air; Stop holds. Before the page part lands.
 
 ## Phase notes
+
+Second opinion on the rules on air before building, 25 December 2026: agree with corrections. Taken in: shared values
+end with the press (R20), no take-over (R22), a person's press still being sent (R23), the publication itself (R15), PROGRAM
+after the row (R20), out and all out on an unread page (R19, R21), reading (R16), functions of their own, times counted from
+the ask for a press (R20), and a graphic somebody moved since (R23).
 
 Second opinion on these rules before building, 24 December 2026: agree with corrections. Taken in: ending
 at the Publish click (R5), a way of its own to the verbs (R6), typing (R7), confirmations (R9), the holder
