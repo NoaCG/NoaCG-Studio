@@ -1,43 +1,20 @@
-# Agent test for NoaCG Creator
+# NoaCG Creator
 
-Phase 1 of [NoaCG Creator](../docs/work-specs/creator/spec.md): a program without an interface that
-checks whether Claude Code, Codex and Antigravity can make and change a NoaCG graphic in a lasting
-conversation. Each runs as the person's own installed and signed-in program.
+A desktop window for making broadcast graphics with your own Claude Code, Codex or Antigravity. What it
+is for and what it must do: [the spec](../docs/work-specs/creator/spec.md). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
 npm ci --omit=optional   # without the copies of the agents that the adapters bring
-node src/main.mjs check  # finds the agents and starts each one, sends no message
-node src/main.mjs run    # the whole test, uses your subscriptions, asks first
+npm run window           # opens it
 npm test                 # against a stand-in agent, no account and no browser
+npm run test:window      # the whole window with a stand-in agent
 npm run test:stranger    # what a folder from somebody else may start, with the real programs
 npm run test:programs    # the real Claude Code and Codex programs with a pretend model, no account
 ```
 
-`run` sends about 10 messages to each agent, 13 at most. It never passes on an API key, and it stops
-before the first message when an agent says that it is not signed in with a subscription. The files,
-`result.html` and `receipt.json` end up in `NoaCG agent test` in the home folder. The receipt holds
-no account names, but look at it before you pass it on.
-
-## How it works
-
-| File | What it does |
-| --- | --- |
-| `src/agents.mjs` | Finds the person's own agent programs, checks versions, cleans the environment |
-| `src/session.mjs` | One conversation over ACP, with a named state for every way it can end |
-| `src/policy.mjs` | What an agent may do without a question |
-| `src/pictures.mjs` | Whether a picture reached the agent, and what it changed after seeing one |
-| `src/ask.mjs` | Shows a question to the person, with everything the agent told about it |
-| `src/trial.mjs` | The steps and what must be true after each |
-| `src/check.mjs`, `src/files.mjs` | The program's own checks of the files, never the agent's word |
-
-The rule: edits inside the project and NoaCG tools on places inside the project go ahead. Links are
-followed first, and dot folders such as `.claude` do not count as inside. Everything else is a
-question, `noacg save` and `noacg pack` too, because they can send work to a library. While a graphic
-is made, the person at the computer answers in the window. In the later steps the test answers.
-
 ## The window
 
-`npm run window` opens it, on Electron: the chat on the left, the graphic on a large picture, its fields
+It runs on Electron: the chat on the left, the graphic on a large picture, its fields
 below. `app/start.mjs` is the program, `app/ui/` the page. The page has no access to files or programs:
 it draws what the program sends and asks for the few actions that `start.mjs` lists.
 
@@ -50,7 +27,8 @@ It needs `embedIn` of `startPreview` and `noacg picture`, which no released `@no
 this repository over it, as `.github/workflows/creator.yml` does.
 
 `node scripts/package-window.mjs <folder>` makes a folder for Windows with the window and everything it
-needs except the agents.
+needs except the agents. `scripts/package-installer.mjs` makes the installer from it, and
+`.github/workflows/release-creator.yml` tries that on Windows and publishes it when it is started by hand.
 
 | File | What it does |
 | --- | --- |
@@ -67,7 +45,9 @@ needs except the agents.
 | `src/part.mjs`, `src/part-hook.mjs` | Gets Anthropic's own part for Claude Code from npm when a person asks for it, and shows it to the adapter |
 | `src/looks.mjs` | Which graphic the agent saw a picture of |
 | `src/programs.mjs` | Ends every program that an agent left running |
-| `src/brought.mjs` | The settings in a project's folder that would start programs with an agent |
+| `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git |
+| `src/newer.mjs` | Whether a newer version is out, or this one was withdrawn |
+| `app/watch.mjs` | Ends a graphic that never answers again |
 | `src/studio.mjs` | Plans a save to Studio and adds exactly what was shown |
 | `src/stage.mjs` | The previews of a project's graphics |
 | `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
@@ -114,7 +94,7 @@ where the cursor is, and sends nothing. Windows does this with Microsoft's own o
   change. The session sets the asking mode then, and the window says that this agent has no Auto here.
 - A project's folder can hold programs for an agent to start: hooks, tool servers, plugins. Claude Code
   gets the person's own settings only, and Codex hears that the folder is not trusted. Antigravity has no
-  such choice, so the person is asked first. `npm run test:stranger` tries it with the real programs. Inside
+  such choice, so the person is asked first. The same goes for Git's settings, which an agent uses by looking. `npm run test:stranger` tries it with the real programs. Inside
   another agent's session those programs leave out hooks, so the test makes a clean environment.
 - The graphic and its fields load again when files change, in any order. `app/frames.mjs` puts the graphic
   back on air when it was on air before.
@@ -131,6 +111,40 @@ where the cursor is, and sends nothing. Windows does this with Microsoft's own o
 - Claude Code reports its sign-in a moment after the start.
 - `noacg validate` also renews the generated parts of a package, so two moments are compared by
   validated copies.
+
+- The previews differ only in their port, so all graphics would share one process. `app/watch.mjs` asks for one each.
+
+## The agent test
+
+A program without an interface that checks whether Claude Code, Codex and Antigravity can make and
+change a graphic in a lasting conversation.
+
+```sh
+node src/main.mjs check  # finds the agents and starts each one, sends no message
+node src/main.mjs run    # the whole test, uses your subscriptions, asks first
+```
+
+`run` sends about 10 messages to each agent, 13 at most. It never passes on an API key, and it stops
+before the first message when an agent says that it is not signed in with a subscription. The files,
+`result.html` and `receipt.json` end up in `NoaCG agent test` in the home folder. The receipt holds
+no account names, but look at it before you pass it on.
+
+### How it works
+
+| File | What it does |
+| --- | --- |
+| `src/agents.mjs` | Finds the person's own agent programs, checks versions, cleans the environment |
+| `src/session.mjs` | One conversation over ACP, with a named state for every way it can end |
+| `src/policy.mjs` | What an agent may do without a question |
+| `src/pictures.mjs` | Whether a picture reached the agent, and what it changed after seeing one |
+| `src/ask.mjs` | Shows a question to the person, with everything the agent told about it |
+| `src/trial.mjs` | The steps and what must be true after each |
+| `src/check.mjs`, `src/files.mjs` | The program's own checks of the files, never the agent's word |
+
+The rule: edits inside the project and NoaCG tools on places inside the project go ahead. Links are
+followed first, and dot folders such as `.claude` do not count as inside. Everything else is a
+question, `noacg save` and `noacg pack` too, because they can send work to a library. While a graphic
+is made, the person at the computer answers in the window. In the later steps the test answers.
 
 `node scripts/package-windows.mjs <folder>` makes a folder with the agent test for Windows that needs nothing installed
 except the agents.

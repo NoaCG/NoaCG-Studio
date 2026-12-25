@@ -556,8 +556,13 @@ export class Own {
     const one = this.#old?.find((old) => old.id === id);
     if (!one) throw new Error('This project is not there any more.');
     if (this.#busy) return;
-    this.#work(`Opening ${one.name}`);
-    try { await this.#fromEarlier(one); } finally { this.#work(null); }
+    await this.during(`Opening ${one.name}`, () => this.#fromEarlier(one));
+  }
+
+  /** Says above the page what takes a while. */
+  async during(text, work) {
+    this.#work(text);
+    try { return await work(); } finally { this.#work(null); }
   }
 
   async #fromEarlier({ id, file }) {

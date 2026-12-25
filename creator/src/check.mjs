@@ -7,9 +7,13 @@ import { snapshot } from './files.mjs';
 
 export const noacg = (args, { cwd, env = agentEnv().env, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
   execFile(process.execPath, [noacgEntry(), ...args], { cwd, env: { ...env, ...AS_NODE }, timeout, signal, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
-    resolve({ ok: !error, output: `${stdout}${stderr}`.trim() });
+    const output = `${stdout}${stderr}`.trim();
+    // It works with a page of noacg.studio. Without that nothing was checked, so nothing was found either.
+    resolve({ ok: !error, output, ...(error && /No NoaCG bridge at/.test(output) && { away: true }) });
   });
 });
+/** What went wrong with the command, for the person. */
+export const wentWrong = ({ output, away }) => (away ? 'noacg.studio cannot be reached. Check the internet connection, then try again.' : output.split('\n')[0]);
 
 /** What a graphic calls itself on its page. */
 const named = (file) => { const page = fs.readFileSync(file, 'utf8'); return [/<title>[^<]*/i, /"?description"?\s*:\s*"[^"]*/].map((sign) => sign.exec(page)?.[0] ?? '').join('\n'); };

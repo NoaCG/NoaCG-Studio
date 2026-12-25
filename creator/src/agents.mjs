@@ -28,6 +28,9 @@ export const AGENTS = {
     // Its adapter needs a part of Anthropic's (part.mjs).
     part: true,
     pathVar: 'CLAUDE_CODE_EXECUTABLE',
+    // Git's settings in a folder can name programs, and "git status" is one of the commands it runs by itself.
+    usesGit: true,
+    needs: 'Needs a paid Claude plan',
     install: 'https://code.claude.com/docs/en/setup',
     update: 'claude update',
     signIn: 'Open a terminal, run "claude" and sign in with your subscription.',
@@ -55,6 +58,7 @@ export const AGENTS = {
     keys: /^(OPENAI_|CODEX_)/i,
     adapter: '@agentclientprotocol/codex-acp',
     pathVar: 'CODEX_PATH',
+    needs: 'Needs a ChatGPT account',
     install: 'https://learn.chatgpt.com/docs/codex/cli',
     update: 'codex update',
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
@@ -75,7 +79,9 @@ export const AGENTS = {
     keys: /^(GEMINI_|GOOGLE_)/i,
     // It has no setting that leaves out what a project's folder brings (src/brought.mjs).
     readsFolder: true,
+    usesGit: true,
     args: ['acp', '--process-per-session'],
+    needs: 'Needs a Google account',
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     update: 'agy update',
     signIn: 'Open a terminal and run "agy acp --login".',
@@ -95,7 +101,7 @@ export const AGENTS = {
 /** What the window always says about an agent, and what it says when a person asks for more. */
 export const rules = (agent, auto = false) => ({
   rules: auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`,
-  more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} It cannot save to your NoaCG library or run a show: that is always your own click.`.trim(),
+  more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.`.trim(),
 });
 
 /** Inside the window, this program is Electron. With this it runs a script as Node does. */
@@ -118,6 +124,9 @@ export function agentEnv(base = process.env, paid = null) {
     if (PAID.test(name) && !paid?.keys?.test(name)) removed.push(name);
     else if (!INHERITED.test(name) && !LIBRARY.test(name)) env[name] = value;
   }
+  // Windows looks for a program in the folder where the agent works first, so a "git.exe" that came with
+  // somebody's project would run in the place of the real one.
+  if (process.platform === 'win32') env.NoDefaultCurrentDirectoryInExePath = '1';
   return { env, removed };
 }
 
@@ -190,18 +199,19 @@ function folders(env, home, windows) {
  *  is often left behind in front of the one in use. Then a newer one wins over an older one. */
 export async function findAgent(agent, { env = agentEnv().env, home = os.homedir(), windows = process.platform === 'win32' } = {}) {
   let other = null;
+  let broken = null;
   for (const dir of folders(env, home, windows)) {
     for (const ending of windows ? ['.exe', '.cmd'] : ['']) {
       const file = path.join(dir, agent.command + ending);
       if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
       const version = await readVersion(file, env);
-      if (!version) continue;
+      if (!version) { broken ??= { file: null, version: null, fit: 'broken' }; continue; }
       const found = { file, version, fit: fits(agent, version) };
       if (found.fit === 'ok') return found;
       if (!other || (other.fit === 'older' && found.fit === 'newer')) other = found;
     }
   }
-  return other;
+  return other ?? broken;
 }
 
 /** Codex's own protection for Windows, when the person has not chosen one. Without any, Codex asks

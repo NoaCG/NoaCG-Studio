@@ -565,3 +565,28 @@ Three versions and upright video worked. The repairs after it:
   an agent can save the same picture when it is asked.
 - `window-agents.mjs ... short` tries the newest parts and Stop in about 20 minutes. The whole round stays for before a
   release.
+
+### Before the first release (night to 26 December)
+
+- **One spreadsheet for all values of a graphic.** Two rounds in which an agent made and filled the table ended in two
+  different shapes. Now the window makes it. A graphic with seven values or more, or with a list, has "Fill in a
+  spreadsheet" under its picture: an Excel file with one row for each player, team or place, in the same shape that NoaCG
+  Studio's control page writes, so the same file works there with "Connect data". Save it, press "Refresh". A brought file
+  or Google Sheet in that shape finds its graphic by itself. The agent only names the fields so that they make good rows.
+- **The first screen** says that Creator works with an agent of your own, and what each one needs: a paid Claude plan, a
+  ChatGPT account or a Google account.
+- **A strange folder.** Git's settings in a folder can name programs, and "git status" starts some of them. Claude Code runs
+  it without a question. The person is asked before an agent starts in such a folder. The settings of an ordinary clone
+  are known, and anything else counts, so a new kind of setting is asked about too.
+- **A large folder.** Undo keeps a copy of everything, so a folder over 1 GB or 20,000 files is refused before a copy is made.
+- **A graphic that hangs.** All previews shared one process, so one endless loop stopped every picture until a restart. Each
+  has its own process now. One that does not answer four times in a row is ended, stands as "Cannot be shown", and is back
+  when its files change.
+- **No internet.** The check needs noacg.studio. Without it the window said that a fault was found. Now it says that the
+  graphic is not checked yet, and tries again every minute.
+- **The library.** The words said that saving is always the person's own click. The NoaCG tool that an agent gets here is not
+  signed in, but in Auto an agent can start another copy of it. The words say only what is true now.
+- **A layout that falls apart when a graphic is shown again.** The graphics' own runtime clears every "style" attribute
+  inside a graphic when it is put back on air after a reload. An agent had placed a whole bracket with them, and the check
+  found nothing. The agents are told to use the stylesheet. The repair of the runtime and the check are shared work.
+- Known: an agent's Git repository or hooks in a deeper folder than a graphic's own are not looked at.

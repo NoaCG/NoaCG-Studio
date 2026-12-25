@@ -29,6 +29,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - Everything a graphic needs belongs in this folder. Working files belong in the computer's temporary folder, nowhere else.
 - Take the time that good work needs. Before you hand over something new, judge it as the art director of the show would: on air at full size, half way in, half way out, in every state, with very short and very long texts, and from a sofa: the smallest words on it must still be easy to read. Correct what you would not put on air, and look again.
+- Place and size things in the stylesheet, never with a "style" attribute in the page. A graphic that is shown again after a reload loses those.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
 - The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Add to Studio" in this window. The noacg command is not signed in here on purpose, so do not try to.
 - The way to air, when the person needs it: "Add to Studio" at the top of this window, sign in, name the production, then "Open ... in Studio" and "Publish" there. A click on the playout status at the top of the production shows its "Browser source" link, for a Browser source in OBS or a Web Browser input in vMix, as large as the picture of the program there, above the camera. There "Take" shows a graphic, "Update" sends changed texts and "Out" removes it. A graphic changed here is updated with "Add to Studio" too. In a production that is published already this window changes nothing: there the changed graphic can only be added again as a new one beside the old, and published again. You cannot see NoaCG Studio, so promise no more about it. Upright graphics go to a production of their own, beside the one with the wide graphics.
@@ -390,8 +391,8 @@ export class Conversation {
       // An agent that stopped at a no can look in the next message at what it changed in this one.
       else if (this.#notSeen(graphic) && !differs(inside(this.#left), inside(now)) && this.#looks.at(graphic, all, true) === 'after') this.#tell(done, { looks: { ...done.looks, [graphic]: 'after' } });
       if (!unchecked.includes(graphic) && !changed) continue;
-      const { ok, output } = await this.validate(folder);
-      this.#tell(done, { checks: [...done.checks, { graphic, ok, ...(!ok && { output: output.slice(-4000) }) }] });
+      const { ok, output, away } = await this.validate(folder);
+      this.#tell(done, { checks: [...done.checks, { graphic, ok, ...(away && { away }), ...(!ok && !away && { output: output.slice(-4000) }) }] });
     }
     this.#left = touched(this.project);
     // In what order it happened, to find out why when one of these is wrong.

@@ -113,6 +113,20 @@ test('an edit that was undone before its check is checked when it comes back', a
   assert.deepEqual([undo, redo], ['Text: Anna', null]);
 });
 
+test('without the internet nothing is said against a graphic, and it is checked as soon as that is possible', async () => {
+  let away = true;
+  const { validate } = make();
+  await open({ againAfter: 40, validate: async (folder) => (away ? { ok: false, away, output: 'No NoaCG bridge at https://noacg.studio/bridge' } : validate(folder)) });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await wait(300);
+  assert.match((await bench.view()).notice, /cannot be reached, so this graphic is not checked yet/);
+  assert.deepEqual((await bench.projects.list())[0].unchecked, ['strap']);
+  away = false;
+  for (let left = 60; left && !checked.length; left -= 1) await wait(50);
+  await bench.settled();
+  assert.deepEqual([checked, (await bench.view()).notice, (await bench.projects.list())[0].unchecked], [['strap'], null, []]);
+});
+
 test('undo does not take back what another program did without saying so', async () => {
   await open();
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });

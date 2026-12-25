@@ -1,11 +1,12 @@
 // The rules that decide what an agent may do alone, and the measurements the result rests on.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
-import { brought } from '../src/brought.mjs';
+import { brought, broughtForGit } from '../src/brought.mjs';
 import { noacg } from '../src/check.mjs';
 import { onlyLabel } from '../src/files.mjs';
 import { warning } from '../src/trouble.mjs';
@@ -315,6 +316,36 @@ test('what a folder would start with an agent is named, up to the top of its rep
   assert.equal(brought(inner).mark, second.mark);
   fs.writeFileSync(plugin, 'other');
   assert.notEqual(brought(inner).mark, second.mark);
+});
+
+test('settings of Git that can start a program are named, and those of an ordinary clone are not', () => {
+  const top = fs.mkdtempSync(path.join(fs.realpathSync.native(root), 'cloned '));
+  const inner = path.join(top, 'evening');
+  const graphic = path.join(inner, 'strap');
+  fs.mkdirSync(graphic, { recursive: true });
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+  git(top, 'init', '-q');
+  git(top, 'remote', 'add', 'origin', 'https://example.org/x.git');
+  git(top, 'config', 'user.name', 'A Person');
+  git(top, 'config', 'branch.main.remote', 'origin');
+  assert.equal(broughtForGit(inner), null);
+  const config = path.join(top, '.git', 'config');
+  const plain = fs.readFileSync(config, 'utf8');
+  for (const line of ['[core]\n\tfsmonitor = x', '[core] fsmonitor = x', '[filter "a"]\n\tclean = x', '[include]\n\tpath = /x', '[diff]\n\texternal = x', '[core]\n\thooksPath = x']) {
+    fs.writeFileSync(config, `${plain}${line}\n`);
+    assert.deepEqual(broughtForGit(inner)?.files, [config], line);
+  }
+  fs.writeFileSync(config, plain);
+  const hook = path.join(top, '.git', 'hooks', 'post-index-change');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, 'x');
+  assert.deepEqual(broughtForGit(inner).files, [hook]);
+  fs.rmSync(hook);
+  // A graphic with a repository of its own, whose settings are somewhere else.
+  git(graphic, 'init', '-q', '--separate-git-dir', path.join(top, 'elsewhere'));
+  assert.equal(broughtForGit(inner), null);
+  git(graphic, 'config', 'core.pager', 'x');
+  assert.deepEqual(broughtForGit(inner).files, [path.join(top, 'elsewhere', 'config')]);
 });
 
 test('pictures that all have one name are told apart by their folders', () => {

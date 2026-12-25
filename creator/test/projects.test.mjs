@@ -359,6 +359,27 @@ test('a folder that holds more than a project is refused', async () => {
   assert.equal((await projects.adopt(project)).name, 'Campus News');
 });
 
+test('a folder that is too large is refused before anything of it is copied', async () => {
+  const projects = places();
+  const large = path.join(root, 'recordings');
+  fs.mkdirSync(path.join(large, 'evening'), { recursive: true });
+  // It takes no room on the disk.
+  fs.writeFileSync(path.join(large, 'evening', 'take.mov'), '');
+  fs.truncateSync(path.join(large, 'evening', 'take.mov'), 1024 ** 3 + 1);
+  await assert.rejects(projects.adopt(large), /too large/);
+  assert.deepEqual(await projects.list(), []);
+});
+
+test('a first look that fails leaves no copies', async (t) => {
+  const projects = places();
+  const { id, folder } = await projects.create('Cut short');
+  fs.writeFileSync(path.join(folder, 'a.html'), 'a');
+  const store = path.join(projects.data, id, 'history');
+  t.mock.method(History, 'open', async () => { fs.mkdirSync(path.join(store, 'objects'), { recursive: true }); throw new Error('The disk is full'); });
+  await assert.rejects(projects.open(id), /full/);
+  assert.equal(fs.existsSync(store), false);
+});
+
 test('names for folders work on every system', () => {
   assert.deepEqual(['CON', 'aux.txt', '  ..', 'Näytös 5/12', 'a.', '???'].map(folderName), ['CON project', 'aux.txt project', 'Untitled', 'Näytös 5 12', 'a', 'Untitled']);
 });

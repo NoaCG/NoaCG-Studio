@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { rules } from './agents.mjs';
-import { brought } from './brought.mjs';
+import { brought, broughtForGit } from './brought.mjs';
 import { graphicsIn } from './check.mjs';
 import { Conversation, graphicsWith, waitsIn } from './conversation.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
@@ -18,6 +18,8 @@ import { versionsOf } from './versions.mjs';
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
 const TYPEFACES = ['Anton', 'Archivo', 'Bebas Neue', 'Big Shoulders', 'DM Sans', 'IBM Plex Sans', 'Inter', 'JetBrains Mono', 'Libre Franklin', 'Manrope', 'Oswald', 'Outfit', 'Playfair Display', 'Saira', 'Sora', 'Source Serif 4', 'Space Grotesk'];
 const CHECK_AFTER = 1500;
+const AGAIN_AFTER = 60_000;
+const AWAY = 'noacg.studio cannot be reached, so this graphic is not checked yet. Creator tries again every minute.';
 
 /** The picture follows what an agent writes within this time. */
 const LOOK_AFTER = 150;
@@ -85,7 +87,7 @@ export class Workbench {
         const autoMissing = this.#choices.auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
         const key = Boolean(this.#choices.keys[one.id]) && (one.hasKey || signedIn === 'key');
-        return { ...one, signedIn, key, autoMissing, ...rules(this.#about(one.id), this.#choices.auto && !autoMissing) };
+        return { ...one, needs: this.#about(one.id).needs, signedIn, key, autoMissing, ...rules(this.#about(one.id), this.#choices.auto && !autoMissing) };
       }),
       agent: this.#agent,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
@@ -208,12 +210,17 @@ export class Workbench {
 
   /** What the project's folder would start with this agent, when the person did not agree to it yet. */
   #brought(project, agent) {
-    const own = agent.readsFolder ? brought(project.folder) : null;
-    if (!own || project.agreed?.includes(own.mark)) return null;
-    const named = own.files.slice(0, 5).map((file) => path.relative(project.folder, file)).join('\n');
+    const own = [
+      agent.readsFolder && { ...brought(project.folder), what: `settings for ${agent.name}. They can run programs on this computer as soon as it starts` },
+      agent.usesGit && { ...broughtForGit(project.folder), what: `settings for Git. They can run programs on this computer when ${agent.name} looks at the folder` },
+    ].filter((one) => one?.mark && !project.agreed?.includes(one.mark));
+    if (!own.length) return null;
     return {
-      text: `This folder brings its own settings for ${agent.name}. They can run programs on this computer as soon as it starts. Go on only when you know who made them.\n${named}${own.files.length > 5 ? `\nand ${own.files.length - 5} more` : ''}`,
-      accept: () => this.rememberFor(project.id, { agreed: [...project.agreed ?? [], own.mark].slice(-20) }),
+      text: own.map(({ files, what }) => {
+        const named = files.slice(0, 5).map((file) => path.relative(project.folder, file)).join('\n');
+        return `This folder brings its own ${what}. Go on only when you know who made them.\n${named}${files.length > 5 ? `\nand ${files.length - 5} more` : ''}`;
+      }).join('\n\n'),
+      accept: () => this.rememberFor(project.id, { agreed: [...project.agreed ?? [], ...own.map(({ mark }) => mark)].slice(-20) }),
     };
   }
 
@@ -242,7 +249,9 @@ export class Workbench {
   #usable(id) { return this.#agents.find((agent) => agent.id === id && !agent.problem)?.id ?? null; }
 
   async create(name) { return this.open((await this.projects.create(name)).id); }
-  async adopt(folder) { return this.open((await this.projects.adopt(folder)).id); }
+  async adopt(folder) {
+    return this.own.during(`Opening ${path.basename(folder)}`, async () => this.open((await this.projects.adopt(folder)).id));
+  }
 
   /** Projects are opened and closed one after another: two at once would write one undo history. */
   #through(work) {
@@ -531,7 +540,7 @@ export class Workbench {
       if (talk.entries.slice(-2).some(({ kind }) => kind === 'sign-in')) this.#knowSignedIn(agent.id, false);
       // The agent never got it, so it stays beside the message.
       if (last === 'person' && material) this.own.giveBack(material, project.id);
-      for (const { graphic } of checks) open.owed.delete(graphic);
+      for (const { graphic, away } of checks) open.owed[away ? 'add' : 'delete'](graphic);
       await this.#follow(open);
       // The message is through, so a trouble in keeping these is told and does not bring it back.
       try {
@@ -708,12 +717,12 @@ export class Workbench {
   }
 
   /** The generated half of a graphic follows an edit by hand a moment later, as a part of that step. */
-  #planCheck(open) {
+  #planCheck(open, after = this.checkAfter ?? CHECK_AFTER) {
     // Without anybody there it comes when the project is opened again.
     if (this.#open !== open || open.leaving) return;
     const stop = new AbortController();
     const wait = new Promise((resolve) => {
-      const timer = setTimeout(resolve, this.checkAfter ?? CHECK_AFTER);
+      const timer = setTimeout(resolve, after);
       stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); });
     });
     const done = wait.then(() => (stop.signal.aborted ? null : this.#next(async ({ history }) => {
@@ -723,6 +732,12 @@ export class Workbench {
         if (!this.graphics.some((one) => one.name === graphic)) { open.owed.delete(graphic); await this.#keepOwed(open); continue; }
         const { result } = await history.turn({ label: 'Check', by: 'person', amend: true }, () => this.validate(this.#folder(graphic), stop.signal));
         if (stop.signal.aborted) return;
+        if (result.away) {
+          this.#say(AWAY);
+          // It is no fault of the graphic, and nobody has to do anything for it.
+          return void this.#planCheck(open, this.againAfter ?? AGAIN_AFTER);
+        }
+        if (open.notice === AWAY) this.#say(null);
         open.owed.delete(graphic);
         await this.#keepOwed(open);
         if (!result.ok) this.#say([open.notice, `The check found something in ${graphic}. Ask the agent to look at it.`].filter(Boolean).join(' '));

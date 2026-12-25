@@ -52,7 +52,7 @@ async function drawData(graphic) {
   const quiet = (text, onclick, ...before) => make('button', { type: 'button', class: 'quiet', onclick }, ...before, text);
   const table = tables.length > 0 && make('select', { ariaLabel: 'Spreadsheet', onchange: () => choose('follow', name, table.value || null) },
     make('option', { value: '' }, 'No spreadsheet'), tables.map((one) => make('option', { value: one.name, selected: one.name === now?.table }, one.label)));
-  const row = now?.rows.length > 0 && make('select', { ariaLabel: 'Row', onchange: () => choose('row', name, Number(row.value)) },
+  const row = now?.rows?.length > 0 && make('select', { ariaLabel: 'Row', onchange: () => choose('row', name, Number(row.value)) },
     !now.rows.some((one) => one.now) && make('option', { value: '', disabled: true, selected: true }, 'Choose a row'),
     now.rows.map((one) => make('option', { value: String(one.place), selected: one.now }, one.label)));
   const used = tables.find((one) => one.name === now?.table);
@@ -63,6 +63,7 @@ async function drawData(graphic) {
     ? [make('span', { title: now.sheet.label }, now.sheet.label), quiet('Open', fill(false)), quiet('Refresh', () => choose('refreshfrom', name), icon(REFRESH)), now.sheet.old && quiet('New spreadsheet', fill(true))]
     : [now?.many && quiet('Fill in a spreadsheet', fill(false))];
   data.replaceChildren(...[table, row, open, again, ...own].filter(Boolean));
+  data.hidden = !data.childElementCount;
 }
 
 // ── Templates ──
