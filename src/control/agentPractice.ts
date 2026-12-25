@@ -190,8 +190,11 @@ export async function practiseFolder(ways: PracticeWays, press: AgentPress, fold
 export async function practiseAllOut(ways: PracticeWays, cues: readonly ShowCue[]): Promise<PracticeAnswer> {
   const since = newest(ways);
   await ways.allOut();
+  const still = () => cues.filter((c) => ways.up(c) && !ways.keeps(c)).map((c) => c.label);
+  // An OGraf server's places are cleared beside the rest, and All out does not wait for them.
+  for (let tries = 20; still().length && tries; tries -= 1) await new Promise((resolve) => setTimeout(resolve, 100));
   const said = refusals(ways, since, () => true);
-  const left = cues.filter((c) => ways.up(c) && !ways.keeps(c)).map((c) => c.label);
+  const left = still();
   if (left.length) said.push(`Still on: ${left.join(', ')}`);
   return said.length ? { outcome: 'failed', note: said.join(' ') } : { outcome: 'ran', note: '' };
 }

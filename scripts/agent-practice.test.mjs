@@ -116,6 +116,9 @@ test('what a folder or All out could not do is in the answer', async () => {
   page.practice.stepFolder = async () => { list.add({ cueIds: ['c2'], cue: 'Intro', to: '', what: '', refused: 'no file.', notes: [] }); };
   assert.deepEqual(await press('next', 'f1'), { n: 1, outcome: 'refused', note: 'Intro: no file.', label: 'Opening' });
   on.add('c3');
+  page.practice.allOut = async () => { setTimeout(() => on.delete('c3'), 150); };
+  assert.equal((await press('all-out')).outcome, 'ran', 'a server that clears beside the rest is waited for');
+  on.add('c3');
   page.practice.allOut = async () => {};
   assert.deepEqual(await press('all-out'), { n: 1, outcome: 'failed', note: 'Still on: Board', label: '' });
 });
