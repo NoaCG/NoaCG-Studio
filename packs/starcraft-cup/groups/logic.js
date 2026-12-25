@@ -1,23 +1,5 @@
 (function () {
-  // Shared by every graphic in the set (parts/assemble.mjs copies it in). ES5 for CasparCG.
-  var INK = '#0b0c22';
-  var RACES = {
-    terran: { name: 'Terran', base: '#1c4be8', tints: ['#1c4be8', '#1740c9', '#2a5cf7', '#1236ad'], text: '#ffffff', lit: '#5d8bff' },
-    zerg: { name: 'Zerg', base: '#b01a63', tints: ['#b01a63', '#931152', '#c92a75', '#7d0c45'], text: '#ffffff', lit: '#ff5fa6' },
-    protoss: { name: 'Protoss', base: '#f5b81c', tints: ['#f5b81c', '#e5a307', '#ffca42', '#d99600'], text: '#1b1203', lit: '#ffc93a' },
-    random: { name: 'Random', base: '#26786f', tints: ['#26786f', '#1e665e', '#2f8a80', '#18564f'], text: '#ffffff', lit: '#4fd0c0' },
-    none: { name: '', base: '#3b3f73', tints: ['#3b3f73', '#333764', '#454a84', '#2c2f57'], text: '#ffffff', lit: '#8b90d6' }
-  };
-  // The second player's colour when both play the same race.
-  var SECOND = {
-    terran: { base: '#0c1f66', tints: ['#0c1f66', '#0a1a55', '#102777', '#081446'], text: '#ffffff' },
-    zerg: { base: '#4a0a35', tints: ['#4a0a35', '#3d072b', '#590f41', '#300521'], text: '#ffffff' },
-    protoss: { base: '#6b4300', tints: ['#6b4300', '#5b3800', '#7c4f02', '#4b2e00'], text: '#ffffff' },
-    random: { base: '#0f3f3a', tints: ['#0f3f3a', '#0c3530', '#134b45', '#092a26'], text: '#ffffff' },
-    none: { base: '#23264a', tints: ['#23264a', '#1e2040', '#2a2d57', '#191b36'], text: '#ffffff' }
-  };
-  var DARK = ['#2a2274', '#241d66', '#322987', '#1e1857'];
-
+  // Reading the fields, shared by both StarCraft II sets. ES5 for CasparCG.
   function trim(s) { return String(s === undefined || s === null ? '' : s).replace(/^\s+|\s+$/g, ''); }
   function esc(s) { return trim(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function el(id) { return document.getElementById(id); }
@@ -25,11 +7,6 @@
   function raceKey(s) {
     var c = trim(s).toLowerCase().charAt(0);
     return c === 't' ? 'terran' : c === 'z' ? 'zerg' : c === 'p' ? 'protoss' : c === 'r' ? 'random' : 'none';
-  }
-  function look(key, second) {
-    var r = RACES[key];
-    if (!second) { return r; }
-    return { name: r.name, base: SECOND[key].base, tints: SECOND[key].tints, text: SECOND[key].text, lit: r.lit };
   }
   function lines(id) {
     var out = [];
@@ -50,6 +27,43 @@
     }
   }
 
+  // Shrinks a line to its room; past the floor it ends in an ellipsis.
+  function fit(node, size, floor) {
+    if (!node) { return; }
+    node.style.fontSize = size + 'px';
+    var room = node.clientWidth;
+    var need = node.scrollWidth;
+    if (room > 0 && need > room) { node.style.fontSize = Math.max(floor, Math.floor(size * room / need * 0.985)) + 'px'; }
+  }
+  function whenFontsReady(run) { if (document.fonts && document.fonts.ready) { document.fonts.ready.then(run); } }
+  function whenPageReady(run) {
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', run); } else { run(); }
+  }
+
+  // Shared by every graphic in the set (parts/assemble.mjs copies it in). ES5 for CasparCG.
+  var INK = '#0b0c22';
+  var RACES = {
+    terran: { name: 'Terran', base: '#1c4be8', tints: ['#1c4be8', '#1740c9', '#2a5cf7', '#1236ad'], text: '#ffffff', lit: '#5d8bff' },
+    zerg: { name: 'Zerg', base: '#b01a63', tints: ['#b01a63', '#931152', '#c92a75', '#7d0c45'], text: '#ffffff', lit: '#ff5fa6' },
+    protoss: { name: 'Protoss', base: '#f5b81c', tints: ['#f5b81c', '#e5a307', '#ffca42', '#d99600'], text: '#1b1203', lit: '#ffc93a' },
+    random: { name: 'Random', base: '#26786f', tints: ['#26786f', '#1e665e', '#2f8a80', '#18564f'], text: '#ffffff', lit: '#4fd0c0' },
+    none: { name: '', base: '#3b3f73', tints: ['#3b3f73', '#333764', '#454a84', '#2c2f57'], text: '#ffffff', lit: '#8b90d6' }
+  };
+  // The second player's colour when both play the same race.
+  var SECOND = {
+    terran: { base: '#0c1f66', tints: ['#0c1f66', '#0a1a55', '#102777', '#081446'], text: '#ffffff' },
+    zerg: { base: '#4a0a35', tints: ['#4a0a35', '#3d072b', '#590f41', '#300521'], text: '#ffffff' },
+    protoss: { base: '#6b4300', tints: ['#6b4300', '#5b3800', '#7c4f02', '#4b2e00'], text: '#ffffff' },
+    random: { base: '#0f3f3a', tints: ['#0f3f3a', '#0c3530', '#134b45', '#092a26'], text: '#ffffff' },
+    none: { base: '#23264a', tints: ['#23264a', '#1e2040', '#2a2d57', '#191b36'], text: '#ffffff' }
+  };
+  var DARK = ['#2a2274', '#241d66', '#322987', '#1e1857'];
+
+  function look(key, second) {
+    var r = RACES[key];
+    if (!second) { return r; }
+    return { name: r.name, base: SECOND[key].base, tints: SECOND[key].tints, text: SECOND[key].text, lit: r.lit };
+  }
   // The marks: a stack of armour plates, a ring of claws, a split crystal, three loose pieces.
   function markPaths(key) {
     var i;
@@ -148,19 +162,7 @@
     return '<svg class="surface" viewBox="0 0 1920 1080" aria-hidden="true"><g class="drift">' + surface('protoss', DARK) + '</g></svg>';
   }
 
-  // Shrinks a line to its room; past the floor it ends in an ellipsis.
-  function fit(node, size, floor) {
-    if (!node) { return; }
-    node.style.fontSize = size + 'px';
-    var room = node.clientWidth;
-    var need = node.scrollWidth;
-    if (room > 0 && need > room) { node.style.fontSize = Math.max(floor, Math.floor(size * room / need * 0.985)) + 'px'; }
-  }
   function drift() { gsap.fromTo('.drift', { x: -16 }, { x: 16, duration: 14, ease: 'sine.inOut', yoyo: true, repeat: -1 }); }
-  function whenFontsReady(run) { if (document.fonts && document.fonts.ready) { document.fonts.ready.then(run); } }
-  function whenPageReady(run) {
-    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', run); } else { run(); }
-  }
 
   var show = null;
 

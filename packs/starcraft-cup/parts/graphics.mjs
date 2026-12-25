@@ -41,3 +41,7 @@ export const graphics = [
     fields: [['Event', 'textfield', 'Winter Open'], ['Champion heading', 'textfield', 'Champion'], ['Champion', 'textfield', 'Kessa'], ['Champion race', 'race', 'Terran'], ['Champion team', 'textfield', ''], ['Champion result', 'textfield', '4\u20132 against Orrin']],
   },
 ];
+
+// The cartoon set follows the same rows, and takes an organiser's own race logos as pictures.
+const logos = ['Terran', 'Zerg', 'Protoss'].map((race) => [`${race} logo (optional)`, 'filelist', '']);
+export const withLogos = graphics.map((g) => (g.slug === 'casters' || g.slug === 'champion' ? g : { ...g, fields: [...g.fields, ...logos] }));

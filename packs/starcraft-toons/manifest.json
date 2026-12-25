@@ -1,0 +1,20 @@
+{
+  "name": "StarCraft II cartoon event",
+  "description": "A cartoon set with a cast of its own. Everything around the games of your own StarCraft II event: opening and break screen, match with map list, bracket for up to eight players, group tables, caster names and champion. One Google Sheet or Excel file fills all six.",
+  "graphics": [
+    { "slug": "opening", "name": "Opening", "type": "starting-soon", "layer": 5 },
+    { "slug": "match", "name": "Match", "type": "matchup", "layer": 6 },
+    { "slug": "bracket", "name": "Bracket", "type": "infographic", "layer": 7 },
+    { "slug": "groups", "name": "Groups", "type": "infographic", "layer": 8 },
+    { "slug": "champion", "name": "Champion", "type": "infographic", "layer": 9 },
+    { "slug": "casters", "name": "Casters", "type": "lower-third", "layer": 15 }
+  ],
+  "cues": [
+    { "graphic": "Opening", "label": "Opening or break" },
+    { "graphic": "Casters", "label": "Casters" },
+    { "graphic": "Groups", "label": "Groups" },
+    { "graphic": "Bracket", "label": "Bracket" },
+    { "graphic": "Match", "label": "Match on now", "note": "Next shows the maps." },
+    { "graphic": "Champion", "label": "Champion" }
+  ]
+}

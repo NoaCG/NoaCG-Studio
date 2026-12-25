@@ -1,0 +1,61 @@
+/* Shared by every graphic in the cartoon set (starcraft-cup/parts/assemble.mjs copies it in). */
+@font-face {
+  font-family: 'Lilita One';
+  src: url("fonts/lilita-one.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Lilita One';
+  src: url("fonts/lilita-one-latin-ext.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+:root {
+  --ink: #170f33;
+  --paper: #ffffff;
+  --plate: #2c2080;
+  --accent: #ffc52e;
+  --scale: 1;
+  --font-heading: 'Lilita One', 'Arial Rounded MT Bold', 'Arial Black', sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+#root {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden;
+  opacity: 0; visibility: hidden;
+  font-family: var(--font-heading); color: var(--paper); line-height: 1;
+}
+.holder { display: none; }
+.space { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+/* The padding keeps accents and descenders inside the box that clips a long line; the margin gives the room back. */
+.line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 0.14em; margin-top: -0.14em; padding-bottom: 0.2em; margin-bottom: -0.2em; }
+.toon { position: absolute; overflow: visible; }
+.plate { border: 9px solid var(--ink); border-radius: 26px; background: var(--plate); box-shadow: 0 10px 0 var(--ink); }
+/* Cartoon lettering: an ink line all round and a drop below. */
+.big { text-shadow: 7px 0 var(--ink), -7px 0 var(--ink), 0 7px var(--ink), 0 -7px var(--ink), 5px 5px var(--ink), -5px 5px var(--ink), 5px -5px var(--ink), -5px -5px var(--ink), 7px 12px var(--ink), -7px 12px var(--ink), 0 18px var(--ink); }
+.token { position: relative; flex: none; display: block; width: 72px; height: 72px; border: 6px solid var(--ink); border-radius: 50%; overflow: hidden; }
+.token .face { display: block; width: 100%; height: 100%; }
+.token.logo { background: #ffffff !important; }
+.token img { display: block; width: 100%; height: 100%; object-fit: contain; padding: 12%; }
+.token.blank { visibility: hidden; }
+
+.title { position: absolute; left: 0; top: 0; width: 1240px; padding: 52px 20px 40px 84px; }
+#crew { position: absolute; left: 0; top: 0; width: 1920px; height: 330px; overflow: hidden; }
+#crew .toon { width: 330px; height: 376px; top: 40px; }
+#crew .one { left: 1090px; }
+#crew .two { left: 1310px; top: 62px; }
+#crew .three { left: 1530px; }
+#tables { position: absolute; left: 76px; top: 252px; width: 1768px; height: 780px; display: flex; gap: 32px; }
+.group { flex: 1 1 0; min-width: 0; position: relative; }
+.group .letter { position: relative; z-index: 2; height: 84px; padding-left: 20px; font-size: 100px; line-height: 1; }
+.player { position: relative; height: 152px; margin-bottom: 20px; display: flex; align-items: center; }
+.player .token { width: 104px; height: 104px; margin: 0 20px 0 18px; }
+.player .mid { flex: 1 1 0; min-width: 0; }
+.player .name { line-height: 1.15; padding-right: 12px; }
+.player .rec { font-size: 34px; line-height: 1.2; opacity: 0.9; }
+.player .pts { flex: none; padding: 0 28px 0 10px; font-size: 76px; }
+.four .player .token { width: 82px; height: 82px; margin: 0 12px 0 12px; }
+.four .player .rec { font-size: 30px; }
+.four .player .pts { position: absolute; right: 14px; bottom: 12px; padding: 0; font-size: 50px; }
