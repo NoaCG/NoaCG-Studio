@@ -177,13 +177,16 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
 
     // ── A PRACTICE (docs/work-specs/practice-run/spec.md Q16 to Q18): after one Allow every cue, a folder and All out ──
     await page.evaluate(async ([id, anna]) => {
-      const { loadShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+      const { loadShows, upsertShow, addPlayoutItems, addOgrafGraphic } = await __noacgImport('/src/model/shows.ts');
+      addPlayoutItems(id, [{ kind: 'media', name: 'OPENER', adapter: 'casparcg', channel: 2 }], { output: { channel: 1, layer: 20 } });
+      const place = { rendererId: 'r', rendererName: 'Studio A', renderTarget: { layerId: '2' }, targetName: 'Layer 2' };
+      addOgrafGraphic(id, { id: 'strap', name: 'Strap', manifest: { id: 'strap', name: 'Strap', stepCount: 2 }, place } as never);
       const show = loadShows().find((s) => s.id === id)!;
       const http = { v: 1, kind: 'http', method: 'POST', url: 'http://192.168.1.60/api/go?key=HIDDEN', body: 'HIDDEN' };
       upsertShow({
         ...show,
-        folders: [{ id: 'opening', name: 'Opening', mode: 'manual' }],
-        cues: [...show.cues!.map((c) => (c.id === anna ? { ...c, folderId: 'opening' } : c)), { id: 'smoke', sourceId: '', source: 'control', label: 'Smoke', values: {}, folderId: 'opening', control: { v: 1, kind: 'held', message: http } } as never],
+        folders: [{ id: 'opening', name: 'Opening', mode: 'manual' }, { id: 'show', name: 'Whole', mode: 'together' }],
+        cues: [...show.cues!.map((c) => (c.id === anna ? { ...c, folderId: 'opening' } : c.source && c.source !== 'control' ? { ...c, folderId: 'show' } : c)), { id: 'smoke', sourceId: '', source: 'control', label: 'Smoke', values: {}, folderId: 'opening', control: { v: 1, kind: 'held', message: http } } as never],
         updatedAt: new Date().toISOString(),
       });
     }, [showId, cues.anna]);
@@ -209,7 +212,16 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     const read = (await run([])).text;
     expect(read, 'the agent does not').not.toContain('HIDDEN');
     expect(read).toMatch(/Not tried yet: .*"Ben"/);
+    // A clip and an OGraf graphic: together, on their own, and off by All out.
+    expect((await run(['take', 'Whole'])).text).toBe('take Whole: done.');
+    await expect.poll(async () => (await run([])).text, { timeout: 15_000 }).toMatch(/OPENER \[.*\], server item, on\n/);
+    expect((await run(['take', 'OPENER'])).text).toContain('already on');
+    expect((await run(['next', 'Strap'])).code).toBe(0);
+    expect((await run(['out', 'OPENER'])).code).toBe(0);
+    await expect.poll(async () => (await run([])).text, { timeout: 15_000 }).toMatch(/OPENER \[.*\], server item\n/);
+    expect((await run(['take', 'OPENER'])).code).toBe(0);
     expect((await run(['all-out'])).text).toBe('all-out: done.');
+    await expect.poll(async () => (await run([])).text, { timeout: 15_000 }).not.toMatch(/server item, on\n/);
 
     // End practice ends the pass, and the ordinary page in the same tab does not go on with it.
     await page.getByTestId('practice-end').click();
