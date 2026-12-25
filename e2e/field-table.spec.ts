@@ -30,7 +30,8 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   });
   // A button of the graphic that adds one to a score, as a machine would declare it.
   const goal = { event: 'goal', label: 'Goal', payload: [], adjust: { s1: 1 } };
-  const withGoal = html.replace('"events":[]', `"events":[${JSON.stringify(goal)}]`).replace('"sections":[]', '"sections":[["Actions",[{"event":"goal","label":"Goal"}]]]');
+  const fresh = { event: 'new', label: 'New game', payload: [], set: { s2: '0' } };
+  const withGoal = html.replace('"events":[]', `"events":${JSON.stringify([goal, fresh])}`).replace('"sections":[]', '"sections":[["Actions",[{"event":"goal","label":"Goal"},{"event":"new","label":"New game"}]]]');
   expect(withGoal).not.toBe(html);
   const origin = 'http://field-table.local';
   const panel = await context.newPage();
@@ -75,11 +76,27 @@ test('the exported panel: a table, and Clear all that waits for Update with Live
   await expect(first).toHaveValue('Ann');
   expect(await sent()).toHaveLength(1);
 
+  // Two clears are one: the button still counts from air (6), and Undo gives everything back but
+  // what was written in since, a nought set by a button too.
+  await panel.getByTestId('field-table-clear').click();
+  await first.fill('x');
+  await panel.getByTestId('field-table-clear').click();
+  await panel.getByRole('button', { name: '⚡ New game' }).click();
+  await panel.getByRole('button', { name: '⚡ Goal' }).click();
+  expect((await sent()).slice(1)).toEqual([
+    { t: 'event', event: 'new', payload: { s2: '0' } },
+    { t: 'event', event: 'goal', payload: { s1: '7' } },
+  ]);
+  await panel.getByTestId('field-table-undo').click();
+  await expect(second).toHaveValue('Team 2');
+  await expect(panel.getByLabel('Match 2, home: score')).toHaveValue('0');
+  await expect(panel.getByLabel('Match 1, home: score')).toHaveValue('7');
+
   // Update is what puts an emptied table on air, whole, and Live goes on after it.
   await panel.getByTestId('field-table-clear').click();
   await panel.getByRole('button', { name: '✎ Update' }).click();
-  expect((await sent()).map((m) => m.t)).toEqual(['event', 'update']);
-  expect((await sent())[1].data).toMatchObject({ f0: 'Final', n1: '', n2: '', s1: '0', c1: 'red' });
+  expect((await sent()).map((m) => m.t)).toEqual(['event', 'event', 'event', 'update']);
+  expect((await sent())[3].data).toMatchObject({ f0: 'Final', n1: '', n2: '', s1: '0', c1: 'red' });
   await second.fill('Bo');
   expect((await sent()).at(-1)!.data).toMatchObject({ n2: 'Bo' });
 });

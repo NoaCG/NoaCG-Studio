@@ -39,7 +39,7 @@ import {
 } from './controlModel';
 import type { RemoteControlConfig } from './realtimeControl';
 import { pickOptions, type PickGroup } from './liveControls';
-import { clockSpecFromHtml, declaredClocksFromHtml, type ClockSpec } from './matchClockWire';
+import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml, type ClockSpec } from './matchClockWire';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { isImageAsset } from '../assets/assetUtils';
@@ -196,11 +196,13 @@ export function emitGraphic(
   const moreClocks = declaredClocksFromHtml(template.html ?? '');
   const controls = emitControls(template.fields, events);
   const table = fieldTable(controls);
+  const clock = clockSpecFromHtml(template.html ?? '', template.js);
+  const clocks = clockFieldsOf(clock, speakingClocksFromHtml(template.html ?? ''), moreClocks);
   return {
     name: template.name,
     channel: controlChannelName(template.name),
     controls,
-    ...(table ? { table: { ...table, cleared: clearedCells(controls, table, events) } } : {}),
+    ...(table ? { table: { ...table, cleared: clearedCells(controls, table, events, clocks) } } : {}),
     events,
     legal: eventLegality(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
@@ -211,7 +213,7 @@ export function emitGraphic(
     stateNames: machineStateNames(template.js),
     // The clock, read off the markup rather than declared: the same reader the hosted renderer
     // uses, run once here so the page ships with the answer instead of a DOM parse.
-    clock: clockSpecFromHtml(template.html ?? '', template.js),
+    clock,
     ...(moreClocks.length > 0 ? { moreClocks } : {}),
     images,
     entries: (opts?.entries ?? []).map((e) => ({ id: e.id, label: e.label, values: e.values })),
@@ -526,36 +528,34 @@ GRAPHICS.forEach(function (g) {
   }
   // CLEAR ALL EMPTIES THE TABLE HERE AND NEVER ON AIR. An Update carries every value, so with Live
   // on the next letter typed would send the emptied table with it: until the operator presses
-  // ✎ Update or ▶ Play, nothing goes as it is typed (held). cleared marks the cells emptied and not
-  // written in since, so an ⚡ press that counts from one counts from what air was sent.
+  // ✎ Update or ▶ Play, nothing goes as it is typed (held). cleared keeps what each emptied cell
+  // held until something is written in it: Undo brings that back, and an ⚡ press that counts from
+  // such a cell counts from what air was sent (counted).
   var held = false;
   var cleared = {};
-  var undoClear = null;
   function sendsAsTyped() { return live() && !held; }
   function clearTable() {
-    var was = {};
+    var any = false;
     for (var k in g.table.cleared) {
-      if (state[k] === g.table.cleared[k] || (CLOCK && k === CLOCK.field) || clockBoxes[k]) continue;
-      was[k] = state[k];
+      if (state[k] === g.table.cleared[k]) continue;
+      cleared[k] = state[k];
       state[k] = g.table.cleared[k];
-      cleared[k] = true;
+      any = true;
     }
-    if (Object.keys(was).length === 0) return;
-    undoClear = was;
+    if (!any) return;
     held = true;
     rebuildFields();
     paintStaged();
   }
   function undoTable() {
-    // A cell written in since keeps what was written.
-    for (var k in undoClear) if (state[k] === g.table.cleared[k]) state[k] = undoClear[k];
-    undoClear = null;
+    for (var k in cleared) state[k] = cleared[k];
     cleared = {};
     held = false;
     for (var h in state) if (state[h] !== lastSent[h]) held = true;
     rebuildFields();
     paintStaged();
   }
+  function counted(key) { if (cleared[key] !== undefined) state[key] = lastSent[key]; }
   function sendUpdate() {
     // A COPY, not the live state object. log.sent keeps the message it was handed, so sending
     // the state object itself put a live reference into the transition history: a later edit rewrote
@@ -565,7 +565,6 @@ GRAPHICS.forEach(function (g) {
     sendClocked({ t: 'update', data: snapshot });
     for (var uk in state) lastSent[uk] = state[uk];
     held = false;
-    cleared = {};
     paintStaged();
   }
   function onChange(field, value) { state[field] = value; delete cleared[field]; if (sendsAsTyped()) press(sendUpdate); else paintStaged(); }
@@ -960,7 +959,7 @@ GRAPHICS.forEach(function (g) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
-      if (cleared[ak]) state[ak] = lastSent[ak];
+      counted(ak);
       stage(ak, adjustedValue(state[ak], adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
@@ -979,6 +978,7 @@ GRAPHICS.forEach(function (g) {
       if (!Object.prototype.hasOwnProperty.call(addTo, lk)) continue;
       var addLine = String(state[addTo[lk]] == null ? '' : state[addTo[lk]]).trim();
       if (!addLine) continue;
+      counted(lk);
       var added = listLines(state[lk]);
       if (added.indexOf(addLine) === -1) added.push(addLine);
       stage(lk, added.join('\\n'));
@@ -987,7 +987,7 @@ GRAPHICS.forEach(function (g) {
     for (var rk in removeFrom) {
       if (!Object.prototype.hasOwnProperty.call(removeFrom, rk)) continue;
       var removeLine = String(state[removeFrom[rk]] == null ? '' : state[removeFrom[rk]]).trim();
-      var kept = listLines(state[rk]);
+      var kept = listLines(cleared[rk] !== undefined ? lastSent[rk] : state[rk]);
       var at = removeLine ? kept.lastIndexOf(removeLine) : -1;
       if (at === -1) continue;
       kept.splice(at, 1);
@@ -1053,7 +1053,7 @@ GRAPHICS.forEach(function (g) {
   function rebuildFields() {
     while (fieldHost.firstChild) fieldHost.removeChild(fieldHost.firstChild);
     g.controls.forEach(function (c) { fieldHost.appendChild(buildControl(c)); });
-    tabulateFields(fieldHost, g.controls, g.table, boxOf, clearTable, undoClear && undoTable);
+    tabulateFields(fieldHost, g.controls, g.table, boxOf, clearTable, Object.keys(cleared).length ? undoTable : null);
     if (g.controls.length === 0) fieldHost.appendChild(el('p', {}, ['This graphic has no editable fields.']));
     // Loading an entry rebuilds every box, so the marks have to be put back — otherwise a
     // too-long entry loads looking clean until the graphic answers again a second later.
@@ -1066,7 +1066,6 @@ GRAPHICS.forEach(function (g) {
       var en = g.entries[parseInt(entrySel.value, 10)];
       if (!en) return;
       for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; } }
-      undoClear = null;
       rebuildFields();
       if (send || sendsAsTyped()) sendUpdate(); else paintStaged();
     }
