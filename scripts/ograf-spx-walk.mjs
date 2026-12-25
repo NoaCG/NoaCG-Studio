@@ -68,7 +68,13 @@ const DESIGNS = [
   { key: 'quiz', id: 'qz04' }, // Clean Quiz: two steps, dropdowns, five custom actions
   { key: 'score', id: 'sb05' }, // House Scorebug: colours, numbers, a clock run by custom actions
   { key: 'mark', id: 'bug01' }, // Glass Mark: a file-list image
+  { key: 'ticker', id: 'tk01' }, // News Strip: one item per line of a multi-line field
+  { key: 'credits', id: 'cr01' }, // Classic Roll Credits: one credit per line
 ];
+/** Text SPX's escaping would show as HTML codes, and what each graphic has to paint (§13). */
+const TYPED = "Anna O'Brien & Sons";
+const TYPED_MARKS = '<Q&A> "live" C:\\news 1>0';
+const TYPED_LINES = ["Line one & O'Neil", 'Line two <b>bold?</b>'];
 /** Each design's row in the rundown, which "Add all" fills in DESIGNS order, then a second Hairline. */
 const ROW = { ...Object.fromEntries(DESIGNS.map((d, i) => [d.key, i])), lowerTwo: DESIGNS.length };
 
@@ -158,6 +164,9 @@ async function makeProject(pkgs) {
   await spxPost(`/show/${project}`, { filebasename: rundown });
   say(`spx: project ${project}, rundown ${rundown}, handler ${handler}`);
 }
+
+/** The first multi-line field a package's manifest declares. */
+const multiline = (pkg) => Object.entries(pkg.manifest.schema.properties).find(([, p]) => p.gddType === 'multi-line')?.[0];
 
 // ── the controller's own functions ─────────────────────────────────────────
 
@@ -463,7 +472,24 @@ async function main() {
   await stop(controller, ROW.lowerTwo);
   expect(pageErrors.length === 0, `the renderer page threw nothing (${pageErrors.length} errors)`, pageErrors.join(' | '));
 
-  // 7. UPDATE, recorded: SPX 1.4.1's renderer calls the controller's `updateItem()` for OGraf.
+  // 7. TEXT AS TYPED (#1047): SPX 1.4 escapes every value it plays and turns a line break into `<br>`,
+  // and the package undoes that once.
+  for (const [key, field, value, shown] of [
+    ['lower', 'f0', TYPED, [TYPED]],
+    ['lower', 'f0', TYPED_MARKS, [TYPED_MARKS]],
+    ['ticker', multiline(pkgs.ticker), TYPED_LINES.join('\n'), TYPED_LINES],
+    ['credits', multiline(pkgs.credits), TYPED_LINES.join('\n'), TYPED_LINES],
+  ]) {
+    await saveFields(controller, ROW[key], { [field]: value });
+    await play(controller, renderer, ROW[key], layerOf(key));
+    await renderer.waitForTimeout(2500);
+    const text = (await readGraphic(onLayer(renderer, layerOf(key), pkgs[key]))).text;
+    expect(shown.every((line) => text.toLowerCase().includes(line.toLowerCase())) && !/&(amp|lt|gt|quot|#0?39);|<br/i.test(text), `${pkgs[key].manifest.name} shows ${JSON.stringify(value)} as typed`, text.slice(0, 300));
+    await frame(renderer, `typed-${key}${value === TYPED_MARKS ? '-marks' : ''}`);
+    await stop(controller, ROW[key]);
+  }
+
+  // 8. UPDATE, recorded: SPX 1.4.1's renderer calls the controller's `updateItem()` for OGraf.
   await play(controller, renderer, ROW.lower, layerOf('lower'));
   const lowerHost = onLayer(renderer, layerOf('lower'), pkgs.lower);
   await settledReading(renderer, lowerHost);

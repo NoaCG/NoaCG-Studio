@@ -131,6 +131,9 @@ every production, so OBS needs one dock, set up once.
   and PREVIEW marks change, so the button under your pointer or focus stays the one you meant, and a
   press held through a cut lands on its cue. A scene folded at that moment opens by its name. The
   blocks take OBS's order as soon as the pointer leaves the dock and the focus is out of it.
+- OBS's own hotkeys do nothing while a control in the dock has keyboard focus, because the dock's
+  browser keeps the key. Click OBS's own window before you cut with a hotkey. A Stream Deck through Companion
+  and other remote control of OBS are not affected.
 - A cut reaches the marks within a moment, however quickly you cut. If the message about one cut is
   lost, that mark corrects itself within about ten seconds.
 - Each cue has **Take** and **Out** in fixed places. A press is that action on that cue, never a

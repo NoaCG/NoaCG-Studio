@@ -375,8 +375,7 @@ export interface AudienceBackend {
   clearResults(questionId: string): Promise<AudienceRound | null>;
   tally(roundId: string): Promise<AudienceTally>;
   /** A Word round's words, counted per exact spelling over EVERY word filed under it (0114's
-   *  `audience_word_counts`), first arrival first. Never read off `list()`, which a server caps at a
-   *  page of rows. */
+   *  `audience_word_counts`), first arrival first. Never read off `list()`, which holds no words. */
   wordCounts(roundId: string): Promise<WordTally[]>;
   rounds(): Promise<AudienceRound[]>;
   /** Every vote of a round, oldest first, for an export the operator can check (0127). */
