@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { clearedCells, fieldTable } = await import('../src/control/fieldTable.ts');
+const { clearedCells, clearedStore, fieldTable } = await import('../src/control/fieldTable.ts');
 const { tableSheet } = await import('../src/control/sheetTable.ts');
 const { dataSheetRows, scalarTemplateRows } = await import('../src/control/contentFormats.ts');
 const { offeredValues, sheetContent, sheetShapeFor } = await import('../src/control/sheetSource.ts');
@@ -143,7 +143,7 @@ test('a graphic without such titles keeps the data template, and an ordinary she
   assert.equal(sheetShapeFor({ type: 'lower-third', template: { js: '' } }, dataSheetRows(fields(WORDS), {})), 'values');
 });
 
-test('Clear all: names empty, scores nought, a choice to its own none; what has no empty value or rides a button stays', () => {
+test('Clear all: names empty, scores nought, a choice to its own none; what has no empty value is a clock or rides a button stays', () => {
   const cells = (n) => [
     { key: `n${n}`, label: `P ${n}: name`, kind: 'text' },
     { key: `s${n}`, label: `P ${n}: score`, kind: 'number', min: n === 1 ? 1 : undefined },
@@ -156,5 +156,18 @@ test('Clear all: names empty, scores nought, a choice to its own none; what has 
   const row = (n) => ({ [`n${n}`]: '', [`s${n}`]: '0', [`w${n}`]: 'None', [`o${n}`]: '0' });
   const { n3, ...third } = row(3);
   assert.equal(n3, '');
-  assert.deepEqual(clearedCells(all, fieldTable(all), [{ payload: ['n3'] }, {}]), { ...row(1), s1: '1', ...row(2), ...third });
+  const { s2, ...second } = row(2);
+  assert.equal(s2, '0');
+  assert.deepEqual(clearedCells(all, fieldTable(all), [{ payload: ['n3'] }, {}], ['n9', 's2']), { ...row(1), s1: '1', ...second, ...third });
+});
+
+test('Undo knows each cue apart, keeps the first words of two clears, and leaves a cell written in since', () => {
+  const store = clearedStore();
+  store.cleared('a', { n1: 'Ann', s1: '5' });
+  store.cleared('b', { n1: 'Bo' });
+  store.wrote('a', ['s1', 'n2']);
+  store.cleared('a', { n2: 'x' });
+  assert.deepEqual(store.of('a'), { n1: 'Ann', n2: 'x' });
+  assert.deepEqual(store.of('b'), { n1: 'Bo' });
+  assert.deepEqual(store.of('c'), {});
 });

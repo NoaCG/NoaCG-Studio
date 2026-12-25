@@ -1342,6 +1342,7 @@ function keepPressed(cue, pressed, stamp, was) {
     if (!has(figures, k) || !untyped(cue, was, k)) continue;
     (drafts[cue.id] || (drafts[cue.id] = {}))[k] = figures[k];
     wrote[k] = figures[k];
+    if (undoClears[cue.id]) delete undoClears[cue.id][k];
     if (typedHere[cue.id]) delete typedHere[cue.id][k];
   }
   keepTyped(cue.id);
@@ -2137,6 +2138,7 @@ function stageValues(cue, values) {
   if (!drafts[cue.id]) drafts[cue.id] = {};
   for (var key in values) {
     noteTyped(cue, key, values[key], cueValues(cue)[key]);
+    if (undoClears[cue.id]) delete undoClears[cue.id][key];
     drafts[cue.id][key] = values[key];
     (typedHere[cue.id] || (typedHere[cue.id] = {}))[key] = true;
     keepTyped(cue.id, key);
@@ -2147,21 +2149,21 @@ function stageValues(cue, values) {
   if (pvwLive[cue.graphic] === cue.id) send([cueRow(cue, 'preview')]);
 }
 // CLEAR ALL empties the table of the cue in the editor, as if each cell were typed empty: it airs on
-// ⟳ TAKE or ✎ Update and never by itself. Undo brings back what is still empty.
-var undoClears = {};   // cueId -> what Clear all took away
+// ⟳ TAKE or ✎ Update and never by itself. Undo brings back every cell nobody has written in since.
+var undoClears = {};   // cueId -> field -> what Clear all took away
 function clearTable(cue, g) {
   var values = cueValues(cue);
-  var was = {}, now = {}, any = false;
+  var was = Object.assign({}, undoClears[cue.id]), now = {}, any = false;
   for (var key in g.table.cleared) {
     var value = values[key] !== undefined ? String(values[key]) : '';
-    if (value === g.table.cleared[key] || clockOn(g, key)) continue;
+    if (value === g.table.cleared[key]) continue;
     was[key] = value;
     now[key] = g.table.cleared[key];
     any = true;
   }
   if (!any) return;
-  undoClears[cue.id] = was;
   stageValues(cue, now);
+  undoClears[cue.id] = was;
   editorCueId = null;
   paintEditor();
 }
@@ -2169,8 +2171,8 @@ function undoClearTable(cue, g) {
   var values = cueValues(cue);
   var back = {};
   for (var key in undoClears[cue.id]) if (String(values[key]) === g.table.cleared[key]) back[key] = undoClears[cue.id][key];
-  delete undoClears[cue.id];
   stageValues(cue, back);
+  undoClears[cue.id] = {};
   editorCueId = null;
   paintEditor();
 }
@@ -2356,7 +2358,7 @@ function paintEditor() {
     fields.appendChild(box);
   });
   if (g) tabulateFields(fields, g.controls, g.table, function (key) { return overBoxes[key] && overBoxes[key].box; },
-    function () { clearTable(cue, g); }, undoClears[cue.id] ? function () { undoClearTable(cue, g); } : null);
+    function () { clearTable(cue, g); }, Object.keys(undoClears[cue.id] || {}).length ? function () { undoClearTable(cue, g); } : null);
   // The pairs just built have never seen the tally: paint them before they are looked at. The
   // boxes have never seen the overflow report either, for the same reason.
   paintSteppers(onAir);

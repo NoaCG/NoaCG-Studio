@@ -15,7 +15,8 @@ import { CueMessageFill, isMessageBodyField } from './ProductionAudienceWorkspac
 import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
-import { clearedCells, fieldTable } from '../../control/fieldTable';
+import { clearedCells, fieldTable, type ClearedStore } from '../../control/fieldTable';
+import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml } from '../../control/matchClockWire';
 import { eventButtons } from '../../control/controlModel';
 import { FieldTable } from '../fields/FieldTable';
 import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
@@ -1593,6 +1594,7 @@ export default function CueEditor({
   setEditTarget,
   authoringAllowed,
   editDraft,
+  clearedCues,
   flushDraft,
   rundownHistory,
   saveOnBlur,
@@ -1661,6 +1663,8 @@ export default function CueEditor({
   setEditTarget: Dispatch<SetStateAction<'preview' | 'air'>>;
   authoringAllowed: boolean;
   editDraft: (patch: Partial<Pick<CueEditorView, 'label' | 'note'>> & { values?: Record<string, string> }) => void;
+  /** What Clear all took from each cue: every write into a cue tells it. */
+  clearedCues: ClearedStore;
   flushDraft: () => Promise<unknown>;
   /** The rundown history, whose group closes when focus leaves the editor. */
   rundownHistory: { closeGroup: () => Promise<boolean> };
@@ -1763,20 +1767,23 @@ export default function CueEditor({
     ? [{ id: 'before', side: null, keys: table.before }, inTable!, { id: 'after', side: null, keys: table.after }].filter((g) => g === inTable || g.keys.length > 0)
     : fieldGroups;
   /** CLEAR ALL empties the table as if each cell were typed empty: it airs on Take or Update and never
-   *  by itself. Undo brings back what is still empty, for as long as this cue is not cleared again. */
-  const [cleared, setCleared] = useState<{ cueId: string; was: Record<string, string> } | null>(null);
-  const empty = table ? clearedCells(descriptors, table, eventButtons(poolGraphic.template.js)) : {};
+   *  by itself. Undo brings back every cell nobody has written in since. */
+  const empty = table
+    ? clearedCells(descriptors, table, eventButtons(poolGraphic.template.js), clockFieldsOf(
+        clockSpecFromHtml(poolGraphic.template.html, poolGraphic.template.js),
+        speakingClocksFromHtml(poolGraphic.template.html),
+        declaredClocksFromHtml(poolGraphic.template.html),
+      ))
+    : {};
   const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
   const clearTable = () => {
     const keys = Object.keys(empty).filter((key) => !fixed(key) && valueNow(key) !== empty[key]);
     if (keys.length === 0) return;
-    setCleared({ cueId: editingCue.id, was: Object.fromEntries(keys.map((key) => [key, valueNow(key)])) });
+    const was = Object.fromEntries(keys.map((key) => [key, valueNow(key)]));
     editDraft({ values: Object.fromEntries(keys.map((key) => [key, empty[key]])) });
+    clearedCues.cleared(editingCue.id, was);
   };
-  const undoClear = () => {
-    editDraft({ values: Object.fromEntries(Object.entries(cleared!.was).filter(([key]) => valueNow(key) === empty[key])) });
-    setCleared(null);
-  };
+  const toUndo = Object.entries(clearedCues.of(editingCue.id)).filter(([key]) => !fixed(key) && valueNow(key) === empty[key]);
   /** What a folded setup bar reads back: the words and figures the cue is set to, resolved the way
    *  the boxes resolve them (a bound field from the tree). Colours and pictures say nothing as
    *  text, so they stay out of it. */
@@ -2139,7 +2146,7 @@ export default function CueEditor({
         ) : (
         bands.map((group) => {
           if (group === inTable) {
-            return <FieldTable key="table" table={table!} cell={fieldBox} onClear={clearTable} onUndo={cleared?.cueId === editingCue.id ? undoClear : null} />;
+            return <FieldTable key="table" table={table!} cell={fieldBox} onClear={clearTable} onUndo={toUndo.length > 0 ? () => editDraft({ values: Object.fromEntries(toUndo) }) : null} />;
           }
           // WHAT THE OPERATOR IS LOOKING AT, in the same order the field boxes resolve it:
           // a bound field shows the live tree's value, an unset one its authored default.
