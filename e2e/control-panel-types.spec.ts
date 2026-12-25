@@ -221,6 +221,34 @@ test('+1 min and -1 min move a running countdown\'s time left and never restart 
   await expect(clock).toHaveText('0:00');
 });
 
+test('presses made before the preview has loaded wait for it, in order (#4416)', async ({ page }) => {
+  await openControlPage(page, 'gt05', 'Control early press');
+  const clock = page.frameLocator('iframe[title="Graphic preview"]').locator('.game-timer-clock');
+  // Leave and come back, pressing in the same task the buttons appear in: before any load event.
+  const reopenAndPress = async (testids: string[]) => {
+    const here = new URL(page.url()).hash;
+    await page.evaluate(() => { location.hash = '#/home'; });
+    await expect(page.getByTestId('graphic-control-page')).toHaveCount(0);
+    await page.evaluate(([hash, ids]) => new Promise<void>((resolve) => {
+      const seen = new MutationObserver(() => {
+        const buttons = ids.map((id) => document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`));
+        if (buttons.some((b) => !b)) return;
+        seen.disconnect();
+        buttons.forEach((b) => b!.click());
+        resolve();
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+      location.hash = hash;
+    }), [here, testids] as const);
+  };
+
+  await reopenAndPress(['control-play']);
+  await expect(clock).toHaveText(/^2:5\d$/, { timeout: 10_000 });
+
+  await reopenAndPress(['control-play', 'control-stop']);
+  await expectState(page, 'Off · Running');
+});
+
 test('an event fired with no entry selected keeps the values already on air', async ({ page }) => {
   // The payload's values live in an ENTRY on this surface, and a freshly saved graphic has
   // none. Building the payload from `values[key] ?? ''` therefore sent an empty string for
