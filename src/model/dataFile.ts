@@ -1,5 +1,6 @@
 // Which CSV files a template's fields follow, as its head says it: the reader is export/dataFile.ts.
 
+import { matchesOf } from './regexMatches.js';
 import type { SpxTemplate } from './types';
 
 export interface DataFile {
@@ -11,7 +12,7 @@ export interface DataFile {
 /** The files a template's html says its fields follow. */
 export function dataFilesOf(html: string): DataFile[] {
   const found: DataFile[] = [];
-  for (const { 0: tag, index } of html.matchAll(/<meta\b[^>]*>/gi)) {
+  for (const { 0: tag, index } of matchesOf(html, /<meta\b[^>]*>/gi)) {
     if (html.lastIndexOf('<!--', index) > html.lastIndexOf('-->', index)) continue; // in a comment
     const attr = (name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag)?.slice(1).find((v) => v !== undefined)?.trim() ?? '';
     if (attr('name') === 'noacg-data-file') found.push({ file: attr('content').replace(/&amp;/g, '&'), rows: attr('data-rows'), header: attr('data-header') });
