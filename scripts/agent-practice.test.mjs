@@ -20,6 +20,8 @@ const http = { id: 'c4', sourceId: '', source: 'control', label: 'Lights', value
 const items = { i1: { id: 'i1', kind: 'media', name: 'INTRO', layer: 10 }, i2: { id: 'i2', kind: 'template', adapter: 'ograf', name: 'board', layer: 0 } };
 const byOne = { id: 'f1', name: 'Opening', mode: 'manual' };
 
+const REHEARSAL = { air: false, limit: new AbortController().signal };
+
 function rig(over = {}) {
   const calls = [];
   const on = new Set();
@@ -45,7 +47,7 @@ function rig(over = {}) {
     ...over,
   };
   const page = {
-    published: false, cues: [anna, clip, board, http], liveCue: {}, aired: {}, typedAired: () => false, fieldsOf: () => null,
+    published: false, movedBy: () => '', cues: [anna, clip, board, http], liveCue: {}, aired: {}, typedAired: () => false, fieldsOf: () => null,
     graphicOf: (c) => (c.sourceId === 'g1' ? 'Name' : null), typing: () => false,
     offer: { list: () => ({ graphics: [] }), act: async () => ({ outcome: 'accepted' }) },
     allOutKeeps: new Set(),
@@ -56,7 +58,7 @@ function rig(over = {}) {
   const press = (verb, target = '', extra = {}) => {
     const state = read();
     const rev = [...state.cues, ...(state.practice?.folders ?? [])].find((c) => c.id === target)?.rev;
-    return runAgentPress({ n: 1, verb, target, rev, practice: true, ...extra }, page);
+    return runAgentPress({ n: 1, verb, target, rev, practice: true, ...extra }, () => page, REHEARSAL);
   };
   return { page, press, read, calls, on, list };
 }
@@ -105,11 +107,11 @@ test('Q17, R6: an ordinary page has none of these ways and refuses every press m
   assert.equal(state.practice, undefined);
   assert.equal(state.cues.find((c) => c.id === 'c4').rev, undefined);
   for (const [verb, target] of [['take', 'c1'], ['take', 'c2'], ['take', 'c4'], ['out', 'f1'], ['all-out', '']]) {
-    const r = await runAgentPress({ n: 1, verb, target, practice: true }, page);
+    const r = await runAgentPress({ n: 1, verb, target, practice: true }, () => page, REHEARSAL);
     assert.deepEqual([r.outcome, /made for a practice/.test(r.note)], ['refused', true]);
   }
   // Nor one that does not say so.
-  assert.match((await runAgentPress({ n: 1, verb: 'take', target: 'c4' }, page)).note, /graphics only/);
+  assert.match((await runAgentPress({ n: 1, verb: 'take', target: 'c4' }, () => page, REHEARSAL)).note, /graphics only/);
   assert.deepEqual(calls, []);
 });
 

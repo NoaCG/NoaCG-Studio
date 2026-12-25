@@ -1585,3 +1585,40 @@ test('published: an operator write is optimistic until the server answers it or 
   await flush();
   assert.deepEqual(t.session.data.get(), { liveData: { home: 2 }, dataKey: 'key-1', treeRead: true, unsent: 0 });
 });
+
+test('an agent\'s press that is given up leaves the queue, and a person\'s beside it goes (agent-operation R20)', async () => {
+  const t = await publishedWith({ home: 4 });
+  const limit = new AbortController();
+  const person = t.data.pressBound([{ path: 'home', by: 1 }]);
+  await flush();
+  const agent = t.data.pressBound([{ path: 'home', by: 10 }], limit.signal);
+  const later = t.data.pressBound([{ path: 'home', by: 1 }]);
+  limit.abort();
+  assert.equal(await t.data.pressBound([{ path: 'home', by: 5 }], limit.signal), false, 'none after it either');
+  t.answers.adjusts[0].resolve({ data: { home: 5 }, landed: idsOf(t.calls.adjusted[0]), refused: [] });
+  assert.deepEqual([await person, await agent], [true, false]);
+  await flush();
+  assert.deepEqual(wire(t.calls.adjusted[1]).map((w) => w.split(':')[1]), ['home+1']);
+  t.answers.adjusts[1].resolve({ data: { home: 6 }, landed: idsOf(t.calls.adjusted[1]), refused: [] });
+  assert.equal(await later, true);
+  // Its own call out when it is given up, and that call then fails: gone at once, never sent again.
+  const out = new AbortController();
+  const mid = t.data.pressBound([{ path: 'home', by: 10 }], out.signal);
+  await flush();
+  out.abort();
+  t.answers.adjusts[2].reject(retryError());
+  assert.equal(await mid, false);
+  assert.equal(t.session.data.get().unsent, 0);
+  await t.tick(500);
+  // One that waits for its turn after a failed call goes at once.
+  const second = new AbortController();
+  const alone = t.data.pressBound([{ path: 'home', by: 10 }], second.signal);
+  await flush();
+  t.answers.adjusts[3].reject(retryError());
+  await flush();
+  second.abort();
+  assert.equal(await alone, false);
+  assert.equal(t.session.data.get().unsent, 0);
+  await t.tick(1_000);
+  assert.equal(t.calls.adjusted.length, 4);
+});

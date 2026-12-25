@@ -26,7 +26,7 @@ on air.
   `productions:edit`, which lets it add them to an existing production as new cues, Off (§11), and
   `graphics:update`, which lets it save a new version of a graphic in the library (§12), and
   `profile:read` and `productions:read` (§14), which only read. A key with `productions:read` may ask to
-  play a rehearsal, and a person has to allow it on the page (§15).
+  play a rehearsal or a published show, and a person has to allow it on the page (§15).
   Nothing else: not list the library's graphics, not change a cue already there, not publish a production,
   not use AI, not delete.
   `playout:operate` is named now and is NEVER granted to an agent key (`NEVER_ON_AGENT_KEYS`).
@@ -769,24 +769,29 @@ the screen. It writes nothing (`api/_lib/me/productions.ts`).
   appears only as the text of a Join card, which exists to show it on screen. A device
   cue's message, which can hold a password: only that the cue exists. Template code and files.
 
-## 15. Playing a rehearsal: `/api/me/operate`
+## 15. Playing a rehearsal, or a show on air: `/api/me/operate`
 
-`noacg operate` lets an agent press the buttons of a production that is NOT published, on the page the
-person has open. The rules and why: `docs/work-specs/agent-operation/spec.md`. Where each is kept:
+`noacg operate` lets an agent press the buttons of a production on the page the person has open: a rehearsal of
+one that is not published, or a published one on air. The rules and why: `docs/work-specs/agent-operation/spec.md`. Where each is kept:
 
 - **A person allows it, on the page.** The route can ask, press and stop, never allow. Allow is a
   database call that needs the person's own session (`agent_pass_allow`, migration 0182). No permission
   on a key grants it: asking needs `productions:read`, and `playout:operate` stays off every agent key.
 - **The database decides each press.** `agent_pass_beat` hands a press to the page once, after checking
-  the pass, the key, the people and that the production is not published, in one transaction. So none is
-  handed over after Stop, and none on a published production.
+  the pass, the key, the people and that the production still is what the pass is for, in one transaction. So none is
+  handed over after Stop, and none allowed for a rehearsal ever runs on air.
 - **The page plays it** through the graphic verbs only (`src/control/agentOperate.ts`). Clips, devices,
   NoaCG Bridge and other systems are refused.
+- **On air is another pass** (R15 to R24, migrations 0200 and 0201). The command asks for it in so many words
+  (`--on-air`, `air` in the body), and it has functions of its own (`agent_air_*`), so a command, a page or a server
+  from before it can neither ask, press nor allow one. It holds for one publication. Only the tab where Allow was
+  pressed answers, and a press that has not arrived within 8 seconds, or at Stop, is given up.
 - **In a practice every cue** (`docs/work-specs/practice-run/spec.md` Q16 to Q18). A page that practises lets nothing
   out, so there the agent also takes clips, device cues and folders (`src/control/agentPractice.ts`), and reads what
   each press would have sent. Such a page names itself with its own kind of page id, so an ordinary page never
   continues its pass, and refuses every press that was made for a practice.
 - **The record** (Setup, Agents…) keeps the time, the press and its outcome for 30 days, without texts.
 
-**Rollback.** Revert the code: the route answers 404 and the page asks nothing. The two tables and their
+**Rollback.** Revert the code: the route answers 404 and the page asks nothing. A pass for air is then refused
+as published by the older route. The two tables and their
 functions are used by nothing else and can stay.

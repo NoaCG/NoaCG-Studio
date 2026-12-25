@@ -1659,6 +1659,43 @@
       "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": null } }
     },
     {
+      "name": "read how operating stands, knowing of shows on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&texts=1&rows=1&air=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [ { "n": 1, "at": "10:00:00", "cue": "c2", "to": "Desk", "what": "/cue/go" } ], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "database": {
+        "agent_pass_read": {
+          "status": "allowed",
+          "page": true,
+          "state": {
+            "cues": [ { "id": "c1", "label": "Anna", "graphic": "Strap", "rev": "r1", "texts": { "f0": "Anna" } } ],
+            "onAir": [],
+            "controls": [ { "graphic": "Score", "id": "step:f1", "label": "Home", "cue": "c9", "rev": "k3", "args": "step" } ],
+            "practice": { "folders": [], "rows": [ { "n": 1, "at": "10:00:00", "cue": "c2", "to": "Desk", "what": "/cue/go" } ], "open": [], "untried": [ "c1" ] }
+          }
+        }
+      },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": null } }
+    },
+    {
       "name": "press a cue",
       "sentBy": "0.15.0 and later",
       "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
@@ -1771,6 +1808,20 @@
         "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&press=1",
         "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "headers": { "x-noacg-cli-version": "0.15.0" }
+      },
+      "answer": { "status": 200, "body": { "status": "allowed", "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },
+      "database": { "agent_pass_read": { "status": "allowed", "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },
+      "reaches": { "agent_pass_read": { "p_key": "55555555-5555-4555-8555-555555555555", "p_production": "33333333-3333-4333-8333-333333333333", "p_n": 1 } }
+    },
+    {
+      "name": "read what came of a press, knowing of shows on air",
+      "sentBy": "0.19.0 and later",
+      "scopes": [ "graphics:create", "productions:create", "productions:edit", "graphics:update", "profile:read", "productions:read" ],
+      "request": {
+        "method": "GET",
+        "url": "/api/me/operate?production=33333333-3333-4333-8333-333333333333&press=1&air=1",
+        "token": "noacg_ak_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "headers": { "x-noacg-cli-version": "0.19.0" }
       },
       "answer": { "status": 200, "body": { "status": "allowed", "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },
       "database": { "agent_pass_read": { "status": "allowed", "page": true, "press": { "n": 1, "outcome": "ran", "note": "", "label": "Anna" } } },

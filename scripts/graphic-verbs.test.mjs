@@ -5612,3 +5612,81 @@ test('unpublished, a card taken again after it cleared itself, or after an Out, 
     assert.equal(lives(r).at(-1), '{"home":"3","away":"2"}');
   });
 }
+
+// ── An agent's press (docs/work-specs/agent-operation/spec.md R20, R23) ─────────────────────────
+
+test('AC-9: a press made under a limit is sent with its own stop, never shown before its row, and is nobody else\'s move', async () => {
+  const cue = graphicCue('c1', 'Strap');
+  const r = rig({ fast: true });
+  const page = new AbortController();
+  r.sender.stop = page.signal;
+  const seen = r.verbs.movedBy('Strap');
+  const limit = new AbortController();
+  const taking = r.verbs.under(limit.signal, () => r.verbs.takeGraphic(cue, 'Take', true));
+  // A person's press beside it, while the agent's still waits for the save.
+  const other = r.verbs.takeGraphic(graphicCue('s1', 'Score'), 'Take');
+  await settle();
+  const [mine, theirs] = ['Strap', 'Score'].map((g) => r.sends.find((s) => s.batches[0][0].graphic === g));
+  assert.equal(mine.applyHere, undefined);
+  assert.equal(typeof theirs.applyHere, 'function');
+  assert.equal(theirs.stop, page.signal);
+  assert.equal(r.liveCue().Strap, undefined, 'PROGRAM waits for the row');
+  limit.abort();
+  assert.deepEqual([mine.stop.aborted, mine.stop.reason.stopped, theirs.stop.aborted], [true, true, false]);
+  assert.equal(r.verbs.movedBy('Strap'), seen);
+  assert.notEqual(r.verbs.movedBy('Score'), seen);
+  mine.answer.resolve({ ...noneLeft });
+  theirs.answer.resolve({ ...noneLeft });
+  await Promise.all([taking, other]);
+  // The page's own end stops an agent's press as well.
+  void r.verbs.under(new AbortController().signal, () => r.verbs.outGraphic('Strap'));
+  await settle();
+  page.abort();
+  assert.equal(r.sends.at(-1).stop.aborted, true);
+});
+
+test('AC-9: every verb an agent presses goes under its limit, whatever it waits for first', async () => {
+  const cue = graphicCue('c1', 'Strap', { f0: 'A' });
+  const view = sel({ selectedCue: cue, selectedGraphic: 'Strap', selectedLayerLive: true, editingCue: cue, editingIsLive: true, airCue: cue });
+  for (const [name, make] of Object.entries({
+    take: (v) => v.takeGraphic(cue, 'Take', true), out: (v) => v.outGraphic('Strap'), next: (v) => v.next(view),
+    update: (v) => v.update(view), event: (v) => v.event(view, { event: 'go' }),
+  })) {
+    const r = rig({ fast: true, flushHeld: true, liveCue: { Strap: 'c1' }, aired: { Strap: { f0: 'B' } } });
+    const limit = new AbortController();
+    void r.verbs.under(limit.signal, () => make(r.verbs));
+    await settle();
+    r.flushes.forEach((f) => f.resolve());
+    await settle();
+    assert.equal(r.sends.length, 1, name);
+    assert.equal(r.sends[0].applyHere, undefined, name);
+    limit.abort();
+    assert.equal(r.sends[0].stop.aborted, true, name);
+  }
+});
+
+test('AC-9: an agent\'s press given up without an answer moves no shared value', async () => {
+  const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true });
+  for (const gaveUp of [true, false]) {
+    const r = rig({ liveCue: { Score: 'a1' }, bound: { Score: { home: 'home' } } });
+    const limit = new AbortController();
+    const pressing = r.verbs.under(limit.signal, () => r.verbs.event(view, { event: 'goal', adjust: { home: 1 } }));
+    await settle();
+    if (gaveUp) limit.abort();
+    r.sends[0].answer.reject(Object.assign(new Error('no answer'), { unread: true }));
+    await pressing;
+    await settle();
+    assert.equal(r.log.some((l) => l[0] === 'press'), !gaveUp, JSON.stringify(r.log));
+    if (gaveUp) assert.match(r.debtCalls.at(-1)[2], /^The agent’s .* may have reached air; not confirmed/);
+  }
+});
+
+test('AC-9: a move heard from another screen counts, this page\'s own row and a text do not', () => {
+  const own = { t: 'next' };
+  const r = rig({ ioWith: { sentHere: (msg) => msg === own } });
+  const seen = r.verbs.movedBy('Strap');
+  r.verbs.heard([{ graphic: 'Strap', msg: own }, { graphic: 'Strap', msg: { t: 'update', data: {} } }, { graphic: 'Strap', msg: { t: 'cue', cue: 'c1' } }]);
+  assert.equal(r.verbs.movedBy('Strap'), seen);
+  r.verbs.heard([{ graphic: 'Strap', msg: { t: 'next' } }]);
+  assert.notEqual(r.verbs.movedBy('Strap'), seen);
+});
