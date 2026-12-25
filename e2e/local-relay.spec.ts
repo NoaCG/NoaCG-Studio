@@ -2188,7 +2188,7 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
       controller: renderProductionControllerHtml({
         show: 'Two clocks', width: 1920, height: 1080,
         graphics: [{ ...emitGraphic(template, null), file: 'g0.html', layer: 1 }],
-        cues: [{ id: 'c1', label: 'Board', graphic: 'Board', values, note: '' }],
+        cues: ['c1', 'c2'].map((id) => ({ id, label: `Board ${id}`, graphic: 'Board', values, note: '' })),
       }),
     };
   }, board);
@@ -2237,11 +2237,54 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
     await button('Shot stop').click();
     await expect.poll(() => last(relay.rows, SHOT_FIELD), at).toMatch(HELD);
     expect(last(relay.rows, 'f5'), 'the match clock runs on').toMatch(/@1\d{12}\//);
+    // A TIME TYPED WHILE IT RUNS runs on from the press, and a score sent after it resends that (#4406).
+    const matchBox = at === 'panel' ? ctl.locator('.field[data-key="f5"] input') : ctl.locator('.field', { hasText: /^F5 · / }).locator('input[type="text"]');
+    const send = at === 'panel' ? ctl.getByRole('button', { name: '✎ Update' }) : ctl.locator('#v-update');
+    await matchBox.fill('5:00');
+    await send.click();
+    await expect.poll(() => last(relay.rows, 'f5'), at).toMatch(/^5:00@1\d{12}\/10:00\/5:00$/);
+    const corrected = last(relay.rows, 'f5');
+    await expect(matchBox).toHaveValue('5:00');
+    const sentBefore = relay.rows.length;
+    await send.click();
+    await expect.poll(() => relay.rows.length).toBeGreaterThan(sentBefore);
+    expect(last(relay.rows, 'f5'), 'a resend moves nothing').toBe(corrected);
+    await ctl.waitForTimeout(1_100);
     await button('Shot start').click();
     await expect.poll(() => last(relay.rows, SHOT_FIELD)).toMatch(RUNS);
     await button('Stop clock').click();
     await expect.poll(() => last(relay.rows, SHOT_FIELD)).toMatch(HELD);
-    expect(last(relay.rows, 'f5')).toMatch(/@(p\d+)?\//);
+    expect(last(relay.rows, 'f5'), 'Stop banks the time on screen, not the time typed').toMatch(/^4:5\d@(p\d+)?\/10:00\/5:00$/);
+    // The box shows that time now, so the time last sent is an edit there.
+    await expect(matchBox).toHaveValue(/^4:5\d$/);
+    await matchBox.fill('5:00');
+    await send.click();
+    await expect.poll(() => last(relay.rows, 'f5'), at).toBe('5:00@/10:00/5:00');
+    if (at === 'controller') {
+      // Another cue of the board runs the clock and stops it: the first cue's Take sends its time,
+      // held, and never the start it was once sent with.
+      const take = async (id: string) => {
+        await ctl.locator(`#cue-${id}`).click();
+        await ctl.locator('#v-take').click();
+        await expect(ctl.locator(`#cue-${id}`)).toHaveClass(/on-air/);
+      };
+      await button('Start clock').click();
+      await expect.poll(() => last(relay.rows, 'f5')).toMatch(/^5:00@1\d{12}\//);
+      await expect(matchBox).toHaveValue('5:00');
+      await take('c2');
+      await button('Stop clock').click();
+      await expect.poll(() => last(relay.rows, 'f5')).toMatch(/^(10:00|9:5\d)@(p\d+)?\//);
+      await take('c1');
+      const on = (stream: string) => last(relay.rows.filter((r) => (r.stream ?? 'program') === stream), 'f5');
+      expect(on('program')).toBe('5:00@/10:00/5:00');
+      expect(on('preview'), 'PREVIEW showed the time the Take sent').toBe('5:00');
+      // Off air and reopened, the page still has the time typed.
+      await ctl.locator('#v-out').click();
+      await expect(ctl.locator('#cue-c1')).not.toHaveClass(/on-air/);
+      await ctl.reload({ waitUntil: 'load' });
+      await ctl.locator('#cue-c1').click();
+      await expect(matchBox).toHaveValue('5:00');
+    }
     await ctl.close();
   }
 
@@ -2271,6 +2314,18 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
   await expect.poll(shot, { timeout: 5_000 }).toBeLessThanOrEqual(19);
   await air.waitForTimeout(300);
   expect(await shot()).toBeLessThanOrEqual(19);
+  // The match clock, corrected while it runs: a reload goes on from there, and Stop holds what is on
+  // screen (#4406).
+  await ctl.getByRole('button', { name: /^(⚡ )?Start clock$/ }).click();
+  await ctl.locator('.field', { hasText: /^F5 · / }).locator('input[type="text"]').fill('5:00');
+  await ctl.locator('#v-update').click();
+  const match = air.locator('#f5');
+  await expect(match).toHaveText(/^4:5[0-7]$/, { timeout: 15_000 });
+  await air.reload({ waitUntil: 'load' });
+  await expect(match).toHaveText(/^4:5[0-6]$/, { timeout: 5_000 });
+  await ctl.getByRole('button', { name: /^(⚡ )?Stop clock$/ }).click();
+  await expect.poll(() => last(relay.rows, 'f5')).toMatch(/^4:[45]\d@(p\d+)?\//);
+  await expect(match).toHaveText(last(relay.rows, 'f5')!.split('@')[0]);
   await ctl.close();
   await air.close();
 });
