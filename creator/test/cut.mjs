@@ -53,7 +53,7 @@ async function cut(id, when) {
   let said = '';
   child.stdout.on('data', (text) => { said += text; });
   const command = when.includes('command');
-  const begun = async () => (command ? (await running(script)).length > 0 : said.includes('answers'));
+  const begun = async () => (command ? (await running(script)).filter((pid) => pid !== child.pid).length > 0 : said.includes('answers'));
   for (let left = 200; !await begun(); left -= 1) {
     if (!left || child.exitCode !== null) throw new Error(`${id} did not begin (${when})`);
     await wait(200);
@@ -63,7 +63,8 @@ async function cut(id, when) {
   const all = await programs();
   const root = process.platform === 'win32' ? { pid: child.pid, since, ended: null } : { pid: fs.readFileSync(`/proc/${child.pid}/task/${child.pid}/children`, 'utf8').trim().split(' ').map(Number)[0], since, ended: null };
   const its = family(root, all).filter(({ pid }) => pid !== child.pid);
-  const own = command ? await running(script) : [];
+  // The part of Creator has the name of the script in its message.
+  const own = command ? (await running(script)).filter((pid) => pid !== child.pid) : [];
   its.push(...all.filter(({ pid }) => own.includes(pid) && !its.some((one) => one.pid === pid)));
   if (!its.length) throw new Error('nothing was started');
   console.log(`${((Date.now() - since) / 1000).toFixed(1)} ended by force`);

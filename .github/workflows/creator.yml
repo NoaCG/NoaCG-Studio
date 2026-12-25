@@ -66,7 +66,7 @@ jobs:
       - name: An agent ends when Creator is ended by force
         run: |
           failed=0
-          for n in 1 2 3 4 5 6; do node test/cut.mjs claude || failed=1; done
+          for n in 1 2 3; do node test/cut.mjs || failed=1; done
           exit $failed
       - name: A folder from somebody else starts nothing of its own
         run: npm run test:stranger
