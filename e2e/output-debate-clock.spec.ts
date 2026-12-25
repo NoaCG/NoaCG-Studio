@@ -820,6 +820,10 @@ test('a match clock and a shot clock both go on through a reload of the output, 
   // One press takes it back to its start and runs it, and Stop clock holds both.
   show.write({ t: 'event', event: 'shotNew' }, 2_000);
   await expect.poll(() => /^0:24@1\d{12}\//.test(show.report()?.data[SHOT_FIELD] ?? ''), { timeout: 20_000 }).toBe(true);
+  expect(await shot(), 'counted from the press, not from when it arrived').toBeLessThanOrEqual(22);
+  await page.reload();
+  await expect.poll(shot, { timeout: 30_000 }).toBeLessThanOrEqual(21);
+  expect(await shot(), 'started over once').toBeGreaterThan(5);
   show.write({ t: 'event', event: 'clockStop' });
   await expect.poll(() => ['f5', SHOT_FIELD].map((id) => /@(p\d+)?\//.test(show.report()?.data[id] ?? '')), { timeout: 20_000 }).toEqual([true, true]);
   const both = [await match(), await shot()];

@@ -562,8 +562,10 @@ and a state group of their own, and name the events that move them on their elem
 `<span id="f6" data-count="down" data-start="0:24" data-start-on="shotStart shotNew" data-stop-on="shotStop clockStop" data-reset-on="shotNew">0:24</span>`
 
 List every event that starts, stops or resets that clock in your state groups, spaces between: here
-Stop clock stops both. An event in both start and reset (`shotNew`) starts the clock over. Each
-clock's field then arrives stamped as above, and survives a reload too.
+Stop clock stops both. Each clock's field then arrives stamped as above, and survives a reload too.
+An event in both start and reset (`shotNew`) starts the clock over: lead it to a state of its own
+that sets the time and `shotSince = window.noacgEventAt || Date.now()` (when it was pressed), and
+that moves on to "running" by itself, as "Clock at zero" does to "held".
 
 **An action the operator can press in every state.** The panel greys a ⚡ button when no group's
 current state has an arrow for its event. A press that must always work (a goal, a correction)

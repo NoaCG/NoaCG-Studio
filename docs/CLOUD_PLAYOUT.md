@@ -448,6 +448,14 @@ The page:
   moves the stamp with it, and one to armed holds both clocks; after an Out both clocks are marked
   off air and come back up on what the cue sends.
   `e2e/output-debate-clock.spec.ts` walks that on a real `/output`.
+- **EVERY OTHER CLOCK OF A GRAPHIC DECLARES ITS EVENTS (#769).** The match clock is found by its class
+  and answers to fixed names, so a graphic has one. A further clock (a shot clock, a penalty) names the
+  events that move it on its element: `data-start-on`, `data-stop-on` and `data-reset-on`, each a list,
+  beside its field id, `data-count` and `data-start`. The wire then treats it as a native clock with
+  those verbs (`declaredClocksFromHtml`, `declaredClocksEffect`), on the output, both PROGRAM monitors
+  and the exported pages. One event may move several clocks; one in both the start and the reset list
+  starts the clock over. A Stop or Start the match clock has sent along with a row moves the declared
+  clocks that name it, as the graphic hears it too. No catalog design declares one.
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
   guard can only compare against the value it last RECEIVED, so once a clock has moved away from

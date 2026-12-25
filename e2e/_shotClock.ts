@@ -19,7 +19,7 @@ function paintShot() {
 }
 function startShot() { if (shotSince === null) shotSince = Date.now(); paintShot(); }
 function holdShot() { shotBase = shotNow(); shotSince = null; paintShot(); }
-function newShot() { shotBase = 24; shotSince = Date.now(); paintShot(); }
+function newShot() { shotBase = 24; shotSince = window.noacgEventAt || Date.now(); paintShot(); }
 function readShot(value) {
   var parts = String(value).split('@'), stamp = (parts[1] || '').split('/'), time = parts[0].split(':');
   if (parts.length > 1 || parts[0] !== shotSent) {
@@ -46,7 +46,10 @@ const GROUP = {
   id: 'shot',
   initial: 'held',
   states: STATES,
-  transitions: STATES.flatMap(({ id }) => Object.entries(LEADS).map(([event, to]) => ({ from: id, to, trigger: 'operator', event }))),
+  transitions: [
+    ...STATES.flatMap(({ id }) => Object.entries(LEADS).map(([event, to]) => ({ from: id, to, trigger: 'operator', event }))),
+    { from: 'new', to: 'running', trigger: 'timer', after: 0.1 },
+  ],
 };
 const CONTROLS = [['shotStart', 'Shot start'], ['shotStop', 'Shot stop'], ['shotNew', 'New shot']].map(([event, label]) => ({ event, label, section: 'Shot clock' }));
 

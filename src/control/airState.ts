@@ -300,7 +300,9 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     }
     if (Object.keys(folded).length > 0) speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...folded } };
     const first = out.length;
-    const press = one(msg.t === 'update' && Object.keys(folded).length > 0 ? { ...item, msg: { ...msg, data: { ...msg.data, ...folded } } } : item);
+    // An event carries its instant, as on /output: a press that starts a clock over counts from it.
+    const press = one(msg.t === 'update' && Object.keys(folded).length > 0 ? { ...item, msg: { ...msg, data: { ...msg.data, ...folded } } }
+      : msg.t === 'event' ? { ...item, msg: { ...msg, at: rowInstant(item.created_at, now) } } : item);
     const effect = declaredClocksEffect({ msg, created_at: item.created_at }, declared, speaking[item.graphic], now, press);
     if (!effect) continue;
     speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...effect.before, ...effect.after } };
