@@ -1273,7 +1273,7 @@ test('in a browser: whatever is picked, the graphic stands where it stood, leave
   const gsap = await fs.readFile(here('../../src/assets/gsap.min.js'), 'utf8');
   const fixture = await fs.readFile(here('fixtures/state-timer/js/template.js'), 'utf8');
   const runtime = fixture.slice(fixture.indexOf('// ---- The interpreter'));
-  const calls = "function play() { gsap.killTweensOf('*'); buildInTimeline(); } function stop() { gsap.killTweensOf('*'); buildOutTimeline(); } function next() { return revealNextStep(); }\nfunction grow(t) { return gsap.fromTo(t, { x: 0, scaleX: 0 }, { x: 80, scaleX: 0.42, duration: 0.4 }); }";
+  const calls = "function play() { gsap.killTweensOf('*'); buildInTimeline(); } function stop() { gsap.killTweensOf('*'); buildOutTimeline(); } function next() { return revealNextStep(); }\nfunction grow(t) { return gsap.fromTo(t, { x: 0, scaleX: 0 }, { x: 80, scaleX: 0.42, duration: 0.4 }); }\nfunction dim(t) { return gsap.fromTo(t, { opacity: 0 }, { opacity: 0.5, duration: 0.4 }); }";
   const page = async (css, html, js) => {
     const p = await browser.newPage();
     const doc = withFrameClient(`<!doctype html><html><head><style>.g{position:absolute;left:100px;top:200px;width:600px;height:200px;opacity:0}.p{position:absolute;left:0;top:0;width:400px;height:100px}.b{position:absolute;left:0;top:110px;width:200px;height:20px}${css}</style><script>${gsap}</script><script>${js}\n${runtime}\n${calls}</script></head><body><div class="g">${html}</div><script>addEventListener('message', (e) => { if (e.data && e.data.parts) window.told = e.data.parts; });</script></body></html>`, 'http://x.test');
@@ -1332,6 +1332,13 @@ test('in a browser: whatever is picked, the graphic stands where it stood, leave
     ['one part held back, one dimmed', '', two, [step('In', { '.p': { opacity: [key(0, 0), key(0.5, 0.6)] }, '.b': { opacity: [key(0, 0), key(0.5, 0)] } }), step('Out', { '.g': go })]],
     ['moved by a Next', '', two, [step('In', { '.p': come }), step('More', { '.p': { y: [key(0, 0), key(0.4, -60)] } }), step('Out', { '.g': go })]],
     ['a root with a ground', '.g{background:green}', '<div class="p">Text</div>', [step('In', { '.g': come }), step('Out', { '.g': go })]],
+    ['the whole graphic at no size by the stylesheet', '.g{transform:scale(0)}', two, [step('In', { '.g': { scale: [key(0, 0), key(0.5, 1)] } }), step('Out', { '.g': go })]],
+    ['the whole graphic clipped away by the stylesheet', '.g{clip-path:inset(0 100% 0 0)}', two, [step('In', { '.g': { clipPath: [key(0, 'inset(0 100% 0 0)'), key(0.5, 'inset(0 0% 0 0)')] } }), step('Out', { '.g': go })]],
+    ['a centred root that moves', '.g{left:50%}', two, [step('In', { '.g': { xPercent: [key(0, -50)], y: [key(0, 40), key(0.5, 0)] } }), step('Out', { '.g': { y: [key(0, 0), key(0.5, 80)], ...go } })]],
+    ['faded by a builder of its own', '', two, [step('In', { '.p': come }, { dynamics: [{ time: 0.1, build: 'dim', target: '.b' }] }), step('Out', { '.g': go })]],
+    ['one name for two parts, one of them with its own', '', '<div class="p all"></div><div class="b all"></div><div id="f0" style="position:absolute;top:150px">x</div>', [step('In', { '.p': { y: [key(0, 30), key(0.5, 0)] }, '.all': { opacity: [key(0, 0), key(0.5, 0.5)] } }), step('Out', { '.g': go })]],
+    ['brought by a Next under another name', '', `${two}<div id="more" class="m" style="position:absolute;top:140px;width:100px;height:40px"></div>`, [step('In', { '.p': come }), step('More', { '.m': come }, { reveals: ['.m'] }), step('Out', { '.g': go })]],
+    ['moved by a Next under another name', '', '<div id="panel" class="p"></div>', [step('In', { '.p': come }), step('More', { '#panel': { y: [key(0, 0), key(0.4, -60)] } }), step('Out', { '.g': go })]],
     ['a badge above its panel', '#f0{position:absolute;top:-70px;width:100px;height:40px}', '<div class="p"><span id="f0">1</span></div>', [step('In', { '.p': come }), step('Out', { '.p': go })]],
   ];
   try {
