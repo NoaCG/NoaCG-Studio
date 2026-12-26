@@ -29,7 +29,7 @@ export interface SheetPlan {
   /** The graphics left as they are, and why. */
   left: { graphic: string; why: string }[];
   /** Every cue value that would show another text. */
-  changes: { graphic: string; cue: string; fieldId: string; to: string }[];
+  changes: { graphic: string; cue: string; fieldId: string; from: string; to: string }[];
 }
 
 /** The fields a graphic's own buttons change: the score, a clock, a penalty. */
@@ -94,7 +94,7 @@ export function planSheet(view: SheetView, offered: readonly OfferedValue[], nam
       for (const { fieldId, path } of match.entries) {
         const field = byKey.get(fieldId)!;
         const to = fieldValue(field, sample.get(path!)!)!;
-        if (plainText(field, to) !== plainText(field, cue.values[fieldId])) plan.changes.push({ graphic: g.name, cue: cue.label, fieldId, to });
+        if (plainText(field, to) !== plainText(field, cue.values[fieldId])) plan.changes.push({ graphic: g.name, cue: cue.label, fieldId, from: cue.values[fieldId], to });
       }
     }
   }

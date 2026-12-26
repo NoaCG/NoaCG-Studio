@@ -244,6 +244,8 @@ export async function saveNewWorkbook(bytes: Uint8Array, production: string, tak
   const picker = (window as unknown as { showSaveFilePicker: (o: unknown) => Promise<NewFileHandle> }).showSaveFilePicker;
   const copies: LinkedCopy[] = [];
   await Promise.race([linkedCopies(copies), new Promise<void>((resolve) => setTimeout(resolve, COPIES_MS))]);
+  // A read that ends later may find the file already emptied, so only what is here now is given back.
+  const held = new Map(copies.flatMap((c) => (c.bytes?.byteLength ? [[c.handle, c.bytes] as const] : [])));
   const suggestedName = freeFileName(production, new Set([...taken, ...copies.map((c) => c.handle.name.toLowerCase())]));
   let handle: NewFileHandle;
   try {
@@ -254,10 +256,10 @@ export async function saveNewWorkbook(bytes: Uint8Array, production: string, tak
   }
   const same = await Promise.all(copies.map(async (c) => Boolean(await handle.isSameEntry?.(c.handle).catch(() => false))));
   const found = copies.filter((_, i) => same[i]);
-  const held = found.find((c) => c.bytes)?.bytes;
+  const content = found.map((c) => held.get(c.handle)).find(Boolean);
   if (found.length > 0 || taken.has(handle.name.toLowerCase()) || !/\.xlsx$/i.test(handle.name)) {
     const why = found.length > 0 || taken.has(handle.name.toLowerCase()) ? `${handle.name} is linked to NoaCG already. Choose another name.` : 'Give the file a name that ends in .xlsx.';
-    const back = held ? await writeWhole(handle, held).then(() => true, () => false) : false;
+    const back = content ? await writeWhole(handle, content).then(() => true, () => false) : false;
     return { error: back ? why : `${why} ${MAYBE_EMPTY}` };
   }
   try {

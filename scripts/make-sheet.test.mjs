@@ -163,6 +163,10 @@ test('any edit that matters makes another list', async () => {
     'a cue with other words added': (s) => { s.cues.push({ id: 'n', sourceId: 'id Goal', label: 'New', values: { f0: 'x' } }); },
   };
   assert.ok(samePlan(shown, await planOf(production('home-ice'))));
+  // Typed over once more: the file would still change the same field to the same text.
+  const [once, twice] = ['Harbour', 'Seaside'].map((team) => { const s = production('home-ice'); cueOf(s, 'Opening').values.f0 = team; return s; });
+  assert.equal((await planOf(once)).changes.length, 1);
+  assert.ok(!samePlan(await planOf(once), await planOf(twice)));
   for (const [name, edit] of Object.entries(edits)) {
     const show = production('home-ice');
     edit(show);
@@ -269,6 +273,15 @@ test('a linked file gets its content back, also when nothing uses it now or anot
   await link('b', onDisk('Slow.xlsx', '', { getFile: () => new Promise(() => {}) }));
   assert.equal((await save(cup)).handle, undefined);
   assert.equal(cup.text, 'typed');
+});
+
+test('a read that ends after the file was emptied is not taken for its content', async () => {
+  const late = onDisk('Late.xlsx', 'typed');
+  late.getFile = () => new Promise((resolve) => { setTimeout(() => resolve(new Blob([late.text])), 1_700); });
+  await link('d', late);
+  globalThis.showSaveFilePicker = async () => { late.text = ''; await new Promise((resolve) => { setTimeout(resolve, 500); }); return late; };
+  const { error } = await saveNewWorkbook(Buffer.from('new'), 'Home Ice', new Set());
+  assert.match(error, /is linked to NoaCG already.*may now be empty/);
 });
 
 test('a file that cannot be given back is not written over, and the page says so', async () => {

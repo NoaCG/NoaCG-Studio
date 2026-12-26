@@ -200,7 +200,7 @@ test('nothing is connected, and no old file lost, when anything is not right', a
   await expect(save).toHaveText('Connect the file you saved and change 1 value');
 
   // Another tab's edit that is stored but has not reached this page, and then a store that is full.
-  await storeTeam(data, 'Harbour', 'Seaside');
+  await storeTeam(data, '"Harbour"', '"Seaside"');
   await save.click();
   await expect(note).toContainText('Game.xlsx is saved but not connected');
   expect(await connected(data, show)).toEqual(NOTHING);
