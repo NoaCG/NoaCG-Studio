@@ -396,7 +396,7 @@ ${FIELD_TABLE_PAGE_CSS}  /* What the pair DOES, said where the pair is (§7c's "
   .tag.air { color:#fff; background:var(--air); }
   .tag.pv { color:#1a1205; background:var(--amber); }
 
-  /* A shared layer means two graphics replace each other on air, and the rundown row is the one
+  /* A shared layer means two graphics cover each other on air, and the rundown row is the one
      place that is said — there is no layer list any more (docs/PLAYOUT_DASHBOARD.md §5). */
   .cue .lay.clash { color:var(--amber); font-weight:600; }
 
@@ -2014,8 +2014,8 @@ function poll() {
 
 // ── Painting: rundown, tallies, the editor for the selected cue. ──
 
-// Which OTHER graphics sit on one graphic's layer. Two on the same number replace each other on
-// air, so the row wears the warning where the operator is already looking.
+// Which OTHER graphics sit on one graphic's layer. Two on the same number stay up together, one
+// over the other, so the row wears the warning where the operator is already looking.
 function layerSharedWith(g) {
   if (!g) return [];
   return PAYLOAD.graphics.filter(function (o) { return o.name !== g.name && o.layer === g.layer; })
@@ -2033,7 +2033,7 @@ function paint() {
     var lay = g
       ? '<span class="lay' + (sharing.length ? ' clash' : '') + '" title="' +
         (sharing.length
-          ? 'Shares layer ' + g.layer + ' with ' + escAttr(sharing.join(', ')) + '. On air they replace each other.'
+          ? 'Shares layer ' + g.layer + ' with ' + escAttr(sharing.join(', ')) + '. They stay on air together, one over the other.'
           : escAttr(g.name) + ' airs on layer ' + g.layer) +
         '">L' + g.layer + '</span> · '
       : '';

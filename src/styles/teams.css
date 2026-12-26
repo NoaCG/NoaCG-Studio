@@ -326,6 +326,9 @@
 
 /* PLAYING and TRIED are read whole: the row's summary gives way instead. */
 .pd-practice ~ .pd-body .pd-cue .pd-tag { flex: none; }
+/* Solid red is on air and nothing else (#4542): what plays only in a practice takes its line's blue. */
+.pd-practice ~ .pd-body .pd-rundown :is(.pd-cue, .pd-folder).on-air { border-color: #7cc4ff; background-color: #10344d; }
+.pd-practice ~ .pd-body .pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-tag:is(.air, .part) { color: #10344d; }
 /* The list of a practice, under the monitors: one row a press, its message whole. */
 .pd-practice-list { margin: 14px 0; padding: 12px 16px; border: 1px solid #2d5a78; border-radius: 8px; background: #0f2130; color: #e9f5ff; font-size: 13.5px; }
 .pd-practice-list > header { display: flex; align-items: center; font-size: 15px; }

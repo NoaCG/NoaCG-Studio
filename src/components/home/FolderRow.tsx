@@ -31,6 +31,7 @@ export default function FolderRow({
   replaced,
   drop,
   menuOpen,
+  tabIndex,
   onSelect,
   onToggle,
   onMenu,
@@ -63,6 +64,8 @@ export default function FolderRow({
   replaced: string | null;
   drop: DropMark | { refused: true } | null;
   menuOpen: boolean;
+  /** -1 on every row but the selected one, so the rundown is one stop for Tab. */
+  tabIndex: -1 | undefined;
   onSelect: (shift: boolean, toggle: boolean) => void;
   onToggle: () => void;
   onMenu: () => void;
@@ -86,12 +89,13 @@ export default function FolderRow({
   const cues = (n: number) => `${n} cue${n === 1 ? '' : 's'}`;
   const kind = `Folder · ${MODE_KIND[mode]} · ${cues(total)}`;
   const words = folderAirWords(air, missed);
-  const lit = !!air && air.onAir.length > 0 && words?.tone !== 'unsent';
+  // Red only for what is on air: up on this page only, or in an OBS scene that is not on program, is not.
+  const tally = words?.tone === 'air' || words?.tone === 'part' ? ' on-air' : words?.tone === 'up' ? ' up-here' : '';
   const loops = mode === 'through' && folder.end === 'loop';
   const dropAttr = drop ? ('refused' in drop ? 'refused' : drop.edge) : undefined;
   return (
     <div
-      className={`pd-folder${selected ? ' selected' : ''}${holdsCursor ? ' holds-cursor' : ''}${collapsed && lit ? ' on-air' : ''}${inRange ? ' in-range' : ''}`}
+      className={`pd-folder${selected ? ' selected' : ''}${holdsCursor ? ' holds-cursor' : ''}${collapsed ? tally : ''}${inRange ? ' in-range' : ''}`}
       data-testid={rowTestId(row)}
       data-row={row.id}
       title={holdsCursor ? `The selected cue, ${holdsCursor}, is in this folder` : undefined}
@@ -110,6 +114,7 @@ export default function FolderRow({
       <button
         type="button"
         className="pd-folder-toggle"
+        tabIndex={tabIndex}
         aria-expanded={!collapsed}
         aria-label={`${collapsed ? 'Open' : 'Collapse'} ${name}`}
         title={collapsed ? `Open ${name}` : `Collapse ${name}`}
@@ -123,6 +128,7 @@ export default function FolderRow({
       </span>
       <button
         className="pd-cue-label"
+        tabIndex={tabIndex}
         // A shift-click extends the selection; it must not also select the text under the pointer.
         onMouseDown={(e) => e.shiftKey && e.preventDefault()}
         onClick={(e) => onSelect(e.shiftKey, e.ctrlKey || e.metaKey)}
@@ -165,7 +171,7 @@ export default function FolderRow({
       )}
       {timed && <span className="pd-cue-len" />}
       {clash ? (
-        <button className="pd-cue-layer clash" onClick={clash.onRepair} title={clash.title} data-testid="folder-clash">
+        <button className="pd-cue-layer clash" tabIndex={tabIndex} onClick={clash.onRepair} title={clash.title} data-testid="folder-clash">
           Layer
         </button>
       ) : slot ? (
@@ -182,7 +188,7 @@ export default function FolderRow({
         <span className="pd-cue-layer" aria-hidden="true" />
       )}
       <div className="pd-cue-menu-host">
-        <button className="pd-icon pd-cue-more" onClick={onMenu} title="More" aria-label={`More actions for ${name}`} data-testid="folder-menu">
+        <button className="pd-icon pd-cue-more" tabIndex={tabIndex} onClick={onMenu} title="More" aria-label={`More actions for ${name}`} data-testid="folder-menu">
           ⋯
         </button>
         <LibMenu open={menuOpen} onClose={onCloseMenu} testid="folder-actions-menu">

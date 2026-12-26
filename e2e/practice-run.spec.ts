@@ -134,6 +134,8 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   // The clip plays on the pretend CasparCG and is taken off.
   await take('OPENER');
   await expect(cue('OPENER')).toHaveClass(/on-air/);
+  // Nothing is on air in a practice, so no row is red: it wears the practice line's blue (#4542).
+  expect(await cue('OPENER').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(16, 52, 77)');
   await expect(cue('OPENER').getByTestId('cue-length')).toHaveText(/^-0:0\d/);
   await expect(rows.first()).toContainText('Play OPENER');
   await expect(rows.first()).toContainText('Length not known');
