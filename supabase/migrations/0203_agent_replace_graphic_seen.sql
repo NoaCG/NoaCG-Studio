@@ -14,7 +14,8 @@
 --
 -- A PRODUCTION THAT TAKES THE GRAPHIC AFTER THE COMPARISON was no row to lock. 0145 selects again and
 -- would write it, so its answer is held against the ids compared here; one more raises NC409, which
--- undoes the writes and the claim together.
+-- undoes the writes and the claim together. So does a graphic that was deleted at the first look here
+-- and came back before 0145's.
 --
 -- LOCK ORDER: graphic, productions, claim. 0145 called directly takes the claim first, so the same
 -- operation sent down both paths at once can deadlock. PostgreSQL ends one side, the CLI sends it
@@ -76,8 +77,9 @@ begin
   v_answer := public.agent_replace_graphic(p_user_id, p_key_id, p_operation_id, p_payload_hash, p_graphic_id, p_design, p_at);
 
   if v_answer ->> 'outcome' = 'replaced'
-     and exists (select 1 from jsonb_array_elements(v_answer -> 'productions') as r (p) where not v_held ? (r.p ->> 'id')) then
-    raise exception using errcode = 'NC409', message = 'agent_replace_graphic_seen: another production took the graphic meanwhile';
+     and (not v_there
+          or exists (select 1 from jsonb_array_elements(v_answer -> 'productions') as r (p) where not v_held ? (r.p ->> 'id'))) then
+    raise exception using errcode = 'NC409', message = 'agent_replace_graphic_seen: a record nobody compared was written';
   end if;
   return v_answer;
 end;

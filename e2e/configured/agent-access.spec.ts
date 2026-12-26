@@ -1580,6 +1580,17 @@ test.describe('agent update beside an edit (configured)', () => {
       expect(await d.css(d.graphic)).not.toContain('.v2-update');
       expect(must(await admin.from('agent_operations').select('operation_id').eq('operation_id', operation)), 'no claim is left').toEqual([]);
 
+      // A graphic that was deleted at the comparison and comes back, edited, before 0145 looks for it.
+      const f = await delivered('Back');
+      await other.run(`update public.documents set deleted = true where id = '${f.graphic}'`);
+      await holder.run(`begin; select 1 from public.documents where id = '${f.show}' for update`);
+      const fifth = f.update();
+      await waiting(1);
+      await other.run(`update public.documents set deleted = false, ${edit('{template,css}')} where id = '${f.graphic}'`);
+      await holder.run('commit');
+      await refused(await fifth, 'a graphic that came back just then');
+      expect(await f.css(f.graphic)).toBe('.by-hand{}');
+
       // The same operation twice at once: one write, one replay, and a replay again after a hand edit.
       const e = await delivered('Twice');
       const twice = randomUUID();

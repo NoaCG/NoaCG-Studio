@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { createGraphicReplaceHandler, type ReplaceResponse } from './graphicReplace.js';
-import { memoryAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
+import { memoryAgentAccessStore, supabaseAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
 import { sha256 } from '../http.js';
 import { newGraphicDoc } from '../../../src/model/graphicDoc.js';
 import { AGENT_KEY_PREFIX } from '../../../src/entitlements/permissions.js';
@@ -282,6 +282,9 @@ test('a personal row left behind by a production that moved to a team blocks no 
   const w = await delivered(({ store }) => { store.productions[1].body.updatedAt = later(); });
   assert.equal((await w.update()).status, 201);
   assert.equal(w.tries(), 1);
+  // That row keeps the first version, which is no edit: the next update lands too.
+  assert.match(w.store.productions[1].body.graphics[0].template.html, /v1/);
+  assert.equal((await w.update(OTHER_OP)).status, 201);
 });
 
 test('a save that names the graphic itself replaces it whatever changed, as before', async () => {
@@ -291,4 +294,27 @@ test('a save that names the graphic itself replaces it whatever changed, as befo
   });
   assert.equal((await w.send({ replace: GRAPHIC, graphic: w.fixed() })).status, 201);
   assert.match(w.store.graphics[0].doc.template.html, /v2 fixed/);
+});
+
+test('a database without migration 0203 writes the update as before, and says so in the log', async (t) => {
+  process.env.SUPABASE_URL = 'https://db.noacg.test';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service';
+  const w = await delivered(() => {});
+  const asked: Array<[string, Record<string, unknown>]> = [];
+  t.mock.method(globalThis, 'fetch', async (url: string | URL | Request, init?: RequestInit) => {
+    const fn = String(url).split('/rpc/')[1];
+    asked.push([fn, JSON.parse(String(init?.body)) as Record<string, unknown>]);
+    return fn === 'agent_replace_graphic'
+      ? Response.json({ outcome: 'replaced', name: 'Strap', updatedAt: '2026-12-01T12:00:00.000Z', productions: [], dropped: [] })
+      : Response.json({ code: 'PGRST202', message: 'Could not find the function' }, { status: 404 });
+  });
+  const warned = t.mock.method(console, 'warn', () => {});
+  const store: AgentAccessStore = { ...w.store, replaceGraphic: supabaseAgentAccessStore().replaceGraphic };
+  const res = await createGraphicReplaceHandler({ store, configured: () => true }).fetch(req({ replace: GRAPHIC, graphic: w.fixed(), unedited: true }));
+  assert.equal(res.status, 201);
+  assert.deepEqual(asked.map(([fn]) => fn), ['agent_replace_graphic_seen', 'agent_replace_graphic']);
+  const { p_seen, ...same } = asked[0][1];
+  assert.ok(p_seen);
+  assert.deepEqual(asked[1][1], same);
+  assert.match(String(warned.mock.calls[0].arguments[0]), /without comparing/);
 });

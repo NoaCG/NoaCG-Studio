@@ -758,11 +758,18 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       return { id: row.id, name: row.name ?? '', body: row.body as Record<string, unknown> };
     },
     async productionsHolding(userId, graphicId) {
-      const { data, error } = await (await serviceRoleDb())
+      const db = await serviceRoleDb();
+      const { data, error } = await db
         .from('documents').select('id, name, graphics:body->graphics, stamp:body->updatedAt').eq('user_id', userId).eq('kind', 'show').eq('deleted', false)
         .filter('body->graphics', 'cs', JSON.stringify([{ graphicId }]));
       if (error) throw new Error(error.message);
-      return ((data ?? []) as unknown as Array<{ id: string; name: string | null; graphics: unknown; stamp: unknown }>).map((r) => ({ id: r.id, name: r.name ?? '', copies: copiesOf(r.graphics, graphicId), stamp: r.stamp ?? null }));
+      const rows = (data ?? []) as unknown as Array<{ id: string; name: string | null; graphics: unknown; stamp: unknown }>;
+      if (rows.length === 0) return [];
+      // The personal row a production leaves behind when it moves to a team is not written either.
+      const moved = await db.from('team_productions').select('id').in('id', rows.map((r) => r.id));
+      if (moved.error) throw new Error(moved.error.message);
+      const inTeam = new Set(((moved.data ?? []) as Array<{ id: string }>).map((r) => r.id));
+      return rows.filter((r) => !inTeam.has(r.id)).map((r) => ({ id: r.id, name: r.name ?? '', copies: copiesOf(r.graphics, graphicId), stamp: r.stamp ?? null }));
     },
     async operationClaimed(userId, operationId) {
       const { data, error } = await (await serviceRoleDb()).from('agent_operations').select('operation_id').eq('user_id', userId).eq('operation_id', operationId).maybeSingle();
@@ -1133,7 +1140,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     },
     async productionsHolding(userId, graphicId) {
       return store.productions
-        .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id))
+        .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id) && !store.teamProductions.some((t) => t.id === p.id))
         .map((p) => ({ id: p.id, name: p.name, copies: copiesOf(p.body.graphics, graphicId), stamp: p.body.updatedAt }))
         .filter((p) => p.copies.length > 0);
     },
