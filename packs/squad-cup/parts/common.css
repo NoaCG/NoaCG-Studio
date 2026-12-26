@@ -1,0 +1,38 @@
+/* Shared by every graphic in the set (parts/assemble.mjs copies it in). */
+@font-face { font-family: 'Saira Stencil One'; src: url("fonts/stencil-ext.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0, U+D, U+20, U+A0, U+100-130, U+132-151, U+154-17F, U+18F, U+192, U+19D, U+1A0-1A1, U+1AF-1B0, U+1C4-1DC, U+1E6-1E7, U+1EA-1EB, U+1FA-21B, U+22A-22D, U+230-233, U+237, U+259, U+272, U+2B9-2BA, U+2BC, U+2C7, U+2C9, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E24-1E25, U+1E62, U+1E6C-1E6D, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A3-20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AD, U+20B1-20B2, U+20B5, U+20B9-20BA, U+20BC-20BD, U+2113; }
+@font-face { font-family: 'Saira Stencil One'; src: url("fonts/stencil.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0, U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215, U+FEFF; }
+@font-face { font-family: 'Sofia Sans Extra Condensed'; src: url("fonts/sofia-cyrillic-700.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+D, U+20, U+A0, U+301, U+400-45F, U+490-491, U+2116; }
+@font-face { font-family: 'Sofia Sans Extra Condensed'; src: url("fonts/sofia-latin-ext-700.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+D, U+20, U+A0, U+100-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B, U+12E-130, U+132-133, U+136-13E, U+141-148, U+14A-14D, U+150-151, U+154-15B, U+15E-167, U+16A-16B, U+16E-17E, U+192, U+218-21B, U+237, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2020; }
+@font-face { font-family: 'Sofia Sans Extra Condensed'; src: url("fonts/sofia-latin-700.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212; }
+@font-face { font-family: 'Sofia Sans Extra Condensed'; src: url("fonts/sofia-cyrillic-900.woff2") format("woff2"); font-weight: 900; font-display: swap; unicode-range: U+D, U+20, U+A0, U+301, U+400-45F, U+490-491, U+2116; }
+@font-face { font-family: 'Sofia Sans Extra Condensed'; src: url("fonts/sofia-latin-ext-900.woff2") format("woff2"); font-weight: 900; font-display: swap; unicode-range: U+D, U+20, U+A0, U+100-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B, U+12E-130, U+132-133, U+136-13E, U+141-148, U+14A-14D, U+150-151, U+154-15B, U+15E-167, U+16A-16B, U+16E-17E, U+192, U+218-21B, U+237, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2020; }
+@font-face { font-family: 'Sofia Sans Extra Condensed'; src: url("fonts/sofia-latin-900.woff2") format("woff2"); font-weight: 900; font-display: swap; unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212; }
+
+:root {
+  --ink: #17231f;
+  --paper: #ffffff;
+  --sky: #cfdcd4;
+  --dim: #6d7f76;
+  --scale: 1;
+  --font-heading: 'Saira Stencil One', 'Sofia Sans Extra Condensed', 'Arial Narrow', sans-serif;
+  --font-body: 'Sofia Sans Extra Condensed', 'Arial Narrow', sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+#root {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden;
+  opacity: 0; visibility: hidden;
+  font-family: var(--font-body); font-weight: 900; color: var(--ink); line-height: 1;
+}
+.holder { display: none; }
+#sky { position: absolute; inset: 0; background: var(--sky); }
+.smoke { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: visible; }
+/* The stencil letters have one weight; Cyrillic falls through to the heavy one beneath. */
+.big { font-family: var(--font-heading); font-weight: 900; font-synthesis: none; text-transform: uppercase; }
+/* Names on several lines: fitBox sizes them. */
+.names { line-height: 1.02; overflow: hidden; overflow-wrap: anywhere; display: flex; align-items: center; }
+.names span { display: block; flex: 1 1 0; min-width: 0; }
+/* The padding keeps accents and descenders inside the box that clips a long line; the margin gives the room back. */
+.line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 0.16em; margin-top: -0.16em; padding-bottom: 0.22em; margin-bottom: -0.22em; }
+/* A plate is cut like its letters: a bridge near each end. */
+.plate { background: linear-gradient(90deg, var(--ink) 0 14px, transparent 14px 22px, var(--ink) 22px calc(100% - 22px), transparent calc(100% - 22px) calc(100% - 14px), var(--ink) calc(100% - 14px)); color: var(--paper); }
