@@ -23,9 +23,11 @@ const SHOTS = process.env.NOACG_SHOTS ?? '';
 const row = (page: Page) => page.getByTestId('wz-request');
 
 async function openEntry(page: Page): Promise<void> {
-  // A reload, so the row reads the server again whatever the page showed before.
+  // In through Home, so the wizard mounts afresh and the row reads the server again. Never a
+  // reload: each one fetches the whole unbundled app, and a dozen of them were most of this test.
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible();
   await page.goto('/app#/new');
-  await page.reload();
   await expect(page.locator('[data-entry="video"]')).toBeVisible();
   const consent = page.getByTestId('analytics-consent');
   if (await consent.isVisible()) await consent.getByRole('button', { name: 'No thanks' }).click();
@@ -78,9 +80,8 @@ test.describe('request graphics (configured)', () => {
 
     // OFF: nothing on the first page, and the server refuses a send that skips it.
     await signInOnHome(page, USER_EMAIL, PASSWORD);
-    await openEntry(page);
     const state = page.waitForResponse('**/rpc/pack_request_state');
-    await page.reload();
+    await openEntry(page);
     expect(await (await state).json()).toEqual({ refusal: 'closed', request: null });
     await expect(row(page)).toHaveCount(0);
     expect((await user.rpc('pack_request_send', ask)).error?.message).toBe('Requests are closed right now.');
