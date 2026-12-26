@@ -96,10 +96,14 @@ window.addEventListener('blur', function () {
   var all = document.querySelectorAll('.flist');
   for (var i = 0; i < all.length; i++) if (all[i].sendRow) all[i].sendRow();
 });
-var pointerDown = false;
-window.addEventListener('pointerdown', function () { pointerDown = true; }, true);
+// A press on a touch screen tells its mouse events and its click after the pointer is up.
+var pointerDown = false, pointerGone = null;
+window.addEventListener('pointerdown', function () { clearTimeout(pointerGone); pointerDown = true; }, true);
 ['pointerup', 'pointercancel'].forEach(function (name) {
-  window.addEventListener(name, function () { pointerDown = false; setTimeout(redrawLists, 0); }, true);
+  window.addEventListener(name, function () {
+    clearTimeout(pointerGone);
+    pointerGone = setTimeout(function () { pointerDown = false; redrawLists(); }, 400);
+  }, true);
 });
 // The text of a list edited while it stood in another order: it does not begin to order itself when a value
 // happens to bring it in line. Another text than this came from elsewhere.
