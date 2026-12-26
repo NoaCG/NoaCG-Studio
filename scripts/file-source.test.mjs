@@ -1129,11 +1129,13 @@ test('the cells of number fields are numbers in Excel, and everything reads back
   const sheet = await zip.file('xl/worksheets/sheet1.xml').async('string');
   // Excel marks a number that is typed into a text cell, whatever the file says of the marks. An empty
   // score has to be a number cell too, since that is where one is typed.
-  assert.deepEqual([...sheet.matchAll(/<c r="(\w+)" s="2"(?:\/>|><v>([^<]*)<\/v>)/g)].map(([, name, v]) => [name, v]), [['C2', '3'], ['C3', undefined], ['C4', '2.5'], ['C5', '-1']]);
+  assert.deepEqual([...sheet.matchAll(/<c r="(\w+)" s="2"(?:\/>|><v>([^<]*)<\/v>)/g)].map(([, name, v]) => [name, v]), [['C2', '3'], ['C3', undefined], ['C5', '-1']]);
   assert.match(await zip.file('xl/styles.xml').async('string'), /<cellXfs count="3">.*<xf numFmtId="0"[^>]*><alignment horizontal="left"\/><\/xf><\/cellXfs>/);
   // Without a table of its own, the values stand in the data template.
   const plain = [{ key: 'f0', label: 'Name', kind: 'text', defaultValue: '' }, { key: 'f1', label: 'Points', kind: 'number', defaultValue: 0 }];
   assert.deepEqual([...numberCells(plain)], ['2:2']);
+  // A field with decimals stays text: a Finnish Excel makes a typed "2.1" a date.
+  assert.deepEqual([...numberCells([{ ...plain[1], defaultValue: '2.5' }, { ...plain[1], step: 0.1 }])], []);
   // What Excel makes a date in such a cell never reaches the graphic.
   assert.equal(valueFor(plain[1], '2026-02-01'), null);
 });

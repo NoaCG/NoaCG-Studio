@@ -23,7 +23,7 @@ export interface SheetFollows {
 export interface GraphicDataSheet {
   shape: SheetShape;
   rows: string[][];
-  /** The cells of fields that take only a number (./xlsxFile.ts). */
+  /** The cells of fields of whole numbers (./xlsxFile.ts). */
   numbers: ReadonlySet<string>;
   follows: SheetFollows[];
   /** The titles of the fields the sheet does not carry: a picture, what stands beside a list, or a

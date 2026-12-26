@@ -502,10 +502,13 @@ export function dataSheetRows(fields: FieldDescriptor[], values: Record<string, 
   return tableSheet(fields, values)?.rows ?? scalarTemplateRows(fields, values);
 }
 
-/** Which cells of `dataSheetRows` hold a field that takes only a number (for ./xlsxFile.ts). */
+/** A number field that nothing shows to take decimals: SPX fields declare no step, so its default tells. */
+const countsWhole = (d: FieldDescriptor): boolean => d.kind === 'number' && Number.isInteger(d.step ?? 1) && Number.isInteger(Number(d.defaultValue || 0));
+
+/** Which cells of `dataSheetRows` hold a field of whole numbers (for ./xlsxFile.ts). */
 export function numberCells(fields: FieldDescriptor[]): Set<string> {
   // The place of a value does not depend on it, so a mark in its place finds it.
-  const marks = Object.fromEntries(fields.map((d) => [d.key, d.kind === 'number' ? '\u0000' : '']));
+  const marks = Object.fromEntries(fields.map((d) => [d.key, countsWhole(d) ? '\u0000' : '']));
   return new Set(dataSheetRows(fields, marks).flatMap((cells, row) => cells.flatMap((c, col) => (c === '\u0000' ? [`${row}:${col}`] : []))));
 }
 
