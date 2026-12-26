@@ -1259,6 +1259,8 @@ test('an ease alone changes the curves and no key\'s moment or value, and swings
   const twice = ownJs({ ...OWN, steps: [{ ...OWN.steps[0], layers: { '#f0': { y: [key(0, 40), key(0.3, -10, 'expo.out'), key(0.6, 0)] } } }, ...OWN.steps.slice(1)] });
   const curves = (ease) => stepOf(picked(twice, 'in', { ease }, []), 0).layers['#f0'].y.map((k) => k.ease);
   assert.deepEqual([curves('linear'), curves('bounce')], [[undefined, 'none', 'none'], [undefined, 'power2.out', 'bounce.out']]);
+  const jumps = ownJs({ ...OWN, steps: [{ ...OWN.steps[0], layers: { '#f0': { y: [key(0, 40), key(0.3, -10, 'steps(1)'), key(0.6, 0)] } } }, ...OWN.steps.slice(1)] });
+  assert.equal(stepOf(picked(jumps, 'in', { ease: 'sine' }, []), 0).layers['#f0'].y[1].ease, 'steps(1)', 'a hard cut stays one');
   // A fade has nowhere to swing, and a bounce has no way out.
   const fade = picked(js, 'in', { motion: 'fade' }, PIECES);
   assert.ok(!readMotion(fade).in.eases.includes('bounce'));
@@ -1292,8 +1294,6 @@ test('in a browser: whatever is picked, the graphic stands where it stood, leave
     const doc = withFrameClient(`<!doctype html><html><head><style>.g{position:absolute;left:100px;top:200px;width:600px;height:200px;opacity:0}.p{position:absolute;left:0;top:0;width:400px;height:100px}.b{position:absolute;left:0;top:110px;width:200px;height:20px}${css}</style><script>${gsap}</script><script>${js}\n${runtime}\n${calls}</script></head><body><div class="g">${html}</div><script>addEventListener('message', (e) => { if (e.data && e.data.parts) window.told = e.data.parts; });</script></body></html>`, 'http://x.test');
     await p.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: doc }));
     await p.goto('http://x.test/');
-    await p.evaluate(() => window.postMessage({ noacgPreview: 1, select: null }, '*'));
-    await p.waitForFunction(() => window.told);
     return p;
   };
   // Seen as it is drawn: where, how large, and through how much of itself and what holds it.
@@ -1307,23 +1307,24 @@ test('in a browser: whatever is picked, the graphic stands where it stood, leave
       return [el.id || el.className, [r.x, r.y, r.width, r.height].map(Math.round).join(' ') + ` ${seen.toFixed(1)}${cut ? ' cut' : ''}${sharp ? '' : ' blurred'}`];
     })));
   const run = async (p, nexts) => {
-    const settle = () => p.evaluate(async () => {
-      gsap.globalTimeline.timeScale(40);
-      await new Promise((r) => setTimeout(r, 120));
-    });
+    // The test's own clock, in even steps: nothing waits, and no step jumps over a motion.
+    const clock = (ticks, tick) => p.evaluate(([n, by]) => {
+      gsap.ticker.remove(gsap.updateRoot);
+      window.at ??= gsap.globalTimeline.time();
+      for (let i = 0; i < n; i++) gsap.updateRoot((window.at += by));
+    }, [ticks, tick]);
+    const settle = () => clock(150, 0.02);
     const out = {};
     await p.evaluate(() => play());
     await settle();
     out.rest = await pose(p);
     for (let i = 0; i < nexts; i++) {
-      await p.evaluate(() => next());
+      await p.evaluate(() => void next()); // It answers with a timeline, which would be waited for.
       await settle();
     }
-    out.leaving = await p.evaluate(() => {
-      stop();
-      gsap.globalTimeline.timeScale(0.001);
-      return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    }).then(() => pose(p));
+    await p.evaluate(() => stop());
+    await clock(1, 0.001);
+    out.leaving = await pose(p);
     await settle();
     out.left = Object.entries(await pose(p)).filter(([, v]) => !/ (0\.0|.*cut)/.test(v));
     await p.evaluate(() => play());
@@ -1348,6 +1349,7 @@ test('in a browser: whatever is picked, the graphic stands where it stood, leave
     ['the whole graphic at no size by the stylesheet', '.g{transform:scale(0)}', two, [step('In', { '.g': { scale: [key(0, 0), key(0.5, 1)] } }), step('Out', { '.g': go })]],
     ['the whole graphic clipped away by the stylesheet', '.g{clip-path:inset(0 100% 0 0)}', two, [step('In', { '.g': { clipPath: [key(0, 'inset(0 100% 0 0)'), key(0.5, 'inset(0 0% 0 0)')] } }), step('Out', { '.g': go })]],
     ['a graphic its entrance leaves see-through', '', two, [step('In', { '.g': { opacity: [key(0, 0), key(0.5, 0.6)] } }), step('Out', { '.g': { opacity: [key(0, 0.6), key(0.5, 0)] } })]],
+    ['shown by the graphic\'s own code', '.b{opacity:0}.b.on{opacity:1}', '<div class="p"></div><div class="b on"></div>', [step('In', { '.p': come, '.b': { opacity: [key(0, 0), key(0.1, 0)] } }), step('Out', { '.g': go })]],
     ['a centred root that moves', '.g{left:50%}', two, [step('In', { '.g': { xPercent: [key(0, -50)], y: [key(0, 40), key(0.5, 0)] } }), step('Out', { '.g': { y: [key(0, 0), key(0.5, 80)], ...go } })]],
     ['faded by a builder of its own', '', two, [step('In', { '.p': come }, { dynamics: [{ time: 0.1, build: 'dim', target: '.b' }] }), step('Out', { '.g': go })]],
     ['one name for two parts, one of them with its own', '', '<div class="p all"></div><div class="b all"></div><div id="f0" style="position:absolute;top:150px">x</div>', [step('In', { '.p': { y: [key(0, 30), key(0.5, 0)] }, '.all': { opacity: [key(0, 0), key(0.5, 0.5)] } }), step('Out', { '.g': go })]],
@@ -1359,6 +1361,8 @@ test('in a browser: whatever is picked, the graphic stands where it stood, leave
     for (const [name, css, html, steps] of cases) {
       const js = `var NOACG_ANIM = ${JSON.stringify({ version: 2, root: '.g', speed: 1, steps }, null, 2)};\n`;
       const first = await page(css, html, js);
+      await first.evaluate(() => window.postMessage({ noacgPreview: 1, select: null }, '*'));
+      await first.waitForFunction(() => window.told);
       const parts = JSON.parse(JSON.stringify(await first.evaluate(() => window.told)));
       const was = await run(first, steps.length - 2);
       await first.close();
@@ -1373,6 +1377,7 @@ test('in a browser: whatever is picked, the graphic stands where it stood, leave
         assert.ok([was.again, was.rest].some((pose) => isDeepStrictEqual(pose, now.again)), `${what}, second Play: ${JSON.stringify(now.again)}`);
         assert.deepEqual(now.left, [], `${what} leaves something on screen`);
       }));
+      if (name.startsWith('shown by')) assert.equal(stepOf(picked(js, 'out', { motion: 'fade' }, parts), -1).layers['.g'].opacity.at(-1).value, 0, 'it fades with the root');
       if (name.startsWith('a badge')) assert.ok(!offered(parts, 'in').includes('wipe-right'), 'a wipe would cut the badge off');
       if (name.startsWith('a root')) assert.equal(stepOf(picked(js, 'out', { motion: 'rise' }, parts), -1).layers['.g'].opacity.at(-1).value, 0, 'the ground fades, it is not cut');
     }
