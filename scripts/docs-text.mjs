@@ -146,7 +146,7 @@ ${guides.map((g) => `- [${g.title}](${ORIGIN}/docs/${g.id}.md)${g.summary ? `: $
 
 ## More
 
-- [Tools](${ORIGIN}/tools): NoaCG Bridge for CasparCG, the Companion module and the command line tool
+- [Products](${ORIGIN}/tools): NoaCG Bridge for CasparCG, the Companion module and the command line tool
 - [Graphics templates](${ORIGIN}/templates)
 - [SVG templates to edit and import](${ORIGIN}/svg-templates)
 - [What's new](${ORIGIN}/whats-new)

@@ -23,7 +23,7 @@
 // page does not need
 // either to be true.
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,6 +138,10 @@ export function neighbours(entry, entries, count = 8) {
   return out;
 }
 
+/** Loads the pictures near the screen a few at a time, and asks again for a refused one. Placed
+ *  before the first picture, inline: see the file's header. */
+const PICTURE_LOADER = `<script>\n${readFileSync(path.join(projectRoot, 'src', 'hub', 'template-pictures.js'), 'utf8')}</script>`;
+
 /** One design as a card: its picture and its name, linking its page. Shared by the hub and the
  *  neighbours on each template page. */
 function card(entry) {
@@ -169,6 +173,7 @@ export function renderTemplatesHub(entries) {
   return `      <nav class="hub-nav" aria-label="Categories">
         ${nav}
       </nav>
+      ${PICTURE_LOADER}
 ${sections.join('\n')}`;
 }
 
@@ -253,6 +258,7 @@ function templatePage(entry, entries = [entry]) {
 </style>
 </head>
 <body>
+${PICTURE_LOADER}
 <main>
   <p class="kicker crumbs"><a href="/templates">Templates</a> / <a href="/templates#${escape(variant.category)}">${escape(catName)}</a></p>
   <h1>${escape(meta.name)}</h1>
@@ -291,7 +297,7 @@ ${
   <footer>
     <p><strong>NoaCG Studio</strong> - premium broadcast graphics, built by choosing.
     Free, open source (AGPL-3.0), no account needed to create, preview or export.</p>
-    <p><a href="/">Home</a> &middot; <a href="/templates">All templates</a> &middot; <a href="${escape(cta)}">Open the editor</a> &middot;
+    <p><a href="/">Home</a> &middot; <a href="/templates">All templates</a> &middot; <a href="${escape(cta)}">Open in NoaCG Studio</a> &middot;
        <a href="https://github.com/NoaCG/NoaCG-Studio">Source</a></p>
   </footer>
 </main>

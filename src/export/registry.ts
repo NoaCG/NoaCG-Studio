@@ -87,7 +87,9 @@ const foreignAware = (target: ExportTarget): ExportTarget => ({
   },
 });
 
-export const EXPORT_TARGETS: ExportTarget[] = [spxTarget, htmlOverlayTarget, h2rTarget, casparTarget, ografTarget, liveosTarget].map(foreignAware);
+/** In the order every picker lists them. The FIRST is what a picker opens on until somebody has
+ *  chosen: OBS, which most newcomers have, with SPX right under it. */
+export const EXPORT_TARGETS: ExportTarget[] = [htmlOverlayTarget, spxTarget, h2rTarget, casparTarget, ografTarget, liveosTarget].map(foreignAware);
 /** The targets a graphic can leave by: all of them, or OGraf alone for a stranger's package. */
 export const exportTargetsFor = (template: SpxTemplate): ExportTarget[] =>
   isForeignGraphic(template) ? EXPORT_TARGETS.filter((t) => t.id === 'ograf') : EXPORT_TARGETS;

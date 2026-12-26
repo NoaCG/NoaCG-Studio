@@ -226,9 +226,10 @@ export async function finishIntoNewEditor(page: Page): Promise<void> {
  * library id, which is exactly what the old editor's Export panel exported. The window renders
  * the same ExportSurface that panel did (components/ExportWindow.tsx), so the target list, the
  * validation and "Validate & download" are the ones under test. The doors that open it (Finish,
- * a Home row) have their own specs.
+ * a Home row) have their own specs. `target` picks one by its label; without it the window keeps
+ * the target it opened on.
  */
-export async function openExportWindow(page: Page): Promise<void> {
+export async function openExportWindow(page: Page, target?: string): Promise<void> {
   await page.evaluate(async () => {
     const { useExportUi } = await __noacgImport('/src/components/ExportWindow.tsx');
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
@@ -236,6 +237,7 @@ export async function openExportWindow(page: Page): Promise<void> {
     useExportUi.getState().openExport({ template, sampleData, graphicId: saved.graphicId });
   });
   await expect(page.getByTestId('export-window')).toBeVisible();
+  if (target) await page.locator('.issue', { hasText: target }).click();
 }
 
 /**

@@ -1076,6 +1076,8 @@ export default function CreationWizard() {
               <ImportDesignStep
                 svg={draft.designSvg}
                 onSvg={(result) => {
+                  // The file before it was refused; this one was read.
+                  dispatch({ type: 'file', error: null });
                   patch({
                     ...svgDropPatch(result, { resolution: draftResolution(draft), previous: draft }),
                     ...brandOrClearPatch(brand),
@@ -1113,6 +1115,7 @@ export default function CreationWizard() {
                 format={draftFormatSelection(draft)}
                 onFormat={(selection) => patch(formatDraftPatch(selection))}
                 onArt={(designArt, importedImages) => {
+                  dispatch({ type: 'file', error: null });
                   patch({ ...artDropPatch(designArt, importedImages), ...brandOrClearPatch(brand) });
                   // A raster drop is the classic prepare/place walk — also the way back from
                   // an SVG drop replaced by a picture.

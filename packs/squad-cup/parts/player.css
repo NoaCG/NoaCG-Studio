@@ -1,0 +1,9 @@
+.card { position: absolute; left: 100px; top: 100px; width: 610px; height: 880px; }
+.heading { position: absolute; left: 0; top: 0; max-width: 610px; padding: 18px 40px 16px; font-size: 56px; }
+.heading span { display: block; }
+.name { position: absolute; left: 0; right: 0; top: 150px; height: 260px;  }
+.team { position: absolute; left: 0; right: 0; top: 430px; font-size: 74px; font-weight: 700; }
+.nums { position: absolute; left: 0; right: 0; bottom: 0; }
+.num { display: flex; align-items: baseline; border-top: 6px solid currentColor; height: 116px; line-height: 116px; }
+.num b { flex: 1 1 0; font-size: 60px; font-weight: 700; }
+.num i { font-style: normal; font-size: 116px; font-weight: 900; }
