@@ -23,8 +23,8 @@ import { isLoopbackHostHeader } from '../playout/loopback.js';
 import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
 import { withFrameClient, withPanelClient, type Live, type Selected } from './frame.js';
-import { FRAME_FEATURES, previewPage, type PageGraphic, type TuneState } from './page.js';
-import { controlOf, placementRange, placementValue, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed } from './tune.js';
+import { FRAME_FEATURES, previewPage, type PageGraphic } from './page.js';
+import { applyTune, readTune, undoTune as stepBack, type TuneFiles, type TuneResult, type TuneState, type TuneUndo } from './tuning.js';
 
 /** The ports tried first, so a person's browser meets the same address again tomorrow. Clear of
  *  the dev-port block, the Bridge (8899) and the exported relay's range. Busy means any free port. */
@@ -519,9 +519,11 @@ async function openGraphic(dir: string, host: Host) {
   // ── Tune: a value written from the page into the package's own files ──
   //
   // The one place this server writes into the package, and all it can write is the value of a
-  // `:root` variable that is already declared, the animation data's speed, or the number in one
-  // of the root rule's placing declarations (./tune.ts holds the grammar). It never creates a file: both targets are read first, through the same check that
-  // refuses a symlink or a path out of the package.
+  // `:root` variable that is already declared, the animation data's speed, the number in one of
+  // the root rule's placing declarations (./tune.ts holds the grammar), or one of the animation
+  // data's two outer steps, from a fixed list of motions (./motion.ts). It never creates a file:
+  // both targets are read first, through the same check that refuses a symlink or a path out of
+  // the package.
   const writing = new Set<string>();
   /** What the graphic shows in each open page: two browsers can hold different field values, and
    *  the last one to speak is not the one in use. */
@@ -548,12 +550,8 @@ async function openGraphic(dir: string, host: Host) {
   };
   /** A value was written from a page after the last check; the manifest's time cannot say so. */
   let tunedSinceCheck = false;
-  /** One value the page may change: a `:root` variable, the motion speed, or one axis of the
-   *  root's position. Named by the page; where it sits is read from the file on every write. */
-  type Target = { kind: 'var'; name: string } | { kind: 'speed' } | { kind: 'place'; axis: 'x' | 'y' };
-  /** Changes Undo can step back through, oldest first: what the file must still hold (`check`,
-   *  as `current` reads it) and the value that puts the change back (`back`). */
-  const history: Array<{ target: Target; check: string; back: string }> = [];
+  /** Changes Undo can step back through, oldest first. */
+  const history: TuneUndo[] = [];
   const edited = async () => tunedSinceCheck || (await editedSinceCheck(pkg));
   /** A source this server may rewrite: in the package, and UTF-8. A file in another encoding
    *  would come back changed in every byte that is not ASCII, so it gets no controls at all. */
@@ -566,106 +564,51 @@ async function openGraphic(dir: string, host: Host) {
       return null;
     }
   };
-  const frame = () => ({ width: pkg.width, height: pkg.height });
-  const tuneState = async (): Promise<TuneState> => {
+  /** Both sources as they are now, and where a write to each goes. */
+  const sources = async (): Promise<{ files: TuneFiles; at: { css?: string; js?: string } }> => {
     const [style, script] = await Promise.all([source(STYLE), source(SCRIPT)]);
-    const speed = script ? readSpeed(script.text) : null;
-    const selector = script ? readRootSelector(script.text) : null;
-    const places = style && selector ? readPlacement(style.text, selector, frame()) : [];
     return {
-      vars: style ? readRootVars(style.text).map((v) => ({ name: v.name, value: v.value, label: v.label, control: controlOf(v), ...(v.again ? { note: 'Set more than once in the stylesheet, so it has no control here.' } : {}) })) : [],
-      speed: speed === null ? null : { value: speed, ...SPEED_RANGE },
-      place: places.map((p) => ({ axis: p.axis, prop: p.prop, from: p.from, selector: selector as string, value: p.value, prefix: p.prefix, suffix: p.suffix, ...placementRange(p, frame()) })),
-      undo: history.length,
+      files: { css: style?.text ?? null, js: script?.text ?? null, width: pkg.width, height: pkg.height },
+      at: { css: style?.file, js: script?.file },
     };
   };
-  /** What a target holds in the file now, as text, or null when it has no control. A position is
-   *  its root and whole declaration, so one re-anchored since (another root, left to right, edge
-   *  to centre) differs. */
-  const current = async (target: Target): Promise<string | null> => {
-    const state = await tuneState();
-    if (target.kind === 'speed') return state.speed ? String(state.speed.value) : null;
-    if (target.kind === 'place') {
-      const p = state.place.find((q) => q.axis === target.axis);
-      return p ? `${p.selector} ${p.prop}: ${p.prefix}${p.value}${p.suffix}` : null; // as placementValue writes it
+  const tuneState = async (): Promise<TuneState & { undo: number }> => ({ ...readTune((await sources()).files), undo: history.length });
+  /** Keep a change: written to its file, noted for the agent, told to every page. The watcher is
+   *  told to look away for the length of the write. `remember`: Undo can step it back. */
+  const change = async (work: (files: TuneFiles) => TuneResult, remember: boolean) => {
+    const { files, at } = await sources();
+    const done = work(files);
+    if (!done.ok) return done;
+    const target = at[done.file];
+    if (done.text !== files[done.file] && target) {
+      const rel = done.file === 'js' ? SCRIPT : STYLE;
+      writing.add(rel);
+      try {
+        await fs.writeFile(target, done.text, 'utf8');
+        // Events for this write that arrive late compare equal to this and are dropped.
+        const now = signature(rel);
+        if (now) seen.set(rel, now);
+      } finally {
+        writing.delete(rel);
+      }
+      if (remember) history.push(done.undo);
+      tunedSinceCheck = true;
+      tunedLog.push({ name: done.undo.target.kind === 'var' ? `--${done.name}` : done.name, file: rel, from: done.from, to: done.to });
+      // Another animation is a page load away from being true of the graphic: what the old one left
+      // on its elements goes with the old document. The page plays it when it is back.
+      say({ graphic: done.undo.target.kind === 'motion', panel: false, edited: true, page: false, tuned: true });
     }
-    return state.vars.find((v) => v.name === target.name)?.value ?? null;
-  };
-  /** Replace one value in one file. The watcher is told to look away for the length of the write. */
-  /** `from` and `to` are as the file writes them; for a position, the declaration's whole value
-   *  (`120px`, `calc(50% + 40px)`), so an offset from the centre never reads as an inset. */
-  const put = async (target: Target, value: string): Promise<{ ok: true; name: string; from: string; to: string; check: string; back: string } | { ok: false; error: string }> => {
-    // By the target, not the name: a stylesheet may well declare a `--speed` of its own.
-    const rel = target.kind === 'speed' ? SCRIPT : STYLE;
-    // A position also needs the script, for the root it names: read beside the stylesheet.
-    const [found, script] = await Promise.all([source(rel), target.kind === 'place' ? source(SCRIPT) : null]);
-    if (!found) return { ok: false, error: `This package has no ${rel}.` };
-    let text: string;
-    let done: { ok: true; name: string; from: string; to: string; check: string; back: string };
-    if (target.kind === 'speed') {
-      const next = writeSpeed(found.text, Number(value));
-      if (!next) return { ok: false, error: 'Not a speed this graphic can take.' };
-      text = next.js;
-      const to = String(readSpeed(text));
-      done = { ok: true, name: 'speed', from: String(next.from), to, check: to, back: String(next.from) };
-    } else if (target.kind === 'place') {
-      const selector = script ? readRootSelector(script.text) : null;
-      const next = selector ? writePlacement(found.text, selector, frame(), target.axis, Number(value)) : null;
-      if (!next) return { ok: false, error: 'This graphic has no position control on that axis, or that is not a number of pixels.' };
-      text = next.css;
-      const to = placementValue(next.to);
-      done = { ok: true, name: next.to.prop, from: placementValue(next.from), to, check: `${selector} ${next.to.prop}: ${to}`, back: String(next.from.value) };
-    } else {
-      const next = writeRootVar(found.text, target.name, value);
-      if (!next) return { ok: false, error: `--${target.name} is not declared in :root, or "${value}" is not a value of its kind.` };
-      text = next.css;
-      done = { ok: true, name: target.name, from: next.from, to: value.trim(), check: value.trim(), back: next.from };
-    }
-    if (text === found.text) return done;
-    writing.add(rel);
-    try {
-      await fs.writeFile(found.file, text, 'utf8');
-      // Events for this write that arrive late compare equal to this and are dropped.
-      const now = signature(rel);
-      if (now) seen.set(rel, now);
-    } finally {
-      writing.delete(rel);
-    }
-    tunedSinceCheck = true;
-    tunedLog.push({ name: target.kind === 'var' ? `--${target.name}` : done.name, file: rel, from: done.from, to: done.to });
-    say({ graphic: false, panel: false, edited: true, page: false, tuned: true });
     return done;
   };
-  /** What a page is told of a write: without the undo bookkeeping. */
-  const answer = ({ ok, name, from, to }: { ok: true; name: string; from: string; to: string }) => ({ ok, name, from, to });
-  /** What a page asked to change, or null. It names one kind of value, never two at once. */
-  const targetOf = (body: Record<string, unknown>): { target: Target; value: string } | null => {
-    if (['speed', 'axis', 'name'].filter((key) => key in body).length !== 1) return null;
-    if (typeof body.speed === 'number') return { target: { kind: 'speed' }, value: String(body.speed) };
-    if ((body.axis === 'x' || body.axis === 'y') && typeof body.value === 'number') return { target: { kind: 'place', axis: body.axis }, value: String(body.value) };
-    if (typeof body.name === 'string' && typeof body.value === 'string') return { target: { kind: 'var', name: body.name }, value: body.value };
-    return null;
-  };
-  const tune = async (body: Record<string, unknown>) => {
-    const asked = targetOf(body);
-    if (!asked) return { ok: false as const, error: 'Expected { name, value }, { speed } or { axis, value }.' };
-    const done = await put(asked.target, asked.value);
-    if (!done.ok) return done;
-    if (done.from !== done.to) history.push({ target: asked.target, check: done.check, back: done.back });
-    return answer(done);
-  };
+  /** What a page is told of a write: without the text or the undo bookkeeping. */
+  const answer = (done: TuneResult) => (done.ok ? { ok: true as const, name: done.name, from: done.from, to: done.to } : done);
+  const tune = async (body: Record<string, unknown>) => answer(await change((files) => applyTune(files, body), true));
   const undoTune = async () => {
     const last = history.pop();
     if (!last) return { ok: false as const, error: 'Nothing to undo.' };
-    // Stepped back only while the file still holds what this preview wrote: an edit made since
-    // (the agent's, or a hand's) is not this preview's to overwrite.
-    if ((await current(last.target)) !== last.check) {
-      say({ graphic: false, panel: false, edited: await edited(), page: false, tuned: true });
-      const what = last.target.kind === 'speed' ? 'The speed' : last.target.kind === 'place' ? 'The position' : `--${last.target.name}`;
-      return { ok: false as const, error: `${what} was changed since, so it was left as it is.` };
-    }
-    const done = await put(last.target, last.back);
-    return done.ok ? answer(done) : done;
+    const done = await change((files) => stepBack(files, last), false);
+    if (!done.ok) say({ graphic: false, panel: false, edited: await edited(), page: false, tuned: true });
+    return answer(done);
   };
 
   // ── Follow the folder ──
@@ -906,8 +849,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       if (req.method === 'POST' && (pathname === '/tune' || pathname === '/tune/undo')) {
         const presented = req.headers['x-noacg-tune-token'];
         if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
-        const body = await jsonBody(req);
-        if (!body) return send(res, 400, 'Expected a small JSON object.');
+        // An animation comes with everything the graphic is made of; any other value is a small one.
+        const body = await jsonBody(req, 262_144);
+        if (!body || (!('phase' in body) && JSON.stringify(body).length > 2048)) return send(res, 400, 'Expected a small JSON object.');
         const done = await (pathname === '/tune' ? g.tune(body) : g.undoTune());
         return send(res, done.ok ? 200 : 400, JSON.stringify(done), 'application/json; charset=utf-8');
       }

@@ -18,12 +18,15 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { after, test } from 'node:test';
 
 import { closeBrowser, launchBrowser } from '../dist/browser.js';
 import { editedSinceCheck, findRunningPreview, previewPagesOpen, previewStatus, readPreviewPackage, startPreview } from '../dist/preview/server.js';
+import { withFrameClient } from '../dist/preview/frame.js';
+import { isMotionParts, motionName, motionText, offered, pickMotion, putMotionText, readMotion } from '../dist/preview/motion.js';
 import { controlFor, controlOf, parseColor, readPlacement, readRootSelector, readRootVars, readSpeed, replaceable, writePlacement, writeRootVar, writeSpeed } from '../dist/preview/tune.js';
+import { applyTune, readTune, undoTune } from '../dist/preview/tuning.js';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -652,6 +655,25 @@ test('motion speed is found past a comment that quotes the data block', () => {
   assert.equal(readSpeed('// var NOACG_ANIM = { speed: 3 };\nfunction play() {}'), null);
 });
 
+test('a host without the server reads, changes and steps back the same values as text', () => {
+  const files = { css: CSS, js: JS, width: 1280, height: 720 };
+  const asked = [{ name: 'gap', value: '20px' }, { speed: 1.5 }];
+  for (const body of asked) {
+    const done = applyTune(files, body);
+    assert.equal(done.ok, true);
+    const next = { ...files, [done.file]: done.text };
+    assert.notDeepEqual(readTune(next), readTune(files));
+    assert.equal(undoTune(next, done.undo).text, files[done.file], 'every byte is back');
+    // A hand has been at the value since: it is not stepped back over.
+    assert.deepEqual(undoTune(files, done.undo).ok, false);
+    assert.equal(applyTune(next, body).text, next[done.file], 'asked for again, nothing moves');
+  }
+  assert.equal(applyTune(files, { name: 'gap', value: '1px', speed: 2 }).ok, false);
+  const bare = { ...files, css: null };
+  assert.deepEqual(readTune(bare).vars, []);
+  assert.match(applyTune(bare, asked[0]).error, /no css\/template\.css/);
+});
+
 test('a source that is not UTF-8 gets no controls and is never rewritten', async () => {
   const dir = await writePackage();
   const cssFile = path.join(dir, 'css', 'template.css');
@@ -693,6 +715,15 @@ test('a style value named speed is the stylesheet\'s, and writes arriving togeth
   for (let i = 0; i < 5; i++) assert.equal((await post('tune/undo', {})).status, 200);
   assert.equal(await fs.readFile(cssFile, 'utf8'), CSS.replace('--gap: 12px;', '--gap: 12px;\n  --speed: 2s;'));
   assert.equal(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8'), JS);
+});
+
+test('a graphic of many parts can be given an animation: the request carries them all', async () => {
+  const dir = await writePackage();
+  const data = { version: 2, root: '.graphic', speed: 1, steps: [{ name: 'In', duration: 0.5, ease: 'none', layers: {} }, { name: 'Out', duration: 0.5, ease: 'none', layers: {} }] };
+  await fs.writeFile(path.join(dir, 'js', 'template.js'), `var NOACG_ANIM = ${JSON.stringify(data, null, 2)};\n${JS}`);
+  const { post } = await tuneAccess(await preview(dir));
+  const parts = Array.from({ length: 300 }, (_, i) => ({ selector: `.graphic > .row:nth-child(${i + 1})`, unit: true, text: 0, opacity: 1, move: true, clip: true, blur: true }));
+  assert.equal((await post('tune', { phase: 'in', motion: 'rise', parts })).status, 200);
 });
 
 /** The page as a browser gets it, and the secret only it is given. */
@@ -1088,6 +1119,333 @@ test('in a browser: the panel plays the graphic, and an edit shows without losin
     await running.close();
     await page.locator('#lost').waitFor({ state: 'visible', timeout: 8000 });
     assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION_REFUSED|ERR_INCOMPLETE_CHUNKED|ERR_FAILED|Content Security Policy|CORS policy|403/.test(e)), [], 'nothing failed in the console');
+  } finally {
+    await page.close();
+  }
+});
+
+// ── In and Out animation ─────────────────────────────────────────────────────
+
+const key = (time, value, ease) => ({ time, value, ...(ease ? { ease } : {}) });
+/** A lower third as an agent might write it: a bar that grows, a panel, two lines on their own
+ *  moments, a dimmed one, a meter that fills to 42 %, and a line a Next brings. */
+const OWN = {
+  version: 2,
+  root: '.graphic',
+  speed: 1,
+  steps: [
+    {
+      name: 'Enter', duration: 1.4, ease: 'expo.out', calls: [{ time: 1.6, call: 'startClock' }],
+      loops: { '.dot': { scale: { repeat: -1, yoyo: true } } },
+      layers: {
+        '.bar': { scaleX: [key(0, 0), key(0.6, 1)] },
+        '.panel': { opacity: [key(0.2, 0), key(0.7, 1)], clipPath: [key(0.2, 'inset(0 100% 0 0)'), key(0.9, 'inset(0 0% 0 0)')] },
+        '#f0': { yPercent: [key(0.5, 120), key(1.1, 0)] },
+        '#f1': { yPercent: [key(0.7, 120), key(1.4, 0)], opacity: [key(0.7, 0), key(1.4, 0.6)] },
+        '.meter': { scaleX: [key(0.3, 0), key(1.2, 0.42)] },
+        '.dot': { scale: [key(0, 1), key(0.8, 1.2)] },
+        '.held': { opacity: [key(0, 0), key(0.1, 0)] },
+      },
+    },
+    { name: 'More', duration: 0.5, ease: 'power2.out', reveals: ['.more'], layers: { '.more': { y: [key(0, 20), key(0.5, 0)] } } },
+    { name: 'Out', duration: 0.5, ease: 'power2.in', layers: { '.panel': { opacity: [key(0.1, 1), key(0.5, 0)] }, '#f0': { opacity: [key(0, 1), key(0.3, 0)] } } },
+  ],
+};
+const ownJs = (data = OWN) => `// About var NOACG_ANIM = { "steps": [] } in a comment.\nvar NOACG_ANIM = ${JSON.stringify(data, null, 2)};\nfunction play() {}\n`;
+const piece = (selector, unit, more = {}) => ({ selector, unit, text: 0, opacity: 1, move: true, clip: true, blur: true, ...more });
+const PIECES = [piece('.bar', true), piece('.panel', true), piece('.more', true), piece('.held', true, { opacity: 0 }), piece('#f0', false, { text: 9 }), piece('#f1', false, { text: 14 }), piece('.meter', false), piece('.dot', false)];
+/** The script after a pick, or null when it is refused. */
+const picked = (js, phase, pick, parts) => {
+  const made = pickMotion(js, phase, pick, parts);
+  return made && putMotionText(js, made.phases, made.text);
+};
+const stepOf = (js, i) => JSON.parse(/^var NOACG_ANIM = (\{[\s\S]*?^\});$/m.exec(js)[1]).steps.at(i);
+/** Where every property stands when the entrance is over. */
+const lands = (step) => Object.fromEntries(Object.entries(step.layers).flatMap(([s, tracks]) => Object.entries(tracks).map(([p, keys]) => [`${s} ${p}`, keys.at(-1).value])));
+
+test('an entrance picked from the list ends where the old one did, keeps the order, and touches nothing else', () => {
+  const js = ownJs();
+  assert.deepEqual([readMotion(js).in.motion, readMotion(js).in.ease, readMotion(js).out.motion], [null, 'expo', 'fade']);
+  const all = offered(PIECES, 'in');
+  assert.deepEqual(all, ['fade', 'rise', 'drop', 'slide-right', 'slide-left', 'wipe-right', 'wipe-left', 'pop', 'zoom', 'blur', 'type']);
+  for (const motion of all) {
+    const next = picked(js, 'in', { motion }, PIECES);
+    const step = stepOf(next, 0);
+    assert.equal(readMotion(next).in.motion, motion, `${motion} is read back`);
+    assert.equal(putMotionText(next, ['in'], motionText(js, ['in'])), js, `${motion}: the rest of the file is as it was`);
+    // What the entrance holds or measures is not its coming: it lands on the same numbers.
+    const at = lands(step);
+    assert.equal(at['.meter scaleX'], 0.42);
+    assert.deepEqual(step.layers['.dot'], OWN.steps[0].layers['.dot'], 'the loop is kept');
+    assert.deepEqual(step.layers['.held'], OWN.steps[0].layers['.held'], 'a part held back stays back');
+    assert.equal(step.layers['.more'], undefined, 'a part a Next brings is not brought early');
+    assert.equal(at['#f1 opacity'], 0.6, `${motion}: a dimmed line lands dimmed`);
+    assert.equal(step.ease, 'expo.out', 'what is kept keeps the ease it leaned on');
+    for (const then of ['fade', 'type']) assert.equal(lands(stepOf(picked(next, 'in', { motion: then }, PIECES), 0))['#f1 opacity'], 0.6, `${motion}, then ${then}: still dimmed`);
+    for (const [name, value] of Object.entries(at)) if (/ (x|y)$/.test(name)) assert.equal(value, 0, name);
+    const starts = ['.bar', '.panel', '#f0', '#f1'].map((s) => Object.values(step.layers[s])[0][0].time);
+    assert.deepEqual(starts, [...starts].sort((a, b) => a - b), `${motion}: ${starts}`);
+    assert.ok(starts[1] >= 0.2 && starts[2] >= 0.5, `${motion}: ${starts}`);
+    const last = Math.max(1.6, ...Object.values(step.layers).flatMap((t) => Object.values(t).flat().map((k) => k.time)));
+    assert.equal(step.duration, last, `${motion}: long enough for its motion and its call`);
+    assert.deepEqual(step.calls, OWN.steps[0].calls);
+  }
+});
+
+test('an exit takes everything it took, and leaves a later cue\'s part to that cue', () => {
+  const js = ownJs();
+  for (const motion of offered(PIECES, 'out')) {
+    const next = picked(js, 'out', { motion }, PIECES);
+    const { layers } = stepOf(next, -1);
+    assert.equal(readMotion(next).out.motion, motion);
+    assert.deepEqual(Object.keys(layers).sort(), ['#f0', '.bar', '.panel'], motion);
+    for (const tracks of Object.values(layers)) assert.ok(tracks.opacity?.at(-1).value === 0 || /100%/.test(tracks.clipPath?.at(-1).value), `${motion} leaves something on screen`);
+  }
+  assert.ok(!offered(PIECES, 'out').includes('type'));
+});
+
+test('an entrance opens with what the exit moved put back, for the next Take of the same page', () => {
+  const js = ownJs();
+  const both = (motionIn, motionOut) => picked(picked(js, 'in', { motion: motionIn }, PIECES), 'out', { motion: motionOut }, PIECES);
+  // Scale and slide are one transform: the runtime clears an exit's only where the entrance wrote none.
+  const next = both('pop', 'drop');
+  assert.deepEqual(stepOf(next, 0).layers['.panel'].y, [{ time: 0, value: 0 }]);
+  assert.deepEqual([readMotion(next).in.motion, readMotion(next).out.motion], ['pop', 'drop']);
+  assert.deepEqual(stepOf(both('wipe-right', 'drop'), 0).layers['.panel'].y, [{ time: 0, value: 0 }]);
+  // Nothing to put back: the same track, or an exit that moves nothing. And no key is left behind.
+  for (const text of [both('rise', 'drop'), both('pop', 'fade'), picked(next, 'out', { motion: 'fade' }, PIECES)]) {
+    assert.ok(Object.values(stepOf(text, 0).layers).every((tracks) => !tracks.y || tracks.y.length === 2));
+  }
+  assert.equal(readMotion(picked(next, 'in', { motion: 'rise' }, PIECES)).in.motion, 'rise');
+});
+
+test('a part its stylesheet already moves or clips is never moved or clipped, and what cannot show is refused', () => {
+  const js = ownJs();
+  // Centred with a transform: no slide for the graphic, and the line in it fades instead.
+  const centred = PIECES.map((p) => (p.selector === '.panel' ? { ...p, move: false, clip: false } : p));
+  assert.deepEqual(offered(centred, 'in'), ['fade', 'blur', 'type']);
+  assert.equal(picked(js, 'in', { motion: 'rise' }, centred), null);
+  const line = PIECES.map((p) => (p.selector === '#f0' ? { ...p, move: false } : p));
+  // The line fades, and where its old move landed is held: without it, the stylesheet would place it.
+  const { layers } = stepOf(picked(js, 'in', { motion: 'rise' }, line), 0);
+  assert.deepEqual(layers['#f0'].yPercent, [{ time: 0, value: 0 }]);
+  assert.deepEqual(Object.keys(layers['#f0']), ['yPercent', 'opacity']);
+  assert.deepEqual(offered([], 'in'), []);
+  // Nothing to pick: no exit of its own, spans or carried motion of the editor's, a styled arrow, or data that is not JSON.
+  assert.equal(readMotion(ownJs({ ...OWN, steps: OWN.steps.slice(0, 1) })).in, null);
+  assert.equal(readMotion(ownJs({ ...OWN, steps: [{ ...OWN.steps[0], spans: {} }, OWN.steps[2]] })).in, null);
+  assert.equal(readMotion(ownJs({ ...OWN, machine: { groups: [{ transitions: [{ trigger: 'lifecycle', event: 'stop', style: 'cut' }] }] } })).out, null);
+  // A stinger: gone by itself a moment after it is in. A card that clears itself later is a card.
+  const leaves = (after) => ownJs({ ...OWN, machine: { groups: [{ defaultPath: ['enter', 'out'], transitions: [{ from: 'enter', to: 'out', trigger: 'timer', after }] }] } });
+  assert.deepEqual(readMotion(leaves(1.8)), { in: null, out: null });
+  assert.equal(readMotion(leaves(6)).out.motion, 'fade');
+  assert.deepEqual(readMotion("var NOACG_ANIM = { root: '.a', steps: [] };"), { in: null, out: null });
+  for (const bad of [[], [{ ...PIECES[0], selector: 'a{}' }], [{ ...PIECES[0], selector: '</script>' }], [{ ...PIECES[0], opacity: 'x' }], 'no']) assert.equal(isMotionParts(bad), false);
+  assert.equal(isMotionParts(PIECES), true);
+  for (const name of ['.nimi-ylä', "[data-x='a']", '.md\\:x']) assert.equal(isMotionParts([piece(name, true)]), true, name);
+});
+
+test('an ease alone changes the curves and no key\'s moment or value, and swings only where there is room', () => {
+  const js = ownJs();
+  const next = picked(js, 'in', { ease: 'bounce' }, []);
+  const bare = (step) => JSON.stringify(step.layers, (k, v) => (k === 'ease' ? undefined : v));
+  assert.equal(bare(stepOf(next, 0)), bare(OWN.steps[0]));
+  assert.deepEqual([motionName(readMotion(js).in), motionName(readMotion(next).in)], ['Custom, Sharp, slow end', 'Custom, Bounce']);
+  const { layers } = stepOf(next, 0);
+  assert.equal(layers['.bar'].scaleX[1].ease, 'bounce.out');
+  assert.equal(layers['.panel'].opacity[1].ease, 'power2.out', 'an opacity does not flicker');
+  assert.equal(layers['.meter'].scaleX[1].ease, undefined, 'a value is not a coming');
+  // A track that goes in two moves takes the ease on both; only its arrival swings.
+  const twice = ownJs({ ...OWN, steps: [{ ...OWN.steps[0], layers: { '#f0': { y: [key(0, 40), key(0.3, -10, 'expo.out'), key(0.6, 0)] } } }, ...OWN.steps.slice(1)] });
+  const curves = (ease) => stepOf(picked(twice, 'in', { ease }, []), 0).layers['#f0'].y.map((k) => k.ease);
+  assert.deepEqual([curves('linear'), curves('bounce')], [[undefined, 'none', 'none'], [undefined, 'power2.out', 'bounce.out']]);
+  const jumps = ownJs({ ...OWN, steps: [{ ...OWN.steps[0], layers: { '#f0': { y: [key(0, 40), key(0.3, -10, 'steps(1)'), key(0.6, 0)] } } }, ...OWN.steps.slice(1)] });
+  assert.equal(stepOf(picked(jumps, 'in', { ease: 'sine' }, []), 0).layers['#f0'].y[1].ease, 'steps(1)', 'a hard cut stays one');
+  // A fade has nowhere to swing, and a bounce has no way out.
+  const fade = picked(js, 'in', { motion: 'fade' }, PIECES);
+  assert.ok(!readMotion(fade).in.eases.includes('bounce'));
+  assert.equal(picked(fade, 'in', { ease: 'bounce' }, []), null);
+  assert.equal(picked(js, 'out', { ease: 'bounce' }, []), null);
+});
+
+test('settled time at the end of an entrance is kept, so a card that clears itself does it when it did', () => {
+  const js = ownJs({ ...OWN, steps: [{ ...OWN.steps[0], duration: 4 }, ...OWN.steps.slice(1)] });
+  for (const motion of ['fade', 'zoom']) {
+    const { duration, layers } = stepOf(picked(js, 'in', { motion }, PIECES), 0);
+    const last = Math.max(1.6, ...Object.values(layers).flatMap((t) => Object.values(t).flat().map((k) => k.time)));
+    assert.equal(Math.round((duration - last) * 1000), 2400, motion);
+  }
+});
+
+test('in a browser: whatever is picked, the graphic stands where it stood, leaves from there, and comes back', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const here = (p) => new URL(p, import.meta.url);
+  const gsap = await fs.readFile(here('../../src/assets/gsap.min.js'), 'utf8');
+  const fixture = await fs.readFile(here('fixtures/state-timer/js/template.js'), 'utf8');
+  const runtime = fixture.slice(fixture.indexOf('// ---- The interpreter'));
+  const calls = "function play() { gsap.killTweensOf('*'); buildInTimeline(); } function stop() { gsap.killTweensOf('*'); buildOutTimeline(); } function next() { return revealNextStep(); }\nfunction grow(t) { return gsap.fromTo(t, { x: 0, scaleX: 0 }, { x: 80, scaleX: 0.42, duration: 0.4 }); }\nfunction dim(t) { return gsap.fromTo(t, { opacity: 0 }, { opacity: 0.5, duration: 0.4 }); }";
+  const page = async (css, html, js) => {
+    const p = await browser.newPage();
+    const doc = withFrameClient(`<!doctype html><html><head><style>.g{position:absolute;left:100px;top:200px;width:600px;height:200px;opacity:0}.p{position:absolute;left:0;top:0;width:400px;height:100px}.b{position:absolute;left:0;top:110px;width:200px;height:20px}${css}</style><script>${gsap}</script><script>${js}\n${runtime}\n${calls}</script></head><body><div class="g">${html}</div><script>addEventListener('message', (e) => { if (e.data && e.data.parts) window.told = e.data.parts; });</script></body></html>`, 'http://x.test');
+    await p.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: doc }));
+    await p.goto('http://x.test/');
+    return p;
+  };
+  // Seen as it is drawn: where, how large, and through how much of itself and what holds it.
+  const pose = (p) =>
+    p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.g *')].map((el) => {
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      const seen = Number(s.opacity) * Number(getComputedStyle(document.querySelector('.g')).opacity);
+      const cut = /inset\(/.test(s.clipPath) && /(^|[ (])(100|[1-9]\d)%/.test(s.clipPath);
+      const sharp = s.filter === 'none' || s.filter === 'blur(0px)';
+      return [el.id || el.className, [r.x, r.y, r.width, r.height].map(Math.round).join(' ') + ` ${seen.toFixed(1)}${cut ? ' cut' : ''}${sharp ? '' : ' blurred'}`];
+    })));
+  const run = async (p, nexts) => {
+    // The test's own clock, in even steps: nothing waits, and no step jumps over a motion.
+    const clock = (ticks, tick) => p.evaluate(([n, by]) => {
+      gsap.ticker.remove(gsap.updateRoot);
+      window.at ??= gsap.globalTimeline.time();
+      for (let i = 0; i < n; i++) gsap.updateRoot((window.at += by));
+    }, [ticks, tick]);
+    const settle = () => clock(150, 0.02);
+    const out = {};
+    await p.evaluate(() => play());
+    await settle();
+    out.rest = await pose(p);
+    for (let i = 0; i < nexts; i++) {
+      await p.evaluate(() => void next()); // It answers with a timeline, which would be waited for.
+      await settle();
+    }
+    await p.evaluate(() => stop());
+    await clock(1, 0.001);
+    out.leaving = await pose(p);
+    await settle();
+    out.left = Object.entries(await pose(p)).filter(([, v]) => !/ (0\.0|.*cut)/.test(v));
+    await p.evaluate(() => play());
+    await settle();
+    out.again = await pose(p);
+    return out;
+  };
+  const step = (name, layers, more = {}) => ({ name, duration: 0.5, ease: 'power2.out', layers, ...more });
+  const come = { opacity: [key(0, 0), key(0.5, 1)] };
+  const go = { opacity: [key(0, 1), key(0.5, 0)] };
+  const two = '<div class="p"></div><div class="b"></div>';
+  const cases = [
+    ['drawn at no width by the stylesheet', '.b{transform:scaleX(0)}', two, [step('In', { '.p': come, '.b': { scaleX: [key(0, 0), key(0.5, 1)] } }), step('Out', { '.g': go })]],
+    ['clipped away by the stylesheet', '.b{clip-path:inset(0 100% 0 0)}', two, [step('In', { '.p': come, '.b': { clipPath: [key(0, 'inset(0 100% 0 0)'), key(0.5, 'inset(0 0% 0 0)')] } }), step('Out', { '.g': go })]],
+    ['placed and blurred by the stylesheet', '.b{transform:translateY(40px);filter:blur(12px)}', two, [step('In', { '.p': come, '.b': { y: [key(0, 40), key(0.5, 0)], filter: [key(0, 'blur(12px)'), key(0.5, 'blur(0px)')] } }), step('Out', { '.g': go })]],
+    ['held over the stylesheet with one key', '.b{transform:translateY(40px)}', two, [step('In', { '.p': come, '.b': { y: [key(0, 0)] } }), step('Out', { '.g': go })]],
+    ['one element under two names', '#f0{position:absolute;top:10px}', '<div class="p"><span id="f0" class="name">Hello</span></div>', [step('In', { '.p': come, '#f0': { y: [key(0, 40), key(0.5, 0)] }, '.name': { opacity: [key(0, 0), key(0.5, 0.6)] } }), step('Out', { '.p': go })]],
+    ['moved by a builder of its own', '', two, [step('In', { '.p': come }, { dynamics: [{ time: 0.1, build: 'grow', target: '.b' }] }), step('Out', { '.g': go })]],
+    ['one part held back, one dimmed', '', two, [step('In', { '.p': { opacity: [key(0, 0), key(0.5, 0.6)] }, '.b': { opacity: [key(0, 0), key(0.5, 0)] } }), step('Out', { '.g': go })]],
+    ['moved by a Next', '', two, [step('In', { '.p': come }), step('More', { '.p': { y: [key(0, 0), key(0.4, -60)] } }), step('Out', { '.g': go })]],
+    ['a root with a ground', '.g{background:green}', '<div class="p">Text</div>', [step('In', { '.g': come }), step('Out', { '.g': go })]],
+    ['the whole graphic at no size by the stylesheet', '.g{transform:scale(0)}', two, [step('In', { '.g': { scale: [key(0, 0), key(0.5, 1)] } }), step('Out', { '.g': go })]],
+    ['the whole graphic clipped away by the stylesheet', '.g{clip-path:inset(0 100% 0 0)}', two, [step('In', { '.g': { clipPath: [key(0, 'inset(0 100% 0 0)'), key(0.5, 'inset(0 0% 0 0)')] } }), step('Out', { '.g': go })]],
+    ['a graphic its entrance leaves see-through', '', two, [step('In', { '.g': { opacity: [key(0, 0), key(0.5, 0.6)] } }), step('Out', { '.g': { opacity: [key(0, 0.6), key(0.5, 0)] } })]],
+    ['shown by the graphic\'s own code', '.b{opacity:0}.b.on{opacity:1}', '<div class="p"></div><div class="b on"></div>', [step('In', { '.p': come, '.b': { opacity: [key(0, 0), key(0.1, 0)] } }), step('Out', { '.g': go })]],
+    ['a centred root that moves', '.g{left:50%}', two, [step('In', { '.g': { xPercent: [key(0, -50)], y: [key(0, 40), key(0.5, 0)] } }), step('Out', { '.g': { y: [key(0, 0), key(0.5, 80)], ...go } })]],
+    ['faded by a builder of its own', '', two, [step('In', { '.p': come }, { dynamics: [{ time: 0.1, build: 'dim', target: '.b' }] }), step('Out', { '.g': go })]],
+    ['one name for two parts, one of them with its own', '', '<div class="p all"></div><div class="b all"></div><div id="f0" style="position:absolute;top:150px">x</div>', [step('In', { '.p': { y: [key(0, 30), key(0.5, 0)] }, '.all': { opacity: [key(0, 0), key(0.5, 0.5)] } }), step('Out', { '.g': go })]],
+    ['brought by a Next under another name', '', `${two}<div id="more" class="m" style="position:absolute;top:140px;width:100px;height:40px"></div>`, [step('In', { '.p': come }), step('More', { '.m': come }, { reveals: ['.m'] }), step('Out', { '.g': go })]],
+    ['moved by a Next under another name', '', '<div id="panel" class="p"></div>', [step('In', { '.p': come }), step('More', { '#panel': { y: [key(0, 0), key(0.4, -60)] } }), step('Out', { '.g': go })]],
+    ['a badge above its panel', '#f0{position:absolute;top:-70px;width:100px;height:40px}', '<div class="p"><span id="f0">1</span></div>', [step('In', { '.p': come }), step('Out', { '.p': go })]],
+  ];
+  try {
+    for (const [name, css, html, steps] of cases) {
+      const js = `var NOACG_ANIM = ${JSON.stringify({ version: 2, root: '.g', speed: 1, steps }, null, 2)};\n`;
+      const first = await page(css, html, js);
+      await first.evaluate(() => window.postMessage({ noacgPreview: 1, select: null }, '*'));
+      await first.waitForFunction(() => window.told);
+      const parts = JSON.parse(JSON.stringify(await first.evaluate(() => window.told)));
+      const was = await run(first, steps.length - 2);
+      await first.close();
+      assert.ok(isMotionParts(parts), name);
+      const picks = ['in fade', 'in rise', 'in pop', 'in wipe-right', 'in blur', 'out fade', 'out drop', 'out wipe-left'].map((p) => p.split(' ')).filter(([phase, motion]) => offered(parts, phase).includes(motion));
+      await Promise.all(picks.map(async ([phase, motion]) => {
+        const next = await page(css, html, picked(js, phase, { motion }, parts));
+        const now = await run(next, steps.length - 2);
+        const what = `${name}: ${phase} ${motion}`;
+        assert.deepEqual({ rest: now.rest, leaving: now.leaving }, { rest: was.rest, leaving: was.leaving }, what);
+        // This runtime leaves what a Next moved where it was, and a pick may put it back.
+        assert.ok([was.again, was.rest].some((pose) => isDeepStrictEqual(pose, now.again)), `${what}, second Play: ${JSON.stringify(now.again)}`);
+        assert.deepEqual(now.left, [], `${what} leaves something on screen`);
+      }));
+      if (name.startsWith('shown by')) assert.equal(stepOf(picked(js, 'out', { motion: 'fade' }, parts), -1).layers['.g'].opacity.at(-1).value, 0, 'it fades with the root');
+      if (name.startsWith('a badge')) assert.ok(!offered(parts, 'in').includes('wipe-right'), 'a wipe would cut the badge off');
+      if (name.startsWith('a root')) assert.equal(stepOf(picked(js, 'out', { motion: 'rise' }, parts), -1).layers['.g'].opacity.at(-1).value, 0, 'the ground fades, it is not cut');
+    }
+  } finally {
+    for (const p of browser.contexts().flatMap((c) => c.pages())) await p.close();
+  }
+});
+
+test('in a browser: an animation picked in Tune plays at once, reaches status, and undo puts back every byte', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const dir = await writePackage();
+  const file = path.join(dir, 'js', 'template.js');
+  // The panel's frame counts each Play and Stop on the page itself: this graphic has no runtime.
+  const data = {
+    version: 2, root: '.graphic', speed: 1,
+    steps: [
+      { name: 'Enter', duration: 0.4, ease: 'expo.out', layers: { '#f0': { rotation: [key(0, 20), key(0.4, 0)] } } },
+      { name: 'Out', duration: 0.2, ease: 'power2.in', layers: { '#f0': { opacity: [key(0, 1), key(0.2, 0)] } } },
+    ],
+  };
+  const js = `var NOACG_ANIM = ${JSON.stringify(data, null, 2)};\nvar SPXGCTemplateDefinition = { DataFields: [{ field: 'f0', title: 'Name' }] };\n${JS.slice(JS.indexOf('function update'))}`;
+  await fs.writeFile(file, js);
+  await fs.writeFile(path.join(dir, 'css', 'template.css'), `${CSS}\n#f0 { display: inline-block; }\n`);
+  const running = await preview(dir);
+  const page = await browser.newPage({ viewport: { width: 900, height: 900 } });
+  const errors = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const status = async () => (await previewStatus(running.record)).tuned;
+  try {
+    await page.goto(running.url);
+    await page.locator('[data-tab="tune"]').click();
+    const motion = page.locator('[data-key="@in:motion"]');
+    await motion.waitFor();
+    assert.equal(await motion.locator('option:checked').textContent(), 'Custom');
+    const onAir = page.frameLocator('#graphic').locator('body[data-state="on"]');
+    assert.equal(await onAir.count(), 0, 'off air until something is picked');
+
+    await motion.selectOption('rise');
+    await onAir.waitFor();
+    assert.equal(readMotion(await fs.readFile(file, 'utf8')).in.motion, 'rise');
+    await until(async () => (await motion.inputValue()) === 'rise', 'the row does not show the pick');
+    assert.equal(await motion.locator('option', { hasText: 'Custom' }).count(), 0);
+    await page.locator('[data-key="@in:ease"]').selectOption('elastic');
+    await until(async () => readMotion(await fs.readFile(file, 'utf8')).in.ease === 'elastic', 'the ease did not reach the file');
+    await onAir.waitFor();
+
+    // An Out is seen leaving, and the graphic comes back for the next pick.
+    await page.locator('[data-key="@out:motion"]').selectOption('wipe-left');
+    await page.frameLocator('#graphic').locator('body[data-state="off"]').waitFor();
+    await onAir.waitFor();
+
+    const tuned = (await status()).map(({ name, file: where, from, to }) => [name, where, from, to]);
+    assert.deepEqual(tuned, [['in animation', 'js/template.js', 'Custom, Sharp, slow end', 'Slide up, Spring'], ['out animation', 'js/template.js', 'Fade, Smooth', 'Wipe left, Smooth']], 'what the agent reads');
+
+    for (let i = 0; i < 3; i++) {
+      await page.locator('#undo:not(:disabled)').click();
+      const left = 2 - i;
+      await until(async () => (await (await fetch(`${running.url}tune`)).json()).undo === left, 'undo did not step back');
+    }
+    assert.equal(await fs.readFile(file, 'utf8'), js, 'every byte is back');
+    await until(async () => (await motion.locator('option:checked').textContent()) === 'Custom', 'the graphic\'s own animation is not shown again');
+    assert.deepEqual(errors, [], 'nothing failed in the console');
   } finally {
     await page.close();
   }
