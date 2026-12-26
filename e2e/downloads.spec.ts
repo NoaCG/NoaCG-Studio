@@ -442,7 +442,7 @@ for (const javaScriptEnabled of [true, false]) {
       await page.keyboard.press('ArrowRight');
     };
     const only = async (id: string) => {
-      for (const other of ['claude', 'codex', 'other']) {
+      for (const other of ['claude', 'codex', 'antigravity', 'other']) {
         await expect(cli.getByTestId(`agent-steps-${other}`)).toBeVisible({ visible: other === id });
       }
     };
@@ -451,7 +451,10 @@ for (const javaScriptEnabled of [true, false]) {
     await pick(AGENT_ROUTES[1].label);
     await only('codex');
     await expect(cli.getByText('codex plugin add noacg@noacg-studio')).toBeVisible();
-    // From a plugin route, one click to the prompt (with the keyboard, the next radio).
+    await pick(AGENT_ROUTES[2].label);
+    await only('antigravity');
+    await expect(cli.getByText('npx -y @noacg/cli@latest skill install antigravity')).toBeVisible();
+    // From an installed route, one click to the prompt (with the keyboard, the next radio).
     await pick(NO_INSTALL_LINE);
     await only('other');
     await expect(cli.getByTestId('agent-prompt')).toHaveText(AGENT_PROMPT);
