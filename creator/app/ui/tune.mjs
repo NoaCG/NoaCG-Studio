@@ -58,9 +58,11 @@ export function startTune(ask, show, hide, changed) {
 export function heard(name, { ready: loaded, parts }) {
   if (loaded) { ready.get(name)?.(); ready.delete(name); }
   if (!parts) return;
-  const first = !pieces.has(name);
+  // What the parts can show decides what is offered; how long their text is now does not.
+  const can = (all = []) => JSON.stringify(all.map((one) => ({ ...one, text: one.text > 0 })));
+  const others = can(parts) !== can(pieces.get(name));
   pieces.set(name, parts);
-  if (first && open && name === now) void rows.refresh(false, numberOf(name));
+  if (others && open && name === now) void rows.refresh(false, numberOf(name));
 }
 
 /** @param {{ name: string, stamp: number }|null} graphic whose values are shown */
