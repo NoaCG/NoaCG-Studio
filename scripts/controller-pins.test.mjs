@@ -90,3 +90,12 @@ test('the controller draws the strip and the one left-out line only when somethi
   assert.doesNotMatch(leftOnly, /data-testid="pin-strip"/);
   assert.match(leftOnly, /data-testid="pin-left-out"/);
 });
+
+test('the exported controller replaces on one layer, never across OBS scenes, by the names it knows (#4554)', async () => {
+  const { controllerReplaces } = await import('../src/export/controllerPins.ts');
+  const g = (pool, layer) => ({ name: `T ${pool}`, pool, layer });
+  const graphics = [g('A', 5), g('B', 5), g('C', 5), g('D', 6)];
+  assert.deepEqual(controllerReplaces(graphics, []), [['T B', 'T C'], ['T A', 'T C'], ['T A', 'T B'], []]);
+  const scenes = [{ id: 's', graphics: ['A', 'C'] }, { id: 't', graphics: ['B'] }];
+  assert.deepEqual(controllerReplaces(graphics, scenes), [['T C'], [], ['T A'], []]);
+});

@@ -321,7 +321,7 @@ test('a one-line row keeps its number, its kind in words, its note, its slot, th
     await expect(badge).toHaveClass(/shared/);
     await expect(badge, 'nothing on that layer is up').not.toHaveClass(/meets/);
     await expect(badge).toHaveText('1-20 · G20');
-    await expect(badge).toHaveAttribute('title', new RegExp(`Shares layer 20 with ${i === 0 ? names[1].name : names[0].name}\\. They stay on air together, one over the other`));
+    await expect(badge).toHaveAttribute('title', new RegExp(`Shares layer 20 with ${i === 0 ? names[1].name : names[0].name}\\. A Take of it takes ${i === 0 ? names[1].name : names[0].name} off air`));
   }
   await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(2);
 

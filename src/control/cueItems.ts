@@ -23,7 +23,8 @@ import type { TypedFollowMark, TypedValues } from '../model/ografTyped';
  *
  * Clearing another layer is the operator's own verb (`clearCueItems` / `clearAllCueBatches`),
  * never a side effect of taking this one — an implicit stop is exactly what made a production
- * single-layer.
+ * single-layer. Another graphic up on the SAME layer is replaced: its Out goes with the Take
+ * (./ografOutcome.ts `layerPeers`, `withPeersOff`).
  */
 export function takeCueItems(cue: {
   direct?: boolean;

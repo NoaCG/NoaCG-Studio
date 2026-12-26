@@ -1,7 +1,7 @@
 // /api/me/operate - AN AGENT PLAYS A REHEARSAL, or a published production ON AIR (`noacg operate`,
 // docs/work-specs/agent-operation/spec.md).
 //
-//   POST { do: 'ask', production, air? }                         ask the person on the production page
+//   POST { do: 'ask', production, air?, agent? }                 ask the person on the production page
 //   POST { do: 'press', production, verb, target?, press?, air? }  one press -> { n }
 //   POST { do: 'stop', production }                              give it back
 //   GET  ?production=<id>                                        how it stands, and what the page shows
@@ -14,7 +14,7 @@
 // their own (R16), so a press meant for one never runs as the other.
 //
 // The route checks the key and hands over to the `agent_pass_*` and `agent_air_*` functions (migrations
-// 0182, 0201), which decide everything: who holds the production, that a person allowed it, that it is
+// 0182, 0201, 0204), which decide everything: who holds the production, that a person allowed it, that it is
 // what the pass is for, one press at a time. There is no way to allow here. An agent KEY only, never a session: a pass
 // belongs to one key, which is what Stop and a revoked key end.
 //
@@ -66,6 +66,9 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<Record<st
   if (error) throw new Error(error.message);
   return (data ?? {}) as Record<string, unknown>;
 }
+
+/** What an ask may call the agent (R25). Only shown, so a command cannot put its own words before Allow. */
+const AGENTS: ReadonlyMap<unknown, string> = new Map([['claude', 'Claude'], ['codex', 'Codex'], ['antigravity', 'Antigravity']]);
 
 /** For a command that did not ask for texts: one before 0.17.0 keeps on disk whatever it is given. */
 function withoutTexts(standing: Record<string, unknown>): Record<string, unknown> {
@@ -125,7 +128,18 @@ export function createOperateHandler(deps: OperateDeps = {}): { fetch(req: Reque
           const { productions } = await (deps.productions ?? ((id: string) => supabaseLibraryStore().productions(id)))(userId);
           const row = productions.find((p) => p.id === wanted) ?? byName(productions, wanted);
           if ('refused' in row) return apiError('not_found', row.refused, 404);
-          return answer({ production: { id: row.id, name: row.name ?? '' }, ...(await call(body.air === true ? 'agent_air_ask' : 'agent_pass_ask', { p_user: userId, p_key: keyId, p_production: row.id })) });
+          const air = body.air === true;
+          const args = { p_user: userId, p_key: keyId, p_production: row.id };
+          const plain = () => call(air ? 'agent_air_ask' : 'agent_pass_ask', args);
+          const agent = AGENTS.get(body.agent);
+          const asked = agent
+            ? await call('agent_ask_named', { ...args, p_air: air, p_agent: agent }).catch((e: unknown) => {
+                // A database before 0204 asks without the name. Whatever else went wrong may have asked already.
+                if (e instanceof OperateUnavailable) return plain();
+                throw e;
+              })
+            : await plain();
+          return answer({ production: { id: row.id, name: row.name ?? '' }, ...asked });
         }
         if (!UUID.test(wanted)) return apiError('invalid', 'Name the production by its id.', 400);
         if (body.do === 'stop') return answer(await call('agent_pass_stop', { p_key: keyId, p_production: wanted }));

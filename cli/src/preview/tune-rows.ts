@@ -141,8 +141,8 @@ export function tuneRows({ rows, lists, read, keep, show: tell, parts, replay }:
     return el('div', { className: 'ctl' }, parts);
   };
 
-  const row = (label: string, name: string, control: Node) =>
-    el('div', { className: 'row' }, [el('div', { className: 'what' }, [el('span', { title: label || name }, [label || name]), ...(label && name ? [el('code', {}, [name])] : [])]), control]);
+  const row = (label: string, name: string, control: Node, more = '') =>
+    el('div', { className: 'row' }, [el('div', { className: 'what' }, [el('span', { title: more || label }, [label]), ...(name ? [el('code', {}, [name])] : [])]), control]);
 
   // Rows are never rebuilt under a finger or while a write is still on its way: that would drop
   // the drag, or put a slider back a step under a key that is held down. Nor under a number box in
@@ -226,15 +226,14 @@ export function tuneRows({ rows, lists, read, keep, show: tell, parts, replay }:
     if (motions.length) made.push(...motions, ...speed, el('p', { className: 'more' }, ['Want another animation? Ask in the chat.']));
     made.push(...state.vars.map((v) => {
       const name = `--${v.name}`;
-      const label = v.label ? v.label[0].toUpperCase() + v.label.slice(1) : '';
-      if (v.control.kind === 'color') return row(label, name, colorControl(at, v.name, v.control));
+      if (v.control.kind === 'color') return row(v.label, name, colorControl(at, v.name, v.control), v.comment);
       if (v.control.kind === 'number') {
         const unit = v.control.unit;
         const text = (n: number) => `${trim(n)}${unit}`;
-        return row(label, name, numberControl(v.name, v.control, unit, (n) => show(at, { vars: { [v.name]: text(n) } }), (n) => void save(at, { name: v.name, value: text(n) })));
+        return row(v.label, name, numberControl(v.name, v.control, unit, (n) => show(at, { vars: { [v.name]: text(n) } }), (n) => void save(at, { name: v.name, value: text(n) })), v.comment);
       }
       // Anything else is the agent's to change: shown, so the person can name it.
-      return row(label, name, el('div', { className: 'ctl text', title: v.note ?? '' }, [v.value]));
+      return row(v.label, name, el('div', { className: 'ctl text', title: v.note ?? '' }, [v.value]), v.comment);
     }));
     if (!motions.length) made.push(...speed);
     if (made.length === 0) made.push(el('p', { className: 'empty' }, ['No style values in css/template.css yet.']));

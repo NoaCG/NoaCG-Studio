@@ -91,7 +91,7 @@ To set the clock right, type the time in the Clock box.
 
 Goal and Penalty show the newest row. To show an older one, type its number in **Goal to show** or **Penalty to show**.
 
-**Take** shows a graphic and **Out** removes it. Take removes nothing else, so press **Out** on a graphic before you take the next one in the same place. Opening, Line-ups, Score by period, Three stars and League table fill the screen. Goal, Penalty, Player and Commentators share the lower part.
+**Take** shows a graphic and **Out** removes it. Graphics that share a place on screen also share a layer, so taking one replaces the one that is up there. Graphics on other layers stay until you press **Out**. Opening, Line-ups, Score by period, Three stars and League table fill the screen. Goal, Penalty, Player and Commentators share the lower part.
 
 ## Clear everything
 

@@ -3,7 +3,7 @@ v: 1
 scope: src/model/shows.ts
 kind: invariant
 fires: contract
-status: active
+status: retired
 since: 2026-12-26
 supersedes: model/air-pool-graphic-layer-number-carried
 record: contracts/records/model/2026-12-26-read-pool-graphic-playout-layer-number.md

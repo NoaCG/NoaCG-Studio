@@ -190,3 +190,57 @@ test('a join its scene held on Program: Ready takes the graphic again though it 
   assert.equal(note, null);
   assert.deepEqual(pressed, ['take c-score again']);
 });
+
+test('a layer holds one graphic: Ready asks for one base graphic per layer, and never swaps them (#4554)', async () => {
+  const layers = { A: 5, B: 5, Promo: 5, Clock: 12 };
+  const diff = (onAir, retake = []) => readyDiff(['A', 'B', 'Promo', 'Clock'], new Set(['Promo']), onAir, new Set(retake), (g) => layers[g] ?? null).map((s) => `${s.action} ${s.graphic}${s.retake ? ' again' : ''}`);
+  assert.deepEqual(diff({}), ['take A', 'take Clock'], 'the first of the two');
+  assert.deepEqual(diff({ B: 'b', Clock: 'c' }), [], 'either of them is enough');
+  assert.deepEqual(diff({ A: 'a', B: 'b', Clock: 'c' }), [], 'both up from before: left alone');
+  assert.deepEqual(diff({ A: 'a', B: 'b', Clock: 'c' }, ['A', 'B']), ['take A again'], 'held joins: one Take per layer');
+  assert.deepEqual(diff({ A: 'a', Clock: 'c' }, ['B']), ['take B'], 'a held join that is not up replaces what is');
+  assert.deepEqual(diff({ Promo: 'p', Clock: 'c' }), ['take A', 'out Promo']);
+  // That Take replaces the on-demand graphic, so the Out left in the list is done, not failed.
+  const { sceneReadyViews, sendSceneReady } = await import('../src/control/sceneReady.ts');
+  const scenes = [{ id: 'desk', graphics: ['A', 'Promo'], onDemand: ['Promo'] }];
+  const air = { liveCue: { Promo: 'c-promo' }, tookAt: {} };
+  const view = () => sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air, layerOf: (g) => layers[g] }).get('desk');
+  const pressed = [];
+  const record = { obsScenes: true, folders: [{ id: 'desk', name: 'Desk', mode: 'manual', obsScene: true }], graphics: [{ id: 'g1', name: 'A' }], cues: [{ id: 'c-a', sourceId: 'g1', label: 'A', values: {}, folderId: 'desk' }] };
+  const note = await sendSceneReady({
+    view,
+    record: () => record,
+    cueOnAir: (graphic) => (air.liveCue[graphic] ? { id: air.liveCue[graphic], label: graphic } : null),
+    press: async (cue, action) => { pressed.push(`${action} ${cue.id}`); air.liveCue = { A: 'c-a' }; return { ok: true, note: null }; },
+    live: () => true,
+  }, { id: 'desk', name: 'Desk' }, view().key);
+  assert.deepEqual([note, pressed, view().words], [null, ['take c-a'], '']);
+});
+
+test('two joins one publish put on one layer, both held: one Ready settles the scene, and a hand Take since stands over a held join (#4554)', async () => {
+  const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
+  const scenes = [{ id: 'desk', graphics: ['A', 'B'] }];
+  const off = { liveCue: {}, tookAt: {} };
+  const held = ['A', 'B'].map((graphic) => ({ scene: 'desk', graphic, mark: airMark(off, graphic), mates: [{ graphic: graphic === 'A' ? 'B' : 'A', mark: airMark(off, graphic === 'A' ? 'B' : 'A') }] }));
+  const steps = (air, joins = held) => sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air, held: joins, layerOf: () => 5 }).get('desk').steps.map((s) => `${s.action} ${s.graphic}`);
+  assert.deepEqual(steps(off), ['take A']);
+  assert.deepEqual(steps({ liveCue: { A: 'a' }, tookAt: { A: 1 } }), [], 'Ready took A: settled');
+  assert.deepEqual(steps({ liveCue: {}, tookAt: { A: 2 } }), ['take B'], 'A taken and off again: the held join is still owed');
+  // A was up already when B was held: Ready still puts B over it, as the hold said.
+  const up = { liveCue: { A: 'a' }, tookAt: { A: 1 } };
+  const one = [{ scene: 'desk', graphic: 'B', mark: airMark(up, 'B'), mates: [{ graphic: 'A', mark: airMark(up, 'A') }] }];
+  assert.deepEqual(steps(up, one), ['take B']);
+  assert.deepEqual(steps({ liveCue: { A: 'a' }, tookAt: { A: 5 } }, one), [], 'A taken by hand since');
+});
+
+test('a Take on the same layer number in another OBS scene leaves a held join owed (#4554)', async () => {
+  const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
+  const scenes = [{ id: 'desk', graphics: ['B', 'D'], onDemand: ['D'] }, { id: 'wide', graphics: ['C'] }];
+  const up = { liveCue: { B: 'b' }, tookAt: { B: 1 } };
+  const held = [{ scene: 'desk', graphic: 'B', mark: airMark(up, 'B'), mates: ['C', 'D', 'E'].map((graphic) => ({ graphic, mark: airMark(up, graphic) })) }];
+  const steps = (air) => sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air, held, layerOf: () => 5 }).get('desk').steps.map((s) => `${s.action} ${s.graphic}`);
+  assert.deepEqual(steps(up), ['take B']);
+  assert.deepEqual(steps({ liveCue: { B: 'b', C: 'c' }, tookAt: { B: 1, C: 2 } }), ['take B'], 'C is in scene wide');
+  assert.deepEqual(steps({ liveCue: { B: 'b', E: 'e' }, tookAt: { B: 1, E: 2 } }), ['take B'], 'E is in no scene');
+  assert.ok(steps({ liveCue: { B: 'b', D: 'd' }, tookAt: { B: 1, D: 2 } }).includes('take B'), 'D is on demand');
+});

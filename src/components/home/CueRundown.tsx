@@ -27,7 +27,7 @@ import type { PinnedItem } from '../../model/profile';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
-import { isForeignGraphic, libraryKind } from '../../model/foreignPackage';
+import { libraryKind } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
@@ -96,13 +96,13 @@ export function nameList(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** What sharing its layer does to `graphic`, for the shared-layer mark (control/ografOutcome.ts).
+/** What sharing its layer does to a graphic whose Take `replaces` those, for the shared-layer mark (control/ografOutcome.ts).
  *  Warned before air: its Take is refused while one of `refused` is up (AC-2), so of those it says
  *  only that. */
-function layerSays(graphic: SavedGraphic, mates: readonly SavedGraphic[], refused: readonly string[]): string {
-  const sharing = mates.filter((g) => !refused.includes(g.name)).map((g) => ({ name: g.name, foreign: isForeignGraphic(g.template) }));
+function layerSays(replaces: readonly string[], mates: readonly SavedGraphic[], refused: readonly string[]): string {
+  const sharing = mates.map((g) => g.name).filter((name) => !refused.includes(name));
   return [
-    sharing.length ? sharedLayerSays({ foreign: isForeignGraphic(graphic.template) }, sharing, nameList) : '',
+    sharing.length ? sharedLayerSays(sharing, replaces, nameList) : '',
     refused.length ? `Its Take is refused while ${nameList([...refused])} is on air: not in this OBS scene.` : '',
   ].filter(Boolean).join(' ');
 }
@@ -222,6 +222,7 @@ export default function CueRundown({
   clashes,
   meeting,
   sceneClash,
+  layerPeers,
   offstage,
   draft,
   cueGraphicName,
@@ -348,6 +349,8 @@ export default function CueRundown({
   /** The graphics sharing this one's layer that a Take of it would be refused over, being of another
    *  OBS scene or of none (control/sceneLayers.ts, obs-scene-operations AC-2). Absent: none. */
   sceneClash?: (graphic: string) => readonly string[];
+  /** What a Take of a graphic replaces on its layer (control/ografOutcome.ts `layerPeers`). */
+  layerPeers: (graphic: string) => readonly string[];
   /** A workspace is in front: the rail stays mounted, out of sight. */
   offstage: boolean;
   /** The cue being typed: a row reads its label, note and words from it, so the row redraws as the
@@ -1122,7 +1125,7 @@ export default function CueRundown({
                 clash={
                   hiddenClash
                     ? {
-                        title: `${hiddenMeets ? hiddenMeets.title : `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. ${layerSays(hiddenClash.g!, (clashes.get(graphicLayer(hiddenClash.g!)) ?? []).filter((g) => g.id !== hiddenClash.g!.id), sceneClash?.(hiddenClash.g!.name) ?? [])}`} Click to change its layer.`,
+                        title: `${hiddenMeets ? hiddenMeets.title : `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. ${layerSays(layerPeers(hiddenClash.g!.name), (clashes.get(graphicLayer(hiddenClash.g!)) ?? []).filter((g) => g.id !== hiddenClash.g!.id), sceneClash?.(hiddenClash.g!.name) ?? [])}`} Click to change its layer.`,
                         meets: !!hiddenMeets,
                         onRepair: () => {
                           toggleFolder(folder.id);
@@ -1519,7 +1522,7 @@ export default function CueRundown({
                     tabIndex={tabStop(row)}
                     {...ch}
                     onClick={() => onLayerRepair(cue.id)}
-                    title={`${meets ? meets.title : `Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(poolEntry, clashWith, sceneClashWith)}`} Click to change its layer.`}
+                    title={`${meets ? meets.title : `Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(layerPeers(poolEntry.name), clashWith, sceneClashWith)}`} Click to change its layer.`}
                     aria-label={`${graphicBadge}, ${meets ? meets.text : 'shared layer'}`}
                     data-scene-clash={sceneClashWith.length ? 'true' : undefined}
                     data-testid="cue-layer"

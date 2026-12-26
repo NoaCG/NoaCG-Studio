@@ -281,7 +281,7 @@ export default function MultiviewPage({ id }: { id: string }) {
     rows,
     server: (output?.playoutCues ?? []).length > 0,
     // Not ready from the published roles (obs-scene-operations AC-8): the tab reads no saved record.
-    notReady: notReadyWords(sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air })),
+    notReady: notReadyWords(sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air, layerOf: (g) => output?.graphics.find((x) => x.key === g)?.layer ?? null })),
   });
 
   if (needsSignIn) {

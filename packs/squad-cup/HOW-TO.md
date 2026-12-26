@@ -51,7 +51,7 @@ Q1 to Q4 are the quarter-finals, S1 and S2 the semi-finals, F the final. With fe
 
 Until a map or a name with red words is corrected, the graphics that use it keep what they had. The top of Match and of the waiting tabs says which match to look at.
 
-In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, **Next** shows the maps. Take removes nothing else, so press Out on a full-screen graphic before you take the next one.
+In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, **Next** shows the maps. The full-screen graphics share a layer, so taking one replaces the one that is up. Graphics on other layers stay until you press Out.
 
 A map counts as won with 13 rounds and a lead of two, or in overtime with 16, 19, 22 and so on. If you play by other rules, or a team gives up, choose 1 or 2 as its winner. 1 is the upper team, 2 the lower one. For a map you do not know yet, type **Map 4** as its name.
 

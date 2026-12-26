@@ -837,11 +837,17 @@ A duplicate can still be typed deliberately, so **the surface says when one exis
 letting it be discovered live: the editor flags it inline with a one-click move to the next free
 number, and **every rundown row on the shared number wears a small sign of stacked sheets**, in the
 same grey as every other number, naming its partner on hover. A shared layer is ordinary, so nothing
-is amber until it matters (#4552): while a Take of the selected cue would meet another graphic that
+is amber until it matters (#4552): while a Take of the selected cue would replace another graphic that
 is up on its layer, that row's number turns amber and one line by Take names it
-(`src/control/layerMeeting.ts`). On a phone, which has no such line, the number says it alone. NoaCG graphics stay up together, one over the other, and the mark says so; an
-imported OGraf package and whatever shares its layer take each other off
-(`src/control/ografOutcome.ts`). The exported controller underlines the number and has no line by
+(`src/control/layerMeeting.ts`). On a phone, which has no such line, the number says it alone.
+
+**A layer holds one graphic, as on CasparCG** (#4554): a Take takes off whatever else is up on its
+layer, in the same press, by its own Out (`layerPeers` and `withPeersOff` in
+`src/control/ografOutcome.ts`). Nothing else takes a graphic off: a publish, a reload, a changed
+layer number, Update and Next never do. Each OBS scene's link is its own set of layers, so a graphic
+that also belongs somewhere the taken one does not air stays up, and the mark says so. PREVIEW draws
+the picture the Take leaves. An operator page opened before this, and a controller exported before
+it, still leave both up. The exported controller underlines the number and has no line by
 Take. On the production page the row's number is also the door to the setting: pressing it selects
 that cue, opens Advanced (unfolding the setup fields first), and puts the one-click move in front
 with the focus on it.

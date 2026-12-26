@@ -32,7 +32,7 @@ const { listCssVariables, getCssVariable, parseCssColor, formatCssColor } = awai
 const { rootVarsCss, zoneDecls } = await load(path.join(projectRoot, 'src/templates/shared/base.ts'));
 const { FAMILY_TOKENS, TOKEN_VARS } = await load(path.join(projectRoot, 'src/model/themeTokens.ts'));
 const { fontStack, fontById } = await load(path.join(projectRoot, 'src/model/fonts.ts'));
-const { readRootVars, writeRootVar, parseColor, formatColor, controlFor, readPlacement, writePlacement } = await load(path.join(projectRoot, 'cli/src/preview/tune.ts'));
+const { PLAIN_NAMES, readRootVars, writeRootVar, parseColor, formatColor, controlFor, readPlacement, writePlacement } = await load(path.join(projectRoot, 'cli/src/preview/tune.ts'));
 const { MOTION_PRESETS } = await load(path.join(projectRoot, 'src/blocks/motionPresets.ts'));
 const { EASINGS } = await load(path.join(projectRoot, 'src/model/easings.ts'));
 const { parseAnimData, serializeAnimData } = await load(path.join(projectRoot, 'src/blocks/animData.ts'));
@@ -75,6 +75,12 @@ test('the preview reads the same names and values from :root as the studio, in t
     assert.deepEqual(readRootVars(css).map(({ name, value }) => ({ name, value })), studio, label);
   }
   assert.ok(declared > 300, `${declared} declarations compared`);
+});
+
+test('every value a scaffold declares has a plain name, found by the comment the studio writes', () => {
+  const css = rootVarsCss({ palette: palettes[0], typeScale: 1, fontId: 'inter' }, fontStack(fontById('inter')), 1, { tokens: Object.values(FAMILY_TOKENS)[0], consumerCss: readsEveryToken });
+  const written = Object.fromEntries(readRootVars(css).map((v) => [v.name, v.label.replace(/\s*\([^()]*\)/g, '')]));
+  assert.deepEqual(Object.fromEntries(Object.entries(PLAIN_NAMES).map(([name, { comment }]) => [name, comment])), written);
 });
 
 test('a value the preview writes is the value the studio then reads, and nothing else moves', () => {
