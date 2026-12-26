@@ -37,9 +37,10 @@ One sheet can fill a whole set: give `--check` the set's `.noacgpack.json` and i
 
 NoaCG has two ready sets for StarCraft II events, **Duel Cup** and **Toon Cup**: opening, match, bracket, groups,
 casters and champion, all filled from one sheet that also counts the scores. Do not draw that again. The user picks
-the set under the kits when making a production; what goes where, with an empty and a filled sheet, is in
-https://noacg.studio/packs/duel-cup/HOW-TO.md, and the sets are https://noacg.studio/packs/duel-cup.noacgpack.json and
-`toon-cup.noacgpack.json`. You can fill the sheet for them and check it.
+the set under the kits when making a production. Its sheet is https://noacg.studio/packs/duel-cup/cup-sheet-empty.xlsx
+(`cup-sheet-example.xlsx` there is filled in), and "Start here" in it says what goes where: read it first and pass it
+on. The graphics follow its sheet "NoaCG". To check one you filled, the sets are at
+https://noacg.studio/packs/duel-cup.noacgpack.json and `toon-cup.noacgpack.json`.
 
 ## 3. Connect it
 
