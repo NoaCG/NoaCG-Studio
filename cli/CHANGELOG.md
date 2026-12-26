@@ -30,12 +30,19 @@ internal names.
   under the graphic, and a line there says that a click on a part picks it for the chat. Update is dimmed while
   Live is on, and Next on a graphic with one step, because they have nothing to do there. Exported control pages
   are unchanged.
+- **Pick how the graphic comes in and goes out, in the preview.** Tune has a list for In and one for Out (fade,
+  slide, wipe, pop, zoom, blur, and a typewriter for In) with an ease beside each: smooth, slow at the end,
+  overshoot, bounce, spring. A pick plays at once. The elements keep their order and end where they did, Undo
+  brings the old animation back, and the agent is told what was picked. Anything else is one request in the chat.
 - **`noacg sheet --check` and `noacg inspect` take a whole set.** Give them a `.noacgpack.json` and every graphic of
   it is checked against the sheet, or described; `--graphic "<name>"` picks one, and `noacg sheet --out` makes the
   sheet of that one.
 - **A workbook with several sheets is read from the right one.** `noacg sheet --check` took the first sheet, often
   the instructions. It now takes the one that gives the graphic the most values and says which, and `--tab <name>`
   reads another. A Google link that names no tab and gives nothing says to open the right tab.
+- **`noacg pack` writes a show for SPX.** `noacg pack ./strap ./clock --name "Evening" --rundown cues.json --for spx
+  --out evening.zip` makes what the website's SPX export makes: the graphics, and an SPX project with the rundown
+  ready to play. The README in it says where its two folders go.
 - **Antigravity gets the skill with one command.** `npx -y @noacg/cli@latest skill install antigravity` puts it where
   every Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
   `noacg doctor` says when that copy is older than the tool.
