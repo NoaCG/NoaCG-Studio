@@ -1568,7 +1568,7 @@ function readQuizSheet(rows, fields, noValue = []) {
   }
   return { ok: true, questions, ignored };
 }
-async function readSheetFile(file) {
+async function readSheetFile(file, sheet) {
   const format = fileFormatOf(file.name);
   if (!format || format === "text" || format === "json") return { ok: false, error: "Choose a CSV or Excel (.xlsx) file." };
   if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1e6} MB.` };
@@ -1576,8 +1576,8 @@ async function readSheetFile(file) {
     const bytes = await file.arrayBuffer();
     const text = format === "csv" ? decodeText(bytes) : "";
     if (text === null) return { ok: false, error: CUT_FILE };
-    const read = format === "csv" ? readCsvFile(text, file.name) : await parseXlsx(bytes);
-    return read.ok ? { ok: true, rows: read.rows, ...read.noValue ? { noValue: read.noValue, ...read.blanks ? { blanks: read.blanks } : {}, note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {} } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
+    const read = format === "csv" ? readCsvFile(text, file.name) : await parseXlsx(bytes, sheet);
+    return read.ok ? { ok: true, rows: read.rows, ...read.workbook ? { workbook: read.workbook } : {}, ...read.noValue ? { noValue: read.noValue, ...read.blanks ? { blanks: read.blanks } : {}, note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {} } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
   } catch {
     return { ok: false, error: "That file could not be read. Save it again as .xlsx or CSV." };
   }
@@ -1659,10 +1659,11 @@ function graphicDataSheet(template) {
   return { shape, rows, follows, left: fields.filter((d) => !follows.some((f) => f.field === d.key)).map((d) => d.label) };
 }
 var isLink = (from) => typeof from === "string";
-async function checkGraphicSheet(template, from) {
+async function checkGraphicSheet(template, from, tab) {
   let rows;
   let noValue;
   let blanks;
+  let workbook;
   if (isLink(from)) {
     const read = parseSheetLink(from);
     if ("error" in read) return { ok: false, error: read.error };
@@ -1670,9 +1671,21 @@ async function checkGraphicSheet(template, from) {
     if (!sheet2.ok) return { ok: false, error: `${sheet2.error}. ${sheet2.fix}` };
     ({ rows, noValue, blanks } = sheet2);
   } else {
-    const file = await readSheetFile(from);
+    let file = await readSheetFile(from, tab ?? null);
     if (!file.ok) return file;
-    ({ rows, noValue, blanks } = file);
+    const gives = (read) => {
+      const { shape: shape2, mapping: mapping2 } = match(template, read.rows, read.noValue, read.blanks);
+      return shape2 === "values" ? mapping2.filter((m) => m.path).length : 0;
+    };
+    if (tab === void 0 && file.workbook) {
+      let most = gives(file);
+      for (const name of file.workbook.sheets.slice(1)) {
+        const other = await readSheetFile(from, name);
+        const count3 = other.ok ? gives(other) : 0;
+        if (other.ok && count3 > most) [file, most] = [other, count3];
+      }
+    }
+    ({ rows, noValue, blanks, workbook } = file);
   }
   const { fields, shape, content, offered, mapping } = match(template, rows, noValue, blanks);
   const byKey = new Map(fields.map((d) => [d.key, d]));
@@ -1687,7 +1700,7 @@ async function checkGraphicSheet(template, from) {
   });
   const sheet = graphicDataSheet(template);
   const expected = sheet.shape === "values" ? scalarFields({ type: template.type, template }, fields).map((d) => ({ field: d.key, label: d.label })) : sheet.follows;
-  return { ok: true, shape, fields: followed, missing: expected.filter((e) => !followed.some((f) => f.field === e.field)).map((e) => e.label), problems: content.problems };
+  return { ok: true, shape, fields: followed, missing: expected.filter((e) => !followed.some((f) => f.field === e.field)).map((e) => e.label), problems: content.problems, ...workbook ? { workbook } : {} };
 }
 
 // src/assets/assetUtils.ts
