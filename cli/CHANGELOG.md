@@ -15,6 +15,10 @@ internal names.
 - **A show you hand over can keep a scoreboard's buttons on screen.** `"pins"` in a rundown takes
   `{ "graphic": "Scorebug" }` beside cues and folders: that graphic's live controls stay under the monitors
   whatever the operator selects. It works for `noacg save --production` and `noacg pack`.
+- **Your agent says where the preview is when another pane covers it.** In the Claude app the preview can open
+  behind another pane. The agent now checks, and tells you the keys that bring it to the front.
+- **A blocked first check no longer reads as something missing.** When your agent's own sandbox stops
+  `noacg doctor`, the skill has it ask for permission and check again before it tells you to install anything.
 
 ## 0.21.0 - 2026-12-26
 
