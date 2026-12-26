@@ -6,7 +6,7 @@
 // and its clocks and steps are its own.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react';
-import { clampToField, type FieldDescriptor } from '../../model/fieldModel';
+import type { FieldDescriptor } from '../../model/fieldModel';
 import type { SpxTemplate } from '../../model/types';
 import type { OrderRule } from '../../control/listOrder';
 import { listColumns, listEdits } from '../../control/listTable';
@@ -14,6 +14,7 @@ import { composeDocument } from '../../preview/composeDocument';
 import { framingTransform, frameGraphic, type GraphicBox } from '../../preview/frameGraphic';
 import { postPreviewCmd, PREVIEW_BOX_TYPE } from '../../preview/previewProtocol';
 import { PLACES_TYPE, probeWords, withPlaces, type PlacesAnswer, type PlacesAsk, type ValueCell, type ValuePlace } from '../../preview/valuePlaces';
+import { FieldControl } from '../fields/FieldControl';
 import { holdFocus } from '../fields/typingFocus';
 import { useListRows } from '../fields/useListRows';
 
@@ -69,13 +70,16 @@ const isPlace = (place: ValuePlace | null | undefined): place is ValuePlace => !
 function placesOf({ cells, places }: { cells: ValueCell[]; places: (ValuePlace | null)[] }): Map<string, ValuePlace> {
   const rows = new Map<string, { name: string; words: boolean[]; numbers: boolean[] }>();
   const rowOf = (cell: ValueCell) => `${cell.field}.${cell.row}`;
+  // "York" is found in another row's "New York" too: then only a text that is it alone says whose it is.
+  const plain = (text: string) => text.toLowerCase().replace(/\s+/g, '');
+  const within = (cell: ValueCell) => cells.some((other) => other.field === cell.field && other.col === cell.col && other.row !== cell.row && plain(other.value) !== plain(cell.value) && plain(other.value).includes(plain(cell.value)));
   cells.forEach((cell, i) => {
     const place = places[i];
     if (!isPlace(place) || cell.value.trim() === '') return;
     const row = rows.get(rowOf(cell)) ?? { name: `${cell.field}:`, words: [], numbers: [] };
     rows.set(rowOf(cell), row);
     if (/\p{L}/u.test(cell.value)) row.name += `${cell.value.trim()}|`;
-    (/\p{L}/u.test(cell.value) ? row.words : row.numbers).push(place.holds);
+    (/\p{L}/u.test(cell.value) ? row.words : row.numbers).push(place.holds && (place.whole || !within(cell)));
   });
   // Rows of the same words are told apart by their numbers, or not at all.
   const names = [...rows.values()].map((row) => row.name);
@@ -115,21 +119,6 @@ function ListBoxes({ field, placed, onDrawn, onKey }: { field: PictureField; pla
       }))}
       {going && <span className="pic-going" role="status">{going.name} goes to row {going.to}</span>}
     </div>
-  );
-}
-
-/** A number typed on the picture: what is no number yet, as "-", stays in the box and is sent as empty. */
-function NumberBox({ field, style, onKey }: { field: PictureField; style: CSSProperties; onKey: (e: KeyboardEvent<HTMLInputElement>) => void }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const { descriptor: d, value, onChange } = field;
-  return (
-    <input inputMode="decimal" aria-label={`${d.label}, on the picture`} data-on={`${d.key}.0.0`} style={style} value={draft ?? value} onKeyDown={onKey} onBlur={() => setDraft(null)}
-      onChange={(e) => {
-        const text = e.target.value.replace(',', '.');
-        if (!/^-?\d*(\.\d*)?$/.test(text)) return;
-        setDraft(text);
-        onChange(/\d/.test(text) ? String(clampToField(d, Number(text))) : '');
-      }} />
   );
 }
 
@@ -311,9 +300,9 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
         const placed = placedIn(field);
         if (field.descriptor.kind === 'lines') return <ListBoxes key={field.orderKey} field={field} placed={placed} onDrawn={onDrawn} onKey={onKey} />;
         const place = placed({ row: 0, col: 0, value: field.value });
-        if (place && field.descriptor.kind === 'number') return <NumberBox key={field.orderKey} field={field} style={place.style} onKey={onKey} />;
         return place && (
-          <input key={field.orderKey} data-on={`${id}.0.0`} aria-label={`${field.descriptor.label}, on the picture`} style={place.style} value={field.value} onKeyDown={onKey} onChange={(e) => field.onChange(e.target.value)} />
+          <FieldControl key={field.orderKey} descriptor={{ ...field.descriptor, label: `${field.descriptor.label}, on the picture` }} value={field.value} onChange={(value) => field.onChange(String(value))} onEmpty={() => field.onChange('')}
+            box={{ style: place.style, onKeyDown: onKey, 'data-on': `${id}.0.0` }} />
         );
       })}
     </div>

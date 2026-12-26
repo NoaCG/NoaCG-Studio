@@ -162,6 +162,14 @@ test('a graphic that orders its rows itself has no box over another row’s valu
   }
 });
 
+test('a name that is part of another row’s is not taken for it', async ({ page }) => {
+  const order = "(function () { var own = update; update = window.update = function (data) { var v = JSON.parse(data); v.f2 = v.f2.split('\\n').sort().join('\\n'); own(JSON.stringify(v)); }; }());";
+  const { on, picture } = await onAir(page, 'House Standings', { fields: { f2: { ...STANDINGS.fields!.f2, value: 'York | 4 | 1 | 14 | 12\nNew York | 3 | 2 | 6 | 9' } }, js: order });
+  await expect(on('Title')).toBeVisible();
+  await page.waitForTimeout(2000);
+  await expect(picture.getByLabel(/, row/)).toHaveCount(0);
+});
+
 test('an empty row has no box over the row drawn in its place', async ({ page }) => {
   const { on, picture, below } = await onAir(page, 'House Standings', { ...STANDINGS, fields: { f2: { ...STANDINGS.fields!.f2, value: 'Timber | 4 | 1 | 14 | 12\n | | | | \nHarbour | 2 | 3 | 5 | 6' } } });
   await expect(on('Title')).toBeVisible();
@@ -182,16 +190,16 @@ test('what sets a clock or comes from a source is not typed on the picture', asy
 
 test('a number without a digit is sent as empty, never the sign alone', async ({ page }) => {
   const { air, picture } = await onAir(page, 'House Scorebug', { fields: { f1: { value: '7' } } });
-  const score = picture.locator('input[inputmode="decimal"]').first();
+  const score = picture.locator('input[type="number"]').first();
   await score.click();
   await page.keyboard.press('Control+a');
   await page.keyboard.type('-');
-  await expect(score).toHaveValue('-');
   await page.keyboard.press('Control+Enter');
   await page.waitForTimeout(600);
   expect(await air.innerText()).not.toMatch(/(^|\s)-(\s|$)/);
-  await page.keyboard.type('4,5');
-  await expect(score).toHaveValue('-4.5');
+  await expect(score).toBeFocused();
+  await page.keyboard.type('45');
+  await expect(score).toHaveValue('-45');
 });
 
 test('Clear all is taken back also after a letter on the picture', async ({ page }) => {

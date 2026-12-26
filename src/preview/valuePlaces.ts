@@ -46,6 +46,8 @@ export interface ValuePlace {
   align: string;
   /** The text there holds the value; for an empty value, nothing or a dash stands there. */
   holds: boolean;
+  /** And nothing but the value. */
+  whole: boolean;
 }
 
 export interface PlacesAnswer {
@@ -126,9 +128,9 @@ const PLACES_JS = `
       return !!e && squeezed(word) !== squeezed(values[i]) && seen(e) && holds(e.textContent, word) && !holds(e.textContent, values[i]);
     });
   }
-  function placeOf(e, box, held) {
+  function placeOf(e, box, held, whole) {
     var look = getComputedStyle(e);
-    return { x: box.left, y: box.top, w: box.width, h: box.height, size: parseFloat(look.fontSize) || 0, align: look.textAlign, holds: held };
+    return { x: box.left, y: box.top, w: box.width, h: box.height, size: parseFloat(look.fontSize) || 0, align: look.textAlign, holds: held, whole: !!whole };
   }
   function look(probe) {
     var missed = probe.words.map(function (word, i) { return word && !paths[i] ? word : null; });
@@ -154,7 +156,7 @@ const PLACES_JS = `
     // A graphic may hide or drop what has no text: an empty value keeps the spot its word had.
     var all = paths.map(function (path, i) {
       var e = path && at(path), box = e && seen(e) && e.getBoundingClientRect();
-      if (box && box.width >= 1 && box.height >= 1) return placeOf(e, box, values[i] === '' ? /^[-\u2013\u2014]?$/.test(squeezed(e.textContent)) : holds(e.textContent, values[i]));
+      if (box && box.width >= 1 && box.height >= 1) return placeOf(e, box, values[i] === '' ? /^[-\u2013\u2014]?$/.test(squeezed(e.textContent)) : holds(e.textContent, values[i]), squeezed(e.textContent) === squeezed(values[i]));
       return path && values[i] === '' ? spots[i] : null;
     });
     shared.forEach(function (these) {
