@@ -349,11 +349,75 @@ next event after the clearing.
 
 ### Part 2: "Make my sheet"
 
-Its rules are reviewed again before it is built. What they must hold: the filled example is written, read back
-and checked before anything is connected; the page says first how many values would change, in every cue, and
-what is on air; one write connects every listed field or none, checked again inside it; a field that follows
-something else and the buttons' values are left alone; a file that cannot be found can be replaced; a picked
-file that already existed is lost, and the page says so.
+High risk: it connects graphics, and what a connected file says goes on air without Update. First for a production
+made from a kit that has a workbook; part 3 makes one for any other production.
+
+On the Data tab a card says "Make my sheet: one Excel file that looks like your graphics". Its press downloads the
+workbook and shows what would be connected and what would change; "Save the file…" opens the browser's save window; then
+the file is connected.
+
+1. **The workbook** is the kit's filled example, the one whose rows would connect the most fields by rule 2, in two graphics
+   or more. A tie between two workbooks, or none, is no card, and so is a production in which a graphic follows a sheet or a
+   file already: Fill more is for that. A new production goes on showing what it shows, but for what the example itself has otherwise: the
+   cups' example is in the middle of the event, so its match on now is another, its groups are three instead of two and its champion is empty.
+2. **Whole graphics are connected, by Fill more's rule for what it ticks**: the graphic follows nothing yet, two or more
+   of its fields and over half of them have a row of their own with their title and a value they can hold, and its cues agree in every
+   one of these. Any other graphic is left alone, and named with the reason. The refusals of today stay: pictures, prepared messages,
+   recipes, a graphic that reads a sheet itself. A field that a button of the graphic changes is never connected, and is not
+   counted: the score, the clock and the penalties are half of a scoreboard.
+3. **The page says first**: which graphics it fills; how many values would change and how many would become empty, in
+   which cues, counted in every cue of every graphic it connects; which graphics it leaves alone and why. Spaces beside
+   a "|" and empty lines at the end of a list are no change. When something changes, the button says so: "Save the file and
+   change 14 values". What was typed in those cues is then no longer shown.
+4. **Nothing goes on air by this press.** While a graphic it would fill is on air, or it is not known what is, the page names it
+   and connects nothing. The operator takes it out first.
+5. **The workbook is downloaded and read before the save window can open**, so a download that fails costs no file.
+6. **Nothing is connected before the file is there and right**: written, closed, read back by the reader that will go on
+   reading it, and equal, cell by cell, to what was downloaded.
+7. **One write connects every listed graphic or none.** Inside it the list is made again from the production as it is
+   stored then, and another list or another change refuses it. "Connected" is said once the write is
+   kept. In a team's production the check is made on this page's copy, as for every other change there. After a refusal
+   the page keeps the saved file: "Connect the file you saved" reads it again and makes the list from what it holds
+   now. After a reload that file is connected with Connect data, as today.
+8. **A file that feeds something is never written over.** The browser empties a file that is picked again before
+   the page can stop it. So the suggested name is one that no file source of any production here has, nor any file this browser has linked, and the page says beside the button that picking an old file
+   replaces it. A picked file that this browser has linked, a picked name that such a source has, read by the browser or by NoaCG Bridge, or one that does not end in .xlsx, is refused: nothing is
+   written, but the linked files that could be read just before the window opened are kept in memory, and a picked one of
+   them gets its content back. Otherwise the page says that the file may now be empty. A file that only another computer
+   has linked cannot be recognised; the line beside the button is all that covers it.
+9. **Only where it can be kept**: Chrome and Edge on a computer. Elsewhere the card offers the download, to connect as
+   today. When the browser refuses to remember the file, the page says that it must be chosen again after a reload.
+10. A cancelled save window, a refused write or a full disk connects nothing, and says so, a write that failed with the warning that
+   a picked old file may now be empty. "Connect the file you saved" is offered after a refusal by the production only, never when rule 6 failed.
+
+Not here: a lost file is chosen again with "Choose the file…", or its graphics are disconnected first, which keeps their values.
+
+Unchanged: Connect data, Fill more and Choose the file; sources and productions that exist; the workbooks' NoaCG tab. The
+guide on their first tab gets one line for a file made this way.
+
+**A show on air when it deploys**: nothing changes. The card appears, only a press connects, and not while a graphic it
+fills is on air.
+
+Failure cases, in `scripts/make-sheet.test.mjs` for the list and the write, and in `e2e/make-sheet.spec.ts` for the page:
+
+- Each kit's own pack finds its own workbook, also with half its graphics, and Home Ground with only the graphics whose
+  names Home Ice has too. Every graphic of each pack is connected. The changes are exactly the example's known ones. No button's
+  field has a row.
+- Two kits' graphics in one production; a renamed graphic; a graphic of the user's own with one title that has a row.
+- A cue typed over; two cues of one graphic with different values; one field connected to another source; a row
+  the field cannot hold.
+- The download fails; the save window is cancelled; the file comes back cut short, empty or changed; the write fails.
+- Between the list and the write, in another tab: a value typed, a field connected, a graphic removed, a cue added. A
+  graphic taken on air. Nothing is connected, the new list shows, and the saved file can then be connected.
+- The saved file is typed in before "Connect the file you saved": its values are counted, not the example's.
+- The picked file already fills this production or another one, through the browser or the Bridge; it is named .csv.
+- The browser's store refuses the production, or the file's handle.
+- A reload after connecting asks for permission once, and all graphics follow again.
+
+### Part 3: a workbook for any production
+
+Its rules are written and reviewed before it is built. The page is part 2's; only the workbook is new: a tab for each
+graphic with its values in the table its titles make, and the same NoaCG tab.
 
 ## Still to prove
 
