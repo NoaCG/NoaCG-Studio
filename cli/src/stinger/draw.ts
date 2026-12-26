@@ -52,6 +52,11 @@ export async function drawStinger(bridge: BridgeClient, template: SpxTemplate, r
         last = shot;
         seen ||= !alpha.clear;
         if (seen && alpha.clear) {
+          // OBS leaves the movie one frame before its last, so the empty frame is there twice: what
+          // it leaves out is then never the end of the way out.
+          drawn.pictures.push(png);
+          drawn.alpha.push(alpha);
+          drawn.same.push(true);
           drawn.ended = true;
           break;
         }

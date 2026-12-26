@@ -50,10 +50,11 @@ function png(pixel) {
 }
 
 /** Blue while it covers; a strip of cells along the bottom holds the frame number: cell 0 is
- *  always lit, cells 1 to 7 are its bits. The first and last frame are empty. */
+ *  always lit, cells 1 to 7 are its bits. The first frame and the last two are
+ *  empty, as `noacg stinger` writes them. */
 function numbered(count, cover) {
   return Array.from({ length: count }, (_, n) => png((x, y) => {
-    if (n === 0 || n === count - 1) return [0, 0, 0, 0];
+    if (n === 0 || n >= count - 2) return [0, 0, 0, 0];
     const covered = n >= cover[0] && n <= cover[1];
     if (y < STRIP) return covered ? [30, 30, 230, 255] : [0, 0, 0, 0];
     const cell = Math.floor(x / CELL);
@@ -104,8 +105,8 @@ fs.writeFileSync(redPicture, png(() => [200, 60, 50, 255]));
 fs.writeFileSync(greenPicture, png(() => [40, 150, 50, 255]));
 
 const RUNS = [
-  { fps: 25, count: 46, cover: [11, 35], cut: 13 },
-  { fps: 50, count: 91, cover: [21, 70], cut: 23 },
+  { fps: 25, count: 47, cover: [11, 35], cut: 13 },
+  { fps: 50, count: 92, cover: [21, 70], cut: 23 },
 ];
 const TIMES = 6;
 const movieOf = ({ fps, count, cover }) => movie(numbered(count, cover), { width: W, height: H }, frameRate(String(fps)), null);
@@ -191,7 +192,7 @@ async function obs() {
       await sleep(3000);
       o.close();
       console.log(`OBS itself skipped ${stats.renderSkippedFrames} of ${stats.renderTotalFrames} frames drawing and ${stats.outputSkippedFrames} of ${stats.outputTotalFrames} recording, at ${Math.round(stats.cpuUsage)}% processor use`);
-      bad += judge(`OBS ${run.fps}`, read(outputPath), TIMES, run.count - 2);
+      bad += judge(`OBS ${run.fps}`, read(outputPath), TIMES, run.count - 3);
     } finally {
       child.kill();
       await sleep(3000);
@@ -241,7 +242,7 @@ async function caspar() {
       await amcp('PLAY 1-10 "A"');
       await sleep(2000);
       const recording = `recording${run.fps}.mov`;
-      await amcp(`ADD 1 FILE ${recording} -codec:v libx264 -preset:v ultrafast -crf:v 14`);
+      await amcp(`ADD 1 FILE ${recording} -codec:v libx264 -preset:v ultrafast -crf:v 14 -codec:a pcm_s16le`);
       await sleep(1000);
       for (let i = 0; i < TIMES; i++) {
         await amcp(`LOADBG 1-10 "${i % 2 ? 'A' : 'B'}" STING empty ${run.cut} "numbered${run.fps}"`);
@@ -251,7 +252,7 @@ async function caspar() {
       }
       await amcp(`REMOVE 1 FILE ${recording}`);
       await sleep(3000);
-      bad += judge(`CasparCG ${run.fps}`, read(path.join(media, recording)), TIMES, run.count - 2);
+      bad += judge(`CasparCG ${run.fps}`, read(path.join(media, recording)), TIMES, run.count - 3);
     } finally {
       child.kill();
       await sleep(3000);
