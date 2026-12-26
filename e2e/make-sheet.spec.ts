@@ -69,7 +69,8 @@ test('one press saves the kit’s workbook and every graphic follows it, also af
   await expect(data.getByTestId('make-sheet-note')).toContainText('Home Ice.xlsx now fills 12 graphics.');
   await expect(data.getByTestId('make-sheet')).toHaveCount(0);
   await expect(data.getByTestId('data-source-state')).toHaveText('✓ Works');
-  expect(await connected(data, show)).toEqual({ graphics: 12, fields: 87, sources: 1 });
+  // Every field but those the buttons move (eight in each of the two clocks) and which team a celebration is for.
+  expect(await connected(data, show)).toEqual({ graphics: 12, fields: 76, sources: 1 });
   await settleDurableWrites(data);
 
   // The buttons keep the score, and what is saved in the file reaches the graphics.
