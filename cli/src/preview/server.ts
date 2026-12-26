@@ -849,8 +849,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       if (req.method === 'POST' && (pathname === '/tune' || pathname === '/tune/undo')) {
         const presented = req.headers['x-noacg-tune-token'];
         if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
-        const body = await jsonBody(req);
-        if (!body) return send(res, 400, 'Expected a small JSON object.');
+        // An animation comes with everything the graphic is made of; any other value is a small one.
+        const body = await jsonBody(req, 262_144);
+        if (!body || (!('phase' in body) && JSON.stringify(body).length > 2048)) return send(res, 400, 'Expected a small JSON object.');
         const done = await (pathname === '/tune' ? g.tune(body) : g.undoTune());
         return send(res, done.ok ? 200 : 400, JSON.stringify(done), 'application/json; charset=utf-8');
       }

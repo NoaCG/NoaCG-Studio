@@ -717,6 +717,15 @@ test('a style value named speed is the stylesheet\'s, and writes arriving togeth
   assert.equal(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8'), JS);
 });
 
+test('a graphic of many parts can be given an animation: the request carries them all', async () => {
+  const dir = await writePackage();
+  const data = { version: 2, root: '.graphic', speed: 1, steps: [{ name: 'In', duration: 0.5, ease: 'none', layers: {} }, { name: 'Out', duration: 0.5, ease: 'none', layers: {} }] };
+  await fs.writeFile(path.join(dir, 'js', 'template.js'), `var NOACG_ANIM = ${JSON.stringify(data, null, 2)};\n${JS}`);
+  const { post } = await tuneAccess(await preview(dir));
+  const parts = Array.from({ length: 300 }, (_, i) => ({ selector: `.graphic > .row:nth-child(${i + 1})`, unit: true, text: 0, opacity: 1, move: true, clip: true, blur: true }));
+  assert.equal((await post('tune', { phase: 'in', motion: 'rise', parts })).status, 200);
+});
+
 /** The page as a browser gets it, and the secret only it is given. */
 async function tuneAccess(running) {
   const html = await (await fetch(running.url)).text();
@@ -1246,6 +1255,10 @@ test('an ease alone changes the curves and no key\'s moment or value, and swings
   assert.equal(layers['.bar'].scaleX[1].ease, 'bounce.out');
   assert.equal(layers['.panel'].opacity[1].ease, 'power2.out', 'an opacity does not flicker');
   assert.equal(layers['.meter'].scaleX[1].ease, undefined, 'a value is not a coming');
+  // A track that goes in two moves takes the ease on both; only its arrival swings.
+  const twice = ownJs({ ...OWN, steps: [{ ...OWN.steps[0], layers: { '#f0': { y: [key(0, 40), key(0.3, -10, 'expo.out'), key(0.6, 0)] } } }, ...OWN.steps.slice(1)] });
+  const curves = (ease) => stepOf(picked(twice, 'in', { ease }, []), 0).layers['#f0'].y.map((k) => k.ease);
+  assert.deepEqual([curves('linear'), curves('bounce')], [[undefined, 'none', 'none'], [undefined, 'power2.out', 'bounce.out']]);
   // A fade has nowhere to swing, and a bounce has no way out.
   const fade = picked(js, 'in', { motion: 'fade' }, PIECES);
   assert.ok(!readMotion(fade).in.eases.includes('bounce'));
@@ -1334,6 +1347,7 @@ test('in a browser: whatever is picked, the graphic stands where it stood, leave
     ['a root with a ground', '.g{background:green}', '<div class="p">Text</div>', [step('In', { '.g': come }), step('Out', { '.g': go })]],
     ['the whole graphic at no size by the stylesheet', '.g{transform:scale(0)}', two, [step('In', { '.g': { scale: [key(0, 0), key(0.5, 1)] } }), step('Out', { '.g': go })]],
     ['the whole graphic clipped away by the stylesheet', '.g{clip-path:inset(0 100% 0 0)}', two, [step('In', { '.g': { clipPath: [key(0, 'inset(0 100% 0 0)'), key(0.5, 'inset(0 0% 0 0)')] } }), step('Out', { '.g': go })]],
+    ['a graphic its entrance leaves see-through', '', two, [step('In', { '.g': { opacity: [key(0, 0), key(0.5, 0.6)] } }), step('Out', { '.g': { opacity: [key(0, 0.6), key(0.5, 0)] } })]],
     ['a centred root that moves', '.g{left:50%}', two, [step('In', { '.g': { xPercent: [key(0, -50)], y: [key(0, 40), key(0.5, 0)] } }), step('Out', { '.g': { y: [key(0, 0), key(0.5, 80)], ...go } })]],
     ['faded by a builder of its own', '', two, [step('In', { '.p': come }, { dynamics: [{ time: 0.1, build: 'dim', target: '.b' }] }), step('Out', { '.g': go })]],
     ['one name for two parts, one of them with its own', '', '<div class="p all"></div><div class="b all"></div><div id="f0" style="position:absolute;top:150px">x</div>', [step('In', { '.p': { y: [key(0, 30), key(0.5, 0)] }, '.all': { opacity: [key(0, 0), key(0.5, 0.5)] } }), step('Out', { '.g': go })]],

@@ -325,6 +325,8 @@ function rewrite(data: Data, phase: Phase, motionId: string | undefined, easeId:
       for (const prop of Object.keys(step.layers[selector])) {
         if (!isTravel(step, selector, prop, phase)) continue;
         const keys = step.layers[selector][prop];
+        // Every way it goes, not only the last; a swing belongs to the arrival.
+        keys.slice(1, -1).forEach((key) => (key.ease = ease.swing ? (phase === 'in' ? 'power2.out' : 'power2.in') : (ease[phase] as string)));
         keys[keys.length - 1].ease = easeFor(prop, ease, phase);
       }
     }
@@ -433,8 +435,9 @@ function rewrite(data: Data, phase: Phase, motionId: string | undefined, easeId:
   const rootPart = parts.find((p) => p.selector === data.root);
   const went = Object.keys(root).filter((prop) => isTravel(step, data.root, prop, phase));
   const fade: Key[] = [];
-  if (alone && went.length && (went.includes('opacity') || !root.opacity)) {
-    const shown = went.includes('opacity') ? shownKey(root.opacity, phase).value : 1;
+  const shown = went.includes('opacity') ? Number(shownKey(root.opacity, phase).value) : phase === 'out' ? Number(entered([data.root]) ?? 1) : 1;
+  // One its entrance leaves see-through keeps its fade: the runtime shows a root in full without it.
+  if ((alone || (phase === 'in' && shown !== 1)) && went.length && (went.includes('opacity') || !root.opacity)) {
     const start = Math.min(...went.map((prop) => root[prop][0].time));
     fade.push({ time: round(start), value: phase === 'in' ? 0 : shown }, { time: round(start + half.duration), value: phase === 'in' ? shown : 0, ease: phase === 'in' ? 'sine.out' : 'sine.in' });
   }
