@@ -1236,7 +1236,8 @@ span.pd-mv-name { cursor: default; }
   gap: 4px;
 }
 .pd-onair-line { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
-/* What the selected cue's Take meets on its layer (#4552): one line that keeps its room while empty. */
+/* What the selected cue's Take meets on its layer (#4552): one line that keeps its room while empty,
+   in a production where graphics share a layer. */
 .pd-verb-aside .pd-layer-meets { height: 16px; line-height: 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--amber); }
 .pd-unordered { color: var(--danger); }
 /* THE SPACE-MODE CHECKBOX, beside the key it changes. Quiet on purpose: it is read once when

@@ -6954,11 +6954,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             <span className="pd-onair-line pd-target-line" data-testid="verb-target">
               {takeTarget}
             </span>
-            {/* Its room is always there, so nothing moves when it comes and goes (#4552). */}
-            <span className="pd-onair-line pd-layer-meets" title={meetingSays?.title} data-testid="layer-meets">
-              {meetingSays?.text}
-            </span>
             <SpaceModeToggle mode={spaceMode} onChange={changeSpaceMode} testId="space-mode" />
+            {/* Where graphics share a layer its room is always there, so nothing moves when it comes
+                and goes (#4552). */}
+            {clashes.size > 0 && (
+              <span className="pd-onair-line pd-layer-meets" title={meetingSays?.title} data-testid="layer-meets">
+                {meetingSays?.text}
+              </span>
+            )}
           </span>
         </div>
         <ClipClock store={serverPlayout} items={playoutItems} cues={cues} />
