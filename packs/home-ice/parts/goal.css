@@ -1,0 +1,24 @@
+.card { position: absolute; left: 110px; top: 742px; width: 1700px; height: 236px; display: flex; filter: drop-shadow(0 12px 20px rgba(5, 15, 24, 0.4)); }
+.num { width: 260px; flex: none; text-align: center; overflow: hidden; }
+.num .hem { bottom: 0; height: 58px; }
+.num #number { position: absolute; left: 0; right: 0; top: 4px; font-size: 184px; line-height: 1; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.who { height: 150px; padding-left: 34px; display: flex; align-items: center; overflow: hidden; }
+.under { height: 86px; background: var(--ice); display: flex; align-items: center; font-size: 52px; padding: 8px 30px 0 0; }
+.under .time { background: var(--ink); color: #fff; height: 86px; margin-top: -8px; padding: 23px 26px 0; margin-right: 26px; white-space: nowrap; }
+.under .note { color: var(--red); white-space: nowrap; margin-right: 24px; }
+.under .assists { flex: 1; min-width: 0; font-weight: 700; }
+.score { width: 330px; flex: none; }
+.score .row { position: absolute; left: 0; right: 0; height: 118px; display: flex; align-items: center; justify-content: space-between; padding: 6px 30px 0 24px; font-size: 62px; }
+.score .row.two { top: 118px; }
+.score .row i { font-style: normal; flex: 1; min-width: 0; margin-right: 14px; }
+.score .row .twill { font-size: 112px; margin-top: -6px; }
+.score .row.off { opacity: 0.62; }
+.score .row::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; background: var(--side); }
+.pucks { position: absolute; left: 260px; top: -34px; display: flex; }
+.puck { width: 62px; height: 44px; margin-right: 6px; }
+.moment { position: absolute; left: 0; top: 600px; width: 1920px; height: 400px; overflow: hidden; visibility: hidden; text-align: center; }
+.moment .hem { bottom: 0; height: 66px; }
+.moment #word { position: relative; z-index: 2; display: block; font-size: 400px; line-height: 1; margin-top: -30px; }
+#lamp { position: absolute; left: 960px; top: 170px; width: 0; height: 0; }
+#lamp svg { position: absolute; left: -1400px; top: -1400px; width: 2800px; height: 2800px; }

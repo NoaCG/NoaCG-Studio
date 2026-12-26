@@ -1,0 +1,33 @@
+.title { position: absolute; left: 50%; transform: translateX(-50%); top: 40px; max-width: 1500px; padding: 20px 46px 13px; font-size: 80px; }
+.title span { display: block; }
+#board { position: absolute; left: 110px; top: 186px; width: 1700px; }
+.heads { display: flex; height: 58px; font-size: 48px; color: #35505f; align-items: flex-end; }
+.heads .cell { padding-bottom: 6px; }
+.club { flex: 1; min-width: 0; }
+.cell { width: 150px; flex: none; text-align: center; }
+.total { width: 230px; flex: none; text-align: center; }
+.club2 { display: flex; height: 146px; margin-bottom: 10px; }
+.club2 .club { overflow: hidden; display: flex; align-items: center; padding-left: 110px; }
+.club2 .club .cuff { left: 26px; width: 58px; }
+.club2 .cell { background: #fff; font-size: 92px; padding-top: 28px; margin-left: 4px; }
+.club2 .cell.none { color: #b4c6d0; }
+.club2 .total { overflow: hidden; margin-left: 4px; font-size: 152px; line-height: 146px; }
+.club2 .total .twill { line-height: 1; vertical-align: middle; margin-top: -10px; }
+#stats { position: absolute; left: 110px; top: 612px; width: 1700px; }
+.stat { position: relative; display: flex; align-items: center; justify-content: space-between; height: 98px; margin-bottom: 8px; padding: 6px 28px 16px; background: #fff; font-size: 70px; }
+.stat .what { flex: 1; min-width: 0; text-align: center; font-size: 52px; font-weight: 700; margin: 0 40px; }
+.stat .n { width: 170px; flex: none; }
+.stat .n.r { text-align: right; }
+.stat .pull { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; display: flex; }
+.stat .pull i { display: block; height: 14px; }
+.stat .pull i + i { margin-left: 8px; }
+#goals { position: absolute; left: 110px; top: 612px; width: 1700px; height: 420px; visibility: hidden; }
+.list { position: absolute; top: 0; width: 838px; }
+.list.r { left: 862px; }
+.list.two { height: 420px; display: flex; flex-flow: column wrap; column-gap: 8px; align-content: flex-start; }
+.list.two .g { width: 415px; }
+.g { display: flex; align-items: center; background: #fff; margin-bottom: 7px; overflow: hidden; }
+.g .when { flex: none; color: var(--t); background: var(--b); height: 100%; display: flex; align-items: center; justify-content: center; }
+.g .txt { flex: 1; min-width: 0; padding: 0 20px; }
+.g .as { font-weight: 700; color: #35505f; margin-left: 16px; font-size: 0.78em; }
+.g .kind { flex: none; color: var(--red); margin-right: 20px; }

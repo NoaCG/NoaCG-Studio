@@ -1,0 +1,12 @@
+# Written by parts/assemble.mjs on every pack build.
+/opening/
+/lineups/
+/period/
+/stars/
+/table/
+/scorebug/
+/scorebug-up/
+/goal/
+/penalty/
+/player/
+/commentators/
