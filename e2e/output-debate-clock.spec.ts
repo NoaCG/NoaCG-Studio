@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // A DEBATE BOARD'S TWO CLOCKS THROUGH A RESEND, ON A REAL OUTPUT (#2161). The real /output shell with
 // its real boot, stage and machine, and the real dc01 document; only the backend is stood in for, as
 // in output-typed-recovery.spec.ts, and it serves the rows a production page writes. Every Take and
@@ -11,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { quietRpcBody } from './_quietLog';
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { installDoor } from './_door';
 import { SHOT_FIELD, withShotClock } from './_shotClock';
@@ -19,10 +19,6 @@ import { SHOT_FIELD, withShotClock } from './_shotClock';
 test.beforeEach(({ context }) => installDoor(context));
 
 const BACKEND = 'https://debate.supabase.test';
-const CONFIG_MODULE = `
-export function loadBackendConfig() { return { url: ${JSON.stringify(BACKEND)}, anonKey: 'anon-test-key' }; }
-export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-`;
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',
@@ -83,7 +79,7 @@ async function openDebate(page: Page, savedOn?: string, design = 'dc01', change:
   const rows: Row[] = [];
   let reported: Report | null = null;
   let on = false;
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
@@ -843,7 +839,7 @@ test('a match clock and a shot clock both go on through a reload of the output, 
 // own (control/airState.ts `restoreItems`): PROGRAM must read what the outputs show.
 test('a reloaded operator page shows a countdown in PROGRAM as the outputs report it: running, held and run out', async ({ page }) => {
   let row: Record<string, unknown> = {};
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     const path = new URL(route.request().url()).pathname;

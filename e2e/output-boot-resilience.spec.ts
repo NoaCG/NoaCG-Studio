@@ -1,4 +1,4 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
+// runs on: dev server - refuses the supabase-js file by the name the dev server gives it
 // THE /output RENDERER'S BOOT UNDER TWO FAULTS THAT USED TO REACH AIR (docs/PLAYOUT_ISOLATION_RESEARCH.md
 // §5.6, §16 item 3): the supabase-js chunk failing once while the page boots, and a production
 // that is not (or no longer) published. The page is the real /output shell with its real boot
@@ -13,14 +13,9 @@
 // covers: src/model/regexMatches.ts, src/model/editorOrganization.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 
 const BACKEND = 'https://boot.supabase.test';
-
-/** The build config, swapped: a configured backend, so the renderer takes its hosted path. */
-const CONFIG_MODULE = `
-export function loadBackendConfig() { return { url: ${JSON.stringify(BACKEND)}, anonKey: 'anon-test-key' }; }
-export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-`;
 
 /** supabase-js as the dev server serves it (its pre-bundled dependency). */
 const CHUNK = /\/node_modules\/\.vite\/deps\/@supabase_supabase-js\.js/;
@@ -52,9 +47,7 @@ const CORS = {
 /** Answer the stand-in backend. `production` is what the resolve returns (null = unpublished). */
 async function standInBackend(page: Page, production: unknown): Promise<{ resolves: number }> {
   const seen = { resolves: 0 };
-  await page.route('**/src/backend/config.ts*', (route) =>
-    route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }),
-  );
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
