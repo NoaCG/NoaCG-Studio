@@ -36,6 +36,8 @@
       el('lamp').innerHTML = '<svg viewBox="-1400 -1400 2800 2800" aria-hidden="true"><defs><radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1300"><stop offset="0" stop-color="#ff2b36" stop-opacity=".95"/><stop offset="1" stop-color="#ff2b36" stop-opacity="0"/></radialGradient></defs><g id="beams">' + beam(0) + beam(180) + '</g></svg>';
     }
   }
+  // The celebration is this graphic without the card: it has no field for a number.
+  if (!el('f1')) { el('card').className += ' none'; }
   stage(paint, function (t) {
     var word = !!val('f0');
     var at = word ? 1.75 : 0;

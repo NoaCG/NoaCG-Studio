@@ -76,8 +76,17 @@ export const readyProductions = [
     name: 'Home Ice',
     description: 'Ice hockey: score, clock and penalties, line-ups, goals, periods, three stars and league table.',
     keywords: 'hockey nhl iihf sport match game scorebug scoreboard power play penalty shootout overtime rink puck team club jersey standings google sheet excel',
-    cues: 11,
+    cues: 13,
     details: sheetDetails('home-ice', 'home-ice-sheet', 'the names, goals and tables', 'Score, clock and penalties are buttons in the production.'),
+  },
+  {
+    id: 'home-ground',
+    file: 'home-ground',
+    name: 'Home Ground',
+    description: 'Soccer: score and clock, line-ups, goals, cards, substitutions, shoot-out and league table.',
+    keywords: 'football fifa uefa sport match game scorebug scoreboard formation starting eleven added stoppage injury time yellow red card penalty shootout extra time half pitch team club shirt standings google sheet excel',
+    cues: 14,
+    details: sheetDetails('home-ground', 'home-ground-sheet', 'the names, goals and tables', 'Score, clock, added time and red cards are buttons in the production.'),
   },
 ];
 
