@@ -501,12 +501,11 @@ window.addEventListener('unhandledrejection', function (ev) {
      read as one still arriving. A timeline that also holds an endless child counts up to its last part
      with an end (finiteEnd), so a pause between two parts is not the end. A move about to start counts
      as moving; one further off (a graphic that takes itself out) is a wait.
-     WHAT STILL RUNS ALSO COUNTS THE CLOCK, so its answers always differ. A computer too busy to draw
-     answers a state request without a frame in between, and the same playhead twice would read as
-     standing still halfway through a fade. */
+     WHILE ANYTHING RUNS THE ANSWER IS -1, and motionNow gives the clock instead, so two answers always
+     differ. A computer too busy to draw answers without a frame in between, and the same playhead twice
+     would read as standing still halfway through a fade. */
   function finitePlayhead(gsap) {
     var sum = 0;
-    var running = false;
     var now = gsap.globalTimeline.time();
     var kids = gsap.globalTimeline.getChildren(false, true, true);
     for (var i = 0; i < kids.length; i++) {
@@ -517,20 +516,23 @@ window.addEventListener('unhandledrejection', function (ev) {
       if (endless && (!end || kid.repeat() < 0)) continue;
       var due = kid.startTime() - now;
       if (due > 0) {
-        if (due <= 3 && !kid.paused() && !isTimer(kid)) running = true;
+        if (due <= 3 && !kid.paused() && !isTimer(kid) && !gsap.globalTimeline.paused()) return -1;
         continue;
       }
       var at = endless ? Math.min(kid.time(), end) : kid.totalTime();
       sum += Math.round(at * 1000);
       var speed = kid.paused() ? 0 : kid.timeScale();
-      if (speed > 0 ? at < (endless ? end : total) : speed < 0 && at > 0) running = true;
+      if (speed > 0 ? at < (endless ? end : total) : speed < 0 && at > 0) {
+        if (!gsap.globalTimeline.paused()) return -1;
+      }
     }
-    return running && !gsap.globalTimeline.paused() ? sum + Date.now() : sum;
+    return sum;
   }
   function motionNow() {
     var motion = 0;
     try {
-      if (window.gsap) motion += finitePlayhead(window.gsap);
+      if (window.gsap) motion = finitePlayhead(window.gsap);
+      if (motion < 0) return Date.now();
     } catch (e1) {}
     try {
       /* Chromium 71, which CasparCG 2.3.x embeds, has no getAnimations - GSAP is the engine
@@ -539,8 +541,8 @@ window.addEventListener('unhandledrejection', function (ev) {
       for (var i = 0; i < css.length; i++) {
         var timing = css[i].effect && css[i].effect.getComputedTiming ? css[i].effect.getComputedTiming() : null;
         if (timing && !isFinite(timing.endTime)) continue;
+        if (css[i].playState === 'running') return Date.now();
         motion += Math.round(Number(css[i].currentTime) || 0);
-        if (css[i].playState === 'running') motion += Date.now();
       }
     } catch (e2) {}
     return motion;
