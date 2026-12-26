@@ -2661,13 +2661,19 @@ CG 1-20 STOP</code></pre>
           </p>
           <pre><code>codex plugin marketplace remove noacg-studio</code></pre>
           <p>
+            <strong>Antigravity.</strong> One command in a terminal puts the skill in
+            <code>~/.gemini/config/skills</code>, where every new chat finds it. Run it again to
+            update it.
+          </p>
+          <pre><code>npx -y @noacg/cli@latest skill install antigravity</code></pre>
+          <p>
             <strong>Any other agent that speaks MCP.</strong> Register the server over stdio,
             with the command <code>npx</code> and the arguments <code>-y @noacg/cli mcp</code>.
             It brings the tools, and the contract text comes with them as the server's resources.
           </p>
           <pre><code>npx -y @noacg/cli mcp</code></pre>
           <p>
-            <strong>The package.</strong> All three routes install one npm package,
+            <strong>The package.</strong> All of these use one npm package,
             <a href="https://www.npmjs.com/package/@noacg/cli"><code>@noacg/cli</code></a>. It
             gives you one command, <code>noacg</code>. You can also install it yourself:
           </p>

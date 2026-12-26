@@ -10,8 +10,8 @@ const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf
 const count = (text, needle) => text.split(needle).length - 1;
 const commands = AGENT_ROUTES.flatMap((r) => r.steps.flatMap((s) => s.commands ?? []));
 
-test('Claude Code, Codex and another agent each have a short way in', () => {
-  assert.deepEqual(AGENT_ROUTES.map((r) => r.id), ['claude', 'codex', 'other']);
+test('Claude Code, Codex, Antigravity and another agent each have a short way in', () => {
+  assert.deepEqual(AGENT_ROUTES.map((r) => r.id), ['claude', 'codex', 'antigravity', 'other']);
   for (const r of AGENT_ROUTES) assert.ok(r.steps.length <= 2, `${r.label}: ${r.steps.length} steps`);
   assert.equal(AGENT_ROUTES.find((r) => r.id === 'other').steps.filter((s) => s.prompt).length, 1);
   assert.doesNotMatch(JSON.stringify(AGENT_ROUTES), /—/);
