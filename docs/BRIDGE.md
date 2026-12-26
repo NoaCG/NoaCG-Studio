@@ -313,8 +313,15 @@ In the production's Playout panel the OBS row reads that source every three seco
   scene is on program. Otherwise it says **Off**, **Another page**, **Scene not on program** or
   **Not answering**.
 
-Neither press changes the program or preview scene, a transition or anything else in OBS: you cut
-scenes in OBS.
+Neither press changes the program or preview scene, a transition or anything else in OBS.
+
+**An OBS scene change** in the rundown is the one cue that changes the scene in OBS, from Bridge 0.19.0
+(**+ Add** menu, `docs/work-specs/obs-scene-cues/spec.md`). It names a scene, and a transition you already have in OBS:
+a stinger whose file and cut point you set there once, Cut, Fade, or **As set in OBS**. Take changes the
+scene on program, in normal and Studio Mode. The transition is used for that one change, and OBS keeps its own
+for the changes you make there. While OBS is still changing scenes the Take is refused, because a second
+change then leaves OBS showing another scene than it says. The row warns when OBS does not answer, or no
+longer has the scene or the transition.
 
 An exported HTML overlay that already sits in that scene can be cued in the rundown (**From OBS…** in
 its **+ Add** menu). While the rundown has such a cue, the page reads its scene every three seconds,
@@ -503,6 +510,8 @@ Routes, all JSON:
 | `POST /http` | yes | From 0.15.0: `{ sendId, method, url, body? }` -> `{ sent: { to, status } }`, one HTTP request for an HTTP cue (issue #3151); no target, no adapter. `method` is GET, POST, PUT, PATCH or DELETE; no body on GET; URL http or https, at most 2048 characters, no user name or password; body at most 8192 bytes, sent as `application/json` when it reads as a JSON object or list, else `text/plain`. The host is resolved once and the request goes to that checked address (the OSC destination rule, plus `169.254.169.254` refused; public only with `--allow-public-osc`); no redirect is followed. A 2xx answer is `sent`; any other status is an error with hop `target`, code `refused` and the status line as `raw`. Nothing connected is `unreachable` (not sent); a connection that opened and then gave no answer within 3 s is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC and HTTP sends share one rate limit. Loopback is allowed, so a cue can reach a program's web API on this computer directly (vMix's included), outside the Bridge's vMix checks |
 | `POST /companion/press` | yes | From 0.18.0: `{ sendId, address, page, row, column, pageName, name? }` -> `{ sent: { to } }`, one press of a Bitfocus Companion button for a Companion cue (issue #4218); no target, no adapter. `address` is Companion's HTTP address, `host:port`. The Bridge first reads what is at that place and presses nothing unless a button is there, with the text `name` (absent: any text), on a page called `pageName`; that look and finding the address have 0.7 s together. A look that fails is an error of code `refused` or `unreachable` (not pressed); a press with no answer is `uncertain`. The OSC destination rules, send ids and rate limit hold |
 | `POST /companion/look`, `POST /companion/page` | yes | From 0.18.0: what is at `{ address, places }` now (`look`), or one whole page for a picker `{ address, page }` (`companionPage`), with the buttons' pictures when Companion's setting "Enable Button Subscriptions API" is on. They press nothing and spend nothing of the rate limit |
+| `POST /obs/scene` | yes | From 0.19.0: `{ target, sendId, scene, transition? }` -> `{ sent: { to, already? } }`, one change of the program scene in OBS for a cue made for it (`docs/work-specs/obs-scene-cues/spec.md`), with a transition OBS already has. `already`: the scene was on program and nothing was sent. A missing scene or transition is `not-found`, a change while OBS is still changing scenes `refused`; a change with no answer is `uncertain`. The send ids and the rate limit of the cues above hold. Listed as `obs-scenes` |
+| `POST /obs/scenes` | yes | From 0.19.0: `{ target }` -> `obsScenes`, the scene on program, the scenes and the transitions in OBS now, a stinger marked. Not logged, since the page asks every three seconds |
 | `POST /midi` | yes | From 0.17.0: `{ sendId, port, message }` -> `{ sent: { to, bytes } }`, one MIDI message for a MIDI cue (issue #3151); no target, no adapter. `port` is a name from `/midi/ports`. `message` is `{ type: 'note-on' \| 'note-off' \| 'control', channel, data1, data2 }`, `{ type: 'program', channel, data1 }`, or a MIDI Show Control command `{ type: 'show', device, format, command, cue, list }`; channel 1 to 16, data 0 to 127. `sent` means the MIDI driver took it: MIDI has no receipt. An output that is missing, busy or refuses it is `refused` (not sent); a driver that took the message and did not answer is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC, HTTP and MIDI sends share one rate limit. Listed as `midi` only by a Bridge that carries a MIDI driver for its system |
 | `POST /midi/ports` | yes | From 0.17.0: `{}` -> `{ ports }`, the MIDI outputs of the Bridge's computer now, by name |
 
@@ -724,6 +733,7 @@ only goes off. Only the HTML overlay export writes the meta, right after
 | clear | as out, but a graphic is hidden after the stop event |
 | list template | `GetInputList` (browser sources), then `GetInputSettings` for each |
 | state | `GetSceneList`, `GetSceneItemList`, `GetInputSettings` for each browser source |
+| `/obs/scene` (not a verb) | `GetSceneList`, `GetSceneTransitionList`, `GetSceneSceneTransitionOverride`, `GetCurrentSceneTransitionCursor`, `GetCurrentSceneTransition`; then `SetSceneSceneTransitionOverride` with the cue's transition, `SetCurrentProgramScene`, and `SetSceneSceneTransitionOverride` with what the scene had. Without a transition only `SetCurrentProgramScene` |
 
 The `noacg` event is one request, `CallVendorRequest` with `vendorName: 'obs-browser'`,
 `requestType: 'emit_event'` and `requestData: { event_name: 'noacg', event_data: { v: 1, graphic,
@@ -731,8 +741,8 @@ msgs } }`. obs-browser hands it to every browser source page, and each graphic k
 A take sends the event before it shows the source, so a hidden graphic that comes on program is
 already under the operator's command.
 
-What it never sends: a change of the program or preview scene, a transition, a scene collection,
-profile, output or obs-websocket settings request, a remove, or obs-browser's `refreshnocache`.
+No verb changes a scene or a transition: only `/obs/scene` does, for a cue made for it. What the Bridge
+never sends: a change of the preview scene or of OBS's selected transition, a scene collection, profile, output or obs-websocket settings request, a remove, or obs-browser's `refreshnocache`.
 
 Each request waits at most 3 s and each verb 7 s in all (`/list` 10 s). A scene that is not there
 is `not-found` for every verb. For the source:
@@ -754,8 +764,8 @@ page's polling would write thousands an hour. The first request that needs it op
 next request after it is lost opens it again, at most once a second. It has no timer of its own:
 the Bridge talks to OBS only when the page asks. A reconnect sends the handshake and nothing else,
 and no request is ever sent twice: a request that changes something and gets no answer is
-`uncertain`, a read is `unreachable`. It subscribes only to OBS's General and Config events (OBS
-exiting, a scene collection switch). The password is read from OBS's config at every open and used
+`uncertain`, a read is `unreachable`. It subscribes only to OBS's General, Config and Transitions events (OBS
+exiting, a scene collection switch, a scene change that is still running). The password is read from OBS's config at every open and used
 for the handshake only; no reply, error or log line carries it.
 
 **Setup states.** When OBS cannot be reached the error carries `setup` and the sentence the page
@@ -918,7 +928,7 @@ files of their own, apart from the sockets, the MIDI driver and Node:
 | `adapters/vmixLogic.ts`, `vmixPlayers.ts`, `vmixClipTimer.ts`, `vmixMediaRules.ts`, `vmixState.ts` | `adapters/vmix.ts`, `vmixTcp.ts`, `vmixMedia.ts`, `vmixOutputs.ts`, `vmixClipLength.ts` |
 | `adapters/obsLogic.ts` | `adapters/obs.ts`, `obsSocket.ts`, `obsSettings.ts` |
 | `adapters/ografLogic.ts` | `adapters/ograf.ts` |
-| `oscMessage.ts`, `httpCueMessage.ts`, `midiSending.ts`, `companionRequest.ts`, `cueAnswers.ts` | `osc.ts`, `httpCue.ts`, `midi.ts`, `companion.ts` |
+| `oscMessage.ts`, `httpCueMessage.ts`, `midiSending.ts`, `companionRequest.ts`, `obsScene.ts`, `cueAnswers.ts` | `osc.ts`, `httpCue.ts`, `midi.ts`, `companion.ts` |
 
 - A shared file imports nothing from Node, uses no `Buffer` or `process`, and has no TypeScript parameter
   properties, because the site's tests load it as it is.

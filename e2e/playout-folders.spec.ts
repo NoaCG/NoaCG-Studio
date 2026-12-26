@@ -5,7 +5,7 @@
 // covers: src/model/heldCue.ts
 // covers: src/components/home/HttpCueEditor.tsx, src/control/httpSend.ts, src/control/controlSend.ts
 // covers: src/components/home/MidiCueEditor.tsx, src/control/midiSend.ts
-// covers: src/components/home/CompanionCueEditor.tsx, src/components/home/useCompanionLook.ts, src/control/companionSend.ts
+// covers: src/components/home/CompanionCueEditor.tsx, src/components/home/useCompanionLook.ts, src/control/companionSend.ts, src/components/home/ObsSceneCueEditor.tsx, src/components/home/useObsScenes.ts, src/control/obsSceneSend.ts
 // covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
@@ -3278,23 +3278,23 @@ test('a Companion cue is made by picking a button, presses it once on Take, and 
 
   // Somebody changes the button in Companion: the row says so before the next Take, which presses nothing.
   fake.companionPages[1].buttons[1].text = 'Camera 1';
-  await expect(row.getByTestId('cue-companion-warning')).toHaveText('RENAMED');
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('RENAMED');
   await page.getByTestId('verb-take').click();
   await expect(row.getByTestId('cue-osc-refused')).toHaveAttribute('title', /now “Camera 1”, not “Logo off”/);
   expect(fake.companion).toHaveLength(1);
   // With Companion gone too, the row wears two warnings and still shows its whole name (#4342).
   const shown = fake.companionPages;
   fake.companionPages = [];
-  await expect(row.getByTestId('cue-companion-warning')).toHaveText('NO COMPANION');
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('NO COMPANION');
   await expect(row.getByTestId('cue-osc-refused')).toBeVisible();
   await expect.poll(() => row.getByTestId('select-cue').evaluate((label) => {
     const name = label.querySelector('strong')!;
     return name.scrollWidth <= name.clientWidth && name.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1;
   }), 'the name is not cut').toBe(true);
   fake.companionPages = shown;
-  await expect(row.getByTestId('cue-companion-warning')).toHaveText('RENAMED');
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('RENAMED');
   await editor.getByTestId('companion-use-now').click();
-  await expect(row.getByTestId('cue-companion-warning')).toHaveCount(0);
+  await expect(row.getByTestId('cue-device-warning')).toHaveCount(0);
 
   // Reloading and selecting press nothing, and the cue keeps its button.
   await settleDurableWrites(page);
@@ -3312,6 +3312,59 @@ test('a Companion cue is made by picking a button, presses it once on Take, and 
   await address.press('Enter');
   await expect.poll(() => fake.companionPagesFrom.at(-1)).toBe('10.0.0.50');
   expect(fake.companionPagesFrom).not.toContain('10.0.0.5');
+});
+
+test('an OBS scene change is made by choosing a scene and a transition, and changes the scene once on Take', async ({ page }) => {
+  // docs/work-specs/obs-scene-cues/spec.md AC-4: choosing sends nothing, the row warns and blocks nothing.
+  await seedSettings(page);
+  const fake = await fakeBridge(page, {
+    features: ['state', 'playback', 'sequence', 'osc', 'obs-scenes'],
+    obsHas: { program: 'Camera 1', scenes: ['Camera 1', 'Camera 2'], transitions: [{ name: 'Goal', stinger: true }, { name: 'Cut' }] },
+  });
+  await production(page);
+  await page.waitForTimeout(300);
+  expect(fake.obsLooks, 'a rundown without such a cue asks OBS nothing').toBe(0);
+
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-obs-scene').click();
+  const editor = page.getByTestId('obs-scene-cue-editor');
+  await expect(editor.getByTestId('obs-scene-status')).toHaveText('OBS ready');
+  await expect(editor.getByTestId('obs-scene-take-blocked')).toContainText('Choose one');
+  await editor.getByTestId('obs-scene-scene').selectOption('Camera 2');
+  await expect(editor.getByTestId('obs-scene-take-blocked')).toHaveCount(0);
+  await editor.getByTestId('obs-scene-transition').selectOption({ label: 'Goal (stinger)' });
+  // A cue nobody named takes the scene's name.
+  const row = cue(page, 'Camera 2');
+  await expect(row).toContainText('Goal');
+  expect(fake.obsScene, 'choosing changes nothing').toHaveLength(0);
+
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => fake.obsScene.length).toBe(1);
+  expect(fake.obsScene[0]).toEqual({ sendId: expect.any(String), scene: 'Camera 2', transition: 'Goal' });
+  await expect(row.getByTestId('cue-osc-sent')).toHaveAttribute('title', /OBS changed to “Camera 2”/);
+
+  // The scene is renamed in OBS: the row says so, and the Take is refused by OBS's own answer.
+  const had = fake.obsHas!;
+  fake.obsHas = { ...had, scenes: ['Camera 1', 'Wide'] };
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('NO SCENE');
+  await page.getByTestId('verb-take').click();
+  await expect(row.getByTestId('cue-osc-refused')).toHaveAttribute('title', /OBS has no scene "Camera 2"/);
+  fake.obsHas = null;
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('NO OBS');
+  fake.obsHas = had;
+  await expect(row.getByTestId('cue-device-warning')).toHaveCount(0);
+
+  // Reloading sends nothing, and the cue keeps what it had. The next such cue starts with its transition.
+  await settleDurableWrites(page);
+  await page.reload();
+  await selectCue(page, 'Camera 2');
+  await expect(editor.getByTestId('obs-scene-scene')).toHaveValue('Camera 2');
+  await expect(editor.getByTestId('obs-scene-transition')).toHaveValue('Goal');
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-obs-scene').click();
+  await expect(editor.getByTestId('obs-scene-scene')).toHaveValue('');
+  await expect(editor.getByTestId('obs-scene-transition')).toHaveValue('Goal');
+  expect(fake.obsScene).toHaveLength(1);
 });
 
 test('a winner graphic and a lighting cue go together on one folder Take, with no playout server', async ({ page }) => {
