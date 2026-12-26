@@ -31,6 +31,7 @@ import { test, expect, type Page } from '@playwright/test';
 const HARNESS = `
 import { createOutputStage } from '/src/output/stage.ts';
 import { airWhenSettled } from '/src/output/catchUp.ts';
+import { stepsBack } from '/src/control/outputRecovery.ts';
 import { lt01 } from '/src/templates/lowerThirds/lt01.ts';
 import { st01 } from '/src/templates/competition/results/st01.ts';
 import { rs01 } from '/src/templates/competition/results/rs01.ts';
@@ -104,6 +105,7 @@ await new Promise((r) => setTimeout(r, Number(q.get('delay') || 250)));
 const stage = createOutputStage(document.body, { v: 1, resolution: design.resolution, graphics, cues: [] }, { settled: q.get('settled') === '1' });
 window.__stage = stage;
 window.__airWhenSettled = airWhenSettled;
+window.__stepsBack = stepsBack;
 // ?hide=lt0: hidden by its own flag before its document loads, and taken (live-publishing G2 R9).
 window.__outcomes = [];
 stage.onOutcome((at, graphic, outcome) => window.__outcomes.push({ at, graphic, outcome }));
@@ -304,11 +306,10 @@ test.describe('the /output shell on load', () => {
     await page.goto('/first-paint/output?designs=steps');
     await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
     const ending = await page.evaluate(async () => {
-      const w = window as unknown as { __stage: { setVisible(v: boolean): void; apply(g: string, m: unknown): void }; __airWhenSettled: (s: unknown) => Promise<string> };
-      const { stepsBack } = await import('/src/control/outputRecovery.ts' as string);
+      const w = window as unknown as { __stage: { setVisible(v: boolean): void; apply(g: string, m: unknown): void }; __stepsBack: (count: number) => unknown[]; __airWhenSettled: (s: unknown) => Promise<string> };
       w.__stage.setVisible(false);
       w.__stage.apply('steps', { t: 'play' });
-      for (const step of stepsBack(3)) w.__stage.apply('steps', step);
+      for (const step of w.__stepsBack(3)) w.__stage.apply('steps', step);
       return w.__airWhenSettled(w.__stage);
     });
     expect(ending).toBe('settled');
