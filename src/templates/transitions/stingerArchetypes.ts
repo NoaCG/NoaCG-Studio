@@ -10,9 +10,8 @@
 // restores the authored geometry after the out, and the transition TYPE's timer machine does
 // the clearing.
 //
-// Centre-anchored surfaces (the discs and rotors) size themselves in vmax, not px: the frame
-// diagonal is ~114.7vmax at 16:9, so a 125vmax disc covers every corner at any resolution —
-// a fixed px disc drawn for 1080p would leave 4K corners bare.
+// Centre-anchored surfaces (the discs and rotors) size themselves in vmax, not px: a fixed px
+// disc drawn for 1080p would leave 4K corners bare. See coveringDisc() for how large.
 
 import { archetype, panelBase } from './premiumArchetypes';
 import { cover } from './shared';
@@ -39,7 +38,15 @@ ${extra}}
 .transition-label:empty { display: none; }`;
 }
 
-/** A centre-anchored covering disc: large enough for the frame diagonal at every resolution. */
+/** How wide a disc must be to cover every corner, in vmax. The diagonal is ~114.7vmax at 16:9
+ *  and ~141.4vmax for a square frame; the drawings are made for the 16:9 disc. */
+const WIDE_DISC = 125;
+function coveringDisc({ width, height }: { width: number; height: number }): number {
+  const diagonal = (Math.hypot(width, height) / Math.max(width, height)) * 100;
+  return Math.max(WIDE_DISC, Math.ceil(diagonal * 1.06));
+}
+
+/** A centre-anchored disc. One that must cover the frame takes its size from coveringDisc(). */
 function discCss(selector: string, size: string, background: string): string {
   return `${selector} {
   left: 50%;                       /* centre-anchored… */
@@ -63,7 +70,7 @@ const orbit = archetype({
   fontId: 'archivo',
   sample: 'UP NEXT',
   presets: ['transition-iris', 'transition-spin', 'transition-sweep'],
-  design: () => ({
+  design: (o) => ({
     backing: 'var(--accent)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel orbit-a"></div>
@@ -75,7 +82,7 @@ const orbit = archetype({
     </div>`,
     css: `/* Three flat discs, largest underneath: at rest the big one covers the frame and the
    smaller two read as concentric rings — the whole design is circles and one accent. */
-${discCss('.orbit-a, .orbit-b, .orbit-c', '125vmax', 'transparent')}
+${discCss('.orbit-a, .orbit-b, .orbit-c', `${coveringDisc(o.resolution)}vmax`, 'transparent')}
 .orbit-a { ${cover('var(--accent)')} }
 /* The two smaller discs are drawn inside frame-sized panels: the motion moves a panel by its
    own size, so a small one would not travel clear of the picture. */
@@ -106,7 +113,10 @@ const kaleido = archetype({
   fontId: 'saira',
   sample: 'ROUND TWO',
   presets: ['transition-spin', 'transition-iris', 'transition-slam'],
-  design: () => ({
+  design: (o) => {
+    const disc = coveringDisc(o.resolution);
+    const drawn = Math.round((WIDE_DISC / disc) * 10000) / 100; // the drawing's share of its disc
+    return {
     backing: '#050604',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel kaleido-base"></div>
@@ -127,13 +137,13 @@ const kaleido = archetype({
     </div>`,
     css: `/* A dark base disc covers; the rotor disc above it carries the ring drawing. Both are
    radially symmetric, so the spin preset can never bare a corner mid-rotation. */
-${discCss('.kaleido-base', '125vmax', 'radial-gradient(circle, #14170f 0%, #0a0c07 62%, #050604 100%)')}
-${discCss('.kaleido-rotor', '125vmax', 'transparent')}
+${discCss('.kaleido-base', `${disc}vmax`, 'radial-gradient(circle, #14170f 0%, #0a0c07 62%, #050604 100%)')}
+${discCss('.kaleido-rotor', `${disc}vmax`, 'transparent')}
 .kaleido-rings {
   position: absolute;
-  inset: 0;                        /* the SVG fills its rotor disc */
-  width: 100%;
-  height: 100%;
+  inset: ${drawn === 100 ? '0' : `${(100 - drawn) / 2}%`};                        /* the SVG fills its rotor disc */
+  width: ${drawn}%;
+  height: ${drawn}%;
 }
 .kaleido-rings circle,
 .kaleido-rings polygon {
@@ -153,7 +163,8 @@ ${labelCss(`  padding: calc(14px * var(--scale)) calc(34px * var(--scale));
   color: var(--accent-ink);
   transform: skewX(-8deg);         /* the family lean — static, so GSAP never fights it */
 `)}`,
-  }),
+    };
+  },
 });
 
 // ── tr13 · Bloom Roll — organic covers roll up over the frame ───────────────────────────────

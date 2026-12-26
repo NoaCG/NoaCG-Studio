@@ -25,6 +25,14 @@ export function listColumns(field: { kind: string; label: string }): string[] | 
   return columns.map((c) => c.charAt(0).toUpperCase() + c.slice(1));
 }
 
+/** What such a title says beside its columns: "Results" of "Results (home | score)", or nothing where
+ *  the columns are the whole title. The field's id before it stays. */
+export function listName(label: string): string {
+  const open = label.trim().endsWith(')') ? label.lastIndexOf('(') : -1;
+  const colon = label.lastIndexOf(': ');
+  return (open >= 0 ? label.slice(0, open) : colon >= 0 ? label.slice(0, colon) : (/^F\d+(?= · )/.exec(label)?.[0] ?? '')).trim();
+}
+
 /** The edits of such a box, for this many columns. Each takes the box's text and answers the new one;
  *  a line nobody edited keeps its text as it stood, spaces included. */
 export function listEdits(columns: number) {

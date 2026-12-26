@@ -8,6 +8,7 @@
 
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
+import { playFor } from './_clock';
 import { OGRAF_STANDARD } from '../src/model/ografTyped';
 
 const BACKEND = 'https://typed.supabase.test';
@@ -64,7 +65,7 @@ interface Backend {
   tails: number[];
 }
 
-/** How the stand-in answers over time: a tail read held by its `after`, and how late the slow
+/** How the stand-in answers over time, on the page's own clock: a tail read held by its `after`, and how late the slow
  *  picture comes. `rows` may grow after the boot: the head follows it. */
 interface Timing {
   tailDelayMs?: (after: number) => number;
@@ -72,6 +73,9 @@ interface Timing {
   tailFails?: (sinceFirstMs: number) => boolean;
   slowMs?: number;
 }
+
+/** Wait `ms` of the page's time, which a test may play on (`sampleFacts`). */
+const inPageTime = (page: Page, ms: number) => page.evaluate((wait) => new Promise<void>((resolve) => { setTimeout(resolve, wait); }), ms);
 
 /** The stand-in backend: the numbered resolve with `live`, the numbered tail over `rows`, and the
  *  head saying which graphics are on air. */
@@ -86,11 +90,11 @@ async function standInBackend(page: Page, live: Record<string, unknown>, rows: R
     const path = new URL(req.url()).pathname;
     if (path === '/slow.js') {
       // A script the parser waits for: the document is not even parsed until it comes.
-      await new Promise((resolve) => setTimeout(resolve, timing.slowMs ?? 1_500));
+      await inPageTime(page, timing.slowMs ?? 1_500);
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'text/javascript' }, body: '/* slow */' });
     }
     if (path === '/slow.png') {
-      await new Promise((resolve) => setTimeout(resolve, timing.slowMs ?? 1_500));
+      await inPageTime(page, timing.slowMs ?? 1_500);
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'image/png' }, body: PIXEL });
     }
     const json = (body: unknown) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -108,10 +112,11 @@ async function standInBackend(page: Page, live: Record<string, unknown>, rows: R
     if (path.endsWith('/rpc/control_output_tail_seq')) {
       const after = Number((req.postDataJSON() as { p_after?: number }).p_after ?? 0);
       seen.tails.push(after);
-      firstTail ??= Date.now();
-      if (timing.tailFails?.(Date.now() - firstTail)) return route.fulfill({ status: 503, headers: CORS, body: 'down' });
+      const now = await page.evaluate(() => Date.now());
+      firstTail ??= now;
+      if (timing.tailFails?.(now - firstTail)) return route.fulfill({ status: 503, headers: CORS, body: 'down' });
       const hold = timing.tailDelayMs?.(after) ?? 0;
-      if (hold) await new Promise((resolve) => setTimeout(resolve, hold));
+      if (hold) await inPageTime(page, hold);
       return json({ epoch: EPOCH, rows: rows.filter((r) => r.seq > after).slice(0, 500), head: head() });
     }
     if (path.endsWith('/rpc/control_output_report_seq')) {
@@ -412,8 +417,11 @@ const slowFrame = (key: string, layer: number) => {
 };
 
 type Fact = { t: number; w: string | 0 | null; k: string | null; y: string | null; wa: number | null };
-/** Every animation frame from the first script on: the settled fact in the output's own entry. */
+/** Every animation frame from the first script on: the settled fact in the output's own entry. The
+ *  page runs on an installed clock from here, so `settledAt` plays the long waits instead of sitting
+ *  through them. */
 async function sampleFacts(page: Page) {
+  await page.clock.install();
   await page.addInitScript(() => {
     if (window.top !== window) return;
     const facts: { t: number; w: string | 0 | null; k: string | null; y: string | null; wa: number | null }[] = [];
@@ -432,7 +440,9 @@ async function sampleFacts(page: Page) {
 }
 const factsOf = (page: Page) => page.evaluate(() => (window as unknown as { __facts: Fact[] }).__facts);
 const settledAt = async (page: Page, timeout: number) => {
-  await expect.poll(async () => (await factsOf(page)).at(-1)?.w ?? null, { timeout }).toBe(0);
+  const settled = async () => (await factsOf(page)).at(-1)?.w ?? null;
+  for (let played = 0; played < timeout && (await settled()) !== 0; played += 1_000) await playFor(page, 1_000);
+  await expect.poll(settled).toBe(0);
   return factsOf(page);
 };
 /** The first fact at which the output said this, or null. */
@@ -546,10 +556,12 @@ test('a data feed every 200 ms to a graphic on air never unsettles the output (#
   const from = await page.evaluate(() => performance.now());
   for (let i = 0; i < 150; i += 1) {
     rows.push(row(3 + i, 'Strap', { t: 'update', data: { f0: `feed ${i}` } }));
-    await page.waitForTimeout(200);
+    await playFor(page, 200);
   }
-  await expect(doc(page, 'Strap').locator('#v')).toHaveText('f0=string:"feed 149"', { timeout: 45_000 });
-  await page.waitForTimeout(1_000);
+  const shown = () => doc(page, 'Strap').locator('#v').textContent();
+  for (let played = 0; played < 45_000 && !(await shown())?.includes('feed 149'); played += 1_000) await playFor(page, 1_000);
+  await expect(doc(page, 'Strap').locator('#v')).toHaveText('f0=string:"feed 149"');
+  await playFor(page, 1_000);
   expect(backend.tails.some((after) => after >= 2)).toBe(true);
   const facts = (await factsOf(page)).filter((f) => f.t >= from);
   const unsettled = facts.filter((f) => f.w !== 0);

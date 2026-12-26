@@ -335,6 +335,11 @@ export interface Fake {
    *  button is not there or not called what the cue says. */
   companion: { sendId: string; address: string; page: number; row: number; column: number; pageName: string; name?: string }[];
   companionLooks: number;
+  /** Every `/obs/scene` request the page made, in order, how often it asked for OBS's scenes, and
+   *  what OBS has; null when OBS does not answer. */
+  obsScene: { sendId: string; scene: string; transition?: string }[];
+  obsLooks: number;
+  obsHas: { program: string; scenes: string[]; transitions: { name: string; stinger?: true }[] } | null;
   /** The address of every page the picker read. */
   companionPagesFrom: string[];
   companionPages: { page: number; name: string; buttons: { row: number; column: number; text: string; fault?: true; image?: string }[] }[];
@@ -381,6 +386,9 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
     httpStatus: () => 200,
     companion: [],
     companionLooks: 0,
+    obsScene: [],
+    obsLooks: 0,
+    obsHas: null,
     companionPagesFrom: [],
     companionPages: [],
     midi: [],
@@ -484,6 +492,16 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
       if (!button || shown.name !== request.pageName || (request.name !== undefined && request.name !== button.text)) return refuse(`The button at page ${request.page}, row ${request.row}, column ${request.column} in Companion is now “${button?.text ?? ''}”, not “${request.name ?? ''}”. Nothing was pressed.`);
       fake.companion.push(request);
       return json(route, { ok: true, v: 2, sent: { to: request.address } });
+    }
+    if (path === '/obs/scenes' || path === '/obs/scene') {
+      if (path === '/obs/scenes') fake.obsLooks += 1;
+      const refuse = (detail: string, code: string) => json(route, { ok: false, v: 2, error: { hop: 'target', code, detail } });
+      if (!fake.obsHas) return refuse('OBS is not answering on port 4455. Start OBS.', 'unreachable');
+      if (path === '/obs/scenes') return json(route, { ok: true, v: 2, obsScenes: fake.obsHas });
+      const { sendId, scene, transition } = body as unknown as Fake['obsScene'][number];
+      if (!fake.obsHas.scenes.includes(scene)) return refuse(`OBS has no scene "${scene}".`, 'not-found');
+      fake.obsScene.push({ sendId, scene, ...(transition ? { transition } : {}) });
+      return json(route, { ok: true, v: 2, sent: { to: scene } });
     }
     if (path === '/midi/ports') {
       fake.midiPortsAsked += 1;

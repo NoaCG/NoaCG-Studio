@@ -379,3 +379,11 @@ if (document.readyState === 'loading') {
   paintIdleClock();               // DOM already parsed (e.g. an inline preview build)
 }`;
 }
+
+/** The field a graphic's countdown takes its length from, or null. Emptied, it would set a count that
+ *  is on air. */
+export const countdownField = (js: string): string | null => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
+
+/** The field a clock of another city takes its UTC offset from, or null. Emptied, the clock would show
+ *  UTC under that city's name. */
+export const zoneField = (js: string): string | null => (js.includes('function paintZoneClock()') ? (/var src = document\.getElementById\('(\w+)'\)/.exec(js.slice(js.indexOf('function paintZoneClock()')))?.[1] ?? null) : null);

@@ -286,8 +286,10 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  `ograf-cues` is what an OGraf cue needs (docs/work-specs/bridge-ograf-cues): `/graphic`, `/state`
  *  for an OGraf server's places, and a Bridge that knows its own graphic instance on each.
  *  `data-file` is `/data-file/choose`, `/read` and `/forget`: a file on the Bridge's computer that a
- *  production reads its data from, listed only where there is a window to choose it in. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues' | 'data-file';
+ *  production reads its data from, listed only where there is a window to choose it in.
+ *  `obs-scenes` is `/obs/scenes` and `/obs/scene`: a scene change in OBS for a cue made for it
+ *  (docs/work-specs/obs-scene-cues). */
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues' | 'data-file' | 'obs-scenes';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -978,6 +980,36 @@ interface CompanionPageReply {
   companionPage: CompanionPageWire;
 }
 
+/** The scenes and transitions in OBS now, in the order OBS lists them. */
+export interface ObsScenesWire {
+  /** The scene on program. */
+  program: string;
+  scenes: string[];
+  transitions: { name: string; stinger?: true }[];
+}
+
+/** `POST /obs/scenes`: takes `{ target }`. */
+interface ObsScenesReply {
+  ok: true;
+  obsScenes: ObsScenesWire;
+}
+
+/** What `POST /obs/scene` takes beside its OBS `target`: one change of the program scene under the
+ *  press's own send id, with a transition OBS already has. Without `transition`, as set in OBS. */
+export interface ObsSceneWire {
+  sendId: string;
+  scene: string;
+  transition?: string;
+}
+
+/** What `POST /obs/scene` answers when OBS took the change. `already`: the scene was on program, so
+ *  nothing was sent. */
+interface ObsSceneReply {
+  ok: true;
+  sent: { to: string; already?: true };
+  repeat?: true;
+}
+
 /** Which production source a file belongs to. A copied production keeps its source ids, so the
  *  production is part of it. */
 export interface DataFileRef {
@@ -1046,6 +1078,8 @@ interface BridgeRepliesByRoute {
   '/companion/press': CompanionPressReply;
   '/companion/look': CompanionLookReply;
   '/companion/page': CompanionPageReply;
+  '/obs/scenes': ObsScenesReply;
+  '/obs/scene': ObsSceneReply;
   '/media-folder': MediaFolderReply;
   '/audio/start': AudioJobReply;
   '/audio/job': AudioJobReply;

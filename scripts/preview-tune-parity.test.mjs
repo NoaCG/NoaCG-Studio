@@ -1,5 +1,5 @@
 // gate: build
-// guards: cli/src/preview/tune.ts, src/model/cssVars.ts, src/templates/shared/base.ts, src/model/themeTokens.ts
+// guards: cli/src/preview/tune.ts, cli/src/preview/motion.ts, src/blocks/motionPresets.ts, src/model/easings.ts, src/blocks/animData.ts, src/model/cssVars.ts, src/templates/shared/base.ts, src/model/themeTokens.ts
 //
 // THE PREVIEW'S TUNE CONTROLS READ THE STYLE CONTRACT AS THE STUDIO DOES
 // (docs/work-specs/graphic-creator-in-claude-code/spec.md, decision 7 and AC-3).
@@ -33,6 +33,10 @@ const { rootVarsCss, zoneDecls } = await load(path.join(projectRoot, 'src/templa
 const { FAMILY_TOKENS, TOKEN_VARS } = await load(path.join(projectRoot, 'src/model/themeTokens.ts'));
 const { fontStack, fontById } = await load(path.join(projectRoot, 'src/model/fonts.ts'));
 const { readRootVars, writeRootVar, parseColor, formatColor, controlFor, readPlacement, writePlacement } = await load(path.join(projectRoot, 'cli/src/preview/tune.ts'));
+const { MOTION_PRESETS } = await load(path.join(projectRoot, 'src/blocks/motionPresets.ts'));
+const { EASINGS } = await load(path.join(projectRoot, 'src/model/easings.ts'));
+const { parseAnimData, serializeAnimData } = await load(path.join(projectRoot, 'src/blocks/animData.ts'));
+const { MOTIONS, EASES, pickMotion, putMotionText } = await load(path.join(projectRoot, 'cli/src/preview/motion.ts'));
 
 /** A stylesheet that reads every theme token, so the block declares all of them. */
 const readsEveryToken = `.x { ${Object.values(TOKEN_VARS).map((name, i) => `--r${i}: var(${name});`).join(' ')} }`;
@@ -123,4 +127,44 @@ test('the preview reads every anchor zone the studio writes as a position pair',
       }
     }
   }
+});
+
+// In and Out (cli/src/preview/motion.ts) are the studio's motion bank under the names of the way
+// the graphic travels, so an exit that goes back down is "Slide down" there. The clips differ on
+// purpose: the preview's end outside the element, so a shadow is not cut off at rest.
+test('the In and Out animations move as the studio\'s own do, with the wizard\'s eases', () => {
+  const travel = (from) => Object.fromEntries(Object.entries(from).filter(([prop]) => prop !== 'opacity' && prop !== 'clipPath'));
+  const leaves = { fade: 'fade', rise: 'drop', drop: 'rise', 'slide-left': 'slide-right', 'slide-right': 'slide-left', 'wipe-left': 'wipe-right', 'wipe-right': 'wipe-left', pop: 'pop', zoom: 'zoom', blur: 'blur' };
+  for (const preset of MOTION_PRESETS) {
+    const enter = MOTIONS.find((m) => m.id === preset.id).in;
+    assert.deepEqual([enter.duration, enter.ease, travel(enter.away)], [preset.in.duration, preset.in.ease, travel(preset.in.from)], `${preset.id} in`);
+    const leave = MOTIONS.find((m) => m.id === leaves[preset.id]).out;
+    assert.deepEqual([leave.duration, leave.ease, travel(leave.away)], [preset.out.duration, preset.out.ease, travel(preset.out.to)], `${preset.id} out`);
+  }
+  for (const ease of EASES) {
+    const studio = EASINGS.find((e) => e.id === ease.id);
+    assert.equal(ease.in, studio.gsapIn, ease.id);
+    // An exit speeds up as it goes; the studio's own pairing for a smooth one is its `cubic`.
+    if (ease.out) assert.equal(ease.out, ease.id === 'ease-out' ? EASINGS.find((e) => e.id === 'cubic').gsapOut : studio.gsapOut, ease.id);
+    assert.equal(Boolean(ease.swing), studio.needs === 'displacement', ease.id);
+  }
+});
+
+test('the studio reads the animation data the preview writes, and lays it out the same', () => {
+  const step = (name, layers) => ({ name, duration: 0.5, ease: 'power2.out', layers });
+  const data = { version: 2, root: '.lt', speed: 1, steps: [step('Enter', { '.panel': { scaleX: [{ time: 0, value: 0 }, { time: 0.5, value: 1 }] } }), step('Out', { '.panel': { opacity: [{ time: 0, value: 1 }, { time: 0.5, value: 0 }] } })] };
+  const js = `var NOACG_ANIM = ${serializeAnimData(data)};\n`;
+  const parts = [{ selector: '.panel', unit: true, text: 0, opacity: 1, move: true, clip: true, blur: true }, { selector: '#f0', unit: false, text: 9, opacity: 1, move: true, clip: true, blur: true }];
+  let picked = 0;
+  for (const phase of ['in', 'out']) {
+    for (const motion of MOTIONS.filter((m) => m[phase])) {
+      const { phases, text } = pickMotion(js, phase, { motion: motion.id }, parts);
+      const next = putMotionText(js, phases, text);
+      const read = parseAnimData(next);
+      assert.ok(read, `${phase} ${motion.id}`);
+      assert.equal(next, `var NOACG_ANIM = ${serializeAnimData(read)};\n`, `${phase} ${motion.id}`);
+      picked++;
+    }
+  }
+  assert.equal(picked, 21);
 });

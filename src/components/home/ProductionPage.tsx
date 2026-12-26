@@ -76,6 +76,7 @@ import {
   bridgePaired,
   sendOsc,
   pressCompanion,
+  changeObsScene,
   readMidiPorts,
   sendHttp,
   sendMidi,
@@ -168,6 +169,8 @@ import { connectedSince, createTypedFollow, holdTabAlone, openTabPage, restoreSe
 import { createPublishedSchemas } from '../../control/publishedSchemas';
 import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourceIdOf, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay, type SampleField } from '../../control/unreadFields';
+import { orderRuleOf } from '../../control/listOrder';
+import { listColumns } from '../../control/listTable';
 import { pageLocal, pageName, pageSession, practised } from '../../model/practicePage';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -413,6 +416,7 @@ import type { CountState } from '../../model/countRecovery';
 import { isControlCue, isGraphicCue, isServerCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
 import { companionControlOf, companionTake, companionWarning } from '../../control/companionSend';
+import { obsSceneControlOf, obsSceneTake } from '../../control/obsSceneSend';
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
 import { controlBlocker, neverSent, testBlocker } from '../../control/controlSend';
@@ -427,8 +431,10 @@ import { openedCue, testAddress, testsNeeded } from '../../model/heldCue';
 import OscCueEditor from './OscCueEditor';
 import WantedFileEditor from './WantedFileEditor';
 import CompanionCueEditor from './CompanionCueEditor';
+import ObsSceneCueEditor from './ObsSceneCueEditor';
 import HttpCueEditor from './HttpCueEditor';
 import { useCompanionLook } from './useCompanionLook';
+import { useObsScenes } from './useObsScenes';
 import MidiCueEditor from './MidiCueEditor';
 
 /** The draft's browser moments (control/cueDraft.ts): the page hidden or closing, or the account
@@ -4096,6 +4102,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [recordGone, dockLost, id]);
 
   const companionLooks = useCompanionLook(cues, linkSettings);
+  const obsLook = useObsScenes(session, cues, linkSettings, BRIDGE_IO);
 
   // A rundown with MIDI cues has the Bridge start its MIDI process now, so the first Take rarely
   // waits for it (control/playoutLink.ts `readMidiPorts`). A rundown without one asks nothing.
@@ -4798,6 +4805,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (httpControlOf(now)) return httpTake(now, label, which, { sendId: nextSendId, send: (request) => sendHttp(loadPlayoutSettings(), request) });
       if (midiControlOf(now)) return midiTake(now, label, which, { sendId: nextSendId, send: (request) => sendMidi(loadPlayoutSettings(), request) });
       if (companionControlOf(now)) return companionTake(now, label, which, { sendId: nextSendId, send: (request) => pressCompanion(loadPlayoutSettings(), request) });
+      if (obsSceneControlOf(now)) return obsSceneTake(now, label, which, { sendId: nextSendId, send: (request) => changeObsScene(loadPlayoutSettings(), request) });
       const built = oscRequest(now, destinations, nextSendId(now.id), which);
       if (!built.ok) return { ok: false, note: `${label} was not sent: ${built.reason}` };
       const outcome = await sendOsc(loadPlayoutSettings(), built.request);
@@ -6457,6 +6465,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                   ? fieldGroups.flatMap((g) => g.keys).map((key) => ({
                       descriptor: descriptorByKey.get(key)!,
                       source: !!boundFields(poolGraphic.name)[key] || !!candidateOf(editingCue)?.fields.has(key),
+                      order: orderRuleOf(poolGraphic.template.html, key, listColumns(descriptorByKey.get(key)!) ?? []),
                     }))
                   : []
               }
@@ -7357,6 +7366,24 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           />
         )}
 
+        {/* An OBS scene cue: one scene change in OBS, never on air (home/ObsSceneCueEditor). */}
+        {deviceCue && obsSceneControlOf(deviceCue) && (
+          <ObsSceneCueEditor
+            key={deviceCue.id}
+            show={show}
+            cue={deviceCue}
+            cueNo={editingCueNo}
+            takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
+            rehearsing={!hostedSlug}
+            look={obsLook.look}
+            paired={bridgePaired(playoutSettings)}
+            onRefresh={obsLook.again}
+            onSendTest={practised === null ? (cue) => void sendTest(cue) : undefined}
+            writeRundown={writeDeviceCue}
+            pendingRef={oscPending}
+          />
+        )}
+
         {/* A cue that waits for its clip or sound file (home/WantedFileEditor). */}
         {editingCue && readWanted(editingCue.control) && (
           <WantedFileEditor
@@ -7371,7 +7398,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         )}
         {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
             cannot read shows there read-only. */}
-        {deviceCue && isControlCue(deviceCue) && !readWanted(deviceCue.control) && !httpControlOf(deviceCue) && !midiControlOf(deviceCue) && !companionControlOf(deviceCue) && (
+        {deviceCue && isControlCue(deviceCue) && !readWanted(deviceCue.control) && !httpControlOf(deviceCue) && !midiControlOf(deviceCue) && !companionControlOf(deviceCue) && !obsSceneControlOf(deviceCue) && (
           <OscCueEditor
             key={deviceCue.id}
             show={show}
@@ -7439,6 +7466,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         takeMisses={takeMisses}
         oscMarks={oscMarkMap}
         companionLooks={companionLooks}
+        obsLook={obsLook.look}
         oscOwed={oscOwed}
         cueArms={timedCues ? cueArms : null}
         toggleHold={toggleHold}

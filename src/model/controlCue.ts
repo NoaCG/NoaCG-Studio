@@ -120,7 +120,19 @@ export interface CompanionControlV1 {
   anyName?: true;
 }
 
-export type ControlRecord = OscControlV1 | HttpControlV1 | MidiControlV1 | CompanionControlV1;
+/** Version 1 of an OBS scene cue's control record (docs/work-specs/obs-scene-cues/spec.md D1): one change of
+ *  the scene on program in the OBS beside NoaCG Bridge, sent by its `/obs/scene`. A build older than this
+ *  one keeps it unchanged. */
+export interface ObsSceneControlV1 {
+  v: 1;
+  kind: 'obs-scene';
+  /** The scene's name in OBS; '' while none is chosen. */
+  scene: string;
+  /** The name of a transition OBS has; '' leaves it as set in OBS. */
+  transition: string;
+}
+
+export type ControlRecord = OscControlV1 | HttpControlV1 | MidiControlV1 | CompanionControlV1 | ObsSceneControlV1;
 
 /** One test of a locked cue that was sent: the whole message as it was then, and for an OSC cue the
  *  address its destination had. */
@@ -175,6 +187,9 @@ export function readControl(raw: unknown): ControlRecord | null {
     if (![c.page, c.row, c.column].every((n) => Number.isInteger(n) && (n as number) >= 0)) return null;
     if (c.anyName !== undefined && c.anyName !== true) return null;
     return c as unknown as CompanionControlV1;
+  }
+  if (c.v === 1 && c.kind === 'obs-scene') {
+    return typeof c.scene === 'string' && typeof c.transition === 'string' ? (c as unknown as ObsSceneControlV1) : null;
   }
   if (c.v !== 1 || c.kind !== 'osc') return null;
   if (typeof c.destinationId !== 'string' || typeof c.address !== 'string') return null;
@@ -435,6 +450,11 @@ export const COMPANION_ADDRESS = '127.0.0.1:8000';
 /** A new Companion cue: no button picked yet. */
 export function emptyCompanionControl(address = COMPANION_ADDRESS): CompanionControlV1 {
   return { v: 1, kind: 'companion', address, page: 0, row: 0, column: 0, name: '', pageName: '' };
+}
+
+/** A new OBS scene cue: no scene chosen yet. */
+export function emptyObsSceneControl(transition = ''): ObsSceneControlV1 {
+  return { v: 1, kind: 'obs-scene', scene: '', transition };
 }
 
 /** Why NoaCG Bridge would refuse this Companion address, or null. The same rule as

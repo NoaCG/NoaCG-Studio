@@ -32,8 +32,11 @@ export interface ObsConnectionOptions {
   reopenGapMs?: number;
 }
 
-/** General (1) for `ExitStarted`, Config (2) for the scene collection switch. */
-const EVENT_SUBSCRIPTIONS = 1 | 2;
+/** General (1) for `ExitStarted`, Config (2) for the scene collection switch, Transitions (16) for a
+ *  scene change that is still running. */
+const EVENT_SUBSCRIPTIONS = 1 | 2 | 16;
+/** After this long a transition counts as over: OBS can tell of a start and never of its end. */
+export const TRANSITION_AT_MOST_MS = 20_000;
 
 const CLOSE_STATES: Record<number, ObsSetupState> = { 4009: 'password', 4010: 'old', 4011: 'kicked' };
 
@@ -78,6 +81,8 @@ interface Session {
   port: number;
   hello: ObsHello;
   pending: Map<string, Pending>;
+  /** The transition OBS said it started and has not said it ended. */
+  transition?: { name: string; at: number };
 }
 
 export class ObsConnection implements ObsLine {
@@ -115,6 +120,11 @@ export class ObsConnection implements ObsLine {
   /** The Hello of the open session, opening one if none is. */
   async hello(): Promise<ObsHello> {
     return (await this.ensure()).hello;
+  }
+
+  transitioning(): string | null {
+    const running = this.session?.transition;
+    return running && this.now() - running.at < TRANSITION_AT_MOST_MS ? running.name : null;
   }
 
   /** One request. `mutates` says what a lost answer means: `uncertain` (it may have happened) or
@@ -286,6 +296,10 @@ export class ObsConnection implements ObsLine {
       } else if (msg.op === 5 && d.eventType === 'ExitStarted' && this.session === s) {
         // OBS is closing: the session ends, and the next request finds it gone.
         this.drop('OBS is closing');
+      } else if (msg.op === 5 && d.eventType === 'SceneTransitionStarted') {
+        s.transition = { name: str((d.eventData as Record<string, unknown> | undefined)?.transitionName) ?? '', at: this.now() };
+      } else if (msg.op === 5 && d.eventType === 'SceneTransitionEnded') {
+        s.transition = undefined;
       }
     });
     s.ws.addEventListener('close', (c) => {

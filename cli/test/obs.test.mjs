@@ -22,7 +22,7 @@ const slot = (source, scene = 'Scene') => ({ adapter: 'obs', scene, source });
 const target = { adapter: 'obs' };
 /** Requests that change what OBS shows or has; anything else the adapter sends is a read. */
 const MUTATING = new Set(['CreateInput', 'SetInputSettings', 'CreateSceneItem', 'SetSceneItemEnabled', 'CallVendorRequest']);
-const NEVER = /^(SetCurrentProgramScene|SetCurrentPreviewScene|TriggerStudioModeTransition|SetCurrentSceneTransition|SetCurrentSceneCollection|SetCurrentProfile|StartStream|StopStream|StartRecord|StopRecord|RemoveInput|RemoveScene|RemoveSceneItem|PressInputPropertiesButton)$/;
+const NEVER = /^(SetCurrentProgramScene|SetCurrentPreviewScene|TriggerStudioModeTransition|SetCurrentSceneTransition|SetSceneSceneTransitionOverride|SetCurrentSceneCollection|SetCurrentProfile|StartStream|StopStream|StartRecord|StopRecord|RemoveInput|RemoveScene|RemoveSceneItem|PressInputPropertiesButton)$/;
 
 let lastObs = null;
 async function withObs(options, run) {
@@ -92,7 +92,7 @@ test('status connects with the password from the settings and never shows it', a
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(r.value.version, '32.2.1');
     assert.deepEqual(r.value.obs, { canvas: { width: 1920, height: 1080 }, programScene: 'Game', previewScene: 'BRB', scenes: ['Game', 'BRB'] });
-    assert.equal(obs.identifies[0].eventSubscriptions, 3, 'General and Config only');
+    assert.equal(obs.identifies[0].eventSubscriptions, 19, 'General, Config and Transitions only');
     assert.equal(typeof obs.identifies[0].authentication, 'string');
     assert.equal(leaks(r), false);
     assert.deepEqual(obs.requests.map((q) => q.type), ['GetVersion', 'GetVideoSettings', 'GetSceneList']);

@@ -89,7 +89,8 @@ noacg preview status ./my-graphic --json
   ago they clicked it. A selection stays until the user clears it, so one from before your last
   change may be left over: when the message could as well mean the whole graphic ("make it
   bigger"), say which of the two you took it to mean.
-- `tuned`: the values the user changed on the Tune tab since your last status read, each with
+- `tuned`: the values the user changed on the Tune tab since your last status read (`in animation`
+  and `out animation` are the picked motions: do not write your old one back over them), each with
   `name`, `file`, `from` and `to`. A moved graphic is named by its declaration (`left`, `bottom`,
   ...) with its value as written (`120px`, `calc(50% + 40px)`). They are already in the files. Read the file again before you
   edit it, and do not put the old value back. Every read empties this list, so keep what a read
@@ -126,6 +127,24 @@ centre (`left: calc(50% + 0px)`), with `NOACG_ANIM` naming that root. Moving one
 number in `css/template.css`. Keep the root's placement in that one rule, so the pair stays: a
 second rule or media query that places the root, or a placement written another way, has none.
 A graphic that fills the frame has none either.
+
+**In and Out animation** have a list each (fade, slide, wipe, pop, zoom, blur, and a typewriter for
+In), with an ease beside them. Picking one plays it at once and rewrites that one step of
+`NOACG_ANIM`: the first or the last (an Out can add a key at 0 to the first, so the next Play
+starts clean). Motion of your own reads "Custom", and a new pick replaces it
+until the user presses Undo. Elements keep their order and land where they did, whatever is picked.
+For that to work on a graphic you write:
+
+- Put what the viewer sees as pieces directly under the root (the panel, the bar beside it), and
+  give the motion of each text or row its own keyframes, starting later than its panel.
+- Let every entrance land on the element's rest: `x`, `y` at 0, scale at 1, unclipped. A track that
+  lands anywhere else (a bar at 42 %) is a value, not a motion, and is never replaced.
+- Place pieces with `left`, `top`, flex or grid, not with a CSS `transform`, and give none a
+  `clip-path` of its own. One that has either is not moved or not wiped, so the list gets shorter.
+
+A graphic with one step, a stinger that leaves by itself, or one with a styled play or stop arrow
+has no such list. Any other motion is
+yours to build when the user asks for it.
 
 A slider can only change a value that is already there. So:
 

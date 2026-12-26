@@ -1,0 +1,135 @@
+# Change values on the picture of the graphic
+
+Approved by the owner on 2026-12-26, all steps. Limits: the owner tries typing on the picture on a
+test production before anyone else sees it; a simple graphic such as a lower third may keep its
+boxes; the quick buttons stay; one workbook for a production, a tab for each graphic. Tried in
+a page outside the product, on the drafts of an ice hockey set.
+
+## Problem
+
+A person with no playout experience should change scores, rankings, tickers and names during a show
+without knowing where separators and line breaks go. Today a list is a table of boxes in the cue
+editor: columns past about 720 px are cut off, rows cannot be moved or sorted, points are typed by
+hand, and an emptied number box takes its old number back.
+
+## Proposed behaviour
+
+1. Today's table gets sorting and counting by declared league rules, moving rows, empty numbers and
+   labels without separators.
+2. The cue editor shows the graphic large, with one place to type over each value. It uses the same
+   draft, Update and protection of another page's corrections as today's boxes.
+3. A kit carries a workbook that looks like its graphics, saved by "Make my sheet" with the file
+   handle kept, so it is connected from the start.
+4. The same workbook made as a Google Sheet, with the per-file `drive.file` permission only.
+
+Rules: typing waits for Update; declared buttons act at once; sending each finished value is a
+choice, and then an unfinished row or a non-number is held back. A connected graphic is run from its
+sheet, whose changes go on air without Update; the person chooses the sheet or the picture for each
+graphic. With an ordered list, a row is sent when it is left. Undo takes back typed values only, never a goal or a clock press.
+
+## A ranking that orders itself
+
+The graphic says which value decides, on the element of its list field, and whoever makes the
+graphic writes it. The product never guesses it from a column's name. `src/control/listOrder.ts`
+reads it:
+
+```html
+<div id="f2" data-order='{"by":[{"column":"Points","top":"high"},{"sum":{"Goals for":1,"Goals against":-1},"top":"high"}],"count":{"Points":{"Won":3,"Drawn":1}}}'></div>
+```
+
+- `by`: the keys in turn, a column or a weighted sum, high or low best. `gaps` reads "+0.4" as behind
+  the best time; `words` gives a word a value (`{"E":0}` in golf). `count`: columns that follow others.
+  `place`: the column the places are written in. A rule that names an unknown column is no rule.
+- A checkbox "Order by itself" is shown only where there is a rule. While a row is filled in it stays
+  where it is, and a line says where it will go. It moves when the operator leaves the row, and Update
+  sends the ordered list. Moving a row by hand switches the checkbox off and says so.
+- Counted columns move by what changed: a win adds three points to what stands there, so points taken
+  from a team stay taken and points typed by hand stay typed. Emptied wins take their points along;
+  wins filled in beside points that were given without them count nothing. The text of a row cannot
+  tell a bonus point from points given alone, so wins emptied and typed again on a later visit leave a
+  row with a bonus point to the operator, and so does a second column filled in beside given points.
+- Rows equal in every key keep the order they stand in. An empty value or a word such as DNF goes last.
+  Headings ("# Group A") part the list, and each part has its own order.
+- A list that arrives in another order (a fill, a sample, another device) is taken as set by hand: the
+  checkbox stands empty and one press orders it.
+- The checkbox is kept in this browser, for all its tabs. An operator on another device sees it only by
+  the order: while the rows still stand in the rule's order, an edit there orders them (#4524).
+- A list filled from a sheet or another system comes in the order the source gives; the checkbox is not
+  shown there. A row past what the graphic draws leaves the picture and stays in the boxes below it.
+- The list is one value, so of two people changing one table the last Update stands, as today.
+- On air the new order replaces the old at once. Rows that glide to their places are the graphic's own.
+
+## How a value finds its place
+
+Every value gets a unique word, the graphic draws them, the page notes where each word stands, and
+the real values return before the next paint. No marks in the graphic are needed. In the catalogue
+552 of 557 designs with text or numbers had every value found (two runs with
+different words). It measures finding a value after Take, not typing in it. Not measured: later
+steps, designs users bring, and a catalogue ticker standing still (the trial's ticker is its own).
+
+The page (`src/components/home/PictureEditor.tsx`) asks a copy of the graphic made for editing
+(`src/preview/valuePlaces.ts`), first with every value as a word, then field by field for those it
+missed. A value it does not find is changed in the boxes below the picture, which stay. A clock's
+value, a connected field and a design from elsewhere are not typed on the picture yet.
+
+While it is on trial it shows only in a tab opened at `/app?picture`. The tab remembers it.
+
+## Typing on the picture: the rules
+
+High risk: what is typed is what the operator's Update puts on air.
+
+1. **Typing itself sends nothing.** The draft is saved and aired exactly as from the boxes below. The
+   picture is a copy of its own, never an output or a monitor; its answers are places, not values.
+2. **The words used to find places stay in the copy.** NoaCG never puts them in the draft, in saved data
+   or in any message but the one to the copy. The copy is not shown while a word stands in it. A
+   graphic that draws its values a while after they arrive can show one for a moment, in the editor only.
+3. **A box is over its own value, or it is not there.** It is shown only at a place measured for the
+   present draft, where the text holds the value; places are measured again while the picture is shown,
+   as a graphic may page or order itself. An emptied value keeps the place it had. Rows that cannot be
+   told apart, and empty ones, get no box. The box in focus is the exception: rule 4 wins, and it shows its own value on a
+   ground of its own.
+4. **The box being typed in keeps the focus until its operator leaves it.** Without a box in focus letters
+   are the operator's keys, and Space takes a graphic on or off air. A box whose row can no longer be
+   told takes no more letters, says so by its look, and keeps the focus. If the cue, the field or the
+   picture goes away, the focus moves to a place that takes no letters and fires no verb, until the
+   operator presses elsewhere. Enter goes to the next row or nowhere; Escape leaves.
+5. **One draft, one set of rules.** A field passes the same handler as its box: limits of a number, Undo
+   after Clear all, counting, ordering, the order fixed by hand. A number without a digit is sent as
+   empty, otherwise as the number typed so far.
+6. **What sets a clock, comes from a source or belongs to a design from elsewhere is not on the picture.**
+7. **A fault costs only the picture.** A graphic that fails or answers late, or picture code that does not
+   load or draw, leaves the boxes below as they are. A graphic that blocks the browser is no worse than
+   on the preview monitor. A long list is drawn again when its typist pauses.
+8. **Ctrl+Enter in a picture box is the Update press**, with the same refusals and corrections kept. It does
+   nothing while the cue is not on air.
+
+**Unchanged without `?picture`**: every pixel, key and sent value of the cue editor and its tables, except
+that a table box whose row can no longer be told keeps the focus and takes no letters, where it was left
+before. The graphic's own code, outputs, exports, hosted pages and stored data are unchanged, with it too,
+and so are the verbs and their keys, the quick buttons and the protection of another page's corrections.
+
+**A show on air when it deploys**: nothing on air changes. An open page keeps its version until it reloads;
+it may reload itself after a deploy once nothing is on air. Outputs do not load the picture code. The
+picture shows in a tab opened at the trial address, and in that tab until it is closed.
+
+Failure cases, each with a browser test in `e2e/type-on-picture.spec.ts` unless another proof is named:
+
+- A value is emptied and the graphic hides it or drops its row; a number counts up: the box keeps the focus
+  and takes the next letter, and a space typed there is a space.
+- Two equal values in one element ("2 - 2"): each box changes its own.
+- The graphic orders its rows itself: no box over another row's value.
+- Rows are reordered, or changed by another page, while a row is typed; a box stopped by that takes no
+  letters and no pasted block, whatever changes next, until it is pressed.
+- Another window or tab comes in front of a stopped box, or of the place that holds a gone one.
+- A row of the list is empty: no box over the row drawn in its place.
+- "-" and Ctrl+Enter: an empty value, never the sign alone.
+- Clear all, a letter on the picture, Undo: the cleared rows come back.
+- The cue leaves the air, or the editor turns to another cue, while a box is typed in.
+- `update()` throws; the picture's file is gone after a deploy: the boxes below work.
+- The graphic keeps a search word: it is never shown.
+- Lists of hundreds of rows: measured by hand.
+
+## Still to prove
+
+Graphics with steps, uploaded designs, two people on one table, hosted outputs, the cost of one more
+live copy on a weak laptop, desktop Excel with a file the page made, real phones, a first-time user.

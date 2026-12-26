@@ -16,6 +16,7 @@ const { oscRequest } = await import('../src/control/oscSend.ts');
 const { httpRequest } = await import('../src/control/httpSend.ts');
 const { midiTake } = await import('../src/control/midiSend.ts');
 const { companionTake } = await import('../src/control/companionSend.ts');
+const { obsSceneTake } = await import('../src/control/obsSceneSend.ts');
 const { folderAirWords } = await import('../src/control/folderAir.ts');
 const { oscTags } = await import('../src/control/oscMarks.ts');
 
@@ -64,6 +65,17 @@ test('a MIDI message and a Companion press are listed as what leaves', async () 
   assert.equal((await companionTake(press, 'Take', 'take', { sendId: () => 's:4:c', send: asked })).ok, true);
   assert.deepEqual([left[0].to, left[0].press.page, left[0].press.row, left[0].press.column], ['127.0.0.1:8000', 1, 0, 2]);
   assert.match(deviceRow(press, 'take', [], false, sent).what, /button 1\/0\/2$/);
+});
+
+test('a scene change in OBS is listed as what leaves, whichever scene is on program', async () => {
+  const goal = control({ kind: 'obs-scene', scene: 'Camera 2', transition: 'Goal' }, 'To camera 2');
+  let got;
+  const send = async (request) => { got = await wire('/obs/scene', { target: { adapter: 'obs' }, ...request }, { cues: [goal] }); return { state: got.reply.ok ? 'sent' : 'refused', detail: JSON.stringify(got.reply), ...got.reply.sent }; };
+  const done = await obsSceneTake(goal, 'Take', 'take', { sendId: () => 's:5:c', send });
+  assert.deepEqual([done.ok, got.reply.sent], [true, { to: 'Camera 2' }]);
+  assert.deepEqual(got.left.map((l) => l.type), ['SetSceneSceneTransitionOverride', 'SetCurrentProgramScene', 'SetSceneSceneTransitionOverride']);
+  const row = deviceRow(goal, 'take', [], false, done);
+  assert.deepEqual([row.to, row.what], ['OBS on this computer', 'scene "Camera 2", with "Goal"']);
 });
 
 test('a clip\'s row says its file, place and settings, and an Out names the cue it takes off', async () => {
