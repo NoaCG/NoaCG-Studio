@@ -53,11 +53,74 @@ reads it:
 - A list that arrives in another order (a fill, a sample, another device) is taken as set by hand: the
   checkbox stands empty and one press orders it.
 - The checkbox is kept in this browser, for all its tabs. An operator on another device sees it only by
-  the order: while the rows still stand in the rule's order, an edit there orders them (#4524).
+  the order: while the rows still stand in the rule's order, an edit there orders them (#4568).
 - A list filled from a sheet or another system comes in the order the source gives; the checkbox is not
   shown there. A row past what the graphic draws leaves the picture and stays in the boxes below it.
 - The list is one value, so of two people changing one table the last Update stands, as today.
 - On air the new order replaces the old at once. Rows that glide to their places are the graphic's own.
+
+## A ranking on the two exported pages
+
+The exported control panel (`src/control/controlPanelHtml.ts`) and the exported production controller
+(`src/control/productionControllerHtml.ts`) draw a list as the cue editor does, by the same rules (#4524).
+High risk: what the table hands on is what Update, Take or the panel's Live puts on air.
+
+1. **One rule, one code.** Both pages carry the source of `src/control/listOrder.ts`; the graphic's rule is read once,
+   when the page is written. Everything under "A ranking that orders itself" holds here.
+2. **Every list table** can move a row and sort by a pressed heading, with or without a rule. Only a list with a
+   rule shows "Order by itself", and only there does anything order or count.
+3. **What is handed on is in order at every letter**, counted columns included, so any press that sends the list sends
+   what will stand there. The drawn rows stand still until the row is left.
+4. **With Live on, a row of a ranking goes out when it is left**, typed or pasted, not letter by letter: a 12 typed as
+   1 and 2 would throw a team to the bottom and back on air. Until then the card says "staged", and the panel's own log
+   holds the list as unsent, apart from the values it replays to a restarted graphic. A reload brings it back staged,
+   and like after Clear all nothing goes out as it is typed before Update or Play; a button of the graphic that adds a
+   line to the list sends the row with it, as it always sent what was staged. Any send, and loading an entry, drops that copy. A window or tab that comes in
+   front sends it too, and the rows stand still. Leaving a row sends what the panel holds at that moment, once, and only
+   where Live would send a letter; the table never writes a list of its own back. Update, Play and the graphic's
+   buttons do not wait: a press on one leaves the row first, so the same list can go out twice, which changes nothing.
+   A list without a rule, or one that is ordered by hand, goes out at each letter as before.
+5. **With Live on, a move, a sort, a removed row and the checkbox go out at once**, as a removed row does today: one
+   Update for each press, with a row that was being filled in inside it. They too send only where Live would send a
+   letter, so nothing after Clear all. Unticking changes no list, so it only
+   sends such a row.
+6. **A press, a key or a letter belongs to the row it was meant for**, also when another page, a button of the graphic or
+   the relay changes the list meanwhile: the focus goes with its row, or the box keeps the focus and takes no letters.
+   On the controller letters without a box in focus are verbs.
+7. **Clear all itself sends nothing.** A row left by the press on it goes out first, as its letters did before. Nothing
+   typed after Clear all goes out before Update or Play, leaving a row included. Undo brings back what it did
+   before. A button of the graphic that adds a line still tells what was typed since from what air has, also where the
+   rule has written new places in the rows: no row is added twice.
+8. **The choice to order by hand** is kept in the browser and followed by its other tabs: on the controller by cue and
+   field, on the panel by its channel and field, whichever entry is loaded. Two packages with a graphic of one name
+   share it at one address, as they share the panel's log. Where the browser stores nothing it lasts as long as the
+   page. A list edited while it stands in another order does not begin to order itself when a value brings it in
+   line, nor when Clear all or Undo of another table draws it anew.
+
+Unchanged: the text of a list and every message's form; a list nobody edits; lists without a rule, but for the new
+buttons; outputs and the graphics' code. A package exported before keeps its pages until it is exported again, and a
+show on air changes nothing.
+
+Failure cases, tested in `e2e/field-table.spec.ts`, or in `scripts/list-order.test.mjs` for the ones on text alone:
+
+- Live on: a win typed in two digits sends one Update, in order and counted, when the row is left. Update pressed with
+  the box still in focus sends no other list. Typing after Clear all and leaving the row sends nothing.
+- Live on: the panel is reloaded in the middle of a row: the row is back, staged, and nothing goes out, also when
+  another field is typed in, until Update.
+- Live on: Clear all, a row typed and then moved: nothing goes out.
+- Live on: a row half filled in and then a move, a heading or Remove: one Update with both.
+- Clear all, a row typed, a button that adds a line, the checkbox, the button again, with a column of places.
+- A list edited out of order, then Clear all of another table: an edit still orders nothing.
+- The next box pressed is another team's: once the rows have moved, the focus is still on that team, also when
+  another tab has just switched the ordering off.
+- A row between others is emptied and Update pressed: the button does not move away under the press.
+- Another window comes in front in the middle of a row: the list goes out, and the rows stand still.
+- A row moved by hand, or a heading pressed, empties the checkbox, and an edit then orders nothing, after a reload too.
+- A list that arrives in another order is not ordered by an edit until the checkbox is pressed.
+- The list changes from outside while a box is typed in: the letters stay with the team, or stop.
+- A name with a space at its end, points typed by hand, wins emptied and typed again, wins pasted down a column.
+- A ± press after a letter, before the row was left.
+- The rule's code as the production build emits it gives the same answers as the module.
 
 ## How a value finds its place
 

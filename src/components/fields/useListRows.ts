@@ -11,7 +11,7 @@ import { type FocusEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExt
 import { listEdits } from '../../control/listTable';
 import { pageLocal } from '../../model/practicePage';
 import { hush } from './typingFocus';
-import { counted, ordered, orderOf, type OrderRule } from '../../control/listOrder';
+import { countedRows, ordered, orderOf, rowIn, type OrderRule } from '../../control/listOrder';
 
 /** While a row is filled in: the list as typed, and what it held before. */
 interface Held {
@@ -22,6 +22,8 @@ interface Held {
   cells: ReadonlySet<string>;
   /** What was handed on for it. Any other value coming back is someone else's, and is shown. */
   sent: string;
+  /** That was in the rule's order: then the rows go there, whatever another tab chose since. */
+  orders: boolean;
 }
 
 /** The lists whose order someone fixed by hand on this device, by `orderKey`. */
@@ -81,11 +83,8 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
   const [typedIn, setTypedIn] = useState(-1);
 
   /** The list as typed, with the counted columns worked out. */
-  const shown = (now: Pick<Held, 'was' | 'typed' | 'cells'>) => {
-    if (!order) return now.typed;
-    const was = now.was.split('\n');
-    return now.typed.split('\n').map((line, row) => counted(was[row] ?? '', line, columns, order, (col) => now.cells.has(`${row}-${col}`))).join('\n');
-  };
+  const shown = (now: Pick<Held, 'was' | 'typed' | 'cells'>) =>
+    order ? countedRows(now.was, now.typed, columns, order, (row, col) => now.cells.has(`${row}-${col}`)) : now.typed;
   const drawnValue = held ? shown(held) : value;
   const rows = edits.rows(drawnValue);
   const drawn = [...rows];
@@ -105,7 +104,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
     const cells = new Set([...now.cells, ...into]);
     const next = shown({ was: now.was, typed, cells });
     const sent = auto ? trimmed(ordered(next, columns, order)) : next;
-    setHeld({ row, was: now.was, typed, cells, sent });
+    setHeld({ row, was: now.was, typed, cells, sent, orders: auto });
     send(sent);
   };
   const fix = (now: boolean) => setFixed(orderKey, now);
@@ -134,7 +133,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
     setTypedIn(row);
     if (!held || held.row === row) return;
     const cell = cellIn(target)?.dataset.cell;
-    const to = order && auto ? orderOf(shown(held), columns, order).indexOf(row) : row;
+    const to = order && held.orders ? orderOf(shown(held), columns, order).indexOf(row) : row;
     setHeld(null);
     if (cell && to >= 0 && to !== row) setGoTo({ row: to, cell: cell.split('-')[1], select: keyed.current });
   };
@@ -150,14 +149,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
       const stopped = typing instanceof HTMLInputElement && typing.readOnly;
       const [row, cell] = typing?.dataset.cell?.split('-') ?? [];
       if (typing && !stopped) {
-        // Whose row it is: its first cell that no rule writes. Two of one name cannot be told apart.
-        const own = columns.findIndex((column) => ![order?.place ?? '', ...Object.keys(order?.count ?? {})].some((other) => other.trim().toLowerCase() === column.toLowerCase()));
-        const name = (cells: string[] | undefined) => (cells?.[Math.max(0, own)] ?? '').trim();
-        const old = edits.rows(before.current).map(name);
-        const names = edits.rows(value).map(name);
-        const was = old[Number(row)] ?? '';
-        const one = [old, names].every((list) => list.indexOf(was) === list.lastIndexOf(was));
-        const to = was === '' && !before.current.split('\n')[Number(row)] ? names.length : was !== '' && one ? names.indexOf(was) : -1;
+        const to = rowIn(before.current, value, Number(row), columns, order);
         if (to < 0) hush(typing);
         else if (to !== Number(row)) setGoTo({ row: to, cell });
       }
@@ -171,7 +163,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
     setHeld(null);
   };
 
-  const place = held && order && auto ? orderOf(shown(held), columns, order).indexOf(held.row) : -1;
+  const place = held?.orders && order ? orderOf(shown(held), columns, order).indexOf(held.row) : -1;
   return {
     /** Goes on the element around the boxes. */
     around: {
