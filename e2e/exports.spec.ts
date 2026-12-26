@@ -1037,6 +1037,30 @@ test('ograf: non-real-time schedule seeks are deterministic in shuffled order', 
   expect(result.sequential[1].text).toBe('Updated');
 });
 
+test('the export window opens on OBS with SPX next, and remembers what was exported', async ({ page }) => {
+  await createHairline(page);
+  await openExportWindow(page);
+  const targets = page.locator('input[name="export-target"]');
+  await expect(targets.nth(0)).toBeChecked();
+  await expect(page.locator('.issue', { has: targets }).nth(0)).toContainText('HTML overlay (OBS / vMix)');
+  await expect(page.locator('.issue', { has: targets }).nth(1)).toContainText('SPX export');
+  // Downloaded as it opened: the target is kept without anyone having pressed it.
+  await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /Validate & download \(HTML overlay/ }).click(),
+  ]);
+  const remembered = () => page.evaluate(async () => {
+    const { loadPrefs } = await __noacgImport('/src/model/prefs.ts');
+    return loadPrefs().defaultExportTarget;
+  });
+  await expect.poll(remembered).toBe('html-overlay');
+  // And a pick is kept for the next time the window opens.
+  await page.locator('.issue', { hasText: 'SPX export' }).click();
+  await page.keyboard.press('Escape');
+  await openExportWindow(page);
+  await expect(targets.nth(1)).toBeChecked();
+});
+
 test('ograf: post-production intent is blocked for non-deterministic code', async ({ page }) => {
   await createHairline(page);
   await page.evaluate(async () => {

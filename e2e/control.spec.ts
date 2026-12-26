@@ -38,7 +38,7 @@ async function createScoreboard(page: Page) {
 
 test("export bundles controlpanel.shtml + injects the receiver into the graphic's own html", async ({ page }) => {
   await createScoreboard(page);
-  await openExportWindow(page);
+  await openExportWindow(page, 'SPX export');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Validate & download/ }).click(),
@@ -178,7 +178,7 @@ test('live data: a graphic that already carries the block still follows its publ
 
 test('round-trip: the exported panel fires machine events, greys illegal ones, and shows the state', async ({ page, context }) => {
   await bootstrapGraphic(page, { name: 'Arena Quiz' });
-  await openExportWindow(page);
+  await openExportWindow(page, 'SPX export');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Validate & download/ }).click(),
@@ -268,7 +268,7 @@ test('the exported panel says so when no graphic is answering (file:// and cross
 
 test('staging + event log: staged data airs only on take, and refresh recovers both sides', async ({ page, context }) => {
   await bootstrapGraphic(page, { name: 'Arena Quiz' });
-  await openExportWindow(page);
+  await openExportWindow(page, 'SPX export');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Validate & download/ }).click(),
@@ -342,7 +342,7 @@ test('staging + event log: staged data airs only on take, and refresh recovers b
 
 test('round-trip: the exported control panel drives the exported graphic over the channel', async ({ page, context }) => {
   await createScoreboard(page);
-  await openExportWindow(page);
+  await openExportWindow(page, 'SPX export');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Validate & download/ }).click(),

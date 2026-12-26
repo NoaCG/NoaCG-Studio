@@ -81,7 +81,14 @@ const PLAY_AND_STOP = async ({ id, repeatsMs, onAirMs, exitMs, savedBeforeFix })
   const label = (el) => el.id || el.className?.baseVal || el.className || el.tagName;
   // Every element's paint-relevant state. Opacity, visibility and the transform are where a
   // frozen exit shows; text is left out (see the header).
-  const pose = (w) => elements(w).map((el) => {
+  // An endless CSS animation (a dot's twinkle) runs on real time, which the driven clock does not
+  // move, so where it stands is the machine's speed: it is held at its start.
+  const holdLoops = (w) => w.document.getAnimations().forEach((a) => {
+    if (a.effect.getComputedTiming().endTime !== Infinity) return;
+    a.pause();
+    a.currentTime = 0;
+  });
+  const pose = (w) => (holdLoops(w), elements(w)).map((el) => {
     const s = w.getComputedStyle(el);
     const r = el.getBoundingClientRect();
     return [
