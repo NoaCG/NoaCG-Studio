@@ -100,7 +100,8 @@ For the next game, empty the same file, so the graphics stay connected to it. Se
 - **Goal**: B11 to H40, and Goal to show.
 - **Penalty**: B11 to G50, and Penalty to show.
 - **Score by period**: D7 to H9 and B14 to I15. Type the new title.
-- **Line-ups**: the numbers. **Player** and **Three stars**: the numbers, the teams, and the words beside or under them.
+- **Line-ups**: the numbers. **Player** and **Three stars**: the numbers, the teams, and the words beside or under them. Type the new heading above the player.
+- **Opening**: type the new start time.
 - For new teams also **Players**: B4 to C28, and F4 to G28. Type over **Opening**.
 
 In NoaCG set both scores to 0 and the period to 1, and press **Reset clock**.

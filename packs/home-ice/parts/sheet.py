@@ -61,8 +61,8 @@ def cell(ref):
 
 
 def side_of(ref):
-    """1 or 2 for the team named in `ref`; the number itself is taken too."""
-    return f'IF({ref}&""="","",IF(OR({same(ref, T1)},{ref}&""="1"),1,IF(OR({same(ref, T2)},{ref}&""="2"),2,"")))'
+    """1 or 2 for the first or the second team. A team's name is taken too, but the number goes first: a team may be named "2"."""
+    return f'IF({ref}&""="1",1,IF({ref}&""="2",2,IF({ref}&""="","",IF({same(ref, T1)},1,IF({same(ref, T2)},2,"")))))'
 
 
 def player(team, number, col=1):
@@ -222,7 +222,7 @@ def build(filled):
         ('', 0), ('The next game', 1),
         ('Empty this same file, so the graphics stay connected. Drag over the cells with a dashed edge and press Delete:', 0),
         (f'Goal: B{G0} to H{GL}, and Goal to show. Penalty: B{E0} to G{EL}, and Penalty to show. Score by period: D7 to H9 and B14 to I15, and type the new title.', 0),
-        ('Line-ups: the numbers. Player and Three stars: the numbers, the teams and the words beside or under them.', 0),
+        ('Line-ups: the numbers. Player and Three stars: the numbers, the teams and the words beside or under them. Type the new heading above the player, and the new start time in Opening.', 0),
         (f'For new teams also Players: B{P0} to C{PL} and F{P0} to G{PL}, and type over Opening.', 0),
         ('', 0), ('Good to know', 1),
         ('Red words say what to correct. Until then the graphics keep what they had.', 0),
@@ -275,7 +275,7 @@ def build(filled):
             row = EXAMPLE['players'][t][i] if filled and i < len(EXAMPLE['players'][t]) else (None, None, None)
             pl.put(f'{n}{r}', row[0], WHITE, INK, 16, **listed)
             pl.put(f'{name}{r}', row[1], WHITE, INK, 14, 'left', **listed)
-            pl.aside(f'{key}{r}', f'=IF({name}{r}&{n}{r}="","",{n}{r}&"")')
+            pl.aside(f'{key}{r}', f'={n}{r}&""')
             pl.check(f'{chk}{r}', f'=IF(AND({n}{r}<>"",SUMPRODUCT({same(f"${n}${P0}:${n}${PL}", f"{n}{r}")}*1)>1),"This number is here twice",IF(AND({n}{r}<>"",{name}{r}=""),"The name is missing",""))')
     pl.ws.freeze_panes = 'A4'
 
@@ -661,20 +661,21 @@ def check():
         'a number nobody wears': ({f'Goal!B{new}': 3, f'Goal!C{new}': '41:00', f'Goal!D{new}': 1, f'Goal!E{new}': 99, f'Penalty!B{newp}': 3, f'Penalty!C{newp}': '41:00', f'Penalty!D{newp}': 1, f'Penalty!E{newp}': 99, f'Penalty!F{newp}': 2}, 'Number 99'),
         'no number yet': ({f'Goal!B{new}': 3, f'Goal!C{new}': '41:00', f'Goal!D{new}': 1, f'Goal!E{new}': '?', f'Penalty!B{newp}': 3, f'Penalty!C{newp}': '41:00', f'Penalty!D{newp}': 1, f'Penalty!E{newp}': '*', f'Penalty!F{newp}': 2}, 'Number '),
         'an unknown assist': ({f'Goal!B{new}': 3, f'Goal!C{new}': '41:00', f'Goal!D{new}': 1, f'Goal!E{new}': 9, f'Goal!G{new}': '??', f'Penalty!B{newp}': 3, f'Penalty!C{newp}': '41:00', f'Penalty!D{newp}': 1, f'Penalty!E{newp}': '~', f'Penalty!F{newp}': 2}, 'Number '),
-        'an unknown shooter': ({f'Goal!B{new}': 5, f'Goal!D{new}': 1, f'Goal!E{new}': 99, f'Penalty!B{newp}': 3, f'Penalty!C{newp}': 741, f'Penalty!D{newp}': 1, f'Penalty!E{newp}': 9, f'Penalty!F{newp}': 2}, ' '),
+        'an unknown shooter': ({f'Goal!B{new}': 5, f'Goal!D{new}': 1, f'Goal!E{new}': 99, f'Penalty!B{newp}': 3, f'Penalty!C{newp}': 741, f'Penalty!D{newp}': 1, f'Penalty!E{newp}': 9, f'Penalty!F{newp}': 2}, ('Number 99', 'Type the time')),
         'no time': ({f'Goal!B{new}': 3, f'Goal!C{new}': 'x', f'Goal!D{new}': 1, f'Goal!E{new}': 9, f'Penalty!B{newp}': 3, f'Penalty!C{newp}': 'x', f'Penalty!D{newp}': 1, f'Penalty!E{newp}': 9, f'Penalty!F{newp}': 2}, 'Type the time'),
         'no such period': ({f'Goal!B{new}': 6, f'Goal!C{new}': '41:00', f'Goal!D{new}': 1, f'Goal!E{new}': 9, f'Penalty!B{newp}': 6, f'Penalty!C{newp}': '41:00', f'Penalty!D{newp}': 1, f'Penalty!E{newp}': 9, f'Penalty!F{newp}': 2}, 'eriod'),
     }
     for what, (typed, words) in rows.items():
         got, said = game({**typed, 'Goal!I6': 9, 'Penalty!E6': 9})
         expect(what, got, {}, usual)
-        for ref in (f'Goal!M{new}', f'Penalty!I{newp}'):
-            assert words in said.pop(ref), (what, ref)
+        for ref, word in zip((f'Goal!M{new}', f'Penalty!I{newp}'), words if isinstance(words, tuple) else (words, words)):
+            assert word in said.pop(ref), (what, ref)
         assert not said, said
 
     # A team gets another name, and nothing else changes.
-    got, said = game({'Opening!B4': 'Harbour City'})
-    expect('renamed', got, {'Team 1': 'Harbour City', 'Table': lambda v: v.split('\n')[2] == 'North Pier|18|10|1|2|5|58|43|34|'}, usual)
+    for name in ('Harbour City', 2):
+        got, said = game({'Opening!B4': name})
+        expect('renamed', got, {'Team 1': str(name), 'Table': lambda v: v.split('\n')[2] == 'North Pier|18|10|1|2|5|58|43|34|'}, usual)
     # The newest goal and penalty are emptied: the ones before them show.
     got, said = game({f'{tab}!{col}{r}': None for tab, cols, r in (('Goal', 'BCDEFGH', new - 1), ('Penalty', 'BCDEFG', newp - 1)) for col in cols})
     expect('emptied', got, {'Goal scorer': 'Adam Novotny', 'Goal score 1': '2', 'Goal score 2': '2', 'Penalty player': 'Dylan Foss', 'Penalty minutes': '4'})
@@ -733,6 +734,10 @@ def check():
     got, said = game({**one, f'Goal!D{G0}': '=1/0', f'Penalty!D{E0}': '=1/0'})
     for name in ('Goal scorer', 'Goal number', 'Goal time', 'Goal side', 'Goal score 1', 'Penalty player', 'Penalty number', 'Penalty minutes', 'Penalty time'):
         assert broken(got[name]), f'the only row is broken: {name} is {got[name]!r}'
+    # Excel reads "-Smith" as a formula: the name is an error, and nothing about that player goes empty.
+    got, said = game({**one, f'Players!C{P0 + 7}': '=1/0'})
+    for name in ('Goal scorer', 'Goals', 'Goal score 1', 'Periods', 'Starting six 1', 'Stars'):
+        assert broken(got[name]), f'the name of the scorer is broken: {name} is {got[name]!r}'
 
     # The next game: the ranges that Start here names are cells to type in, and emptied they read as the empty workbook.
     empty, said = game(filled=False)
