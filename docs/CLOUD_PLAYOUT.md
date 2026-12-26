@@ -504,7 +504,8 @@ The page:
 - A page opened while one of its own scripts is refused or lost runs none of its code, so nothing
   above can help it. A small script in `output.html` notices that `main.ts` never started: 3 s after
   loading ends, then at growing intervals up to 30 s, it asks for the page and for the scripts the
-  page names now, and reloads once every one of them answers (#4503). A page that is itself refused
+  page names now, and reloads once every one of them answers and the page is ours, not a sign-in
+  page that answers 200 (#4503). A page that is itself refused
   or unreachable when it is opened runs nothing of ours: only the playout program can load it again.
 - A studio page (`/app`) left open across a deploy asks for the old deploy's code
   files when it opens something new, and they answer 404. It reloads itself

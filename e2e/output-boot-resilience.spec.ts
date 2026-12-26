@@ -165,10 +165,11 @@ test('while the network is down the boot never reloads onto an error page', asyn
 // NONE OF THE PAGE'S CODE RUNS when one script of its bundle is refused, so the retry above is not
 // there to help: output.html's own watch reloads it (#4503).
 test('an output opened while one of its scripts is refused comes up by itself once it answers', async ({ page }) => {
+  test.setTimeout(120_000); // the page waits 3, 6, 12 and 24 s between its asks
   await standInBackend(page, PRODUCTION);
   const documents = documentsOf(page);
-  const refused = { page: false, script: true, asked: 0 };
-  const no = (route: Route) => route.fulfill({ status: 403, contentType: 'text/html', body: '<p>Refused</p>' });
+  const refused = { page: false, script: true, asked: 0, by: 403 };
+  const no = (route: Route) => route.fulfill({ status: refused.by, contentType: 'text/html', body: '<p>Refused</p>' });
   await page.route('**/src/output/main.ts*', (route) => (refused.script ? no(route) : route.fallback()));
   await page.route('**/output?production=*', (route) => {
     if (route.request().isNavigationRequest()) return route.fallback();
@@ -185,6 +186,14 @@ test('an output opened while one of its scripts is refused comes up by itself on
   await expect.poll(() => refused.asked, { timeout: 20_000 }).toBeGreaterThan(before);
   expect(documents, 'no reload while the page is refused').toHaveLength(1);
   expect(await coveredPixels(page), 'pixels painted over the key layer').toBe(0);
+
+  // Nor onto a venue's "sign in to WiFi" page, which answers 200.
+  refused.by = 200;
+  const signIn = refused.asked;
+  await expect.poll(() => refused.asked, { timeout: 30_000 }).toBeGreaterThan(signIn);
+  // The next ask comes only after the last answer was judged, and at least 12 s later.
+  await page.waitForTimeout(1_000);
+  expect(documents, 'no reload onto somebody else\'s page').toHaveLength(1);
 
   refused.page = false;
   await expect(page.locator('body')).toHaveAttribute('data-plays', '0', { timeout: 40_000 });

@@ -96,19 +96,21 @@
          stayed empty until somebody reloaded it. So once loading is over and main.ts has not said it
          started, this asks for the page and its scripts, and reloads when every one of them answers.
          Never before: a reload during an outage would put an error page on air (src/output/reload.ts).
-         One file at a time, stopping at the first refusal, so waiting costs a request or two. A page
-         whose scripts all answer and still do not start (an engine too old) reloads ever more rarely. -->
+         One file at a time, stopping at the first refusal: a refused page costs one request each time,
+         a single refused script at most the forty or so files before it. A page whose scripts all
+         answer and still do not start (an engine too old) reloads ever more rarely. -->
     <script>
       (function () {
         var KEY = 'noacg-output-starts';
         var reloads = 0;
-        try { reloads = Number(sessionStorage.getItem(KEY)) || 0; } catch (e) {}
+        // Without storage nothing counts the reloads, so each one waits as long as a fifth would.
+        try { reloads = Number(sessionStorage.getItem(KEY)) || 0; } catch (e) { reloads = 4; }
         window.__outputStarted = function () {
           window.__outputStarted = null;
           try { sessionStorage.removeItem(KEY); } catch (e) {}
         };
         // The text of a file, or null when it is refused, lost, or not answered within 10 s.
-        // 'reload' leaves the good answer in the cache, where the reloaded page finds it.
+        // 'reload' asks the server itself, never a copy kept from before.
         function ask(url) {
           return new Promise(function (resolve) {
             setTimeout(function () { resolve(null); }, 10000);
@@ -117,16 +119,18 @@
               .then(resolve, function () { resolve(null); });
           });
         }
+        // A venue's "sign in to WiFi" page and a login page answer 200 too. Only this page names KEY.
+        function isOutput(html) { return html !== null && html.indexOf(KEY) >= 0; }
         // The page as the server gives it NOW names the scripts: after a deployment the ones this
         // document names are gone for good. Then the page once more, because it is what a reload shows.
         function allServed() {
           return ask(location.href).then(function (html) {
-            if (html === null) return false;
+            if (!isOutput(html)) return false;
             var page = new DOMParser().parseFromString(html, 'text/html');
             var files = [].map.call(page.querySelectorAll('script[type="module"][src], link[rel="modulepreload"]'), function (el) { return el.src || el.href; });
-            return files.concat(location.href).reduce(function (before, url) {
+            return files.reduce(function (before, url) {
               return before.then(function (ok) { return ok && ask(url).then(function (text) { return text !== null; }); });
-            }, Promise.resolve(true));
+            }, Promise.resolve(true)).then(function (ok) { return ok && ask(location.href).then(isOutput); });
           });
         }
         function again(wait) {
