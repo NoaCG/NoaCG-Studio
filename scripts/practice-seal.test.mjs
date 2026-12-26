@@ -313,6 +313,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/model/accountProfile.ts': ACCOUNT,
     'src/model/accountScope.ts': ACCOUNT,
     'src/model/brand.ts': ACCOUNT,
+    'src/model/closingSaves.ts': 'library edits a closing page may not have stored, the same in practice as the library',
     'src/model/docKind.ts': ACCOUNT,
     'src/model/durableStore.ts': ACCOUNT,
     'src/model/folderCollapse.ts': LOOKS,

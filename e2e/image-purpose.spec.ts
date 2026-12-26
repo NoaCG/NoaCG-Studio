@@ -278,6 +278,7 @@ test('a reference is never bundled into the created template', async ({ page }) 
   // it did here once - the assertion passed alone and failed in the parallel run.
   await page.getByTestId('wz-finish-export').click();
   await expect(page.getByTestId('export-window')).toBeVisible();
+  await page.locator('.issue', { hasText: 'SPX export' }).click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Validate & download/ }).click(),

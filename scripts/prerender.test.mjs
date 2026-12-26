@@ -206,6 +206,14 @@ test('a template page shares its own preview, and falls back to the landing shot
   assert.match(bare, /<meta property="og:image" content="https:\/\/noacg\.studio\/landing\/shot-title\.png" \/>/);
 });
 
+test('the picture loader stands before the first picture on the hub and on a template page', () => {
+  const entries = entriesOf([['sb08', 'scoreboard', 'Club Scorebug'], ['sb01', 'scoreboard', 'Score Bug']]);
+  for (const html of [renderTemplatesHub(entries), templatePage(entries[0], entries)]) {
+    const loader = html.indexOf('new IntersectionObserver');
+    assert.ok(loader > 0 && loader < html.indexOf('<img '), 'a picture before it is asked for by the browser');
+  }
+});
+
 test('the hub page is a public page with the marker its list goes in', () => {
   assert.equal(SITE_PAGES['/templates']?.file, 'templates.html');
   assert.equal(readFileSync(new URL('../templates.html', import.meta.url), 'utf8').split(HUB_MARKER).length - 1, 1);

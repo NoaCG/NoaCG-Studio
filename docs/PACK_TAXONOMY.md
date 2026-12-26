@@ -93,6 +93,8 @@ paste the scorer's snapshot into Data → Advanced → score. The reviewed expor
 Duel Cup and Toon Cup are two looks of one six-graphic set for StarCraft II events, both filled
 from the workbook their dialog offers. They are built from `packs/duel-cup` and `packs/toon-cup`
 (`packs/duel-cup/parts/README.md`).
+Squad Cup is an eight-graphic set for Counter-Strike events, built the same way from
+`packs/squad-cup`, with its own workbook.
 Only the covers load during browsing. A production downloads on confirmation.
 These entries do not participate in the type matrix or change the 60 format assignments.
 

@@ -24,11 +24,14 @@
 // TOPICS below, each followed by `- ` bullets (a bullet may wrap onto lines indented two spaces).
 // Each bullet is a short label, a colon and one short sentence: `- Timed cues: Set how long ...`.
 // The pages show the label in bold, so a reader can scan the labels alone.
+// ABOVE THE LIST, A POST: `# <headline>`, a picture, a short paragraph and one link, about the one
+// change a visitor should hear of. The pages show the post, and fold the list under it. A post is the
+// news; the list is the record. An update without one shows its list, as every older one does.
 // A topic with nothing big is left out, not written empty. The three topics are the parts of NoaCG
 // worked on all the time; a reader scans them top to bottom, on this page and on the landing.
 
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -51,6 +54,10 @@ export const MAX_LABEL_WORDS = 4;
 export const MAX_WORDS_AFTER_LABEL = 18;
 /** The plain-writing checks' own cap, for text without a label (the roadmap's bullets). */
 export const MAX_WORDS_PER_BULLET = 30;
+
+/** The post above an update's list: read in one breath, on a phone. */
+export const MAX_HEADLINE_WORDS = 9;
+export const MAX_POST_WORDS = 60;
 
 const UPDATE_FILE = /^(\d{4})-(\d{2})-(\d{2})\.md$/;
 
@@ -143,18 +150,48 @@ export function updateBulletProblems(text) {
   return problems;
 }
 
+/** Why a sentence of a post is not fit to publish: the plain-writing checks without the length of a bullet. */
+const sentenceProblems = (text) => text.split(/(?<=[.?])\s+/).flatMap((sentence) => bulletProblems(sentence));
+
+/** Pure: the post at the top of an update, `# <headline>` to the first `## `, or null when there is none. */
+export function parsePost(text) {
+  const problems = [];
+  const head = String(text).split(/^## /m)[0];
+  const parts = head.split(/\r?\n\s*\r?\n/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (!parts[0]?.startsWith('# ')) return { post: null, problems };
+  const post = { headline: '', picture: null, text: '', link: null };
+  for (const part of parts) {
+    const headline = /^# (.+)$/.exec(part);
+    const picture = /^!\[([^\]]+)\]\((\/[^)\s]+)\)$/.exec(part);
+    const link = /^\[([^\]]+)\]\((\/[^)\s]*|https:\/\/[^)\s]+)\)$/.exec(part);
+    if (headline && !post.headline) post.headline = headline[1];
+    else if (picture && !post.picture) post.picture = { alt: picture[1], src: picture[2] };
+    else if (link && !post.link) post.link = { label: link[1], href: link[2] };
+    else if (/^[#![]/.test(part) || post.text) problems.push(`a post holds one headline, one picture, one paragraph and one link: "${part.slice(0, 40)}"`);
+    else post.text = part;
+  }
+  if (!post.text) problems.push('a post needs its paragraph');
+  if (words(post.headline).length > MAX_HEADLINE_WORDS) problems.push(`the headline is ${words(post.headline).length} words; keep it to ${MAX_HEADLINE_WORDS} or fewer`);
+  if (words(post.text).length > MAX_POST_WORDS) problems.push(`the post is ${words(post.text).length} words; keep it to ${MAX_POST_WORDS} or fewer`);
+  for (const p of [...sentenceProblems(post.headline), ...sentenceProblems(post.text)]) problems.push(`the post: ${p}`);
+  return { post, problems };
+}
+
 /**
  * Pure: parse one update's text into its topics, and say why it is not fit to publish.
  * `problems` is empty when it is.
  */
 export function parseUpdate(text) {
   const topics = [];
-  const problems = [];
+  const { post, problems } = parsePost(text);
   let current = null;
   let bullet = null;
+  let inPost = post !== null;
   const lines = String(text).split(/\r?\n/);
   lines.forEach((raw, i) => {
     const line = raw.trimEnd();
+    if (inPost && !line.startsWith('## ')) return;
+    inPost = false;
     const at = `line ${i + 1}`;
     if (line.trim() === '') {
       bullet = null;
@@ -207,7 +244,7 @@ export function parseUpdate(text) {
     }
   }
   if (total > MAX_BULLETS_PER_UPDATE) problems.push(`the update has ${total} bullets; keep the ${MAX_BULLETS_PER_UPDATE} biggest`);
-  return { topics, problems };
+  return { post, topics, problems };
 }
 
 /** The date an update file is named for, or null when the name is not `YYYY-MM-DD.md` of a real day. */
@@ -226,6 +263,14 @@ export function loadUpdates(dir = NOTES_DIR) {
     if (!/^\d/.test(name)) continue;
     const date = dateOfFile(name);
     const parsed = date ? parseUpdate(readFileSync(path.join(dir, name), 'utf8')) : { topics: [], problems: [] };
+    const src = parsed.post?.picture?.src;
+    if (src) {
+      const file = path.join(ROOT, 'public', src);
+      // A PNG states its size in its first bytes. The page needs it to keep the picture's place while it loads.
+      const png = existsSync(file) ? readFileSync(file) : null;
+      if (png?.toString('latin1', 1, 4) === 'PNG') Object.assign(parsed.post.picture, { width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
+      else parsed.problems.push(`its picture ${src} is not a PNG in public/`);
+    }
     if (!date) parsed.problems.push('name an update YYYY-MM-DD.md, after a real day');
     updates.push({ file: name, date, ...parsed });
   }
@@ -273,25 +318,46 @@ function refuseUnfit(updates) {
   if (problems.length > 0) throw new Error(`whats-new: not fit to publish:\n  - ${problems.join('\n  - ')}`);
 }
 
+const bodyHtml = (u, level) => {
+  const list = renderTopicsHtml(topicsOf(u), { level });
+  if (!u.post) return list;
+  return `${renderPostHtml(u.post)}\n        <details class="up-all">\n          <summary>Everything in this update</summary>\n${list}\n        </details>`;
+};
+
+/** A post: its picture, its paragraph and its link. The headline is the caller's, because its level is. */
+function renderPostHtml({ picture, text, link }) {
+  return [
+    picture && `        <img class="up-picture" src="${escapeHtml(picture.src)}" alt="${escapeHtml(picture.alt)}"${picture.width ? ` width="${picture.width}" height="${picture.height}"` : ''} loading="lazy" />`,
+    `        <p class="up-text">${escapeHtml(text)}</p>`,
+    link && `        <p class="up-link"><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)} <span aria-hidden="true">&rarr;</span></a></p>`,
+  ].filter(Boolean).join('\n');
+}
+
 /** The page's list of updates as HTML, newest first. Throws when any update is not fit to publish,
  *  so the page cannot be built from one. */
 export function renderUpdatesHtml(updates = loadUpdates()) {
   refuseUnfit(updates);
+  const when = (u) => `<time datetime="${u.date}">${longDate(u.date)}</time>`;
   return updates
     .map((u) =>
       `      <article class="up-row wn-update" id="${u.date}">\n` +
-      `        <h2 class="up-when"><time datetime="${u.date}">${longDate(u.date)}</time></h2>\n` +
-      `${renderTopicsHtml(topicsOf(u))}\n      </article>`)
+      (u.post
+        ? `        <p class="up-when">${when(u)}</p>\n        <div class="up-post">\n        <h2>${escapeHtml(u.post.headline)}</h2>\n${bodyHtml(u, 3)}\n        </div>`
+        : `        <h2 class="up-when">${when(u)}</h2>\n${bodyHtml(u, 3)}`) +
+      '\n      </article>')
     .join('\n');
 }
 
-/** The landing's What's new: the newest update alone, under its date. Refuses the same way. */
+/** The landing's What's new: the newest update alone, under its date: its post, or its list when it
+ *  has none. Refuses the same way. */
 export function renderLatestHtml(updates = loadUpdates()) {
   refuseUnfit(updates);
   const u = updates[0];
   return `        <div class="up-label">\n          <h3>Latest update</h3>\n` +
     `          <p class="up-when"><time datetime="${u.date}">${longDate(u.date)}</time></p>\n        </div>\n` +
-    renderTopicsHtml(topicsOf(u), { level: 4 });
+    (u.post
+      ? `        <div class="up-post">\n        <h4>${escapeHtml(u.post.headline)}</h4>\n${renderPostHtml(u.post)}\n        </div>`
+      : renderTopicsHtml(topicsOf(u), { level: 4 }));
 }
 
 // ── The draft ─────────────────────────────────────────────────────────────────────────────────

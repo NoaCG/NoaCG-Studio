@@ -1,28 +1,29 @@
 // covers: src/components/wizard/steps/{KitPicker,ReadyProduction}.tsx
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
-// Duel Cup and Toon Cup (packs/duel-cup): two looks of one set, and the one workbook that fills both.
-test('Toon Cup is found, created and filled from the workbook its card offers', async ({ page }, testInfo) => {
+// The ready event sets and the workbooks that fill them: Duel Cup and Toon Cup (packs/duel-cup) are
+// two looks of one set, Squad Cup (packs/squad-cup) has its own.
+
+/** Find the set, check its card, and create it. Gives the filled example its dialog offers. */
+async function create(page: Page, search: string, cards: string[], id: string, note: string, cues: number, file: string) {
   await page.goto('/app');
   await page.locator('[data-entry="template"]').click();
   await page.locator('[data-build-mode="kit"]').click();
-  await page.locator('.wz-browse-search').fill('StarCraft tournament');
-  for (const name of ['Duel Cup', 'Toon Cup']) {
+  await page.locator('.wz-browse-search').fill(search);
+  for (const name of cards) {
     await expect(page.getByRole('button', { name: new RegExp(name + ' ') }).first().locator('img')).toHaveJSProperty('naturalWidth', 544);
   }
-  await page.getByRole('button', { name: /^Toon Cup/ }).click();
-  const dialog = page.getByTestId('create-toon-cup');
-  await expect(dialog).toContainText('Not connected to or endorsed by Blizzard Entertainment.');
+  await page.getByRole('button', { name: new RegExp('^' + cards[cards.length - 1]) }).click();
+  const dialog = page.getByTestId(`create-${id}`);
+  await expect(dialog).toContainText(note);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     dialog.getByRole('link', { name: 'filled example' }).click(),
   ]);
-  const file = testInfo.outputPath(download.suggestedFilename());
   await download.saveAs(file);
-  await page.getByTestId('create-toon-cup-go').click();
-  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(6, { timeout: 20_000 });
-
+  await page.getByTestId(`create-${id}-go`).click();
+  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(cues, { timeout: 20_000 });
   // The file window cannot be driven, so a picked handle answers with the downloaded workbook.
   await page.evaluate((body) => {
     const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
@@ -33,20 +34,45 @@ test('Toon Cup is found, created and filled from the workbook its card offers', 
     };
     (window as unknown as Record<string, unknown>).showOpenFilePicker = async () => [handle];
   }, readFileSync(file).toString('base64'));
+}
+
+/** Connect the selected graphic to the workbook: every one of its fields finds its row. */
+async function connect(page: Page, fields: number) {
+  await page.getByTestId('cue-connect').click();
+  const menu = page.getByTestId('cue-connect-menu');
+  await menu.getByTestId('cue-connect-file-pick').click();
+  await menu.getByTestId('cue-connect-sheet').selectOption('NoaCG');
+  await expect(menu).toContainText(`${fields} connected`);
+  await menu.getByTestId('cue-connect-confirm').click();
+  await expect(menu).toHaveCount(0);
+}
+
+test('Toon Cup is found, created and filled from the workbook its card offers', async ({ page }, testInfo) => {
+  await create(page, 'StarCraft tournament', ['Duel Cup', 'Toon Cup'], 'toon-cup', 'Not connected to or endorsed by Blizzard Entertainment.', 6, testInfo.outputPath('cup.xlsx'));
   const preview = page.frameLocator('iframe[title="Cue preview"]');
   await page.getByTestId('select-cue').filter({ hasText: 'Groups' }).click();
   // The graphic's own sample has two groups; the workbook's third shows that its rows arrived.
   await expect(preview.locator('#f1')).not.toContainText('Juniper');
   // Its title names the columns, so a list typed by hand is a table.
   await expect(page.getByRole('columnheader', { name: 'Matches won' })).toBeVisible();
-  await page.getByTestId('cue-connect').click();
-  const menu = page.getByTestId('cue-connect-menu');
-  await menu.getByTestId('cue-connect-file-pick').click();
-  await menu.getByTestId('cue-connect-sheet').selectOption('NoaCG');
-  await expect(menu).toContainText('2 connected');
-  await menu.getByTestId('cue-connect-confirm').click();
+  await connect(page, 2);
   await expect(preview.locator('#f1')).toContainText('Juniper');
 
   await page.getByTestId('verb-take').click();
   await expect(page.frameLocator('[data-testid="program-stage"] iframe[title="Groups"]').locator('.player')).toHaveCount(12);
+});
+
+test('Squad Cup is found, created and every graphic is filled from the workbook its card offers', async ({ page }, testInfo) => {
+  await create(page, 'Counter-Strike', ['Squad Cup'], 'squad-cup', 'Not connected to or endorsed by Valve.', 8, testInfo.outputPath('squad.xlsx'));
+  const cues: [string, number][] = [['Opening', 8], ['Schedule', 2], ['Casters', 4], ['Line-ups', 7], ['Player of the match', 7], ['Bracket', 2], ['Champion', 6], ['Match on now', 7]];
+  for (const [cue, fields] of cues) {
+    await page.getByTestId('select-cue').filter({ hasText: cue }).first().click();
+    await connect(page, fields);
+  }
+  await page.getByTestId('verb-take').click();
+  await page.getByTestId('verb-next').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Match"]');
+  await expect(air.locator('.card')).toHaveCount(7);
+  await expect(air.locator('#scoreA')).toHaveText('1');
+  await expect(air.locator('#scoreA')).toBeVisible();
 });

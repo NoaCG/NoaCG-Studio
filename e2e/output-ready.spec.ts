@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // THE OUTPUT'S OWN READY ANSWER (Phase 6 Step 3, docs/work-specs/playout-ready/spec.md AC-1 to
 // AC-3): the real /output shell with its real boot, stage and graphic documents; only the backend is
 // stood in for, as in output-boot-resilience.spec.ts. What the operator pages make of the answer is
@@ -6,12 +5,9 @@
 // covers: src/output/main.ts, src/output/stage.ts, src/preview/composeDocument.ts, src/control/readiness.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 
 const BACKEND = 'https://ready.supabase.test';
-const CONFIG_MODULE = `
-export function loadBackendConfig() { return { url: ${JSON.stringify(BACKEND)}, anonKey: 'anon-test-key' }; }
-export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-`;
 const RESOLUTION = { width: 1920, height: 1080, label: '1080p' };
 const CORS = {
   'access-control-allow-origin': '*',
@@ -53,7 +49,7 @@ function production(over: Record<string, unknown> = {}) {
 
 /** Answer the stand-in backend: the resolve returns `row`, the tail nothing. */
 async function standInBackend(page: Page, row: unknown): Promise<void> {
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });

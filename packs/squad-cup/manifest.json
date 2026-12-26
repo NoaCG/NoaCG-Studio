@@ -1,0 +1,26 @@
+{
+  "name": "Squad Cup",
+  "description": "Around the games of your own Counter-Strike event: opening, schedule, line-ups, map picks and results, bracket, player of the match, casters and champion. One sheet fills all eight.",
+  "assemble": "parts/assemble.mjs",
+  "graphics": [
+    { "slug": "opening", "name": "Opening", "type": "starting-soon", "layer": 5 },
+    { "slug": "schedule", "name": "Schedule", "type": "infographic", "layer": 5 },
+    { "slug": "lineups", "name": "Line-ups", "type": "matchup", "layer": 5 },
+    { "slug": "match", "name": "Match", "type": "matchup", "layer": 5 },
+    { "slug": "bracket", "name": "Bracket", "type": "infographic", "layer": 5 },
+    { "slug": "champion", "name": "Champion", "type": "infographic", "layer": 5 },
+    { "slug": "player", "name": "Player of the match", "type": "infographic", "layer": 14 },
+    { "slug": "casters", "name": "Casters", "type": "lower-third", "layer": 15 }
+  ],
+  "cues": [
+    { "graphic": "Opening", "label": "Opening or break" },
+    { "graphic": "Schedule", "label": "Schedule" },
+    { "graphic": "Casters", "label": "Casters" },
+    { "graphic": "Line-ups", "label": "Line-ups" },
+    { "graphic": "Match", "label": "Match on now", "note": "Next shows the maps." },
+    { "graphic": "Player of the match", "label": "Player of the match" },
+    { "graphic": "Bracket", "label": "Bracket" },
+    { "graphic": "Champion", "label": "Champion" }
+  ],
+  "publish": ["squad-sheet-empty.xlsx", "squad-sheet-example.xlsx", "HOW-TO.md"]
+}

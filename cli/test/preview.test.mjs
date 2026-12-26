@@ -70,7 +70,8 @@ function stop() { document.body.setAttribute('data-state', 'off'); }
 `;
 const PANEL = `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><title>Mini strap · control panel</title></head><body>
-<input id="name" value="Anna"><button id="update">Update</button><button id="play">Play</button><button id="stop">Stop</button>
+<label><input type="checkbox" id="live" checked> live</label><span class="staged-chip" style="display:none">staged</span>
+<input id="name" value="Anna"><div class="actions"><button id="play">Play</button><button id="stop">Stop</button><button id="update" title="Push the values">Update</button><button id="next">Next</button></div>
 <script>
 var ch = new BroadcastChannel('spx-control-mini');
 var onAir = false;
@@ -876,7 +877,11 @@ test('the graphic is served with the preview\'s own lines, and the file on disk 
   assert.ok(served.includes(JSON.stringify(running.url.replace(/\/$/, ''))), 'and only for this preview\'s page');
   assert.ok(served.indexOf('noacgPreview') < served.indexOf('</body>'), 'inside the document');
   assert.equal(await fs.readFile(path.join(dir, 'mini.html'), 'utf8'), GRAPHIC);
-  assert.equal(await (await fetch(`${running.contentUrl}controlpanel.html`)).text(), PANEL, 'the panel is served as it is');
+  const panel = await (await fetch(`${running.contentUrl}controlpanel.html`)).text();
+  const script = panel.indexOf('<script>(function panelClient');
+  assert.ok(script > 0, 'the served panel listens for the preview');
+  assert.equal(panel.slice(0, script) + panel.slice(panel.indexOf('</script>', script) + '</script>\n'.length), PANEL, 'and is otherwise the panel as it is');
+  assert.equal(await fs.readFile(path.join(dir, 'controlpanel.html'), 'utf8'), PANEL);
 });
 
 // ── Status (AC-4) ─────────────────────────────────────────────────────────────
@@ -1083,6 +1088,90 @@ test('in a browser: the panel plays the graphic, and an edit shows without losin
     await running.close();
     await page.locator('#lost').waitFor({ state: 'visible', timeout: 8000 });
     assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION_REFUSED|ERR_INCOMPLETE_CHUNKED|ERR_FAILED|Content Security Policy|CORS policy|403/.test(e)), [], 'nothing failed in the console');
+  } finally {
+    await page.close();
+  }
+});
+
+test('in a browser: Tune plays the graphic, and a button with nothing to do looks idle', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  // What a graphic from NoaCG says of its own steps (src/blocks/animationRuntime.ts).
+  const machine = (path) => `
+function revealNextStep() { return null; }
+// next(): SPX Continue
+function next() {
+  return (typeof revealNextStep === 'function') ? revealNextStep() : null;
+}
+var noacgMachine = { groups: [{ id: 'main', initial: 'off', defaultPath: ${JSON.stringify(path)}, transitions: [{ from: 'off', to: 'enter', trigger: 'lifecycle', event: 'play' }] }] };
+`;
+  const dir = await writePackage();
+  const script = path.join(dir, 'js', 'template.js');
+  await fs.writeFile(script, JS + machine(['enter', 'out']));
+  const running = await preview(dir);
+  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const errors = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  try {
+    await page.goto(running.url);
+    const graphic = page.frameLocator('#graphic');
+    const panel = page.frameLocator('#panel');
+    const dimmed = (id) => panel.locator(id).evaluate((el) => getComputedStyle(el).opacity !== '1');
+
+    // Every background is inside even a slim pane.
+    for (const button of await page.locator('[data-ground]').all()) {
+      const box = await button.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= 420, `a background button ends at ${box.x + box.width}`);
+    }
+
+    // One step: Next goes nowhere. An edit that gives the graphic a second step brings it back.
+    await until(() => panel.locator('#next').isDisabled(), 'Next looks usable on a graphic with one step');
+    assert.equal(await panel.locator('#play').isDisabled(), false);
+    await fs.writeFile(script, JS + machine(['enter', 'more', 'out']));
+    await until(async () => !(await panel.locator('#next').isDisabled()), 'Next stayed off on a graphic with two steps');
+    // A next() of the graphic's own may do anything, so its button stays.
+    await fs.writeFile(script, JS + machine(['enter', 'out']));
+    await until(() => panel.locator('#next').isDisabled(), 'Next did not go idle again');
+    await fs.writeFile(script, `${JS + machine(['enter', 'out'])}\nfunction next() { update({ f0: 'Next' }); }\n`);
+    await until(async () => !(await panel.locator('#next').isDisabled()), 'a graphic with its own next() lost its button');
+
+    // Live: Update has nothing to send, until live is off or the panel holds an edit back.
+    assert.equal(await dimmed('#update'), true);
+    assert.equal(await panel.locator('#update').isDisabled(), false, 'and it can still be pressed');
+    await panel.locator('#live').uncheck();
+    await until(async () => !(await dimmed('#update')), 'Update is idle with live off');
+    assert.equal(await panel.locator('#update').getAttribute('title'), 'Push the values', 'with its own title back');
+    await panel.locator('#live').check();
+    await until(() => dimmed('#update'), 'Update is not idle with live on');
+    await panel.locator('.staged-chip').evaluate((el) => (el.style.display = 'inline'));
+    await until(async () => !(await dimmed('#update')), 'Update is idle while an edit waits');
+
+    // Play from Tune is the panel's own Play: the typed name goes with it, and it outlasts a reload.
+    await panel.locator('#name').fill('Tuned');
+    await page.locator('[data-tab="tune"]').click();
+    await page.locator('[data-press="play"]:not(:disabled)').click();
+    await graphic.locator('body[data-state="on"]').waitFor();
+    assert.equal(await graphic.locator('#f0').textContent(), 'Tuned');
+    await fs.writeFile(path.join(dir, 'css', 'template.css'), `${CSS}\n.graphic { letter-spacing: 7px; }\n`);
+    await until(() => graphic.locator('.graphic').evaluate((el) => getComputedStyle(el).letterSpacing === '7px'), 'the edit did not show');
+    await graphic.locator('body[data-state="on"]').waitFor();
+    await page.locator('[data-press="stop"]').click();
+    await graphic.locator('body[data-state="off"]').waitFor();
+
+    // What a click is for is said until something is selected.
+    assert.equal(await page.locator('#point').isVisible(), true);
+    await page.locator('[data-press="play"]').click();
+    await graphic.locator('#f0').click();
+    await page.locator('#selected').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#point').isVisible(), false);
+    await page.locator('#selected').click();
+    await page.locator('#point').waitFor({ state: 'visible' });
+    assert.deepEqual(errors, [], 'nothing failed in the console');
   } finally {
     await page.close();
   }

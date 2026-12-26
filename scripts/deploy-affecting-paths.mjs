@@ -74,6 +74,7 @@ export const DEPLOYED_BRIDGE_FILES = new Set([
   'cli/src/playout/adapters/vmixLogic.ts',
   'cli/src/playout/amcpText.ts',
   'cli/src/playout/companionRequest.ts',
+  'cli/src/playout/obsScene.ts',
   'cli/src/playout/cueAnswers.ts',
   'cli/src/playout/httpCueMessage.ts',
   'cli/src/playout/info.ts',

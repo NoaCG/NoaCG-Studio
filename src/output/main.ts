@@ -2400,4 +2400,6 @@ async function boot(): Promise<void> {
   });
 }
 
+// This code runs, so output.html stops watching for a page whose scripts were refused.
+(window as unknown as { __outputStarted?: (() => void) | null }).__outputStarted?.();
 void boot();

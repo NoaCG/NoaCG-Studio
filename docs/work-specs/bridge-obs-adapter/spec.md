@@ -93,7 +93,7 @@ means b is sent after a's answer. `600` is ResourceNotFound, `602` InvalidResour
 
 | Verb | Requests |
 |---|---|
-| connect | WebSocket `ws://127.0.0.1:<server_port>`; `Hello` (op 0); `Identify` (op 1) with `rpcVersion` 1, `authentication` = base64(sha256(base64(sha256(password + salt)) + challenge)) when Hello carries `authentication`, `eventSubscriptions` 3 (General, Config); `Identified` (op 2) |
+| connect | WebSocket `ws://127.0.0.1:<server_port>`; `Hello` (op 0); `Identify` (op 1) with `rpcVersion` 1, `authentication` = base64(sha256(base64(sha256(password + salt)) + challenge)) when Hello carries `authentication`, `eventSubscriptions` 19 (General, Config, Transitions); `Identified` (op 2) |
 | status | `GetVersion` → `GetVideoSettings` (`baseWidth`, `baseHeight`) → `GetSceneList` (program, preview, scenes) |
 | every slot verb, first | `GetSceneList`: a scene that is not there is `not-found` naming it, and nothing more is sent |
 | take url (Put on air) | `GetVideoSettings` → `GetInputSettings {inputName: source}`. On 600: `CreateInput {sceneName, inputName, inputKind: 'browser_source', inputSettings: {url, width: baseWidth, height: baseHeight, shutdown: false, restart_when_active: false}, sceneItemEnabled: true}` and done. Another kind of input, or 602 (a scene holds the name): refused, nothing more sent. If its `url` differs (or it is a local file): `SetInputSettings {inputName, inputSettings: {is_local_file: false, url, width, height}}`. Then `GetSceneItemId {sceneName, sourceName}`; on 600 `CreateSceneItem {sceneName, sourceName, sceneItemEnabled: true}`, else `SetSceneItemEnabled {…, sceneItemEnabled: true}` |
@@ -140,8 +140,8 @@ overlay's entrance follows (`OBS_ON_A_REAL_HOST.md` §10), and `noacg` is the on
 
 Never sent by the adapter: `SetCurrentProgramScene`, `SetCurrentPreviewScene`, any transition,
 scene collection, profile, output (stream, record) or obs-websocket settings request, and
-`PressInputPropertiesButton refreshnocache`. NoaCG never changes what OBS has on program; the
-operator cuts scenes.
+`PressInputPropertiesButton refreshnocache`. No verb changes what OBS has on program. Since 2026-12-26 one
+thing beside the verbs does, for a cue made for it: `docs/work-specs/obs-scene-cues/spec.md`.
 
 ### The page side: the `noacg` event
 

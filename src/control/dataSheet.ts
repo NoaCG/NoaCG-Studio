@@ -4,7 +4,7 @@
 // production does with it.
 
 import { fieldDescriptors } from './controlModel';
-import { dataSheetRows, graphicListFormat, scalarFields, starterRows } from './contentFormats';
+import { dataSheetRows, graphicListFormat, numberCells, scalarFields, starterRows } from './contentFormats';
 import { readSheetFile, type SheetFile } from './quizSheet';
 import { fieldValue, listLeaves, offeredValues, parseSheetLink, readSheet, sheetContent, sheetShapeFor, SHEET_TIMEOUT_MS, type Cell, type NoValueCell, type SheetShape } from './sheetSource';
 import { xlsxFile } from './xlsxFile';
@@ -23,6 +23,8 @@ export interface SheetFollows {
 export interface GraphicDataSheet {
   shape: SheetShape;
   rows: string[][];
+  /** The cells of fields of whole numbers (./xlsxFile.ts). */
+  numbers: ReadonlySet<string>;
   follows: SheetFollows[];
   /** The titles of the fields the sheet does not carry: a picture, what stands beside a list, or a
    *  title that two fields have. */
@@ -48,16 +50,20 @@ export function graphicDataSheet(template: SpxTemplate): GraphicDataSheet {
   const values = Object.fromEntries(template.fields.map((f) => [f.field, f.value ?? '']));
   const format = graphicListFormat(graphic);
   const rows = format ? starterRows(format, values) : dataSheetRows(scalarFields(graphic, fields), values);
+  const numbers = format ? new Set<string>() : numberCells(scalarFields(graphic, fields));
   const shape = sheetShapeFor(graphic, rows, fields);
   const label = (key: string) => fields.find((d) => d.key === key)?.label ?? key;
   // A list with nothing in it yet offers nothing to match, so its fields are named by its shape.
   const follows = shape === 'values'
     ? match(template, rows).mapping.flatMap((m) => (m.path ? [{ field: m.fieldId, label: m.label, leaf: m.path.slice(PREFIX.length) }] : []))
     : listLeaves(shape, graphic).flatMap((l) => (l.field && fields.some((d) => d.key === l.field) ? [{ field: l.field, label: label(l.field), leaf: l.leaf }] : []));
-  return { shape, rows, follows, left: fields.filter((d) => !follows.some((f) => f.field === d.key)).map((d) => d.label) };
+  return { shape, rows, numbers, follows, left: fields.filter((d) => !follows.some((f) => f.field === d.key)).map((d) => d.label) };
 }
 
-export const graphicDataSheetFile = (template: SpxTemplate): Promise<Uint8Array> => xlsxFile(graphicDataSheet(template).rows);
+export const graphicDataSheetFile = (template: SpxTemplate): Promise<Uint8Array> => {
+  const { rows, numbers } = graphicDataSheet(template);
+  return xlsxFile(rows, numbers);
+};
 
 export interface CheckedField extends SheetFollows {
   /** What the field would show, or null when it would keep what it has. */

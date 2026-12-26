@@ -110,7 +110,7 @@ test('import round-trip: an exported Starter zip re-imports as the same code', a
     const t = useTemplateStore.getState().template;
     return { css: t.css, js: t.js, resolution: t.resolution, fps: t.fps };
   });
-  await openExportWindow(page);
+  await openExportWindow(page, 'SPX export');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Validate & download/ }).click(),

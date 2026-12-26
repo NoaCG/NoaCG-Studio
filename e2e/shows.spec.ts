@@ -36,12 +36,14 @@ test('a show collects graphics in rundown order and exports one aggregated panel
   await expect(cueRows.nth(1)).toContainText('Arena Quiz');
   await expect(cueRows.nth(1).getByTestId('cue-layer')).toHaveText('G21');
 
-  // Export: the target picker (SPX is the remembered default), one folder per graphic + the
+  // Export: the target picker (it opens on OBS, with SPX right under it), one folder per graphic + the
   // aggregated show panel. Export is in the header's Setup menu.
   await page.getByTestId('production-setup').click();
   await page.getByTestId('export-production').click();
   await expect(page.getByTestId('production-export-dialog')).toBeVisible();
-  await expect(page.getByTestId('prod-target-spx')).toBeChecked();
+  await expect(page.getByTestId('prod-target-html-overlay')).toBeChecked();
+  await expect(page.locator('[data-testid^="prod-target-"]').nth(1)).toHaveAttribute('data-testid', 'prod-target-spx');
+  await page.getByTestId('prod-target-spx').check();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByTestId('prod-export-download').click(),
@@ -672,9 +674,11 @@ test('a rundown export ships the production\'s copy, and a library edit only aft
   });
 
   // The export lives on the production page.
-  const exportedCss = async () => {
+  const exportedCss = async (opensOn: string) => {
     await page.getByTestId('production-setup').click();
     await page.getByTestId('export-production').click();
+    await expect(page.getByTestId(`prod-target-${opensOn}`)).toBeChecked();
+    await page.getByTestId('prod-target-spx').check();
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByTestId('prod-export-download').click(),
@@ -687,11 +691,12 @@ test('a rundown export ships the production\'s copy, and a library edit only aft
   };
   // The production's copy is the only truth (live-publishing W2, designs/G1.md R1): the export
   // ships what the monitors show, and the library edit waits for Update.
-  expect(await exportedCss()).not.toContain('EDITED-AFTER-ADD');
+  expect(await exportedCss('html-overlay')).not.toContain('EDITED-AFTER-ADD');
   await expect(page.getByTestId('newer-design')).toContainText('Newer design in library', { timeout: 15_000 });
   await page.getByTestId('design-update').click();
   await expect(page.getByTestId('newer-design')).toHaveCount(0, { timeout: 15_000 });
-  expect(await exportedCss()).toContain('EDITED-AFTER-ADD');
+  // The target somebody chose is the one the picker opens on from then on.
+  expect(await exportedCss('spx')).toContain('EDITED-AFTER-ADD');
 });
 
 test('Home lists productions and the production page exports the package', async ({ page }) => {
@@ -715,7 +720,7 @@ test('Home lists productions and the production page exports the package', async
     page.waitForEvent('download'),
     page.getByTestId('prod-export-download').click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(/production\.zip$/);
+  expect(download.suggestedFilename()).toMatch(/_production_html-overlay\.zip$/);
   await page.getByTestId('production-export-dialog').locator('.gallery-close').click();
   await expect(page.getByTestId('production-export-dialog')).toBeHidden();
 

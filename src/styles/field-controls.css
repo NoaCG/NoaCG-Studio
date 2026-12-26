@@ -90,5 +90,15 @@
 
 /* A list box as a table (components/fields/ListTable.tsx) takes the width of the editor. */
 .ctl-list-field, .pd-field-with-fill:has(> .ctl-list-field) { grid-column: 1 / -1; max-width: 960px; }
-.ctl-list td:last-child { width: 24px; padding: 0; }
+.ctl-list td:last-child { width: 1px; padding: 0; white-space: nowrap; }
+.ctl-list input[type='text'] { min-width: 100%; }
+.ctl-list th { vertical-align: bottom; }
+.ctl-list th button { padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; white-space: normal; }
+.ctl-list th button:hover { color: var(--text); }
+.ctl-list th[aria-sort] button::after { content: ' ↓' / ''; }
+.ctl-list th[aria-sort='ascending'] button::after { content: ' ↑' / ''; }
+.ctl-list-order { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 6px; }
+.ctl-list-order label { display: flex; align-items: center; gap: 6px; margin: 0; }
+.ctl-list-order input { width: auto; }
+.ctl-list-order [role='status'] { color: var(--accent); font-size: 12px; }
 .ctl-list .ctl-list-end button { padding: 2px 6px; background: none; border: 0; color: var(--text-dim); }

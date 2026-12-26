@@ -1,5 +1,5 @@
-// The few lines the preview adds to the graphic's page as it SERVES it. The file on disk is never
-// touched, and nothing here reaches a saved or exported graphic.
+// The few lines the preview adds to the graphic's page, and to its control panel, as it SERVES
+// them. The files on disk are never touched, and nothing here reaches a saved or exported graphic.
 //
 // The preview page and the graphic are two origins on purpose (./server.ts), so the page cannot
 // reach into the frame. These lines are the graphic's side of the conversation:
@@ -12,6 +12,9 @@
 //
 // It reads the graphic and never changes it: the outline is two boxes of its own laid over the
 // page, and no function of the graphic is wrapped or replaced.
+//
+// The panel's side is smaller (`panelClient`): it lets the page press the panel's own Play and
+// Stop, and shows as idle the two buttons that have nothing to do in a preview.
 
 /** What a click selected, as the agent reads it. */
 export interface Selected {
@@ -47,9 +50,10 @@ export interface Seen {
 function frameClient(pageOrigin: string): void {
   interface Runtime {
     NOACG_ANIM?: { speed?: number };
-    SPXGCTemplateDefinition?: { DataFields?: Array<{ field?: string; title?: string }> };
+    next?: unknown;
+    SPXGCTemplateDefinition?: { steps?: string | number; DataFields?: Array<{ field?: string; title?: string }> };
     noacgMachineState?: () => { groups?: Record<string, string> };
-    noacgMachine?: { groups?: Array<{ id: string; initial: string }> };
+    noacgMachine?: { groups?: Array<{ id: string; initial: string; defaultPath?: string[]; transitions?: Array<{ from: string; to: string; trigger: string; event?: string }> }> };
   }
   const runtime = window as unknown as Runtime;
   const root = document.documentElement;
@@ -151,6 +155,17 @@ function frameClient(pageOrigin: string): void {
     return { onAir, state, fields };
   };
 
+  /** Has Next anywhere to go? "No" only when the graphic's own machine answers it: `next()` does
+   *  nothing but walk the default path, which holds one step and the exit, and no arrow of the
+   *  graphic's leaves on a Next. Anything this cannot read keeps its Next. */
+  const hasNext = (): boolean => {
+    const main = runtime.noacgMachine?.groups?.[0];
+    const path = main?.defaultPath;
+    if (!main || !path || path.length > 2 || Number(runtime.SPXGCTemplateDefinition?.steps) > 1) return true;
+    if (!/^function next\(\)\s*\{\s*return \(typeof revealNextStep === 'function'\) \? revealNextStep\(\) : null;\s*\}$/.test(String(runtime.next))) return true;
+    return (main.transitions ?? []).some((t) => t.trigger === 'operator' && (t.event === 'next' || (t.from === path[0] && t.to === path[1])));
+  };
+
   // ── Telling the page: at once on a click, and whenever what is shown changes ──
   // Nothing is said until the page has answered the first hello: it holds the selection made
   // before this reload, and saying "nothing selected" first would lose it.
@@ -170,7 +185,7 @@ function frameClient(pageOrigin: string): void {
     const key = JSON.stringify(seen);
     if (key === last && !acted) return;
     last = key;
-    toPage({ seen, acted, clicked });
+    toPage({ seen, acted, clicked, next: hasNext() });
     acted = false;
   };
 
@@ -242,9 +257,64 @@ function frameClient(pageOrigin: string): void {
   toPage({ ready: true });
 }
 
+/** Runs in the control panel's frame. Sent as its own source text, like the one above. */
+function panelClient(pageOrigin: string): void {
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.actions button'));
+  const named = (word: string) => buttons.find((b) => (b.textContent ?? '').trim().endsWith(word));
+  const [play, stop, update, next] = ['Play', 'Stop', 'Update', 'Next'].map(named);
+  const live = document.getElementById('live') as HTMLInputElement | null;
+  const staged = document.querySelector<HTMLElement>('.staged-chip');
+  let hasNext = true;
+  /** Nothing is changed until the page says something: another host of this frame may not want it. */
+  let paired = false;
+  const idle = (button: HTMLButtonElement | undefined, why: string) => {
+    if (!button) return;
+    if (button.dataset.title === undefined) button.dataset.title = button.title;
+    button.style.opacity = why ? '.4' : '';
+    button.title = why || button.dataset.title;
+  };
+  const paint = () => {
+    if (!paired) return;
+    // With live on, a value goes to the graphic as it is typed, except while the panel says some
+    // are staged. Shown as idle and still pressable: a press only sends the same values again.
+    if (live && staged) idle(update, live.checked && staged.style.display === 'none' ? 'Live is on: values are sent as you type' : '');
+    idle(next, hasNext ? '' : 'This graphic has one step');
+    if (next) next.disabled = !hasNext;
+  };
+  live?.addEventListener('change', paint);
+  if (staged) new MutationObserver(paint).observe(staged, { attributes: true, attributeFilter: ['style'] });
+  window.addEventListener('message', (event) => {
+    if (event.origin !== pageOrigin || event.source !== window.parent) return;
+    const message = event.data as { noacgPreview?: number; press?: string; next?: boolean } | null;
+    if (!message || message.noacgPreview !== 1) return;
+    // The panel's own button, so what it remembers of the graphic is what happened.
+    if (message.press === 'play') play?.click();
+    if (message.press === 'stop') stop?.click();
+    if (typeof message.next === 'boolean') {
+      paired = true;
+      hasNext = message.next;
+    }
+    paint();
+  });
+  // Said a few times until the page answers: its script may have started after this one. Not for
+  // ever: another host of this frame may never answer.
+  let tries = 20;
+  const hello = () => {
+    if (paired || tries-- <= 0) return clearInterval(again);
+    window.parent.postMessage({ noacgPreview: 1, panel: Boolean(play && stop) }, pageOrigin);
+  };
+  const again = setInterval(hello, 250);
+  hello();
+}
+
 /** The graphic's HTML with the preview's script added at its end. */
-export function withFrameClient(html: string, pageOrigin: string): string {
-  const script = `<script>(${frameClient.toString()})(${JSON.stringify(pageOrigin)});</script>`;
+export const withFrameClient = (html: string, pageOrigin: string): string => withScript(html, frameClient, pageOrigin);
+
+/** The generated control panel's HTML with the preview's script added at its end. */
+export const withPanelClient = (html: string, pageOrigin: string): string => withScript(html, panelClient, pageOrigin);
+
+function withScript(html: string, client: (pageOrigin: string) => void, pageOrigin: string): string {
+  const script = `<script>(${client.toString()})(${JSON.stringify(pageOrigin)});</script>`;
   const end = html.toLowerCase().lastIndexOf('</body>');
   return end < 0 ? `${html}\n${script}\n` : `${html.slice(0, end)}${script}\n${html.slice(end)}`;
 }

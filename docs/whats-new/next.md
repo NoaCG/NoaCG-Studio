@@ -4,10 +4,18 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 
 ## Playout and Bridge
 
+- Scenes in OBS: With NoaCG Bridge 0.19 or newer, a cue can change the scene in OBS, with a stinger or another transition you have there.
 - OGraf server cues: With NoaCG Bridge 0.16 or newer, run graphics on an OGraf server from the rundown.
 - Starter files in Excel: Connect data can now download a graphic's rows as an Excel file, ready to fill in and link.
 - A ready sheet: Data template gives the same table for Excel or Google Sheets, and Connect data finds every value by its name.
 
+## The website
+
+- Products page: Tools is now called Products. It opens with NoaCG Studio, and the SVG templates have moved to the SVG guide in the docs.
+
 ## Graphics
 
+- Squad Cup: A ready set for your own Counter-Strike event, with schedule, line-ups, map picks, bracket and champion. One Google Sheet or Excel file fills it.
 - What went to air: Save the last days of a published show, press by press, as a CSV file from Activity.
+- Export for OBS first: The export window now opens on OBS and vMix, with SPX right under it, and remembers the one you use.
+- SVG templates where you import: The Import graphics page has the free SVG templates to download, with a link to the guide.

@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // covers: src/components/{AccountSaveNotice,SyncStatus,PlayoutSettingsDialog}.tsx, src/components/syncReading.ts
 // covers: src/components/playoutKeys.ts, src/components/home/{ProductionPage,CueRundown,RundownColors,PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu}.tsx
 // covers: src/components/home/CueEditor.tsx
@@ -10,6 +9,7 @@
 // covers: src/components/home/useRundownAuthoring.ts
 // covers: src/control/cueDraft.ts
 import { test, expect, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { settleDurableWrites } from './_durable';
 import { setCasparSwitch } from './_publish';
 import { seedSettings } from './_fakeBridge';
@@ -37,7 +37,7 @@ async function production(page: Page, caspar = false) {
 }
 
 test('routine anonymous work uses persistent header state without a global notice', async ({ page }) => {
-  await page.route('**/src/backend/config.ts*', r => r.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
+  await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.route('https://cloudmock.invalid/**', r => r.fulfill({ contentType: 'application/json', body: '[]' }));
   await page.goto('/app#/home');
   await expect(page.locator('.sync-status')).toHaveAccessibleName('Sync: Saved on this device only');

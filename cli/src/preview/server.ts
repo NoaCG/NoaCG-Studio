@@ -22,7 +22,7 @@ import { UsageError } from '../output.js';
 import { isLoopbackHostHeader } from '../playout/loopback.js';
 import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
-import { withFrameClient, type Live, type Selected } from './frame.js';
+import { withFrameClient, withPanelClient, type Live, type Selected } from './frame.js';
 import { FRAME_FEATURES, previewPage, type PageGraphic, type TuneState } from './page.js';
 import { controlOf, placementRange, placementValue, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed } from './tune.js';
 
@@ -509,8 +509,9 @@ async function openGraphic(dir: string, host: Host) {
         ].join('; '),
       });
       if (req.method === 'HEAD') return void res.end();
-      // The graphic's own page carries the preview's few lines (./frame.ts); the file does not.
+      // The graphic's own page and its panel carry the preview's few lines (./frame.ts); the files do not.
       if (path.relative(pkg.root, file) === pkg.entry) return void res.end(withFrameClient(await fs.readFile(file, 'utf8'), host.pageOrigin()));
+      if (path.relative(pkg.root, file) === PANEL) return void res.end(withPanelClient(await fs.readFile(file, 'utf8'), host.pageOrigin()));
       createReadStream(file).on('error', () => res.destroy()).pipe(res);
     })().catch(() => res.destroy());
   });
