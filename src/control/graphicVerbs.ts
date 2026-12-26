@@ -86,8 +86,9 @@ import { notTakenNote } from './offOutputs.ts';
 /** What one send came to: landed, with what it left alone, or the note line's sentence.
  *  `uncertain`: the server did not answer, so it may still commit; `stale`: the server refused it
  *  because another screen changed a graphic first. */
-/** `landed`: how many of a failed press's calls landed before the one that did not. */
-export type Sent = ({ ok: true } & VerbSent) | ({ ok: false; note: string; landed?: number } & SendFailure);
+/** `landed`: how many of a failed press's calls landed before the one that did not; `skipped`: the
+ *  graphics those calls left as a later press of this page set them. */
+export type Sent = ({ ok: true } & VerbSent) | ({ ok: false; note: string; landed?: number; skipped?: string[] } & SendFailure);
 
 /** A press that queued relative presses (#2617): its outcome so far, and their landing. */
 interface Queued {
@@ -1036,8 +1037,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const named = (e as { graphics?: unknown }).graphics;
         page().selectionStale(Array.isArray(named) ? (named as string[]) : [...new Set(marked.flat().map((item) => item.graphic))]);
       }
-      if (replacedSince) return { ok: false, note: REPLACED_NOTE, replaced: true, ...(landed > 0 ? { landed } : {}) };
-      return { ok: false, note, ...(landed > 0 ? { landed } : {}), ...(stale ? { stale: true as const } : uncertain ? { uncertain: true as const } : {}) };
+      const partly = landed > 0 ? { landed, ...(skipped.length > 0 ? { skipped } : {}) } : {};
+      if (replacedSince) return { ok: false, note: REPLACED_NOTE, replaced: true, ...partly };
+      return { ok: false, note, ...partly, ...(stale ? { stale: true as const } : uncertain ? { uncertain: true as const } : {}) };
     } finally {
       p.sending(-1);
     }
@@ -1290,7 +1292,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       // than one call takes): it is taken, and what may still be up beside it is named.
       if (sent.landed) {
         const landed = new Set(batches.slice(0, sent.landed).flat().map((item) => item.graphic));
-        for (const { g, c } of captured) if (landed.has(g)) c.landed(); else c.undo(sent);
+        for (const { g, c } of captured) if (!landed.has(g)) c.undo(sent); else if (sent.skipped?.includes(g)) c.undo(); else c.landed();
         p.clearMisses([cue.id]);
         // A later press already stands on those Outs' graphics: nothing is left to say.
         if (sent.replaced) return { ok: true, note: `✓ ${namedOnce(label, cue.label)}` };

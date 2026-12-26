@@ -375,6 +375,26 @@ test('a timed end\'s next Take counts what this page has on its way up on the la
   r.engine.stop();
 });
 
+test('a press made while the last Outs of a timed end were on their way stands when those Outs fail (#4554)', async () => {
+  for (const answer of [{ ok: false, note: 'boom', landed: 2 }, { ok: false, note: 'replaced', landed: 2, replaced: true }]) {
+    const r = rig({ cues: [timed('a', 2, 'out-next'), manual('b')] });
+    r.page.layerPeers = (graphic) => (graphic === 'B' ? ['P', 'Q', 'R'] : []);
+    r.page.isUp = () => true;
+    // The sender set B's marker as its call landed; the operator took B off before the last Out failed.
+    r.page.send = async () => {
+      r.setLive({ R: 'r' });
+      return answer;
+    };
+    r.engine.onMarker(take('a'));
+    r.setLive({ A: 'a', R: 'r' });
+    r.engine.onProgramState('A');
+    await r.advance(2000);
+    assert.deepEqual(r.took, ['b']);
+    assert.deepEqual(r.getLive(), { R: 'r' }, 'B is not put back on air');
+    r.engine.stop();
+  }
+});
+
 test('an Out whose layer no longer holds the cue sends nothing and says so', async () => {
   const r = rig();
   r.engine.onMarker(take('a'));

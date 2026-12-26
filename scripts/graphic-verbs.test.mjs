@@ -448,6 +448,22 @@ test('more graphics up on the layer than one call takes: the Take counts once it
   assert.ok(r.log.some(([k, id]) => k === 'noteStep' && id === 'k'));
 });
 
+test('an Out pressed while a Take\'s last Outs were on their way stands when those Outs fail (#4554)', async () => {
+  const r = rig({ liveCue: { A: 'a', B: 'b', C: 'c' } });
+  sharing(r, 'A', 'B', 'C', 'K');
+  const taking = r.verbs.press(graphicCue('k', 'K'), 'take');
+  await settle();
+  const off = r.verbs.outGraphic('K');
+  await settle();
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await off;
+  r.sends[0].answer.reject(Object.assign(new Error('boom'), { landed: 1, skipped: ['K'] }));
+  await taking;
+  assert.deepEqual(r.liveCue(), { C: 'c' }, 'K stays off');
+  const took = r.log.filter(([, graphic, id]) => graphic === 'K' && id === 'k').map(([kind]) => kind);
+  assert.equal(took.includes('landed'), false, JSON.stringify(took));
+});
+
 test('a graphic that joins an OBS scene by a publish takes nothing off its layer (#4554)', async () => {
   const r = rig({ liveCue: { A: 'a' } });
   sharing(r, 'A', 'B');

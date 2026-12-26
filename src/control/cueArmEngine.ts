@@ -79,7 +79,7 @@ export interface CueArmPage {
   timedOff: boolean;
   cues: readonly ShowCue[];
   /** The page's sender (`sendVerb`): every road a press takes. */
-  send: (batches: ControlSendItem[][], label: string) => Promise<({ ok: true } & VerbSent) | { ok: false; note: string; landed?: number; replaced?: true; uncertain?: true; stale?: true }>;
+  send: (batches: ControlSendItem[][], label: string) => Promise<({ ok: true } & VerbSent) | { ok: false; note: string; landed?: number; skipped?: string[]; replaced?: true; uncertain?: true; stale?: true }>;
   /** The cue as the operator currently sees it, draft over record. */
   cueView: (cue: ShowCue) => { values: Record<string, string> };
   withBoundValues: (graphic: string, values: Record<string, string>) => Record<string, string>;
@@ -241,7 +241,7 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
       const reached = new Set(items.slice(0, answer.landed).flat().map((item) => item.graphic));
       p.note(stillUpNote(next!.label, [...new Set(items.flat().map((item) => item.graphic))].filter((g) => !reached.has(g))));
     }
-    const sent = partly ? { ok: true as const, skipped: [], superseded: [], pressedAgain: [] } : answer;
+    const sent = partly ? { ok: true as const, skipped: answer.skipped ?? [], superseded: [], pressedAgain: [] } : answer;
     if (!sent.ok) {
       captured?.undo(sent);
       cleared?.undo(sent);
@@ -258,7 +258,9 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     }
     if (settlePlace && nextGraphic && reachedOutput(sent, nextGraphic)) settlePlace(latest ?? (() => true));
     const stands = leftAlone(sent);
-    p.setLiveCue((m) => {
+    // A send that failed partway names no graphic pressed again meanwhile, and the sender has already
+    // set the marker of every call that landed: writing it here could put a cue taken off back on air.
+    if (!partly) p.setLiveCue((m) => {
       let lc = out && !stands.includes(graphic) ? withLiveCue(m, graphic, null) : m;
       if (next && nextGraphic && !stands.includes(nextGraphic)) lc = withLiveCue(lc, nextGraphic, next.id);
       return lc;
