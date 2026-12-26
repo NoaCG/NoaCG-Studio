@@ -118,7 +118,7 @@ test('an edit that was undone before its check is checked when it comes back', a
 test('without the internet nothing is said against a graphic, and it is checked as soon as that is possible', async () => {
   let away = true;
   const { validate } = make();
-  await open({ againAfter: 40, validate: async (folder) => (away ? { ok: false, away, output: 'No NoaCG bridge at https://noacg.studio/bridge' } : validate(folder)) });
+  await open({ againAfter: 40, validate: async (folder) => (away ? { ok: false, away: 'studio', output: 'No NoaCG bridge at https://noacg.studio/bridge' } : validate(folder)) });
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
   await until(async () => Boolean((await bench.view()).notice));
   assert.match((await bench.view()).notice, /cannot be reached, so this graphic is not checked yet/);
@@ -127,6 +127,94 @@ test('without the internet nothing is said against a graphic, and it is checked 
   for (let left = 60; left && !checked.length; left -= 1) await wait(50);
   await bench.settled();
   assert.deepEqual([checked, (await bench.view()).notice, (await bench.projects.list())[0].unchecked], [['strap'], null, []]);
+});
+
+test('a result of a check belongs to the files, not to the message', async () => {
+  let fault = false;
+  await open({ validate: async () => ({ ok: !fault, output: fault ? 'The text is too small' : '' }), checkAfter: 60 });
+  const how = async () => (await bench.view()).checks.strap;
+  assert.equal(await how(), undefined);
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  assert.equal(await how(), 'owed');
+  await bench.settled();
+  assert.equal(await how(), 'passed');
+  fault = true;
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Bo' });
+  await bench.settled();
+  assert.equal(await how(), 'fault');
+  // Undo brings back files that passed, and one more that were never looked at. A restart changes nothing.
+  await bench.undo();
+  assert.equal(await how(), 'passed');
+  const { id } = bench.project;
+  await bench.close();
+  await bench.open(id);
+  assert.equal(await how(), 'passed');
+  await bench.undo();
+  assert.equal(await how(), undefined);
+});
+
+test('a check that took too long is no fault, and runs again only after the next change', async () => {
+  let runs = 0;
+  let away = 'slow';
+  await open({ againAfter: 20, validate: async () => { runs += 1; return away ? { ok: false, away, output: '' } : { ok: true, output: '' }; } });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.settled();
+  await wait(200);
+  const { checks, notice } = await bench.view();
+  assert.deepEqual([checks.strap, runs], ['slow', 1]);
+  assert.match(notice, /took too long/);
+  away = null;
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Bo' });
+  await bench.settled();
+  assert.deepEqual([(await bench.view()).checks.strap, runs], ['passed', 2]);
+});
+
+test('a folder from elsewhere starts with an agent that asks, and its choice is its own', async () => {
+  await open();
+  const other = path.join(root, 'From a friend');
+  fs.cpSync(project, other, { recursive: true });
+  assert.equal((await bench.view()).auto, true);
+  await bench.adopt(other);
+  const { id } = bench.project;
+  assert.equal((await bench.view()).auto, false);
+  await bench.setAuto(true);
+  assert.equal((await bench.view()).auto, true);
+  await bench.setAuto(false);
+  await bench.create('New beside it');
+  assert.equal((await bench.view()).auto, true, 'the choice for all is as it was');
+  await bench.setAuto(false);
+  await bench.open(id);
+  await bench.setAuto(true);
+  await bench.create('Another');
+  assert.equal((await bench.view()).auto, false);
+  await bench.open(id);
+  assert.equal((await bench.view()).auto, true);
+});
+
+test('Auto reaches an agent that works in another project with its next message, and Ask at once', async () => {
+  const heard = [];
+  await open({ connect: async (start) => {
+    const session = await AgentSession.start({ ...start, mcpServers: [], stopLimit: 500, start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } });
+    const was = session.useAuto.bind(session);
+    session.useAuto = (auto) => { heard.push(auto); return was(auto); };
+    return session;
+  } });
+  const { id } = bench.project;
+  await bench.setAuto(false);
+  const sent = bench.send('Explain in about');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  await bench.create('Another');
+  await bench.setAuto(true);
+  assert.deepEqual(heard, []);
+  await bench.open(id);
+  assert.equal((await bench.view()).auto, false, 'it works as it was begun');
+  await bench.setAuto(true);
+  await bench.create('A third');
+  await bench.setAuto(false);
+  assert.deepEqual(heard, [true, false]);
+  await bench.open(id);
+  await bench.stop();
+  await sent;
 });
 
 test('undo does not take back what another program did without saying so', async () => {

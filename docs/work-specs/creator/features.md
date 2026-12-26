@@ -66,7 +66,8 @@ the plan until this comparison.
 ## Later, with a decision of its own
 
 - A choice of small messages and sounds when an agent is done or waits, and more settings in one place.
-- Dictation in any language without a language pack, with a speech model on the person's own computer.
+- Dictation in any language without a language pack, with a speech model on the person's own computer. The dictation of
+  Windows itself is there already.
 - Pictures that NoaCG would pay for, for people whose agent has no image model.
 - Layered pictures from Google's image model, as an optional way to start a look. See "Drawings in
   layers" below.

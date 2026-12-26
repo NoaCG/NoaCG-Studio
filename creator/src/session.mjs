@@ -76,6 +76,10 @@ export class AgentSession {
   #stderr = '';
   #replaying = false;
   #inTurn = false;
+  /** How often the agent changed its mode by itself in this turn. */
+  #moved = 0;
+  /** Above 0 while Creator itself sets the mode. */
+  #choosing = 0;
   #turns = 0;
   /** A stop that came before the agent had the message. */
   #stopped = false;
@@ -176,6 +180,11 @@ export class AgentSession {
   /** Nothing is sent before the agent is known to be in the wanted mode. Its auto mode depends on its
    *  model, its version and the computer. Without it the agent asks, and never goes on in another one. */
   async #useMode() {
+    this.#choosing += 1;
+    try { await this.#toMode(); } finally { this.#choosing -= 1; }
+  }
+
+  async #toMode() {
     const { mode: asks, auto } = this.agent;
     if (this.auto && !this.autoMissing) {
       if (auto && (!this.#modes || this.#modes.includes(auto))) await this.#setMode(auto).catch(() => {});
@@ -196,6 +205,25 @@ export class AgentSession {
     } catch (error) {
       this.mode = null;
       throw error;
+    }
+  }
+
+  /** The agent changed its mode by itself while it works. It goes back to the chosen one, then to the one
+   *  that asks, and an agent that stays in neither is stopped. */
+  async #modeBack() {
+    if (!this.#inTurn || this.#choosing || this.mode === this.agent.mode || (this.auto && !this.autoMissing && this.mode === this.agent.auto)) return;
+    this.#moved += 1;
+    try {
+      if (this.#moved > 2) throw new Error('It does not stay in its mode');
+      if (this.#moved > 1 && this.auto && !this.autoMissing) {
+        this.autoMissing = true;
+        this.onEvent({ type: 'automissing' });
+      }
+      await this.#useMode();
+    } catch {
+      if (!this.#inTurn || this.#stopped) return;
+      this.onEvent({ type: 'leftmode' });
+      await this.cancel();
     }
   }
 
@@ -276,6 +304,7 @@ export class AgentSession {
       if (update.severity !== 'info' && !/^auto mode unavailable/i.test(update.title ?? '')) this.onEvent({ type: 'notice', text: [update.title, update.description].filter(Boolean).join('. ') });
     } else if (update.sessionUpdate === 'current_mode_update') {
       this.mode = update.currentModeId;
+      void this.#modeBack();
     } else if (update.sessionUpdate === 'config_option_update') {
       this.models = modelsIn(update.configOptions) ?? this.models;
     } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
@@ -390,6 +419,7 @@ export class AgentSession {
     if (!this.signInFits()) throw new Error(`${this.agent.name} is not using a subscription sign-in (${this.signIn ?? 'not reported'}). Nothing was sent.`);
     this.#stopped = false;
     this.#inTurn = true;
+    this.#moved = 0;
     this.#turns += 1;
     this.text = '';
     // Checked again each time: an agent can change its own mode, and another model can lack one.

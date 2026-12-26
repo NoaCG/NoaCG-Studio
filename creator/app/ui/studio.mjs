@@ -25,7 +25,7 @@ const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data' };
 const STATE = { update: 'gets this version', keep: 'already there', ask: 'already there', blocked: 'cannot be updated' };
 
 /** What the person reads before they press the button. */
-function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [] }, changed) {
+function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [], typed = [] }, changed) {
   if (!plan) return say(line(error ?? 'NoaCG Studio did not answer.', { class: 'bad' }));
   const { production, graphics, cues, storage } = plan;
   const place = plan.position?.beside ? `${plan.position.place === 'first' ? 'Before' : 'After'} “${plan.position.beside}”` : null;
@@ -53,6 +53,7 @@ function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [] }, changed)
     graphics.filter((one) => one.askedLayer !== undefined).map((one) => line(`“${one.poolName}” stays on layer ${one.layer}`, { class: 'dim' })),
     left.length > 0 && line(`Not added, since the production exists already: ${left.join(', ').toLowerCase()}`),
     storage && storage.used + storage.adds > 0.8 * storage.limit && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
+    typed.length > 0 && line(`What you typed under the picture of ${list(typed.map((name) => `“${name}”`))} does not go along. Its files keep their own words, and you can type yours in Studio`),
     view.cannot.length > 0 && line(`${list(view.cannot.map(({ name }) => `“${name}”`))} cannot be shown and ${view.cannot.length > 1 ? 'are' : 'is'} not added`, { class: 'bad' }),
     only && line('This production is published, so its graphics are not changed from here. They can be added again as new, or stop publishing it in Studio first and then add them here.'),
     stop && line(error, { class: 'bad' }),
@@ -82,9 +83,22 @@ async function add(id, isNew) {
   by('production').disabled = false;
   if (mine !== asked) return;
   if (result?.next) return drawPlan(result.next, result.error);
+  if (result?.done) return say(line(`Updated: ${list(result.done)}`), line(`Not updated yet: ${list(result.left)}`, { class: 'bad' }), line(result.error, { class: 'dim' }), make('div', { class: 'row' }, action('Finish', () => finish(result.left))));
   if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => look(), false));
   say(line(result.message), ...(result.notes ?? []).map((note) => line(note)),
     isNew && line('For OBS: open it in Studio, press “Publish”, then click the playout status and copy its “Browser source” link.', { class: 'dim' }));
+}
+
+/** Does the rest of an update that stopped half way. The person saw its plan already, so another look is
+ *  only for what that did not say. */
+async function finish(left) {
+  const mine = asked += 1;
+  say(line('Adding…', { class: 'now' }));
+  const plan = await act('plan', { graphics: view.graphics.filter((one) => shaped(one) === upright).map(({ name }) => name), production: by('production').value.trim(), repeat: 'update' });
+  if (mine !== asked) return;
+  if (!plan) return say();
+  if (plan.id && !plan.error && !plan.lost?.length && plan.plan.graphics.every((one) => one.action === 'keep' || left.includes(one.poolName))) return add(plan.id, false);
+  drawPlan(plan);
 }
 
 async function signIn() {

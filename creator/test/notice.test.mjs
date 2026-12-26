@@ -22,6 +22,10 @@ test('a message comes when the agent waits or is done and nobody looks, and the 
   assert.deepEqual(now('checking'), [[], 1]);
   assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }), [['Codex is done'], 0]);
   now('working');
+  assert.deepEqual(now('idle', { type: 'done', end: 'end_turn', checks: [{ ok: false }] })[0], ['gone', 'The check found a problem']);
+  now('working');
+  assert.deepEqual(now('idle', { type: 'done', end: 'end_turn', checks: [{ ok: false, away: 'studio' }] })[0], ['gone', 'Codex is done, but the check could not run']);
+  now('working');
   assert.deepEqual(now('idle', { type: 'done', end: 'stopped' }), [[], 0]);
   now('working');
   assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }, { later: [{}] }), [[], 0]);
@@ -29,7 +33,7 @@ test('a message comes when the agent waits or is done and nobody looks, and the 
   assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }, { looking: true }), [['gone'], 0]);
   now('starting');
   assert.deepEqual(now('idle', { type: 'trouble' }), [['Codex could not finish'], 0]);
-  assert.deepEqual(heard, ['waiting', 'waiting', 'done', 'done', 'failed'], 'one sound for each, and none after a stop');
+  assert.deepEqual(heard, ['waiting', 'waiting', 'done', 'failed', 'done', 'done', 'failed'], 'one sound for each, and none after a stop');
   now('working');
   assert.deepEqual(now('idle', { type: 'done', end: 'end_turn', asks: true }), [['gone', 'Codex waits for your answer'], 0], 'it asked in plain words');
   assert.equal(heard.pop(), 'waiting');
@@ -38,5 +42,5 @@ test('a message comes when the agent waits or is done and nobody looks, and the 
   assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }, { looking: true, here: false }), [['gone', 'Codex is done in news'], 0]);
   now('working');
   assert.deepEqual(now('waiting', { type: 'question' }, { messages: false, sounds: false }), [[], 0]);
-  assert.equal(heard.length, 6);
+  assert.equal(heard.length, 8);
 });

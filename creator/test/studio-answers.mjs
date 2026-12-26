@@ -23,6 +23,11 @@ export function studioAnswers(root) {
       const production = Object.values(is).find(({ id, name }) => [id, name].includes(args[at + 1])) ?? { name: args[at + 1], isNew: true };
       const repeat = args.includes('--update') ? 'update' : args.includes('--again') ? 'add' : null;
       if (!args.includes('--plan')) {
+        const half = path.join(root, 'half.txt');
+        if (fs.existsSync(half)) {
+          fs.rmSync(half);
+          return { ok: false, reason: 'unverified', production: { id: 'p1', name: THERE, url: 'https://noacg.studio' }, graphics: [{ id: 'g2', input: args[1], name: path.basename(args[1]) }], error: '"lower-third": NoaCG Studio did not answer. Done before it: "reporter". Run the same command again to finish the rest.' };
+        }
         fs.writeFileSync(path.join(root, 'studio.json'), JSON.stringify({ production: production.name, repeat, graphics: args.slice(0, at) }));
         return { ok: true, production: { name: production.name, url: 'https://noacg.studio' }, updated: repeat === 'update' ? [{ name: 'lower-third', dropped: ['f9'], alsoIn: ['Morning show'] }] : [] };
       }

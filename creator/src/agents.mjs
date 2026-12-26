@@ -58,6 +58,7 @@ export const AGENTS = {
     keys: /^(OPENAI_|CODEX_)/i,
     adapter: '@agentclientprotocol/codex-acp',
     pathVar: 'CODEX_PATH',
+    usesGit: true,
     needs: 'Needs a ChatGPT account, free or paid',
     install: 'https://learn.chatgpt.com/docs/codex/cli',
     update: 'codex update',
@@ -115,6 +116,11 @@ const LIBRARY = /^NOACG_AGENT_KEY$/i;
 /** What a surrounding agent session or Node leaves behind and would change how the agent runs. */
 const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG)$/i;
 
+/** Creator signs in to NoaCG Studio by itself, in a folder of its own. */
+let signIns = null;
+export function keepSignInIn(folder) { signIns = folder; }
+export const ownSignIn = () => (signIns ? { NOACG_CREDENTIALS_DIR: signIns } : {});
+
 /** The environment for an agent, and the names (never the values) of the paid settings left out.
  *  @param {object|null} paid the agent that may use the person's own key */
 export function agentEnv(base = process.env, paid = null) {
@@ -134,8 +140,8 @@ export function agentEnv(base = process.env, paid = null) {
 export const hasKey = (agent, base = process.env) => Object.keys(base).some((name) => base[name] && PAID.test(name) && agent.keys?.test(name) && !/(URL|HEADERS|PROVIDER|REQUEST)$/i.test(name));
 
 /** The `noacg` command that an agent runs in a shell finds no sign-in there and can keep none, however
- *  it is written. So only the person can save to a library or run a show, also when the agent
- *  approves its own commands. A folder below a file can never be made. */
+ *  it is written. It is not meant to save to a library or to run a show. A folder below a file can never
+ *  be made. */
 export const noLibrary = () => ({ NOACG_CREDENTIALS_DIR: path.join(noacgEntry(), 'none') });
 
 export const parseVersion = (text) => /(\d+)\.(\d+)\.(\d+)/.exec(text ?? '')?.slice(1, 4).map(Number) ?? null;

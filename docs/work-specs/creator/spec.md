@@ -30,12 +30,15 @@ Antigravity. It works with its own tools on real files.
   stays out.
 - What Creator tells the agent stays short: the goal, the NoaCG format and the checks. No design rules.
 - The agent edits freely inside the project folder and uses the NoaCG tools. It asks before anything
-  else. The whole project can always be undone, also after a restart.
+  else. Everything in the project's files can be undone,
+  also after a restart. What was added to Studio is changed there.
 - One switch beside the message: Ask permission or Auto. In Ask, the agent asks before its commands, except harmless
-  ones that only read or print and those that its own sandbox holds. The answers are allow once and don't allow. In Auto, which is on from the start, the agent's own auto mode
+  ones that only read or print and those that its own sandbox holds. The answers are allow once and don't allow. In Auto, which is on from the start except for a folder from elsewhere, the agent's own auto mode
   reviews its steps and asks only when it needs to. Creator never falls back from Auto to a mode that
-  approves everything: where an agent has no auto mode, it asks and the window says so. Saving to Studio,
-  signing in and operating a show are the person's own click in both (owner's decision, 2026-12-24, in
+  approves everything: where an agent has no auto mode, it asks and the window says so. A folder that Creator did not make
+  starts in Ask, and a choice made there counts for that project alone. Saving to Studio,
+  signing in and operating a show are meant as the person's own click in both: Creator gives the agents no
+  sign-in for them (owner's decision, 2026-12-24, in
   place of "Allow until done").
 - A person may use their own API key when they choose to. The plan is recommended, the window says when a
   key is in use, and Creator never changes from the plan to a key by itself (owner's decision, 2026-12-24).
@@ -46,7 +49,8 @@ Antigravity. It works with its own tools on real files.
   Essential, Alive, Cinematic. The choice only guides the agent, and Auto leaves it to the agent.
 - Nothing goes on air from Creator. Studio owns productions, cues, playout and output.
 - Add to Studio is one clear action with a summary first. It adds exactly what the summary showed, never
-  duplicates by itself, and never updates a graphic in a published production.
+  duplicates by itself, and never updates a graphic in a published production. New graphics can be added to
+  one.
 - Operator dashboards are a prototype and a test. The ordinary rundown stays as it is.
 - No public claim about speed or quality before the trials show it.
 
@@ -69,7 +73,8 @@ Where every idea for Creator stands, with the reasons for what is left out, is i
 - **Hand edits live in Creator's window.** The preview page stays play, tune and point
   ([graphic creator in Claude Code](../graphic-creator-in-claude-code/spec.md), non-goals).
 - **Creator keeps its own copies for undo**: every file, whatever its size, outside the project.
-  The undo of one project takes about 2 GB at most: the oldest steps go first, and the last one always stays.
+  About 2 GB for each project is the target: the oldest steps go first, and the last one always stays. A project that is
+  taken off the list keeps its history until it is deleted. The packages of a program (`node_modules`) are left out.
 - **Dashboards arrange existing cues, folders and pins**
   ([show control](../show-control-surfaces/spec.md)). No board system beside them.
 
@@ -103,6 +108,8 @@ a run with real agents on an owner Windows computer, and a setup check on a clea
 
 ### AC-2: The shared tools do what Creator needs, for every entry point
 
+Complete on main.
+
 Layer: CLI tests.
 
 - The NoaCG tool server can be held inside one folder, links included, and started without `save`.
@@ -123,14 +130,14 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
 - NoaCG calls inside the project go ahead without a question for all three agents, in the form each
   one reports them. The same calls on another place, another server, `save` and `pack` are asked.
 - The window knows for all three agents whether a picture reached the agent, and in which order the
-  agent looked and changed. An agent that never looked is not shown as having checked its work.
+  agent looked and changed. It cannot know whether the agent saw a fault in it. An agent that never looked is not shown as having checked its work.
 - The same brief given to Creator, the command line and the plugin gives the same kind of fields and
   actions, checked by the same validator version.
 - The window always says in plain words what the agent may do without asking, that its commands run on
   this computer, and what a given agent does not enforce.
 - Ask and Auto work with each agent's own modes. An agent without an auto mode asks, and the window says
   so. In both, the command line of an agent is not signed in to NoaCG and cannot sign in, so saving and
-  operating a show stay the person's click also when the agent sends no question.
+  operating a show are not among the things it is set up to do.
 - Hooks, tool servers and other settings in a project's folder run nothing when an agent starts, tested with
   the real programs on Linux and Windows.
 - An agent's own question to the person appears in the chat with its answers as buttons. Until now the
@@ -197,6 +204,8 @@ of the wording with operators and newcomers.
 - New or existing production by name, with a summary of what is added, where, and that it is off air.
 - A double press, a lost answer and a deliberate repeat behave as expected: update the one that is
   there, or add as new. A graphic in a published production is not updated, only added again.
+- An update of several graphics can stop half way. The window then says what is done and what is left, and
+  finishes it by doing it again.
 - What is added is what the summary showed. When the project or the production changed since, nothing is
   added and a new summary is shown.
 - Fields that an update takes away are named before it, and what was left out is named after it.
@@ -583,13 +592,13 @@ Three versions and upright video worked. The repairs after it:
 - **A graphic that hangs.** All previews shared one process, so one endless loop stopped every picture until a restart. Each
   has its own process now. One that does not answer four times in a row is ended, stands as "Cannot be shown", and is back
   when its files change.
-- **No internet.** The check needs noacg.studio. Without it the window said that a fault was found. Now it says that the
+- **No internet.** The check needs noacg.studio, and Google Chrome or Microsoft Edge. Without it the window said that a fault was found. Now it says that the
   graphic is not checked yet, and tries again every minute.
 - **The library.** The words said that saving is always the person's own click. The NoaCG tool that an agent gets here is not
   signed in, but in Auto an agent can start another copy of it. The words say only what is true now.
 - **A layout that falls apart when a graphic is shown again.** The graphics' own runtime clears every "style" attribute
   inside a graphic when it is put back on air after a reload. An agent had placed a whole bracket with them, and the check
-  found nothing. The agents are told to use the stylesheet. The repair of the runtime and the check are shared work.
+  found nothing. Since #4457 the runtime keeps them. The agents are still told to use the stylesheet.
 - **A spreadsheet and its graphic.** It goes to the graphic that it was made for, and says so when two are alike. What a
   person writes by hand stays until the spreadsheet says something new there. Undo takes the two away together.
 - **Fields as a table.** The control panel that NoaCG Studio writes shows rows of fields as a table with "Clear all" and
@@ -612,3 +621,11 @@ Three versions and upright video worked. The repairs after it:
   Play and Stop beside them and five backgrounds. The rows are the live preview's own. The picture follows while a slider
   moves and does not load again. Each change is one step of Undo, in words. Another animation is played at once. While an
   agent works the rows are locked, because it writes the same files.
+- **"Done" means that the check passed.** The line above the picture speaks of the files as they are now: "Done", "Needs
+  attention" when the check found a problem, "Still to check" after an edit by hand, and "Not checked yet" with the reason
+  when the check could not run: no internet, no Chrome or Edge, or too slow. The result is kept with the files, so undo and
+  a restart bring back the right one.
+- **Add to Studio** names the graphics whose picture shows words that were only typed below it, because the files go
+  along and those words do not. Creator has a sign-in to NoaCG Studio of its own. It keeps what Studio calls each graphic,
+  to find it again later.
+- **What must land first:** #4528 (on main), #4034 and #4043.

@@ -137,6 +137,14 @@ const ENDS = {
   timeout: (name) => `${name} took too long and was stopped`,
 };
 
+/** Why a check could not run, by the names of src/check.mjs. */
+const NOT_RUN = {
+  studio: 'noacg.studio could not be reached',
+  browser: 'Google Chrome or Microsoft Edge was not found. Install one of them',
+  slow: 'the check took too long',
+};
+const notRun = (how) => `Not checked yet, because ${NOT_RUN[how] ?? NOT_RUN.studio}`;
+
 const LOOKED = [
   ['after', 'Looked at the result', false],
   ['unsure', 'Looked at a picture, maybe not of its last change', false],
@@ -160,11 +168,20 @@ function done(entry, open, last) {
   const name = agentName(entry.agent);
   const { changed = [], untouched = [], gone = [], checks = [], titles } = entry;
   const named = (names) => listOf(names.map((one) => titleOf(one, titles)));
-  const bad = checks.filter((check) => !check.ok && !check.away);
+  // One that could not run then can have run since, while no other message changed the graphic.
+  const now = ({ graphic, away }) => (away && !view.entries.slice(view.entries.indexOf(entry) + 1).some((one) => one.changed?.includes(graphic)) && ['passed', 'fault'].find((how) => how === view.checks[graphic])) || null;
+  const how = (check) => (check.ok ? 'passed' : now(check) ?? (check.away ? 'away' : 'fault'));
+  const bad = checks.filter((check) => how(check) === 'fault');
+  const away = checks.find((check) => how(check) === 'away');
+  let told = false;
   const lines = [];
   // Not while the check still runs, and an answer without a change needs it only until the next one.
   if (asksOnly(entry)) { if (last && view.state === 'idle') lines.push(did(NOTE, `${name} waits for your answer`, 'ask')); }
-  else if (entry.end === 'end_turn' && (last ? view.state === 'idle' : changed.length)) lines.push(did(CHECK, entry.asks && last ? `Done. ${name} also has a question for you` : 'Done', 'good'));
+  else if (entry.end === 'end_turn' && (last ? view.state === 'idle' : changed.length)) {
+    const [mark, text, kind] = bad.length ? [WARN, 'Needs attention', true] : away ? [WARN, notRun(away.away), 'ask'] : [CHECK, 'Done', 'good'];
+    lines.push(did(mark, entry.asks && last ? `${text}. ${name} also has a question for you` : text, kind));
+    told = !bad.length;
+  }
   // What failed is told just above.
   if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
   if (undone(entry)) return make('div', { class: 'done' }, lines, did(UNDO, `Undone: ${changed.length || gone.length ? named([...changed, ...gone]) : what(entry)}`));
@@ -178,8 +195,8 @@ function done(entry, open, last) {
     const those = looks.filter(([, look]) => look === kind).map(([name]) => titleOf(name));
     if (those.length) lines.push(did(EYE, those.length === changed.length && looks.length === changed.length ? text : `${listOf(those)}: ${text[0].toLowerCase()}${text.slice(1)}`, bad));
   }
-  for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), more(check.output));
-  if (checks.some(({ away }) => away)) lines.push(did(WARN, 'Not checked, because noacg.studio could not be reached'));
+  for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), check.output && more(check.output));
+  if (away && !told) lines.push(did(WARN, notRun(away.away)));
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
   if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
@@ -275,17 +292,25 @@ function standing() {
   if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer in the chat`];
   if (WORKING[state]) return ['now', graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here`];
   if (last?.type === 'done' && asksOnly(last)) return ['ask', `${name} waits for your answer in the chat`];
-  if (!graphics.length || !last || last.type === 'person') return [];
+  if (!graphics.length) return [];
+  // A finished message is done only when the files as they are now passed the check.
+  const those = (together ? layers().map((one) => one.name) : [shown]).map((one) => view.checks[one]);
+  const waits = those.find((how) => NOT_RUN[how]);
+  const checked = those.includes('fault') ? ['bad', 'Needs attention: the check found a problem']
+    : waits ? ['ask', notRun(waits)]
+      : those.includes('owed') ? ['', 'Still to check']
+        : null;
+  if (!last || last.type === 'person') return checked ?? [];
   // What counts is the last message that changed the graphic on the picture. One that was undone does not.
   const ends = entries.filter((one) => one.type === 'done' && !undone(one)).reverse();
-  if (!ends.length) return [];
+  if (!ends.length) return checked ?? [];
   const [newest] = ends;
   // The chat tells that this message came to nothing.
   if (newest.end !== 'end_turn' && !newest.changed?.length && newest === last) return [];
   const about = ends.find(({ changed = [] }) => (together ? changed.length : changed.includes(shown))) ?? ends.find(({ end }) => end === 'end_turn');
-  if (!about) return [];
+  if (!about) return checked ?? [];
   if (about.end !== 'end_turn' && about.changed?.length) return ['bad', `Not finished. ${about.end === 'stopped' ? 'It was stopped' : `${agentName(about.agent)} stopped before the end`}`];
-  return about.checks?.some(({ ok, away, graphic }) => !ok && !away && (together || graphic === shown)) ? ['bad', 'Done, but the check found problems'] : ['good', 'Done'];
+  return checked ?? (those.every((how) => how === 'passed') ? ['good', 'Done'] : ['', 'Not checked']);
 }
 function doingNow() {
   const { state, quiet, doing } = view;
@@ -314,7 +339,7 @@ setInterval(() => { if (view) drawState(); }, 10_000);
 for (const change of ['online', 'offline']) addEventListener(change, () => { if (view) drawState(); });
 
 /** What an agent does in a project that is not on the screen. */
-const WORK = { working: ['now', 'Working'], waiting: ['ask', 'Waits for your answer'], done: ['good', 'Done'], failed: ['bad', 'Not finished'] };
+const WORK = { working: ['now', 'Working'], waiting: ['ask', 'Waits for your answer'], done: ['good', 'Done'], fault: ['bad', 'Needs attention'], unchecked: ['ask', 'Not checked yet'], failed: ['bad', 'Not finished'] };
 const workOf = (work) => make('span', { class: `work ${WORK[work][0]}` }, WORK[work][1]);
 
 const drawn = new Map();
@@ -330,7 +355,7 @@ function drawTalk() {
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.kind === 'sign-in' && [signing, since.get(entry.agent)]]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.checks?.some(({ away }) => away) && view.checks, entry.kind === 'sign-in' && [signing, since.get(entry.agent)]]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.

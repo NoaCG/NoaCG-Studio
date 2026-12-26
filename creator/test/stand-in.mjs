@@ -15,6 +15,8 @@ let nextCall = 0;
 let project = '';
 let mode = 'auto';
 let model = 'large';
+/** It leaves the mode that it was given, again and again. */
+let stubborn = false;
 let stop = () => {};
 const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: 'Default (recommended)', description: 'Large 3' }, { value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }, { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
 const COLORS = { type: 'object', properties: {
@@ -143,6 +145,13 @@ async function answer(sessionId, prompt) {
     const done = wrong === 'asks-something-else' ? 'refused' : wrong === 'does-not-ask' ? await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, false, put) : await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, true, put);
     if (done === 'cancelled') return 'cancelled';
     talk(done);
+  } else if (/^Change your mode/.test(text)) {
+    stubborn = /and keep it/.test(text);
+    mode = 'edits-all';
+    update(sessionId, { sessionUpdate: 'current_mode_update', currentModeId: mode });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (stubborn) return 'cancelled';
+    talk(`Now in ${mode}`);
   } else if (/^Ask me, and go on/.test(text)) {
     void ask(sessionId, 'Codex question', COLORS, { _meta: { codex: { delivery: 'async' } } }).then((got) => fs.writeFileSync(`${memory}.asked`, JSON.stringify(got)));
     talk('Went on.');
@@ -331,7 +340,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     send({ id, error: { code: -32603, message: 'no' } });
   } else if (method === 'session/set_mode') {
     // As Claude Code's adapter does it with a model that has no auto mode.
-    mode = params.modeId === 'review' && wrong === 'review-falls-back' ? 'edits-all' : params.modeId;
+    mode = stubborn || (params.modeId === 'review' && wrong === 'review-falls-back') ? 'edits-all' : params.modeId;
     if (mode !== params.modeId) update(params.sessionId, { sessionUpdate: 'current_mode_update', currentModeId: mode });
     send({ id, result: {} });
   } else if (method === 'session/set_config_option') {

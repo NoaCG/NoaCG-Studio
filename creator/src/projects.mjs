@@ -85,13 +85,14 @@ export class Projects {
     }
   }
 
-  /** Takes a folder that is there already. The same folder is always the same project. */
+  /** Takes a folder that is there already. The same folder is always the same project. Its agents ask until
+   *  the person chooses otherwise for it. */
   async adopt(folder) {
     const real = await fs.realpath(folder);
     const known = await this.#fits(real);
     if (known) return known;
     if (!await small(real)) throw new Error('This folder is too large for a project. Creator keeps a copy of everything in it, so that you can undo. Choose a folder that holds only the graphics, with less than 1 GB');
-    return this.#add(path.basename(real), real);
+    return this.#add(path.basename(real), real, { auto: false });
   }
 
   /** The folder was moved or renamed outside Creator. Its undo history goes on. */
@@ -102,7 +103,7 @@ export class Projects {
     return this.update(id, { folder: real });
   }
 
-  /** @param {{ name?: string, folder?: string, sessions?: Record<string, object>, agent?: string, style?: object, removed?: boolean }} change `sessions` holds each agent's conversation, to go on with it later */
+  /** @param {{ name?: string, folder?: string, sessions?: Record<string, object>, agent?: string, style?: object, auto?: boolean, removed?: boolean }} change `sessions` holds each agent's conversation, to go on with it later. `auto` is a choice for this project alone */
   update(id, change) {
     // One after another: two at once would each write back what the other had not changed yet.
     const work = async () => {
@@ -134,9 +135,9 @@ export class Projects {
   #about(id) { return path.join(this.data, id, 'project.json'); }
   async #read(id) { return JSON.parse(await fs.readFile(this.#about(id), 'utf8')); }
 
-  async #add(name, folder) {
+  async #add(name, folder, more = {}) {
     const id = randomUUID();
-    const about = { id, name, folder, opened: new Date().toISOString(), sessions: {} };
+    const about = { id, name, folder, opened: new Date().toISOString(), sessions: {}, ...more };
     await fs.mkdir(path.join(this.data, id), { recursive: true });
     await writeWhole(this.#about(id), JSON.stringify(about, null, 2));
     return about;

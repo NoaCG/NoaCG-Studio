@@ -44,6 +44,12 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
     ...(apart(upright).length && { apart: apart(upright) }),
     ...(repeat === 'update' || repeat === 'add' ? { repeat } : {}),
   });
+  /** Whether the picture shows other values than the files have. What is typed below it stays there. */
+  const onlyTyped = async (name) => {
+    const now = await shown(name).catch(() => null);
+    const own = now && await bench.valuesOf(name).catch(() => null);
+    return Boolean(own) && Object.entries(now.data).some(([field, value]) => field in own && String(value ?? '') !== String(own[field] ?? ''));
+  };
   const write = async (name, graphics, args) => {
     const file = await where(name);
     if (!file) return false;
@@ -78,7 +84,9 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
         const wanted = what(asked, upright);
         if (wanted.production === wentTo(bench.project, !upright).production) return { id: null, leftOut: [], ask: false, lost: [], error: `“${wanted.production}” holds the ${upright ? 'wide' : 'upright'} graphics. Name another production for these.` };
         planned = { id: bench.project.id, upright };
-        return studio.plan(wanted);
+        const told = await studio.plan(wanted);
+        const typed = await Promise.all(asked.graphics.map(async (name) => (await onlyTyped(String(name)) ? bench.graphics.find((one) => one.name === name).title : null)));
+        return { ...told, typed: typed.filter(Boolean) };
       },
       /** What was planned, and only that: anything else has to be planned first.
        *  @param {string} plan the id of the plan that the person sees */
@@ -86,12 +94,18 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
         const { id, upright } = planned ?? {};
         if (!id || id !== bench.project?.id) throw new Error('Look at what will be added first.');
         const result = await studio.add(String(plan));
-        if (result.ok) {
-          const to = { production: result.production, page: result.url };
+        const { graphics, production = { name: result.production, url: result.url } } = result.about ?? {};
+        // An update that stopped half way did a part of it, too.
+        if (result.ok || result.done) {
+          const was = wentTo(bench.project?.id === id ? bench.project : null, upright).added;
+          // Studio's own names for what is there now, to find it again later.
+          const added = production.id && { id: production.id, at: new Date().toISOString(), graphics: { ...(was?.id === production.id && was.graphics), ...graphics } };
+          const to = { production: production.name, page: production.url, ...(added && { added }) };
           const went = upright ? { upright: to } : to;
           // It takes a while, and another project can be open by now.
           await (bench.project?.id === id ? bench.remember(went) : bench.projects.update(id, went));
           onChange();
+          if (!result.ok) return result;
           // Studio reads the same spreadsheet, but only a person can give it the file.
           const { sheets = {} } = bench.project?.id === id ? bench.project : {};
           const filled = bench.graphics.filter((one) => sheets[one.name] && isUpright(one) === upright);

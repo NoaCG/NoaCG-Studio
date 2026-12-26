@@ -2,18 +2,33 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentEnv, AS_NODE, noacgEntry } from './agents.mjs';
+import { agentEnv, AS_NODE, noacgEntry, ownSignIn } from './agents.mjs';
 import { snapshot } from './files.mjs';
 
-export const noacg = (args, { cwd, env = agentEnv().env, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
+export const noacg = (args, { cwd, env = { ...agentEnv().env, ...ownSignIn() }, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
   execFile(process.execPath, [noacgEntry(), ...args], { cwd, env: { ...env, ...AS_NODE }, timeout, signal, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
     const output = `${stdout}${stderr}`.trim();
-    // It works with a page of noacg.studio. Without that nothing was checked, so nothing was found either.
-    resolve({ ok: !error, output, ...(error && /No NoaCG bridge at/.test(output) && { away: true }) });
+    const away = error && missing(error, output);
+    resolve({ ok: !error, output, ...(away && { away }) });
   });
 });
+/** Why the command could not do its work, or null. Then nothing was checked, so nothing was found either:
+ *  it works with a page of noacg.studio in Chrome or Edge.
+ *  @returns {'studio'|'browser'|'slow'|null} */
+function missing(error, output) {
+  if (/No NoaCG bridge at/.test(output)) return 'studio';
+  if (/No Chromium found/.test(output)) return 'browser';
+  return error.killed && !error.code ? 'slow' : null;
+}
+/** The same in words. */
+const WHY = {
+  studio: 'noacg.studio could not be reached',
+  browser: 'Google Chrome or Microsoft Edge was not found on this computer',
+  slow: 'the check took too long',
+};
+const DO = { studio: 'Check the internet connection', browser: 'Install one of them', slow: 'Close other programs' };
 /** What went wrong with the command, for the person. */
-export const wentWrong = ({ output, away }) => (away ? 'noacg.studio cannot be reached. Check the internet connection, then try again.' : output.split('\n')[0]);
+export const wentWrong = ({ output, away }) => (away ? `${WHY[away][0].toUpperCase()}${WHY[away].slice(1)}. ${DO[away]}, then try again.` : output.split('\n')[0]);
 
 /** What a graphic calls itself on its page. */
 const named = (file) => { const page = fs.readFileSync(file, 'utf8'); return [/<title>[^<]*/i, /"?description"?\s*:\s*"[^"]*/].map((sign) => sign.exec(page)?.[0] ?? '').join('\n'); };

@@ -142,6 +142,14 @@ test('an update names the fields that go, before and after', async () => {
   assert.equal(asked.at(-1).args.at(-1), '--update');
 });
 
+test('an update that stops half way tells what is done and what is left', async () => {
+  answers = [THERE, FIELDS, THERE, FIELDS, (one) => ({ ok: false, reason: 'unverified', production: { id: 'p1', name: 'News', url: 'https://studio/x' }, updated: [{ id: 'g1', input: one.folders[0], name: 'Strap', dropped: [], alsoIn: [] }], error: '"Clock": No answer came. Done before it: "Strap". Run the same command again to finish the rest.' })];
+  const one = studio((asking) => { const next = answers.shift(); return typeof next === 'function' ? next(asking) : next; });
+  const { ok, error, done, left, about } = await one.add((await one.plan({ ...what(), repeat: 'update' })).id);
+  assert.deepEqual([ok, error, done, left], [false, '"Clock": No answer came.', ['Strap'], ['Clock']]);
+  assert.deepEqual([about.production.id, about.graphics.strap.id, about.graphics.strap.version.length], ['p1', 'g1', 24]);
+});
+
 test('a published production is never updated, nor another published one that holds the graphic', async () => {
   const live = structuredClone(THERE);
   live.plan.production.published = true;

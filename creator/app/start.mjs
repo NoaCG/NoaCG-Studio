@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
-import { agentEnv, AGENTS, readSignedIn } from '../src/agents.mjs';
+import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { askForNewer, PAGE } from '../src/newer.mjs';
@@ -87,6 +87,7 @@ export async function start(options = {}) {
 
   const data = app.getPath('userData');
   keepPartsIn(path.join(data, 'parts'));
+  keepSignInIn(path.join(data, 'studio'));
   let planned = null;
   const tell = () => {
     // An answer arrives word by word, so the page hears of it a few times a second.

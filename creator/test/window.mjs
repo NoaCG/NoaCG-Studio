@@ -220,6 +220,12 @@ async function studio() {
   await window.waitForSelector('#studioplan:has-text("“lower-third” loses Company")');
   await see('5c2 update');
   assert.equal(fs.existsSync(added), false);
+  // It stops half way, says how far it came, and does the rest.
+  fs.writeFileSync(path.join(root, 'half.txt'), '');
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("Not updated yet: lower-third")');
+  await see('5c3 half way');
+  await window.click('#studioplan button:has-text("Finish")');
   await window.click('#studioplan button:has-text("Add to Studio")');
   await window.waitForSelector('#studioplan:has-text("Added.")');
   await window.waitForSelector('#studioplan:has-text("lower-third no longer has Company.")');
@@ -248,6 +254,11 @@ async function studio() {
   await panel.locator('.field[data-key="f0"] input').fill('Only on air');
   await panel.locator('.actions button:has-text("Update")').click();
   await until(() => window.frameLocator('#picture iframe[title="Strap"]').locator('#f0').innerText(), 'Only on air');
+  // Such words do not go along, and the summary says so.
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan:has-text("What you typed under the picture of “Strap” does not go along")');
+  await see('5f1 only typed');
+  await window.keyboard.press('Escape');
   const still = path.join(root, 'strap.png');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
   await window.click('#tostudio');
@@ -644,8 +655,9 @@ try {
   await window.click('#stop');
   await window.waitForSelector('#state.bad:has-text("Not finished. It was stopped")');
   await see('3b stopped');
+  // This one came into the folder from elsewhere, and nobody checked it.
   await window.click('#strip button:has-text("Reporter")');
-  await window.waitForSelector('#state.good:has-text("Done")');
+  await window.waitForSelector('#state:text-is("Not checked")');
   await window.click('#strip button:has-text("Strap")');
   await window.waitForSelector('#state.bad');
   await until(() => window.isEnabled('#undo'), true);
@@ -653,6 +665,30 @@ try {
   await window.waitForSelector('#state.good:has-text("Done")');
   await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone: Strap")');
   await see('3c undone');
+  // Only a check that passed makes it done. What could not be checked is checked when that is possible again.
+  const check = (how) => fs.writeFileSync(path.join(root, 'check.txt'), how);
+  check('studio');
+  await say('Touch the lower third');
+  await window.waitForSelector('#state.ask:has-text("Not checked yet, because noacg.studio could not be reached")');
+  await window.waitForSelector('#talk .done:last-child .did.ask:has-text("Not checked yet")');
+  await see('3b2 not checked');
+  check('');
+  await window.waitForSelector('#state.good:has-text("Done")');
+  await window.waitForSelector('#talk .done:last-child .did.good:has-text("Done")');
+  check('fault');
+  await say('Touch the lower third');
+  await window.waitForSelector('#state.bad:has-text("Needs attention")');
+  await window.waitForSelector('#talk .done:last-child:has-text("Needs attention"):has-text("The check found problems in Strap")');
+  assert.equal(await window.locator('#talk .done:last-child .did.good:has-text("Done")').count(), 0);
+  await see('3b3 needs attention');
+  check('');
+  for (let left = 2; left; left -= 1) {
+    await until(() => window.isEnabled('#undo'), true);
+    const { undo } = await view();
+    await window.click('#undo');
+    await until(async () => (await view()).redo, undo);
+  }
+  await window.waitForSelector('#state.good:has-text("Done")');
   // Stopped before there was a graphic to name: then what was asked for is the name.
   await say('Begin a weather map of Finland with the temperatures of ten cities, and wait');
   await until(async () => fs.existsSync(path.join(project, 'weather-map', 'assets', 'outline.svg')), true);

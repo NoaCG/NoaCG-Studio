@@ -54,6 +54,10 @@ export const asksIn = (entry) => entry?.type === 'agent' && /[?？؟]/.test(entr
 /** It asked before it did anything, so the person is the next one to do something. */
 export const waitsIn = (entry) => entry?.type === 'done' && Boolean(entry.asks && !entry.changed?.length && !entry.gone?.length);
 
+/** What came of a message that went through to its end: 'done' only when no check of it found a fault, and
+ *  each one ran. */
+export const cameOf = ({ checks = [] }) => (checks.some(({ ok, away }) => !ok && !away) ? 'fault' : checks.some(({ away }) => away) ? 'unchecked' : 'done');
+
 /** What the noacg command makes from the rest of a package, and renews without being told. */
 const GENERATED = /(^|\/)(\.[^/]*|[^/]*\.ograf\.json|graphic\.mjs|FIELDS\.md|README\.md|GETTING-ON-AIR\.md|controlpanel\.html|thumbnail\.png)$/;
 export const isSource = (name) => !GENERATED.test(name);
@@ -114,6 +118,8 @@ export class Conversation {
   /** 'idle' | 'starting' | 'working' | 'waiting' | 'checking' */
   state = 'idle';
   stopped = false;
+  /** Whether the agent of the running message reviews its own steps. */
+  auto = false;
   /** What the agent does now, in a few words, or null. */
   doing = null;
   entries = [];
@@ -205,8 +211,9 @@ export class Conversation {
   /** Starts the agent without a message, to hear which models it offers. */
   prepare(agent, auto) {
     return this.#run(async () => {
+      this.auto = auto;
       this.#begin();
-      try { await this.#ready(agent, auto); } catch (error) { this.#trouble(agent, error); }
+      try { await this.#ready(agent); } catch (error) { this.#trouble(agent, error); }
       this.#set('idle');
       await this.#save();
     });
@@ -240,7 +247,8 @@ export class Conversation {
   }
 
   async #send(agent, text, about) {
-    const { points = [], versions, material, halted = false } = about;
+    const { points = [], versions, material, halted = false, auto = false } = about;
+    this.auto = auto;
     this.#begin();
     if (halted) await this.stop();
     this.#refused = false;
@@ -288,6 +296,7 @@ export class Conversation {
 
   /** The person's choice counts from now on, also while the agent works. */
   async useAuto(auto) {
+    this.auto = auto;
     await this.#session?.useAuto(auto);
     this.onChange();
   }
@@ -334,9 +343,9 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
     await this.#session?.close();
   }
 
-  async #work(agent, text, { points = [], versions, style, unchecked = [], model, auto, material }) {
+  async #work(agent, text, { points = [], versions, style, unchecked = [], model, material }) {
     const start = touched(this.project);
-    const session = await this.#ready(agent, auto);
+    const session = await this.#ready(agent);
     if (session && !this.stopped) await this.#paying(agent, session);
     if (session && !this.stopped && model && model !== session.models?.value) {
       try { await session.useModel(model); } catch (error) { this.#trouble(agent, error); }
@@ -421,26 +430,31 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
 
   /** The agent of this message, started when it is not running. It goes on with its own conversation.
    *  Null when the person stopped it before it was there. */
-  async #ready(agent, auto = false) {
-    if (this.#session && this.#agent === agent.id && this.#session.state === 'ready') {
-      if (this.#session.auto !== auto) await this.#session.useAuto(auto);
-      return this.#session;
+  async #ready(agent) {
+    const runs = () => this.#session && this.#agent === agent.id && this.#session.state === 'ready';
+    // Files can come into the folder while it runs, too.
+    const own = this.brought(agent);
+    if (own) {
+      const yes = await this.#agrees(agent, own.text, ...(runs() ? ['Go on', 'Do not send'] : ['Start it', 'Do not start it']));
+      if (this.stopped) return null;
+      if (!yes) throw plain(`${runs() ? 'Nothing' : `${agent.name} was not started, and nothing`} was sent. Another agent can work in this folder without its settings.`);
+      await own.accept();
     }
+    if (!runs()) await this.#start(agent);
+    // The person can have changed it while the agent was starting.
+    if (this.#session && this.#session.auto !== this.auto) await this.#session.useAuto(this.auto);
+    return this.#session;
+  }
+
+  async #start(agent) {
     await this.#session?.close();
     this.#session = null;
     this.#agent = agent.id;
-    const own = this.brought(agent);
-    if (own) {
-      const yes = await this.#agrees(agent, own.text, 'Start it', 'Do not start it');
-      if (this.stopped) return null;
-      if (!yes) throw plain(`${agent.name} was not started, and nothing was sent. Another agent can work in this folder without its settings.`);
-      await own.accept();
-    }
     const connect = async (resume) => {
       const starting = this.connect({
         agent,
         resume,
-        auto,
+        auto: this.auto,
         answer: async (request, call) => {
           const about = explain(agent.name, request, call);
           return this.#ask(request, { type: 'question', agent: agent.id, ...about });
@@ -455,14 +469,13 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
     };
     const earlier = this.sessions[agent.id]?.id;
     if (earlier) {
-      try { this.#session = await connect(earlier); if (this.#session || this.stopped) return this.#session; } catch { /* the agent may have thrown its conversation away */ }
+      try { this.#session = await connect(earlier); if (this.#session || this.stopped) return; } catch { /* the agent may have thrown its conversation away */ }
     }
     this.#session = this.stopped ? null : await connect(null);
     if (this.#session && earlier) {
       this.sessions = without(this.sessions, agent.id);
       this.#add({ type: 'forgot', agent: agent.id });
     }
-    return this.#session;
   }
 
   /** A paid key is never used without a word, also when the agent changed to it by itself. */
@@ -581,6 +594,9 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
       const names = new Intl.ListFormat('en').format(event.programs);
       this.#add({ type: 'warned', agent: agent.id, text: `Some of its programs did not end: ${names}. Close them in ${process.platform === 'win32' ? 'the Task Manager' : 'the system\'s list of programs'}, or start the computer again.` });
       void this.#save().catch(() => {});
+    } else if (event.type === 'leftmode') {
+      this.#speaking = null;
+      this.#add({ type: 'warned', agent: agent.id, text: `It changed by itself when it asks you, so Creator stopped it. Send your message again to go on.` });
     } else if (event.type === 'notice') {
       const said = warning(agent.name, event.text);
       if (!said) return this.#note(agent, event.text);

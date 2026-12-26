@@ -41,6 +41,23 @@ test('nothing is added before its plan was seen, and then exactly that', async (
   assert.equal(opened.length, 2);
 });
 
+test('what Studio calls the graphics is kept, also after half an update, and values only on the picture are named', async () => {
+  const own = { ...project, id: 'two' };
+  const about = (graphics) => ({ about: { production: { id: 'p1', name: 'News', url: 'https://noacg.studio/1' }, graphics } });
+  const results = [{ ok: false, error: 'no', done: ['Strap'], left: ['Clock'], ...about({ strap: { id: 'g1' } }) }, { ok: true, production: 'News', url: 'https://noacg.studio/1', ...about({ clock: { id: 'g2' } }) }];
+  const { actions } = studioActions({
+    ...rest,
+    bench: { ...bench, project: own, remember: async (change) => { Object.assign(own, change); }, valuesOf: async () => ({ f0: 'Anna', f1: 3 }) },
+    shown: async (name) => ({ data: name === 'strap' ? { f0: 'Bo', f1: '3' } : { f1: 3, other: 'x' } }),
+    studio: { plan: async () => ({ id: 'a1' }), add: async () => results.shift() },
+  });
+  for (const ok of [false, true]) {
+    assert.deepEqual((await actions.plan({ graphics: ['strap', 'clock'], production: 'News' })).typed, ['Strap']);
+    assert.equal((await actions.addtostudio('a1')).ok, ok);
+  }
+  assert.deepEqual([own.added.id, own.added.graphics], ['p1', { strap: { id: 'g1' }, clock: { id: 'g2' } }]);
+});
+
 test('the order is kept with the project, from the graphics when nobody arranged them', async () => {
   const { actions } = studioActions({ ...rest, studio: {} });
   await actions.cue(1, 0);

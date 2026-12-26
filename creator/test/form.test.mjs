@@ -62,7 +62,7 @@ test('faults are told in plain words, whichever way an agent names them', () => 
 test('the sign-in opens the program in a window of its own', { timeout: 30_000 }, async () => {
   const agent = { name: 'Stand-in', signIn: 'Open a terminal.', signInArgs: ['auth', 'login'] };
   if (process.platform !== 'win32') return assert.rejects(signIn(agent), /Open a terminal/);
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator sign in '));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator sign & in '));
   const file = path.join(folder, 'agent.cmd');
   fs.writeFileSync(file, '@echo %1 %2> "%~dp0said.txt"\r\n');
   await signIn(agent, { file });

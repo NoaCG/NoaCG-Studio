@@ -5,8 +5,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-/** Git has a history of its own, and the systems write the others by themselves. */
-export const NOT_OURS = new Set(['.git', '.ds_store', 'thumbs.db', 'desktop.ini']);
+/** Git has a history of its own, the packages of a program come from its list again, and the systems write
+ *  the others by themselves. */
+export const NOT_OURS = new Set(['.git', 'node_modules', '.ds_store', 'thumbs.db', 'desktop.ini']);
 /** A file on its way into the project. Creator removes only those that it noted as its own. */
 const ARRIVING = '.noacg-creator-';
 /** How much disk space the undo of one project may take. */
@@ -125,6 +126,9 @@ export class History {
 
   /** A name for the project as the newest look found it, for `since`. */
   get now() { return this.#steps[this.#at].tree; }
+
+  /** The files of the newest look, by name. @returns {Promise<Map<string, { hash?: string, link?: string }>>} */
+  async files() { return (await this.#tree(this.#at)).files; }
 
   /** The files that differ from an earlier moment, or null when that moment is no longer kept. */
   async since(moment) {
@@ -393,7 +397,9 @@ export class History {
 
   async #read(tree) {
     const { files, dirs } = JSON.parse(await fs.readFile(this.#object(tree), 'utf8'));
-    return { files: new Map(files), dirs: new Set(dirs) };
+    // A step from an earlier build can hold what is left alone now.
+    const ours = (name) => !name.split('/').some((part) => NOT_OURS.has(part.toLowerCase()));
+    return { files: new Map(files.filter(([name]) => ours(name))), dirs: new Set(dirs.filter(ours)) };
   }
 
   async #save(pending = null) {

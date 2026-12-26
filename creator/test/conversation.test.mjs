@@ -388,6 +388,57 @@ for (const wrong of ['no-review', 'review-falls-back']) {
   });
 }
 
+for (const auto of [false, true]) {
+  test(`an agent that changes its mode while it works goes back to the chosen one${auto ? ', auto' : ''}`, async () => {
+    const conversation = await talk();
+    await conversation.send(agent, 'Change your mode', { auto });
+    assert.equal(last(conversation, 'agent').text, `Now in ${auto ? 'review' : 'default'}`);
+    assert.equal(last(conversation, 'done').end, 'end_turn');
+  });
+}
+
+test('an agent that does not stay in the chosen mode is stopped, and the chat says so', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Change your mode and keep it', { auto: true });
+  assert.match(last(conversation, 'warned').text, /Creator stopped it/);
+  assert.notEqual(last(conversation, 'done').end, 'end_turn');
+});
+
+test('a choice made while the agent starts counts for this message', async () => {
+  let go;
+  const wait = new Promise((resolve) => { go = resolve; });
+  let session;
+  const conversation = await talk('', { connect: async (options) => {
+    await wait;
+    session = await AgentSession.start({ ...options, project, mcpServers: [], start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } });
+    return session;
+  } });
+  const sent = conversation.send(agent, 'Hello', { auto: true });
+  await conversation.useAuto(false);
+  go();
+  await sent;
+  assert.equal(session.mode, 'default');
+});
+
+test('what comes into the folder while the agent runs is asked about too', async () => {
+  let there = null;
+  const conversation = await talk('', { brought: () => there });
+  await conversation.send(agent, 'Hello');
+  there = { text: 'This folder brings something', accept: async () => { there = null; } };
+  const answer = async (pick) => {
+    const sent = conversation.send(agent, 'Hello again');
+    await until(() => conversation.waiting.length);
+    conversation.answer(conversation.waiting[0].id, { yes: { picks: [pick] } });
+    await sent;
+  };
+  await answer(1);
+  assert.match(last(conversation, 'trouble').text, /^Nothing was sent\./);
+  assert.equal(memory().filter((text) => text === 'Hello again').length, 0);
+  await answer(0);
+  assert.equal(conversation.entries.at(-1).end, 'end_turn');
+  assert.equal(memory().filter((text) => text === 'Hello again').length, 1);
+});
+
 test('a paid key is asked about before anything is sent, and a yes is kept', async () => {
   const kept = [];
   const conversation = await talk('paid-key', { useKey: async ({ id }) => { kept.push(id); } });

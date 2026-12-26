@@ -1,5 +1,6 @@
 // Starts a person's own agent for a project, with the NoaCG tools.
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { hasPart } from './part.mjs';
 import { agentEnv, AS_NODE, findAgent, hasKey, launch, noacgEntry, noLibrary, packageVersion } from './agents.mjs';
 import { AgentSession } from './session.mjs';
@@ -63,8 +64,12 @@ export async function signIn(agent, { windows = process.platform === 'win32', fi
   if (!windows) throw new Error(agent.signIn);
   const program = file ?? (await look(agent)).file;
   if (!program) throw new Error(`${agent.name} is not installed. ${agent.install}`);
+  const { env } = agentEnv();
+  // By its name, from its own folder: the path to it can hold signs that mean something in a command.
+  const name = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'Path';
+  env[name] = [`"${path.dirname(program)}"`, env[name]].filter(Boolean).join(path.delimiter);
   // The window stays open when something went wrong, so that it can be read.
-  const inside = `""${program}" ${agent.signInArgs.join(' ')} || pause"`;
-  const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start "${agent.name}" /wait cmd /d /s /c ${inside}"`], { env: agentEnv().env, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
+  const inside = `"${path.basename(program)} ${agent.signInArgs.join(' ')} || pause"`;
+  const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start "${agent.name}" /wait cmd /d /s /c ${inside}"`], { env, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
   await new Promise((resolve, reject) => { child.once('exit', resolve); child.once('error', reject); });
 }

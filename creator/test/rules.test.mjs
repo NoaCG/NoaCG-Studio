@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
-import { noacg } from '../src/check.mjs';
+import { noacg, wentWrong } from '../src/check.mjs';
 import { onlyLabel } from '../src/files.mjs';
 import { warning } from '../src/trouble.mjs';
 import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
@@ -296,6 +296,32 @@ test('the noacg command of an agent has no sign-in and can keep none', async () 
   assert.equal(ok, false);
   assert.match(output, /noacg login/);
   assert.throws(() => fs.mkdirSync(noLibrary().NOACG_CREDENTIALS_DIR, { recursive: true }));
+});
+
+test('the sign-in of Creator is not where a plain noacg command looks', async () => {
+  const own = path.join(root, 'studio');
+  keepSignInIn(own);
+  try {
+    fs.mkdirSync(own, { recursive: true });
+    fs.writeFileSync(path.join(own, 'credentials.json'), '{}');
+    const where = async (options) => JSON.parse(/"credentialsDir":\s*("[^"]*")/.exec((await noacg(['doctor', '--json'], options)).output)[1]);
+    assert.equal(await where(), own);
+    const { NOACG_CREDENTIALS_DIR: _, ...env } = { ...agentEnv().env, ...noLibrary() };
+    assert.notEqual(await where({ env }), own);
+    assert.equal((await noacg(['whoami'], { env })).ok, false);
+  } finally { keepSignInIn(null); }
+});
+
+test('every agent that looks around with Git has the folder looked at first', () => {
+  assert.deepEqual(Object.values(AGENTS).filter((one) => !one.usesGit), []);
+});
+
+test('a check that could not run is told apart from a fault', async () => {
+  const none = await noacg(['validate', root], { env: { ...agentEnv().env, NOACG_URL: 'http://127.0.0.1:9' }, timeout: 1 });
+  assert.equal(none.away, 'slow');
+  assert.match(wentWrong(none), /^The check took too long\./);
+  assert.match(wentWrong({ away: 'browser', output: '' }), /Google Chrome or Microsoft Edge/);
+  assert.equal(wentWrong({ output: 'The text is too small\nmore' }), 'The text is too small');
 });
 
 test('what a folder would start with an agent is named, up to the top of its repository', () => {

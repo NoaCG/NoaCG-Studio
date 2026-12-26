@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { start } from '../app/start.mjs';
 import { AS_NODE } from '../src/agents.mjs';
+import { noacg } from '../src/check.mjs';
 import { AgentSession } from '../src/session.mjs';
 import { studioAnswers } from './studio-answers.mjs';
 
@@ -15,6 +16,12 @@ start({
   material: { open: { openPath: async (file) => { fs.appendFileSync(path.join(root, 'opened.txt'), file); return ''; } }, start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
   studio: { studio: studioAnswers(root) },
   bench: {
+    // What the check says is the real thing, unless a step of the journey wrote something else down.
+    validate: async (folder, signal) => {
+      const said = fs.readFileSync(path.join(root, 'check.txt'), { encoding: 'utf8', flag: 'a+' });
+      return said ? { ok: false, output: 'The text is too small', ...(said !== 'fault' && { away: said }) } : noacg(['validate', folder], { signal });
+    },
+    againAfter: 1000,
     own: { old: path.join(root, 'old') },
     documents: path.join(root, 'documents'),
     home: root,

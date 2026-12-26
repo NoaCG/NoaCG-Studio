@@ -74,6 +74,24 @@ test('undo and redo go on after a restart', async () => {
   assert.deepEqual(second.steps.map(({ label, now }) => [label, now]), [['Start', true], ['one', false], ['two', false], ['three', false]]);
 });
 
+test('the packages of a program are not in the undo, and it leaves them where they are', async () => {
+  // A step of an earlier build that has them.
+  const history = await History.open(project, store);
+  await turn(history, 'One', () => { put('strap/index.html', 'one'); put('strap/node_modules/a/index.js', 'a'); put('strap/other/a.js', 'a'); });
+  await turn(history, 'Two', () => { put('strap/index.html', 'two'); });
+  assert.deepEqual(history.steps[1].added.sort(), ['strap/other/a.js']);
+  const file = (hash) => path.join(store, 'objects', hash.slice(0, 2), hash.slice(2));
+  for (const { tree } of kept().steps.slice(1)) fs.writeFileSync(file(tree), fs.readFileSync(file(tree), 'utf8').replaceAll('strap/other', 'strap/node_modules'));
+  fs.rmSync(at('strap/other'), { recursive: true });
+  const again = await History.open(project, store);
+  assert.equal(again.noticed, null);
+  for (const text of ['one', '<b>Maya</b>']) {
+    assert.equal((await again.undo()).moved, true);
+    assert.equal(read('strap/index.html'), text);
+  }
+  assert.equal(read('strap/node_modules/a/index.js'), 'a');
+});
+
 test('a turn that changes nothing is no step, and one that fails half-way is', async () => {
   const history = await History.open(project, store);
   assert.equal((await turn(history, 'Only a question', () => {})).step, null);

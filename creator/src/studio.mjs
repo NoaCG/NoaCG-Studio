@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { agentEnv, AS_NODE, noacgEntry } from './agents.mjs';
+import { agentEnv, AS_NODE, noacgEntry, ownSignIn } from './agents.mjs';
 import { fieldsIn } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 
@@ -21,7 +21,7 @@ const ONLY_NEW = { folders: ['folders'], pins: ['pins'], data: ['data', 'binding
 
 /** One `noacg` command with its answer as an object. `onLine` hears its progress. */
 export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve) => {
-  const child = spawn(process.execPath, [noacgEntry(), ...args, '--json'], { env: { ...agentEnv().env, ...AS_NODE }, signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [noacgEntry(), ...args, '--json'], { env: { ...agentEnv().env, ...ownSignIn(), ...AS_NODE }, signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   let said = '';
   child.stdout.setEncoding('utf8').on('data', (text) => { out += text; });
@@ -137,6 +137,12 @@ async function contents(folder) {
     else if (entry.isFile()) found[name] = createHash('sha256').update(await fs.readFile(at)).digest('hex');
   }
   return found;
+}
+
+/** A name for one graphic's files as they were added. */
+function versionOf(files, graphic) {
+  const own = Object.entries(files).map(([name, sum]) => [name.split(path.sep).join('/'), sum]).filter(([name]) => graphic === '.' || name.startsWith(`${graphic}/`)).sort(([a], [b]) => (a < b ? -1 : 1));
+  return createHash('sha256').update(JSON.stringify(own)).digest('hex').slice(0, 24);
 }
 
 export class Studio {
@@ -282,17 +288,25 @@ export class Studio {
       if (turn === this.#asked) this.#shown = { what: target, copy, had, id: next.id, told: again };
       return { ok: false, error: CHANGED, next };
     }
-    const { ok, production, error, reason, updated = [], leftOut = [] } = await this.#save(target, copy, without(besides(await readRundown(copy), what.apart), told.leftOut), [], onLine);
+    const result = await this.#save(target, copy, without(besides(await readRundown(copy), what.apart), told.leftOut), [], onLine);
     if (this.#shown === shown) this.#shown = null;
     await gone(copy);
-    if (!ok) return { ok: false, error, reason };
+    const { ok, production, error, reason, graphics: added = [], updated = [], kept = [], leftOut = [] } = result;
+    const ids = Object.fromEntries([...added, ...updated, ...kept].filter((one) => one.id && one.input).map((one) => { const name = path.relative(copy, one.input).split(path.sep).join('/') || '.'; return [name, { id: one.id, version: versionOf(had, name) }]; }));
+    const about = production?.id && { about: { production: { id: production.id, name: production.name, url: production.url }, graphics: ids } };
+    if (!ok) {
+      const done = [...added, ...updated].map(({ name }) => name);
+      const left = told.plan.graphics.filter((one) => one.action !== 'keep' && !done.includes(one.poolName)).map((one) => one.poolName);
+      // What the command says after this is for a terminal.
+      return { ok: false, error: String(error ?? 'NoaCG Studio did not answer.').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...about }) };
+    }
     const titles = new Map(told.lost.map((one) => [one.graphic, one.fields]));
     const notes = [
       ...updated.filter((one) => one.dropped?.length).map((one) => `${one.name} no longer has ${list(titles.get(one.name) ?? one.dropped)}.`),
       ...[...new Set(updated.flatMap((one) => one.alsoIn ?? []))].map((name) => `“${name}” has the new version too.`),
       ...leftOut,
     ];
-    return { ok: true, message: ADDED, production: production.name, url: production.url, notes };
+    return { ok: true, message: ADDED, production: production.name, url: production.url, notes, ...about };
   }
 
   /** The graphics and their arrangement as they are now, in a folder of Creator's own. */
