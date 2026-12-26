@@ -137,6 +137,8 @@ async function obsCalls(password) {
   return { call, close: () => socket.close() };
 }
 
+/** The canvas is a quarter of full HD, because the computer this runs on has no graphics card; the
+ *  movie stays full HD. */
 async function obs() {
   const config = path.join(home, 'config', 'obs-studio');
   const write = (file, text) => {
@@ -148,7 +150,7 @@ async function obs() {
     const uuid = randomUUID();
     return [
       { id: 'image_source', versioned_id: 'image_source', name: `Picture ${name}`, uuid, settings: { file: picture }, enabled: true },
-      { id: 'scene', versioned_id: 'scene', name, uuid: randomUUID(), settings: { id_counter: 1, custom_size: false, items: [{ name: `Picture ${name}`, source_uuid: uuid, visible: true, id: 1, align: 5, pos: { x: 0, y: 0 }, scale: { x: 1, y: 1 } }] } },
+      { id: 'scene', versioned_id: 'scene', name, uuid: randomUUID(), settings: { id_counter: 1, custom_size: false, items: [{ name: `Picture ${name}`, source_uuid: uuid, visible: true, id: 1, align: 5, pos: { x: 0, y: 0 }, scale: { x: 0.5, y: 0.5 } }] } },
     ];
   };
   fs.writeFileSync(path.join(home, 'portable_mode.txt'), '');
@@ -159,7 +161,7 @@ async function obs() {
     const file = path.join(work, `numbered ${run.fps}.mov`);
     fs.writeFileSync(file, movieOf(run));
     write('user.ini', '[General]\nFirstRun=true\nConfirmOnExit=false\n[Basic]\nProfile=proof\nProfileDir=proof\nSceneCollection=proof\nSceneCollectionFile=proof.json\nConfigOnNewProfile=false\n');
-    write('basic/profiles/proof/basic.ini', `[General]\nName=proof\n[Output]\nMode=Simple\n[SimpleOutput]\nFilePath=${work.replaceAll('\\', '/')}\nRecFormat2=mkv\nRecQuality=Small\nRecEncoder=x264\n[Video]\nBaseCX=${W}\nBaseCY=${H}\nOutputCX=960\nOutputCY=540\nFPSType=2\nFPSNum=${run.fps}\nFPSDen=1\n`);
+    write('basic/profiles/proof/basic.ini', `[General]\nName=proof\n[Output]\nMode=Simple\n[SimpleOutput]\nFilePath=${work.replaceAll('\\', '/')}\nRecFormat2=mkv\nRecQuality=Small\nRecEncoder=x264\n[Video]\nBaseCX=960\nBaseCY=540\nOutputCX=960\nOutputCY=540\nFPSType=2\nFPSNum=${run.fps}\nFPSDen=1\n`);
     write('basic/scenes/proof.json', JSON.stringify({
       name: 'proof', sources: [...scene('A', redPicture), ...scene('B', greenPicture)], scene_order: [{ name: 'A' }, { name: 'B' }],
       current_scene: 'A', current_program_scene: 'A', current_transition: 'Stinger',
@@ -188,7 +190,7 @@ async function obs() {
       const { outputPath } = await o.call('StopRecord');
       await sleep(3000);
       o.close();
-      console.log(`OBS skipped ${stats.renderSkippedFrames} of ${stats.renderTotalFrames} frames`);
+      console.log(`OBS itself skipped ${stats.renderSkippedFrames} of ${stats.renderTotalFrames} frames drawing and ${stats.outputSkippedFrames} of ${stats.outputTotalFrames} recording, at ${Math.round(stats.cpuUsage)}% processor use`);
       bad += judge(`OBS ${run.fps}`, read(outputPath), TIMES, run.count - 2);
     } finally {
       child.kill();

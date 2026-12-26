@@ -84,8 +84,15 @@ jobs:
             gh release download v2.5.1-stable -R CasparCG/server -p '*windows*.zip' -O program.zip
           fi
           7z x program.zip -oprogram > /dev/null
-          ls program program/*
+          if [ "${{ matrix.program }}" = caspar ]; then
+            # CasparCG needs OpenGL 4.5, which this machine has only from Mesa's software renderer.
+            gh release download -R pal1000/mesa-dist-win -p 'mesa3d-*-release-msvc.7z' -O mesa.7z
+            7z x mesa.7z -omesa > /dev/null
+            cp mesa/x64/*.dll "$(dirname "$(find program -iname casparcg.exe | head -1)")/"
+          fi
       - name: Play and read the recording
+        env:
+          GALLIUM_DRIVER: llvmpipe
         run: |
           home="$(dirname "$(find "$RUNNER_TEMP/program" -iname 'casparcg.exe' | head -1)")"
           [ "${{ matrix.program }}" = obs ] && home="$RUNNER_TEMP/program"
