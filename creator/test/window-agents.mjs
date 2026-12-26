@@ -178,6 +178,41 @@ async function stopAndUndo() {
   await say('the next message', 'Which graphics are in this project? Answer in one line.', { minutes: 5 });
 }
 
+/** The sliders and lists below the picture, on a graphic that a real agent wrote. */
+async function tune(graphic) {
+  note('\n## Tune');
+  const rows = async () => (await window.locator('#rows .row:visible').allInnerTexts()).map((one) => one.replace(/\s*\n\s*/g, ' ')).join(' | ');
+  await window.click('#totune');
+  await wait(4);
+  note(`- The rows: ${await rows() || 'none'} (picture: ${await see('Tune')})`);
+  const list = window.locator('#rows select[aria-label="In animation"]');
+  if (await list.count()) {
+    const others = await list.evaluate((box) => [...box.options].map((one) => one.text).filter((one) => one !== box.selectedOptions[0]?.text && one !== 'Custom'));
+    note(`- In animation: ${await list.evaluate((box) => box.selectedOptions[0]?.text)}, others: ${others.join(', ')}`);
+    await list.selectOption({ label: others[0] });
+    await wait(1);
+    note(`  picture a second after "${others[0]}": ${await see('another animation begins')}`);
+    await wait(6);
+    note(`  picture 6 s later: ${await see('another animation stands')}, Undo is now "${(await view()).undo}"`);
+    await window.click('#undo');
+    await wait(4);
+    note(`  after Undo: ${await list.evaluate((box) => box.selectedOptions[0]?.text)}`);
+  } else note('- There is no list of animations for this graphic.');
+  const speed = window.locator('#rows input[aria-label="@speed value"]');
+  if (await speed.count()) {
+    await speed.fill('1.5');
+    await speed.press('Enter');
+    await wait(3);
+    note(`- Undo after the speed was set to 1.5: "${(await view()).undo}"`);
+    await say('a change after Tune', 'Make the title a little larger. Change nothing else.', { minutes: 10 });
+    note(`- The speed after the agent's change: ${(await act('tuned', graphic)).speed?.value}`);
+  }
+  await window.click('#grounds button:has-text("Bright video")');
+  note(`- Over a bright background: ${await see('over a bright background')}`);
+  await window.click('#grounds button:has-text("Plain")');
+  await window.click('#tocontrols');
+}
+
 /** The newest, and what can break. */
 async function newest() {
   note('\n## A question in plain words');
@@ -202,6 +237,7 @@ async function newest() {
     const head = fs.existsSync(still) ? fs.readFileSync(still) : null;
     note(`- "Picture (PNG)": ${head ? `${head.readUInt32BE(16)}x${head.readUInt32BE(20)}, ${head[25] === 6 ? 'with' : 'without'} transparency (picture: the saved picture.png)` : 'nothing was saved'}`);
   }
+  if (drawn) await tune(drawn);
   // Creator makes the spreadsheet by itself, when the graphic has a field for each value.
   const open = window.locator('#data button:has-text("Fill in a spreadsheet")');
   if (!await open.count()) { note('- There is no button "Fill in a spreadsheet". NOT TRIED in Excel.'); return; }
