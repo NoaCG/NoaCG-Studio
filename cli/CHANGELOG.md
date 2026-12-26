@@ -18,6 +18,9 @@ internal names.
 - **A workbook with several sheets is read from the right one.** `noacg sheet --check` took the first sheet, often
   the instructions. It now takes the one that gives the graphic the most values and says which, and `--tab <name>`
   reads another. A Google link that names no tab and gives nothing says to open the right tab.
+- **`noacg pack` writes a show for SPX.** `noacg pack ./strap ./clock --name "Evening" --rundown cues.json --for spx
+  --out evening.zip` makes what the website's SPX export makes: the graphics, and an SPX project with the rundown
+  ready to play. The README in it says where its two folders go.
 - **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
 
 ## 0.20.0 - 2026-12-26
