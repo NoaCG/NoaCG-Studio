@@ -1528,7 +1528,7 @@ test.describe('agent update beside an edit (configured)', () => {
       const a = await delivered('Library');
       await page.goto(`/app#/graphic/${a.graphic}`);
       await expect.poll(() => page.evaluate(async (id) => Boolean((await __noacgImport('/src/model/library.ts')).graphicById(id)), a.graphic), { timeout: 30_000 }).toBe(true);
-      await settleSync(page);
+      await page.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).syncNow());
       await holder.run(`begin; select 1 from public.documents where id = '${a.graphic}' for update`);
       const saved = page.evaluate(async (id) => {
         const { graphicById, updateGraphic } = await __noacgImport('/src/model/library.ts');
