@@ -13,7 +13,7 @@
   // An empty picture of the same shape: a browser marks one with no address, or a refused one, as broken.
   var EMPTY = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="120" height="63"/%3E';
   var AT_ONCE = 6;
-  var SETTLE_MS = 150; // a picture scrolled past faster than this is never asked for
+  var SETTLE_MS = 250; // a picture scrolled past faster than this is never asked for
   var FIRST_WAIT_MS = 2000;
   var LONGEST_WAIT_MS = 15000;
 
