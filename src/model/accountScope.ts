@@ -41,6 +41,7 @@ export const LIBRARY_ACCOUNT_KEY = 'spx-gfx-account';
  *   spx-gfx-ai-telemetry          this person's AI runs and their cost
  *   spx-gfx-ai-reference-recency  the references this person's recent generations used
  *   spx-gfx-owed-cue-edits        cue edits typed as a production page went (model/owedCueEdit.ts)
+ *   spx-gfx-closing-saves         what a closing page changed in a list (model/closingSaves.ts)
  *
  * The render job's resume record (`noacg-render-job`) is per account too, in sessionStorage.
  */
@@ -58,6 +59,7 @@ export const ACCOUNT_LOCAL_KEYS = [
   'spx-gfx-ai-telemetry',
   'spx-gfx-ai-reference-recency',
   'spx-gfx-owed-cue-edits',
+  'spx-gfx-closing-saves',
 ] as const;
 
 /**
