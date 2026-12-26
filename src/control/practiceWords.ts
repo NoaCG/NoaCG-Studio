@@ -22,6 +22,7 @@ const WORDS: readonly [RegExp, string][] = [
   // Nothing answered and nothing was pressed.
   [/(\S+) answered 200\b/g, 'tried on $1'],
   [/\bCompanion pressed\b/g, 'Companion would press'],
+  [/\bOBS changed to\b/g, 'OBS would change to'],
   [/ It does not say whether the device obeyed\./g, ''],
 ];
 

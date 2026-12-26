@@ -1,0 +1,312 @@
+// TYPING ON THE PICTURE (docs/work-specs/type-on-graphic/spec.md): the cue's graphic drawn large, with a
+// box over each value it shows. The boxes write the same draft as the ones below, so nothing airs before
+// Update or Take, and a value the picture does not show is changed below as before.
+//
+// The picture is a copy of the graphic made for editing (preview/valuePlaces.ts): it is never an output,
+// and its clocks and steps are its own.
+
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react';
+import type { FieldDescriptor } from '../../model/fieldModel';
+import type { SpxTemplate } from '../../model/types';
+import type { OrderRule } from '../../control/listOrder';
+import { listColumns, listEdits } from '../../control/listTable';
+import { composeDocument } from '../../preview/composeDocument';
+import { framingTransform, frameGraphic, type GraphicBox } from '../../preview/frameGraphic';
+import { postPreviewCmd, PREVIEW_BOX_TYPE } from '../../preview/previewProtocol';
+import { PLACES_TYPE, probeWords, withPlaces, type PlacesAnswer, type PlacesAsk, type ValueCell, type ValuePlace } from '../../preview/valuePlaces';
+import { FieldControl } from '../fields/FieldControl';
+import { updatesFromBox } from '../playoutKeys';
+import { holdFocus } from '../fields/typingFocus';
+import { useListRows } from '../fields/useListRows';
+
+/** A field typed on the picture. */
+export interface PictureField {
+  descriptor: FieldDescriptor;
+  value: string;
+  onChange: (value: string) => void;
+  order: OrderRule | null;
+  orderKey: string;
+}
+
+/** The columns a list is edited with: those its title names, or as many as its longest row has. */
+const columnsOf = (d: FieldDescriptor, value: string): string[] =>
+  listColumns(d) ?? Array.from({ length: Math.max(1, ...value.split('\n').map((line) => line.split('|').length)) }, (_, i) => `Part ${i + 1}`);
+
+const cellsOf = (field: PictureField, value: string): ValueCell[] => {
+  const id = field.descriptor.key;
+  if (field.descriptor.kind !== 'lines') return [{ field: id, row: 0, col: 0, value }];
+  return listEdits(columnsOf(field.descriptor, value).length).rows(value).flatMap((cells, row) =>
+    // "# Group A" is a heading: the graphic draws what stands after the mark.
+    /^\s*#/.test(cells[0]) ? [] : cells.map((cell, col) => ({ field: id, row, col, value: cell, inList: true })));
+};
+
+/** The fields' data with `words` in place of the cells, in their order. */
+const withWords = (fields: PictureField[], values: Record<string, string>, cells: ValueCell[], words: string[]): Record<string, string> => {
+  const data = { ...values };
+  for (const field of fields) {
+    const id = field.descriptor.key;
+    const edits = field.descriptor.kind === 'lines' ? listEdits(columnsOf(field.descriptor, values[id]).length) : null;
+    cells.forEach((cell, i) => {
+      if (cell.field === id) data[id] = edits ? edits.set(data[id], cell.row, cell.col, words[i]) : words[i];
+    });
+  }
+  return data;
+};
+
+/** The part of the picture to show: what the graphic paints, or all of it where that is most of it. */
+function around(painted: PlacesAnswer['painted'], canvas: { width: number; height: number }): GraphicBox | null {
+  if (!painted || ![painted.x, painted.y, painted.w, painted.h].every(Number.isFinite)) return null;
+  const room = canvas.height / 40;
+  const x = Math.max(0, painted.x - room);
+  const y = Math.max(0, painted.y - room);
+  const w = Math.min(canvas.width, painted.x + painted.w + room) - x;
+  const h = Math.min(canvas.height, painted.y + painted.h + room) - y;
+  return w <= 0 || h <= 0 || w * h > canvas.width * canvas.height * 0.55 ? null : { x, y, w, h };
+}
+
+const isPlace = (place: ValuePlace | null | undefined): place is ValuePlace => !!place && [place.x, place.y, place.w, place.h, place.size].every(Number.isFinite);
+
+/** The places that are their value's own. A graphic that puts its rows in an order of its own, or drops
+ *  one without a name, draws another row at a row's place: then its words are not that row's either. */
+function placesOf({ cells, places }: { cells: ValueCell[]; places: (ValuePlace | null)[] }): Map<string, ValuePlace> {
+  const rows = new Map<string, { name: string; words: boolean[]; numbers: boolean[] }>();
+  const rowOf = (cell: ValueCell) => `${cell.field}.${cell.row}`;
+  // "York" is found in another row's "New York" too: then only a text that is it alone says whose it is.
+  const plain = (text: string) => text.toLowerCase().replace(/\s+/g, '');
+  const within = (cell: ValueCell) => cells.some((other) => other.field === cell.field && other.col === cell.col && other.row !== cell.row && plain(other.value) !== plain(cell.value) && plain(other.value).includes(plain(cell.value)));
+  cells.forEach((cell, i) => {
+    const place = places[i];
+    if (!isPlace(place) || cell.value.trim() === '') return;
+    const row = rows.get(rowOf(cell)) ?? { name: `${cell.field}:`, words: [], numbers: [] };
+    rows.set(rowOf(cell), row);
+    if (/\p{L}/u.test(cell.value)) row.name += `${cell.value.trim()}|`;
+    (/\p{L}/u.test(cell.value) ? row.words : row.numbers).push(place.holds && (place.whole || !within(cell)));
+  });
+  // Rows of the same words are told apart by their numbers, or not at all.
+  const names = [...rows.values()].map((row) => row.name);
+  const sure = ({ name, words, numbers }: { name: string; words: boolean[]; numbers: boolean[] }) =>
+    (words.length > 0 && names.indexOf(name) === names.lastIndexOf(name) ? words : [...words, ...numbers]).every(Boolean);
+  const found = new Map<string, ValuePlace>();
+  cells.forEach((cell, i) => {
+    const place = places[i];
+    if (!isPlace(place)) return;
+    const row = rows.get(rowOf(cell));
+    // Nothing says where an empty row of a list is, nor whose text stands at an empty cell's place.
+    const own = cell.value === '' && !cell.inList ? true : place.holds && !!row && sure(row);
+    if (own) found.set(`${rowOf(cell)}.${cell.col}`, place);
+  });
+  return found;
+}
+
+type Placed = (cell: { row: number; col: number; value: string }) => { style: CSSProperties } | null;
+
+function ListBoxes({ field, placed, onDrawn, onKey }: { field: PictureField; placed: Placed; onDrawn: (id: string, value: string) => void; onKey: (e: KeyboardEvent<HTMLInputElement>) => void }) {
+  const columns = columnsOf(field.descriptor, field.value);
+  const { around, drawn, drawnValue, enter, set, paste, going } = useListRows({ columns, value: field.value, onChange: field.onChange, order: field.order, orderKey: field.orderKey });
+  // The picture shows the rows as they stand under the boxes, before a ranking puts them in order.
+  const id = field.descriptor.key;
+  useLayoutEffect(() => onDrawn(id, drawnValue), [id, drawnValue, onDrawn]);
+  return (
+    <div className="pic-list" {...around}>
+      {drawn.map((cells, row) => cells.map((cell, col) => {
+        const place = placed({ row, col, value: cell });
+        return place && (
+          <input key={`${row}-${col}`} data-cell={`${row}-${col}`} data-on={`${id}.${row}.${col}`} aria-label={`${columns[col]}, row ${row + 1}, on the picture`} style={place.style} value={cell}
+            onFocus={(e) => enter(row, e.target)} onKeyDown={onKey} onChange={(e) => set(row, col, e.target.value)}
+            onPaste={(e) => {
+              if (!e.currentTarget.readOnly && paste(row, col, e.clipboardData.getData('text'))) e.preventDefault();
+            }} />
+        );
+      }))}
+      {going && <span className="pic-going" role="status">{going.name} goes to row {going.to}</span>}
+    </div>
+  );
+}
+
+/** The most values looked for: past it a list is far longer than a graphic draws. */
+const MOST = 400;
+/** More than any board draws at once. */
+const LONG = 150;
+
+export default function PictureEditor({ template, fields, values, onUpdate }: {
+  template: SpxTemplate;
+  /** The fields that may be typed on the picture. */
+  fields: PictureField[];
+  /** Every value the graphic is drawn with, by field. */
+  values: Record<string, string>;
+  /** Sends the draft to air; null while the cue is not on air. */
+  onUpdate: (() => void) | null;
+}) {
+  // By its parts: the template is a fresh lookup at every render, and a new document reloads the frame.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const doc = useMemo(() => withPlaces(composeDocument(template, { liveControl: true })), [template.html, template.css, template.js, template.assets]);
+  const canvas = useRef(template.resolution);
+  canvas.current = template.resolution;
+  const frame = useRef<HTMLIFrameElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [box, setBox] = useState<GraphicBox | null>(null);
+  const [settled, setSettled] = useState(0);
+  const [answer, setAnswer] = useState<{ cells: ValueCell[]; places: (ValuePlace | null)[]; leftover: boolean } | null>(null);
+  const [held, setHeld] = useState<Record<string, string>>({});
+  const drawn = useMemo(() => {
+    const now = { ...values };
+    for (const { descriptor } of fields) if (held[descriptor.key] !== undefined && descriptor.kind === 'lines') now[descriptor.key] = held[descriptor.key];
+    return now;
+  }, [values, fields, held]);
+  const cells = fields.flatMap((field) => cellsOf(field, drawn[field.descriptor.key] ?? '')).slice(0, MOST);
+  const shape = cells.map((c) => `${c.field}.${c.row}.${c.col}`).join();
+  const data = JSON.stringify(drawn);
+
+  /** The document whose view has been framed; typing before its first answer does not skip that. */
+  const framed = useRef(0);
+  const asked = useRef<{ id: number; shape: string; doc: number; cells: ValueCell[]; searched: number }>({ id: 0, shape: '', doc: 0, cells: [], searched: 0 });
+  useEffect(() => {
+    if (!settled) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let watch: ReturnType<typeof setInterval> | undefined;
+    const look = () => {
+      const win = frame.current?.contentWindow;
+      const anew = asked.current.shape !== shape || asked.current.doc !== settled;
+      const words = anew ? probeWords(cells.map((c) => c.value)) : [];
+      const id = asked.current.id + 1;
+      const toFrame = anew || framed.current !== settled;
+      asked.current = { id, shape, doc: settled, cells, searched: anew ? performance.now() : asked.current.searched };
+      const ask = (frame: boolean, probes?: PlacesAsk['probes']) => win?.postMessage({ type: PLACES_TYPE, ask: id, data, probes, values: cells.map((c) => c.value), frame } satisfies PlacesAsk, '*');
+      if (anew) {
+        setAnswer((last) => last && { ...last, leftover: true });
+        ask(toFrame, [null, ...fields].map((only) => ({
+          data: JSON.stringify(withWords(only ? [only] : fields, drawn, cells, words)),
+          words: words.map((word, i) => (!only || cells[i].field === only.descriptor.key ? word : null)),
+        })));
+      }
+      postPreviewCmd(win, { cmd: 'update', data });
+      // A graphic may move to its new values: the last answer is the one that stands.
+      timers.push(...[0, 120, 700, 1300].map((ms) => setTimeout(() => ask(toFrame), ms)));
+      // And one that pages or orders itself moves later too.
+      watch = setInterval(() => document.visibilityState === 'visible' && ask(false), 1500);
+    };
+    // A long list is drawn again once its typist pauses, as it takes longer than a letter does.
+    if (cells.length > LONG) timers.push(setTimeout(look, 300));
+    else look();
+    return () => {
+      timers.forEach(clearTimeout);
+      clearInterval(watch);
+    };
+    // `data` and `shape` say everything the values and the fields do.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, shape, settled]);
+
+  useEffect(() => {
+    const hear = (ev: MessageEvent) => {
+      if (ev.source !== frame.current?.contentWindow || !ev.data) return;
+      if (ev.data.type === PREVIEW_BOX_TYPE) setSettled((n) => n || 1);
+      else if (ev.data.type === PLACES_TYPE) {
+        const { ask, places, painted, leftover } = ev.data as PlacesAnswer;
+        if (ask === asked.current.id && Array.isArray(places)) {
+          // A graphic may draw a word only after its first answer, so the first alone says nothing.
+          setAnswer({ cells: asked.current.cells, places, leftover: leftover === true || performance.now() - asked.current.searched < 100 });
+          // The view stands still while values are typed.
+          if (painted === undefined) return;
+          setBox(around(painted, canvas.current));
+          framed.current = asked.current.doc;
+        }
+      }
+    };
+    window.addEventListener('message', hear);
+    return () => window.removeEventListener('message', hear);
+  }, []);
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const watch = new ResizeObserver(() => setWidth(el.clientWidth));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  const { width: across, height: down } = template.resolution;
+  const whole = Math.min(560, (width * down) / across);
+  const height = Math.round(box ? Math.min(whole, Math.max(120, (width * box.h) / box.w)) : whole);
+  const framing = frameGraphic(box, template.resolution, { w: width, h: height });
+  const found = answer ? placesOf(answer) : new Map<string, ValuePlace>();
+  // The box being typed in stays where it was, whatever the graphic makes of the text: without a box in
+  // focus the next letters are the operator's keys, and Space is Take.
+  const [focused, setFocused] = useState<string | null>(null);
+  const last = useRef(new Map<string, ValuePlace>());
+  const kept = focused === null || found.has(focused) ? undefined : last.current.get(focused);
+  if (focused !== null && kept) found.set(focused, kept);
+  useLayoutEffect(() => void (last.current = found));
+  // A box that goes while it is typed in (its field gets a source, its cue leaves the air and the editor
+  // turns to another) leaves the focus in good hands.
+  const typedIn = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!typedIn.current || typedIn.current.isConnected) return;
+    typedIn.current = null;
+    if (document.activeElement === document.body) holdFocus();
+  });
+  useLayoutEffect(() => () => {
+    if (typedIn.current && typedIn.current === document.activeElement) queueMicrotask(() => document.activeElement === document.body && holdFocus());
+  }, []);
+  // Nothing on it can be typed: credits that roll. It stays measured, as a list may gain a row it draws.
+  const nothing = answer !== null && found.size === 0;
+  // Never a search word in view: the picture waits until the graphic has drawn its values again.
+  const wordless = answer !== null && !answer.leftover;
+  const placedIn = (field: PictureField): Placed => ({ row, col, value }) => {
+    const place = found.get(`${field.descriptor.key}.${row}.${col}`);
+    if (!place) return null;
+    const { scale, tx, ty } = framing;
+    const size = Math.min(48, Math.max(13, place.size * scale));
+    const w = Math.max(place.w * scale, size * 1.6) + 8;
+    const h = Math.max(place.h * scale, size * 1.35);
+    const middle = { x: width / 2 + (place.x + place.w / 2 - across / 2 + tx) * scale, y: height / 2 + (place.y + place.h / 2 - down / 2 + ty) * scale };
+    // A box over a wide element starts where its text does; a small one grows around its middle.
+    return { style: { left: Math.max(4, Math.min(middle.x - w / 2, width - 60)), top: middle.y - h / 2, height: h, '--size': `${size}px`, textAlign: place.align === 'right' || place.align === 'end' ? 'right' : place.align === 'center' ? 'center' : 'left', '--wide': `${w}px`, '--typed': `${value.length + 2}ch`, maxWidth: width - Math.max(4, middle.x - w / 2) - 4 } as CSSProperties };
+  };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Escape') e.currentTarget.blur();
+    if (e.key !== 'Enter') return;
+    const update = updatesFromBox(e.nativeEvent);
+    e.preventDefault();
+    if (update) onUpdate?.();
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const [row, col] = (e.currentTarget.dataset.cell ?? '').split('-').map(Number);
+    const below = e.currentTarget.parentElement?.querySelector<HTMLInputElement>(`[data-cell="${row + (e.shiftKey ? -1 : 1)}-${col}"]`);
+    below?.focus();
+  };
+  const onDrawn = useCallback((id: string, value: string) => setHeld((all) => (all[id] === value ? all : { ...all, [id]: value })), []);
+
+  return (
+    <div className="pic-editor" ref={stage} hidden={nothing} style={{ height: nothing ? 0 : height || undefined }} data-testid="picture-editor" data-found={found.size} data-cells={cells.length}
+      onFocus={(e: FocusEvent<HTMLElement>) => {
+        typedIn.current = e.target;
+        setFocused(e.target.dataset.on ?? null);
+      }}
+      onBlur={(e: FocusEvent<HTMLElement>) => {
+        if (!document.hasFocus()) return;
+        typedIn.current = null;
+        // The whole editor closed to edits, as when another page takes the show over.
+        if (e.target.closest('[inert]')) queueMicrotask(() => document.activeElement === document.body && holdFocus());
+        setFocused(null);
+      }}>
+      <iframe ref={frame} title="The graphic, to type on" sandbox="allow-scripts" srcDoc={doc} tabIndex={-1} aria-hidden="true"
+        onLoad={() => {
+          setSettled((n) => (n ? n + 1 : 0));
+          postPreviewCmd(frame.current?.contentWindow, { cmd: 'settle', data, still: true });
+          // A graphic whose first part has no size, as an emptied one, never says that it has settled.
+          setTimeout(() => setSettled((n) => n || 1), 800);
+        }}
+        style={{ width: across, height: down, transform: framingTransform(framing), visibility: wordless ? undefined : 'hidden' }} />
+      {fields.map((field) => {
+        const id = field.descriptor.key;
+        const placed = placedIn(field);
+        if (field.descriptor.kind === 'lines') return <ListBoxes key={field.orderKey} field={field} placed={placed} onDrawn={onDrawn} onKey={onKey} />;
+        const place = placed({ row: 0, col: 0, value: field.value });
+        return place && (
+          <FieldControl key={field.orderKey} descriptor={{ ...field.descriptor, label: `${field.descriptor.label}, on the picture` }} value={field.value} onChange={(value) => field.onChange(String(value))} onEmpty={() => field.onChange('')}
+            box={{ style: place.style, onKeyDown: onKey, 'data-on': `${id}.0.0` }} />
+        );
+      })}
+    </div>
+  );
+}

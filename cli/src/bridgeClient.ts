@@ -400,13 +400,22 @@ export class BridgeClient {
 
   /** A pack file's production as the folder the website exports for OBS and vMix, zipped, with the
    *  lines that export would show beside its success. */
-  async overlayPackage(pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
+  overlayPackage(pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
+    return this.productionPackage('overlayPackage', 'OBS and vMix', pack);
+  }
+
+  /** The same production as the website's SPX export: the templates, and an SPX project with its rundown. */
+  spxPackage(pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
+    return this.productionPackage('spxPackage', 'SPX', pack);
+  }
+
+  private async productionPackage(name: 'overlayPackage' | 'spxPackage', use: string, pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
     try {
-      const { zipBase64, notices } = await this.call<{ zipBase64: string; notices: string[] }>('overlayPackage', JSON.stringify(pack));
+      const { zipBase64, notices } = await this.call<{ zipBase64: string; notices: string[] }>(name, JSON.stringify(pack));
       return { zip: new Uint8Array(Buffer.from(zipBase64, 'base64')), notices };
     } catch (e) {
-      if (e instanceof Error && e.message.includes('has no function "overlayPackage"')) {
-        throw new Error(`The NoaCG at ${this.origin} cannot write a folder for OBS and vMix yet - point NOACG_URL at a newer deployment.`);
+      if (e instanceof Error && e.message.includes(`has no function "${name}"`)) {
+        throw new Error(`The NoaCG at ${this.origin} cannot write a folder for ${use} yet - point NOACG_URL at a newer deployment.`);
       }
       throw e;
     }

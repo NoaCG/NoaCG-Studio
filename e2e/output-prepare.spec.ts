@@ -1,4 +1,4 @@
-// runs on: dev server - swaps src/backend/config.ts to stand in a backend, and rewrites the /output boot script
+// runs on: dev server - rewrites the /output boot script
 // AN OUTPUT TAKES A PUBLISH ONE GRAPHIC AT A TIME (docs/work-specs/per-graphic-replacement/spec.md
 // AC-1, AC-2, AC-4, AC-5, D2, D4; before it, playout-ready R3 and AC-9): the real /output shell,
 // stage and graphic documents over a stood-in backend, as in output-ready.spec.ts. The request that
@@ -12,12 +12,9 @@
 // covers: src/output/prepare.ts, src/output/swap.ts, src/output/swapPlan.ts, src/output/main.ts, src/output/stage.ts, src/control/cueAdjust.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 
 const BACKEND = 'https://prepare.supabase.test';
-const CONFIG_MODULE = `
-export function loadBackendConfig() { return { url: ${JSON.stringify(BACKEND)}, anonKey: 'anon-test-key' }; }
-export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-`;
 const RESOLUTION = { width: 1920, height: 1080, label: '1080p' };
 const CORS = {
   'access-control-allow-origin': '*',
@@ -61,7 +58,7 @@ function production(n: number, graphics: Spec[], digests: Record<string, string>
  *  `tail` the log rows a tail read answers (none by default). */
 async function standInBackend(page: Page, current: () => unknown, tail: unknown[] = []): Promise<{ resolves: number; reported: { appearance?: unknown; design?: string }[] }> {
   const seen = { resolves: 0, reported: [] as { appearance?: unknown; design?: string }[] };
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });

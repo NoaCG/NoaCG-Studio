@@ -200,7 +200,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    address per graphic for OBS or vMix. Give the user the steps and addresses it prints, as they are.
    An account is only needed to control the show from another computer or to keep it in NoaCG. For
    CasparCG, SPX or an OGraf renderer, deliver the package folder itself: it goes into their
-   templates folder as it is. Zipped, it imports through the studio's Import door later.
+   templates folder as it is. Zipped, it imports through the studio's Import door later. A whole show
+   for SPX, with its rundown ready: the same `noacg pack` with `--for spx --out show.zip`.
    A host that saves the graphic itself and asks you for a record instead
    (a container, a bench): hand in as `references/hand-in.md` says.
 
@@ -328,7 +329,7 @@ user gave a brand, the report ends with its lines ("The user's brand" below): wh
 from where, what you could not use or that you used all of it, and the logo's rights.
 
 The commands above are the NoaCG CLI, reached two ways. In a terminal: `noacg <command>`
-(`npx -y @noacg/cli@0.20.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.20.0` once makes every
+(`npx -y @noacg/cli@0.21.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.21.0` once makes every
 call faster). As an MCP tool, when your client has one named `noacg` (the `noacg-mcp` plugin, or
 `noacg mcp` added as a server): call that ONE tool with `command` set to the verb and the flags as
 arguments - `{ "command": "validate", "path": "./my-graphic", "screenshots": true }` returns the

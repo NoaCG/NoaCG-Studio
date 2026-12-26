@@ -27,6 +27,7 @@ Leave out of the operator's fields what nobody changes in a show: fixed words, "
 `noacg sheet ./bracket --out bracket.xlsx` writes it with the graphic's present values, `.csv` too. Put
 the real values in when you have them, in the columns that are there. Rows and columns may be moved and
 others added under names of their own (not `Score %` beside `Score`), but keep the names, and the words `NoaCG table` and `NoaCG values`.
+Tell the user to type decimals the way their Excel does: a Finnish one wants 2,5 and can turn 2.5 into a date.
 
 `noacg sheet ./bracket --check bracket.xlsx` says what every field takes from it, and names what does not
 arrive. Run it after every change, and look at one frame with a few of those values

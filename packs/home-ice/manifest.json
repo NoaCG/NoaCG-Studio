@@ -1,0 +1,32 @@
+{
+  "name": "Home Ice",
+  "description": "A whole ice hockey game: score bug with the period clock and running penalties, opening, line-ups on the rink, goals, penalties, score by period, a player, three stars, league table and commentators. Buttons run the clock and the score, one sheet fills the rest.",
+  "assemble": "parts/assemble.mjs",
+  "graphics": [
+    { "slug": "opening", "name": "Opening", "type": "starting-soon", "layer": 5 },
+    { "slug": "lineups", "name": "Line-ups", "type": "matchup", "layer": 5 },
+    { "slug": "period", "name": "Score by period", "type": "infographic", "layer": 5 },
+    { "slug": "stars", "name": "Three stars", "type": "infographic", "layer": 5 },
+    { "slug": "table", "name": "League table", "type": "infographic", "layer": 5 },
+    { "slug": "scorebug", "name": "Score and clock", "type": "scoreboard", "layer": 12 },
+    { "slug": "scorebug-up", "name": "Score and clock, counting up", "type": "scoreboard", "layer": 12 },
+    { "slug": "goal", "name": "Goal", "type": "lower-third", "layer": 14 },
+    { "slug": "penalty", "name": "Penalty", "type": "lower-third", "layer": 14 },
+    { "slug": "player", "name": "Player", "type": "infographic", "layer": 14 },
+    { "slug": "commentators", "name": "Commentators", "type": "lower-third", "layer": 14 }
+  ],
+  "cues": [
+    { "graphic": "Opening", "label": "Opening or break" },
+    { "graphic": "Commentators", "label": "Commentators" },
+    { "graphic": "Line-ups", "label": "Line-ups" },
+    { "graphic": "Score and clock", "label": "Score and clock", "note": "Goals, clock and penalties are buttons." },
+    { "graphic": "Goal", "label": "Goal" },
+    { "graphic": "Penalty", "label": "Penalty" },
+    { "graphic": "Player", "label": "Player" },
+    { "graphic": "Score by period", "label": "Score by period", "note": "Next shows the goals." },
+    { "graphic": "Three stars", "label": "Three stars" },
+    { "graphic": "League table", "label": "League table" },
+    { "graphic": "Score and clock, counting up", "label": "Score and clock, counting up", "note": "For leagues whose clock counts up. Remove the one you do not use." }
+  ],
+  "publish": ["home-ice-sheet-empty.xlsx", "home-ice-sheet-example.xlsx", "HOW-TO.md"]
+}

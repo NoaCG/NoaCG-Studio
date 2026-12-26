@@ -1,0 +1,13 @@
+.card { position: absolute; left: 110px; top: 742px; width: 1360px; height: 236px; display: flex; filter: drop-shadow(0 12px 20px rgba(5, 15, 24, 0.4)); }
+/* The referee's shirt. */
+.stripes { position: relative; width: 260px; flex: none; background: repeating-linear-gradient(90deg, #11181e 0 26px, #f7fafb 26px 52px); }
+.patch { position: absolute; left: 39px; right: 39px; top: 30px; bottom: 30px; background: var(--red); color: #fff; text-align: center; }
+.patch b { display: block; font-size: 142px; line-height: 0.9; margin-top: 16px; }
+.patch span { display: block; font-size: 44px; margin-top: -8px; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.who { height: 150px; padding-left: 34px; display: flex; align-items: center; overflow: hidden; }
+.who .no { margin-right: 26px; }
+.under { height: 86px; background: var(--ice); display: flex; align-items: center; font-size: 52px; padding: 8px 30px 0 0; }
+.under .time { background: var(--ink); color: #fff; height: 86px; margin-top: -8px; padding: 23px 26px 0; margin-right: 26px; white-space: nowrap; }
+.under .why { flex: 1; min-width: 0; }
+.under .team { flex: none; max-width: 380px; font-weight: 700; color: var(--dim); margin-left: 24px; }

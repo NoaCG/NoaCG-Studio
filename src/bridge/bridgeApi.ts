@@ -703,15 +703,26 @@ function withStableCueIds(show: Show): Show {
  *  operator page with the rundown, and the launcher that runs them on one computer with no account
  *  (export/localControl.ts). Installed and exported by the studio's own code, then taken back out. */
 export async function overlayPackage(packJson: string): Promise<{ zipBase64: string; notices: string[] }> {
+  const { CONTROLLER_TARGET } = await import('../export/showExport');
+  return productionPackage(packJson, CONTROLLER_TARGET);
+}
+
+/** A pack file as the studio's SPX production export: every graphic for SPX's templates folder, and
+ *  the SPX project with the rundown (export/spxProject.ts). */
+export function spxPackage(packJson: string): Promise<{ zipBase64: string; notices: string[] }> {
+  return productionPackage(packJson, 'spx');
+}
+
+async function productionPackage(packJson: string, target: string): Promise<{ zipBase64: string; notices: string[] }> {
   const { pack, error } = parsePack(packJson);
   if (!pack) throw new Error(error ?? 'That file is not a NoaCG graphics pack.');
-  const { buildShowZipFor, CONTROLLER_TARGET } = await import('../export/showExport');
+  const { buildShowZipFor } = await import('../export/showExport');
   await hydrateDurableStore();
   // Every graphic a copy of its own: one already delivered here would be pooled, then deleted below.
   const show = await installPack({ ...pack, graphics: pack.graphics.map(({ origin: _origin, ...g }) => g) });
   try {
     const notices: string[] = [];
-    const zip = await buildShowZipFor(withStableCueIds(show), CONTROLLER_TARGET, { onNotice: (line) => notices.push(line) });
+    const zip = await buildShowZipFor(withStableCueIds(show), target, { onNotice: (line) => notices.push(line) });
     return { zipBase64: await zip.generateAsync({ type: 'base64' }), notices };
   } finally {
     deleteShow(show.id);
@@ -801,6 +812,7 @@ export const bridgeApi = {
   exportPackage,
   packEntry,
   overlayPackage,
+  spxPackage,
   graphicDoc,
   sheetCues,
   dataSheet,
