@@ -3,7 +3,7 @@
 // branch gate green; e2e-affected.test.mjs now pins that every catalog importer covers src/templates/.
 // covers: src/templates/**
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 const FRAME_IDS = ['fr05', 'fr06', 'fr07', 'fr08', 'fr09', 'fr10', 'fr11', 'fr12', 'fr13', 'fr14'];
 const TRANSITION_IDS = ['tr05', 'tr06', 'tr07', 'tr08', 'tr09', 'tr10'];
@@ -288,6 +288,36 @@ test('Round Cam keeps the square source covered through its entrance and exit', 
   expect(exposed).toEqual([]);
 });
 
+/** Keep the timer that clears a transition from ever starting: a test steps through a timeline by
+ *  hand, and on a slow machine the timer came due between two pictures and moved the panels. */
+async function disarmClearTimer(probe: Page): Promise<void> {
+  await probe.evaluate(() => {
+    (window as unknown as { gsap: { delayedCall: () => { kill: () => void } } }).gsap.delayedCall = () => ({ kill: () => {} });
+  });
+}
+
+/** The share of the picture with anything drawn, and the share that is opaque. */
+async function readAlpha(probe: Page, png: Buffer): Promise<{ shown: number; solid: number }> {
+  return probe.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, img.width, img.height);
+    let shown = 0;
+    let solid = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] > 1) shown++;
+      if (data[i] >= 254) solid++;
+    }
+    return { shown: shown / (data.length / 4), solid: solid / (data.length / 4) };
+  }, png.toString('base64'));
+}
+
 // A transition exists to hide a cut, so it starts on an empty picture, covers every pixel, and
 // ends on an empty picture - with every motion a design offers, and whatever colours it is given:
 // most palettes' panel colours are see-through. Read from the alpha of each pixel, because a
@@ -322,6 +352,7 @@ test('every transition starts empty, covers every pixel, and ends empty', async 
       :root { --panel-bg: rgba(255, 255, 255, 0.1) !important; --accent: rgba(255, 0, 0, 0.3) !important; }
       .transition { opacity: 1 !important; }
       .transition * { will-change: auto !important; }` });
+    await disarmClearTimer(probe);
     for (const phase of ['first', 'cover', 'cover with a gradient typed as the colour', 'last'] as const) {
       await probe.evaluate((phase) => {
         const colours = document.documentElement.style;
@@ -338,27 +369,89 @@ test('every transition starts empty, covers every pixel, and ends empty', async 
         exit.time(exit.duration() - 0.00001); // the last moment before the graphic is put away
       }, phase);
       const png = await probe.screenshot({ omitBackground: true });
-      const { shown, solid } = await probe.evaluate(async (b64) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${b64}`;
-        await img.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d')!;
-        ctx.drawImage(img, 0, 0);
-        const { data } = ctx.getImageData(0, 0, img.width, img.height);
-        let shown = 0;
-        let solid = 0;
-        for (let i = 3; i < data.length; i += 4) {
-          if (data[i] > 1) shown++;
-          if (data[i] >= 254) solid++;
-        }
-        return { shown: shown / (data.length / 4), solid: solid / (data.length / 4) };
-      }, png.toString('base64'));
+      const { shown, solid } = await readAlpha(probe, png);
       // An iris is still a speck of a pixel or two just before it closes, so empty allows 0.01%.
       if (phase.startsWith('cover') ? solid < 1 : shown > 0.0001) {
         faults.push(`${name}, ${phase}: ${(shown * 100).toFixed(2)}% drawn, ${(solid * 100).toFixed(2)}% solid`);
+      }
+    }
+  }
+  await probe.close();
+  expect(faults).toEqual([]);
+});
+
+// An easing that swings past its resting place, or bounces back from it, must not uncover the
+// picture where the cut happens: the frame is covered as soon as the panels have crossed it, and
+// stays covered until the exit. The entrance of every design with the widest swing, Bounce, and
+// both movements of every motion with each of these easings.
+for (const easings of [['bounce'], ['back', 'elastic']] as const) test(`${easings.join(' or ')} leaves the picture covered`, async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const docs = await page.evaluate(async (easings) => {
+    const [{ CATALOG }, { composeDocument }, { presetDonor, applyPresetData }, { parseAnimData }, { writeAnimData }] = await Promise.all([
+      __noacgImport('/src/templates/catalog.ts'),
+      __noacgImport('/src/preview/composeDocument.ts'),
+      __noacgImport('/src/blocks/presetApply.ts'),
+      __noacgImport('/src/blocks/animData.ts'),
+      __noacgImport('/src/templates/shared/animRuntime.ts'),
+    ]);
+    const seen = new Set<string>();
+    return (CATALOG.transition ?? []).flatMap((variant) => variant.animationPresets.flatMap((presetId, i) => {
+      const firstOfMotion = !seen.has(presetId);
+      seen.add(presetId);
+      return easings
+        .filter((easing) => firstOfMotion || (i === 0 && easing === 'bounce'))
+        .flatMap((easing) => {
+          const create = () => variant.create({
+            resolution: { width: 1280, height: 720, label: '720p' },
+            animation: { presetId, easing },
+          });
+          const name = `${variant.id} ${presetId} ${easing}`;
+          const row = { name, movements: firstOfMotion ? ['entrance', 'exit'] : ['entrance'], html: composeDocument(create()) };
+          // An exit chosen apart from the entrance: a bloom in, a sweep out, which first pulls back.
+          if (presetId !== 'transition-iris' || easing !== 'back') return [row];
+          const mixed = create();
+          const data = parseAnimData(mixed.js)!;
+          const donor = presetDonor(mixed, data, 'transition-sweep', { easeOut: 'back.in(1.4)' })!;
+          mixed.js = writeAnimData(mixed.js, applyPresetData(data, donor, 'out', 'all')!)!;
+          return [row, { name: `${name}, sweep out`, movements: ['exit'], html: composeDocument(mixed) }];
+        });
+    }));
+  }, easings);
+  expect(docs.length).toBeGreaterThan(9);
+
+  // Panels in motion can show a seam one pixel wide for a frame, where the browser joins two
+  // drawn tiles; a strip of the picture is far wider.
+  const covered = (solid: number) => solid > 0.998;
+  const probe = await context.newPage();
+  await probe.setViewportSize({ width: 1280, height: 720 });
+  const faults: string[] = [];
+  for (const { name, movements, html } of docs) {
+    await probe.setContent(html, { waitUntil: 'load' });
+    await probe.addStyleTag({ content: '.transition { opacity: 1 !important; } .transition * { will-change: auto !important; }' });
+    await disarmClearTimer(probe);
+    for (const movement of movements) {
+      const travels = await probe.evaluate((movement) => {
+        type Timeline = { pause: () => void; time: (t: number) => void; duration: () => number };
+        const w = window as unknown as Record<string, () => Timeline> & { stepped: Timeline };
+        if (movement === 'exit') w.stepped.time(w.stepped.duration());
+        w.stepped = movement === 'exit' ? w.buildOutTimeline() : w.buildInTimeline();
+        w.stepped.pause();
+        return Math.min(w.stepped.duration(), 0.75); // the panels are at rest by then
+      }, movement);
+      const frames: boolean[] = [];
+      for (let at = 0; at < travels; at += 0.06) {
+        await probe.evaluate((at) => {
+          (window as unknown as { stepped: { time: (t: number) => void } }).stepped.time(at);
+        }, at);
+        const { shown, solid } = await readAlpha(probe, await probe.screenshot({ omitBackground: true }));
+        if (movement === 'entrance' && at === 0 && shown > 0) faults.push(`${name}: something shows before the entrance`);
+        frames.push(covered(solid));
+      }
+      const changes = frames.filter((is, i) => i > 0 && is !== frames[i - 1]).length;
+      // The entrance covers once, within a quarter of a second, and holds; the exit lets go once.
+      const late = movement === 'entrance' && frames.indexOf(true) > 4;
+      if (changes !== 1 || frames[0] !== (movement === 'exit') || late) {
+        faults.push(`${name}, ${movement}: ${frames.map((is) => (is ? '#' : '.')).join('')}`);
       }
     }
   }

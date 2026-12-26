@@ -1,6 +1,7 @@
 // The page `noacg preview` serves: the graphic over a ground, and beside it two things to press.
 // "Controls" is the package's own generated control panel, in a frame: it is the one NoaCG
-// generated for this graphic, so what a person presses here is what an operator gets. "Tune" is
+// generated for this graphic, so what a person presses here is what an operator gets (an Update or
+// a Next with nothing to do is dimmed here, and only here). "Tune" is
 // this page's own: a control for each value the graphic's style contract declares, written
 // straight back to the package's files (docs/work-specs/graphic-creator-in-claude-code/spec.md,
 // decisions 6 to 9).
@@ -169,7 +170,7 @@ function previewClient(config: ClientConfig): void {
     remember('noacg-preview-ground', known);
   };
   for (const button of swatches) {
-    button.style.background = config.grounds[button.dataset.ground ?? ''];
+    (button.firstElementChild as HTMLElement).style.background = config.grounds[button.dataset.ground ?? ''];
     button.addEventListener('click', () => paint(button.dataset.ground ?? 'checker'));
   }
   paint(remember('noacg-preview-ground') ?? 'checker');
@@ -181,7 +182,6 @@ function previewClient(config: ClientConfig): void {
     for (const tab of tabs) tab.setAttribute('aria-selected', String(tab.dataset.tab === known));
     byId('controls').hidden = known !== 'controls';
     byId('tune').hidden = known !== 'tune';
-    byId('undo').hidden = known !== 'tune';
     remember('noacg-preview-tab', known);
   };
   for (const tab of tabs) tab.addEventListener('click', () => show(tab.dataset.tab ?? 'controls'));
@@ -366,6 +366,24 @@ function previewClient(config: ClientConfig): void {
   undo.addEventListener('click', () => void send(now, '/tune/undo', {}));
   void refresh(now, false);
 
+  // ── Play beside the values, so a changed one is seen in motion without leaving Tune ──
+  // The page presses the panel's own button (./frame.ts panelClient): the panel then remembers
+  // that the graphic is on air, and puts it back there after a reload.
+  const presses = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-press]'));
+  /** Graphics whose panel is there and has a Play and a Stop. */
+  const playable = new Set<number>();
+  /** Has the graphic's Next anywhere to go? As its frame last said. */
+  const nexts = graphics.map(() => true);
+  const toPanel = (at: number, message: { press?: string; next?: boolean }) => {
+    if (panelled.has(at)) panelOf(at)?.contentWindow?.postMessage({ noacgPreview: 1, ...message }, graphics[at].contentOrigin);
+  };
+  /** Panels that have said they are there: before that a message is a refusal in the console. */
+  const panelled = new Set<number>();
+  const showPresses = () => {
+    for (const button of presses) button.disabled = !playable.has(now);
+  };
+  for (const button of presses) button.addEventListener('click', () => toPanel(now, { press: button.dataset.press }));
+
   // ── What the person clicked in the graphic, and what the graphic shows ──
   // The frame says; this page shows the selection by name and passes all of it to the server,
   // where `noacg preview status` reads it.
@@ -373,19 +391,34 @@ function previewClient(config: ClientConfig): void {
   let selected = config.selected;
   const showSelected = (s: { tag: string; text: string; field: { title: string } | null } | null) => {
     chip.hidden = !s;
+    byId('point').hidden = Boolean(s);
     if (s) byId('selected-name').textContent = s.field?.title || s.text.slice(0, 40) || s.tag;
   };
   /** Draw the one selection where it is, and nowhere else. */
   const drawSelected = (except?: number) => graphics.forEach((_, at) => at !== except && toGraphic(at, { select: selected?.at === at ? selected.selector : null }));
   window.addEventListener('message', (event) => {
+    const from = graphics.findIndex((g, i) => event.origin === g.contentOrigin && panelOf(i)?.contentWindow === event.source);
+    const said = event.data as { noacgPreview?: number; panel?: boolean } | null;
+    if (from < 0 || !said || said.noacgPreview !== 1) return;
+    panelled.add(from);
+    if (said.panel) playable.add(from);
+    else playable.delete(from);
+    showPresses();
+    toPanel(from, { next: nexts[from] });
+  });
+  window.addEventListener('message', (event) => {
     const at = frames.findIndex((frame) => frame.contentWindow === event.source);
     if (at < 0 || event.origin !== graphics[at].contentOrigin) return;
-    const message = event.data as { noacgPreview?: number; ready?: boolean; acted?: boolean; clicked?: boolean; seen?: { selected: { selector: string; tag: string; text: string; field: { title: string } | null } | null } } | null;
+    const message = event.data as { noacgPreview?: number; ready?: boolean; acted?: boolean; clicked?: boolean; next?: boolean; seen?: { selected: { selector: string; tag: string; text: string; field: { title: string } | null } | null } } | null;
     if (!message || message.noacgPreview !== 1) return;
     // A graphic that just loaded: hand it the size it is shown at and the selection to draw.
     if (message.ready) {
       framed.add(at);
       toGraphic(at, { scale: scales[at], select: selected?.at === at ? selected.selector : null });
+    }
+    if (typeof message.next === 'boolean' && message.next !== nexts[at]) {
+      nexts[at] = message.next;
+      toPanel(at, { next: message.next });
     }
     if (message.seen) {
       // `acted`: the person clicked in this graphic, or the selected element is gone from it.
@@ -411,6 +444,7 @@ function previewClient(config: ClientConfig): void {
   const picks = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-pick]'));
   const mark = () => {
     edited.hidden = !graphics[now].edited;
+    showPresses();
     graphics.forEach((_, at) => {
       part('panes', at).hidden = at !== now;
       part('holder', at).classList.toggle('now', several && at === now);
@@ -558,17 +592,24 @@ export function previewPage(config: PreviewPageConfig): string {
   header { flex: none; height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
   h1 { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
   #edited { flex: none; font-size: 12px; color: #e8b34a; white-space: nowrap; }
-  #selected { flex: 0 1 auto; min-width: 0; height: 26px; padding: 0 10px; border: 1px solid var(--accent); border-radius: 13px; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Under the graphic: what is behind it, and what a click in it is for. */
+  .strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 14px; border-top: 1px solid var(--line); }
+  .pointing { flex: 1 1 260px; min-width: 0; min-height: 28px; display: flex; align-items: center; }
+  #point { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  #point svg { flex: none; color: var(--accent); }
+  #selected { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 12px; border: 1px solid var(--accent); border-radius: 14px; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #selected b { font-weight: 600; }
   #selected:hover { background: var(--raised); }
-  .grounds { margin-left: auto; flex: none; display: flex; gap: 6px; }
-  .grounds button { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; background-size: cover; }
-  .grounds button[data-ground="checker"] { background-size: 11px 11px !important; }
+  .grounds { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: 6px; }
+  .grounds button { height: 32px; padding: 0 10px 0 4px; display: flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .grounds span { width: 32px; height: 22px; border-radius: 3px; background-size: cover; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+  .grounds button[data-ground="checker"] span { background-size: 11px 11px !important; }
   .grounds button:hover { border-color: var(--dim); }
   .grounds button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   /* Narrow (a side pane): the graphic on top at the height its shape needs, the rest under it. */
+  #look { flex: none; display: flex; flex-direction: column; }
   #stage { flex: none; height: min(58vh, calc((100vw - 32px) * var(--h) / var(--w) + 32px)); background: var(--deep); position: relative; overflow: hidden; }
   #stage.several { height: 58vh; }
   .holder { position: absolute; outline: 1px solid var(--line); }
@@ -587,16 +628,18 @@ export function previewPage(config: PreviewPageConfig): string {
   .picks { flex: none; max-height: 40%; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   .picks button { border-radius: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   #side { flex: 1; min-height: 240px; border-top: 1px solid var(--line); display: flex; flex-direction: column; }
-  .tabs { flex: none; height: 38px; padding: 0 10px; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
-  .tabs button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; }
-  .tabs button:hover { color: var(--text); }
-  .tabs button[aria-selected="true"] { background: var(--raised); color: var(--text); }
+  .tabs { flex: none; margin: 8px 10px; padding: 3px; display: flex; gap: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--deep); }
+  .tabs button { flex: 1; height: 34px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+  .tabs button:hover { background: var(--bg); }
+  .tabs button[aria-selected="true"] { background: var(--line); box-shadow: inset 0 -2px 0 var(--accent); }
   .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .pane > iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
   #tune { overflow-y: auto; }
-  .tabs #undo { margin-left: auto; border: 1px solid var(--line); color: var(--text); }
-  .tabs #undo:hover:not(:disabled) { border-color: var(--dim); }
-  .tabs #undo:disabled { color: var(--dim); opacity: 0.5; cursor: default; }
+  .bar { position: sticky; top: 0; z-index: 1; flex: none; padding: 2px 10px 8px; display: flex; gap: 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .bar button { height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text); font: inherit; cursor: pointer; }
+  .bar button:hover:not(:disabled) { border-color: var(--dim); }
+  .bar button:disabled { opacity: .4; cursor: default; }
+  .bar [data-press="play"] { flex: 1; border-color: var(--accent); background: var(--accent); color: #06131f; font-weight: 700; }
   #tune-rows { padding: 6px 14px 16px; }
   .row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 12px; align-items: center; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--raised); }
   .what { min-width: 0; display: flex; flex-direction: column; }
@@ -612,9 +655,15 @@ export function previewPage(config: PreviewPageConfig): string {
   code { font: 13px ui-monospace, Consolas, monospace; color: var(--text); }
   #lost { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: #3a1d22; border: 1px solid #ef4444; font-size: 13px; white-space: nowrap; }
   [hidden] { display: none !important; }
+  @media (max-width: 480px) {
+    .grounds { gap: 4px; }
+    .grounds button { padding: 0 6px 0 3px; gap: 5px; }
+    .grounds span { width: 22px; }
+  }
   @media (min-width: 1200px) {
     #layout { flex-direction: row; }
-    #stage, #stage.several { flex: 1; min-width: 0; height: auto; }
+    #look { flex: 1; min-width: 0; }
+    #stage, #stage.several { flex: 1; min-height: 0; height: auto; }
     #side { flex: none; width: 520px; border-top: 0; border-left: 1px solid var(--line); }
   }
 </style>
@@ -623,23 +672,34 @@ export function previewPage(config: PreviewPageConfig): string {
 <header>
   <h1>${title}</h1>${views}
   <span id="edited"${graphics[0].edited ? '' : ' hidden'}>Edited since last check</span>
-  <button type="button" id="selected" title="Clear the selection" hidden>Selected: <b id="selected-name"></b> <span aria-hidden="true">×</span></button>
-  <div class="grounds" role="group" aria-label="Background">
-    ${GROUNDS.map((g) => `<button type="button" data-ground="${g.id}" title="${g.label}" aria-label="${g.label}" aria-pressed="false"></button>`).join('\n    ')}
-  </div>
 </header>
 <div id="layout">
+  <div id="look">
   <section id="stage"${several ? ' class="several"' : ''} aria-label="${several ? 'Graphics' : 'Graphic'}">
     ${holders}
   </section>
+  <div class="strip">
+    <div class="pointing">
+      <span id="point"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 1.5 13.5 7.6 8.9 8.9 6.7 13.6z"/></svg>Click a part, then say in the chat what to change</span>
+      <button type="button" id="selected" title="Clear the selection" hidden>Selected: <b id="selected-name"></b> <span aria-hidden="true">×</span></button>
+    </div>
+    <div class="grounds" role="group" aria-label="Background">
+      ${GROUNDS.map((g) => `<button type="button" data-ground="${g.id}" aria-pressed="false"><span></span>${g.label}</button>`).join('\n      ')}
+    </div>
+  </div>
+  </div>
   <aside id="side">${picks}
     <div class="tabs" role="tablist">
       <button type="button" role="tab" data-tab="controls" aria-controls="controls" aria-selected="true">Controls</button>
-      <button type="button" role="tab" data-tab="tune" aria-controls="tune" aria-selected="false">Tune</button>
-      <button type="button" id="undo" disabled hidden>Undo</button>
+      <button type="button" role="tab" data-tab="tune" aria-controls="tune" aria-selected="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1.5 5h7M13 5h1.5M1.5 11H3M7.5 11h7"/><circle cx="10.7" cy="5" r="1.9"/><circle cx="5.2" cy="11" r="1.9"/></svg>Tune</button>
     </div>
     <div id="controls" class="pane" role="tabpanel">${panels}</div>
     <div id="tune" class="pane" role="tabpanel" hidden>
+      <div class="bar">
+        <button type="button" data-press="play" disabled>▶ Play</button>
+        <button type="button" data-press="stop" disabled>■ Stop</button>
+        <button type="button" id="undo" disabled>Undo</button>
+      </div>
       <div id="tune-rows"></div>
     </div>
   </aside>

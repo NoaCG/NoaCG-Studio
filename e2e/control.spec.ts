@@ -370,11 +370,26 @@ test('round-trip: the exported control panel drives the exported graphic over th
   await panel.route('http://cp-rt.local/**', serve);
   await panel.goto('http://cp-rt.local/controlpanel.shtml', { waitUntil: 'load' });
 
-  // Drive from the control panel: type a score (Live is on → posts immediately), then Play.
+  // Drive from the control panel (Live is on → a typed value posts immediately).
   // The score is a number field, so the panel renders a stepper — the value box and a step-size
   // box share the class, so exclude the one that sets the increment.
-  await panel.locator('.field', { hasText: 'Score A' })
-    .locator('input.num-input:not([title="step size"])').fill('7');
+  const scoreA = panel.locator('.field', { hasText: 'Score A' });
+  const box = scoreA.locator('input.num-input:not([title="step size"])');
+
+  // A score with no value is an empty box, also after a reload, and a typed 0 is a 0 (#4517).
+  await box.fill('');
+  await expect(graphic.locator('#f1')).toHaveText('');
+  await panel.reload({ waitUntil: 'load' });
+  await expect(box).toHaveValue('');
+  await box.fill('0');
+  await expect(graphic.locator('#f1')).toHaveText('0');
+  await box.fill('');
+  await scoreA.getByRole('button', { name: '+' }).click();
+  await expect(box).toHaveValue('1');
+  await expect(graphic.locator('#f1')).toHaveText('1');
+
+  // Type a score, then Play.
+  await box.fill('7');
   await panel.getByRole('button', { name: '▶ Play' }).click();
 
   // The graphic reacted over the channel.

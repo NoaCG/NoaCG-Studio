@@ -104,6 +104,7 @@ const replay = archetype({
   sample: 'REPLAY',
   presets: ['transition-sweep', 'transition-slam', 'transition-wipe'],
   design: () => ({
+    backing: '#05070a',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <div class="replay-rail replay-rail-top"><span>RPL 01</span><span>NOACG SIGNAL</span></div>
@@ -153,6 +154,7 @@ const sponsor = archetype({
   sample: 'PRESENTED BY NORTHSTAR',
   presets: ['transition-sweep', 'transition-wipe', 'transition-slam'],
   design: () => ({
+    backing: '#0b0f14',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <div class="sponsor-line sponsor-line-top"></div><div class="sponsor-line sponsor-line-bottom"></div>
@@ -195,6 +197,7 @@ const chapter = archetype({
   sample: 'CHAPTER 04 - THE TURNING POINT',
   presets: ['transition-wipe', 'transition-sweep', 'transition-slam'],
   design: () => ({
+    backing: 'linear-gradient(90deg, #12110f 0 32%, #e7e0d5 32% 100%)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <div class="chapter-number">04</div><div class="chapter-rule"></div>
@@ -241,6 +244,7 @@ const sport = archetype({
   sample: 'FULL TIME',
   presets: ['transition-slam', 'transition-wipe', 'transition-sweep'],
   design: () => ({
+    backing: '#050607',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <svg class="impact-lines" viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden="true">
@@ -291,6 +295,7 @@ const editorial = archetype({
   sample: 'THE BRIEFING',
   presets: ['transition-wipe', 'transition-sweep', 'transition-slam'],
   design: () => ({
+    backing: 'linear-gradient(100deg, #171513 0 12%, #d8d0c4 12% 100%)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <div class="page-sheet page-back"></div><div class="page-sheet page-front"></div>
@@ -338,6 +343,7 @@ const cinematic = archetype({
   sample: 'ACT II',
   presets: ['transition-sweep', 'transition-wipe', 'transition-slam'],
   design: () => ({
+    backing: '#020202',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <svg class="iris" viewBox="0 0 600 600" aria-hidden="true">
