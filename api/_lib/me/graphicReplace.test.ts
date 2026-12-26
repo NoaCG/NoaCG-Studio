@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { createGraphicReplaceHandler, type ReplaceResponse } from './graphicReplace.js';
-import { memoryAgentAccessStore } from '../agentAccessStore.js';
+import { memoryAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
 import { sha256 } from '../http.js';
 import { newGraphicDoc } from '../../../src/model/graphicDoc.js';
 import { AGENT_KEY_PREFIX } from '../../../src/entitlements/permissions.js';
@@ -77,7 +77,7 @@ function req(body: unknown, init: { token?: string; op?: string | null } = {}): 
   return new Request(`${ORIGIN}/api/me/graphic-replace`, { method: 'POST', headers, body: JSON.stringify(body) });
 }
 
-async function world() {
+async function world(between: () => void = () => {}) {
   const store = memoryAgentAccessStore();
   await store.createKey({ userId: USER, name: 'Claude Code', keyHash: sha256(KEY), prefix: 'a', scopes: ['graphics:create', 'productions:create', 'productions:edit', 'graphics:update'] });
   await store.createKey({ userId: USER, name: 'Earlier login', keyHash: sha256(OLD_KEY), prefix: 'b', scopes: ['graphics:create', 'productions:create', 'productions:edit'] });
@@ -89,7 +89,9 @@ async function world() {
   store.productions.push({ userId: USER, id: SHOW, name: 'Evening', body: show(SHOW, GRAPHIC) });
   store.productions.push({ userId: USER, id: TEAM_SHOW, name: 'Team night', body: show(TEAM_SHOW, GRAPHIC) });
   store.teamProductions.push({ id: TEAM_SHOW, name: 'Team night', members: [USER] });
-  const handler = createGraphicReplaceHandler({ store, configured: () => true, now: () => new Date('2026-12-01T10:30:00.000Z') });
+  // `between` runs after the door's look and just before the database's write.
+  const raced: AgentAccessStore = { ...store, replaceGraphic: async (r) => (between(), store.replaceGraphic(r)) };
+  const handler = createGraphicReplaceHandler({ store: raced, configured: () => true, now: () => new Date('2026-12-01T10:30:00.000Z') });
   const fixed = () => newGraphicDoc(template('Strap v2', '<p>v2 fixed</p>'), { name: 'Strap v2', origin: { tool: 'noacg-cli', version: '0.13.0' } });
   return { store, send: (body: unknown, init?: { token?: string; op?: string | null }) => handler.fetch(req(body, init)), fixed };
 }
@@ -190,4 +192,103 @@ test('a database without migration 0145 answers 404, which a CLI never reads as 
   assert.equal(res.status, 404);
   assert.match(((await res.json()) as { error: { message: string } }).error.message, /cannot save a new version/);
   assert.equal(store.graphics.filter((g) => g.userId === USER).length, 1);
+});
+
+// #4537: an update (`unedited`) is written only over what the door looked at. The locks themselves are
+// the database's: e2e/configured/agent-access.spec.ts runs them on two connections.
+type World = Awaited<ReturnType<typeof world>>;
+
+/** A world whose graphic a delivery of today stored, so an unedited update is taken, with `edit`
+ *  made between the look and the write of the first `times` tries. */
+async function delivered(edit: (w: World) => void, times = 1) {
+  let tries = 0;
+  const w = await world(() => {
+    tries += 1;
+    if (tries <= times) edit(w);
+  });
+  const lib = w.store.graphics[0].doc;
+  lib.createdAt = lib.updatedAt;
+  w.store.productions[0].body.graphics[0].template = template('Strap');
+  return { ...w, tries: () => tries, update: (op = OP) => w.send({ replace: GRAPHIC, graphic: w.fixed(), unedited: true }, { op }) };
+}
+let clock = 0;
+const later = () => new Date(Date.parse('2026-12-01T12:00:00.000Z') + (clock += 1)).toISOString();
+const message = async (res: Response) => ((await res.json()) as { error: { code: string; message: string } }).error;
+
+test('a design edited in the studio between the look and the write is kept, in the library and in a production', async () => {
+  const edits: Array<[string, (w: World) => void]> = [
+    ['the library graphic', ({ store }) => {
+      Object.assign(store.graphics[0].doc.template, { css: '.by-hand{}' });
+      store.graphics[0].doc.updatedAt = later();
+    }],
+    ['a copy in a production', ({ store }) => {
+      Object.assign(store.productions[0].body.graphics[0].template, { css: '.by-hand{}' });
+      store.productions[0].body.updatedAt = later();
+    }],
+    ['a production that takes the graphic just then', ({ store }) => {
+      const added = show('60718293-a4b5-4fc6-b0e7-f8091a2b3c4d', GRAPHIC);
+      Object.assign(added.graphics[0].template, { css: '.by-hand{}' });
+      store.productions.push({ userId: USER, id: added.id, name: 'Late', body: added });
+    }],
+  ];
+  for (const [what, edit] of edits) {
+    const w = await delivered(edit);
+    const res = await w.update();
+    assert.equal(res.status, 400, what);
+    assert.match((await message(res)).message, /was edited in the studio since it was delivered/, what);
+    const stored = JSON.stringify({ g: w.store.graphics, p: w.store.productions });
+    assert.match(stored, /by-hand/, `${what}: the edit is kept`);
+    assert.doesNotMatch(stored, /v2 fixed/, `${what}: nothing was written anywhere`);
+    assert.equal(w.store.operations.size, 0, `${what}: no claim is left`);
+  }
+});
+
+test('a cue typed between the look and the write is kept, and the update still lands', async () => {
+  const w = await delivered(({ store }) => {
+    store.productions[0].body.cues[0].values = { f0: 'Typed just now' };
+    store.productions[0].body.updatedAt = later();
+  });
+  assert.equal((await w.update()).status, 201);
+  assert.equal(w.tries(), 2, 'looked at again, then written');
+  assert.deepEqual(w.store.productions[0].body.cues[0].values, { f0: 'Typed just now' });
+  assert.match(w.store.productions[0].body.graphics[0].template.html, /v2 fixed/);
+});
+
+test('records that keep moving are left alone after the third look', async () => {
+  const w = await delivered(({ store }) => { store.productions[0].body.updatedAt = later(); }, Infinity);
+  const res = await w.update();
+  assert.equal(res.status, 409);
+  const { code, message: said } = await message(res);
+  assert.equal(code, 'conflict', 'the code whose message a released CLI prints as it is');
+  assert.match(said, /Nothing was saved\. Run the same command again\./);
+  assert.equal(w.tries(), 3);
+  assert.equal(w.store.operations.size, 0);
+  assert.doesNotMatch(w.store.graphics[0].doc.template.html, /v2 fixed/);
+});
+
+test('an update sent again after it landed is answered, a hand edit since included, and the edit is kept', async () => {
+  const w = await delivered(() => {});
+  assert.equal((await w.update()).status, 201);
+  Object.assign(w.store.graphics[0].doc.template, { css: '.by-hand{}' });
+  w.store.graphics[0].doc.updatedAt = later();
+  const again = await w.update();
+  assert.equal(again.status, 200);
+  assert.equal(((await again.json()) as ReplaceResponse).replayed, true);
+  assert.equal(w.store.graphics[0].doc.template.css, '.by-hand{}');
+  assert.equal((await w.update(OTHER_OP)).status, 400, 'another operation is a new update, and the design is edited');
+});
+
+test('a personal row left behind by a production that moved to a team blocks no update', async () => {
+  const w = await delivered(({ store }) => { store.productions[1].body.updatedAt = later(); });
+  assert.equal((await w.update()).status, 201);
+  assert.equal(w.tries(), 1);
+});
+
+test('a save that names the graphic itself replaces it whatever changed, as before', async () => {
+  const w = await delivered(({ store }) => {
+    Object.assign(store.graphics[0].doc.template, { css: '.by-hand{}' });
+    store.graphics[0].doc.updatedAt = later();
+  });
+  assert.equal((await w.send({ replace: GRAPHIC, graphic: w.fixed() })).status, 201);
+  assert.match(w.store.graphics[0].doc.template.html, /v2 fixed/);
 });
