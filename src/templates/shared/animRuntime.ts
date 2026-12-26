@@ -216,9 +216,9 @@ function noacgExitProxy(element, prop, value) {
   Object.defineProperty(proxy, 'value', {
     get: function () { return value; },
     set: function (next) { value = next; var vars = {}; vars[prop] = next; gsap.set(element, vars);
-      var back = element.__noacgMovesBack;
-      if (!back) return;
-      noacgMovesOf(prop).forEach(function (move) { back.left[move] = noacgMoveNow(element, move); });
+      var back = element.__noacgMovesBack, moves = noacgMovesOf(prop);
+      if (!back || !moves.length) return; // a fade that outlasts the move says nothing about who moved it last
+      moves.forEach(function (move) { back.left[move] = noacgMoveNow(element, move); });
       back.text = noacgMoveText(element);
     }
   });

@@ -493,6 +493,8 @@ const MOVES_BACK_PROBE = async () => {
     'a styled Take': { in: grow, out: slide, style: 'push-left', expect: '100 100 100 40' },
     // What the design's own code writes is not the exit's to undo.
     'update() moves it off air, past GSAP': { in: fade, out: slide, js: "function update(x) { document.getElementById('p').style.transform = 'translateX(' + x + 'px)'; }", before: '5', offAir: '300', expect: '400 100 100 40', first: '105 100 100 40' },
+    'update() moves it while Out still fades': { in: grow, out: { y: to(0, 18), opacity: [{ time: 0, value: 1 }, { time: 0.8, value: 0 }] }, outMore: { duration: 0.8 }, js: "function update(y) { gsap.set('#p', { y: Number(y) }); }", inOut: '50', expect: '100 150 100 40', first: '100 100 100 40' },
+    'update() moves the root while Out still runs': { root: '#p', in: grow, out: slide, outMore: { duration: 0.8 }, js: "function update(y) { gsap.set('#p', { y: Number(y) }); }", inOut: '50', expect: '100 150 100 40', first: '100 100 100 40' },
     "update() writes off air what Out ended on": { in: { y: to(9, 0) }, out: { scaleX: to(0.6, 0) }, js: "function update(x) { gsap.set('#p', { scaleX: Number(x), transformOrigin: '0 0' }); }", before: '0.6', offAir: '0', expect: '100 100 0 40', first: '100 100 60 40' },
   };
   const results = {};
@@ -525,6 +527,7 @@ const MOVES_BACK_PROBE = async () => {
       if (!cut && !(c.beforeNext && take)) seen.push(box(w));
       if (c.badOut) break; // its Out never worked: the Take must
       if (c.snapOut) w.noacgSnap({ main: 'out' }); else w.stop();
+      if (c.inOut) { w.__advance(600); w.update(c.inOut); }
       w.__advance(c.againAt || 1500);
     }
     results[name] = { seen, expect: seen.map((_, i) => (i === 0 && c.first) || c.expect) };
