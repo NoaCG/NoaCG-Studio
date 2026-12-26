@@ -95,9 +95,16 @@ export function nameList(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** What sharing its layer does to `graphic`, for the shared-layer mark (control/ografOutcome.ts). */
-const layerSays = (graphic: SavedGraphic, mates: readonly SavedGraphic[]) =>
-  sharedLayerSays({ foreign: isForeignGraphic(graphic.template) }, mates.map((g) => ({ name: g.name, foreign: isForeignGraphic(g.template) })), nameList);
+/** What sharing its layer does to `graphic`, for the shared-layer mark (control/ografOutcome.ts).
+ *  Warned before air: its Take is refused while one of `refused` is up (AC-2), so of those it says
+ *  only that. */
+function layerSays(graphic: SavedGraphic, mates: readonly SavedGraphic[], refused: readonly string[]): string {
+  const sharing = mates.filter((g) => !refused.includes(g.name)).map((g) => ({ name: g.name, foreign: isForeignGraphic(g.template) }));
+  return [
+    sharing.length ? sharedLayerSays({ foreign: isForeignGraphic(graphic.template) }, sharing, nameList) : '',
+    refused.length ? `Its Take is refused while ${nameList([...refused])} is on air: not in this OBS scene.` : '',
+  ].filter(Boolean).join(' ');
+}
 
 /** How long the list stays where the operator scrolled it before it follows the air again. */
 const FOLLOW_PAUSE_MS = 10_000;
@@ -597,22 +604,23 @@ export default function CueRundown({
   // moves on without the mouse, focus goes with it: left behind, the old row wore a focus ring beside
   // the selected one, and Enter there selected it again. Focus only ever moves from one rundown row
   // to another: never out of a text box, a menu or a dialog, and never into the list from elsewhere.
-  const focusCursor = useRef(cursorRowId);
+  const focusCursor = useRef({ cursorRowId, selectedCueId, heldFolderRowId });
   useLayoutEffect(() => {
-    const moved = focusCursor.current !== cursorRowId;
-    focusCursor.current = cursorRowId;
+    const was = focusCursor.current;
+    const moved = was.cursorRowId !== cursorRowId;
+    focusCursor.current = { cursorRowId, selectedCueId, heldFolderRowId };
     const at = document.activeElement;
     if (finding || !cursorRowId || !(at instanceof HTMLButtonElement) || !list.current?.contains(at) || at.closest('[role="menu"], [data-holds-keys]')) return;
     const from = at.closest<HTMLElement>('[data-row]');
     if (!from || from.dataset.row === cursorRowId) return;
     // A Ctrl-, Shift- or right-click focuses a row the cursor did not move to; any other button in a
-    // row keeps its focus until the cursor moves, and a folder's toggle keeps it through that too:
-    // opening a folder brings the selected cue out of it, and the next press closes it again.
-    if (at.classList.contains('pd-folder-toggle')) return;
+    // row keeps its focus until the cursor moves. Opening a folder moves the cursor to the selected
+    // cue inside it without selecting another: its toggle keeps focus, to close it again.
+    if (at.classList.contains('pd-folder-toggle') && was.selectedCueId === selectedCueId && was.heldFolderRowId === heldFolderRowId) return;
     if (!moved && !at.classList.contains('pd-cue-label')) return;
     if (list.current.querySelector('[role="menu"]')) return;
     list.current.querySelector<HTMLElement>(`[data-row="${CSS.escape(cursorRowId)}"] .pd-cue-label`)?.focus({ preventScroll: true });
-  }, [cursorRowId, range, finding, menuRowId]);
+  }, [cursorRowId, selectedCueId, heldFolderRowId, range, finding, menuRowId]);
   /** The rundown is one stop for Tab, the selected row, and the arrows move between rows. The matches
    *  of Find are each a stop. */
   const stopRowId = shownRows.some((r) => r.id === cursorRowId) ? cursorRowId : shownRows[0]?.id;
@@ -1108,7 +1116,7 @@ export default function CueRundown({
                 clash={
                   hiddenClash
                     ? {
-                        title: `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. ${layerSays(hiddenClash.g!, (clashes.get(graphicLayer(hiddenClash.g!)) ?? []).filter((g) => g.id !== hiddenClash.g!.id))} Click to repair.`,
+                        title: `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. ${layerSays(hiddenClash.g!, (clashes.get(graphicLayer(hiddenClash.g!)) ?? []).filter((g) => g.id !== hiddenClash.g!.id), sceneClash?.(hiddenClash.g!.name) ?? [])} Click to repair.`,
                         onRepair: () => {
                           toggleFolder(folder.id);
                           onLayerRepair(hiddenClash.c.id);
@@ -1194,10 +1202,7 @@ export default function CueRundown({
           const pictures = poolEntry?.type === 'picture' ? poolEntry.template.assets.length : 0;
           const layer = poolEntry ? graphicLayer(poolEntry) : 0;
           const clashWith = poolEntry ? (clashes.get(layer) ?? []).filter((g) => g.id !== poolEntry.id) : [];
-          // Warned before air: a Take of it is refused while one of these is up (AC-2).
           const sceneClashWith = poolEntry && clashWith.length ? (sceneClash?.(poolEntry.name) ?? []) : [];
-          // The rest of the layer can be up with it. The refused ones never are, so the mark says only that.
-          const sharesWith = clashWith.filter((g) => !sceneClashWith.includes(g.name));
           // A clip of a Play-through folder plays on the folder's slot, not its own (plan §6.6), so
           // everything that says where it plays names the folder's.
           const through = playoutItem?.kind === 'media' ? throughRoleOf(cue) : null;
@@ -1506,7 +1511,7 @@ export default function CueRundown({
                     tabIndex={tabStop(row)}
                     {...ch}
                     onClick={() => onLayerRepair(cue.id)}
-                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}.${sharesWith.length ? ` ${layerSays(poolEntry, sharesWith)}` : ''}${sceneClashWith.length ? ` Its Take is refused while ${nameList([...sceneClashWith])} is on air: not in this OBS scene.` : ''} Click to repair.`}
+                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(poolEntry, clashWith, sceneClashWith)} Click to repair.`}
                     data-scene-clash={sceneClashWith.length ? 'true' : undefined}
                     data-testid="cue-layer"
                   >

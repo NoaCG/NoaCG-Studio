@@ -322,8 +322,8 @@ export function refusedOnExisting(request: ProductionRequest): string | null {
  * defaults (or the request's rundown rows, then a default row for a graphic it never names). The cues
  * go last, or first with `first`.
  *
- * Refused, with nothing written: a layer the production already uses (two graphics on one layer put
- * each other off air), and a place after a timed graphic cue whose end takes the next cue - the new
+ * Refused, with nothing written: a layer the production already uses (two graphics on one layer cover
+ * or replace each other on air), and a place after a timed graphic cue whose end takes the next cue - the new
  * cue would then go on air when that timer ends, with nobody pressing anything.
  */
 export function addedToProduction(input: {

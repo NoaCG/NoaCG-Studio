@@ -2114,8 +2114,18 @@ test('the cursor in a folder that collapses: the header holds it, SPACE takes th
   const stops = () => list(page).locator('.pd-cue, .pd-folder').evaluateAll((rows) =>
     rows.flatMap((r, i) => ([...r.querySelectorAll('button')].some((b) => b.tabIndex >= 0) ? [i] : [])));
   expect(await stops()).toEqual([0]);
+  // The toggle keeps the keyboard through opening and closing, and gives it up when the cursor moves on.
+  const toggle = folder(page, 'Folder 1').getByTestId('folder-toggle');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(cue(page, 'Hairline')).toBeVisible();
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cue(page, 'Hairline')).toHaveCount(0);
+  await expect(toggle).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(cue(page, 'BRAVO').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(cue(page, 'BRAVO').getByTestId('select-cue')).toBeFocused();
 });
 
 test('Remove folder while its header is held: the cues keep their order and lose their indent, the cursor goes to its first cue, nothing airs', async ({ page }) => {
