@@ -836,9 +836,9 @@ test('every graphic gets its own playout layer, typed, and it is what the output
   // found on air — with the next free number one click away.
   await page.getByTestId('graphic-layer').fill('21');
   await expect(page.getByTestId('layer-clash')).toContainText('share layer 21');
-  await expect(page.getByTestId('layer-clash')).toContainText('replace each other');
+  await expect(page.getByTestId('layer-clash')).toContainText('stay on air together');
   // BOTH rundown rows wear the warning colour, not only the one being edited — the operator has
-  // to see which two graphics are about to replace each other.
+  // to see which two graphics are about to cover each other.
   await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].clash')).toHaveCount(2);
   await expect(rowLayers.nth(0)).toHaveAttribute('title', /Shares layer 21 with Anchor L3/);
   await page.getByTestId('layer-clash-fix').click();

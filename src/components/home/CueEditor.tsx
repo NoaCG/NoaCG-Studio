@@ -2288,7 +2288,7 @@ export default function CueEditor({
       {/* ADVANCED: the graphic's PLAYOUT LAYER (docs/CLIP_PLAYBACK_PLAN.md §6.5). Closed by
           default with the number in its summary, because most productions never change it
           (§5 counts from 20, distinct by construction). WHEN IT CLASHES it is open and
-          cannot be closed: two graphics on one layer replace each other on air, so the
+          cannot be closed: two graphics on one layer cover or replace each other on air, so the
           repair must never be one click away behind a closed disclosure. The rundown's
           clash badge lands here too (`openLayerRepair`). */}
       {designUpdate && (
@@ -2363,8 +2363,8 @@ export default function CueEditor({
             </div>
             {sharingLayer && (
               <p className="status-warn pd-layer-clash" data-testid="layer-clash">
-                {nameList(sharingLayer.map((g) => g.name))} share layer {editedLayer}. On air
-                they replace each other.
+                {nameList(sharingLayer.map((g) => g.name))} share layer {editedLayer}.{' '}
+                {sharingLayer.some((g) => isForeignGraphic(g.template)) ? 'On air an imported package and the others replace each other.' : 'They stay on air together, one over the other.'}
                 <button
                   ref={clashFix}
                   onClick={() => setShows(setShowGraphicLayer(show.id, poolGraphic.id, nextFreeLayer(show.graphics)))}

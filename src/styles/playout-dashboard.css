@@ -2428,7 +2428,8 @@ span.pd-mv-name { cursor: default; }
    slack; then the fixed columns at the end, in the same place on every row so they read down the
    list - the ON AIR / PVW tag, the clip length (only when the rundown has a server clip), the
    slot, and the ⋯. The name gives way last: the summary shrinks away first. */
-.pd-rundown .pd-cues { gap: 3px; }
+/* The top inset is the selected row's ring, which the scroller would cut off on the first row. */
+.pd-rundown .pd-cues { gap: 3px; padding-top: 3px; scroll-padding-block: 4px; }
 /* THE EMPTY RUNDOWN'S LINE sits where the first row would: in from the rail edge by the list's own
    inset (`.pd-cues`, 12px), its text at a row's height. Flush against the edge, it made the page a
    new production opens on - a first-time user's first look at Playout - read as unfinished. */
@@ -2777,7 +2778,8 @@ span.pd-mv-name { cursor: default; }
 .pd-ch-color-host .pd-cue-highlight-control { padding: 5px 9px; }
 .pd-rundown .pd-fold-guide { position: absolute; left: -8px; top: -3px; bottom: -3px; width: 1px; background: rgba(203, 213, 225, 0.3); pointer-events: none; }
 /* A row Ctrl+X marked: it moves where the next paste lands, and stays here until then. */
-.pd-rundown .pd-cue.cut { opacity: 0.5; outline: 1px dashed rgba(207, 216, 230, 0.6); outline-offset: -1px; }
+.pd-rundown .pd-cue.cut { opacity: 0.5; }
+.pd-rundown .pd-cue.cut:not(.selected) { outline: 1px dashed rgba(207, 216, 230, 0.6); outline-offset: -1px; }
 /* The end of the list, while a row is dragged: the one way out below a folder that ends the list. */
 .pd-rundown .pd-drop-end {
   flex: none;
@@ -3363,7 +3365,21 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
    Badges use a separate variable: a cue highlight never communicates a routing change. */
 .pd-rundown .pd-cue:not(.selected):not(.on-air):not(.on-pvw):not(.up-here) { border-left: 3px solid var(--pd-cue-accent, var(--border)); }
 .pd-rundown .pd-cue { background-image: linear-gradient(color-mix(in srgb, var(--pd-cue-accent, #8fbfff) 26%, transparent), color-mix(in srgb, var(--pd-cue-accent, #8fbfff) 26%, transparent)); }
-.pd-rundown .pd-cue:is(.on-air, .on-pvw, .selected, .up-here) { outline: 1px solid currentColor; outline-offset: -1px; }
+/* ON AIR IS THE ONE ROW WITH A SOLID RED FILL (#4542), whatever colour the cue has: its colour wash goes
+   while it is on air, and the shift-click range still washes over the red. Dark enough that the
+   name, the marks and the amber badge read on it; the tag turns white, so the words stand out too.
+   Nothing here draws an outline: that is the selected row's alone. */
+.pd-rundown .pd-cue.on-air, .pd-rundown .pd-folder.on-air { border-color: #ef4444; background-color: #7f1d1d; }
+.pd-rundown .pd-cue.on-air:not(.in-range) { background-image: none; }
+.pd-rundown :is(.pd-cue, .pd-folder).on-air :is(.pd-cue-no, .pd-cue-type, .pd-cue-sum, .pd-cue-mark, .pd-cue-layer:not(.clash), .pd-cue-len, .pd-folder-count) { color: #fbd5d5; }
+.pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-tag:is(.air, .part) { color: #991b1b; background: #fff; box-shadow: none; }
+/* Up on this page only: the not-live monitor's grey dashes, never red. */
+.pd-rundown .pd-folder.up-here { border: 1px dashed var(--text-dim); }
+/* ONE CURSOR: the ring is the selected row's, outside its border so it hides no tally. Keyboard focus
+   on that row is the same ring, whiter, never a second frame inside it. */
+.pd-rundown :is(.pd-cue, .pd-folder).selected { outline: 2px solid #cfd8e6; outline-offset: 0; }
+.pd-rundown :is(.pd-cue, .pd-folder).selected:has(> .pd-cue-label:focus-visible) { outline-color: #fff; }
+.pd-rundown :is(.pd-cue, .pd-folder).selected > .pd-cue-label:focus-visible { outline: none; box-shadow: none; }
 .pd-cue-hotkey { flex: none; padding: 1px 4px; font: 10px/1.2 monospace; color: #fff; border: 1px solid #a9b4c4; border-radius: 3px; }
 .pd-cue-type { flex: 0 100 auto; max-width: 96px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font-size: 10px; }
 .pd-cue-layer[data-ch]:not(.clash) { border-left: 2px solid var(--pd-ch); padding-left: 4px; }

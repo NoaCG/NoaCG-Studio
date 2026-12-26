@@ -927,7 +927,7 @@ test('the selected cue is still identifiable once it is on air, and the editor n
   });
   // The cursor is drawn…
   expect(paint.outline).toBe('solid');
-  expect(parseFloat(paint.outlineWidth)).toBeGreaterThan(0);
+  expect(paint.outlineWidth, 'the selected ring, not a thin frame other rows could share').toBe('2px');
   // …and the tally is still drawn, which is the half a border-color fix would silently take away:
   // UP's grey dashes here, since the production is not started (the red is for what airs).
   expect(paint.borderStyle).toBe('dashed');

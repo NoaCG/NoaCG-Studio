@@ -1642,7 +1642,18 @@ test('One by one never stops a clip: a step past it leaves it playing, a cue tak
     await page.keyboard.press(' ');
     await expect(cue(page, cueName).locator('.pd-tag.up, .pd-tag.air')).toHaveText(says);
   };
+  /** Solid red means on air and nothing else (#4542): a row, or a collapsed folder's header. */
+  const RED = 'rgb(127, 29, 29)';
+  const fill = (row: ReturnType<typeof cue>) => row.evaluate((el) => getComputedStyle(el).backgroundColor);
   await step('Strap');
+  expect(await fill(cue(page, 'Strap'))).not.toBe(RED);
+  // Collapsed over a graphic that is up on this page only, the header is dashed and not red either.
+  const toggle = folder(page, 'Item').getByTestId('folder-toggle');
+  await toggle.click();
+  await expect(folder(page, 'Item')).toHaveClass(/up-here/);
+  expect(await fill(folder(page, 'Item'))).not.toBe(RED);
+  await toggle.click();
+  await parkFocusOffControls(page);
   await step('Logo');
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toHaveCount(0);
   // A graphic goes off whatever comes next, a clip included.
@@ -1651,6 +1662,13 @@ test('One by one never stops a clip: a step past it leaves it playing, a cue tak
   // A clip is never stopped by a step: the bed comes in under it.
   await step('BED', 'ON AIR');
   await expect(cue(page, 'VT')).toContainText('ON AIR');
+  expect(await fill(cue(page, 'VT'))).toBe(RED);
+  expect(await fill(cue(page, 'Strap'))).not.toBe(RED);
+  await toggle.click();
+  await expect(folder(page, 'Item')).toHaveClass(/on-air/);
+  expect(await fill(folder(page, 'Item'))).toBe(RED);
+  await toggle.click();
+  await parkFocusOffControls(page);
   expect(sent(fake)).toEqual(['take 2-10 VT', 'take 2-5 BED']);
 
   // Nothing left: back to the top, and the clips play on.

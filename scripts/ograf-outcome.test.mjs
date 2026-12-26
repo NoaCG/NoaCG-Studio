@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const { readOgrafOutcome, ografOutcomeWords, confirmedLines, packageLayerPeers, withPeersOff, ografLoadData, ografCheck } = await import('../src/control/ografOutcome.ts');
+const { readOgrafOutcome, ografOutcomeWords, confirmedLines, packageLayerPeers, sharedLayerSays, withPeersOff, ografLoadData, ografCheck } = await import('../src/control/ografOutcome.ts');
 const { outputReadiness } = await import('../src/control/readiness.ts');
 
 const on = { i: '0a1b2c3d', call: 'play', status: 'done', code: 200, step: 1, on: true, data: { count: 3 } };
@@ -72,6 +72,17 @@ test('the same-layer rule: a package replaces what shares its layer and is repla
   assert.deepEqual(packageLayerPeers(pool, 'Poll'), []);
   assert.deepEqual(packageLayerPeers(pool, 'Gone'), []);
   assert.deepEqual(packageLayerPeers([...pool, { name: 'Card', layer: 21, foreign: true }], 'Board'), ['Bug', 'Card']);
+});
+
+test('the shared-layer mark says what a Take really does to each graphic on the layer', () => {
+  const list = (names) => names.join(' and ');
+  const native = { foreign: false };
+  const bug = { name: 'Bug', foreign: false };
+  const card = { name: 'Card', foreign: true };
+  assert.equal(sharedLayerSays(native, [bug], list), 'They stay on air together, one over the other.');
+  assert.equal(sharedLayerSays(native, [card], list), 'A Take of it takes Card off air.');
+  assert.equal(sharedLayerSays({ foreign: true }, [bug, card], list), 'A Take of it takes Bug and Card off air.');
+  assert.equal(sharedLayerSays(native, [bug, card], list), 'A Take of it takes Card off air. Bug stays up with it, one over the other.');
 });
 
 test('a Take with the Outs it replaces: one command call when they fit, else the Outs first, none left out', () => {
