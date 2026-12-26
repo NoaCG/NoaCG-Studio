@@ -242,7 +242,7 @@ export default function ImportDesignStep({
     // (Erasing baked-in text re-encodes to PNG, so a lossy original never loses more.)
     const file = dropped.find((f) => f.type.startsWith('image/'));
     if (!file) {
-      setError('That is neither an image nor a template file. Bring in your finished design as a PNG, JPEG or WebP, or a graphic you already have as .html or .zip.');
+      setError('That is neither an image nor a template file. Bring in your finished design as an SVG, PNG, JPEG or WebP, or a graphic you already have as .html or .zip.');
       return;
     }
     try {
