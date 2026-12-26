@@ -5,9 +5,10 @@
 // was a rehearsal, and nothing on that page could take the output's graphics off. So a page that
 // opens such a record asks the server once, and writes the addresses it holds, as the publish did.
 //
-// The record is brought up to its newest save first, which may bring the addresses itself, and nothing
-// is written while a newer save is known to be on the server and could not be read. Where the record is not the revision that was published, or
-// that cannot be told, it reads as changed since: a publish is offered, never assumed done.
+// The record is brought up to its newest save first, which may bring the addresses itself, and
+// nothing is written while a newer save is known to be on the server and could not be read. Where the
+// record is not the revision that was published, or that cannot be told, it reads as changed since: a
+// publish is offered, never assumed done.
 
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { heldPublication } from '../../control/hostedControl';

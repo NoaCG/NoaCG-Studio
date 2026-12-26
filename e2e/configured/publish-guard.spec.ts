@@ -468,10 +468,9 @@ test('a production whose publishing page was closed before its save opens as pub
   expect(adopted.changed, 'it is the record that was published').toBe(false);
 
   // Published nowhere any more, it is not taken up again.
-  await unpublishForCleanup(second);
   const asked = second.waitForResponse(/\/rest\/v1\/control_shows\?select=slug.*published_rev/);
-  await second.reload();
-  await (await asked).finished();
+  await unpublishForCleanup(second);
+  expect(await (await asked).text()).not.toContain(live.hostedSlug);
   await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
   await expect(second.getByTestId('production-publish')).toBeVisible();
   await second.close();
