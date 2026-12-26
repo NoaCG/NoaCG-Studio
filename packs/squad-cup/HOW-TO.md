@@ -19,8 +19,8 @@ The set and its map marks are drawn by NoaCG. They are not connected to or endor
 
 ## Set up once
 
-1. **The graphics.** Open the Squad Cup file in NoaCG and create the production.
-2. **The sheet.** Open `squad-sheet-empty.xlsx` in Excel, or upload it to Google Drive and open it as a Google Sheet. `squad-sheet-example.xlsx` is the same file filled in.
+1. **The graphics.** In NoaCG choose **Squad Cup** under the kits, and create the production.
+2. **The sheet.** Open [squad-sheet-empty.xlsx](https://noacg.studio/packs/squad-cup/squad-sheet-empty.xlsx) in Excel, or upload it to Google Drive and open it as a Google Sheet. [squad-sheet-example.xlsx](https://noacg.studio/packs/squad-cup/squad-sheet-example.xlsx) is the same file filled in.
 3. **Connect the first graphic.** Select it in the rundown and press **Connect data…**.
    - Google Sheet: share it as "Anyone with the link", open its **NoaCG** tab, copy the address and paste it.
    - Excel: save the file and close it, press **Local file…**, choose it, and pick the sheet **NoaCG**. Then open it in Excel again. Turn AutoSave off and press Ctrl+S after each change.
@@ -46,7 +46,7 @@ Q1 to Q4 are the quarter-finals, S1 and S2 the semi-finals, F the final. With fo
 3. When the match is over, put **yes** under Finished in Matches.
 4. Type the player of the match and the numbers from the scoreboard in Event.
 
-In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, **Next** shows the maps. A full-screen graphic replaces the one before it.
+In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, **Next** shows the maps. A full-screen graphic replaces the one before it, because they share a layer. The orange mark on the layer number says only that.
 
 A map counts as won with 13 rounds and a lead of two, or in overtime with 16, 19, 22 and so on. If you play by other rules, or a team gives up, choose the winner yourself in the last yellow column of Maps.
 
