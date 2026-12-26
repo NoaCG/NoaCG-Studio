@@ -286,7 +286,7 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   const another = data.getByTestId('data-another');
   const users = 'fills Hairline (2 of 2 values), Guest (2 of 2 values) and Expert (2 of 2 values)';
   const tab = (gid: string, body: string) =>
-    page.context().route(new RegExp(`/1NoaCGStubSheet1111111111/export.*gid=${gid}`), (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body }));
+    page.context().route(new RegExp(`/1NoaCGStubSheet1111111111/export.format=csv${gid && `&gid=${gid}`}$`), (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body }));
   await tab('1', 'Start here\nMake a copy of this sheet\n');
   await tab('2', 'Name,Value\nName,Bo Ek\n');
   await tab('3', 'Name,Value\nName,Bo Ek\nTitle,Host\nPlayer 1: name,Bo\nPlayer 1: club,"Home\nAway"\nPlayer 2: name,Cy\nPlayer 2: club,HIFK\nPlayer 3: name,Di\nPlayer 3: club,TPS\n');
@@ -300,6 +300,16 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   await use.click();
   await expect(another.getByTestId('data-another-note')).toContainText('no usable value for Title');
   await expect(air).toContainText('Ann Lee');
+  // Paused, the sheet keeps its place: the new one would start reading.
+  await data.getByTestId('data-source-pause').click();
+  await expect(another).toHaveCount(0);
+  await data.getByTestId('data-source-pause').click();
+  await data.getByTestId('data-another-sheet').click();
+  // A link that names no tab reads the first one, and says so before it is used.
+  await tab('', 'Name,Value\nName,\nTitle,\n');
+  await another.getByTestId('data-another-link').fill('https://docs.google.com/spreadsheets/d/1NoaCGStubSheet1111111111/edit?usp=sharing');
+  await use.click();
+  await expect(another.getByTestId('data-another-air')).toHaveText('The link names no tab, so this is the Sheet’s first one. Every value in it is empty. On air and changes at once: Expert.');
   await link('3');
   await use.click();
   await expect(another.getByTestId('data-another-air')).toHaveText('On air and changes at once: Expert.');

@@ -590,20 +590,19 @@ function keyedValues(rows: string[][], noValue: readonly NoValueCell[], blanks: 
   return { leaves, labels, preview, problems, held, byFieldId: template };
 }
 
-/** The followed values a tab cannot give, by name, and how many are followed: what would be lost if it
- *  took the place of the one they come from. `fits`: whether a field can hold the text (`fieldValue`). */
+/** The followed values a tab cannot give (`missing`, by name) or gives empty (`blank`), and how many are
+ *  followed: what is lost if it takes the place of the one they come from. `accept` as in `sheetWrites`. */
 export function missingFrom(
   content: Pick<SheetContent, 'leaves'>,
   sourceId: string,
-  followed: readonly { graphic: string; fieldId: string; path: string }[],
-  fits: (graphic: string, fieldId: string, text: string) => boolean,
-): { missing: string[]; of: number } {
+  followed: readonly string[],
+  accept: (path: string, text: string) => string | null,
+): { missing: string[]; blank: number; of: number } {
   const from = `${sourcePrefix(sourceId, 'sheet')}.`;
-  const leaf = (path: string) => path.slice(from.length);
-  const gives = ({ graphic, fieldId, path }: (typeof followed)[number]) =>
-    Object.prototype.hasOwnProperty.call(content.leaves, leaf(path)) && fits(graphic, fieldId, content.leaves[leaf(path)]);
-  const missing = new Set(followed.filter((f) => !gives(f)).map((f) => leaf(f.path).replace(/^values\./, '')));
-  return { missing: [...missing], of: new Set(followed.map((f) => f.path)).size };
+  const paths = [...new Set(followed)];
+  const cell = (path: string): string | undefined => (Object.prototype.hasOwnProperty.call(content.leaves, path.slice(from.length)) ? content.leaves[path.slice(from.length)] : undefined);
+  const missing = paths.filter((p) => cell(p) === undefined || accept(p, cell(p)!) === null);
+  return { missing: missing.map((p) => p.slice(from.length).replace(/^values\./, '')), blank: paths.filter((p) => cell(p)?.trim() === '').length, of: paths.length };
 }
 
 /**

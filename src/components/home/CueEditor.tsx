@@ -1010,7 +1010,7 @@ function CueConnectReview({
       )}
       {reviewing && (
         <>
-          {content && read && 'link' in read && matched === 0 && !mapping.some((r) => r.candidates.length > 0) && (
+          {content && read && 'link' in read && !mapping.some((r) => r.candidates.length > 0) && (
             <p className="status-warn" data-testid="cue-connect-wrong-tab">
               Nothing in this tab has the name of a field here. In the Sheet, open the tab with the values and copy its address.
             </p>

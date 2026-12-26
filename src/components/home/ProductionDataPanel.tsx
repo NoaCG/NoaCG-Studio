@@ -562,7 +562,7 @@ function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, ro
             : 'No graphic follows it'}
         </span>
       </p>
-      {source.kind === 'sheet' && !source.inbox && graphics.length > 0 && <AnotherSheet show={show} setShows={setShows} source={source} store={store} onAir={onAir} />}
+      {source.kind === 'sheet' && !source.inbox && !source.paused && graphics.length > 0 && <AnotherSheet show={show} setShows={setShows} source={source} store={store} onAir={onAir} />}
       {fillsByName(source) && <FillMore show={show} setShows={setShows} source={source} store={store} onAir={onAir} />}
       {leaves.length > 0 && (
         <details open={leaves.length <= VALUES_OPEN} data-testid="data-source-values">

@@ -3524,12 +3524,16 @@ export function setShowSourcePaused(showId: string, sourceId: string, paused: bo
 /**
  * ANOTHER SHEET IN PLACE OF ONE: every field that followed a value of `sourceId` follows the value of
  * the same name in `next`, in one write. `next` has an id of its own, so a page or the server still
- * reading the old Sheet finds its source gone and cannot write the old values back.
+ * reading the old Sheet finds its source gone and cannot write the old values back. A paused Sheet
+ * keeps its place, since the new one would start reading, and so does one that also fills Messages.
  */
 export function replaceShowSheet(showId: string, sourceId: string, next: SheetShowSource): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     const at = show.sources?.findIndex((s) => s.id === sourceId) ?? -1;
-    if (at < 0 || show.sources![at].kind !== 'sheet') return 'This source is no longer connected.';
+    const old = show.sources?.[at];
+    if (old?.kind !== 'sheet') return 'This source is no longer connected.';
+    if (old.paused) return 'It is paused. Resume it first.';
+    if (old.inbox) return 'It also fills Messages.';
     const from = `${sourcePrefix(sourceId, 'sheet')}.`;
     const to = `${sourcePrefix(next.id, 'sheet')}.`;
     show.sources = show.sources!.map((s, i) => (i === at ? next : s));
