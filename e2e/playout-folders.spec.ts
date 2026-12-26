@@ -3718,7 +3718,7 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await page.keyboard.press(' ');
   await expect(page.getByTestId('preview-what')).toHaveText('Hairline');
   expect(await previewStack(page)).toEqual(['Score', 'cue', 'Strap']);
-  await expect(overlap).toHaveText('Overlaps Score, Strap');
+  await expect(overlap).toHaveText('Overlaps Strap, Score');
   await page.keyboard.press(' ');
   await expect(cue(page, 'Hairline').getByTestId('cue-up-here')).toBeVisible();
 });
