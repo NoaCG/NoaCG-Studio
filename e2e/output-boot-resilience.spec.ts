@@ -1,6 +1,6 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
-// THE /output RENDERER'S BOOT UNDER TWO FAULTS THAT USED TO REACH AIR (docs/PLAYOUT_ISOLATION_RESEARCH.md
-// §5.6, §16 item 3): the supabase-js chunk failing once while the page boots, and a production
+// runs on: dev server - refuses the supabase-js file by the name the dev server gives it
+// THE /output RENDERER'S BOOT UNDER THREE FAULTS THAT USED TO REACH AIR (docs/PLAYOUT_ISOLATION_RESEARCH.md
+// §5.6, §16 item 3): the supabase-js chunk failing once while the page boots, a script of the page itself refused, and a production
 // that is not (or no longer) published. The page is the real /output shell with its real boot
 // module, hostedControl and supabase-js; only the backend is stood in for. The offline suite has
 // no backend, so the build config is swapped for one naming a host that exists only inside this
@@ -13,14 +13,9 @@
 // covers: src/model/regexMatches.ts, src/model/editorOrganization.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 
 const BACKEND = 'https://boot.supabase.test';
-
-/** The build config, swapped: a configured backend, so the renderer takes its hosted path. */
-const CONFIG_MODULE = `
-export function loadBackendConfig() { return { url: ${JSON.stringify(BACKEND)}, anonKey: 'anon-test-key' }; }
-export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-`;
 
 /** supabase-js as the dev server serves it (its pre-bundled dependency). */
 const CHUNK = /\/node_modules\/\.vite\/deps\/@supabase_supabase-js\.js/;
@@ -52,9 +47,7 @@ const CORS = {
 /** Answer the stand-in backend. `production` is what the resolve returns (null = unpublished). */
 async function standInBackend(page: Page, production: unknown): Promise<{ resolves: number }> {
   const seen = { resolves: 0 };
-  await page.route('**/src/backend/config.ts*', (route) =>
-    route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }),
-  );
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
@@ -160,6 +153,44 @@ test('while the network is down the boot never reloads onto an error page', asyn
   down.on = false;
   await expect(page.locator('body')).toHaveAttribute('data-plays', '0', { timeout: 20_000 });
   expect(documents.length, 'one reload, once the page answered').toBe(2);
+});
+
+// NONE OF THE PAGE'S CODE RUNS when one script of its bundle is refused, so the retry above is not
+// there to help: output.html's own watch reloads it (#4503).
+test('an output opened while one of its scripts is refused comes up by itself once it answers', async ({ page }) => {
+  test.setTimeout(120_000); // the page waits 3, 6, 12 and 24 s between its asks
+  await standInBackend(page, PRODUCTION);
+  const documents = documentsOf(page);
+  const refused = { page: false, script: true, asked: 0, by: 403 };
+  const no = (route: Route) => route.fulfill({ status: refused.by, contentType: 'text/html', body: '<p>Refused</p>' });
+  await page.route('**/src/output/main.ts*', (route) => (refused.script ? no(route) : route.fallback()));
+  await page.route('**/output?production=*', (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback();
+    refused.asked += 1;
+    return refused.page ? no(route) : route.fallback();
+  });
+
+  await page.goto('/output?production=boot-probe');
+  await expect.poll(() => refused.asked, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+  // The script answers now, and the page does not: a reload would paint the refusal on air.
+  refused.page = true;
+  refused.script = false;
+  const before = refused.asked;
+  await expect.poll(() => refused.asked, { timeout: 20_000 }).toBeGreaterThan(before);
+  expect(documents, 'no reload while the page is refused').toHaveLength(1);
+  expect(await coveredPixels(page), 'pixels painted over the key layer').toBe(0);
+
+  // Nor onto a venue's "sign in to WiFi" page, which answers 200.
+  refused.by = 200;
+  const signIn = refused.asked;
+  await expect.poll(() => refused.asked, { timeout: 30_000 }).toBeGreaterThan(signIn);
+  // The next ask comes only after the last answer was judged, and at least 12 s later.
+  await page.waitForTimeout(1_000);
+  expect(documents, 'no reload onto somebody else\'s page').toHaveLength(1);
+
+  refused.page = false;
+  await expect(page.locator('body')).toHaveAttribute('data-plays', '0', { timeout: 40_000 });
+  expect(documents.length, 'one reload, once everything answered').toBe(2);
 });
 
 test.describe('a production that is not published paints nothing on air', () => {

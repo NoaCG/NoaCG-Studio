@@ -1,4 +1,4 @@
-// runs on: dev server - swaps src/backend/config.ts to stand in a backend, and reads a source module by its /src URL
+// runs on: dev server - reads and swaps playoutKeys.ts by its /src URL
 // covers: src/components/home/CueShortcutDialog.tsx, src/components/playoutKeys.ts, src/components/home/ProductionPage.tsx, src/components/home/CueRundown.tsx, src/components/home/ServerDiagnostics.tsx, src/model/cueShortcuts.ts, src/model/teamOutbox.ts, src/model/durableStore.ts, src/store/templateStore.ts, src/assets/svgImport.ts, src/control/productionAdmission.ts, src/output/prepare.ts, src/components/AccountAuthoringGate.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/components/AccountSaveNotice.tsx, src/components/SyncStatus.tsx, src/components/syncReading.ts, src/backend/{auth,accountLibrary,syncController,sync,supabaseProvider,teamProductions}.ts
@@ -12,6 +12,7 @@
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 import { test, expect, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { seedSettings, fakeBridge } from './_fakeBridge';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { conditionalUpdate } from './_cloudDocuments';
@@ -19,7 +20,7 @@ import { parkFocusOffControls, holdKeyRepeats } from './_keys';
 import { chooseType, pickDesign } from './_browse';
 
 async function anonymousBackend(page: Page) {
-  await page.route('**/src/backend/config.ts*', route => route.fulfill({ contentType: 'text/javascript', body: `export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}` }));
+  await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.route('https://cloudmock.invalid/**', route => route.fulfill({ contentType: 'application/json', body: '[]' }));
 }
 
@@ -540,7 +541,7 @@ test('cloud acknowledgement covers the current working revision; failed writes s
   const user = { id: owner, aud: 'authenticated', role: 'authenticated', email: 'rehearsal@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
-  await page.route('**/src/backend/config.ts*', route => route.fulfill({ contentType: 'text/javascript', body: `export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}` }));
+  await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.addInitScript(({ owner, user, token, expires }) => {
     if (window.top !== window) return;
     localStorage.setItem('spx-gfx-account', owner);
@@ -649,7 +650,7 @@ test('a second tab returns to Synced when the tab that made the change confirms 
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
   const rows = new Map<string, { id: string; kind: string; body: { updatedAt: string }; deleted: boolean }>();
-  await context.route('**/src/backend/config.ts*', route => route.fulfill({ contentType: 'text/javascript', body: `export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}` }));
+  await standInBackendConfig(context, 'https://cloudmock.invalid');
   await context.addInitScript(({ owner, user, token, expires }) => {
     if (window.top !== window) return;
     localStorage.setItem('spx-gfx-account', owner);
@@ -716,7 +717,7 @@ test('a tab that closes mid-save keeps its team edit when another tab edits the 
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
   type Doc = { id: string; name: string; cues?: { label?: string }[] };
   const state = { doc: null as Doc | null, token: '2026-10-06T00:00:00.000Z', revision: 0, holdFrom: null as Page | null, held: 0, sent: [] as { from: Page | null; doc: Doc; landed: boolean }[] };
-  await context.route('**/src/backend/config.ts*', route => route.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
+  await standInBackendConfig(context, 'https://cloudmock.invalid');
   await context.addInitScript(({ owner, user, token, expires }) => {
     if (window.top !== window) return;
     localStorage.setItem('spx-gfx-account', owner);

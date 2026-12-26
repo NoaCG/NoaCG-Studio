@@ -262,32 +262,22 @@ test('the phone reads top to bottom: four equal cards, then the Playout row', as
 // differences that were closed - and, just as importantly, the three divergences from the
 // reference that are DELIBERATE, so nobody restores the picture over the decision.
 
-test('the hero intro is the owner copy: make graphics, then every route to air and EVERY export target', async ({ page }) => {
+test('the hero intro is the owner copy: make graphics, then live or downloaded', async ({ page }) => {
   await entryStepAt(page, 1366, 768);
   const hero = page.locator('.wz-hero');
   // The landing page's headline, verbatim - the app repeating the promise word for word is
   // what makes the two surfaces read as one product.
   await expect(hero.locator('.wz-hero-title')).toHaveText('Create live graphics. Run the show.');
   const sub = hero.locator('.wz-hero-sub');
-  // THE INTRO IS THE OWNER'S, VERBATIM (2026-09-28): the product flow in reading order - make
-  // graphics first, then use them however the production works. It names every route to air:
-  // the browser source NoaCG plays itself, NoaCG Playout driving CasparCG through NoaCG Bridge,
-  // and the downloaded templates.
+  // Two short sentences (owner, 2026-12-26): make graphics, then live or downloaded. "and more"
+  // stands for the targets it does not name.
   await expect(sub).toHaveText(
-    'Start from a template, create graphics with AI, or import your own SVGs. Then use them ' +
-      'however your production works: play them directly from NoaCG through a browser source, ' +
-      'connect NoaCG Playout to CasparCG with NoaCG Bridge, or download the graphics as HTML ' +
-      'templates for OGraf, CasparCG, SPX Graphics, H2R Graphics, LiveOS, OBS and vMix.',
+    'Start from a template, import your own design, or create with AI. Play your graphics ' +
+      'live in OBS, vMix or CasparCG, or download them for SPX, OGraf and more.',
   );
   // …and the live route is NOT an "HTML overlay": that phrase is the name of an export TARGET (a folder of
   // files), so reusing it for the live URL would make one term mean two products on one screen.
   await expect(sub).not.toContainText('HTML overlay');
-  // EVERY TARGET, not a sample of three: naming SPX, CasparCG and OGraf alone read as the whole
-  // list, and told an OBS, vMix, H2R or LiveOS user this was not for them. The list here is the
-  // export registry's six targets (src/export/targets/), so a NEW target updates both.
-  for (const target of ['SPX Graphics', 'CasparCG', 'OGraf', 'H2R Graphics', 'LiveOS', 'OBS', 'vMix']) {
-    await expect(sub, `the hero names ${target}`).toContainText(target);
-  }
   // The targets are a PROMISE in the subtitle. As a row of small bordered pills they read as
   // filters or as status, which is what a row of pills means everywhere else in this app.
   await expect(hero.locator('.wz-hero-tags')).toHaveCount(0);

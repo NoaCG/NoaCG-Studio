@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // covers: src/control/**, src/templates/quiz/**
 // covers: src/templates/{scoreboards/**,types/{sportsBugs.ts,scoreboard.ts}}
 // covers: src/components/playoutKeys.ts, src/components/{home,save}/**
@@ -14,6 +13,7 @@
 // critical: production-playout
 
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent, openExportWindow, openWorkingGraphicInEditor } from './_create';
@@ -153,10 +153,7 @@ test('before Publish, TAKE says it reaches this page only and PROGRAM stays labe
  *  project and no credentials are involved. Answers its origin; the spec routes it. */
 async function standInBackend(page: Page): Promise<string> {
   const backend = 'https://status.supabase.test';
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: `
-    export function loadBackendConfig() { return { url: '${backend}', anonKey: 'anon-test-key' }; }
-    export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-  ` }));
+  await standInBackendConfig(page, backend);
   return backend;
 }
 
@@ -1956,7 +1953,7 @@ function behindStart(text: string): number {
 test('an exported package recovers a running match clock when the renderer reloads', async ({ page, context }) => {
   test.setTimeout(120_000);
   await bootstrapGraphic(page, { name: 'House Match Board' });
-  await openExportWindow(page);
+  await openExportWindow(page, 'SPX export');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Validate & download/ }).click(),

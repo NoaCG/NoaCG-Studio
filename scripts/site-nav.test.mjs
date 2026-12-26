@@ -102,13 +102,13 @@ test('every public page is in the footer, or linked from a page that is', () => 
   assert.deepEqual(lost, [], 'no way in from the landing: add the page to SITE_FOOTER, or link it from one that is there');
 });
 
-// The owner's four (2026-12-03, Status added 2026-12-23): What's new, Docs, Status and Tools, Tools
-// drawn as the outlined one, and none of the landing's section links. Start creating follows the nav, outside it, so a phone can
+// The owner's four (2026-12-03, Status added 2026-12-23): What's new, Docs, Status and Products (Tools until
+// 2026-12-26), drawn as the outlined one, and none of the landing's section links. Start creating follows the nav, outside it, so a phone can
 // drop the nav to its own row and keep the button beside the logo.
-test("the bar is What's new, Docs, Status and Tools, then Start creating", () => {
-  assert.deepEqual(SITE_NAV.map((l) => [l.label, l.href]), [["What's new", '/whats-new'], ['Docs', '/docs'], ['Status', 'https://status.noacg.studio'], ['Tools', '/tools']]);
+test("the bar is What's new, Docs, Status and Products, then Start creating", () => {
+  assert.deepEqual(SITE_NAV.map((l) => [l.label, l.href]), [["What's new", '/whats-new'], ['Docs', '/docs'], ['Status', 'https://status.noacg.studio'], ['Products', '/tools']]);
   assert.match(renderSiteNav('/'), /<a href="https:\/\/status\.noacg\.studio" target="_blank" rel="noopener noreferrer">Status<\/a>/);
-  assert.match(renderSiteNav('/'), /<a class="prominent" href="\/tools">Tools<\/a>/);
+  assert.match(renderSiteNav('/'), /<a class="prominent" href="\/tools">Products<\/a>/);
   assert.match(renderSiteNav('/docs.html'), /<a href="\/docs" aria-current="page">Docs<\/a>/);
   assert.ok(!renderSiteNav('/').includes('href="#'), 'no section links in the bar');
   assert.match(renderSiteHeader('/'), /<\/nav>\s*<a class="btn btn-amber" href="\/app#\/new">Start creating<\/a>\s*<\/header>/);

@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // PLACE AND SIZE IN THE BROWSER (docs/work-specs/playout-adjustments/spec.md, phase 1): the halves
 // Node cannot prove. The measurement a settled document answers (AC-2's two rectangles for a band,
 // AC-3's smallest text against the receipt's numbers), the output stage's frame transform composing
@@ -9,6 +8,7 @@
 // covers: src/preview/settleGraphic.ts, src/components/home/measureCue.ts, src/preview/measureDocument.ts, src/output/placeOnOutput.ts, src/output/stage.ts, src/output/main.ts, src/control/cueAdjust.ts, src/control/cueStyle.ts, src/preview/composeDocument.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { installDoor } from './_door';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
@@ -212,10 +212,6 @@ test('W1: a Take carrying a place hint is first shown at the preset as this stag
 // ── The /output renderer boots from its report (AC-9, renderer half) ──────────────────────────────
 
 const BACKEND = 'https://adjust.supabase.test';
-const CONFIG_MODULE = `
-export function loadBackendConfig() { return { url: ${JSON.stringify(BACKEND)}, anonKey: 'anon-test-key' }; }
-export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-`;
 const RESOLUTION = { width: 1920, height: 1080, label: '1080p' };
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS' };
 const LOOK = { v: 1, frame: { dx: 1270, dy: 0, s: 0.95, ox: 530, oy: 961 } };
@@ -232,7 +228,7 @@ function production(live: Record<string, unknown>) {
 }
 
 async function standInBackend(page: Page, row: unknown): Promise<void> {
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });

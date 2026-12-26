@@ -54,7 +54,7 @@ header.top a { white-space: nowrap; }
 header.top nav a:not(.btn) { font-size: 14px; color: var(--dim); }
 header.top nav a:not(.btn):hover,
 header.top nav a[aria-current="page"] { color: var(--paper); }
-/* Tools, the one the visitor most often comes back for: outlined, in full paper colour. */
+/* Products, the one the visitor most often comes back for: outlined, in full paper colour. */
 header.top nav a.prominent {
   color: var(--paper); font-weight: 600; padding: 7px 14px; border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--paper) 28%, transparent);
@@ -70,9 +70,10 @@ header.top > .btn { margin-left: 8px; }
   header.top > .btn { margin-left: auto; padding: 10px 18px; }
   header.top nav { order: 1; flex-basis: 100%; margin-left: 0; }
 }
-/* The narrowest phones: the row (287px at the full gap) stays inside the page's margins. */
+/* The narrowest phones: a tighter row stays inside the page's margins. */
 @media (max-width: 340px) {
-  header.top nav { gap: 16px; }
+  header.top nav { gap: 10px; }
+  header.top nav a.prominent { padding: 7px 10px; }
 }
 
 /* ── Buttons (the bar's, and the pages' own calls to action) ── */

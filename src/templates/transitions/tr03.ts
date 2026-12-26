@@ -8,7 +8,7 @@
 // assumes which preset is on.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineTransitionVariant } from './shared';
+import { cover, defineTransitionVariant } from './shared';
 
 export const tr03: TemplateVariant = defineTransitionVariant(
   {
@@ -36,11 +36,10 @@ export const tr03: TemplateVariant = defineTransitionVariant(
   },
   () => ({
     html: `    <div class="transition-box">
-      <!-- The two covering bands, authored AT cover: they meet on the frame's centre line. -->
+      <!-- The two covering bands, authored AT cover: they meet on the frame's centre line,
+           where the lower one carries the amber seam. -->
       <div class="transition-panel transition-panel-top"></div>
       <div class="transition-panel transition-panel-bottom"></div>
-      <!-- The seam — the amber keyline where the two bands meet. -->
-      <div class="transition-seam"></div>
       <!-- The chip, centred on the seam. -->
       <div class="transition-mark">
         <!-- Label (f0) — SPX writes this field's value straight into the element. -->
@@ -52,25 +51,32 @@ export const tr03: TemplateVariant = defineTransitionVariant(
    rather than a hairline of surviving picture.
    MEASURED IN PERCENT OF THE STAGE, not in scaled pixels, and that is load-bearing: a
    transition's whole job is to leave no picture showing, and a size knob below 1 would shrink
-   scaled-px bands away from the frame edges and expose the cut they exist to hide. */
+   scaled-px bands away from the frame edges and expose the cut they exist to hide.
+   Each panel is as large as the whole frame and draws its band inside itself: the motion moves
+   a panel by its own size, so a half-height panel would start on top of the picture. */
 .transition-panel {
+  inset: 0;                           /* the whole frame, which is how far the motion moves it */
+}
+.transition-panel::before {
+  content: '';                        /* the band itself, no text */
+  position: absolute;                 /* placed inside its frame-sized panel */
   left: 0;                            /* full width, left… */
   right: 0;                           /* …to right */
   height: 50.4%;                      /* half the frame plus an overlap onto the seam */
-  background: var(--panel-bg);        /* the house void */
-  backdrop-filter: var(--panel-blur);  /* the family's backdrop treatment */
-  -webkit-backdrop-filter: var(--panel-blur);  /* Safari spelling of the same effect */
+  ${cover('var(--panel-bg)')}  /* the house void, on an opaque base */
 }
-.transition-panel-top {
+.transition-panel-top::before {
   top: 0;                             /* from the top edge down past the centre line */
 }
-.transition-panel-bottom {
+.transition-panel-bottom::before {
   top: 49.6%;                         /* from just above the centre line to the bottom */
 }
 
-/* The seam — the house amber keyline along the join, with its one restrained glow. */
-.transition-seam {
-  position: absolute;                 /* placed against the stage */
+/* The seam — the house amber keyline along the join, with its one restrained glow. Drawn
+   on the lower band's panel, so it arrives and leaves with it. */
+.transition-panel-bottom::after {
+  content: '';                        /* a pure decoration, no text */
+  position: absolute;                 /* placed inside the panel */
   left: 0;                            /* full width, left… */
   right: 0;                           /* …to right */
   top: 49.6%;                         /* on the join between the two bands */

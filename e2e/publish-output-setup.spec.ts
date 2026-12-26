@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // covers: src/model/{outputSetup,shows,cueClipboard}.ts, src/backend/auth.ts
 // covers: src/components/{DefaultOutputPreference,SettingsDialog,PlayoutSettingsDialog}.tsx, src/components/control/PrepareForLive.tsx
 // covers: src/components/home/{RundownColors,ProductionPage,ProductionShell,ProductionLinks,PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu,ServerCueEditor,CueRundown,sections/ProductionsSection}.tsx
@@ -22,6 +21,7 @@
 // in the panel; the people links are under Setup › Links…; nothing in the UI unpublishes.
 import { publishProduction, setCasparSwitch } from './_publish';
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { awaitDurableReady } from './_durable';
 import { fakeBridge, fakeVmix, seedSettings } from './_fakeBridge';
 
@@ -34,7 +34,7 @@ function backend():Backend { return {defaults:{},failPublish:false,failDefault:f
 async function account(page:Page,state:Backend) {
   // Network-owned fake Auth/PostgREST. Uses the real auth seam and real publish serializer;
   // no production backend, account or stored upcoming production is touched.
-  await page.route('**/src/backend/config.ts', r=>r.fulfill({contentType:'application/javascript',body:`export const loadBackendConfig=()=>({url:'https://noacg-test.supabase.co',anonKey:'fixture-public-key'}); export const isBackendConfigured=()=>true;`}));
+  await standInBackendConfig(page, 'https://noacg-test.supabase.co');
   await page.addInitScript(({id,access})=>{ if(window.top!==window || localStorage.getItem('sb-noacg-test-auth-token'))return; localStorage.setItem('sb-noacg-test-auth-token',JSON.stringify({access_token:access,refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,token_type:'bearer',user:{id,aud:'authenticated',role:'authenticated',email:'fixture@example.test',user_metadata:{}}})); },{id:A,access:token(A)});
   await page.route('https://noacg-test.supabase.co/**',async r=>{
     const req=r.request(),url=new URL(req.url()),method=req.method();
@@ -322,7 +322,9 @@ test('Setup and All out keep their place while the status and its action change'
     await allOutOnScreen(width,'with Publish changes due');
     await page.getByTestId('production-publish-changes').click();
     await expect(page.getByTestId('production-publish-changes')).toHaveCount(0,{timeout:30_000});
-    // Back to a never-published copy for the next width.
+    // Back to a never-published production for the next width: on the server too, which the page asks
+    // when the record carries no links.
+    b.published={};
     await page.evaluate(async key=>{const S=await __noacgImport('/src/model/shows.ts');S.setShowHostedSlug(key,undefined);S.setShowOutputSlug(key,undefined);await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();},id);
     await page.reload();await expect(page.getByTestId('production-page')).toBeVisible();
   }

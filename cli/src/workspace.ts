@@ -140,6 +140,13 @@ export async function packageEntries(bytes: Uint8Array): Promise<Map<string, Uin
   return out;
 }
 
+/** The zip with these files in it as well, by their full path. */
+export async function addToZip(bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array>): Promise<Uint8Array> {
+  const zip = await (await loadJsZip()).loadAsync(bytes);
+  for (const [name, data] of files) zip.file(name, data);
+  return zip.generateAsync({ type: 'uint8array' });
+}
+
 export interface UnzipOptions {
   /** Write the generated half only (never a source) - for regenerating into an existing workspace. */
   generatedOnly?: boolean;

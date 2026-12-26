@@ -24,6 +24,7 @@
 // catalog (scripts/catalog-pages.mjs renderTemplatesHub), with each design's preview picture.
 // covers: {templates.html,src/hub/**,public/template-previews/**,scripts/catalog-pages.mjs,src/templates/contract.ts}
 
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from './_create';
 
@@ -36,9 +37,9 @@ test('root shows the landing page, not the editor', async ({ page }) => {
   // One headline on both surfaces: the wizard's first screen repeats it word for word
   // (e2e/wizard-entry-fit.spec.ts pins the wizard's side).
   await expect(page.locator('h1')).toHaveText(/^\s*Create live graphics\.\s+Run the show\.\s*$/);
-  // The lede tells the whole story on the first screen: the three ways in and both roads to air.
+  // The lede tells the whole story on the first screen: the ways in, your agent included, and the roads to air.
   const lede = page.locator('.hero .lede');
-  for (const phrase of ['template', 'SVG', 'AI coding agent', 'Claude Code', 'Codex', 'OBS', 'browser source', 'NoaCG Playout', 'CasparCG', 'NoaCG Bridge']) {
+  for (const phrase of ['template', 'SVG', 'AI agent', 'OBS', 'CasparCG', 'browser source']) {
     await expect(lede).toContainText(phrase);
   }
   await expect(page.locator('.hero').getByRole('link', { name: /GitHub/ })).toHaveAttribute(
@@ -91,17 +92,29 @@ test('the landing reads create first, then play or export', async ({ page }) => 
   await expect(page.locator('.hero')).toContainText(/free (?:and|&) open source/i);
   await expect(page.locator('#free')).toContainText('AGPL-3.0');
 
-  // Step 1 then step 2, straight after the hero. The bar links pages, not these sections
+  // What your agent does for a whole show, then step 1 and step 2. The bar links pages, not these sections
   // (owner, 2026-12-03: the landing is short enough to scroll).
   const sections = page.locator('main > section');
-  await expect(sections.nth(0)).toHaveAttribute('id', 'start');
-  await expect(sections.nth(1)).toHaveAttribute('id', 'playout');
+  await expect(sections.nth(0)).toHaveAttribute('id', 'agent');
+  await expect(sections.nth(1)).toHaveAttribute('id', 'start');
+  await expect(sections.nth(2)).toHaveAttribute('id', 'playout');
   await expect(page.locator('header nav a[href^="#"]')).toHaveCount(0);
+
+  // The agent section: three things it does, a real capture that loads, and the way to set one up.
+  const agent = page.locator('#agent');
+  await expect(page.locator('.hero a[href="#agent"]')).toHaveCount(1);
+  await expect(agent.locator('.asks > li')).toHaveCount(3);
+  await expect(agent).toContainText('Allow on air');
+  const agentShot = agent.locator('.agent-shot img');
+  await agentShot.scrollIntoViewIfNeeded();
+  await expect.poll(() => agentShot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(2160);
+  await expect(agent.locator('a[href="/agents"]')).toHaveCount(1);
 
   // Create: the three ways, in the wizard's card order - a template, your own SVGs, your agent.
   const ways = page.locator('#start .way');
   await expect(ways).toHaveCount(3);
   await expect(ways.nth(0)).toHaveAttribute('id', 'templates');
+  await expect(ways.nth(0).getByRole('link', { name: 'Browse templates' })).toHaveAttribute('href', '/app#/new/step/browse');
   await expect(ways.nth(1)).toHaveAttribute('id', 'artwork');
   await expect(ways.nth(2)).toHaveAttribute('id', 'agents');
   const agents = page.locator('#agents');
@@ -209,6 +222,47 @@ test('the landing leads to the templates hub, which lists each design with its p
   expect(await first.getAttribute('src')).toMatch(/^\/template-previews\/[^/]+\.jpg$/);
 });
 
+// The host refuses requests that come too fast, so the hub asks only for the pictures near the
+// screen, and a refused one is asked for again (src/hub/template-pictures.js).
+test('the templates hub asks for the pictures near the screen, and a refused one comes back', async ({ page }) => {
+  const asked: string[] = [];
+  let refusing = true;
+  await page.route('**/template-previews/*.jpg', (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return refusing ? route.fulfill({ status: 403, contentType: 'text/html', body: 'refused' }) : route.fallback();
+  });
+  const seen = () =>
+    page.locator('.hub-grid img').evaluateAll((all) => {
+      const onScreen = (all as HTMLImageElement[]).filter((img) => {
+        const box = img.getBoundingClientRect();
+        return box.bottom > 0 && box.top < window.innerHeight;
+      });
+      return { on: onScreen.length, loaded: onScreen.filter((img) => img.naturalWidth === 1200).length };
+    });
+  await page.goto('/templates#corner-bug');
+  // Refused: a handful at first, then one more after a pause rather than the whole screen again.
+  await expect.poll(() => asked.length).toBeGreaterThan(6);
+  expect(asked.length).toBeLessThan(10);
+  expect((await seen()).loaded).toBe(0);
+  refusing = false;
+  await expect.poll(async () => { const { on, loaded } = await seen(); return on > 0 && on === loaded; }, { timeout: 15_000 }).toBe(true);
+  // The browser's own lazy loading asked for over a hundred here.
+  expect(new Set(asked).size).toBeLessThan(60);
+});
+
+// The template pages are written after the build this suite runs on (scripts/prerender.mjs), so the
+// page here is a stand-in: the loader, then a picture the page asks for itself.
+test('the large picture of a template page comes back after a refusal', async ({ page }) => {
+  const loader = readFileSync('src/hub/template-pictures.js', 'utf8');
+  await page.route('**/templates/stand-in', (route) =>
+    route.fulfill({ contentType: 'text/html', body: `<!DOCTYPE html><script>${loader}</script><img class="shot" src="/template-previews/sb08.jpg" width="1200" height="630" />` }));
+  let refusals = 0;
+  await page.route('**/template-previews/*.jpg', (route) =>
+    refusals++ < 2 ? route.fulfill({ status: 403, contentType: 'text/html', body: 'refused' }) : route.fallback());
+  await page.goto('/templates/stand-in');
+  await expect.poll(() => page.locator('img.shot').evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 15_000 }).toBe(1200);
+});
+
 test('the OBS scoreboard guide opens Club Scorebug on Fields and ends with optional dock help', async ({ page }) => {
   await page.goto('/templates#scoreboard');
   await page.locator('#scoreboard a[href="/obs-scoreboard"]').click();
@@ -280,8 +334,9 @@ test('the OBS capture shows whole on a desktop and closes in on a phone', async 
 
 // The landing's What's new section and the two pages are generated at build from notes in the
 // repository, so the assertions are about their shape, never their words: an update a week from
-// now must pass this as written today. All three show the same plain list (a heading per topic,
-// its bullets beneath, no cards), and an update names only the three topics, in this order.
+// now must pass this as written today. An update may open with a short post (headline, picture, text,
+// link) above its list, which What's new then folds and the landing leaves out. The lists are plain (a
+// heading per topic, its bullets beneath, no cards), and an update names only the three topics, in this order.
 const TOPICS = ['Playout and Bridge', 'Editor and templates', 'AI workflows'];
 const inTopicOrder = (names: string[]) =>
   names.every((n) => TOPICS.includes(n)) && names.every((n, i) => i === 0 || TOPICS.indexOf(n) > TOPICS.indexOf(names[i - 1]));
@@ -304,9 +359,12 @@ for (const [width, height] of [
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0).locator('.up-label h3')).toHaveText('Latest update');
     await expect(rows.nth(0).locator('.up-when time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}$/);
-    const landingTopics = await rows.nth(0).locator('.up-topic h4').allTextContents();
-    expect(landingTopics.length).toBeGreaterThan(0);
-    expect(inTopicOrder(landingTopics)).toBe(true);
+    const landingLatest = await rows.nth(0).locator('h4').allTextContents();
+    expect(landingLatest.length).toBeGreaterThan(0);
+    const latestIsPost = (await rows.nth(0).locator('.up-post').count()) > 0;
+    if (!latestIsPost) expect(inTopicOrder(landingLatest)).toBe(true);
+    // A post's picture keeps its place while it loads, so nothing under it jumps.
+    if (latestIsPost) await expect(rows.nth(0).locator('.up-picture')).toHaveAttribute('height', /^\d+$/);
     await expect(rows.nth(1).locator('.up-label h3')).toHaveText('Now on the roadmap');
     expect(await rows.nth(1).locator('.up-topic h4').count()).toBeGreaterThan(0);
     expect(await rows.nth(1).locator('.up-topic li').count()).toBe(await rows.nth(1).locator('.up-topic').count());
@@ -324,7 +382,7 @@ for (const [width, height] of [
     const updates = page.locator('.wn-update');
     expect(await updates.count()).toBeGreaterThan(0);
     // Newest first, each headed by its date, its topics in the fixed order.
-    const dates = await updates.locator('h2 time').evaluateAll((els) => els.map((e) => e.getAttribute('datetime') ?? ''));
+    const dates = await updates.locator('.up-when time').evaluateAll((els) => els.map((e) => e.getAttribute('datetime') ?? ''));
     expect(dates.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))).toBe(true);
     expect([...dates].sort().reverse()).toEqual(dates);
     for (const update of await updates.all()) {
@@ -332,9 +390,18 @@ for (const [width, height] of [
       expect(topics.length).toBeGreaterThan(0);
       expect(inTopicOrder(topics)).toBe(true);
     }
-    // The newest update is the one the landing showed.
-    expect(await updates.first().locator('.up-topic h3').allTextContents()).toEqual(landingTopics);
-    await expect(page.locator('.wn-update .up-topic li').first()).toBeVisible();
+    // The newest update is the one the landing showed: its post, with the list folded, or its list.
+    expect(await updates.first().locator(latestIsPost ? 'h2' : '.up-topic h3').allTextContents()).toEqual(landingLatest);
+    const newestItem = updates.first().locator('.up-topic li').first();
+    if (latestIsPost) {
+      await expect(newestItem).toBeHidden();
+      await updates.first().locator('.up-all summary').click();
+    }
+    await expect(newestItem).toBeVisible();
+    for (const picture of await updates.locator('.up-picture').all()) {
+      await picture.scrollIntoViewIfNeeded();
+      await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+    }
     expect(await page.content()).not.toContain('whats-new:updates');
     expect(await fits()).toBe(true);
 

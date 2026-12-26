@@ -91,6 +91,16 @@ export function publishedFacts(graphics: readonly SavedGraphic[]): { fast: Set<s
   };
 }
 
+/** Write a publication's addresses into the production's record: a publish's own answer, or what the
+ *  server already held (home/useHeldPublication.ts). The audience capabilities are minted by the
+ *  database and read back, never chosen here. A server without migration 0035 hands back nulls, which
+ *  clears them: the production simply has no join link, and nothing else about publishing changes. */
+export function recordPublication(showId: string, published: Pick<PublishedCapabilities, 'slug' | 'outputSlug' | 'joinSlug' | 'presenterSlug' | 'record'>): Show[] {
+  setShowHostedSlug(showId, published.slug);
+  setShowAudienceSlugs(showId, { joinSlug: published.joinSlug, presenterSlug: published.presenterSlug });
+  return setShowOutputSlug(showId, published.outputSlug ?? undefined, published.record);
+}
+
 export function useProductionPublish({ authStatus, signInOpen }: { authStatus: AuthUiState['status']; signInOpen: boolean }) {
   /** The Playout panel under the playout status (home/PlayoutStatusControl.tsx): opened by a press,
    *  and by itself right after a publish, where the next step is. */
@@ -522,15 +532,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
       if (published) {
         // Before the page hears the slug, which is what enters the published mode.
         if (published.startedData) onDataStarted(published.slug, published.startedData);
-        setShowHostedSlug(show.id, published.slug);
-        // The audience capabilities are minted by the database and read back, never chosen
-        // here. A server without migration 0035 hands back nulls, which clears them — the
-        // production simply has no join link, and nothing else about publishing changes.
-        setShowAudienceSlugs(show.id, {
-          joinSlug: published.joinSlug,
-          presenterSlug: published.presenterSlug,
-        });
-        setShows(setShowOutputSlug(show.id, published.outputSlug ?? undefined, published.record));
+        setShows(recordPublication(show.id, published));
         if (published.version) setPublishedStamp(published.version);
         // A REPUBLISH PINS A NEW PAYLOAD, and the follow effect does not run again for it (the
         // slug is deliberately the same one). A graphic that has just gained a clock would

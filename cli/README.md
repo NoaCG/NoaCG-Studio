@@ -89,6 +89,13 @@ On a Codex without `codex plugin`, do it the long way instead: copy `skill/noacg
 this package to `~/.codex/skills/noacg-graphic/`,
 then `codex mcp add noacg -- npx -y @noacg/cli mcp`.
 
+**Antigravity**: one command puts the skill in `~/.gemini/config/skills/`, where the app, `agy` and the
+IDE all read it. Start a new chat afterwards, and run it again after an update.
+
+```bash
+npx -y @noacg/cli@latest skill install antigravity
+```
+
 **Any MCP client**: run `npx -y @noacg/cli mcp` as a stdio server - command `npx`, args
 `-y @noacg/cli mcp`.
 
@@ -107,6 +114,7 @@ npx @noacg/cli save ./football-scoreboard
 
 | Command | What it does |
 |---|---|
+| `skill install antigravity` | Puts the skill where every Antigravity session finds it, or replaces an older copy there. |
 | `doctor` | Which browser and which NoaCG deployment (`NOACG_URL`) this tool will use, the bridge version it found, and whether a key is held - plus a line for each folder copy of the skill a session started here loads, one for an installed plugin whose skill is behind this CLI, and one for a CLI behind npm's `latest`. Both silent when there is nothing to update. |
 | `types` | The graphic types the deployment knows: fields, operator events, designs, neutral scaffold. `types <id> --sheet designs.jpg` draws one type's designs side by side. |
 | `fonts` | The faces NoaCG ships with every graphic: the id `--font` takes, weights, and whether the digits hold one width. |
@@ -120,7 +128,7 @@ npx @noacg/cli save ./football-scoreboard
 | `screenshot <dir\|zip> --state off\|onair\|stress --out <png>` | One transparent frame. |
 | `screenshot <dir\|zip> --event <op>... --screenshots <dir>` | Press several actions in order and get a frame after each, side by side in `presses.jpg` and one by one, with what each press moved. It names a press the graphic refused and every action of the graphic you did not press. |
 | `preview <dir>... [--open] [--port N] [--foreground]` | The graphic playing on a local page with its own control panel beside it, following every edit to the folder. Several folders share one page, side by side or on top of each other, named back to front. Prints the address and returns; `--open` also opens it in your browser. No account and no network. The Tune tab has a slider or colour picker for each value in the stylesheet's `:root` block, for where the graphic sits and for the motion speed; a change shows at once and is written to the file when you let go, with Undo. Click any part of the graphic to select it, then tell your agent what to change: `noacg preview status <dir>` tells the agent what you selected and what you tuned. A second run for the same folder prints the same address. It stops with `preview stop <dir>`, or by itself after 30 minutes with no page open. |
-| `pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...` | Several graphics as ONE package - layers plus an optional rundown of cues. With one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`) makes a cue per row. `--save` validates them and sends the package to your NoaCG Home, where it waits on Home → Productions with an Install button that creates the production; `--out` writes it as a file for the Import a package card. With `--save`, `--share --license cc-by-4.0 --shown-as S --description D` also sends it for review to Community packs, without cues, when you want it shared. |
+| `pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...` | Several graphics as ONE package - layers plus an optional rundown of cues. With one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`) makes a cue per row. `--save` validates them and sends the package to your NoaCG Home, where it waits on Home → Productions with an Install button that creates the production; `--out` writes it as a file for the Import a package card. `--for spx --out <file.zip>` writes it for SPX: the graphics and an SPX project with the rundown. With `--save`, `--share --license cc-by-4.0 --shown-as S --description D` also sends it for review to Community packs, without cues, when you want it shared. |
 | `docs [topic]` | The skill's reference texts. |
 | `mcp [--root <dir> [--pictures-from <dir>]...] [--no-save]` | The same verbs as an MCP server over stdio, held to one folder and without `save` if you ask for it ([MCP](#mcp)). |
 | `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The consent page lists what the key can do: save graphics and productions, and read your profile and your productions. It can never publish, and it plays a show only after your Allow on the production page (`operate`). Revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |

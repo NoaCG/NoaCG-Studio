@@ -241,7 +241,15 @@ export function toDataUrl(mime: string, bytes: Uint8Array): string {
 
 /** Import an SPX-style zip: locate the html, pull in css/js files and binary assets. */
 export async function importZipTemplate(fileName: string, data: ArrayBuffer): Promise<ImportedTemplateResult> {
-  const zip = await JSZip.loadAsync(data);
+  // JSZip's own messages are for a developer and link to its manual.
+  const zip = await JSZip.loadAsync(data).catch((cause: unknown) => {
+    const locked = cause instanceof Error && cause.message.startsWith('Encrypted zip');
+    throw new Error(
+      locked
+        ? `${fileName} is protected with a password. Make the zip again without one and drop it here.`
+        : `${fileName} could not be opened as a zip file. It may be damaged or only partly downloaded. Get it again and drop it here.`,
+    );
+  });
   // Entry names are read with '/' separators whatever the archiver wrote. Windows PowerShell
   // 5.1's Compress-Archive writes BACKSLASHES into zip entry names (a known quirk, fixed in
   // PowerShell 7); Explorer's "Compressed folder", zip, 7-Zip and every exporter here write '/'.
@@ -262,7 +270,14 @@ export async function importZipTemplate(fileName: string, data: ArrayBuffer): Pr
     .filter((n) => !/(^|\/)(show_)?controlpanel\.html$/i.test(n))
     .sort((a, b) => a.split('/').length - b.split('/').length);
   const entry = htmls.find((n) => n.toLowerCase().endsWith('index.html')) ?? htmls[0];
-  if (!entry) throw new Error('No .html file found in the zip.');
+  if (!entry) {
+    // The SVG templates' own zip, or any folder of artwork: the files inside are what to drop.
+    throw new Error(
+      files.some((n) => /\.svg$/i.test(n))
+        ? `${fileName} holds SVG files. Unzip it and drop one of them under Import graphics.`
+        : 'No .html file found in the zip.',
+    );
+  }
   const base = entry.includes('/') ? entry.slice(0, entry.lastIndexOf('/') + 1) : '';
   const inBase = (n: string) => n.startsWith(base) && n !== entry;
   const rel = (n: string) => n.slice(base.length);

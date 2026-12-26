@@ -5,7 +5,7 @@ LibreOffice works the formulas out, so a program that reads only saved values fi
 Only functions that Excel, Google Sheets and LibreOffice share are used.
 """
 import pathlib, shutil, subprocess, sys, tempfile
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 
@@ -36,6 +36,26 @@ EXAMPLE = {
     'series': {'Q1': '1121', 'Q2': '12212', 'Q3': '111', 'Q4': '21121', 'S1': '1121', 'S2': '112'},
 }
 NAMES = ['Tidewater Reach', 'Cinder Shelf', 'Pale Orchard', 'Glass Meridian', 'Low Tide Station', 'Old Harrow', 'Kestrel Point']
+
+FAR = 999                          # a row below every table: empty
+
+
+def same(a, b):
+    """The two hold the same name. As text, so a name of digits is the same typed or worked out."""
+    return f'({a}&""={b}&"")'
+
+
+def player(ref, col):
+    """A column of Players for the player named in `ref`, or an empty text. MATCH and COUNTIFS read
+    * ? < > = in a name as signs (a clan tag such as <MVP>), so names are only ever compared."""
+    names = f'Players!$A${P1}:$A${PN}'
+    row = f'{FAR}-SUMPRODUCT(MAX({same(names, ref)}*({FAR}-ROW({names}))))'
+    return f'IF({ref}&""="","",IFERROR(INDEX(Players!${col}$1:${col}${FAR},{row})&"",""))'
+
+
+def cell(ref):
+    """A name inside a list for a graphic, where | parts the columns."""
+    return f'SUBSTITUTE({ref},"|","/")'
 
 
 def games():
@@ -98,13 +118,13 @@ def build(filled):
         ('', 0), ('Connect it in NoaCG', 1),
         ('1. Google Sheets: upload this file to Google Drive, open it as a Google Sheet, share it as "Anyone with the link", open the NoaCG tab and copy the address. In NoaCG select the first graphic, press "Connect data" and paste the address.', 0),
         ('Excel: save and close this file. In NoaCG select the first graphic, press "Connect data", then "Local file", and pick the NoaCG sheet. Open the file in Excel again, turn AutoSave off and press Ctrl+S after each change.', 0),
-        ('2. For each of the other graphics press "Connect data", then "Use existing content", and pick the same sheet. Every field finds its own row.', 0),
+        ('2. In the Data tab press "Fill more graphics". It connects the other five to the same sheet.', 0),
         ('', 0), ('During the event', 1),
         ('1. Event: choose the match that is on (Match on now). The match screen, the map list and the opening screen follow it.', 0),
         ('2. Maps: one row per game, with match, map and winner. Leave the winner empty until the game ends. You can list the maps in advance. The score is counted for you.', 0),
         ('3. Matches: put "yes" under Finished when the match is over. The winner then moves on.', 0),
         ('', 0), ('Clear everything', 1),
-        ('Select the yellow cells of a tab and press Delete. Nothing else breaks. Or start again from the empty copy of this file.', 0),
+        ('For the next event, empty this same file, so the graphics stay connected. Players: select A2 to E17 and press Delete. Matches: C2 to E32. Maps: A2 to C151. Event: type over what changes.', 0),
         ('', 0), ('Good to know', 1),
         ('Groups are ordered by matches won, then map difference, then maps won. If two players are still level, number them 1 and 2 under Tie order in Players.', 0),
         ('The knockout is single elimination, for up to 8 players.', 0),
@@ -137,21 +157,21 @@ def build(filled):
             put(pl, f'{col}{r}', v or None, INPUT)
         put(pl, f'E{r}', None, INPUT)
         rng = lambda col: f'Matches!${col}${G1}:${col}${MN}'
-        won = lambda a, b: f'SUMIFS({rng(b)},{rng("F")},A{r},{rng("K")},D{r})+SUMIFS({rng(a)},{rng("G")},A{r},{rng("K")},D{r})'
+        me = f'A{r}'
+        won = lambda a, b: f'SUMPRODUCT(({rng("K")}=D{r})*({same(rng("F"), me)}*{rng(b)}+{same(rng("G"), me)}*{rng(a)}))'
         put(pl, f'F{r}', f'=IF(L{r}="","",1+COUNTIFS($D${P1}:$D${PN},D{r},$L${P1}:$L${PN},">"&L{r}))', AUTO)
-        put(pl, f'G{r}', f'=IF(OR(A{r}="",D{r}=""),"",COUNTIFS({rng("J")},A{r}))', AUTO)
-        put(pl, f'H{r}', f'=IF(OR(A{r}="",D{r}=""),"",COUNTIFS({rng("F")},A{r},{rng("J")},"?*")+COUNTIFS({rng("G")},A{r},{rng("J")},"?*")-G{r})', AUTO)
+        put(pl, f'G{r}', f'=IF(OR(A{r}="",D{r}=""),"",SUMPRODUCT({same(rng("J"), me)}*1))', AUTO)
+        put(pl, f'H{r}', f'=IF(OR(A{r}="",D{r}=""),"",SUMPRODUCT(({same(rng("F"), me)}+{same(rng("G"), me)})*({rng("J")}<>""))-G{r})', AUTO)
         put(pl, f'I{r}', f'=IF(OR(A{r}="",D{r}=""),"",{won("I", "H")})', AUTO)
         put(pl, f'J{r}', f'=IF(OR(A{r}="",D{r}=""),"",{won("H", "I")})', AUTO)
         put(pl, f'K{r}', f'=IF(OR(A{r}="",D{r}=""),"",D{r}&"-"&COUNTIF($D${P1}:D{r},D{r}))', AUTO)
         put(pl, f'L{r}', f'=IF(OR(A{r}="",D{r}=""),"",G{r}*100000000+(I{r}-J{r})*1000000+I{r}*10000-N(E{r})*100-ROW())', AUTO)
-        put(pl, f'M{r}', f'=IF(F{r}="","",D{r}&"|"&F{r}&"|"&A{r}&"|"&B{r}&"|"&G{r}&"|"&H{r}&"|"&I{r}&"|"&J{r}&"|"&IF(AND(F{r}<=N(Event!$B$7),G{r}+H{r}>0),"through",""))', AUTO)
+        put(pl, f'M{r}', f'=IF(F{r}="","",D{r}&"|"&F{r}&"|"&{cell(me)}&"|"&B{r}&"|"&G{r}&"|"&H{r}&"|"&I{r}&"|"&J{r}&"|"&IF(AND(F{r}<=N(Event!$B$7),G{r}+H{r}>0),"through",""))', AUTO)
     menu(pl, f'B{P1}:B{PN}', '"Terran,Zerg,Protoss,Random"')
     menu(pl, f'D{P1}:D{PN}', '"A,B,C,D"', why='Use A, B, C or D.')
 
     ma = wb.create_sheet('Matches')
     table(ma, ['Match', 'Round', 'Player 1 (first knockout round only)', 'Player 2 (first knockout round only)', 'Finished', 'Player 1', 'Player 2', 'Score 1', 'Score 2', 'Winner', 'Group', 'For the graphic'], [9, 18, 22, 22, 11, 20, 20, 9, 9, 20, 8, 60])
-    race = lambda ref: f'IFERROR(INDEX(Players!$B${P1}:$B${PN},MATCH({ref},Players!$A${P1}:$A${PN},0))&"","")'
     for code in CODES:
         r = ROW[code]
         knock = code in dict(KNOCK)
@@ -172,12 +192,12 @@ def build(filled):
         put(ma, f'F{r}', f'=IF(C{r}<>"",C{r},{auto[0]})', AUTO)
         put(ma, f'G{r}', f'=IF(D{r}<>"",D{r},{auto[1]})', AUTO)
         for col, who in (('H', 'F'), ('I', 'G')):
-            put(ma, f'{col}{r}', f'=IF({who}{r}="",0,COUNTIFS(Maps!$A$2:$A${MAPS + 1},A{r},Maps!$C$2:$C${MAPS + 1},{who}{r}))', AUTO)
+            put(ma, f'{col}{r}', f'=IF({who}{r}="",0,SUMPRODUCT((Maps!$A$2:$A${MAPS + 1}=A{r})*{same(f"Maps!$C$2:$C${MAPS + 1}", f"{who}{r}")}))', AUTO)
         put(ma, f'J{r}', f'=IF(OR(E{r}="",H{r}=I{r}),"",IF(H{r}>I{r},F{r},G{r}))', AUTO)
         put(ma, f'K{r}', '' if knock else code[0], AUTO)
         if knock:
             score = lambda col: f'IF(H{r}+I{r}=0,"",{col}{r})'
-            put(ma, f'L{r}', f'=A{r}&"|"&B{r}&"|"&F{r}&"|"&{race(f"F{r}")}&"|"&{score("H")}&"|"&G{r}&"|"&{race(f"G{r}")}&"|"&{score("I")}&"|"&IF(J{r}="","",IF(H{r}>I{r},1,2))&"|"&IF(AND(A{r}=Event!$B$3,J{r}=""),"now","")', AUTO)
+            put(ma, f'L{r}', f'=A{r}&"|"&B{r}&"|"&{cell(f"F{r}")}&"|"&{player(f"F{r}", "B")}&"|"&{score("H")}&"|"&{cell(f"G{r}")}&"|"&{player(f"G{r}", "B")}&"|"&{score("I")}&"|"&IF(J{r}="","",IF(H{r}>I{r},1,2))&"|"&IF(AND(A{r}=Event!$B$3,J{r}=""),"now","")', AUTO)
     menu(ma, f'C{M1}:D{G1 - 1}', f'Players!$A${P1}:$A${PN}', why='Pick a name from the Players tab.')
     menu(ma, f'E{M1}:E{MN}', '"yes"')
 
@@ -190,7 +210,7 @@ def build(filled):
         for col, v in zip('ABC', row):
             put(mp, f'{col}{r}', v, INPUT)
         at = lambda col: f'INDEX(Matches!${col}${M1}:${col}${MN},MATCH(A{r},Matches!$A${M1}:$A${MN},0))'
-        put(mp, f'D{r}', f'=IF(C{r}="","",IF(A{r}="","Choose the match",IFERROR(IF(OR(C{r}={at("F")},C{r}={at("G")}),"",C{r}&" is not in this match"),"No such match")))', AUTO)
+        put(mp, f'D{r}', f'=IF(C{r}="","",IF(A{r}="","Choose the match",IFERROR(IF(OR({same(f"C{r}", at("F"))},{same(f"C{r}", at("G"))}),"",C{r}&" is not in this match"),"No such match")))', AUTO)
         mp[f'D{r}'].font = Font(color='C00000', bold=True)
         put(mp, f'E{r}', f'=IF(OR(A{r}="",A{r}<>Event!$B$3),"",COUNTIF($A$2:A{r},A{r}))', AUTO)
     menu(mp, f'A2:A{MAPS + 1}', f'Matches!$A${M1}:$A${MN}', why='Pick a match code, such as S1.')
@@ -199,20 +219,21 @@ def build(filled):
     no = wb.create_sheet('NoaCG')
     table(no, ['Name', 'Value'], [26, 90])
     on = lambda col: f'=IFERROR(INDEX(Matches!${col}${M1}:${col}${MN},MATCH(Event!$B$3,Matches!$A${M1}:$A${MN},0))&"","")'
-    team = lambda n: f'=IFERROR(INDEX(Players!$C${P1}:$C${PN},MATCH(B{n},Players!$A${P1}:$A${PN},0))&"","")'
     ev_ = lambda n: f'=Event!B{n}&""'
     nl = '&CHAR(10)&'
-    line = lambda k: (f'IFERROR(IF(INDEX(Maps!$B$2:$B${MAPS + 1},MATCH({k},Maps!$E$2:$E${MAPS + 1},0))="","Game {k}",INDEX(Maps!$B$2:$B${MAPS + 1},MATCH({k},Maps!$E$2:$E${MAPS + 1},0)))'
-                      f'&"|"&IF(INDEX(Maps!$C$2:$C${MAPS + 1},MATCH({k},Maps!$E$2:$E${MAPS + 1},0))="","",IF(INDEX(Maps!$C$2:$C${MAPS + 1},MATCH({k},Maps!$E$2:$E${MAPS + 1},0))=$B$4,1,2))&CHAR(10),"")')
+    # The k-th game of the match on now. A winner who is in neither place counts for nobody, as in the
+    # score: Maps says beside it what is wrong.
+    game = lambda k, col: f'INDEX(Maps!${col}$2:${col}${MAPS + 1},MATCH({k},Maps!$E$2:$E${MAPS + 1},0))'
+    line = lambda k: (f'IFERROR(IF({game(k, "B")}="","Game {k}",{cell(game(k, "B"))})'
+                      f'&"|"&IF({game(k, "C")}="","",IF({same(game(k, "C"), "$B$4")},1,IF({same(game(k, "C"), "$B$7")},2,"")))&CHAR(10),"")')
     f = ROW['F']
     champ = f'Matches!$J${f}'
-    look = lambda col: f'=IF({champ}="","",IFERROR(INDEX(Players!${col}${P1}:${col}${PN},MATCH({champ},Players!$A${P1}:$A${PN},0))&"",""))'
     values = [
-        ('Event', ev_(2)), ('Round', on('B')), ('Player 1', on('F')), ('Race 1', '=' + race('B4')), ('Team 1', team(4)), ('Player 2', on('G')), ('Race 2', '=' + race('B7')), ('Team 2', team(7)),
+        ('Event', ev_(2)), ('Round', on('B')), ('Player 1', on('F')), ('Race 1', '=' + player('B4', 'B')), ('Team 1', '=' + player('B4', 'C')), ('Player 2', on('G')), ('Race 2', '=' + player('B7', 'B')), ('Team 2', '=' + player('B7', 'C')),
         ('Maps: map | winner 1/2', '=' + '&'.join(line(k) for k in range(1, 10))), ('Message', ev_(4)), ('Bracket title', ev_(5)), ('Bracket: match | round | player 1 | race 1 | score 1 | player 2 | race 2 | score 2 | winner 1/2 | on now', '=' + nl.join(f'Matches!L{ROW[c]}' for c, _ in KNOCK)),
         ('Groups title', ev_(6)), ('Groups: group | place | player | race | matches won | matches lost | maps won | maps lost | through', '=' + '&'.join(f'IF(Players!M{r}="","",Players!M{r}&CHAR(10))' for r in range(P1, PN + 1))),
         ('Caster 1', ev_(9)), ('Under caster 1', ev_(10)), ('Caster 2', ev_(11)), ('Under caster 2', ev_(12)),
-        ('Champion heading', ev_(8)), ('Champion', f'={champ}&""'), ('Champion race', look('B')), ('Champion team', look('C')),
+        ('Champion heading', ev_(8)), ('Champion', f'={champ}&""'), ('Champion race', '=' + player(champ, 'B')), ('Champion team', '=' + player(champ, 'C')),
         ('Champion result', f'=IF({champ}="","",MAX(Matches!$H${f},Matches!$I${f})&"\u2013"&MIN(Matches!$H${f},Matches!$I${f})&" against "&IF({champ}=Matches!$F${f},Matches!$G${f},Matches!$F${f}))'),
     ]
     for i, (name, value) in enumerate(values):
@@ -225,14 +246,46 @@ def build(filled):
     return wb
 
 
+def worked_out(wb, name, folder):
+    """The workbook saved with its formulas worked out by LibreOffice."""
+    raw, done = pathlib.Path(folder) / name, pathlib.Path(folder) / 'done'
+    wb.save(raw)
+    subprocess.run(['soffice', f'-env:UserInstallation=file://{folder}/profile', '--headless', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', str(done), str(raw)], check=True, capture_output=True)
+    return done / name
+
+
+def check():
+    """Real players' names: a clan tag, signs a formula reads, digits alone, and a winner nobody has."""
+    wb = build(False)
+    players, matches, maps = wb['Players'], wb['Matches'], wb['Maps']
+    for r, (name, race, group) in enumerate([('Mika', 'Terran', 'A'), ('<MVP>Rook', 'Zerg', 'A'), (1337, 'Protoss', 'A'), ('Ro*k|?~', 'Random', 'A')], P1):
+        players[f'A{r}'], players[f'B{r}'], players[f'D{r}'] = name, race, group
+    matches['C2'], matches['D2'], matches['C3'], matches['D3'] = '<MVP>Rook', 'Mika', 1337, 'Ro*k|?~'
+    played = [('Q1', 'Mika'), ('Q1', 'Mike'), ('Q1', '<MVP>Rook'), ('Q1', '<MVP>Rook'), ('Q2', 1337), ('A1', 'Mika'), ('A2', 1337), ('A2', 'Ro*k|?~'), ('A2', '1337')]
+    for r, (code, winner) in enumerate(played, 2):
+        maps[f'A{r}'], maps[f'C{r}'] = code, winner
+    for code in ('Q1', 'Q2', 'A1', 'A2'):
+        matches[f'E{ROW[code]}'] = 'yes'
+    wb['Event']['B3'] = 'Q1'
+    with tempfile.TemporaryDirectory() as tmp:
+        read = load_workbook(worked_out(wb, 'check.xlsx', tmp), data_only=True)
+    got = {row[0].value.split(':')[0]: (row[1].value or '').split('\n') for row in read['NoaCG'].iter_rows(min_row=2)}
+    want = {
+        'Race 1': ['Zerg'], 'Race 2': ['Terran'],
+        'Maps': ['Game 1|2', 'Game 2|', 'Game 3|1', 'Game 4|1', ''],
+        'Bracket': ['Q1|Quarter-final|<MVP>Rook|Zerg|2|Mika|Terran|1|1|', 'Q2|Quarter-final|1337|Protoss|1|Ro*k/?~|Random|0|1|'],
+        'Groups': ['A|2|Mika|Terran|1|0|1|0|through', 'A|4|<MVP>Rook|Zerg|0|1|0|1|', 'A|1|1337|Protoss|1|0|2|1|through', 'A|3|Ro*k/?~|Random|0|1|1|2|', ''],
+    }
+    for name, lines in want.items():
+        assert got[name][:len(lines)] == lines, f'{name}: {got[name]}'
+    assert [c.value for c in read['Maps']['D'][1:] if c.value] == ['Mike is not in this match']
+
+
 def save(wb, name):
     with tempfile.TemporaryDirectory() as tmp:
-        raw = pathlib.Path(tmp) / name
-        wb.save(raw)
-        done = pathlib.Path(tmp) / 'done'
-        subprocess.run(['soffice', '--headless', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', str(done), str(raw)], check=True, capture_output=True)
-        shutil.copy(done / name, OUT / name)
+        shutil.copy(worked_out(wb, name, tmp), OUT / name)
 
 
+check()
 save(build(True), 'cup-sheet-example.xlsx')
 save(build(False), 'cup-sheet-empty.xlsx')

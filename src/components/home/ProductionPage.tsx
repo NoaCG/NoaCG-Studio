@@ -389,6 +389,7 @@ import { teamShowsStatus } from '../../model/teamShows';
 import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessView } from '../control/OutputHealth';
 import { useClientReport } from './useClientReport';
 import { useCopyAdoption } from './useCopyAdoption';
+import { useHeldPublication } from './useHeldPublication';
 import { usePublishDrift } from './usePublishDrift';
 import { type PayloadVersion } from '../../control/payloadVersion';
 import { clockWords, sceneScopeBehind, stampWithScenes, unwatchedOutputs, type HeldVersion, type PublishedScenes, type ReadyStamp } from '../../control/readiness';
@@ -1532,6 +1533,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const otherDesignRef = useRef<readonly string[]>([]);
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.
   useCopyAdoption(show, authoringAllowed, setShows);
+  // Published on the server though this record does not say so: another device published it and was
+  // closed before its save went out (home/useHeldPublication.ts).
+  const publicationFound = useRef<(shows: Show[]) => void>(setShows);
+  useHeldPublication(show, { canWrite: authoringAllowed && authStatus === 'signed-in', publishing: publishState.publishing, found: publicationFound });
   const { unpublished: unpublishedChanges, edited: editedDesigns, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
   // EXPECTED FOR THIS SESSION ONLY (playout-workflow-simplification D4): an output seen since this
   // page opened and then gone is lost, in red; yesterday's OBS is never expected today, so a page
@@ -1992,6 +1997,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     [foldProgram, poses],
   );
+  /** REHEARSAL ENDS WHERE A PUBLICATION STARTS: what a Take put up here played on this page only, so it
+   *  leaves PROGRAM rather than be mistaken for air. */
+  const endRehearsal = useCallback((rehearsed: string[]) => {
+    applyProgram(clearAllCueBatches(rehearsed).flat());
+    setLiveCue({});
+  }, [applyProgram, setLiveCue]);
+  publicationFound.current = (shows) => {
+    const rehearsed = Object.keys(liveCueRef.current).filter((graphic) => liveCueRef.current[graphic]);
+    if (rehearsed.length) endRehearsal(rehearsed);
+    setShows(shows);
+  };
 
   /**
    * WHAT THE OPERATOR SEES, from whichever road the command arrived on.
@@ -4172,7 +4188,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       bringBusyRef.current = false;
       // A bring that could not be prepared still leaves the sign-in itself, as it was before.
       if (error) setNote(error);
-      openSignIn(error ? undefined : andPublish ? BRING_TO_PUBLISH_REASON : BRING_REASON);
+      if (error) openSignIn();
+      else openSignIn(andPublish ? BRING_TO_PUBLISH_REASON : BRING_REASON, 'bring');
     }
     : undefined;
   const { claimName, downloadEmbed, copy, loadOnSlot, reloadOnSlot, unloadFromSlot, clearThroughBridge, vmixVerb, publishNow, publish } = publishActions(
@@ -4237,10 +4254,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         const data = session.data.get();
         return hostedSlug && !data.treeRead ? undefined : data.liveData;
       },
-      onFirstPublish: (rehearsed) => {
-        applyProgram(clearAllCueBatches(rehearsed).flat());
-        setLiveCue({});
-      },
+      onFirstPublish: endRehearsal,
       onPublished: (published) => {
         if (published.scenes) setPublishedScenes(published.scenes.after);
         if (published.version && published.scenes) sceneJoinRef.current?.({ version: published.version, scenes: published.scenes });
@@ -5811,6 +5825,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     graphicOf: cueGraphicName,
     aired: session.air.get().aired,
     typedAired: (graphic) => graphic in (session.air.get().typedAired ?? NO_TYPED_AIR),
+    boundNow,
+    unread: (cue, graphic) => unreadOf(cue, graphic, cue.values).map((f) => f.key),
     fieldsOf,
     typing: (cueId) => {
       // A typed form's settling edit would be saved by any Take, so it holds them all for that moment.
