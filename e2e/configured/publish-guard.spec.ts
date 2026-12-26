@@ -420,6 +420,13 @@ test('a production whose publishing page was closed before its save opens as pub
   await libraryGraphic(page, STRAP);
   const showId = await productionWith(page, `Closed early ${Date.now()}`, STRAP);
   await typeCue(page, showId, 'typed before Publish');
+  const saved = (on: Page) =>
+    on.evaluate(async (id) => {
+      const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+      const { data } = await (await getSupabase())!.from('documents').select('body').eq('id', id).maybeSingle();
+      return JSON.stringify((data as { body: unknown } | null)?.body ?? null);
+    }, showId);
+  await expect.poll(() => saved(page), { timeout: 30_000 }).toContain('typed before Publish');
   await publishProduction(page);
   const live = await page.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
@@ -427,16 +434,10 @@ test('a production whose publishing page was closed before its save opens as pub
     return { hostedSlug, outputSlug, joinSlug, presenterSlug };
   }, showId);
   await page.context().setOffline(true);
+  expect(await page.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).getSyncState().phase), 'closed with its save still owed').not.toBe('synced');
   await page.close();
 
   const second = await openSecondProductionPage(page, showId, { started: false });
-  // What the account's saved production says: the text typed before Publish, and no publication.
-  const saved = await second.evaluate(async (id) => {
-    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
-    const { data } = await (await getSupabase())!.from('documents').select('body').eq('id', id).single();
-    return JSON.stringify((data as { body: unknown }).body);
-  }, showId);
-  expect(saved).toContain('typed before Publish');
   await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   const adopted = await second.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
