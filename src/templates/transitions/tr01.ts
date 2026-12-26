@@ -8,7 +8,7 @@
 // leaves a gap is a transition that exposes the cut it exists to hide.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineTransitionVariant } from './shared';
+import { cover, defineTransitionVariant } from './shared';
 
 export const tr01: TemplateVariant = defineTransitionVariant(
   {
@@ -51,32 +51,42 @@ export const tr01: TemplateVariant = defineTransitionVariant(
    MEASURED IN PERCENT OF THE STAGE, not in scaled pixels, and that is load-bearing: a
    transition's whole job is to leave no picture showing, and a size knob below 1 would shrink
    scaled-px bands away from the frame edges and expose the cut they exist to hide. Percentages
-   follow the stage, which is always the full canvas. */
+   follow the stage, which is always the full canvas.
+   Each panel is as large as the whole frame and draws its slab inside itself: the motion moves
+   a panel by its own size, so a slab-sized panel would not travel clear of the picture. */
 .transition-panel {
   left: -6%;                          /* over-width at the left… */
   width: 112%;                        /* …and the right, so the lean leaves no corner gap */
+  top: -8%;                           /* over-height at the top… */
+  height: 116%;                       /* …and the bottom */
+}
+.transition-panel::before {
+  content: '';                        /* the slab itself, no text */
+  position: absolute;                 /* placed inside its frame-sized panel */
+  left: 0;                            /* the panel's full width, left… */
+  right: 0;                           /* …to right */
   transform: skewX(-8deg);            /* the sport family's lean */
 }
 
 /* Slab 1 — the leading dark band, covering the top of the frame. */
-.transition-panel-1 {
-  top: -8%;                           /* over the top edge */
-  height: 44%;
-  background: var(--panel-bg);        /* the near-black slab */
+.transition-panel-1::before {
+  top: 0;                             /* from over the top edge */
+  height: 38.5%;                      /* running a little under slab 2 */
+  background: ${cover('var(--panel-bg)')};  /* the near-black slab, on an opaque base */
 }
 
 /* Slab 2 — the accent band through the middle: the sting's one loud surface. */
-.transition-panel-2 {
-  top: 36%;                           /* overlapping slab 1, so no seam of picture survives */
-  height: 28%;
-  background: var(--accent);          /* the one accent surface */
+.transition-panel-2::before {
+  top: 37.93%;                        /* overlapping slab 1, so no seam of picture survives */
+  height: 24.6%;                      /* running a little under slab 3 */
+  background: ${cover('var(--accent)')};  /* the one accent surface */
 }
 
 /* Slab 3 — the trailing dark band, covering the bottom. */
-.transition-panel-3 {
-  top: 64%;                           /* overlapping slab 2 */
-  height: 44%;                        /* …and running past the bottom edge */
-  background: var(--panel-bg);        /* the near-black slab */
+.transition-panel-3::before {
+  top: 62.07%;                        /* overlapping slab 2 */
+  bottom: 0;                          /* …and running past the bottom edge */
+  background: ${cover('var(--panel-bg)')};  /* the near-black slab, on an opaque base */
 }
 
 /* The mark — huge condensed caps over the cover, in the accent's ink so it reads on the
