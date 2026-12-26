@@ -12,7 +12,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent))
 sys.dont_write_bytecode = True   # nothing to clean up beside the packs
 import workbook
-from workbook import broken, cell, clock, expect, like_the_sample, same, tried
+from workbook import broken, cell, expect, like_the_sample, same, tried
 
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent
 INK, PAPER, WHITE, CARD, RED, SMOKE = '17231F', 'CFDCD4', 'FFFFFF', 'FDFEFD', 'DC2F3C', 'A9B9B1'
@@ -68,7 +68,13 @@ def team(ref, column):
 
 def waits(field):
     """What the top of a tab says while its graphic waits."""
-    return f'=IF(ISERROR({field}),IF(Schedule!$AA$2="","This graphic waits. Look at the red words in the other tabs","This graphic waits. Look at"&Schedule!$AA$2&" in Schedule"),"")'
+    return f'=IF(ISERROR({field}),"This graphic waits. "&IF(ISERROR({NOW}),"Choose the match again, at the top of Match",IF(Schedule!$AA$2="","Look at the red words in Teams","Look at"&Schedule!$AA$2&" in Schedule")),"")'
+
+
+def time_of(ref):
+    """A start time: as typed, or the time of day of what the program took for a time or a date."""
+    mins = f'ROUND(MOD({ref},1)*1440,0)'
+    return f'IF(ISNUMBER({ref}),TEXT(INT({mins}/60),"00")&":"&TEXT(MOD({mins},60),"00"),{ref}&"")'
 
 
 def one_of(ref, words):
@@ -81,6 +87,10 @@ def whole(ref):
 
 class Tab(workbook.Tab):
     ground, ink, dim, soft, mark, big, text = PAPER, INK, '566A60', '8FA197', 'FFC928', BIG, TEXT
+
+    def __init__(self, wb, title, widths, rows, tall=24):
+        super().__init__(wb, title, widths, rows, tall)
+        self.ws.print_area = f'A1:{self.last}{rows}'   # the margin stays off the paper
 
     def cloud(self, ref, colour, only=''):
         """These cells in the colour a cell names."""
@@ -160,7 +170,8 @@ def build(filled):
         te.aside(f'K{h}', f'={c}{r}&""')
         te.aside(f'L{h}', f'=IF({c}{r + 6}&""="","{COLOURS[i]}",IF({one_of(f"{c}{r + 6}", COLOURS)},{c}{r + 6}&"",NA()))')
         te.aside(f'M{h}', '=' + '&'.join(f'IF({c}{r + 1 + j}&""="","",{cell(f"{c}{r + 1 + j}")}&CHAR(10))' for j in range(5)))
-        te.check(f'{c}{r + 7}', f'=IF(K{h}="",IF(M{h}="","","Type the name of the team"),IF({count(f"K{h}", "$K$4:$K$11")}>1,"This name is here twice",IF(ISERROR(L{h}),"Choose a colour from the list","")))')
+        te.check(f'{c}{r + 7}', f'=IF(ISERROR(K{h}&M{h}),"Type the red name again",IF(K{h}="",IF(M{h}="","","Type the name of the team"),IF({count(f"K{h}", "$K$4:$K$11")}>1,"This name is here twice",IF(ISERROR(L{h}),"Choose a colour from the list",""))))')
+        te.when(f'{c}{r}:{c}{r + 5}', f'ISERROR({c}{r})', 'C00000', WHITE)
     te.note('B23:H23', 'The cell under the five players is the colour. Leave it empty, and each team gets its own.')
 
     # ---- Schedule: the seven matches ----
@@ -197,7 +208,7 @@ def build(filled):
         fin = f'Match!$M${b}'
         sc.aside(f'T{r}', f'=IF({fin}&""="","",IF({fin}&""="yes",IF(OR({running}>0,R{r}=S{r}),NA(),IF(R{r}>S{r},1,2)),NA()))')
         sc.aside(f'U{r}', f'=IF(T{r}="","",IF(T{r}=1,N{r},O{r}))')
-        sc.aside(f'V{r}', f'={clock(f"C{r}")}')
+        sc.aside(f'V{r}', f'={time_of(f"C{r}")}')
         for c, own in (('F', 'R'), ('G', 'S')):
             sc.put(f'{c}{r}', f'=IFERROR(IF(R{r}+S{r}=0,"",{own}{r}),"…")', '2E3A35', WHITE, 18, face=BIG)
         sc.when(f'F{r}', f'$T{r}=1', WHITE, INK), sc.when(f'G{r}', f'$T{r}=2', WHITE, INK)
@@ -211,7 +222,7 @@ def build(filled):
         for ref in ((f'J{r}', f'K{r}') if code in FEEDS else (f'E{r}', f'H{r}'))[::-1]:
             words = f'IF(AND({ref}&""<>"",{count(ref, NAMES)}<>1),{ref}&IF({count(ref, NAMES)}=0," is not in Teams"," is twice in Teams"),IF(AND({ref}&""<>"",{count(ref, *PLACES[code[0]])}>1),{ref}&" has two places in this round",{words}))'
         sc.aside(f'Z{r}', f'={words}')
-        sc.check(f'M{r}', f'=IF(Z{r}<>"",Z{r},IF({twice}>0,"A team has two places in this round",IF(Match!$AC${b}<>"","Look at {code} in Match","")))')
+        sc.check(f'M{r}', f'=IFERROR(IF(Z{r}<>"",Z{r},IF({twice}>0,"A team has two places in this round",IF(Match!$AC${b}<>"","Look at {code} in Match",IF(V{r}&D{r}="","","")))),"Type the time, the round or the team again")')
     sc.aside('AA3', '=IF(ISERROR(' + '&'.join(f'X{r}' for r in ROW.values()) + '),NA(),"")')
     sc.check('B12:K12', waits('$AA$3')), sc.tall({12: 20})
     sc.aside('AA2', '=' + '&'.join(f'IF(M{r}="",""," {code}")' for code, r in ROW.items()))
@@ -232,7 +243,7 @@ def build(filled):
     mt.aside('P3', f'=IF(D3&""="","",IF({count("D3", f"Schedule!$B${S5}:$B${S11}")}=1,D3&"",NA()))')
     mt.put('E3:L3', '=IFERROR(IF(P3="","Choose the match",IF(NoaCG!$B$6="","To be decided",NoaCG!$B$6)&"  –  "&IF(NoaCG!$B$9="","To be decided",NoaCG!$B$9)),"…")', None, INK, 20, 'left', BIG)
     faults = '&'.join(f'IF($AC${b}="",""," {code}")' for code, b in BLOCK.items())
-    mt.check('B4:N4', f'=IF(ISERROR(P3),"Choose a match from the list, such as S1. ","")&IF({faults}="",IF(ISERROR(Schedule!$AC$4),"This graphic waits. Look at"&Schedule!$AA$2&" in Schedule",""),"Red words to look at:"&{faults})')
+    mt.check('B4:N4', f'=IF(ISERROR(P3),"Choose a match from the list, such as S1. ","")&IF({faults}="",IF(OR(ISERROR(P3),NOT(ISERROR(Schedule!$AC$4))),"","This graphic waits. Look at"&IF(Schedule!$AA$2=""," the red words in Teams",Schedule!$AA$2&" in Schedule")),"Red words to look at:"&{faults})')
     for i, c in enumerate(MAPS):
         mt.note(f'{c}5', i + 1, at='center')
     mt.note('M5', 'Finished', at='center')
@@ -255,17 +266,19 @@ def build(filled):
                 mt.put(ref, v, bg, size=16 if ref in (m, p, q) else 13, face=BIG if ref in (p, q) else None, **listed)
             # In the margin: what is wrong with a map, the side that won it, whether it is running, its line, its place.
             chk, won_, run, line, place = (f'{h}{b + n}' for n in range(5))
-            mt.when(f'{c}{b}:{c}{end}', f'${h}${b}<>""', 'F8C9CC', 'A01020')
-            for ref, t, own in ((p, 1, won_), (q, 2, won_), (w, 1, w), (w, 2, w), (y, 1, y), (y, 2, y)):
-                mt.cloud(ref, f'Schedule!${"PQ"[t - 1]}${s}', f',{own}&""="{t}"')
-            mt.when(f'{m}:{k}', f'{k}="ban"', SMOKE, '566A60')
+            if i == 0:      # one rule for all nine: the columns are relative
+                all_nine = lambda first, last_=None: f'{first}:L{(last_ or first)[1:]}'
+                mt.when(all_nine(m, w), f'{h}${b}<>""', 'F8C9CC', 'A01020')
+                for ref, t, own in ((p, 1, won_), (q, 2, won_), (w, 1, w), (w, 2, w), (y, 1, y), (y, 2, y)):
+                    mt.cloud(all_nine(ref), f'Schedule!${"PQ"[t - 1]}${s}', f',{own}&""="{t}"')
+                mt.when(all_nine(m, k), f'{c}${b + 1}="ban"', SMOKE, '566A60')
             started = f'{m}&{k}&{y}&{p}&{q}&{w}<>""'
             side = lambda ref: f'OR({ref}&""="1",{ref}&""="2")'
             hi, lo = f'MAX({p},{q})', f'MIN({p},{q})'
             won = f'OR(AND({hi}=13,{lo}<=11),AND({hi}>13,MOD({hi}-13,3)=0,{hi}-{lo}>=2,{hi}-{lo}<=4))'
             mt.aside(chk, f'=IF(NOT({started}),"",IF(AND({k}&""<>"",NOT({one_of(k, KINDS)})),"choose pick, ban or decider",IF(AND({y}&""<>"",NOT({side(y)})),"whose it is, is 1 or 2",IF(AND({w}&""<>"",NOT({side(w)})),"the winner is 1 or 2",'
-                          f'IF(AND({k}="ban",{p}&{q}&{w}<>""),"a ban has no rounds or winner",IF(({p}&""="")<>({q}&""=""),"type the rounds of both teams",IF({p}&""="","",IF(NOT(AND({whole(p)},{whole(q)})),"rounds are whole numbers",'
-                          f'IF(AND({w}&""="",NOT({won}),{hi}-{lo}>4*({hi}>13)+13*({hi}<=13)),"no map ends like that. Correct it, or choose the winner","")))))))))')
+                          f'IF(AND({k}="ban",{p}&{q}&{w}<>""),"a ban has no rounds or winner",IF(AND({m}&""="",{k}&""<>"pick",{k}&""<>"decider"),"type the map",IF(({p}&""="")<>({q}&""=""),"type the rounds of both teams",IF({p}&""="","",IF(NOT(AND({whole(p)},{whole(q)})),"rounds are whole numbers",'
+                          f'IF(AND({w}&""="",{hi}>13,OR({lo}<12,{hi}>16+3*INT(({lo}-12)/3))),"no map ends like that. Correct it, or choose the winner",""))))))))))')
             mt.aside(won_, f'=IF({chk}<>"",NA(),IF({k}="ban","",IF({w}&""<>"",VALUE({w}),IF({p}&""="","",IF({won},IF({p}>{q},1,2),"")))))')
             mt.aside(run, f'=IF({chk}<>"",NA(),IF(AND({p}&""<>"",{won_}=""),1,0))')
             mt.aside(place, f'=IF({started},COUNT($O{b + 4}:{chr(ord(h) - 1)}{b + 4})+1,"")')
@@ -280,11 +293,14 @@ def build(filled):
         first = '""'
         for i, h in reversed(list(enumerate(HID, 1))):
             first = f'IF({h}{b}<>"","Map {i}: "&{h}{b},{first})'
-        fin, sides = f'M{b}&""', f'OR(Schedule!$AA${s}="",Schedule!$AB${s}="")'
+        fin, sides = f'M{b}&""', f'OR(IFERROR(Schedule!$N${s}="",FALSE),IFERROR(Schedule!$O${s}="",FALSE))'
         mt.aside(f'AC{b}', f'=IF(SUMPRODUCT(({span(0)}<>"")*1)>0,{first},IF(AND({fin}<>"",{fin}<>"yes"),"Finished takes yes, or nothing",IF(AND(Y{b}+Z{b}+AA{b}>0,{sides}),"A team is missing. Type it in Schedule",'
                              f'IF({fin}="","",IF(AA{b}>0,"Finished, but a map has no winner yet",IF(Y{b}=Z{b},"Finished, but no team has won more maps",""))))))')
+        # Nothing to correct here: it waits for a team.
+        held = f'IF(ISERROR(Schedule!$N${s}),"Waits for {FEEDS[code][0]}",IF(ISERROR(Schedule!$O${s}),"Waits for {FEEDS[code][1]}",""))' if code in FEEDS else '""'
+        held = f'IF(ISERROR(Schedule!$N${s}&Schedule!$O${s}),IF(IFERROR(Schedule!$Z${s}="",FALSE),{held if code in FEEDS else chr(34) * 2},"Look at the teams in Schedule"),"")'
         mt.note(f'N{b}', f'=Schedule!D{s}&IF($P$3="{code}"," (on now)","")', 13)
-        mt.put(f'N{b + 1}:N{b + 3}', f'=AC{b}', None, 'C00000', 12, 'left', wrap=True)
+        mt.put(f'N{b + 1}:N{b + 3}', f'=IF(AC{b}<>"",AC{b},{held})', None, 'C00000', 12, 'left', wrap=True)
     for b in BLOCK.values():
         mt.menu(f'D{b}:L{b}', '"' + ','.join(POOL) + '"', strict=False)
         mt.menu(f'D{b + 1}:L{b + 1}', '"' + ','.join(KINDS) + '"')
@@ -324,7 +340,7 @@ def build(filled):
     py.paint('B2:F11', SMOKE), py.cloud('B2:F11', '$M$6')
     py.put('B2:D2', said('Player heading', 'Player of the match'), CARD, size=16, **typed)
     py.put('B4:F4', said('Player'), CARD, size=32, at='left', face=BIG, **typed)
-    py.menu('B4:F4', MEN, why='Write the name as in Teams.')
+    py.menu('B4:F4', MEN, strict=False)   # a stand-in is in no team
     py.put('B5:F5', '=IFERROR(M5,"…")', None, INK, 18, 'left'), py.cloud('B5:F5', '$M$6')
     py.note('H3:I3', 'Team, only for a stand-in or if two players share the name'), py.put('H4', None, CARD, size=16, **typed)
     py.menu('H4', NAMES, why='Choose a team from the Teams tab.')
@@ -402,6 +418,8 @@ def check():
         ('nobody knows', ('Ancient', 'decider', None, '?', 13), 'rounds are whole numbers'), ('half a round', ('Ancient', 'decider', None, 12.5, 13), 'rounds are whole numbers'), ('below zero', ('Ancient', 'decider', None, -1, 13), 'rounds are whole numbers'),
         ('14-3', ('Ancient', 'decider', None, 14, 3), 'no map ends like that'), ('a wrong word', ('Ancient', 'veto'), 'choose pick, ban or decider'), ('a wrong chooser', ('Ancient', 'pick', 3), 'whose it is, is 1 or 2'),
         ('a wrong winner', ('Ancient', 'decider', None, None, None, 'x'), 'the winner is 1 or 2'), ('a ban with rounds', ('Ancient', 'ban', 1, 13, 5), 'a ban has no rounds'), ('a ban with a winner', ('Ancient', 'ban', 1, None, None, 2), 'a ban has no rounds'),
+        *((f'{hi}-{lo}', ('Ancient', 'decider', None, lo, hi), 'no map ends like that') for hi, lo in ((14, 11), (15, 11), (17, 13), (17, 14), (20, 16))),
+        ('a ban of nothing', (None, 'ban'), 'type the map'), ('only whose', (None, None, 1), 'type the map'), ('only rounds', (None, None, None, 13, 5), 'type the map'),
     ):
         got, said = game(m('S1', 7, *cells))
         expect(what, got, {**lists, **now}, usual)
@@ -414,7 +432,7 @@ def check():
 
     # Right as they are: a running score, no name, only a kind, a gap, a winner by hand against the rounds, a ban that was a pick.
     maps = lambda got: got['Maps'].split('\n')[6:-1]
-    for cells, want, score in ((('Ancient', 'decider', None, 13, 12), 'Ancient|decider||13|12|', '1|'), (('Ancient', 'decider', None, 12, 12), 'Ancient|decider||12|12|', '1|'), (('Ancient', 'decider', None, 16, 14), 'Ancient|decider||16|14|1', '2|'),
+    for cells, want, score in ((('Ancient', 'decider', None, 13, 12), 'Ancient|decider||13|12|', '1|'), (('Ancient', 'decider', None, 12, 12), 'Ancient|decider||12|12|', '1|'), (('Ancient', 'decider', None, 16, 14), 'Ancient|decider||16|14|1', '2|'), (('Ancient', 'decider', None, 15, 12), 'Ancient|decider||15|12|', '1|'), (('Ancient', 'decider', None, 16, 18), 'Ancient|decider||16|18|', '1|'), ((None, 'pick', None, 5, 13), 'Map 7|pick||5|13|2', '1|'),
                               ((None, 'decider'), 'Map 7|decider||||', '1|'), (('Map 7',), 'Map 7|pick||||', '1|'), (('A|B', 'pick', '2', 13, 5, 2), 'A/B|pick|2|13|5|2', '1|'), (('Ancient', 'decider', None, None, None, 1), 'Ancient|decider||||1', '2|')):
         got, said = game({**m('S1', 7, *[None] * 6), **m('S1', 7, *cells)})
         assert maps(got) == [want] and line(got, 'S1').startswith(f'S1|Semi-final|Night Shift|Orange|{score}') and not said, (cells, maps(got), line(got, 'S1'), said)
@@ -449,6 +467,12 @@ def check():
     assert said['Schedule!M9'] == 'Look at S1 in Match' and 'A team is missing' in said[f'Match!N{BLOCK["S1"] + 1}'], said
     got, said = game(yes('Q3', None))
     assert line(got, 'S2') == 'S2|Semi-final||||Hill Street|Red|||' and not said, said
+    # A typing mistake there: it says which match it waits for, not that a team is missing.
+    got, said = game(m('Q1', 1, 'Nuke', 'pick', 1, 14, 3))
+    expect('waits for Q1', got, {**lists, **now}, usual)
+    assert said[f'Match!N{BLOCK["S1"] + 1}'] == 'Waits for Q1' and said['Match!B4'].endswith('look at: Q1'), said
+    got, said = game({'Teams!B4': 'Day Shift'})
+    assert said[f'Match!N{BLOCK["Q1"] + 1}'] == 'Look at the teams in Schedule' and said[f'Match!N{BLOCK["S1"] + 1}'] == 'Waits for Q1', said
     # Its winner corrected: the results stay with the place.
     got, said = game({**m('Q1', 1, 'Nuke', 'pick', 1, 7, 13), **m('Q1', 2, 'Cache', 'pick', 2, 14, 16)})
     assert line(got, 'S1') == 'S1|Semi-final|Lowlight|Yellow|1|Paper Tigers|Blue|1||now' and got['Team 1'] == 'Lowlight' and not said, said
@@ -461,7 +485,7 @@ def check():
     assert not said, said
     got, said = game({'Match!D3': 'S3'})
     expect('no such match', got, {**now, **lists}, usual)
-    assert 'Choose a match from the list' in said['Match!B4'], said
+    assert said['Match!B4'] == 'Choose a match from the list, such as S1. ' and said['Bracket!B17'].endswith('at the top of Match'), said
     got, said = game({'Match!D3': 'F'})
     expect('the empty final', got, {**{n: '' for n in now}, 'Round': 'Final', 'Start time': '21:00', 'Schedule': lambda v: v.endswith('||now\n'), 'Bracket': lambda v: v.endswith('||now')}, usual)
     got, said = game({'Match!D3': 'F', **m('F', 1, 'Nuke'), **m('F', 2, 'Cache')})
@@ -483,7 +507,7 @@ def check():
     assert not said, said
     got, said = game({'Teams!B10': 'Pink', 'Teams!D10': 'Mauve'})
     expect('a colour', got, {**{n: broken for n in lists}, **now, **player})
-    assert said['Teams!D11'] == 'Choose a colour from the list', said
+    assert said['Teams!D11'] == 'Choose a colour from the list' and said['Match!B4'] == 'This graphic waits. Look at the red words in Teams', said
     got, said = game({'Teams!B10': 'Pink'})
     assert got['Colour 1'] == 'Pink' and not said, said
 
@@ -491,9 +515,9 @@ def check():
     small = {f'Teams!{c}{r}': n for (c, r), n in zip(CARDS, 'ABCDEF')}
     got, said = game({**small, 'Schedule!J9': 'A', 'Schedule!K9': 'B', 'Schedule!J10': 'C', 'Schedule!K10': 'D', **m('S1', 1, 'Nuke', None, None, 13, 1), **yes('S1'), 'Match!D3': 'F'}, False)
     assert line(got, 'S1') == 'S1|Semi-final|A|Orange|1|B|Blue|0|1|' and line(got, 'F') == 'F|Final|A|Orange||||||now' and got['Team 1'] == 'A' and not said, (got, said)
-    got, said = game({**small, 'Schedule!J11': 'A', 'Schedule!K11': 'B', **m('F', 1, None, None, None, None, None, 2), **yes('F')}, False)
+    got, said = game({**small, 'Schedule!J11': 'A', 'Schedule!K11': 'B', **m('F', 1, None, 'pick', None, None, None, 2), **yes('F')}, False)
     assert got['Champion'] == 'B' and got['Champion result'] == '1\u20130 against A' and not said, (got, said)
-    got, said = game({**small, 'Schedule!E6': 'C', 'Schedule!H6': 'D', 'Schedule!J9': 'A', 'Schedule!E7': 'E', 'Schedule!H7': 'F', 'Schedule!K10': 'B', **m('Q2', 1, None, None, None, 5, 13), **yes('Q2')}, False)
+    got, said = game({**small, 'Schedule!E6': 'C', 'Schedule!H6': 'D', 'Schedule!J9': 'A', 'Schedule!E7': 'E', 'Schedule!H7': 'F', 'Schedule!K10': 'B', **m('Q2', 1, 'Nuke', None, None, 5, 13), **yes('Q2')}, False)
     assert line(got, 'S1') == 'S1|Semi-final|A|Orange||D|Green|||' and line(got, 'S2') == 'S2|Semi-final||||B|Blue|||' and not said, (got, said)
     got, said = game({**small, 'Schedule!E5': 'A', **yes('Q1')}, False)
     expect('nobody to play', got, lists)
@@ -515,6 +539,7 @@ def check():
     expect('broken', got, {**lists, **best, **player}, usual)
     got, said = game({'Teams!B5': '=1/0', 'Schedule!E7': '=1/0'})     # Excel reads "-Smith" as a formula
     expect('a broken name', got, {**lists, **now, **player}, usual)
+    assert said['Teams!B11'] == 'Type the red name again' and said['Schedule!M7'].startswith('Type the time'), said
 
     # The next event: the ranges that Start here names are cells to type in, and emptied they read as the empty workbook.
     empty, said = game(filled=False)

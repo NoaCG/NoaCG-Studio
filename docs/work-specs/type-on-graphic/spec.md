@@ -245,7 +245,8 @@ knockout of two to eight, fed by the maps played, so they share these rules.
   group tables and whoever moves on. An empty column is skipped, and the maps after it count. One whose map is not known yet is named Map 4 or
   Game 4 by hand; in Squad Cup it can also say only pick or decider.
   - Squad Cup: a ban with rounds or a winner; one side's rounds without the other's; rounds that are not whole numbers;
-    a score no map can have, until its winner is chosen; an unknown word for pick, ban or decider; a chooser or a winner
+    a score no map can have, until its winner is chosen; anything beside a map without a name, unless it says pick or
+    decider; an unknown word for pick, ban or decider; a chooser or a winner
     that is not 1 or 2. A score that is still running is right, and has no winner. A chosen winner goes before the
     rounds, since a team can give up.
   - Duel Cup: a winner that is not 1 or 2. A winner without a map name is right.
@@ -256,7 +257,8 @@ knockout of two to eight, fed by the maps played, so they share these rules.
   winner; maps that were listed and not played do not matter. Otherwise it holds the winner's place and the lists.
 - Match on now that is not one of the matches holds what follows it. Empty, it sends empty texts.
 - A colour or a race that is not in the list holds every field that shows it. Empty is right, as today.
-- What to correct is said in the margin beside the match. The top of every tab whose graphic waits names the match.
+- What to correct is said in the margin beside the match. A match that only waits for an earlier one says so, not that
+  something is missing. The top of every tab whose graphic waits names the match.
 - Round names stay cells to type in, filled in from the start.
 - **Squad Cup.** Teams are eight cards like Line-ups: a name, a colour, five players. Line-ups itself shows the match
   on now and takes nothing. The player of the match is found in Teams. With a team chosen beside the name, that team

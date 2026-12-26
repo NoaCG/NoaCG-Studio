@@ -83,6 +83,7 @@ class Tab:
     """One tab, painted over its margins, with the words and cells of a graphic on it. A kit's own
     tab names its colours and fonts."""
     ground, ink, dim, soft, mark, big, text = 'FFFFFF', '16222D', '5B7282', 'B9C7D0', 'F4B91F', 'Impact', 'Arial Narrow'
+    far = 'BA'   # a column of the margin that no kit uses itself
 
     def __init__(self, wb, title, widths, rows, tall=24):
         self.ws, self.last = wb.create_sheet(title), get_column_letter(len(widths))
@@ -139,7 +140,16 @@ class Tab:
         """A cell that other cells count with, never shown."""
         self.put(ref, value, fg=self.ground, fmt=';;;')
 
+    def here(self, source):
+        """A cell on this tab that repeats one of another tab: Google Sheets takes no other tab in a colour rule."""
+        copies = self.__dict__.setdefault('copies', {})
+        if source not in copies:
+            copies[source] = f'${self.far}${len(copies) + 1}'
+            self.aside(copies[source].replace('$', ''), f'=IFERROR({source},"")')
+        return copies[source]
+
     def when(self, ref, formula, bg, fg):
+        formula = re.sub(r"(?:'[^']+'|\w+)!\$[A-Z]+\$\d+", lambda found: self.here(found[0]), formula)
         self.ws.conditional_formatting.add(ref, FormulaRule(formula=[formula], fill=PatternFill('solid', bgColor=bg, fgColor=bg), font=Font(color=fg)))
 
     def hush(self, ref, bg):

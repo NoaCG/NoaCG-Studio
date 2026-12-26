@@ -90,7 +90,7 @@ Give the agent this file and the sheet. The rules for it:
 - Write start times as text, such as `18:00`, and rounds as numbers.
 - Write team and player names exactly as in Teams.
 - Do not type scores in maps or "best of". They follow from the rounds.
-- After writing, read `Match!B4`, `Schedule!M5:M11`, `Teams!B11:H11`, `B21:H21` and `Player!B12`. Any text there is a mistake to fix. Then read the NoaCG tab: an error there keeps what the graphic had.
+- After writing, read `Match!B4`, `Schedule!M5:M11`, `Teams!B11:H11`, `B21:H21` and `Player!B12`. Any text there is a mistake to fix, or says which match a match waits for. Then read the NoaCG tab: an error there keeps what the graphic had.
 - An .xlsx written by a program must be recalculated and saved before NoaCG can read it.
 
 ## Limits
