@@ -8,7 +8,8 @@
 //     (the file is written when the control is let go);
 //   - a click selects the element under it, drawn with an outline, so the person can say
 //     "make this bolder" and the agent can read what "this" is (`noacg preview status`);
-//   - what the graphic shows is reported: the selection, each field's value, on air or not.
+//   - what the graphic shows is reported: the selection, each field's value, on air or not, and
+//     the pieces an In or Out animation can move (./motion.ts).
 //
 // It reads the graphic and never changes it: the outline is two boxes of its own laid over the
 // page, and no function of the graphic is wrapped or replaced.
@@ -48,8 +49,9 @@ export interface Seen {
 
 /** Runs in the graphic's frame. Sent as its own source text, so it uses nothing from outside. */
 function frameClient(pageOrigin: string): void {
+  interface AnimStep { layers?: Record<string, unknown>; dynamics?: Array<{ target?: string }>; reveals?: string[]; hides?: string[] }
   interface Runtime {
-    NOACG_ANIM?: { speed?: number };
+    NOACG_ANIM?: { speed?: number; root?: string; steps?: AnimStep[]; machine?: { groups?: Array<{ states?: Array<{ timeline?: AnimStep }> }> } };
     next?: unknown;
     SPXGCTemplateDefinition?: { steps?: string | number; DataFields?: Array<{ field?: string; title?: string }> };
     noacgMachineState?: () => { groups?: Record<string, string> };
@@ -166,6 +168,135 @@ function frameClient(pageOrigin: string): void {
     return (main.transitions ?? []).some((t) => t.trigger === 'operator' && (t.event === 'next' || (t.from === path[0] && t.to === path[1])));
   };
 
+  // ── The pieces an In or Out animation moves (./motion.ts MotionPart) ──
+  interface Part { selector: string; unit: boolean; text: number; opacity: number; move: boolean; clip: boolean; blur: boolean; also?: string[]; shared?: boolean; built?: boolean; later?: string[]; paints?: boolean }
+  const pieces = new Map<string, Part>();
+  const findPieces = () => {
+    const all = (selector: string): Element[] => {
+      try {
+        return Array.from(document.querySelectorAll(selector));
+      } catch {
+        return []; // Not a selector this page can read.
+      }
+    };
+    const rootSelector = runtime.NOACG_ANIM?.root ?? '';
+    const top = rootSelector ? all(rootSelector)[0] : undefined;
+    const steps = runtime.NOACG_ANIM?.steps ?? [];
+    if (!top || !steps.length) return;
+    const drawn = (el: Element) => !/^(script|style|template|link|meta|noscript|textarea|input|select)$/i.test(el.tagName) && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const covered = new Map<Element, Part>();
+    const fields = new Set(Object.keys(fieldTitles()).map((id) => `#${CSS.escape(id)}`));
+    const states = (runtime.NOACG_ANIM?.machine?.groups ?? []).flatMap((g) => (g.states ?? []).flatMap((s) => s.timeline ?? []));
+    // What a builder of the graphic's own measures and moves is the builder's.
+    const built = new Set([...steps, ...states].flatMap((s) => (s.dynamics ?? []).flatMap((d) => (d.target ? all(d.target) : []))));
+    /** A mark drawn around an element, by its own box: how far it lies outside. */
+    const marks = (el: Element): Array<{ left: number; top: number; right: number; bottom: number }> => {
+      const box = el.getBoundingClientRect();
+      if (getComputedStyle(el).position === 'static') return [];
+      return ['::before', '::after'].flatMap((pseudo) => {
+        const s = getComputedStyle(el, pseudo);
+        if (s.content === 'none' || s.content === 'normal' || s.position !== 'absolute') return [];
+        const [left, top, width, height] = [s.left, s.top, s.width, s.height].map((v) => parseFloat(v) || 0);
+        return [{ left: box.left + left, top: box.top + top, right: box.left + left + width, bottom: box.top + top + height }];
+      });
+    };
+    /** Does anything in it stick out further than a wipe leaves open (./motion.ts SHOWN)? */
+    const sticksOut = (el: Element): boolean => {
+      const box = el.getBoundingClientRect();
+      const beyond = (r: { left: number; top: number; right: number; bottom: number }) =>
+        r.right > r.left && r.bottom > r.top && (r.left < box.left - box.width * 0.15 || r.right > box.right + box.width * 0.15 || r.top < box.top - box.height * 0.5 || r.bottom > box.bottom + box.height * 0.5);
+      const out = (node: Element): boolean =>
+        marks(node).some(beyond) ||
+        Array.from(node.children).some((child) => {
+          if (drawn(child) && beyond(child.getBoundingClientRect())) return true;
+          const s = getComputedStyle(child);
+          return s.overflowX === 'visible' && s.clipPath === 'none' && out(child);
+        });
+      return getComputedStyle(el).overflowX === 'visible' && out(el);
+    };
+    const paints = (el: Element): boolean =>
+      ['', '::before', '::after'].some((pseudo) => {
+        const s = getComputedStyle(el, pseudo || null);
+        if (pseudo) return s.content !== 'none' && s.content !== 'normal';
+        const seen = (color: string) => color !== 'transparent' && !/^rgba\(.*, 0\)$|\/ 0\)$/.test(color);
+        return seen(s.backgroundColor) || s.backgroundImage !== 'none' || s.boxShadow !== 'none' || (parseFloat(s.borderTopWidth) + parseFloat(s.borderRightWidth) + parseFloat(s.borderBottomWidth) + parseFloat(s.borderLeftWidth) > 0);
+      }) || Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '');
+    /** `named`: the data moves it, so it is told of even while it is not drawn (a part shown only
+     *  in overtime). Then it is known by its opacity alone: it can fade, and holds nothing else back. */
+    const add = (selector: string, elements: Element[], named = false) => {
+      const seen = elements.every(drawn);
+      if (!elements.length || (!seen && !named) || !elements.every((el) => el !== top && top.contains(el))) return;
+      const free = (test: (style: CSSStyleDeclaration, el: Element) => boolean) => elements.every((el) => test(getComputedStyle(el), el));
+      const others = new Set(elements.flatMap((el) => covered.get(el) ?? []));
+      if (others.size) {
+        // A second name for the same element, or for some of several: only the data's names count.
+        const [first] = others;
+        const same = others.size === 1 && elements.length === all(first.selector).length && elements.every((el) => covered.has(el));
+        // An operator's text keeps its id beside the name the data has for it: its length is read by it.
+        if (same && (named || fields.has(selector))) (first.also ??= []).push(selector);
+        else if (named) {
+          const rest = elements.filter((el) => !covered.has(el));
+          const part: Part = { selector, unit: rest.some((el) => el.parentElement === top && drawn(el)), text: 0, opacity: 1, move: false, clip: false, blur: false, shared: true };
+          others.forEach((other) => (other.shared = true));
+          pieces.set(selector, part);
+          rest.forEach((el) => covered.set(el, part));
+        }
+        return;
+      }
+      const none = (value: string | undefined) => !value || value === 'none';
+      const part: Part = {
+        selector,
+        unit: seen && elements.every((el) => el.parentElement === top),
+        text: 0,
+        opacity: Math.min(...elements.map((el) => Number(getComputedStyle(el).opacity))),
+        // A transform of the stylesheet's own would be lost under a move, and an inline box has none.
+        move: seen && free((s, el) => !built.has(el) && none(s.transform) && none(s.translate) && none(s.scale) && none(s.rotate) && s.display !== 'inline'),
+        clip: seen && free((s, el) => !built.has(el) && !sticksOut(el) && none(s.clipPath) && s.display !== 'inline' && !(el instanceof SVGElement && el.ownerSVGElement)),
+        blur: seen && free((s, el) => !built.has(el) && none(s.filter)),
+        ...(elements.some((el) => built.has(el)) ? { built: true } : {}),
+      };
+      pieces.set(selector, part);
+      elements.forEach((el) => covered.set(el, part));
+    };
+    const told = new Set<string>([rootSelector]);
+    // Named as the graphic's own data names them, then the pieces and texts it does not name.
+    for (const step of [steps[0], steps[steps.length - 1]]) for (const selector of Object.keys(step.layers ?? {})) if (!pieces.has(selector) && !told.has(selector)) {
+      told.add(selector);
+      add(selector, all(selector), true);
+    }
+    Array.from(top.children).forEach((el, i) => {
+      const only = [...(el.id ? [`#${CSS.escape(el.id)}`] : []), ...Array.from(el.classList).map((c) => `.${CSS.escape(c)}`)].find((s) => all(s).length === 1);
+      add(only ?? `${rootSelector} > :nth-child(${i + 1})`, [el]);
+    });
+    for (const field of fields) add(field, all(field));
+    // What the cues and states between them call these parts, when it is by another name.
+    for (const step of [...steps.slice(1, -1), ...states]) {
+      for (const selector of [...Object.keys(step.layers ?? {}), ...(step.reveals ?? []), ...(step.hides ?? [])]) {
+        for (const part of new Set(all(selector).flatMap((el) => covered.get(el) ?? []))) {
+          if (part.selector !== selector && !part.also?.includes(selector) && !part.later?.includes(selector)) (part.later ??= []).push(selector);
+        }
+      }
+    }
+    // The root is moved by nothing here, but its own motion may be taken off it.
+    const style = getComputedStyle(top);
+    const still = (value: string | undefined) => !value || value === 'none';
+    pieces.set(rootSelector, { selector: rootSelector, unit: false, text: 0, opacity: 1, move: !built.has(top) && [style.transform, style.translate, style.scale, style.rotate].every(still), clip: !built.has(top) && still(style.clipPath), blur: !built.has(top) && still(style.filter), paints: paints(top) });
+  };
+  // Read once, as the page stands before anything has played: later the motion's own inline
+  // styles are in the way. An edit loads the page again.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => {
+    findPieces();
+    report(); // The page may have asked while there was nothing to find yet.
+  });
+  else findPieces();
+  const motionParts = (): Part[] => {
+    const titles = fieldTitles();
+    return [...pieces.values()].map((p) => {
+      const id = [p.selector, ...(p.also ?? [])].map((s) => /^#([\w-]+)$/.exec(s)?.[1]).find((s) => s && titles[s] !== undefined);
+      return id ? { ...p, text: (document.getElementById(id)?.textContent ?? '').trim().length } : p;
+    });
+  };
+
   // ── Telling the page: at once on a click, and whenever what is shown changes ──
   // Nothing is said until the page has answered the first hello: it holds the selection made
   // before this reload, and saying "nothing selected" first would lose it.
@@ -182,10 +313,11 @@ function frameClient(pageOrigin: string): void {
       acted = true;
     }
     const seen = { selected: selected ? describe(selected) : null, live: live() };
-    const key = JSON.stringify(seen);
+    const parts = motionParts();
+    const key = JSON.stringify([seen, parts]);
     if (key === last && !acted) return;
     last = key;
-    toPage({ seen, acted, clicked, next: hasNext() });
+    toPage({ seen, acted, clicked, next: hasNext(), parts });
     acted = false;
   };
 
