@@ -105,7 +105,7 @@ test("the user's own coding agent is the recommended route, first and above the 
   const route = page.getByTestId('ai-agent-route');
   await expect(route).not.toContainText('Recommended');
   // One way in per agent, the same steps the Tools page and the docs show (src/docs/agentRoutes.ts).
-  await expect(route.getByRole('radio')).toHaveCount(3);
+  await expect(route.getByRole('radio')).toHaveCount(4);
   await expect(route.getByRole('radio', { name: 'Claude Code' })).toBeChecked();
   await expect(page.getByTestId('ai-builtin')).toContainText('NoaCG agent');
   const routeFirst = await page.evaluate(() => {
@@ -124,7 +124,9 @@ test("the user's own coding agent is the recommended route, first and above the 
   await expect(body).toContainText('codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli');
   await expect(body).toContainText('codex plugin add noacg@noacg-studio');
   await expect(body).not.toContainText('/plugin install');
-  // From a plugin route, one click to the paste-in prompt, on the reviewed CLI version.
+  await route.getByRole('radio', { name: 'Antigravity' }).check();
+  await expect(body).toContainText('npx -y @noacg/cli@latest skill install antigravity');
+  // From an installed route, one click to the paste-in prompt, on the reviewed CLI version.
   await route.getByTestId('ai-agent-no-install').click();
   await expect(route.getByRole('radio', { name: 'Other' })).toBeChecked();
   await expect(body.getByTestId('ai-agent-prompt')).toHaveText(AGENT_PROMPT);
