@@ -102,8 +102,8 @@ export function parseWording(text) {
 }
 
 /**
- * Pure: the roadmap - { now: [...], next: [...], later: [...] } of { title, bullets } in GOALS's
- * outcome order - and every way GOALS and the wording disagree. Placement comes from GOALS.
+ * Pure: the roadmap - { now: [...], next: [...], later: [...] } of { title, bullets } in the wording's
+ * order - and every way GOALS and the wording disagree. Placement comes from GOALS.
  */
 export function buildRoadmap(goalsText, wordingText) {
   const outcomes = goalsOutcomes(goalsText);
@@ -154,6 +154,9 @@ export function buildRoadmap(goalsText, wordingText) {
       problems.push(`line ${entry.line}: the wording names outcome ${entry.number}, which GOALS does not have`);
     }
   }
+  // GOALS decides the stage; the order within one is the wording's, which is written for a visitor.
+  const place = (item) => entries.findIndex((e) => e.number === item.outcome);
+  for (const bucket of BUCKETS) columns[bucket].sort((a, b) => place(a) - place(b));
   return { columns, problems, outcomes: outcomes.length };
 }
 

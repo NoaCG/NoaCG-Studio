@@ -7,7 +7,7 @@ output and real screenshots only, and roadmap features are tagged planned/coming
 shipped.
 
 **The page is short on purpose, and it reads in the product's order: create, then play.** A
-stranger should understand NoaCG in about thirty seconds: the hero, then step 1, the three ways
+stranger should understand NoaCG in about thirty seconds: the hero, then what your AI agent does for a whole show (`#agent`), then step 1, the three ways
 to create (a template, your own SVGs, your AI coding agent - the wizard's card order), then step 2, the three ways to use them (NoaCG Playout with NoaCG Bridge to
 CasparCG, OBS and browser sources, export packages), then OGraf, free/open source, and what
 moved and what comes next (`#updates`). CasparCG
@@ -23,7 +23,10 @@ in `/docs`.
 drives the running app and writes `public/landing/shot-*.png` (the template library, the SVG
 import's text step, and the playout dashboard). Re-run it after any change to those surfaces: a
 stale PNG cannot fail a build, so the only thing keeping the policy true is that re-taking the
-picture costs one command. It makes only the shots the page shows: one the page stops using
+picture costs one command. The agent's picture (`shot-agent`) is the one shot
+it cannot make, because it needs an account: publish a practice production on the local configured
+stack, allow an agent on air there, let it take two cues with `noacg operate`, and capture the page
+at 1440 x 820 CSS pixels and 1.5 times the scale, cropped to its top 2160 x 864. It makes only the shots the page shows: one the page stops using
 leaves the script and `public/landing/` in the same change. The on-air frames (`shot-strap`,
 `shot-markets`, `shot-title`) are captures of graphics on air, not generated, and so is the OBS
 capture (`shot-obs`, under the routes): a real OBS window on a real host, a NoaCG graphic on
@@ -35,7 +38,7 @@ the part that has to read.
 
 **Two more public pages live beside the landing and are linked from its `#updates` section and
 footer: What's new (`whats-new.html`, `/whats-new`) and the roadmap (`roadmap.html`,
-`/roadmap`).** `#updates` shows the newest update in full and each roadmap Now item with its first
+`/roadmap`).** `#updates` shows the newest update's post (its whole list when it has none) and each roadmap Now item with its first
 bullet, as the same plain list the two pages use (a heading per topic, its bullets beneath, never
 cards). No list is written in HTML. The build replaces each page's marker comment
 (the generated-pages plugin in `vite.config.ts`): What's new from the notes in `docs/whats-new/`
