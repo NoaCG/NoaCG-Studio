@@ -29,26 +29,41 @@ Graphics for a whole soccer match. The score, the clock, the added time and the 
 
 ## What goes where
 
-Type only in the yellow cells.
+Each tab looks like one graphic. Type in the cells with a dashed edge; the rest is worked out.
 
-| Tab | You type | It fills |
-| --- | --- | --- |
-| Teams | Names, short names, colours, kits, formations, coaches | Both teams on every graphic |
-| Players | Number and name. The first eleven rows start, the rest are substitutes | Line-ups, and the names behind every number |
-| Game | Event, message, kick-off time, added minutes, commentators, titles | Opening, Added time, Commentators, titles |
-| Goals | A row for each goal: minute, team, shirt numbers | Goal, and the score and scorers in Score and numbers |
-| Cards | A row for each card: minute, team, number, card, reason | Card |
-| Substitutions | A row for each: minute, team, who goes off, who comes on | Substitution |
-| Numbers | Up to six rows, such as possession and shots | Score and numbers |
-| Shoot-out | goal or miss for each kick | Penalty shoot-out |
-| Shown | The player to show, and up to five numbers | Player |
-| League | Wins, draws, losses and goals of each team before the match | League table. Points and order are worked out |
+| Tab | You type |
+| --- | --- |
+| Opening | Both teams with their short names, colours and kits, the event, the message and the kick-off time |
+| Players | Number and name of everyone who may be shown |
+| Line-ups | A shirt number where each player stands on the pitch, and the coach. The formation and the substitutes follow |
+| Goal | A row for each goal: minute, team (1 or 2), penalty or own goal, shirt numbers |
+| Card | A row for each card: minute, team, number, card, reason |
+| Substitution | A row for each: minute, team, who goes off, who comes on |
+| Added time | The minutes on the board |
+| Score and numbers | The title, and up to six rows such as possession and shots. The score and the scorers come from Goal |
+| Penalty shoot-out | goal or miss for each kick |
+| Player | The shirt number under the shirt, and up to five numbers beside it |
+| League table | Wins, draws, losses and goals of each team before the match. Points and places are worked out |
+| Commentators | One or two names |
+| Score and clock | Only the words for the breaks. The rest is buttons in NoaCG |
 
-The formation is written from the back, such as 4-3-3 or 4-2-3-1. The **Place** column in Players then says where each of the eleven stands. In every line of the formation the first is the player on the team's own right: 2, 5, 4, 3 for a back line.
+Red words say what is missing or wrong. Until it is corrected the graphics keep what they had. Do not change a number in **Players** once it stands in Goal, Card or Substitution.
+
+A line-up goes out with eleven players. For fewer, type yes beside the pitch.
+
+A scorer you do not know yet: type **Unknown** for the number. A card for a coach: type **Coach**. A minute in added time: 45+2.
+
+To show a player of the other team: type the new number, change what stands beside the shirt, then empty the old number.
+
+The league table's rows can stay in any order. To decide a place yourself, type it in **Fixed place**.
 
 No sheet? Type in the League table in NoaCG. Points and games follow the wins, draws and losses, and **Order by itself** moves the teams.
 
 Two teams with the same colour: the second one is shown in a white shirt.
+
+## A production on the earlier sheet
+
+It keeps working. To move to this one, fill in the new file first. Google Sheet: press **Another sheet…** in the **Data** tab. Excel: save the new file under the name and in the place of the old one.
 
 ## During the match
 
@@ -83,27 +98,28 @@ Halves of another length: type the minutes in **Minutes in a half**, such as 30.
 
 **The sheet**
 
-1. A goal: a new row in Goals with shirt numbers. Then press **Take** on Goal.
+1. A goal: a new row in **Goal** with shirt numbers. Then press **Take** on Goal.
 2. A card or a substitution: a new row in its tab. Then press **Take** on the graphic.
-3. Added time: type the minutes in **Board minutes** in Game. Then press **Take** on Added time.
-4. A break: type Half-time or Full time in **Score title** in Game, and the numbers in Numbers.
+3. Added time: type the minutes in **Added time**. Then press **Take** on it.
+4. A break: type Half-time or Full time as the title in **Score and numbers**, and the numbers under it.
 
-Goal, Card and Substitution show the newest row. To show an older one, type its number in **Show goal**, **Show card** or **Show substitution** in Game.
+Goal, Card and Substitution show the newest row. To show an older one, type its number, which stands left of the row, in **Goal to show**, **Card to show** or **Substitution to show**.
 
 **Take** shows a graphic and **Out** removes it. Take removes nothing else, so press **Out** on a graphic before you take the next one in the same place. Opening, Line-ups, Score and numbers and League table fill the screen. Goal, Card, Substitution, Added time, Player, Penalty shoot-out and Commentators share the lower part.
 
 ## Clear everything
 
-For the next match, empty the same file, so the graphics stay connected to it. Select these cells and press Delete:
+For the next match, empty the same file, so the graphics stay connected to it. Select these cells and press Delete, and save before you type the new match:
 
-- **Goals**: A2 to E21.
-- **Cards**: A2 to E21.
-- **Substitutions**: A2 to D13.
-- **Numbers**: B2 to C7.
-- **Shoot-out**: B2 to C21.
-- **Shown**: B2 to C2, and A6 to B10.
-- **Game**: B6, and B11 to B13, so that the graphics show the newest again.
-- For new teams also **Players**: A3 to B28, and G3 to H28. Type over **Teams**.
+- **Goal**: B11 to F30, and Goal to show.
+- **Card**: B11 to F30, and Card to show. **Substitution**: B11 to E30, and Substitution to show.
+- **Added time**: C2.
+- **Score and numbers**: B14 to H19. Type the new title.
+- **Penalty shoot-out**: C4 to L5, and C7 to L8.
+- **Player**: both shirt numbers, and K7 to L11.
+- **Line-ups**: the numbers on the pitch, the coach, and the yes for fewer than eleven.
+- **Opening**: type the new kick-off time.
+- For new teams also **Players**: B4 to C29, and F4 to G29. Type over **Opening**.
 
 In NoaCG set both scores and the red cards to 0, and press **Stop clock** and **Reset clock**.
 
@@ -111,18 +127,26 @@ In NoaCG set both scores and the red cards to 0, and press **Stop clock** and **
 
 Give the agent this file and the sheet. The rules for it:
 
-- Write only in the yellow cells: `Game!B2:B24`, `Teams!B2:G3`, `Players!A3:B28`, `Players!G3:H28`, `Goals!A2:E21`, `Cards!A2:E21`, `Substitutions!A2:D13`, `Numbers!A2:C7`, `'Shoot-out'!B2:C21`, `Shown!A2:C2`, `Shown!A6:B10`, `League!A2:F21`, `League!M2:M3`. Every other cell holds a formula or a label.
+- Write only in the cells with a dashed edge, which are the ones that are not locked:
+  - `Opening!B10`, `J10` (names of team 1 and 2), `E14`, `N14` short names, `E15`, `N15` colours, `E16`, `N16` kits, `H3` message, `H4` kick-off time, `H7` event.
+  - `Players!B4:C29` and `F4:G29`.
+  - `Line-ups`, team 1: the goalkeeper in `G17`, then the lines from the back in rows 14, 11, 8, 5 and 2, columns `E` to `I`. `E` is the team's own left. Coach `C19`, `K6` yes for fewer than eleven. Team 2 stands 20 rows lower: `G37`, rows 34, 31, 28, 25 and 22, `C39`, `K26`.
+  - `Goal!B11:F30`, `I6` goal to show, `E6`, `E7`, `I7` words. `Card!B11:F30`, `F6`. `Substitution!B11:E30`, `F6`. `Added time!C2`, `D2`.
+  - `Score and numbers!C2` title, rows 14 to 19: `B` and `H` the two values, `C` the name. `L5`, `L6` marks.
+  - `Penalty shoot-out!C4:L5`, `C7:L8`, `B2` title.
+  - `Player!C12` or `G12`, never both, `K3` heading, `K7:L11`.
+  - `League table!C5:C24`, `E5:H24`, `J5:J24`, `L5:L24`, `P5:P6`, `B2` title, `D4:H4` and `K4` headings. `Commentators!B2:B3`, `D2:D3`. `Score and clock!B5`, `D5`.
 - Colours are `Red`, `Claret`, `Orange`, `Yellow`, `Green`, `Sky`, `Blue`, `Violet`, `Black` or `White`. Kits are `Plain`, `Stripes`, `Hoops`, `Halves`, `Sash` or `Checks`.
-- Write formations, times, minutes and percentages as text, such as `4-3-3`, `15:00`, `45+2` and `56%`.
-- In Goals, Cards and Substitutions the team is written exactly as in Teams. Players are shirt numbers, never names.
-- `Goals!E` is `Penalty`, `Own goal` or empty. For an own goal the team is the one that gets the goal, and the number is the player who scored it.
-- `Cards!D` is `Yellow`, `Second yellow` or `Red`. A card without a number is shown with the coach's name.
-- Keep the rows in the order they happened, with no empty rows between.
-- After writing, read the Check columns: `Teams!H2:H3`, `Players!E3:E28`, `Players!K3:K28`, `Goals!J2:J21`, `Cards!G2:G21`, `Substitutions!G2:G13`, `Shown!E2`, `League!J2:J21`. Red text says what to correct. Then read the NoaCG tab to check the result.
+- Write times, minutes and percentages as text, such as `15:00`, `45+2` and `56%`.
+- A team is `1` or `2`, the first or the second in Opening. Players are shirt numbers, never names.
+- `Goal!D` is `Penalty`, `Own goal` or empty. For an own goal the team is the one that gets the goal, and the number is the player who scored it.
+- `Card!E` is `Yellow`, `Second yellow` or `Red`.
+- Keep the rows in the order they happened.
+- After writing, read `Opening!B17` and `K17`, `Players!D4:D29` and `H4:H29`, `Line-ups!K2` and `K22`, `Goal!K11:K30`, `Card!H11:I30`, `Substitution!H11:H30`, `Added time!B4`, `Score and numbers!B13`, `Penalty shoot-out!B9`, `Player!B13`, `League table!M5:M24` and `O7`. Red text says what to correct. Then read the NoaCG tab to check the result.
 - An .xlsx written by a program must be recalculated and saved before NoaCG can read it.
 
 ## Limits
 
-Up to 26 players in a team, of which 12 substitutes are shown, 20 goals, 20 cards and 12 substitutions. The score on Score and clock is not taken from the sheet: the buttons are faster, and the two can be compared.
+Up to 26 players in a team, of which 12 substitutes are shown, 20 goals, 20 cards and 20 substitutions. The score on Score and clock is not taken from the sheet: the buttons are faster, and the two can be compared.
 
 Teams, players and the league in the example are invented.

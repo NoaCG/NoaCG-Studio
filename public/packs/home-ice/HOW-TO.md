@@ -45,7 +45,7 @@ Each tab looks like one graphic. Type in the cells with a dashed edge; the rest 
 | Commentators | One or two names |
 | Score and clock | Only the words for a power play. The rest is buttons in NoaCG |
 
-A goal or a penalty reaches the graphics once its row is whole. Red words beside a row say what is missing or wrong, and until it is corrected the graphics keep what they had. Do not change a number in **Players** once it stands in Goal or Penalty: that row would no longer count.
+A goal or a penalty reaches the graphics once its row is whole. Red words beside a row say what is missing or wrong, and until it is corrected the graphics keep what they had. Do not change a number in **Players** once it stands in Goal or Penalty: its rows would turn red.
 
 The league table's rows can stay in any order. To decide a place yourself, type it in **Fixed place**.
 

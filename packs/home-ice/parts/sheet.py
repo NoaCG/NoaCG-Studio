@@ -7,15 +7,17 @@ Only functions that Excel, Google Sheets and LibreOffice share are used.
 A tab for each graphic, drawn like it. A fact is typed once, in a cell with a dashed edge; the
 NoaCG tab is what the graphics read (docs/work-specs/type-on-graphic/spec.md, "The workbook").
 """
-import json, pathlib, shutil, subprocess, sys, tempfile
-from openpyxl import Workbook, load_workbook
-from openpyxl.formatting.rule import FormulaRule
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Protection, Side
+import datetime, pathlib, sys
+from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
-from openpyxl.worksheet.datavalidation import DataValidation
-from openpyxl.worksheet.properties import PageSetupProperties
 
-OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parent.parent
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent))
+sys.dont_write_bytecode = True   # nothing to clean up beside the packs
+import workbook
+from workbook import Shown, broken, cell, clock, expect, found, last, like_the_sample, same, timed, tried
+
+OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent
 INK, ICE, PAPER, WHITE, RED, LINE, DIM, YELLOW, SOFT = '16222D', 'EAF3F7', 'F6FAFC', 'FFFFFF', 'CF2233', '2A5FB8', '5B7282', 'F4B91F', 'B9C7D0'
 # The cloth and the letters of a team's colour. A second team in the first one's colour plays in white.
 CLOTH = {'Red': ('C4202F', WHITE), 'Blue': ('1C4EA8', WHITE), 'Green': ('11714A', WHITE), 'Yellow': ('F4B91F', INK), 'Orange': ('EA641A', WHITE), 'Violet': ('5A359F', WHITE), 'Teal': ('0B7F86', WHITE), 'Black': ('252C33', WHITE)}
@@ -23,7 +25,7 @@ COLOURS = list(CLOTH)
 COLOUR_LIST = '{' + ';'.join(f'"{c}"' for c in COLOURS) + '}'
 BIG, TEXT = 'Impact', 'Arial Narrow'  # both come with Excel
 SPOTS = ['G', 'LD', 'RD', 'LW', 'C', 'RW']
-PLAYERS, GOALS, PENALTIES, CLUBS, PERIODS = 25, 30, 40, 16, 5
+PLAYERS, GOALS, PENALTIES, CLUBS = 25, 30, 40, 16
 P0, G0, E0, C0 = 4, 11, 11, 5   # first rows of the lists
 PL, GL, EL, CL = P0 + PLAYERS - 1, G0 + GOALS - 1, E0 + PENALTIES - 1, C0 + CLUBS - 1
 
@@ -50,105 +52,18 @@ T1, T2 = 'Opening!$B$4', 'Opening!$H$4'
 S1, S2, K1, K2 = 'Opening!$D$12', 'Opening!$J$12', 'Opening!$D$13', 'Opening!$J$13'
 
 
-# MATCH and COUNTIFS read * ? < > = in a name as signs, so names are only ever compared as text.
-def same(a, b):
-    return f'({a}&""={b}&"")'
-
-
-def cell(ref):
-    """A name inside a list for a graphic, where | parts the columns and a line break the rows."""
-    return f'SUBSTITUTE(SUBSTITUTE({ref},"|","/"),CHAR(10)," ")'
-
-
 def side_of(ref):
-    """1 or 2 for the first or the second team. A team's name is taken too, but the number goes first: a team may be named "2"."""
-    return f'IF({ref}&""="1",1,IF({ref}&""="2",2,IF({ref}&""="","",IF({same(ref, T1)},1,IF({same(ref, T2)},2,"")))))'
+    return workbook.side_of(ref, T1, T2)
 
 
-def player(team, number, col=1):
-    """The name (or, col 0, the row) of a shirt number in team 1 or 2, or an empty text."""
-    key = {1: ('$J', '$C'), 2: ('$K', '$G')}
-    # MATCH takes "?" for any number, and that is what somebody types who does not know it yet.
-    exact = f'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE({number}&"","~","~~"),"?","~?"),"*","~*")'
-    at = lambda t: f'MATCH({exact},Players!{key[t][0]}${P0}:{key[t][0]}${PL},0)'
-    # Only "not found" is an empty text. Any other error stays one, so NoaCG keeps what it had.
-    one = lambda t: f'IF(ISNA({at(t)}),"",INDEX(Players!{key[t][1]}${P0}:{key[t][1]}${PL},{at(t)})&"")'
-    return f'IF(OR({number}&""="",{team}&""=""),"",IF({team}=1,{one(1)},{one(2)}))'
+def player(team, number):
+    """The name of a shirt number in team 1 or 2, or an empty text."""
+    one = lambda key, name: found(number, f'Players!${key}${P0}:${key}${PL}', f'Players!${name}${P0}:${name}${PL}')
+    return f'IF(OR({number}&""="",{team}&""=""),"",IF({team}=1,{one("J", "C")},{one("K", "G")}))'
 
 
-def last(ref):
-    return f'TRIM(RIGHT(SUBSTITUTE(TRIM({ref})," ",REPT(" ",60)),60))'
-
-
-def clock(ref):
-    """A time typed as text stays; one the program took for a time of day is a part of a day."""
-    mins = f'ROUND({ref}*1440,0)'
-    return f'IF(ISNUMBER({ref}),TEXT(INT({mins}/60),"00")&":"&TEXT(MOD({mins},60),"00"),{ref}&"")'
-
-
-def timed(ref):
-    """Whether this is a time: written like one, or taken by the program for a part of a day."""
-    return f'IF(ISNUMBER({ref}),{ref}<5,OR(ISNUMBER(FIND(":",{ref})),ISNUMBER(FIND(".",{ref}))))'
-
-
-class Tab:
-    """One tab, painted over its margins, with the words and cells of a graphic on it."""
-
-    def __init__(self, wb, title, widths, rows, tall=24):
-        self.ws, self.last = wb.create_sheet(title), get_column_letter(len(widths))
-        self.ws.sheet_view.showGridLines = False
-        for i, w in enumerate(widths, 1):
-            self.ws.column_dimensions[get_column_letter(i)].width = w
-        for r in range(1, rows + 1):
-            self.ws.row_dimensions[r].height = tall
-        self.paint(f'A1:{self.last}{rows}', ICE)
-        self.ws.sheet_properties.tabColor = YELLOW
-        self.ws.page_setup.orientation, self.ws.page_setup.fitToWidth, self.ws.page_setup.fitToHeight = 'landscape', 1, 0
-        self.ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
-
-    def cells(self, ref):
-        """The cells of a block, on a tab or on a sheet of a workbook."""
-        got = getattr(self, 'ws', self)[ref]
-        return [c for row in got for c in row] if isinstance(got, tuple) else [got]
-
-    def paint(self, ref, colour):
-        for c in self.cells(ref):
-            c.fill = PatternFill('solid', fgColor=colour, bgColor=colour)
-
-    def tall(self, heights):
-        for r, h in heights.items():
-            self.ws.row_dimensions[r].height = h
-
-    def put(self, ref, value=None, bg=None, fg=INK, size=14, at='center', face=TEXT, bold=True, typed=False, row=False, wrap=False, fmt=None):
-        """A value on one cell or on a block of them. One to type in (`typed`, or in a `row`
-        of a list) has a dashed edge and is not locked."""
-        if ':' in ref:
-            self.ws.merge_cells(ref)
-        first = self.cells(ref)[0]
-        first.value = value
-        for c in self.cells(ref):
-            if bg:
-                c.fill = PatternFill('solid', fgColor=bg, bgColor=bg)
-            if typed or row:
-                edge = Side(style='dashed', color=SOFT) if row else Side(style='mediumDashed', color=DIM)
-                box = range_of(ref)
-                c.border = Border(left=edge if c.column == box[0] else None, right=edge if c.column == box[2] else None, top=edge if c.row == box[1] else None, bottom=edge if c.row == box[3] else None)
-                c.protection = Protection(locked=False)
-        first.font = Font(name=face, size=size, bold=bold and face != BIG, color=fg)
-        first.alignment = Alignment(horizontal=at, vertical='center', indent=1 if at != 'center' else 0, wrap_text=wrap, shrink_to_fit=not wrap)
-        if fmt:
-            first.number_format = fmt
-        return first
-
-    def note(self, ref, text, size=11, at='left', fg=DIM, wrap=False):
-        return self.put(ref, text, None, fg, size, at, bold=False, wrap=wrap)
-
-    def check(self, ref, formula):
-        return self.put(ref, formula, None, 'C00000', 11, 'left')
-
-    def aside(self, ref, value):
-        """A cell that other cells count with, never shown."""
-        self.put(ref, value, fmt=';;;')
+class Tab(workbook.Tab):
+    ground = ICE
 
     def cloth(self, ref, colour):
         """The colour of a team on these cells, from the cell that names it; no colour leaves them dark."""
@@ -156,40 +71,16 @@ class Tab:
             self.when(ref, f'{colour}="{name}"', bg, fg)
             self.when(ref, f'{colour}="Away {name}"', WHITE, bg if name != 'Yellow' else INK)
 
-    def when(self, ref, formula, bg, fg):
-        self.ws.conditional_formatting.add(ref, FormulaRule(formula=[formula], fill=PatternFill('solid', bgColor=bg, fgColor=bg), font=Font(color=fg)))
-
-    def menu(self, ref, source, strict=True, why=''):
-        v = DataValidation(type='list', formula1=source, allow_blank=True)
-        v.showErrorMessage, v.error = strict, why or 'Choose one from the list.'
-        self.ws.add_data_validation(v)
-        v.add(ref)
-
     def teams(self):
         """The names and colours of both teams in the margin, for this tab's lists and colours."""
         for r, f in enumerate((f'={T1}&""', f'={T2}&""', f'={K1}&""', f'={shirt(2)}'), 1):
             self.aside(f'A{r}', f)
-
-    def line(self, ref):
-        for c in self.cells(ref):
-            c.border = Border(bottom=Side(style='thick', color=ICE), left=c.border.left, right=c.border.right, top=c.border.top)
-
-
-def range_of(ref):
-    from openpyxl.utils import range_boundaries
-    return range_boundaries(ref)
 
 
 def shirt(side):
     """The colour a team plays in. In a game of two blue teams the second plays in white, on every graphic."""
     second = f'IF(AND({K1}={K2},{K1}<>""),"Away ","")&{K2}'
     return f'{K1}&""' if side == 1 else second if side == 2 else f'IF({side}=1,{K1}&"",IF({side}=2,{second},""))'
-
-
-def graphics_of_kit():
-    """The kit's graphics with their fields: the title, the kind and the sample."""
-    source = (pathlib.Path(__file__).resolve().parent / 'graphics.mjs').as_uri()
-    return json.loads(subprocess.check_output(['node', '--input-type=module', '-e', f"import {{graphics}} from '{source}';console.log(JSON.stringify(graphics))"]))
 
 
 def build(filled):
@@ -312,38 +203,29 @@ def build(filled):
     team_list, team_head = '"1,2"', '="1 "&'+S1+'&", 2 "&'+S2
 
     # ---- Goal: the graphic, and a row for each goal ----
-    go = Tab(wb, 'Goal', [3, 9, 10, 24, 11, 11, 11, 11, 26, 34, 9, 9, 40, 3, 3, 3, 3], GL + 1, 21)
+    go = Tab(wb, 'Goal', [3, 9, 10, 24, 11, 11, 11, 11, 26, 34, 9, 9, 40, 3, 3, 3, 3, 3], GL + 1, 21)
     go.teams()
     go.tall({1: 10, 2: 36, 3: 36, 4: 30, 5: 10, 6: 28, 7: 10, 8: 4, 9: 10, 10: 22})
     # ---- Penalty: the same ----
     pe = Tab(wb, 'Penalty', [3, 9, 10, 24, 11, 11, 32, 30, 44, 3, 3, 3, 3], EL + 1, 21)
     pe.teams()
     pe.tall({1: 10, 2: 36, 3: 36, 4: 30, 5: 10, 6: 28, 7: 10, 8: 4, 9: 10, 10: 22})
-    AT = {'Goal word': 'Goal!$E$6', 'Show goal': 'Goal!$I$6', 'Show penalty': 'Penalty!$E$6'}
+    AT = {'Goal word': 'Goal!$E$6'}
 
-    def nth(tab, first, end, col, show, count):
-        """A column of the goal or penalty that is shown: the chosen one, else the newest."""
-        key = f'{tab}!${count}${first}:${count}${end}'
-        return f'INDEX({tab}!${col}${first}:${col}${end},MATCH(IF(COUNTIF({key},{AT[show]})=1,{AT[show]},MAX({key})),{key},0))'
-    goal = lambda col: nth('Goal', G0, GL, col, 'Show goal', 'P')
-    pen = lambda col: nth('Penalty', E0, EL, col, 'Show penalty', 'K')
-    # Nothing before the first one; after that an error stays an error, so NoaCG keeps what it had.
-    have = lambda f: f'IF(SUM({"Goal!$P$%d:$P$%d" % (G0, GL) if f.startswith("INDEX(Goal") else "Penalty!$K$%d:$K$%d" % (E0, EL)})=0,"",'
-    safe = lambda f, show='{}&""': have(f) + show.replace('{}', f) + ')'
-    safe_clock = lambda f: have(f) + clock(f) + ')'
-    pick = lambda n, first, end, what: f'=IF({AT[what]}="","Empty shows the newest. 1 is the first one, 2 the second",IF(ISNUMBER({AT[what]}),IF(COUNTIF({n}${first}:{n}${end},{AT[what]})=0,"There are only "&MAX({n}${first}:{n}${end})&" finished rows, so the newest shows","Shows that one until you empty this"),"Type a number, or leave it empty"))'
+    goal, pen = Shown('Goal', G0, GL, '$I$6', 'P', 'K'), Shown('Penalty', E0, EL, '$E$6', 'K', 'J')
+    side_colour = lambda one: f'=IFERROR({one.read("N" if one is goal else "J", shirt("{}"))},"")'
 
-    go.aside('A5', f'={have(goal("N"))}{shirt(goal("N"))})')
-    go.put('B2:C3', f'={safe(goal("E"))}', INK, WHITE, 40, face=BIG), go.put('D2:I3', f'={safe(goal("I"))}', INK, WHITE, 34, 'left', BIG)
+    go.aside('A5', side_colour(goal))
+    go.put('B2:C3', f'={goal.picture("E")}', INK, WHITE, 40, face=BIG), go.put('D2:I3', f'={goal.picture("I")}', INK, WHITE, 34, 'left', BIG)
     go.cloth('B2:I3', '$A$5')
     go.paint('B4:C4', WHITE)
-    go.put('D4', f'={safe_clock(goal("C"))}', INK, WHITE, 16), go.put('E4:I4', f'={safe(goal("J"))}', PAPER, INK, 15, 'left')
+    go.put('D4', f'={goal.picture("C", clock("{}"))}', INK, WHITE, 16), go.put('E4:I4', f'={goal.picture("J")}', PAPER, INK, 15, 'left')
     for r, short, score in ((2, S1, 'K'), (3, S2, 'L')):
-        go.put(f'J{r}', f'={short}&""', INK, WHITE, 20, 'left', BIG), go.put(f'K{r}', f'={safe(goal(score))}', INK, WHITE, 24, face=BIG)
+        go.put(f'J{r}', f'={short}&""', INK, WHITE, 20, 'left', BIG), go.put(f'K{r}', f'={goal.picture(score)}', INK, WHITE, 24, face=BIG)
     go.paint('J4:K4', INK)
     go.note('B6:D6', 'Word on the goal moment', 12, 'right'), go.put('E6:F6', 'Goal!', PAPER, INK, 14, **typed)
     go.note('G6:H6', 'Goal to show', 12, 'right'), go.put('I6', None, PAPER, INK, 14, **typed)
-    go.note('J6:M6', pick('$P', G0, GL, 'Show goal'), 12)
+    go.note('J6:M6', f'={goal.told()}', 12)
     heads = ['Period', 'Time', team_head, 'Scorer no.', 'Assist no.', '2nd assist', 'Note', 'Scorer', 'Assists', '=A1&""', '=A2&""']
     for c, words in zip('BCDEFGHIJKL', heads):
         go.note(f'{c}10', words, 12, 'left' if c in 'IJ' else 'center')
@@ -355,37 +237,38 @@ def build(filled):
         of = f'Q{r}'
         go.aside(of, f'={side_of(f"D{r}")}')
         who = lambda c: player(of, f'{c}{r}')
-        # Counted once it is whole and every number in it is somebody's. A goal of the shoot-out needs only its team.
-        known = ','.join(f'OR({c}{r}="",{who(c)}<>"")' for c in 'EFG')
-        go.aside(f'N{r}', f'=IF(ISNA(MATCH(B{r},{{1;2;3;4;5}},0)),"",IF(AND(OR(B{r}=5,AND(C{r}<>"",E{r}<>"")),OR(C{r}="",{timed(f"C{r}")}),{known}),{of},""))')
+        # The team of a goal once the row is right. One that is not is an error, and so is all that counts it.
+        go.aside(f'P{r}', f'=IF({"&".join(f"{c}{r}" for c in "BCDEFGH")}="","",1+COUNT(P${G0 - 1}:P{r - 1}))')
+        go.aside(f'N{r}', f'=IF(P{r}="","",IF(M{r}="",{of},NA()))')
+        go.aside(f'R{r}', f'=IF(OR(P{r}="",E{r}=""),"",SUMPRODUCT((N${G0}:N{r}=N{r})*(E${G0}:E{r}&""=E{r}&"")))')
         go.put(f'I{r}', f'={who("E")}', WHITE, INK, 14, 'left')
         man = lambda c: f'IF({c}{r}&""="","",{c}{r}&IF({who(c)}="",""," "&{who(c)}))'
         go.put(f'J{r}', f'={man("F")}&IF(AND(F{r}<>"",G{r}<>""),", ","")&{man("G")}', WHITE, DIM, 12, 'left', bold=False)
         for col, n in (('K', 1), ('L', 2)):
-            go.put(f'{col}{r}', f'=IF(N{r}="","",SUMPRODUCT(($N${G0}:N{r}={n})*1))', WHITE, INK, 14)
+            go.put(f'{col}{r}', f'=IF(P{r}="","",SUMPRODUCT(($N${G0}:N{r}={n})*1))', WHITE, INK, 14)
         missing = lambda c: f'IF(AND({c}{r}<>"",{who(c)}=""),"Number "&{c}{r}&" is not in Players",'
         go.check(f'M{r}', f'=IF(B{r}&C{r}&D{r}&E{r}&F{r}&G{r}&H{r}="","",IF(B{r}="","Type the period, 1 to 5",IF(ISNA(MATCH(B{r},{{1;2;3;4;5}},0)),"The period is a number from 1 to 5",IF({of}="","Type the team, 1 or 2",IF(IF(C{r}="",B{r}<>5,NOT({timed(f"C{r}")})),"Type the time, such as 12:05",IF(AND(E{r}="",B{r}<>5),"Type the number of the scorer",{missing("E")}{missing("F")}{missing("G")}"")))))))))')
         short = lambda c: f'IF({who(c)}="",{c}{r}&"",{last(who(c))})'
-        go.aside(f'O{r}', f'=IF(N{r}="","",{cell(clock(f"C{r}"))}&"|"&N{r}&"|"&{cell(f"E{r}")}&"|"&{cell(f"I{r}")}&"|"&{cell(short("F"))}&IF(AND(F{r}<>"",G{r}<>""),", ","")&{cell(short("G"))}&"|"&{cell(f"H{r}")}&CHAR(10))')
-        go.aside(f'P{r}', f'=IF(N{r}="","",COUNT(N${G0}:N{r}))')
+        go.aside(f'O{r}', f'=IF(P{r}="","",{cell(clock(f"C{r}"))}&"|"&N{r}&"|"&{cell(f"E{r}")}&"|"&{cell(f"I{r}")}&"|"&{cell(short("F"))}&IF(AND(F{r}<>"",G{r}<>""),", ","")&{cell(short("G"))}&"|"&{cell(f"H{r}")}&CHAR(10))')
     for n in (1, 2):
         for name, (bg, fg) in CLOTH.items():
             go.when(f'C{G0}:C{GL}', f'AND($N{G0}={n},$A${n + 2}="{name}")', bg, fg)
             pe.when(f'C{E0}:C{EL}', f'AND($J{E0}={n},$A${n + 2}="{name}")', bg, fg)
+    go.hush(f'K{G0}:L{GL}', WHITE)
     go.menu(f'B{G0}:B{GL}', '"1,2,3,4,5"', why='1, 2, 3, then 4 for overtime and 5 for a shoot-out.')
     go.menu(f'D{G0}:D{GL}', team_list, why='1 or 2: the first or the second team in Opening.')
     go.menu(f'H{G0}:H{GL}', '"PP,SH,EN,PS"', strict=False)
     go.ws.freeze_panes = f'A{G0}'
 
-    pe.aside('A5', f'={have(pen("J"))}{shirt(pen("J"))})')
+    pe.aside('A5', side_colour(pen))
     for col, bg in (('B', 'FFFFFF'), ('C', RED)):
         pe.paint(f'{col}2:{col}4', bg)
-    pe.put('B2:C3', f'={safe(pen("F"))}', RED, WHITE, 40, face=BIG), pe.put('B4:C4', 'min', RED, WHITE, 14)
-    pe.put('D2:D3', f'={safe(pen("E"))}', INK, WHITE, 34, 'right', BIG), pe.put('E2:H3', f'={safe(pen("H"))}', INK, WHITE, 34, 'left', BIG)
+    pe.put('B2:C3', f'={pen.picture("F")}', RED, WHITE, 40, face=BIG), pe.put('B4:C4', 'min', RED, WHITE, 14)
+    pe.put('D2:D3', f'={pen.picture("E")}', INK, WHITE, 34, 'right', BIG), pe.put('E2:H3', f'={pen.picture("H")}', INK, WHITE, 34, 'left', BIG)
     pe.cloth('D2:H3', '$A$5')
-    pe.put('D4', f'={safe_clock(pen("C"))}', INK, WHITE, 16), pe.put('E4:G4', f'={safe(pen("G"))}', PAPER, INK, 15, 'left')
-    pe.put('H4', f'={have(pen("J"))}IF({pen("J")}=1,{T1},{T2})&"")', PAPER, DIM, 13, 'right', bold=False)
-    pe.note('B6:D6', 'Penalty to show', 12, 'right'), pe.put('E6', None, PAPER, INK, 14, **typed), pe.note('F6:I6', pick('$K', E0, EL, 'Show penalty'), 12)
+    pe.put('D4', f'={pen.picture("C", clock("{}"))}', INK, WHITE, 16), pe.put('E4:G4', f'={pen.picture("G")}', PAPER, INK, 15, 'left')
+    pe.put('H4', f'={pen.picture("J", f"IF({{}}=1,{T1},{T2})")}', PAPER, DIM, 13, 'right', bold=False)
+    pe.note('B6:D6', 'Penalty to show', 12, 'right'), pe.put('E6', None, PAPER, INK, 14, **typed), pe.note('F6:I6', f'={pen.told()}', 12)
     for c, words in zip('BCDEFGH', ['Period', 'Time', team_head, 'Player no.', 'Minutes', 'Reason', 'Player']):
         pe.note(f'{c}10', words, 12, 'left' if c in 'GH' else 'center')
     for i in range(PENALTIES):
@@ -395,12 +278,12 @@ def build(filled):
             pe.put(f'{col}{r}', v, WHITE, INK, 14, 'left' if col == 'G' else 'center', fmt='@' if col == 'C' else None, **listed)
         of = f'M{r}'
         pe.aside(of, f'={side_of(f"D{r}")}')
-        pe.aside(f'J{r}', f'=IF(OR(ISNA(MATCH(B{r},{{1;2;3;4;5}},0)),C{r}="",NOT({timed(f"C{r}")}),NOT(ISNUMBER(F{r})),H{r}=""),"",{of})')
+        pe.aside(f'J{r}', f'=IF(K{r}="","",IF(I{r}="",{of},NA()))')
         # A penalty on the bench has no number: the team's name stands there.
         pe.put(f'H{r}', f'=IF({of}="","",IF(E{r}="",IF({of}=1,{T1},{T2})&"",{player(of, f"E{r}")}))', WHITE, INK, 14, 'left')
         pe.check(f'I{r}', f'=IF(B{r}&C{r}&D{r}&E{r}&F{r}&G{r}="","",IF(ISNA(MATCH(B{r},{{1;2;3;4;5}},0)),"Type the period, a number from 1 to 5",IF({of}="","Type the team, 1 or 2",IF(OR(C{r}="",NOT({timed(f"C{r}")})),"Type the time, such as 12:05",IF(NOT(ISNUMBER(F{r})),"Type the minutes, such as 2",IF(H{r}="",IF(E{r}="","Name the teams in Opening","Number "&E{r}&" is not in Players"),""))))))')
-        pe.aside(f'K{r}', f'=IF(J{r}="","",COUNT(J${E0}:J{r}))')
-        pe.aside(f'L{r}', f'=IF(J{r}="",0,F{r})')
+        pe.aside(f'K{r}', f'=IF({"&".join(f"{c}{r}" for c in "BCDEFG")}="","",1+COUNT(K${E0 - 1}:K{r - 1}))')
+        pe.aside(f'L{r}', f'=IF(K{r}="",0,F{r})')
     pe.menu(f'B{E0}:B{EL}', '"1,2,3,4,5"', why='1, 2, 3, then 4 for overtime and 5 for a shoot-out.')
     pe.menu(f'D{E0}:D{EL}', team_list, why='1 or 2: the first or the second team in Opening.')
     pe.menu(f'F{E0}:F{EL}', '"2,4,5,10,20"', strict=False)
@@ -413,7 +296,7 @@ def build(filled):
     pr.put('C2:G2', game('Period title', 'After the 1st period'), PAPER, INK, 22, **typed)
     for t, r in ((1, 5), (2, 6)):
         pr.put(f'B{r}:C{r}', f'=IF(A{t}="","Team {t}",A{t})', INK, WHITE, 26, 'left', BIG)
-        pr.put(f'I{r}', f'=SUM(D{r}:H{r})', INK, WHITE, 28, face=BIG)
+        pr.put(f'I{r}', f'=IFERROR(SUM(D{r}:H{r}),"…")', INK, WHITE, 28, face=BIG)
         pr.cloth(f'B{r}:C{r}', f'$A${t + 2}'), pr.cloth(f'I{r}', f'$A${t + 2}')
         pr.note(f'B{r + 3}:C{r + 3}', f'="Shots, "&IF(A{t}="","Team {t}",A{t})', 13, 'right')
         pr.line(f'B{r}:I{r}')
@@ -426,6 +309,7 @@ def build(filled):
             pr.when(f'{col}{r}', f'AND(${col}$7<>"yes",${col}$5+${col}$6=0)', WHITE, SOFT)
         for r, v in zip((7, 8, 9), row):
             pr.put(f'{col}{r}', v, WHITE, INK, 14, **typed)
+    pr.hush('D5:H6', WHITE)
     pr.menu('D7:H7', '"yes"')
     pr.note('K7', '"yes" when the period is over')
     pr.note('K5', 'The goals come from the Goal tab')
@@ -544,11 +428,6 @@ def build(filled):
     sb.note('B6:I6', 'The score above counts the rows in the Goal tab, so you can compare the two.', 12)
 
     # ---- What the graphics read ----
-    no = wb.create_sheet('NoaCG')
-    no.sheet_properties.tabColor = '8FA3B0'
-    no.column_dimensions['A'].width, no.column_dimensions['B'].width = 40, 90
-    tally = f'SUMPRODUCT((Goal!$N${G0}:$N${GL}={goal("N")})*(Goal!$E${G0}:$E${GL}&""={goal("E")}&"")*(ROW(Goal!$A${G0}:$A${GL})<=MATCH({goal("P")},Goal!$P$1:$P${GL},0)))'
-
     def six(t):
         nos = [spot_no(t, s) for s in SPOTS]
         name = lambda s: f"'Line-ups'!$A${named[t, s]}"
@@ -567,9 +446,9 @@ def build(filled):
         ('Team 1', plain_(T1)), ('Short name 1', plain_(S1)), ('Colour 1', f'=IF(Opening!B14<>"",NA(),{K1}&"")'), ('Team 2', plain_(T2)), ('Short name 2', plain_(S2)), ('Colour 2', f'=IF(LEFT(Opening!H14,6)="Choose",NA(),{K2}&"")'),
         ('Starting six 1', six(1)), ('Starting six 2', six(2)),
         ('Period names', '=' + '&", "&'.join(f'SUBSTITUTE({P}{c}4,",","")' for c in 'DEFGH')), ('Power play words', plain_(AT['Power play words'])), ('Goal word', plain_(AT['Goal word'])),
-        ('Goal number', f'={safe(goal("E"))}'), ('Goal scorer', f'={safe(goal("I"))}'), ('Goals tonight', f'={have(goal("E"))}IF({goal("E")}="","",{tally}&""))'), ('Goal assists', f'={safe(goal("J"))}'), ('Goal note', f'={safe(goal("H"))}'),
-        ('Goal time', f'={safe_clock(goal("C"))}'), ('Goal side', f'={safe(goal("N"))}'), ('Goal score 1', f'={safe(goal("K"))}'), ('Goal score 2', f'={safe(goal("L"))}'),
-        ('Penalty number', f'={safe(pen("E"))}'), ('Penalty player', f'={safe(pen("H"))}'), ('Penalty minutes', f'={safe(pen("F"))}'), ('Penalty reason', f'={safe(pen("G"))}'), ('Penalty time', f'={safe_clock(pen("C"))}'), ('Penalty side', f'={safe(pen("J"))}'),
+        ('Goal number', f'={goal.read("E")}'), ('Goal scorer', f'={goal.read("I")}'), ('Goals tonight', f'={goal.read("R")}'), ('Goal assists', f'={goal.read("J")}'), ('Goal note', f'={goal.read("H")}'),
+        ('Goal time', f'={goal.read("C", clock("{}"))}'), ('Goal side', f'={goal.read("N")}'), ('Goal score 1', f'={goal.read("K")}'), ('Goal score 2', f'={goal.read("L")}'),
+        ('Penalty number', f'={pen.read("E")}'), ('Penalty player', f'={pen.read("H")}'), ('Penalty minutes', f'={pen.read("F")}'), ('Penalty reason', f'={pen.read("G")}'), ('Penalty time', f'={pen.read("C", clock("{}"))}'), ('Penalty side', f'={pen.read("J")}'),
         ('Player heading', plain_('Player!F3')), *((name, f'=IF(Player!B12<>"",NA(),{ref}&"")') for name, ref in (('Player number', 'Player!C4'), ('Player name', 'Player!B11'), ('Player colour', 'Player!A6'))),
         ('Player numbers', '=' + '&'.join(f'IF(OR(Player!F{r}="",Player!G{r}=""),"",{cell(f"Player!F{r}")}&"|"&{cell(f"Player!G{r}")}&CHAR(10))' for r in stats)),
         ('Period title', plain_(f'{P}C2')), ('Periods', '=' + '&'.join(period(i, c) for i, c in enumerate('DEFGH'))),
@@ -579,82 +458,24 @@ def build(filled):
         ('Table title', plain_(f'{L}B2')), ('Table headings', '=' + '&", "&'.join(f'SUBSTITUTE({L}{c}4,",","")' for c in 'DEFGHIL')), ('Table', '=' + f'IF(SUMPRODUCT(({L}N{C0}:N{CL}<>"")*1)+({L}P{C0 + 3}<>"")>0,NA(),' + '&'.join(f'{L}T{r}' for r in range(C0, CL + 1)) + ')'),
         *((name, plain_(AT[name])) for name in ('Commentator 1', 'Under commentator 1', 'Commentator 2', 'Under commentator 2')),
     ]
-    titles = {f[0] for g in graphics_of_kit() for f in g['fields']}
-    full = {t.split(':')[0]: t for t in titles}
-    # The two cues of the goal celebration each hold their own team, so no row fills it.
-    assert set(full) - {n for n, _ in rows} <= {'Team that scored (1 or 2)'}, set(full) - {n for n, _ in rows}
-    no.append(['Name', 'Value'])
-    for name, value in rows:
-        no.append([full.get(name, name), value])
-    for row in no.iter_rows():
-        for c in row:
-            c.font, c.alignment = Font(bold=c.row == 1, color=INK if c.row == 1 else '51687A'), Alignment(vertical='top')
-    for ws in wb:
-        ws.protection.sheet = True  # without a password: it keeps formulas from being typed over
-        for row in ws.iter_rows():
-            for c in row:
-                assert len(str(c.value)) < 8192, f'{ws.title}!{c.coordinate}: longer than Excel takes'
+    workbook.noacg(wb, rows, HERE)
     order = ['Start here', 'Opening', 'Players', 'Line-ups', 'Commentators', 'League table', 'Score and clock', 'Goal', 'Penalty', 'Score by period', 'Player', 'Three stars', 'NoaCG']
-    wb._sheets = [wb[n] for n in order]
-    wb.active = 0
-    return wb
-
-
-def worked_out(wb, name, folder):
-    """The workbook saved with its formulas worked out by LibreOffice."""
-    raw, done = pathlib.Path(folder) / name, pathlib.Path(folder) / 'done'
-    wb.save(raw)
-    subprocess.run(['soffice', f'-env:UserInstallation=file://{folder}/profile', '--headless', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', str(done), str(raw)], check=True, capture_output=True)
-    return done / name
-
-
-def values(read):
-    return {row[0].value.split(':')[0]: ('' if row[1].value is None else row[1].value) for row in read['NoaCG'].iter_rows(min_row=2)}
+    return workbook.finish(wb, order)
 
 
 def check():
     """The failure cases of the spec: what the graphics read after each, and the words beside a wrong entry."""
-    import datetime
-    from openpyxl.cell.cell import MergedCell
-
-    def game(change=None, filled=True):
-        """What the graphics read, and the words said in red, once `change` has been typed."""
-        wb = build(filled)
-        for ref, value in (change or {}).items():
-            tab, at = ref.split('!')
-            assert not isinstance(wb[tab][at], MergedCell), ref
-            # Only cells to type in, but where a formula is broken on purpose.
-            assert not wb[tab][at].protection.locked or str(value).startswith('=1/0'), f'{ref} is locked'
-            wb[tab][at] = value
-            if isinstance(value, datetime.time):
-                wb[tab][at].number_format = 'h:mm'
-        with tempfile.TemporaryDirectory() as tmp:
-            path = worked_out(wb, 'check.xlsx', tmp)
-            assert path.stat().st_size < 1_000_000, 'larger than 1 MB'
-            read = load_workbook(path, data_only=True)
-        said = {f'{ws.title}!{c.coordinate}': c.value for ws in read for row in ws.iter_rows() for c in row if c.value and c.font.color and str(c.font.color.rgb).endswith('C00000')}
-        return values(read), said
-
-    def expect(what, got, want, usual=None):
-        """These values, and every other one as it was."""
-        for name, value in want.items():
-            assert value(got[name]) if callable(value) else got[name] == value, f'{what}: {name} is {got[name]!r}'
-        if usual:
-            moved = {n: got[n] for n in got if n not in want and got[n] != usual[n]}
-            assert not moved, f'{what}: changed too: {moved}'
-    broken = lambda v: str(v).startswith('#')
+    game = lambda change=None, filled=True: tried(build(filled), change)
     new, newp = G0 + len(EXAMPLE['goals']), E0 + len(EXAMPLE['penalties'])
 
     usual, said = game()
     assert not said and not any(broken(v) for v in usual.values()), (said, usual)
-    # The filled example is the kit's own sample.
-    sample = {f[0].split(':')[0]: f[2] for g in graphics_of_kit() for f in g['fields']}
-    plain = lambda text: '\n'.join('|'.join(c.strip() for c in line.split('|')) for line in str(text).split('\n')).strip()
-    for name, value in usual.items():
-        # Those two are on Score and clock, whose fields scorebug.mjs holds.
-        assert name in ('Period names', 'Power play words') or plain(value) == plain(sample[name]), f'the sample of {name} is {sample[name]!r}, the example {value!r}'
+    like_the_sample(usual, HERE, ('Period names', 'Power play words'))
 
-    # Rows that are not finished, or name a number nobody wears: nothing on any graphic moves.
+    # Rows that are not finished, or name a number nobody wears, hold what would use them. Nothing else moves.
+    of_goals = {n: broken for n in usual if n.startswith('Goal') and n != 'Goal word'}
+    of_penalties = {n: broken for n in usual if n.startswith('Penalty')}
+    held = {**of_goals, **of_penalties, 'Periods': broken, 'Team numbers': broken}
     rows = {
         'only a team': ({f'Goal!D{new}': 1, f'Penalty!D{newp}': 1}, 'Type the period'),
         'no scorer yet': ({f'Goal!B{new}': 3, f'Goal!C{new}': '41:00', f'Goal!D{new}': 1, f'Penalty!B{newp}': 3, f'Penalty!C{newp}': '41:00', f'Penalty!D{newp}': 1, f'Penalty!E{newp}': 9}, 'Type the'),
@@ -667,10 +488,17 @@ def check():
     }
     for what, (typed, words) in rows.items():
         got, said = game({**typed, 'Goal!I6': 9, 'Penalty!E6': 9})
-        expect(what, got, {}, usual)
+        expect(what, got, held, usual)
         for ref, word in zip((f'Goal!M{new}', f'Penalty!I{newp}'), words if isinstance(words, tuple) else (words, words)):
             assert word in said.pop(ref), (what, ref)
         assert not said, said
+
+    # The newest rows corrected to a wrong number: the ones before them do not come back on air.
+    got, said = game({f'Goal!E{new - 1}': 99, f'Penalty!E{newp - 1}': None, f'Penalty!F{newp - 1}': None})
+    expect('corrected', got, held, usual)
+    # A finished one chosen by hand still shows, whatever is typed under it.
+    got, said = game({f'Goal!D{new}': 1, 'Goal!I6': new - G0, f'Penalty!D{newp}': 1, 'Penalty!E6': newp - E0})
+    expect('chosen before a started one', got, {'Goals': broken, 'Periods': broken, 'Team numbers': broken}, usual)
 
     # A team gets another name, and nothing else changes.
     for name in ('Harbour City', 2):
@@ -744,8 +572,7 @@ def check():
     kept = {k for k, v in empty.items() if v}
     assert not said and not any(broken(v) for v in empty.values()), (said, empty)
     assert kept == {'Message', 'Colour 1', 'Colour 2', 'Period names', 'Power play words', 'Goal word', 'Player heading', 'Period title', 'Periods', 'Team numbers', 'Stars title', 'Stars', 'Table title', 'Table headings', 'Under commentator 1', 'Under commentator 2'}, kept
-    wb = build(True)
-    typed = {f'{tab}!{c.coordinate}': None for tab, *refs in NEXT_GAME for ref in refs for c in Tab.cells(wb[tab], ref) if not isinstance(c, MergedCell)}
+    typed = workbook.cleared(build(True), NEXT_GAME)
     own = {'Score by period!B14': 31, 'Score by period!C14': 'Face-offs won', 'Score by period!I14': 22}
     got, _ = game(own)
     assert got['Team numbers'].endswith('Face-offs won|31|22\n'), got['Team numbers']
@@ -758,12 +585,7 @@ def check():
     assert got['Stars'].split('\n')[0] == '17|New Name|Blue|' and not said, (got['Stars'], said)
 
 
-def save(wb, name):
-    with tempfile.TemporaryDirectory() as tmp:
-        shutil.copy(worked_out(wb, name, tmp), OUT / name)
-
-
 if __name__ == '__main__':
     check()
-    save(build(True), 'home-ice-sheet-example.xlsx')
-    save(build(False), 'home-ice-sheet-empty.xlsx')
+    workbook.save(build(True), OUT / 'home-ice-sheet-example.xlsx')
+    workbook.save(build(False), OUT / 'home-ice-sheet-empty.xlsx')
