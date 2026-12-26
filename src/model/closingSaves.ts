@@ -19,7 +19,8 @@ export const CLOSING_SAVES_KEY = 'spx-gfx-closing-saves';
 const VERSION = 1;
 
 type Rec = { id?: unknown } & Record<string, unknown>;
-interface Change { was: string[]; set: Record<string, unknown>; gone: string[] }
+/** `set`: the members that changed. `order`: every member's name, as the edited record has them. */
+interface Change { was: string[]; set: Record<string, unknown>; order: string[] }
 /** By list key, then by record id. */
 type Lists = Record<string, Record<string, Change>>;
 
@@ -54,7 +55,7 @@ export function keepClosing(name: string, key: string, bases: readonly (readonly
       const set: Record<string, unknown> = {};
       for (const [member, value] of Object.entries(record)) if (!sameStored(value, from[member])) set[member] = value;
       const was = byId.flatMap((base) => { const before = base.get(record.id); return before ? [digestOf(before)] : []; });
-      changes[record.id] = { was: [...new Set(was)], set, gone: Object.keys(from).filter((member) => !(member in record)) };
+      changes[record.id] = { was: [...new Set(was)], set, order: Object.keys(record) };
     }
     if (Object.keys(changes).length) localStorage.setItem(name, JSON.stringify({ v: VERSION, lists: { ...lists, [key]: changes } }));
   } catch {
@@ -72,9 +73,7 @@ export function withClosing(name: string, key: string, records: readonly unknown
       const change = changes[String(record.id)] as Change | undefined;
       if (!change?.was?.includes(digestOf(record))) return record;
       changed = true;
-      const after = { ...record, ...change.set };
-      for (const member of change.gone) delete after[member];
-      return after;
+      return Object.fromEntries(change.order.map((member) => [member, (member in change.set ? change.set : record)[member]]));
     });
     return changed ? next : null;
   } catch {

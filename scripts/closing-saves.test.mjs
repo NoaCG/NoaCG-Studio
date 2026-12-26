@@ -36,7 +36,7 @@ test('a record that has the edit, was changed since, or is gone is left alone', 
 
 test('a member that was removed is removed, and what did not change is not copied', () => {
   keepClosing(N, K, [[show('x', 1, { note: 'old' })]], [show('x', 2)]);
-  assert.deepEqual(withClosing(N, K, [show('x', 1, { note: 'old' })]), [show('x', 2)]);
+  assert.equal(JSON.stringify(withClosing(N, K, [show('x', 1, { note: 'old' })])), JSON.stringify([show('x', 2)]));
   assert.ok(!kept.get(N).includes('PICTURE'));
 });
 
