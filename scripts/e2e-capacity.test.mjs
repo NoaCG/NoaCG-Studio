@@ -10,7 +10,7 @@ import test from 'node:test';
 
 import { EXCEPTION_MAX_DAYS, HARD_SHARE, MAIN_RUNNERS, WARN_SHARE, applyOfflineStop, assess, capacityMinutes, checkCitations, exceptionFor, finalVerdict, growthAssessment, landedSince, ownerKinds, parseExceptions, repoView, specAssessment, stackAdditions, stacksIn, summarize } from './e2e-capacity.mjs';
 import { TIERS, assessTiers, landingDispatched, ledgerChanges, priceAdditions } from './growth-controls.mjs';
-import { CONFIGURED_SHARDS, SELECTED_SHARD_MINUTES } from './configured-shards.mjs';
+import { CONFIGURED_SHARDS, SELECTED_SHARDS, SELECTED_SHARD_MINUTES } from './configured-shards.mjs';
 import { OWNER_KIND } from './repair-wake.mjs';
 import CEILINGS from './growth-ceilings.json' with { type: 'json' };
 
@@ -323,14 +323,15 @@ test('land-2a: only an added spec file is new; a modified one, or one renamed fr
 // #2172: a change to the configured stack count adds no spec and no job, yet every stack a run
 // gains pays its setup on the backend tier. It is priced there and judged like an added spec.
 const E = CEILINGS.estimates;
-const side = (shards, quantum) => ({ shards, quantum });
+const side = (shards, quantum, selected = shards) => ({ shards, selected, quantum });
 const backendAt = (perLanding) => ({ ...CEILINGS.measurement, windowEnd: '2026-12-08', tiers: { ...CEILINGS.measurement.tiers, backend: { perLanding, perDay: 10, evidence: 'complete' } } });
 const judge = (items, perLanding) => assessTiers({ ceilings: CEILINGS, measurement: backendAt(perLanding), items, today: '2026-12-09', trustEvidence: true }).tiers.backend.status;
 const full = 0.97 * CEILINGS.tiers.backend.perLanding;
 const room = 0.4 * CEILINGS.tiers.backend.perLanding;
 
 test('#2172: the stack constants are read from configured-shards.mjs as the gate sees them', () => {
-  assert.deepEqual(stacksIn(readFileSync(new URL('./configured-shards.mjs', import.meta.url), 'utf8')), side(CONFIGURED_SHARDS, SELECTED_SHARD_MINUTES));
+  assert.deepEqual(stacksIn(readFileSync(new URL('./configured-shards.mjs', import.meta.url), 'utf8')), side(CONFIGURED_SHARDS, SELECTED_SHARD_MINUTES, SELECTED_SHARDS));
+  assert.deepEqual(stacksIn('export const CONFIGURED_SHARDS = 4;\nexport const SELECTED_SHARD_MINUTES = 10;'), side(4, 10), 'an older file has one count for both');
 });
 
 test('#2172: raising the stack count is priced, refused past the backend line and passes with room', () => {
@@ -343,7 +344,14 @@ test('#2172: raising the stack count is priced, refused past the backend line an
   const more = stackAdditions({ base: side(4, 10), head: side(6, 10), estimates: E });
   assert.ok(Math.abs(more[0].perLanding - E.backendStackSetupMinutes * 2 * (E.runsPerLanding.backend + E.prRunsPerLanding)) < 1e-9);
   assert.ok(Math.abs(more[0].perDay - E.backendStackSetupMinutes * 2 * E.scheduledRunsPerDay.backend) < 1e-9);
-  for (const items of [finer, more]) {
+  // Only the selection's count: every PR run pays, the full runs do not.
+  const selection = stackAdditions({ base: side(4, 10), head: side(4, 10, 6), estimates: E });
+  assert.ok(Math.abs(selection[0].perLanding - E.backendStackSetupMinutes * E.prRunsPerLanding * 2) < 1e-9);
+  assert.equal(selection[0].perDay, 0);
+  // Only the full run's count: the PR runs do not pay.
+  const fullOnly = stackAdditions({ base: side(4, 10, 6), head: side(6, 10, 6), estimates: E });
+  assert.ok(Math.abs(fullOnly[0].perLanding - E.backendStackSetupMinutes * E.runsPerLanding.backend * 2) < 1e-9);
+  for (const items of [finer, more, selection, fullOnly]) {
     assert.equal(judge(items, full), 'refuse');
     assert.equal(judge(items, room), 'ok');
   }
