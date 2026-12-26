@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dropSvg, intoProduction } from './_svg-import';
 import { settleDurableWrites } from './_durable';
+import { playFor } from './_clock';
 import { qrReader } from './_qr';
 import { installGraphicBody } from './_graphicBody';
 
@@ -722,6 +723,12 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       const size = () => score.evaluate((el) => getComputedStyle(el).fontSize);
       const drawn = await size();
       for (const target of [9, 10, 100]) {
+        // The operator types 99 for the third digit; the press that reaches it is the same +1.
+        if (target === 100) {
+          await page.getByTestId(`cue-field-${await fieldFor(air, 'Score 1')}`).fill('99');
+          await page.getByTestId('verb-update').click();
+          await expect(score).toHaveText('99');
+        }
         while (Number(await score.textContent()) < target) await page.getByTestId('cue-action-score1').click();
         await expect(score).toHaveText(String(target));
         expect(await size(), `${target} keeps the drawn size`).toBe(drawn);
@@ -878,7 +885,7 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       if (HELD.has(t.slug)) {
         await page.getByTestId('cue-action-hold').click();
         await expect(page.getByTestId('cue-action-hold'), 'Hold is greyed while held').toBeDisabled();
-        await page.waitForTimeout(9_500);
+        await playFor(page, 9_500);
         await expect(design, 'held past the eight-second hold').not.toHaveCSS('opacity', '0');
         await page.getByTestId('cue-action-dismiss').click();
         await expect(design).toHaveCSS('opacity', '0', { timeout: 5_000 });
@@ -892,7 +899,7 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       await expect(design).toHaveCSS('opacity', '0', { timeout: 5_000 });
       await expect(page.getByTestId('verb-out'), 'it cleared itself, so nothing is left to take out').toBeDisabled();
       // The next event: a new value and a take play it through its whole life (Event notification's
-      // row, N5): it is on air with the new words, still up five seconds in, and gone by the hold's
+      // row, N5): it is on air with the new words, still up six seconds in, and gone by the hold's
       // end, eight seconds after the entrance.
       const first = namedTexts(t.slug)[0];
       const firstId = await fieldFor(air, first);
@@ -900,9 +907,10 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       await page.getByTestId('verb-take').click();
       await expect(design).not.toHaveCSS('opacity', '0');
       await expect(air.locator(`[id="${firstId}"]`), 'the new event is the one on air').toContainText('Next');
-      await page.waitForTimeout(5_000);
+      await playFor(page, 6_000);
       await expect(design, 'it holds').not.toHaveCSS('opacity', '0');
-      await expect(design, 'and clears itself after the hold').toHaveCSS('opacity', '0', { timeout: 10_000 });
+      await playFor(page, 4_000);
+      await expect(design, 'and clears itself after the hold').toHaveCSS('opacity', '0', { timeout: 3_000 });
       break;
     }
     case 'rotation': {
@@ -1333,7 +1341,7 @@ function serveOgrafFiles(page: Page, origin: string, files: Record<string, strin
 // template still walked whole and checked on air exactly as before, so a batch shares one
 // browser page instead of one test per template. A batch holds what fits the 120 s ceiling.
 const BATCH = 5;
-// A score walk presses +1 up to 100, so three scoreboards fill a batch.
+// A score walk is the longest one, so three scoreboards fill a batch.
 const BATCH_OF: Record<string, number> = { score: 3 };
 const routeOf = (t: Template) => t.recipe ?? (t.contract ? `contract:${t.contract}` : pictureSlots(t.slug).length ? 'pictures' : 'plain');
 const batches: { label: string; items: Template[] }[] = [];
@@ -1346,6 +1354,8 @@ for (const route of [...new Set(templates.map(routeOf))]) {
 for (const { label, items } of batches) {
   test(`${label}: ${items.map((t) => t.name).join(', ')}: each template imports, keeps every named text, runs its controls and stays clean on air`, async ({ page, browser }) => {
     test.setTimeout(120_000);
+    // An alert's hold is played on the page's clock, not sat through.
+    if (label === 'alert') await page.clock.install();
     for (const t of items) await test.step(t.name, () => runTemplate(page, browser, t));
   });
 }
@@ -1386,6 +1396,7 @@ test('Live vote: an imported vote stays open until the operator closes it, and L
 test('Countdown: the last ten seconds pulse, zero flashes once, and Pause, Reset and reduced motion behave', async ({ page }) => {
   test.setTimeout(120_000);
   const t = templates.find((entry) => entry.slug === 'game-timer')!;
+  await page.clock.install();
   await importTemplate(page, t);
   const air = page.frameLocator('[data-testid="program-stage"] iframe');
   const motion = (name: string) => role(air, name).evaluate((el) => {
@@ -1398,7 +1409,8 @@ test('Countdown: the last ten seconds pulse, zero flashes once, and Pause, Reset
   await page.getByTestId('verb-take').click();
   await expect(role(air, 'warning')).not.toHaveClass(/imported-design-on/);
   expect((await motion('warning')).move).toBeNull();
-  await expect(role(air, 'warning')).toHaveClass(/imported-design-on/, { timeout: 6_000 });
+  await playFor(page, 3_000);
+  await expect(role(air, 'warning')).toHaveClass(/imported-design-on/, { timeout: 3_000 });
   await expect.poll(async () => (await motion('warning')).move).toBe('pulse');
   // It really moves: the opacity is seen below its rest within one beat.
   await expect.poll(async () => (await motion('warning')).opacity, { timeout: 2_000 }).toBeLessThan(0.9);
@@ -1410,7 +1422,8 @@ test('Countdown: the last ten seconds pulse, zero flashes once, and Pause, Reset
   await page.getByTestId('cue-action-start').click();
   await expect.poll(async () => (await motion('warning')).move).toBe('pulse');
   // Zero: the warning goes, Time up flashes once and then rests, readable.
-  await expect(role(air, 'expired')).toHaveClass(/imported-design-on/, { timeout: 15_000 });
+  await playFor(page, 10_000);
+  await expect(role(air, 'expired')).toHaveClass(/imported-design-on/, { timeout: 5_000 });
   await expect(role(air, 'warning')).not.toHaveClass(/imported-design-on/);
   expect((await motion('warning')).move).toBeNull();
   expect((await motion('expired')).move).toBe('flash');
@@ -1425,11 +1438,13 @@ test('Countdown: the last ten seconds pulse, zero flashes once, and Pause, Reset
   // look stays lit; zero lights Time up with nothing moving.
   await page.getByTestId('verb-out').click();
   await page.getByTestId('verb-take').click();
-  await expect.poll(async () => (await motion('warning')).move, { timeout: 6_000 }).toBe('pulse');
+  await playFor(page, 3_000);
+  await expect.poll(async () => (await motion('warning')).move, { timeout: 3_000 }).toBe('pulse');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(async () => motion('warning')).toMatchObject({ move: null, opacity: 1 });
   await expect(role(air, 'warning')).toHaveClass(/imported-design-on/);
-  await expect(role(air, 'expired')).toHaveClass(/imported-design-on/, { timeout: 15_000 });
+  await playFor(page, 10_000);
+  await expect(role(air, 'expired')).toHaveClass(/imported-design-on/, { timeout: 5_000 });
   expect(await motion('expired')).toMatchObject({ move: null, opacity: 1, scale: 1 });
 });
 
