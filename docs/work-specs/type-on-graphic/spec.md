@@ -207,7 +207,7 @@ as text, the trial of failure cases) is one file, `packs/workbook.py`, and movin
 - A number that stands twice in Players is found by nobody, on every tab.
 - A minute is digits, or 45+2. A minute mark after it is dropped, since the graphics write their own.
 - The player to show has a cell for each team, and exactly one is filled, so a change of team never passes through
-  somebody else. While both are filled the numbers beside the player hold too, so all change together.
+  somebody else. While both are filled the heading and the numbers beside the player hold too, so all change together.
 - Also held: a colour or kit that is not in the list; added minutes that are not a whole number; a kick that is neither
   goal nor miss or comes after an empty one; a match number with one side or without a name.
 - A second plain yellow for one player is asked about in words, and goes out as typed.

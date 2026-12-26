@@ -117,7 +117,7 @@ For the next match, empty the same file, so the graphics stay connected to it. S
 - **Score and numbers**: B14 to H19. Type the new title.
 - **Penalty shoot-out**: C4 to L5, and C7 to L8.
 - **Player**: both shirt numbers, and K7 to L11.
-- **Line-ups**: the numbers on the pitch, the coach, and the yes for fewer than eleven.
+- **Line-ups**: the numbers on the pitch, a line at a time without the names under them: E2 to I3, E5 to I6, E8 to I9, E11 to I12, E14 to I15 and G17. Then the coach in C19 and the yes in K6. Team 2: E22 to I23, E25 to I26, E28 to I29, E31 to I32, E34 to I35, G37, C39 and K26.
 - **Opening**: type the new kick-off time.
 - For new teams also **Players**: B4 to C29, and F4 to G29. Type over **Opening**.
 
@@ -130,7 +130,7 @@ Give the agent this file and the sheet. The rules for it:
 - Write only in the cells with a dashed edge, which are the ones that are not locked:
   - `Opening!B10`, `J10` (names of team 1 and 2), `E14`, `N14` short names, `E15`, `N15` colours, `E16`, `N16` kits, `H3` message, `H4` kick-off time, `H7` event.
   - `Players!B4:C29` and `F4:G29`.
-  - `Line-ups`, team 1: the goalkeeper in `G17`, then the lines from the back in rows 14, 11, 8, 5 and 2, columns `E` to `I`. `E` is the team's own left. Coach `C19`, `K6` yes for fewer than eleven. Team 2 stands 20 rows lower: `G37`, rows 34, 31, 28, 25 and 22, `C39`, `K26`.
+  - `Line-ups`, team 1: the goalkeeper in `G17`, then the lines from the back in rows 14, 11, 8, 5 and 2, columns `E` to `I`. `E` is the team's own left. Coach `C19`, `K6` yes for fewer than eleven. Team 2 stands 20 rows lower: `G37`, rows 34, 31, 28, 25 and 22, `C39`, `K26`. `B5` and `B18` are the words above the substitutes and the coach.
   - `Goal!B11:F30`, `I6` goal to show, `E6`, `E7`, `I7` words. `Card!B11:F30`, `F6`. `Substitution!B11:E30`, `F6`. `Added time!C2`, `D2`.
   - `Score and numbers!C2` title, rows 14 to 19: `B` and `H` the two values, `C` the name. `L5`, `L6` marks.
   - `Penalty shoot-out!C4:L5`, `C7:L8`, `B2` title.

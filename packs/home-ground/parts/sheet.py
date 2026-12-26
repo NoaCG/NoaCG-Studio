@@ -166,7 +166,7 @@ def build(filled):
         ('Empty this same file, so the graphics stay connected. Drag over the cells with a dashed edge and press Delete. Save before you type the new match:', 0),
         (f'Goal: B{G0} to F{GL}, and Goal to show. Card: B{G0} to F{AL}, and Card to show. Substitution: B{G0} to E{UL}, and the one to show. Added time: C2. Score and numbers: B{STAT0} to H{STAT0 + STATS - 1}, and type the new title.', 0),
         ('Penalty shoot-out: C4 to L5 and C7 to L8. Player: both numbers, and K7 to L11. Type the new kick-off time in Opening.', 0),
-        (f'Line-ups: the numbers on the pitch, the coach, and the yes for fewer than eleven. For new teams also Players: B{P0} to C{PL} and F{P0} to G{PL}, and type over Opening.', 0),
+        (f'Line-ups: the numbers on the pitch, a line at a time without the names under them: E2 to I3, E5 to I6, E8 to I9, E11 to I12, E14 to I15 and G17. Then the coach and the yes for fewer than eleven. Team 2 the same, from E22. For new teams also Players: B{P0} to C{PL} and F{P0} to G{PL}, and type over Opening.', 0),
         ('', 0), ('Good to know', 1),
         ('Red words say what to correct. Until then the graphics keep what they had.', 0),
         ('Do not change a number in Players once it stands in Goal, Card or Substitution.', 0),
@@ -176,7 +176,7 @@ def build(filled):
     ]
     for r, (words, big) in enumerate(text, 2):
         st.put(f'B{r}', words, None, INK, {0: 12, 1: 14, 2: 30}[big], 'left', BIG if big else TEXT, False, wrap=True)
-        st.tall({r: {0: 20 if len(words) < 150 else 38, 1: 28, 2: 54}[big] if words else 10})
+        st.tall({r: {0: 20 if len(words) < 150 else 38 if len(words) < 290 else 56, 1: 28, 2: 54}[big] if words else 10})
 
     # ---- Opening: the two kits, the circle and the names ----
     op = Tab(wb, 'Opening', [3, *[9] * 6, *[11] * 3, *[9] * 6, 3], 18, 26)
@@ -280,10 +280,10 @@ def build(filled):
         tab.menu(f'C{G0}:C{end}', team_list, why=team_why)
         tab.ws.freeze_panes = f'A{G0}'
 
-    def chooser(tab, one, label, ref, note, first):
+    def chooser(tab, one, label, ref, note, first, waits='IF(ISERROR(A7)," Until then the graphic waits.","")'):
         tab.note(label, f'{tab.ws.title} to show', 12, 'right'), tab.put(ref, None, CARD, **typed)
         tab.note(note, f'={one.told()}', 12)
-        tab.check(first, f'=IF(SUMPRODUCT(({CHECK[tab.ws.title]}{G0}:{CHECK[tab.ws.title]}{one.end}<>"")*1)>0,"Correct the red words below. Until then the graphic waits.","")')
+        tab.check(first, f'=IF(SUMPRODUCT(({CHECK[tab.ws.title]}{G0}:{CHECK[tab.ws.title]}{one.end}<>"")*1)>0,"Correct the red words below."&{waits},"")')
     ask = lambda r, side, steps, last_='""': f'IF(NOT({is_minute(f"B{r}")}),"Type the minute, such as 67 or 45+2",IF({side}="","Type the team, 1 or 2",' + ''.join(f'IF({test},{words},' for test, words in steps) + last_ + ')' * (len(steps) + 2)
     nobody = lambda ref: f'"Number "&{ref}&" is not in Players, or is there twice"'
 
@@ -303,7 +303,7 @@ def build(filled):
     for r, label, ref, usual in ((6, 'B6:D6', 'E6:F6', 'Goal!'), (7, 'B7:D7', 'E7:F7', 'Penalty')):
         go.note(label, 'Word on the goal moment' if r == 6 else 'Words for a penalty', 12, 'right'), go.put(ref, usual, CARD, **typed)
     go.note('G7:H7', 'Words for an own goal', 12, 'right'), go.put('I7:J7', 'Own goal', CARD, **typed)
-    chooser(go, goal, 'G6:H6', 'I6', 'J6:K6', 'B8:K8')
+    chooser(go, goal, 'G6:H6', 'I6', 'J6:K6', 'B8:K8', '" Until then "&IF(ISERROR(A7),"the goal, ","")&"the score and the scorers wait."')
     for c, words in zip('BCDEFGHIJ', ['Minute', team_head, 'Penalty or own goal', 'Scorer no.', 'Assist no.', 'Scorer', 'Assist', f'={S1}&""', f'={S2}&""']):
         go.note(f'{c}10', words, 12, 'left' if c in 'GH' else 'center')
     rows(go, GL, 'BCDEF', ex['goals'])
@@ -312,7 +312,7 @@ def build(filled):
         go.aside(f'O{r}', f'=IF({SIDE}{r}="","",{own})')          # the scorer's own team
         scorer, helper, new = player(f'O{r}', f'E{r}'), player(f'{SIDE}{r}', f'F{r}'), f'E{r}&""="Unknown"'
         go.put(f'G{r}', f'={scorer}', CARD, INK, 14, 'left'), go.put(f'H{r}', f'={helper}', CARD, INK, 14, 'left')
-        go.check(f'K{r}', f'=IF({KEY}{r}="","",' + ask(r, f'{SIDE}{r}', [(f'AND(D{r}<>"",NOT({one_of(f"D{r}", HOW)}))', '"Choose Penalty or Own goal, or leave it empty"'), (f'E{r}=""', '"Type the number of the scorer, or Unknown"'), (f'AND(NOT({new}),G{r}="")', nobody(f'E{r}')), (f'AND(F{r}<>"",H{r}="")', nobody(f'F{r}'))]) + ')')
+        go.check(f'K{r}', f'=IF({KEY}{r}="","",' + ask(r, f'{SIDE}{r}', [(f'AND(D{r}<>"",NOT({one_of(f"D{r}", HOW)}))', '"Choose Penalty or Own goal, or leave it empty"'), (f'E{r}=""', '"Type the number of the scorer, or Unknown"'), (f'AND(NOT({new}),G{r}="")', nobody(f'E{r}')), (f'AND(F{r}<>"",H{r}="")', nobody(f'F{r}')), (f'AND(F{r}<>"",F{r}&""=E{r}&"",D{r}="")', '"The scorer and the assist are the same number"')]) + ')')
         # The side of a finished goal. One that is not holds the score, and all that counts it.
         go.aside(f'{DONE}{r}', f'=IF({KEY}{r}="","",IF(K{r}="",{SIDE}{r},NA()))')
         go.aside(f'M{r}', f'={minute(f"B{r}")}'), go.aside(f'P{r}', f'=IF({new},"",E{r}&"")')
@@ -386,8 +386,8 @@ def build(filled):
     ad.put('B2:B3', '+', '14120F', '5EE57C', 40, face=BIG), ad.put('C2:C3', game('Board minutes'), '14120F', '5EE57C', 48, face=BIG, **typed)
     ad.put('D2:D3', 'Added time', CARD, size=24, **typed)
     AT['Added time words'] = "'Added time'!$D$2"
-    plus = 'SUBSTITUTE(C2&"","+","")'
-    ad.check('B4:F4', f'=IF(C2&""="","",IF(ISNUMBER(VALUE({plus})),IF(AND(VALUE({plus})>=0,VALUE({plus})<100,VALUE({plus})=INT(VALUE({plus}))),"","Type whole minutes, such as 4"),"Type whole minutes, such as 4"))')
+    plus = 'IF(LEFT(C2&"",1)="+",MID(C2&"",2,9),C2&"")'
+    ad.check('B4:F4', f'=IF(C2&""="","",IF(ISNUMBER(VALUE({plus})),IF(AND(ISERROR(FIND("+",{plus})),VALUE({plus})>=0,VALUE({plus})<100,VALUE({plus})=INT(VALUE({plus}))),"","Type whole minutes, such as 4"),"Type whole minutes, such as 4"))')
     ad.note('F2', 'Type the minutes on the board.', 12), ad.note('F3', 'The added time under the clock is a button in NoaCG.', 12)
 
     # ---- Score and numbers ----
@@ -538,7 +538,7 @@ def build(filled):
     rows_ += [('Scorers', '=' + '&'.join(f'Goal!T{r}' for r in range(G0, GL + 1))),
               ('Match numbers', f'=IF({N_}B{STAT0 - 1}<>"",NA(),' + '&'.join(f'IF({N_}B{r}&{N_}H{r}="","",{cell(f"{N_}C{r}")}&"|"&{cell(f"{N_}B{r}")}&"|"&{cell(f"{N_}H{r}")}&CHAR(10))' for r in range(STAT0, STAT0 + STATS)) + ')'),
               *((f'Kicks {t + 1}', f'=IF({O_}B9<>"",NA(),TRIM(' + '&'.join(f'IF({O_}{c}{r + t}="goal","X ",IF({O_}{c}{r + t}="miss","O ",""))' for r in (4, 7) for c in 'CDEFGHIJKL') + '))') for t in (0, 1)), ('Shoot-out title', read(AT['Shoot-out title'])),
-              ('Player heading', read(f'{P_}K3')),
+              ('Player heading', f'=IF({P_}B13<>"",NA(),{P_}K3&"")'),
               *((name, f'=IF({P_}B13<>"",NA(),{value})') for name, value in (('Player number', f'{P_}A8'), ('Player name', f'{P_}A12'), ('Player colour', f'IF({P_}A7="","",IF({one_of(f"IF({P_}A7=1,{C1},{C2})", COLOURS)},IF({P_}A7=1,{C1},IF({SAME},"Away ","")&{C2}),NA()))'), ('Player kit', f'IF({P_}A7="","",IF({one_of(f"{P_}A11", KITS)},{P_}A11,NA()))'))),
               ('Player numbers', f'=IF({P_}B13<>"",NA(),' + '&'.join(f'IF(OR({P_}K{r}="",{P_}L{r}=""),"",{cell(f"{P_}K{r}")}&"|"&{cell(f"{P_}L{r}")}&CHAR(10))' for r in range(7, 12)) + ')'),
               ('Table title', read(f'{L_}B2')), ('Table headings', '=' + '&", "&'.join(f'SUBSTITUTE({L_}{h[:2]},",","")' for h in heads)),
@@ -569,6 +569,7 @@ def check():
         ('nobody knows yet', ('70', 1, None, '?'), ('70', 1, '*', 'Red'), ('70', 1, '~', 18), ('Number ',) * 3),
         ('a wrong number', ('70', 1, None, 99), ('70', 1, 99, 'Red'), ('70', 1, 9, 99), ('Number 99',) * 3),
         ('a wrong assist', ('70', 1, None, 9, 99), ('70', 1, 4), ('70', 1, 9, 9), ('Number 99', 'Choose the card', 'The same number twice')),
+        ('one player twice', ('70', 1, None, 9, 9), ('70', 1, 4), ('70', 1, 9, 9), ('The scorer and the assist', 'Choose the card', 'The same number twice')),
         ('another word', ('70', 1, 'OG', 9), ('70', 1, 4, 'Blue'), ('70', 1, 9), ('Choose Penalty or Own goal', 'Choose the card', 'Type both')),
         ('no minute', ('x', 1, None, 9), ('45+', 1, 4, 'Red'), (None, 1, 7, 18), ('Type the minute',) * 3),
         ('a time', (datetime.time(12, 5), 1, None, 9), ('12:05', 1, 4, 'Red'), ('4+5+1', 1, 7, 18), ('Type the minute',) * 3),
@@ -591,6 +592,7 @@ def check():
     # An older card that is wrong holds only itself; an older goal holds the score after it.
     got, said = game({f'Card!D{G0}': 99, f'Goal!E{G0}': 99, f'Substitution!D{G0}': 99})
     expect('an older one', got, of_goals, usual)
+    assert 'graphic waits' not in said['Card!B7'] + said['Substitution!B7'] and 'the goal, the score' in said['Goal!B8'], said
     # Chosen by hand: shown, whatever is started under it.
     got, said = game({'Goal!I6': 1, 'Card!F6': 1, 'Substitution!F6': 1, **row('Goal', new, '70', 1), **row('Card', newc, '70', 1), **row('Substitution', news, '70', 1)})
     expect('chosen', got, {'Goal scorer': 'Daniel Okoro', 'Goal minute': '18', 'Goals today': '1', 'Goal assist': 'Kofi Adu', 'Goal score 1': '1', 'Goal score 2': '0', 'Card player': 'Emil Sand', 'On player': 'Rafael Pinto', 'Scorers': broken, **{n: broken for n in totals}})
@@ -644,8 +646,8 @@ def check():
     for change, names, where in (
         ({'Penalty shoot-out!G4': 'yes'}, ('Kicks 1', 'Kicks 2'), 'Penalty shoot-out!B9'), ({'Penalty shoot-out!D4': None}, ('Kicks 1', 'Kicks 2'), 'Penalty shoot-out!B9'), ({'Penalty shoot-out!C8': 'goal'}, ('Kicks 1', 'Kicks 2'), 'Penalty shoot-out!B9'),
         ({f'Score and numbers!B{STAT0}': None}, ('Match numbers',), f'Score and numbers!B{STAT0 - 1}'), ({f'Score and numbers!C{STAT0}': None}, ('Match numbers',), f'Score and numbers!B{STAT0 - 1}'),
-        ({'Added time!C2': 'x'}, ('Board minutes',), 'Added time!B4'), ({'Added time!C2': 2.5}, ('Board minutes',), 'Added time!B4'),
-        *((c, ('Player number', 'Player name', 'Player colour', 'Player kit', 'Player numbers'), 'Player!B13') for c in ({'Player!G12': 7}, {'Player!C12': 99}, {'Player!C12': '*'}, {'Player!C12': None, 'Player!G12': '?'})),
+        *(({'Added time!C2': v}, ('Board minutes',), 'Added time!B4') for v in ('x', '3+1', '4+', '++3')), ({'Added time!C2': 2.5}, ('Board minutes',), 'Added time!B4'),
+        *((c, ('Player heading', 'Player number', 'Player name', 'Player colour', 'Player kit', 'Player numbers'), 'Player!B13') for c in ({'Player!G12': 7}, {'Player!G12': 10, 'Player!K3': 'Top scorer'}, {'Player!C12': 99}, {'Player!C12': '*'}, {'Player!C12': None, 'Player!G12': '?'})),
     ):
         got, said = game(change)
         expect(change, got, {n: broken for n in names}, usual)

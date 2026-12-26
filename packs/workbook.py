@@ -76,7 +76,7 @@ class Shown:
         return f'IFERROR({self.read(col, form)},"…")'
 
     def told(self):
-        return f'IF({self.show}="","Empty shows the newest",IF(COUNTIF({self.keys},{self.show})=0,"There are only "&MAX({self.keys})&", so the newest shows","Shows that one until you empty this"))'
+        return f'IF({self.show}="","Empty shows the newest",IF(COUNTIF({self.keys},{self.show})=0,"There are only "&MAX({self.keys})&", so the newest shows",IF(ISERROR({self.at(self.sure)}),"That one waits for its red words","Shows that one until you empty this")))'
 
 
 class Tab:
