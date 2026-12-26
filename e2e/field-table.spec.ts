@@ -292,6 +292,34 @@ test('the cue editor: a ranking orders itself, holds still while a row is typed,
   await expect(box('Points, row 2')).toHaveValue('21');
   await list.getByLabel('Remove row 2').click();
   await expect.poll(teams).toEqual(['Cy', '']);
+
+  // A name typed after the wins keeps its spaces, and wins emptied and typed later count again.
+  await box('Won, row 1').fill('2');
+  await box('Points, row 1').fill('6');
+  await box('Won, row 2').click();
+  await box('Won, row 1').fill('3');
+  await expect(box('Points, row 1')).toHaveValue('9');
+  await box('Team, row 1').press('End');
+  await page.keyboard.type(' de Wit');
+  await expect(box('Team, row 1')).toHaveValue('Cy de Wit');
+  await box('Won, row 1').fill('');
+  await expect(box('Points, row 1')).toHaveValue('0');
+  await box('Won, row 2').click();
+  await box('Won, row 1').click();
+  await page.keyboard.type('4');
+  await expect(box('Points, row 1')).toHaveValue('12');
+
+  // The choice holds also where the browser has no room left to keep it.
+  await expect(auto).toBeChecked();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await auto.click();
+  await expect(auto).not.toBeChecked();
+  await auto.click();
+  await expect(auto).toBeChecked();
 });
 
 test('the cue editor: an emptied number stays empty, and airs empty with Update', async ({ page }) => {

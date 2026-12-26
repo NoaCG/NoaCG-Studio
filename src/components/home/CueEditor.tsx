@@ -20,7 +20,7 @@ import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClock
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
-import { countdownField } from '../../templates/shared/clock';
+import { countdownField, zoneField } from '../../templates/shared/clock';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
 import { fillList, graphicListFormat, listFormatFor, numberCells, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
@@ -1951,7 +1951,7 @@ export default function CueEditor({
           if (was !== undefined && columns) clearedCues.cleared(editingCue.id, { [d.key]: was });
         }}
         // An empty clock field would set the clock on air, so it takes its old number back.
-        onEmpty={clocks.includes(d.key) || d.key === countdownField(poolGraphic.template.js) ? undefined : () => editDraft({ values: { [d.key]: '' } })}
+        onEmpty={clocks.includes(d.key) || [countdownField, zoneField].some((of) => d.key === of(poolGraphic.template.js)) ? undefined : () => editDraft({ values: { [d.key]: '' } })}
         order={columns && orderRuleOf(poolGraphic.template.html, d.key, columns)}
         orderKey={`${editingCue.id}:${d.key}`}
         overflow={overflowSet.has(d.key)}

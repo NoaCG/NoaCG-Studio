@@ -44,11 +44,16 @@ reads it:
   where it is, and a line says where it will go. It moves when the operator leaves the row, and Update
   sends the ordered list. Moving a row by hand switches the checkbox off and says so.
 - Counted columns move by what changed: a win adds three points to what stands there, so points taken
-  from a team stay taken and points typed by hand stay typed.
+  from a team stay taken and points typed by hand stay typed. Emptied wins take their points along;
+  wins filled in beside points that were given without them count nothing. The text of a row cannot
+  tell a bonus point from points given alone, so wins emptied and typed again on a later visit leave a
+  row with a bonus point to the operator, and so does a second column filled in beside given points.
 - Rows equal in every key keep the order they stand in. An empty value or a word such as DNF goes last.
   Headings ("# Group A") part the list, and each part has its own order.
 - A list that arrives in another order (a fill, a sample, another device) is taken as set by hand: the
   checkbox stands empty and one press orders it.
+- The checkbox is kept in this browser, for all its tabs. An operator on another device sees it only by
+  the order: while the rows still stand in the rule's order, an edit there orders them (#4524).
 - A list filled from a sheet or another system comes in the order the source gives; the checkbox is not
   shown there. A row past what the graphic draws leaves the picture and stays in the boxes below it.
 - The list is one value, so of two people changing one table the last Update stands, as today.

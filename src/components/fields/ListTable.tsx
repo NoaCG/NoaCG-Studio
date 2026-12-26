@@ -6,7 +6,7 @@
 // same list. The table itself holds still while a row is filled in, and moves the row when its
 // operator leaves it.
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { listEdits } from '../../control/listTable';
 import { pageLocal } from '../../model/practicePage';
 import { counted, movedRow, ordered, orderOf, sortedBy, type OrderRule } from '../../control/listOrder';
@@ -24,7 +24,9 @@ interface Held {
 
 /** The lists whose order someone fixed by hand on this device, by `orderKey`. */
 const FIXED = 'noacg-fixed-order:';
+const unstored = new Set<string>(); // for this tab, where the browser stores nothing or is full
 const isFixed = (key: string) => {
+  if (unstored.has(key)) return true;
   try {
     return pageLocal().getItem(FIXED + key) !== null;
   } catch {
@@ -32,12 +34,24 @@ const isFixed = (key: string) => {
   }
 };
 const setFixed = (key: string, fixed: boolean) => {
+  unstored.delete(key);
   try {
     if (fixed) pageLocal().setItem(FIXED + key, '1');
     else pageLocal().removeItem(FIXED + key);
   } catch {
-    // A browser that stores nothing still orders; it forgets the choice on a reload.
+    if (fixed) unstored.add(key);
   }
+  for (const heard of hearing) heard();
+};
+// Every table of one list follows one choice, in another tab of this browser too.
+const hearing = new Set<() => void>();
+const hear = (heard: () => void) => {
+  hearing.add(heard);
+  window.addEventListener('storage', heard);
+  return () => {
+    hearing.delete(heard);
+    window.removeEventListener('storage', heard);
+  };
 };
 
 /** Rows emptied at the end are gone, as `listEdits` leaves them. */
@@ -62,7 +76,7 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
   const [kept, setHeld] = useState<Held | null>(null);
   const held = kept?.sent === value ? kept : null;
   // A list that stands in another order was put so by hand, here or on another device.
-  const [fixed, setFixedHere] = useState(() => isFixed(orderKey));
+  const fixed = useSyncExternalStore(hear, () => isFixed(orderKey));
   // Edited while it stood so: it does not begin to order itself when a value happens to bring it in line.
   const [asIs, setAsIs] = useState(false);
   const auto = !!order && !fixed && !asIs && ordered(value, columns, order) === value;
@@ -101,7 +115,6 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
   };
   const fix = (now: boolean) => {
     setFixed(orderKey, now);
-    setFixedHere(now);
   };
   /** An edit of the whole list; one that sets an order by hand fixes it. */
   const change = (next: string, byHand = false) => {
@@ -133,7 +146,7 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
     }
     const before = again?.before ?? drawnValue;
     const top = again ? 'low' : 'high';
-    const after = sortedBy(before, columns, column, top);
+    const after = sortedBy(before, columns, column, top, order);
     setSorted({ column, top, before, after, fixed: again ? again.fixed : fixed });
     change(after, true);
   };
@@ -168,9 +181,11 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
         // Whose row it is: its first cell that no rule writes. Two of one name cannot be told apart.
         const own = columns.findIndex((column) => ![order?.place ?? '', ...Object.keys(order?.count ?? {})].some((other) => other.trim().toLowerCase() === column.toLowerCase()));
         const name = (cells: string[] | undefined) => (cells?.[Math.max(0, own)] ?? '').trim();
-        const was = name(edits.rows(before.current)[Number(row)]);
+        const old = edits.rows(before.current).map(name);
         const names = edits.rows(value).map(name);
-        const to = was === '' && !before.current.split('\n')[Number(row)] ? names.length : was !== '' && names.indexOf(was) === names.lastIndexOf(was) ? names.indexOf(was) : -1;
+        const was = old[Number(row)] ?? '';
+        const one = [old, names].every((list) => list.indexOf(was) === list.lastIndexOf(was));
+        const to = was === '' && !before.current.split('\n')[Number(row)] ? names.length : was !== '' && one ? names.indexOf(was) : -1;
         if (to < 0) box.blur();
         else if (to !== Number(row)) setGoTo({ row: to, cell });
       }

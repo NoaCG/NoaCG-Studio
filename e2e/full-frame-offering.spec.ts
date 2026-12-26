@@ -322,27 +322,32 @@ async function readAlpha(probe: Page, png: Buffer): Promise<{ shown: number; sol
 // ends on an empty picture - with every motion a design offers, and whatever colours it is given:
 // most palettes' panel colours are see-through. Read from the alpha of each pixel, because a
 // box that measures as full-frame can still be 6% see-through. 720p frames keep it quick;
-// every cover is sized in proportion to the frame, so the geometry is the same.
+// every cover is sized in proportion to the frame, so the geometry is the same. A square frame has
+// the longest diagonal for its width, so each design covers one too, with its first motion.
 test('every transition starts empty, covers every pixel, and ends empty', async ({ page, context }) => {
   const docs = await page.evaluate(async () => {
     const [{ CATALOG }, { composeDocument }] = await Promise.all([
       __noacgImport('/src/templates/catalog.ts'),
       __noacgImport('/src/preview/composeDocument.ts'),
     ]);
-    return (CATALOG.transition ?? []).flatMap((variant) => variant.animationPresets.map((presetId) => ({
-      name: `${variant.id} ${presetId}`,
+    const row = (variant: (typeof CATALOG.transition)[number], presetId: string, width: number) => ({
+      name: `${variant.id} ${presetId} ${width}x720`,
+      width,
       html: composeDocument(variant.create({
-        resolution: { width: 1280, height: 720, label: '720p' },
+        resolution: { width, height: 720, label: '720p' },
         animation: { presetId },
       })),
-    })));
+    });
+    // The wide frames first, then the square ones, so that the page changes size once.
+    return [1280, 720].flatMap((width) => (CATALOG.transition ?? []).flatMap((variant) =>
+      variant.animationPresets.slice(0, width === 720 ? 1 : undefined).map((presetId) => row(variant, presetId, width))));
   });
-  expect(docs.length).toBeGreaterThan(18);
+  expect(docs.length).toBeGreaterThan(36);
 
   const probe = await context.newPage();
-  await probe.setViewportSize({ width: 1280, height: 720 });
   const faults: string[] = [];
-  for (const { name, html } of docs) {
+  for (const { name, width, html } of docs) {
+    await probe.setViewportSize({ width, height: 720 });
     await probe.setContent(html, { waitUntil: 'load' });
     // See-through colours, and a root that is always shown: a first frame hidden by the root's
     // own opacity would pass here and still pop on at the Take.
@@ -353,7 +358,8 @@ test('every transition starts empty, covers every pixel, and ends empty', async 
       .transition { opacity: 1 !important; }
       .transition * { will-change: auto !important; }` });
     await disarmClearTimer(probe);
-    for (const phase of ['first', 'cover', 'cover with a gradient typed as the colour', 'last'] as const) {
+    const phases = ['first', 'cover', 'cover with a gradient typed as the colour', 'last'] as const;
+    for (const phase of width === 720 ? (['cover'] as const) : phases) {
       await probe.evaluate((phase) => {
         const colours = document.documentElement.style;
         if (phase === 'last') colours.removeProperty('--panel-bg');

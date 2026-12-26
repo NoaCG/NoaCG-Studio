@@ -44,7 +44,7 @@ test('low wins for times; a gap counts from the best time, and a row without a t
   const columns = ['Pos', 'Driver', 'Time'];
   const laps = rule({ by: [{ column: 'Time', top: 'low', gaps: true }], place: 'Pos' }, columns);
   assert.equal(ordered('1 | Ada | DNF\n2 | Bo | +0.4\n3 | Cy | 1:02.3\n4 | Di | +0.4\n5 | Ed |', columns, laps),
-    '1 | Cy | 1:02.3\n2 | Bo | +0.4\n2 | Di | +0.4\n | Ada | DNF\n | Ed | ');
+    '1 | Cy | 1:02.3\n2 | Bo | +0.4\n2 | Di | +0.4\n | Ada | DNF\n | Ed |');
 });
 
 test('golf: under par first, and the rule says what a word is worth', () => {
@@ -128,4 +128,49 @@ test('the rule is read from the field\'s own element, in either quotes', () => {
   assert.deepEqual(orderRuleOf(`<div data-order="${by.replaceAll('"', '&quot;')}" hidden id='f2'>`, 'f2', LEAGUE), expected);
   assert.equal(orderRuleOf(`<div id="f1" data-order='${by}'></div><div id="f2"></div>`, 'f2', LEAGUE), null);
   assert.equal(orderRuleOf('<div id="f2">data-order</div>', 'f2', LEAGUE), null);
+});
+
+test('a counted cell leaves the others as typed, also a space at the end of a word', () => {
+  assert.equal(counted('Bo | 2 | 0 | 0 | 0 | 0 | 6', 'Bo  | 3 | 0 | 0 | 0 | 0 | 6', LEAGUE, league), 'Bo  | 3 | 0 | 0 | 0 | 0 | 9');
+  assert.equal(counted('Bo | 2', 'Bo von | 3', LEAGUE, league), 'Bo von | 3 |  |  |  |  | 9');
+  const notes = ['Team', 'Won', 'Note', 'Points'];
+  assert.equal(counted('Bo | 2 | two ', 'Bo | 3 | two ', notes, rule({ by: [{ column: 'Points', top: 'high' }], count: { Points: { Won: 3 } } }, notes)), 'Bo | 3 | two  | 9');
+});
+
+test('a word declared for a dash has its value in a sum too', () => {
+  const golf = ['Name', 'Out', 'In'];
+  const total = rule({ by: [{ sum: { Out: 1, In: 1 }, top: 'low', words: { '-': 0 } }] }, golf);
+  assert.deepEqual(names(ordered('A | 1 | 1\nB | - | -\nC | |', golf, total)), ['B', 'A', 'C']);
+});
+
+test('emptied wins take their points along, and the next ones count from there', () => {
+  const none = counted('Bo | 2 | | | | | 6', 'Bo | | | | | | 6', LEAGUE, league);
+  assert.equal(none.split('|')[6].trim(), '0');
+  assert.equal(counted(none, none.replace('Bo |', 'Bo | 4'), LEAGUE, league).split('|')[6].trim(), '12');
+  for (const empty of ['', '-', '–']) assert.equal(counted(`A | ${empty} | ${empty} | | | | 0`, `A | 1 | ${empty} | | | | 0`, LEAGUE, league).split('|')[6].trim(), '3');
+  // Points given without the wins behind them are not counted twice as the wins are filled in.
+  assert.equal(counted('A | | | | | | 40', 'A | 13 | | | | | 40', LEAGUE, league).split('|')[6].trim(), '40');
+});
+
+test('a heading press reads gaps and words as the rule does', () => {
+  const race = ['Name', 'Time'];
+  const gaps = rule({ by: [{ column: 'Time', top: 'low', gaps: true }] }, race);
+  assert.deepEqual(names(sortedBy('B | +1.2\nLead | 1:02.3\nA | +0.4', race, 1, 'low', gaps)), ['Lead', 'A', 'B']);
+  assert.deepEqual(names(sortedBy('B | +1.2\nLead | 1:02.3\nA | +0.4', race, 1, 'high', gaps)), ['B', 'A', 'Lead']);
+});
+
+test('a rule is read from an element alone, however its attributes are written', () => {
+  const text = (top) => JSON.stringify({ by: [{ column: 'B', top }] });
+  const top = (html) => orderRuleOf(html, 'f2', ['A', 'B'])?.by[0].top;
+  const live = `<div id="f2" data-order='${text('low')}'></div>`;
+  for (const other of [`<!-- <div id="f2" data-order='${text('high')}'></div> -->`, `<script>var t = '<div id="f2" data-order=x>';</script>`, `<p title="x id='f2' " data-order='${text('high')}'></p>`, '<!-- a > b -->', '<style>a<b{}</style>', '1 < 2']) assert.equal(top(other + live), 'low', other);
+  assert.equal(top(`<div class=list id=f2 hidden data-order='${text('high')}'>`), 'high');
+  assert.equal(top(`<div id="f2" data-order="${text('high').replaceAll('"', '&#34;')}">`), 'high');
+  assert.equal(top(`<div id="f2" data-order="${text('high').replaceAll('"', '&#x22;')}">`), 'high');
+  assert.equal(top(`<!-- <div id="f2" data-order='${text('high')}'>`), undefined);
+  for (const hostile of ['<!--', '<a ', '<a x="', "<a x='<a ", '<script>', '<a x=y ', '<', '<a b ']) {
+    const from = performance.now();
+    orderRuleOf(`${hostile.repeat(20_000)}data-order`, 'f2', ['A']);
+    assert.ok(performance.now() - from < 1000, `slow on ${hostile}`);
+  }
 });

@@ -27,6 +27,7 @@ import { actOn } from './act.js';
 import { isRecord, readAction } from './action.js';
 import type { PlayoutAdapter } from './adapters/casparcg.js';
 import { answerHttp, answerMidi, answerOsc } from './cueAnswers.js';
+import type { ObsAdapter } from './adapters/obs.js';
 import type { VmixAdapter } from './adapters/vmix.js';
 import { VmixDeadline, VmixPublicationUncertain } from './vmixMedia.js';
 import {
@@ -54,6 +55,7 @@ import { noacgUrl } from '../config.js';
 import { HttpCueSender } from './httpCue.js';
 import { Companion } from './companion.js';
 import { CompanionError, readCompanionLook, readCompanionPage, readCompanionPress } from './companionRequest.js';
+import { ObsSceneSending } from './obsScene.js';
 import { MidiSender } from './midi.js';
 import { MidiError } from './midiMessage.js';
 import { midiDriverPresent } from './midiWorker.js';
@@ -225,6 +227,8 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   const http = options.http ?? new HttpCueSender(options.allowPublicOsc === true, {}, cueBucket);
   // Building the sender starts nothing: the first MIDI request does (./midi.ts).
   const midi = options.midi !== undefined ? options.midi : midiDriverPresent() ? new MidiSender(undefined, cueBucket) : null;
+  const obs = byId.get('obs') as ObsAdapter | undefined;
+  const obsScene = obs && new ObsSceneSending(obs, cueBucket);
   const companion = options.companion ?? new Companion(options.allowPublicOsc === true, cueBucket);
   /** Remember a server the page connected to, and answer the list. A config folder that cannot be
    *  written costs the memory, never the connection. */
@@ -303,7 +307,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : []), ...(options.dataFiles ? ['data-file' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : []), ...(options.dataFiles ? ['data-file' as const] : []), ...(obsScene ? ['obs-scenes' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );
@@ -473,6 +477,15 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
         const adapter = byId.get(target.adapter)!;
         const at = targetLabel(target);
         const asked = { memory, adapter, target, at, log };
+
+        // THE SCENE IN OBS, for a cue made for it, and what the cue can name (docs/work-specs/obs-scene-cues).
+        // Only this route changes a scene: `/act` cannot. The page asks for the list every three
+        // seconds, so it is not logged.
+        if (url === '/obs/scenes' || url === '/obs/scene') {
+          if (target.adapter !== 'obs' || !obsScene) throw new UsageError('A scene is in OBS.');
+          send(200, url === '/obs/scenes' ? await obsScene.scenes(target) : await obsScene.change(target, body, log), true);
+          return;
+        }
 
         // THE STUDIO'S SETUP FOR A SERVER (0.8.0, owner decision 2026-10-01: "In the Bridge, per
         // server"): its channels, the NoaCG output's slot and the New media channel, kept on that
