@@ -4,6 +4,7 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 
 ## Playout and Bridge
 
+- Scenes in OBS: With NoaCG Bridge 0.19 or newer, a cue can change the scene in OBS, with a stinger or another transition you have there.
 - OGraf server cues: With NoaCG Bridge 0.16 or newer, run graphics on an OGraf server from the rundown.
 - Starter files in Excel: Connect data can now download a graphic's rows as an Excel file, ready to fill in and link.
 - A ready sheet: Data template gives the same table for Excel or Google Sheets, and Connect data finds every value by its name.

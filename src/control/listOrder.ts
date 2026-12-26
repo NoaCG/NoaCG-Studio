@@ -59,17 +59,46 @@ export function readOrderRule(text: string | null | undefined, columns: readonly
   return { by, count: count as OrderRule['count'], place: raw.place as string | undefined };
 }
 
+const CHARS: Record<string, string> = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
+const decoded = (text: string) =>
+  text.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(quot|apos|amp|lt|gt));/gi, (all, ten, hex, name) => {
+    if (name) return CHARS[name.toLowerCase()];
+    const code = ten ? Number(ten) : parseInt(hex, 16);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+  });
+
+/** The attributes of each element of an HTML text, in turn. What stands in a comment, or as text in a
+ *  script or a style, is no element. */
+function* elementsOf(html: string): Generator<Record<string, string>> {
+  const tag = /<([a-z][\w-]*)((?:\s+[^\s"'=<>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/iy;
+  const lower = html.toLowerCase();
+  for (let i = html.indexOf('<'); i >= 0; i = html.indexOf('<', i)) {
+    if (html.startsWith('<!--', i)) {
+      i = html.indexOf('-->', i + 4);
+      if (i < 0) return;
+      continue;
+    }
+    tag.lastIndex = i;
+    const found = tag.exec(html);
+    if (!found) {
+      i += 1;
+      continue;
+    }
+    const attributes: Record<string, string> = {};
+    for (const [, name, double, single, bare] of found[2].matchAll(/([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) attributes[name.toLowerCase()] ??= decoded(double ?? single ?? bare ?? '');
+    yield attributes;
+    i = tag.lastIndex;
+    const name = found[1].toLowerCase();
+    if (!['script', 'style', 'textarea', 'title', 'template'].includes(name)) continue;
+    i = lower.indexOf(`</${name}`, i);
+    if (i < 0) return;
+  }
+}
+
 /** The rule a graphic declares for one of its list fields, read from the text of its HTML. */
 export function orderRuleOf(html: string, field: string, columns: readonly string[]): OrderRule | null {
   if (!html.includes('data-order')) return null;
-  for (const [, attributes] of html.matchAll(/<[a-z][\w-]*((?:\s+[^\s"'=<>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*\/?>/gi)) {
-    if (!attributes.includes('data-order')) continue;
-    const read = (name: string) => {
-      const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(attributes);
-      return (found?.[1] ?? found?.[2])?.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
-    };
-    if (read('id') === field) return readOrderRule(read('data-order'), columns);
-  }
+  for (const attributes of elementsOf(html)) if (attributes.id === field) return readOrderRule(attributes['data-order'], columns);
   return null;
 }
 
@@ -94,11 +123,17 @@ const cellsOf = (line: string, columns: number): string[] => {
 };
 
 const written = (line: string, columns: number, col: number, text: string): string => {
-  const cells = cellsOf(line, columns);
-  if ((cells[col] ?? '') === text) return line;
-  while (cells.length <= col) cells.push('');
-  cells[col] = text;
-  return cells.join(' | ');
+  if ((cellsOf(line, columns)[col] ?? '') === text) return line;
+  // The other cells stay as typed, a space at the end of a word included.
+  const parts = line.split('|');
+  const cells = parts.length > columns ? [...parts.slice(0, columns - 1), parts.slice(columns - 1).join('|')] : parts;
+  while (cells.length <= col) {
+    const last = cells.length - 1;
+    cells[last] = last > 0 && cells[last].trim() === '' ? '  ' : `${cells[last]} `;
+    cells.push('');
+  }
+  cells[col] = `${col > 0 ? ' ' : ''}${text}${col < cells.length - 1 ? ' ' : ''}`;
+  return cells.join('|');
 };
 
 const isHeading = (line: string) => /^\s*#/.test(line);
@@ -145,14 +180,18 @@ function summed(row: readonly string[], columns: readonly string[], parts: Recor
   let any = false;
   for (const [name, weight] of Object.entries(parts)) {
     const text = (row[at(columns, name)] ?? '').trim();
-    if (text === '') continue;
     const value = read(text);
+    if (value === null && isBlank(text)) continue;
     if (value === null) return null;
     sum += value * weight;
     any = true;
   }
   return any ? Number(sum.toFixed(6)) : null;
 }
+
+const isBlank = (text: string) => /^\s*[-\u2013\u2014]?\s*$/.test(text);
+/** Whether every column of a sum is empty, or has a dash for none. */
+const nothing = (row: readonly string[], columns: readonly string[], parts: Record<string, number>) => Object.keys(parts).every((name) => isBlank(row[at(columns, name)] ?? ''));
 
 /** Better first, nothing last; 0 when they are equal. */
 const compare = (a: number | null, b: number | null, top: 'high' | 'low'): number =>
@@ -197,7 +236,9 @@ export function ordered(value: string, columns: readonly string[], rule: OrderRu
 
 /** One row after an edit, its counted columns moved by what the edit changed: a win typed as 11 where
  *  10 stood adds three points to what stands there. So points taken from a team stay taken, and
- *  points typed by hand stay as typed. `was` is the row before the edit; `typed` says which of its
+ *  points typed by hand stay as typed. No wins is none: emptied, they take their points along, and the
+ *  first ones count from nought. Points that stand beside empty columns were given by hand, and are not
+ *  counted again when the columns are filled in. `was` is the row before the edit; `typed` says which of its
  *  columns were typed in since, whatever stands there now. */
 export function counted(was: string, now: string, columns: readonly string[], rule: OrderRule, typed: (column: number) => boolean = () => false): string {
   let row = now;
@@ -207,22 +248,24 @@ export function counted(was: string, now: string, columns: readonly string[], ru
     const col = at(columns, name);
     const stood = before[col] ?? '';
     if (typed(col) || (after[col] ?? '') !== stood) continue;
-    const from = summed(before, columns, parts, valueOf);
-    const to = summed(after, columns, parts, valueOf);
+    const from = nothing(before, columns, parts) ? 0 : summed(before, columns, parts, valueOf);
+    const to = nothing(after, columns, parts) ? 0 : summed(after, columns, parts, valueOf);
     if (to === null || to === from) continue;
     const old = valueOf(stood);
     if (stood === '') row = written(row, columns.length, col, String(to));
-    else if (old !== null && from !== null) row = written(row, columns.length, col, String(Number((old + to - from).toFixed(6))));
+    else if (old !== null && from !== null && !(old > 0 && nothing(before, columns, parts))) row = written(row, columns.length, col, String(Number((old + to - from).toFixed(6))));
   }
   return row;
 }
 
-/** The list by one column, as a press on its heading asks: numbers and times best first, words A to Z. */
-export function sortedBy(value: string, columns: readonly string[], column: number, top: 'high' | 'low'): string {
+/** The list by one column, as a press on its heading asks: numbers and times best first, words A to Z.
+ *  Gaps and words are read as the graphic's rule for the column says. */
+export function sortedBy(value: string, columns: readonly string[], column: number, top: 'high' | 'low', rule?: OrderRule | null): string {
+  const key = rule?.by.find((one) => one.column !== undefined && at(columns, one.column) === column);
   const lines = linesOf(value);
   return parted(lines, columns.length, (rows) => {
     const texts = rows.map((row) => row[column] ?? '');
-    const values = texts.map((text) => valueOf(text, texts));
+    const values = key ? worth(rows, columns, key) : texts.map((text) => valueOf(text, texts));
     const words = values.every((v) => v === null);
     return rows.map((_, i) => i).sort((a, b) => {
       if (!words) return compare(values[a], values[b], top) || a - b;

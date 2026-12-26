@@ -15,7 +15,12 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
-## Unreleased
+## 0.19.0 - 2026-12-26
+
+A cue in the rundown can now change the scene in OBS on this computer, with a stinger or another
+transition you already have in OBS. Add it with + Add, OBS scene change. Set a stinger's file and cut
+point in OBS first. Only such a cue changes a scene. OBS keeps its own transition for the changes you
+make there, and a Take is refused while OBS is still changing scenes. Tried on OBS 32.2.2.
 
 The Bridge window now also says that vMix and OBS on this computer connect by themselves. Before, it
 only told you to enter the address of a CasparCG server.

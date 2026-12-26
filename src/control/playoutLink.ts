@@ -88,6 +88,8 @@ import {
   type VmixPlayerSlot,
   type VmixStateReply,
   type ObsInfo,
+  type ObsScenesWire,
+  type ObsSceneWire,
   type ObsSetupState,
   type ObsSlot,
   type ObsSlotState,
@@ -546,9 +548,11 @@ interface BridgeReply {
   /** `/companion/look` and `/companion/page`. */
   look?: CompanionLookWire;
   companionPage?: CompanionPageWire;
+  /** `/obs/scenes`. */
+  obsScenes?: ObsScenesWire;
   /** `/companion/press`: where the press went; `/osc`: where the datagram went (and its size); `/midi`: which output took the message; `/http`: where the request went and the
    *  device's status. `repeat`: this answer repeats an earlier send. */
-  sent?: { to: string; bytes?: number; status?: number };
+  sent?: { to: string; bytes?: number; status?: number; already?: true };
   repeat?: true;
   /** An OGraf server's graphic (`/graphic`), places (`/state`) and step (`/act`). */
   manifest?: unknown;
@@ -582,7 +586,7 @@ const bridgePayloadFields = {
   copied: true, listed: true, file: true, bytes: true,
   obs: true, scene: true, onProgram: true, onPreview: true,
   manifest: true, places: true, step: true, ended: true,
-  look: true, companionPage: true,
+  look: true, companionPage: true, obsScenes: true,
 } satisfies Record<BridgePayloadField, true>;
 const knownPayloadFields = Object.keys(bridgePayloadFields) as BridgePayloadField[];
 
@@ -1306,13 +1310,13 @@ export const OSC_TIMEOUT_MS = 2000;
  *  datagram left the Bridge's computer, never that a device acted on it; `uncertain` that the page
  *  stopped waiting after the request may have reached the Bridge. Nothing here ever resends. */
 export type OscSendResult =
-  | { state: 'sent'; to: string; repeat: boolean }
+  | { state: 'sent'; to: string; repeat: boolean; already?: true }
   | { state: 'refused' | 'uncertain' | 'no-bridge'; detail: string };
 
 /** Why a Bridge without this kind of cue cannot send it. MIDI is also missing where a current
  *  Bridge has no MIDI driver for its system, so it does not say "too old". */
-type CueSendKind = 'osc' | 'http' | 'midi' | 'companion';
-const sendName = (kind: CueSendKind) => (kind === 'companion' ? 'Companion' : kind.toUpperCase());
+type CueSendKind = 'osc' | 'http' | 'midi' | 'companion' | 'obs-scenes';
+const sendName = (kind: CueSendKind) => (kind === 'companion' ? 'Companion' : kind === 'obs-scenes' ? 'OBS scene change' : kind.toUpperCase());
 const cannotSend = (kind: CueSendKind) =>
   `This NoaCG Bridge ${kind === 'midi' ? 'cannot send MIDI' : `is too old to send ${sendName(kind)}`} cues. Download the current NoaCG Bridge.`;
 
@@ -1440,13 +1444,37 @@ async function sendCue(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'
     if (call.http === 401) return { state: 'no-bridge', detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
     const body = call.body;
     if (call.bodyKind !== 'object') return uncertain;
-    if (body.ok === true && body.sent && typeof body.sent.to === 'string') return { state: 'sent', to: body.sent.to, repeat: body.repeat === true };
+    if (body.ok === true && body.sent && typeof body.sent.to === 'string') return { state: 'sent', to: body.sent.to, repeat: body.repeat === true, ...(body.sent.already ? { already: true } : {}) };
     const detail = body.error?.detail;
     if (body.ok === false && typeof detail === 'string' && detail) return { state: body.error?.code === 'uncertain' ? 'uncertain' : 'refused', detail };
     return uncertain;
   } finally {
     answered();
   }
+}
+
+/** OBS on the Bridge's computer: the Bridge finds its port itself. */
+const obsTarget = { adapter: 'obs' } as const;
+
+/** How long the page waits for `/obs/scene`. The Bridge gives up within 6 s (cli/src/playout/adapters/obsLogic.ts). */
+export const OBS_SCENE_TIMEOUT_MS = 7000;
+
+/** ONE SCENE CHANGE IN OBS THROUGH THE PAIRED BRIDGE, for a cue made for it. `sent`: OBS took it. */
+export const changeObsScene = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: ObsSceneWire): Promise<OscSendResult> =>
+  sendCue(settings, 'obs-scenes', '/obs/scene', { target: obsTarget, ...request }, OBS_SCENE_TIMEOUT_MS);
+
+/** The scenes and transitions OBS has now, or why they cannot be read. */
+export async function readObsScenes(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<{ found: ObsScenesWire } | { detail: string }> {
+  const bridge = await oscBridgeState(settings, 'obs-scenes');
+  if (!bridge.ready) return { detail: bridge.detail };
+  const call = await callBridge(settings.agentUrl, '/obs/scenes', { target: obsTarget }, OBS_SCENE_TIMEOUT_MS, settings.agentToken);
+  if ('http' in call) {
+    if (call.http === 401) return { detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const found = call.bodyKind === 'object' && call.body.ok === true ? call.body.obsScenes : undefined;
+    if (found && Array.isArray(found.scenes) && Array.isArray(found.transitions)) return { found };
+    if (call.body?.error?.detail) return { detail: call.body.error.detail };
+  }
+  return { detail: 'OBS could not be read.' };
 }
 
 /** The MIDI outputs of the Bridge's computer, or why they cannot be read. Asking also starts the
@@ -2096,8 +2124,6 @@ export async function actVmixMedia(
 // asks only whether OBS answers (/status, or /connect on a press, which also clears the Bridge's
 // "kicked" latch), what a scene holds (/state), and sends Put on air and Take off (/act). Nothing
 // here sends an /act by itself, and an /act with no clear answer is never sent again.
-
-const obsTarget = { adapter: 'obs' } as const;
 
 export interface ObsConnection {
   /** The paired Bridge has the OBS adapter. False: nothing about OBS is offered. */
