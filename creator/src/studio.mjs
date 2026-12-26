@@ -59,6 +59,28 @@ export function moved(rundown, from, to) {
   return { ...rundown, cues };
 }
 
+/** The rundown after a graphic got another name. A cue that had the graphic's name gets the new one too,
+ *  unless another cue has it. */
+export function renamed(rundown, from, to) {
+  const same = (label) => label === from && !rundown.cues.some((cue) => cue.label === to || (cue.label === from && cue.graphic !== from));
+  const said = (label) => (same(label) ? to : label);
+  return {
+    ...rundown,
+    cues: rundown.cues.map((cue) => (cue.graphic === from ? { ...cue, graphic: to, ...(cue.label && { label: said(cue.label) }) } : cue)),
+    ...(rundown.folders && { folders: rundown.folders.map((one) => ({ ...one, ...(one.cues && { cues: one.cues.map(said) }) })) }),
+    ...(rundown.pins && { pins: rundown.pins.map((pin) => ({ ...pin, ...(pin.cue && { cue: said(pin.cue) }) })) }),
+    ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).map(([title, one]) => [title === from ? to : title, one])) }),
+  };
+}
+
+/** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
+ *  name. One that nobody can read stays as it is, and "Add to Studio" says so. */
+export async function follow(project, change) {
+  const rundown = await readRundown(project).catch(() => null);
+  const next = rundown && change(rundown);
+  if (next && !isDeepStrictEqual(next, rundown)) await writeRundown(project, next);
+}
+
 /** The rundown for a part of the graphics: without the cues of the others, which go to another production.
  *  @param {string[]} apart the titles of the others */
 export function besides(rundown, apart = []) {

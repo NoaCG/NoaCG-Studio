@@ -12,6 +12,8 @@ import { Workbench } from '../src/workbench.mjs';
 /** One that stands still is told by its name, not only by the end of the whole run. */
 const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
 const PAGE = '<html><head><script>window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
+/** What the page of a graphic is called, or its folder. */
+const titleOf = (name) => { try { return /<title>([^<]*)/.exec(read(name, 'index.html'))[1]; } catch { return name; } };
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' };
 let root; let project; let bench; let checked;
 /** Creators that a test leaves running on purpose. */
@@ -38,7 +40,7 @@ const make = (options) => new Workbench({
   },
   addTypeface: async () => { throw new Error('The typeface could not be added. No network'); },
   // The preview servers belong to the window's own test.
-  stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html' })); }, async close() {} }),
+  stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: titleOf(name) })); }, async close() {} }),
   connect: (start) => AgentSession.start({
     ...start, mcpServers: [], stopLimit: 500,
     start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
@@ -418,6 +420,27 @@ test('a graphic is renamed, colored and removed by hand, and undo brings all of 
   await bench.undo();
   await bench.undo();
   assert.equal(read('strap', 'index.html'), page);
+});
+
+test('the order of the cues follows a graphic that is renamed or removed, in the same step of undo', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE.replace('<head>', '<head><title>Strap</title>'));
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  const [reporter, strap] = bench.graphics.map(({ title }) => title);
+  const file = path.join(project, 'rundown.json');
+  const cues = () => JSON.parse(fs.readFileSync(file, 'utf8')).cues.map(({ graphic }) => graphic);
+  const was = JSON.stringify({ cues: [{ graphic: strap, label: strap }, { graphic: reporter, label: reporter }] });
+  fs.writeFileSync(file, was);
+  await bench.renameGraphic('strap', 'Host');
+  assert.deepEqual(cues(), ['Host', reporter]);
+  await bench.removeGraphic('strap');
+  assert.deepEqual(cues(), [reporter]);
+  await bench.undo();
+  await bench.undo();
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+  fs.writeFileSync(file, 'not a list');
+  await bench.removeGraphic('strap');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'not a list');
 });
 
 test('one of three versions is kept under the name they share, as one step of undo', async () => {

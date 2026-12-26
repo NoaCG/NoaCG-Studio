@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { besides, ADDED, CHANGED, moved, readRundown, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
+import { besides, ADDED, CHANGED, moved, readRundown, renamed, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
 
 let root; let project; let asked; let answers;
 const page = (...fields) => `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: 'x', DataFields: fields.map((field) => ({ field, ftype: 'textfield', title: field })) })};</script>`;
@@ -207,6 +207,12 @@ test('a part of the graphics goes without the cues, folders and pins of the othe
   assert.deepEqual(besides(run, ['Clock']), { ...run, cues: [run.cues[0], run.cues[2]], pins: [{ folder: 'Guests' }] });
   assert.equal(besides(run), run);
   assert.equal(besides(null, ['Clock']), null);
+});
+
+test('the arrangement follows a graphic that gets another name', () => {
+  const run = { cues: [{ graphic: 'Strap', label: 'Strap' }, { graphic: 'Strap', label: 'Guest' }, { graphic: 'Clock', label: 'Clock' }], folders: [{ name: 'Guests', cues: ['Strap', 'Guest'] }], pins: [{ cue: 'Strap' }, { folder: 'Guests' }], bindings: { Strap: { f0: 'a' } } };
+  assert.deepEqual(renamed(run, 'Strap', 'Host'), { cues: [{ graphic: 'Host', label: 'Host' }, { graphic: 'Host', label: 'Guest' }, run.cues[2]], folders: [{ name: 'Guests', cues: ['Host', 'Guest'] }], pins: [{ cue: 'Host' }, { folder: 'Guests' }], bindings: { Host: { f0: 'a' } } });
+  assert.deepEqual(renamed(run, 'Strap', 'Guest').cues.map(({ graphic, label }) => [graphic, label]), [['Guest', 'Strap'], ['Guest', 'Guest'], ['Clock', 'Clock']], 'two cues never get one name');
 });
 
 test('the arrangement: none, a plain list, a broken file, and a cue moved', async () => {

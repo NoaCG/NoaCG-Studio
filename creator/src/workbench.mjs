@@ -11,6 +11,7 @@ import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typ
 import { writeWhole } from './history.mjs';
 import { Own } from './own.mjs';
 import { Projects } from './projects.mjs';
+import { besides, follow, renamed } from './studio.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
 import { versionsOf } from './versions.mjs';
@@ -608,7 +609,17 @@ export class Workbench {
 
   renameGraphic(graphic, name) {
     if (!name.trim()) return;
-    return this.#edit(graphic, `Name: ${name.trim()}`, (folder) => setName(folder, this.#entry(graphic), name.trim()));
+    return this.#edit(graphic, `Name: ${name.trim()}`, async (folder, { project }) => {
+      const [title] = this.#titlesOnlyOf([graphic]);
+      await setName(folder, this.#entry(graphic), name.trim());
+      if (title) await follow(project.folder, (rundown) => renamed(rundown, title, name.trim()));
+    });
+  }
+
+  /** The names of these graphics that no other graphic has. */
+  #titlesOnlyOf(names) {
+    const others = this.graphics.filter((one) => !names.includes(one.name)).map(({ title }) => title);
+    return this.graphics.filter((one) => names.includes(one.name) && !others.includes(one.title)).map(({ title }) => title);
   }
 
   /** Undo brings it back. */
@@ -619,6 +630,7 @@ export class Workbench {
       const folder = this.#folder(graphic);
       if (graphic === '.') throw new Error('This graphic is the whole project. Take the project off the list instead.');
       const { title = graphic } = this.graphics.find((one) => one.name === graphic);
+      const titles = this.#titlesOnlyOf([graphic]);
       // Its preview holds the folder open.
       await stage.follow(this.graphics.map((one) => one.name).filter((name) => name !== graphic));
       try {
@@ -626,6 +638,7 @@ export class Workbench {
         const { step } = await history.turn({ label: `Remove ${title}`, by: 'person' }, async () => {
           await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 });
           await this.own.forget(project.folder, graphic);
+          await follow(project.folder, (rundown) => besides(rundown, titles));
         });
         await this.own.recorded(step, was, history.steps);
       } finally { await this.#follow(open); }
@@ -648,6 +661,7 @@ export class Workbench {
       if (!set) throw new Error('There is nothing to choose from any more.');
       const { base, number, all } = set;
       const { title } = this.graphics.find((one) => one.name === graphic);
+      const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));
       // Their previews hold the folders open.
       await stage.follow(this.graphics.map((one) => one.name).filter((name) => !all.includes(name)));
       const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
@@ -655,6 +669,7 @@ export class Workbench {
         const was = this.project.sheets;
         const { step } = await history.turn({ label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
           for (const name of all) if (name !== graphic) { await remove(name); await this.own.forget(project.folder, name); }
+          await follow(project.folder, (rundown) => besides(rundown, titles));
           if (graphic === base) return;
           // Copied: Windows refuses to rename a folder while any program still looks into it.
           await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
