@@ -196,7 +196,7 @@ export function tuneRows({ rows, lists, read, keep, show: tell, parts, replay }:
   const motionRows = (at: number, state: TuneState): Node[] => {
     const pieces = parts(at);
     // Every piece has to be able to show it, or half of the graphic would move and half not.
-    const units = pieces.filter((p) => p.unit && p.opacity > 0);
+    const units = pieces.filter((p) => p.unit && p.opacity > 0 && !p.shared && !p.built);
     const can = (needs: string) => needs === 'none' || (needs === 'text' ? pieces.some((p) => p.text > 0 && p.clip) : units.every((p) => p[needs as 'move' | 'clip' | 'blur']));
     const made: Node[] = [];
     for (const phase of ['in', 'out'] as const) {

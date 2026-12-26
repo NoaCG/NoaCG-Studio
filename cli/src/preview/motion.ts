@@ -8,7 +8,8 @@
 //   - THE GRAPHIC ENDS WHERE IT DID. Only a track that lands on the element's own rest (no
 //     offset, full size, not clipped) is replaced. A bar that grows to 42 %, a dimmed line, a
 //     part the entrance holds back: those tracks stay, so the pose after the entrance is the same
-//     whatever is picked, and a long name fits as it did.
+//     whatever is picked, and a long name fits as it did. Where the stylesheet itself says something
+//     else (drawn at no width, placed with a transform), the value the old track landed on is held.
 //   - THE PARTS KEEP THEIR ORDER. A part that came in on its own, at its own moment, still does,
 //     with the picked motion. Loops, clock starts and measured motion stay as they are.
 //   - NOTHING IS PROMISED THAT CANNOT BE KEPT. A part placed by a CSS transform is not moved, one
@@ -31,13 +32,15 @@ interface Step {
   layers: Record<string, Tracks>;
   loops?: Record<string, Record<string, unknown>>;
   calls?: Array<{ time: number }>;
-  dynamics?: Array<{ time?: number }>;
+  dynamics?: Array<{ time?: number; target?: string }>;
   [key: string]: unknown;
 }
 interface Data {
   root: string;
   speed: number;
   steps: Step[];
+  /** Not in the file: its runtime is from before a Play cleared what the exit had left (exit-rest-v1). */
+  leaves?: boolean;
   machine?: { groups?: Array<{ defaultPath?: string[]; states?: Array<{ timeline?: { layers?: Record<string, Tracks> } }>; transitions?: Array<{ from?: string; to?: string; trigger?: string; event?: string; style?: string; after?: number }> }> };
 }
 
@@ -50,10 +53,21 @@ export interface MotionPart {
   text: number;
   /** Its opacity at rest, from the stylesheet. */
   opacity: number;
-  /** Free to be moved, clipped, blurred: the stylesheet does none of that to it already. */
+  /** Free to be moved, clipped, blurred: neither the stylesheet nor a builder of the graphic's
+   *  does that to it, and a clip would cut nothing off that sticks out of it. */
   move: boolean;
   clip: boolean;
   blur: boolean;
+  /** Other names the data uses for this same element. */
+  also?: string[];
+  /** Named together with other elements elsewhere in the data: its motion is not its own to change. */
+  shared?: boolean;
+  /** A builder of the graphic's own works on it. */
+  built?: boolean;
+  /** Names the steps and states between the entrance and the exit use for it, or for it and others. */
+  later?: string[];
+  /** The root only, which is among the parts for what its stylesheet does to it: it draws something itself. */
+  paints?: boolean;
 }
 
 interface Half { duration: number; ease: string; away: Record<string, Value> }
@@ -122,6 +136,9 @@ function atRest(prop: string, value: Value): boolean {
 /** The end of a track that is the shown one: where an entrance lands, where an exit leaves from. */
 const shownKey = (keys: Key[], phase: Phase): Key => (phase === 'in' ? keys[keys.length - 1] : keys[0]);
 
+/** Is that property the motion's to change on this part? Not where the stylesheet or a builder sets it. */
+const mayChange = (part: MotionPart, prop: string): boolean => (part.shared ? false : MOVES.test(prop) ? part.move : prop === 'clipPath' ? part.clip : prop === 'filter' ? part.blur : true);
+
 /** Is this track part of the coming or going, so that another motion may take its place? */
 function isTravel(step: Step, selector: string, prop: string, phase: Phase): boolean {
   const keys = step.layers[selector][prop];
@@ -142,7 +159,7 @@ function readData(js: string): Data | null {
   try {
     const data = JSON.parse(js.slice(start, closing(masked, start) + 1)) as Data;
     const whole = typeof data.root === 'string' && Array.isArray(data.steps) && data.steps.every((s) => s && typeof s.duration === 'number' && s.layers && typeof s.layers === 'object');
-    return whole ? data : null;
+    return whole ? { ...data, leaves: !js.includes('exit-rest-v1') } : null;
   } catch {
     return null;
   }
@@ -288,7 +305,7 @@ const can = (part: MotionPart, needs: Motion['needs']) => needs === 'none' || ne
 
 /** The motions every piece of this graphic can show, for one half. */
 export function offered(parts: MotionPart[], phase: Phase): string[] {
-  const units = parts.filter((p) => p.unit && p.opacity > 0);
+  const units = parts.filter((p) => p.unit && p.opacity > 0 && !p.shared && !p.built);
   if (!units.length) return [];
   return MOTIONS.filter((m) => m[phase] && units.every((p) => can(p, m.needs)) && (m.needs !== 'text' || parts.some((p) => p.text && p.clip))).map((m) => m.id);
 }
@@ -321,20 +338,59 @@ function rewrite(data: Data, phase: Phase, motionId: string | undefined, easeId:
   // only takes one it already took out, since it may not be on screen.
   const middle = data.steps.slice(1, -1);
   const revealed = new Set(middle.flatMap((s) => (s.reveals as string[] | undefined) ?? []));
-  const cued = new Set([...middle.flatMap((s) => [...Object.keys(s.layers), ...((s.hides as string[] | undefined) ?? [])]), ...(data.machine?.groups ?? []).flatMap((g) => (g.states ?? []).flatMap((s) => Object.keys(s.timeline?.layers ?? {})))]);
+  const shows = (layers: Record<string, Tracks> | undefined) => Object.keys(layers ?? {}).filter((name) => layers![name].opacity);
+  const cued = new Set([...middle.flatMap((s) => [...shows(s.layers), ...((s.hides as string[] | undefined) ?? [])]), ...(data.machine?.groups ?? []).flatMap((g) => (g.states ?? []).flatMap((s) => shows(s.timeline?.layers)))]);
 
-  const made: Array<{ selector: string; tracks: Tracks }> = [];
+  // What the steps before the exit leave off its rest: an exit that moved it would jump first.
+  const before = [...data.steps.slice(0, -1), ...(data.machine?.groups ?? []).flatMap((g) => (g.states ?? []).flatMap((s) => (s.timeline ? [s.timeline] : [])))];
+  const moved = (names: string[]) => before.flatMap((s) => names.flatMap((n) => Object.entries(s.layers?.[n] ?? {}).filter(([prop, keys]) => prop !== 'opacity' && keys.length && !atRest(prop, keys[keys.length - 1].value)).map(([prop]) => prop)));
+  const entered = (names: string[]) => names.flatMap((n) => (data.steps[0].loops?.[n]?.opacity ? [] : (data.steps[0].layers[n]?.opacity ?? []))).at(-1)?.value;
+  const length = () => {
+    const keys = Object.values(step.layers).flatMap((tracks) => Object.values(tracks).flat());
+    return Math.max(0, ...[...keys, ...(step.calls ?? []), ...(step.dynamics ?? [])].map((k) => k.time ?? 0));
+  };
+  // Settled time after the last key is part of the step: a card that clears itself counts on it.
+  const settled = Math.max(0, step.duration - length());
+
+  const made: Array<{ names: string[]; tracks: Tracks; held: Array<[string, string]> }> = [];
+  /** Something is seen that no part brings or takes: the root goes on fading for it. */
+  let alone = false;
   const texts = parts.filter((p) => p.text > 0 && p.clip).length;
   let typedUntil = 0;
   for (const part of parts) {
-    const old = step.layers[part.selector] ?? {};
-    const travel = Object.keys(old).filter((prop) => isTravel(step, part.selector, prop, phase));
-    const stays = Object.keys(old).filter((prop) => !travel.includes(prop) && !isReset(step, part.selector, prop));
+    if (part.selector === data.root || part.shared) {
+      alone ||= !!part.paints || part.unit;
+      continue;
+    }
+    const names = [part.selector, ...(part.also ?? [])];
+    const old: Tracks = {};
+    const travel: string[] = [];
+    const stays: string[] = [];
+    const held: Array<[string, string]> = [];
+    for (const name of names) {
+      for (const [prop, keys] of Object.entries(step.layers[name] ?? {})) {
+        if (isTravel(step, name, prop, phase)) {
+          old[prop] = keys;
+          travel.push(prop);
+          // Taken away, the part would fall back to what its stylesheet says: keep where it landed.
+          if (phase === 'in' && !mayChange(part, prop)) held.push([name, prop]);
+        } else if (phase === 'out' || !isReset(data, part, name, prop)) stays.push(prop);
+      }
+    }
+    // A builder may set its opacity: it stays the builder's, unless the data fades it too.
+    if (part.built && !travel.includes('opacity')) {
+      alone ||= part.unit;
+      continue;
+    }
+    const known = [...names, ...(part.later ?? [])];
     const typed = motion.needs === 'text' && part.text > 0 && part.clip && !stays.includes('clipPath');
     if (!part.unit && !travel.length && !typed) continue; // It comes and goes with the piece it is in.
-    if (revealed.has(part.selector) && phase === 'in') continue;
-    if (!travel.length && phase === 'out' && (cued.has(part.selector) || revealed.has(part.selector))) continue;
-    const shown = travel.includes('opacity') ? Number(shownKey(old.opacity, phase).value) : part.opacity;
+    if (known.some((n) => revealed.has(n)) && phase === 'in') continue;
+    if (!travel.length && phase === 'out' && known.some((n) => cued.has(n) || revealed.has(n))) {
+      alone = true;
+      continue;
+    }
+    const shown = travel.includes('opacity') ? Number(shownKey(old.opacity, phase).value) : phase === 'out' ? Number(entered(names) ?? part.opacity) : part.opacity;
     // Held back, or see-through by its own stylesheet: not this step's to show.
     if (stays.includes('opacity') || !(shown > 0)) continue;
     let start = travel.length ? Math.min(...travel.map((prop) => old[prop][0].time)) : 0;
@@ -354,7 +410,7 @@ function rewrite(data: Data, phase: Phase, motionId: string | undefined, easeId:
       track('clipPath', 'inset(-50% 100% -50% -5%)', 'inset(-50% -3% -50% -5%)', `steps(${letters})`, seconds);
     } else {
       const curve = (prop: string) => (ease ? easeFor(prop, ease, phase) : half.ease.startsWith('back') && !MOVES.test(prop) ? 'power2.out' : half.ease);
-      const free = can(part, motion.needs) && !stays.some((p) => p in half.away || (motion.needs === 'move' && MOVES.test(p)));
+      const free = can(part, motion.needs) && ![...stays, ...(phase === 'out' ? moved(known) : [])].some((p) => p in half.away || (motion.needs === 'move' && MOVES.test(p)));
       if (free) {
         for (const [prop, away] of Object.entries(half.away)) {
           // A part inside a moving piece adds a shorter way of its own to the piece's.
@@ -364,39 +420,76 @@ function rewrite(data: Data, phase: Phase, motionId: string | undefined, easeId:
       }
       if (!tracks.clipPath) track('opacity', 0, shown, curve('opacity'), half.duration);
     }
-    made.push({ selector: part.selector, tracks: { ...Object.fromEntries(stays.filter((p) => !(p in tracks)).map((p) => [p, old[p]])), ...tracks } });
+    // A clip shows the element as its stylesheet has it: one the old entrance left dimmer stays so.
+    if (tracks.clipPath && phase === 'in' && shown !== part.opacity) tracks.opacity = tracks.clipPath.map((key) => ({ ...key, value: shown }));
+    made.push({ names, tracks, held });
   }
   if (!made.length) return null;
-  // The pieces carry the motion now, so the root brings none of its own.
-  for (const prop of Object.keys(step.layers[data.root] ?? {})) if (isTravel(step, data.root, prop, phase)) delete step.layers[data.root][prop];
-  if (step.layers[data.root] && !Object.keys(step.layers[data.root]).length) delete step.layers[data.root];
-  for (const { selector, tracks } of made) step.layers[selector] = tracks;
-  let end = 0;
-  for (const tracks of Object.values(step.layers)) for (const keys of Object.values(tracks)) for (const key of keys) end = Math.max(end, key.time);
-  for (const call of step.calls ?? []) end = Math.max(end, call.time);
-  for (const move of step.dynamics ?? []) end = Math.max(end, move.time ?? 0);
-  step.duration = round(end);
-  step.ease = ease ? (ease[phase] as string) : half.ease;
+  const clear = (selector: string) => {
+    if (step.layers[selector] && !Object.keys(step.layers[selector]).length) delete step.layers[selector];
+  };
+  // The pieces carry the motion now, so the root brings none of its own, or only a fade.
+  const root = step.layers[data.root] ?? {};
+  const rootPart = parts.find((p) => p.selector === data.root);
+  const went = Object.keys(root).filter((prop) => isTravel(step, data.root, prop, phase));
+  const fade: Key[] = [];
+  if (alone && went.length && (went.includes('opacity') || !root.opacity)) {
+    const shown = went.includes('opacity') ? shownKey(root.opacity, phase).value : 1;
+    const start = Math.min(...went.map((prop) => root[prop][0].time));
+    fade.push({ time: round(start), value: phase === 'in' ? 0 : shown }, { time: round(start + half.duration), value: phase === 'in' ? shown : 0, ease: phase === 'in' ? 'sine.out' : 'sine.in' });
+  }
+  for (const prop of went) {
+    if (phase === 'in' && rootPart && !mayChange(rootPart, prop)) root[prop] = [{ time: 0, value: root[prop][root[prop].length - 1].value }];
+    else delete root[prop];
+  }
+  if (fade.length) root.opacity = fade;
+  clear(data.root);
+  for (const { names, tracks, held } of made) {
+    for (const name of names) {
+      for (const [prop, keys] of Object.entries(step.layers[name] ?? {})) {
+        if (held.some(([n, p]) => n === name && p === prop)) step.layers[name][prop] = [{ time: 0, value: keys[keys.length - 1].value }];
+        else if (isTravel(step, name, prop, phase) || (phase === 'in' && isReset(data, parts.find((p) => p.selector === names[0])!, name, prop))) delete step.layers[name][prop];
+      }
+      clear(name);
+    }
+    step.layers[names[0]] = { ...step.layers[names[0]], ...tracks };
+  }
+  step.duration = round(length() + settled);
+  // `step.ease` stays: every track made here names its own, and the ones kept may lean on it.
   return step;
 }
 
-/** A track of one key at rest: it only puts back what an exit moved (`rearm`). */
-const isReset = (step: Step, selector: string, prop: string) => MOVES.test(prop) && step.layers[selector][prop].length === 1 && !step.loops?.[selector]?.[prop] && atRest(prop, step.layers[selector][prop][0].value);
+/** Does the exit take this from where it is shown, with no step between that sets it? Then the
+ *  entrance opens with it put back: a move always, anything where the graphic's runtime clears nothing. */
+function putsBack(data: Data, exit: Step, part: MotionPart, selector: string, prop: string): boolean {
+  const first = exit.layers[selector]?.[prop]?.[0];
+  if (!first || !(MOVES.test(prop) || (data.leaves && selector !== data.root))) return false;
+  const cues = data.steps.slice(1, -1);
+  const names = [part.selector, ...(part.also ?? []), ...(part.later ?? [])];
+  if (prop === 'opacity') return Number(first.value) > 0 && !cues.some((s) => names.some((n) => s.layers[n]?.opacity || [s.reveals, s.hides].some((list) => (list as string[] | undefined)?.includes(n))));
+  return atRest(prop, first.value) && !cues.some((s) => names.some((n) => s.layers[n]?.[prop]));
+}
+
+/** Is this track of the entrance only that (`rearm`)? One a graphic's author holds over the stylesheet is not. */
+function isReset(data: Data, part: MotionPart | undefined, selector: string, prop: string): boolean {
+  const keys = data.steps[0].layers[selector]?.[prop];
+  const exit = data.steps[data.steps.length - 1];
+  return !!part && mayChange(part, prop) && keys?.length === 1 && !data.steps[0].loops?.[selector]?.[prop] && putsBack(data, exit, part, selector, prop) && keys[0].value === exit.layers[selector][prop][0].value;
+}
 
 /**
  * The entrance, opening with what the exit moved put back. The runtime does that by itself only
  * for an element with no transform of its own yet (#4526): after an entrance that scales, or a
  * Next on the way, how far an exit slid would still be there at the next Take.
  */
-function rearm(data: Data, entrance: Step, exit: Step): Step {
+function rearm(data: Data, entrance: Step, exit: Step, parts: MotionPart[]): Step {
   const step = structuredClone(entrance);
-  const later = data.steps.slice(1, -1);
-  for (const [selector, tracks] of Object.entries(step.layers)) {
-    for (const prop of Object.keys(tracks)) if (isReset(step, selector, prop)) delete tracks[prop];
-    for (const [prop, keys] of Object.entries(exit.layers[selector] ?? {})) {
-      if (!MOVES.test(prop) || prop in tracks || !atRest(prop, keys[0]?.value) || later.some((s) => s.layers[selector]?.[prop])) continue;
-      tracks[prop] = [{ time: 0, value: keys[0].value }];
-    }
+  for (const selector of new Set([...Object.keys(step.layers), ...(data.leaves ? Object.keys(exit.layers) : [])])) {
+    const tracks = (step.layers[selector] ??= {});
+    const part = parts.find((p) => p.selector === selector || p.also?.includes(selector));
+    for (const prop of Object.keys(tracks)) if (tracks[prop].length === 1 && isReset(data, part, selector, prop)) delete tracks[prop];
+    for (const [prop, keys] of Object.entries(exit.layers[selector] ?? {})) if (part && mayChange(part, prop) && !(prop in tracks) && putsBack(data, exit, part, selector, prop)) tracks[prop] = [{ time: 0, value: keys[0].value }];
+    if (!Object.keys(tracks).length) delete step.layers[selector];
   }
   return step;
 }
@@ -419,11 +512,12 @@ function format(step: Step): string {
   return `{\n${list(entries, '      ')}\n    }`;
 }
 
-const SELECTOR = /^[\w .#:>()*[\]="~^$|+,-]{1,200}$/;
+/** Any selector, names in any language included; nothing that could end a rule, a script or a line. */
+const SELECTOR = /^[^\p{C}\p{Zl}\p{Zp}<{};`]{1,500}$/u;
 
 /** Is this what a frame says of its parts? It comes from a page that runs the graphic's own code. */
 export function isMotionParts(value: unknown): value is MotionPart[] {
-  return Array.isArray(value) && value.length > 0 && value.length <= 400 && value.every((p: MotionPart) => p && typeof p.selector === 'string' && SELECTOR.test(p.selector) && Number.isFinite(p.text) && Number.isFinite(p.opacity) && [p.unit, p.move, p.clip, p.blur].every((b) => typeof b === 'boolean'));
+  return Array.isArray(value) && value.length > 0 && value.length <= 400 && value.every((p: MotionPart) => p && typeof p.selector === 'string' && SELECTOR.test(p.selector) && Number.isFinite(p.text) && Number.isFinite(p.opacity) && [p.unit, p.move, p.clip, p.blur, p.shared ?? false, p.built ?? false, p.paints ?? false].every((b) => typeof b === 'boolean') && [p.also ?? [], p.later ?? []].every((list) => Array.isArray(list) && list.length <= 200 && list.every((s) => typeof s === 'string' && SELECTOR.test(s))));
 }
 
 /** What a pick makes: the steps it changes and their new text (`putMotionText` takes both), or
@@ -434,7 +528,7 @@ export function pickMotion(js: string, phase: Phase, pick: { motion?: string; ea
   const step = rewrite(data, phase, pick.motion, pick.ease, parts);
   if (!step) return null;
   const was = data.steps[0];
-  const entrance = rearm(data, phase === 'in' ? step : was, phase === 'out' ? step : data.steps[data.steps.length - 1]);
+  const entrance = rearm(data, phase === 'in' ? step : was, phase === 'out' ? step : data.steps[data.steps.length - 1], parts);
   if (phase === 'in') return { phases: ['in'], text: JSON.stringify([format(entrance)]) };
   const same = JSON.stringify(entrance) === JSON.stringify(was);
   return { phases: same ? ['out'] : ['in', 'out'], text: JSON.stringify([...(same ? [] : [format(entrance)]), format(step)]) };

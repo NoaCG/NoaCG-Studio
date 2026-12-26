@@ -19,11 +19,12 @@ import { standInBackendConfig } from './_backend';
 import { BRIDGE, seedSettings } from './_fakeBridge';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { openDataPanel, openWorkspace } from './_workspace';
+import { letPass } from './_clock';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { quietRpcBody } from './_quietLog';
 import { parkFocusOffControls } from './_keys';
 import { PRODUCTION_DATA_KEY } from '../src/model/productionState';
 import { armStorageFailure, fillStorage, freeStorage, refuseNextProductionSave } from './_storage';
-import { quietRpcBody } from './_quietLog';
 
 // The production DATA workspace (docs/INTERACTIVE_PLAYOUT_PLAN.md D3/D6): the show's own
 // tables, edited on the Data tab, loaded into CUES on the Playout tab by deliberate operator
@@ -1483,6 +1484,12 @@ async function stubSheet(page: Page, csv: string): Promise<{ csv: string; status
   return tab;
 }
 
+/** How often a connected Sheet or file is read again: SHEET_READ_MS, src/control/sheetSource.ts. */
+const READ_MS = 5_000;
+
+/** Bring the next read of the connected sources forward, on the page's installed clock. */
+const nextRead = (page: Page): Promise<void> => letPass(page, READ_MS);
+
 /** Open the edited cue's Connect data… and read the Sheet tab; answers the review. */
 async function readSheetTab(page: Page, link = SHEET_LINK) {
   await page.getByTestId('cue-connect').click();
@@ -1513,6 +1520,7 @@ async function storedBindings(page: Page, showId: string) {
 
 test('Connect data previews the whole graphic, connects it in one confirmation and follows the Sheet; cancel, repair, rename, Pause and Disconnect', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   const tab = await stubSheet(page, 'Name,Value\nName,Ann Lee\nRole,Chief Editor\n');
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'Sheet Night');
@@ -1565,6 +1573,7 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
   await expect(program.locator('#f0')).toHaveText('Ann Lee');
   tab.csv = 'Name,Value\nName,Bo Chen\nRole,Chief Editor\n';
+  await nextRead(page);
   await expect(program.locator('#f0')).toHaveText('Bo Chen', { timeout: 15_000 });
   // The row follows it, and the find knows the guest by the name on air.
   await expect(cues.nth(0).locator('.pd-cue-sum')).toHaveText('Bo Chen · Chief Editor');
@@ -1593,6 +1602,7 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
 
   // ── A failed read keeps the values and names the fix. ──
   tab.status = 403;
+  await nextRead(page);
   await expect(line).toContainText('can’t read it (not shared)', { timeout: 10_000 });
   await expect(line.getByTestId('source-fix')).toContainText('Anyone with the link');
   await expect(program.locator('#f0')).toHaveText('Cy Dale');
@@ -1604,10 +1614,16 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
   await expect(cues.nth(0).getByTestId('cue-data-mark')).toHaveAttribute('aria-label', 'Data problem: Studio guests');
   await expect(cues.nth(1).getByTestId('cue-data-mark')).toHaveCount(0);
   // Three missed reads make it stale: red, the last good values still on air.
+  for (const missed of [2, 3]) {
+    const reads = tab.reads;
+    await nextRead(page);
+    await expect.poll(() => tab.reads, `missed read ${missed}`).toBeGreaterThan(reads);
+  }
   await expect(page.getByTestId('data-indicator')).toHaveAttribute('data-tone', 'bad', { timeout: 20_000 });
   await expect(line.getByTestId('source-status')).toContainText('stale');
   await expect(program.locator('#f0')).toHaveText('Cy Dale');
   tab.status = 200;
+  await nextRead(page);
   await expect(line).toContainText('checked', { timeout: 10_000 });
   await expect(page.getByTestId('data-indicator')).toHaveAttribute('data-tone', 'ok');
   await expect(page.getByTestId('cue-connected-line').locator('.status-warn')).toHaveCount(0);
@@ -1626,6 +1642,7 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
 
 test('the header Data indicator stays whichever cue is selected, its panel tells checked from changed, and pauses there', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   const tab = await stubSheet(page, 'Name,Value\nName,Ann Lee\n');
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'Sheet Status');
@@ -1657,10 +1674,12 @@ test('the header Data indicator stays whichever cue is selected, its panel tells
     const m = /checked (\d+) s ago · changed (\d+) s ago/.exec((await status.textContent()) ?? '');
     return m ? Number(m[2]) - Number(m[1]) : null;
   };
+  await nextRead(page);
   await expect.poll(ages, { timeout: 15_000 }).toBeGreaterThanOrEqual(5);
   await expect(line).not.toHaveAttribute('data-stale', 'true');
   // A changed cell brings "changed" back to the read that saw it.
   tab.csv = 'Name,Value\nName,Bo Chen\n';
+  await nextRead(page);
   await expect.poll(ages, { timeout: 12_000 }).toBeLessThanOrEqual(1);
 
   // Pause and Resume in the panel; the indicator says paused without it.
@@ -1670,7 +1689,7 @@ test('the header Data indicator stays whichever cue is selected, its panel tells
   await expect(indicator).toHaveAttribute('data-tone', 'paused');
   await expect(indicator).toHaveAttribute('data-count', '1');
   const reads = tab.reads;
-  await page.waitForTimeout(6_000);
+  await letPass(page, 2 * READ_MS);
   expect(tab.reads, 'paused: nothing is read').toBe(reads);
   // A reload keeps the source, its name and its Pause (data-sources C2: the record holds them).
   await settleDurableWrites(page);
@@ -1678,7 +1697,8 @@ test('the header Data indicator stays whichever cue is selected, its panel tells
   await expect(indicator).toHaveAttribute('data-tone', 'paused', { timeout: 20_000 });
   await openDataPanel(page);
   await expect(status).toHaveText('Sheet: Guests · paused');
-  await page.waitForTimeout(6_000);
+  await letPass(page, 2 * READ_MS);
+  await page.waitForTimeout(250); // a read it had begun would have reached the Sheet by now
   expect(tab.reads, 'still paused after the reload: nothing is read').toBe(reads);
   await line.getByTestId('source-pause').click();
   await expect(line.getByTestId('source-pause')).toHaveText('Pause');
@@ -1699,6 +1719,7 @@ test('the header Data indicator stays whichever cue is selected, its panel tells
 
 test('twelve Sheet rows reach a ticker on air without a new entrance, and an emptied tab clears it', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   const twelve = Array.from({ length: 12 }, (_, i) => `Headline ${i + 1}`).join('\n');
   const tab = await stubSheet(page, 'First line\n');
   await bootstrapGraphic(page, { name: 'News Strip' });
@@ -1718,6 +1739,7 @@ test('twelve Sheet rows reach a ticker on air without a new entrance, and an emp
   await expect(page.getByTestId('cue-bound-f0')).toContainText('Edit in the Sheet, or Disconnect to edit here');
 
   tab.csv = `${twelve}\n`;
+  await nextRead(page);
   await expect.poll(async () => ((await program.locator('#f0').textContent()) ?? '').split('\n').length, { timeout: 12_000 }).toBe(12);
   await expect(program.locator('#ticker-track')).toContainText('Headline 12');
   await expect(program.locator('#f0')).toHaveText(twelve);
@@ -1726,6 +1748,7 @@ test('twelve Sheet rows reach a ticker on air without a new entrance, and an emp
   expect(await stage.getAttribute('data-plays')).toBe(plays);
 
   tab.csv = '';
+  await nextRead(page);
   await expect(program.locator('#f0')).toHaveText('', { timeout: 12_000 });
   await expect(page.getByTestId('data-indicator')).toHaveAttribute('data-tone', 'warn');
   await expect(await openDataPanel(page)).toContainText('empty');
@@ -1733,6 +1756,7 @@ test('twelve Sheet rows reach a ticker on air without a new entrance, and an emp
 
   // Another sheet in its place: an empty tab is refused, and a list shows its rows before it is used.
   tab.csv = 'Second line\n';
+  await nextRead(page);
   await expect(program.locator('#f0')).toHaveText('Second line', { timeout: 12_000 });
   await page.keyboard.press('Escape');
   const data = await openWorkspace(page, 'data');
@@ -1752,6 +1776,7 @@ test('twelve Sheet rows reach a ticker on air without a new entrance, and an emp
 test('Sheet tabs fill a schedule, standings and credits on air, and each follows its own tab without a new entrance (C7)', async ({ page }) => {
   // data-sources AC-16: schedule, standings and credits from a Sheet, beside the ticker above.
   test.setTimeout(120_000);
+  await page.clock.install();
   const tabs: Record<string, string> = {
     '1': 'Time,Programme\n20:00,News at Eight\n22:00,Late show\n',
     '2': 'Name,P,W,PTS\nLiquid,5,4,12\nNAVI,5,3,9\n',
@@ -1793,6 +1818,7 @@ test('Sheet tabs fill a schedule, standings and credits on air, and each follows
   tabs['1'] = 'Time,Programme\n20:00,News at Eight\n22:00,Late show\n23:00,Night film\n';
   tabs['2'] = 'Name,P,W,PTS\nNAVI,6,4,12\nLiquid,6,4,12\nG2,6,1,3\n';
   tabs['3'] = 'Role,Name\n# CREW,\nDirector,Ann Lee\nCamera,Bo Chen\n';
+  await nextRead(page);
   await expect(schedule.locator('.infographic-row')).toHaveCount(3, { timeout: 12_000 });
   await expect(schedule.locator('.infographic-row').nth(2)).toContainText('Night film');
   await expect(table.locator('.results-board-row')).toHaveCount(3, { timeout: 12_000 });
@@ -1803,6 +1829,7 @@ test('Sheet tabs fill a schedule, standings and credits on air, and each follows
 
 test('a table of parties and seats feeds Seat Board, and one of figures Key Figures, straight from a Sheet (#4314)', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   const tabs: Record<string, string> = {
     '1': 'Party,Seats\nCentre,28\nGreens,19\nLeft,\n',
     '2': 'Revenue,€4.21bn\nStaff,"18,400"\n',
@@ -1836,12 +1863,14 @@ test('a table of parties and seats feeds Seat Board, and one of figures Key Figu
   await expect(figures).toHaveText(['€4.21bn', '18,400'], { timeout: 12_000 });
 
   tabs['1'] = 'Party,Seats\nCentre,28\nGreens,31\nLeft,4\n';
+  await nextRead(page);
   await expect(parties).toHaveText(['Centre', 'Greens', 'Left'], { timeout: 12_000 });
   await expect(program('Seat Board').locator('.infographic-row.is-leading .infographic-party')).toHaveText(/Greens/, { timeout: 12_000 });
 });
 
 test('a first Sheet connection is one button: the template rows connect live, the cue says so, and Another system cannot be picked on the way (#2185)', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   await bootstrapGraphic(page, { name: 'League Table' });
   const showId = await productionFor(page, 'Sheet League');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
@@ -1885,6 +1914,7 @@ test('a first Sheet connection is one button: the template rows connect live, th
   await expect(table.locator('.results-board-row').first()).toContainText(team, { timeout: 12_000 });
   const plays = await page.locator('[data-testid="program-stage"] [data-plays], [data-testid="program-stage"][data-plays]').first().getAttribute('data-plays');
   tab.csv = `${header}\nNoa United${first.slice(team.length)}\n`;
+  await nextRead(page);
   await expect(table.locator('.results-board-row').first()).toContainText('Noa United', { timeout: 12_000 });
   await expect(table.locator('.results-board-row')).toHaveCount(1);
   expect(await page.locator('[data-testid="program-stage"] [data-plays], [data-testid="program-stage"][data-plays]').first().getAttribute('data-plays')).toBe(plays);
@@ -2047,6 +2077,7 @@ test('a linked file this browser never read: the cue is not taken with the sampl
 
 test('a local file connects with one pick, a saved change reaches PROGRAM with no press, and Allow or Choose is one click (#2184)', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   await stubFilePicker(page);
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'File Show');
@@ -2073,11 +2104,13 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   const stage = page.locator('[data-testid="program-stage"] [data-plays], [data-testid="program-stage"][data-plays]').first();
   const plays = await stage.getAttribute('data-plays');
   await saveLocalFile(page, 'Name;Value\nName;Cy Dale\nTitle;Editor\n');
+  await nextRead(page);
   await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
   expect(await stage.getAttribute('data-plays')).toBe(plays);
   // A formula that failed never airs and marks the cue (#4121). Its field holds, and so does the one
   // below that it had filled and left empty (#4316).
   await saveLocalFile(page, 'Name;Value\nName;#DIV/0!\nTitle;\n');
+  await nextRead(page);
   await expect(page.getByTestId('cue-data-mark')).toHaveAttribute('aria-label', 'Data problem: results.csv', { timeout: 12_000 });
   await expect(card.locator('body')).toContainText('Cy Dale');
   await expect(card.locator('body')).toContainText('Editor');
@@ -2085,6 +2118,7 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   // Chrome asks again: the line says so with one click, the value holds, and Allow reads on.
   await page.evaluate(() => localStorage.setItem('e2e-file-permission', 'prompt'));
   const ask = line.getByTestId('source-file-ask');
+  await nextRead(page);
   await expect(ask).toHaveText('Allow reading results.csv', { timeout: 12_000 });
   await saveLocalFile(page, 'Name;Value\nName;Di Fox\nTitle;Editor\n');
   await expect(card.locator('body')).toContainText('Cy Dale');
@@ -2126,6 +2160,7 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   await page.keyboard.press('Escape');
   await page.evaluate(() => localStorage.setItem('e2e-file-permission', 'prompt'));
   const unsupported = page.getByTestId('cue-connected-line').getByTestId('source-file-unsupported');
+  await nextRead(page);
   await expect(unsupported).toHaveText(/Open this production in Chrome or Edge, or start NoaCG Bridge, on the computer that has results\.csv\./, { timeout: 12_000 });
   await expect(page.getByTestId('cue-connected-line').getByTestId('source-file-ask')).toHaveCount(0);
 });
@@ -2204,6 +2239,7 @@ test('a workbook that is open in Excel cannot be chosen, and the dialog says to 
 
 test('a workbook with several sheets asks which one, and a text file fills the field it is named after (#1507)', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   await stubFilePicker(page, 'show.xlsx');
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'Workbook Show');
@@ -2235,10 +2271,12 @@ test('a workbook with several sheets asks which one, and a text file fills the f
   const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
   await expect(card.locator('body')).toContainText('Bo Ek', { timeout: 12_000 });
   await saveLocalFile(page, await workbookFile({ Saturday: people('Cy Dale'), Friday: people('Ann Lee') }));
+  await nextRead(page);
   await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
   // Without that sheet the value holds and the line says what to do.
   await saveLocalFile(page, await workbookFile({ Friday: people('Ann Lee') }));
   const line = page.getByTestId('cue-connected-line');
+  await nextRead(page);
   await expect(line).toContainText('can’t find the sheet “Saturday”', { timeout: 12_000 });
   await expect(card.locator('body')).toContainText('Cy Dale');
 
@@ -2274,6 +2312,7 @@ test('a workbook with several sheets asks which one, and a text file fills the f
 
 test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on after it is started again (#1507)', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   const disk = { running: true, windowOpen: false, name: 'results.csv', text: 'Name;Value\nName;Ann Lee\nRole;Editor\n', at: 1, chosen: new Set<string>(), sent: 0 };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' };
   await page.route(`${BRIDGE}/**`, async (route) => {
@@ -2318,15 +2357,18 @@ test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on a
   const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
   await expect(card.locator('body')).toContainText('Ann Lee', { timeout: 12_000 });
   Object.assign(disk, { text: 'Name;Value\nName;Cy Dale\nRole;Editor\n', at: 2 });
+  await nextRead(page);
   await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
 
   // Stopped, the value holds; started again, reading goes on with no click, also after a reload.
   disk.running = false;
+  await nextRead(page);
   await expect(line).toContainText('NoaCG Bridge is not running', { timeout: 12_000 });
   await expect(line.getByTestId('source-file-ask')).toHaveCount(0);
   Object.assign(disk, { text: 'Name;Value\nName;Di Fox\nRole;Editor\n', at: 3 });
   await expect(card.locator('body')).toContainText('Cy Dale');
   disk.running = true;
+  await nextRead(page);
   await expect(card.locator('body')).toContainText('Di Fox', { timeout: 12_000 });
   await settleDurableWrites(page);
   await page.reload();
@@ -2336,12 +2378,14 @@ test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on a
   // The Bridge has lost its choice, and the page meets it stopped: started, one click opens its window
   // again, and leaving the cue meanwhile closes that window.
   disk.chosen.clear();
+  await nextRead(page);
   await expect(line.getByTestId('source-file-ask')).toBeVisible({ timeout: 12_000 });
   disk.running = false;
   await line.getByTestId('source-file-ask').click();
   await expect(line.getByTestId('source-file-unsupported')).toContainText('start NoaCG Bridge');
   disk.running = true;
   disk.windowOpen = true;
+  await nextRead(page);
   await line.getByTestId('source-file-ask').click({ timeout: 12_000 });
   await expect(line).toContainText('in the window NoaCG Bridge opened');
   const closed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/data-file/choose'));
@@ -2390,6 +2434,7 @@ test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on a
 
 test('a JSON file is reviewed like a JSON address, feeds two graphics and airs a saved change (#1507)', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   await stubFilePicker(page, 'match.json');
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'JSON File Show');
@@ -2431,8 +2476,10 @@ test('a JSON file is reviewed like a JSON address, feeds two graphics and airs a
   const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
   await expect(card.locator('body')).toContainText('Ann Lee', { timeout: 12_000 });
   await saveMatch('Cy Dale');
+  await nextRead(page);
   await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
   await saveLocalFile(page, '{"guest":{"name":"Di F');
+  await nextRead(page);
   await expect(line).toContainText('can’t read it as JSON', { timeout: 12_000 });
   await expect(card.locator('body')).toContainText('Cy Dale');
 
@@ -2448,6 +2495,7 @@ test('a JSON file is reviewed like a JSON address, feeds two graphics and airs a
 
 test('one Sheet score on two boards updates both; a ± press moves the shared value until its cell changes', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   const tab = await stubSheet(page, 'Field ID,Label,Value\nf1,Home score,0\n');
   await bootstrapGraphic(page, { name: 'House Score' });
   const showId = await productionFor(page, 'Sheet Derby');
@@ -2473,6 +2521,7 @@ test('one Sheet score on two boards updates both; a ± press moves the shared va
   const strip = page.frameLocator('[data-testid="program-stage"] iframe[data-layer="20"]');
   const bug = page.frameLocator('[data-testid="program-stage"] iframe[data-layer="21"]');
   tab.csv = 'Field ID,Label,Value\nf1,Home score,2\n';
+  await nextRead(page);
   await expect(strip.locator('#f1')).toHaveText('2', { timeout: 12_000 });
   await expect(bug.locator('#f1')).toHaveText('2');
 
@@ -2481,10 +2530,16 @@ test('one Sheet score on two boards updates both; a ± press moves the shared va
   await page.getByTestId('live-number-f1-up').click();
   await expect(bug.locator('#f1')).toHaveText('3');
   await expect(strip.locator('#f1')).toHaveText('3');
-  await page.waitForTimeout(7_000);
+  // Two reads of the unchanged cell: the second starts only once the first is dealt with.
+  for (let read = 0; read < 2; read++) {
+    const reads = tab.reads;
+    await nextRead(page);
+    await expect.poll(() => tab.reads).toBeGreaterThan(reads);
+  }
   await expect(strip.locator('#f1')).toHaveText('3');
   // The cell changes: the Sheet wins again.
   tab.csv = 'Field ID,Label,Value\nf1,Home score,5\n';
+  await nextRead(page);
   await expect(strip.locator('#f1')).toHaveText('5', { timeout: 12_000 });
   await expect(bug.locator('#f1')).toHaveText('5');
 });
@@ -2548,6 +2603,7 @@ test('a connected field the graphic lacks is flagged, a removed graphic is named
 
 test('one way to connect a Sheet: a graphic with its own reader still updates on air, is listed without Pause, and moves here only through Stop its own reader (C6)', async ({ page }) => {
   test.setTimeout(100_000);
+  await page.clock.install();
   // The graphic's own block reads this address every second, as a saved graphic's would.
   const own = { csv: 'Name,Title\nLive Ada,From The Sheet\n' };
   await page.context().route('http://sheet-test.local/legacy.csv', (route) =>
@@ -2593,6 +2649,7 @@ test('one way to connect a Sheet: a graphic with its own reader still updates on
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="Legacy Card"]');
   await expect(program.locator('#f0')).toHaveText('Live Ada', { timeout: 10_000 });
   own.csv = 'Name,Title\nLive Grace,Second row\n';
+  await letPass(page, 1_000); // moves the graphic's own block on too, as the wait at the end relies on
   await expect(program.locator('#f0')).toHaveText('Live Grace', { timeout: 10_000 });
 
   // ── The explicit migration: Connect data… offers it first, Keep it changes nothing. ──
