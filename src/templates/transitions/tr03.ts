@@ -36,12 +36,10 @@ export const tr03: TemplateVariant = defineTransitionVariant(
   },
   () => ({
     html: `    <div class="transition-box">
-      <!-- The two covering bands, authored AT cover: they meet on the frame's centre line. -->
+      <!-- The two covering bands, authored AT cover: they meet on the frame's centre line,
+           where the lower one carries the amber seam. -->
       <div class="transition-panel transition-panel-top"></div>
-      <div class="transition-panel transition-panel-bottom">
-        <!-- The seam — the amber keyline where the two bands meet. It rides on the lower band. -->
-        <div class="transition-seam"></div>
-      </div>
+      <div class="transition-panel transition-panel-bottom"></div>
       <!-- The chip, centred on the seam. -->
       <div class="transition-mark">
         <!-- Label (f0) — SPX writes this field's value straight into the element. -->
@@ -65,7 +63,7 @@ export const tr03: TemplateVariant = defineTransitionVariant(
   left: 0;                            /* full width, left… */
   right: 0;                           /* …to right */
   height: 50.4%;                      /* half the frame plus an overlap onto the seam */
-  background: ${cover('var(--panel-bg)')};  /* the house void, on an opaque base */
+  ${cover('var(--panel-bg)')}  /* the house void, on an opaque base */
 }
 .transition-panel-top::before {
   top: 0;                             /* from the top edge down past the centre line */
@@ -74,9 +72,11 @@ export const tr03: TemplateVariant = defineTransitionVariant(
   top: 49.6%;                         /* from just above the centre line to the bottom */
 }
 
-/* The seam — the house amber keyline along the join, with its one restrained glow. */
-.transition-seam {
-  position: absolute;                 /* placed against the lower band's panel */
+/* The seam — the house amber keyline along the join, with its one restrained glow. Drawn
+   on the lower band's panel, so it arrives and leaves with it. */
+.transition-panel-bottom::after {
+  content: '';                        /* a pure decoration, no text */
+  position: absolute;                 /* placed inside the panel */
   left: 0;                            /* full width, left… */
   right: 0;                           /* …to right */
   top: 49.6%;                         /* on the join between the two bands */

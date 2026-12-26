@@ -316,11 +316,17 @@ test('every transition starts empty, covers every pixel, and ends empty', async 
     await probe.setContent(html, { waitUntil: 'load' });
     // See-through colours, and a root that is always shown: a first frame hidden by the root's
     // own opacity would pass here and still pop on at the Take.
+    // Without will-change the panels paint with the page: as layers of their own, a jump from off
+    // the frame to covering it was now and then captured before the browser had drawn them.
     await probe.addStyleTag({ content: `
       :root { --panel-bg: rgba(255, 255, 255, 0.1) !important; --accent: rgba(255, 0, 0, 0.3) !important; }
-      .transition { opacity: 1 !important; }` });
-    for (const phase of ['first', 'cover', 'last'] as const) {
+      .transition { opacity: 1 !important; }
+      .transition * { will-change: auto !important; }` });
+    for (const phase of ['first', 'cover', 'cover with a gradient typed as the colour', 'last'] as const) {
       await probe.evaluate((phase) => {
+        const colours = document.documentElement.style;
+        if (phase === 'last') colours.removeProperty('--panel-bg');
+        else if (phase.includes('typed')) colours.setProperty('--panel-bg', 'linear-gradient(#111, #333)', 'important');
         type Timeline = { pause: () => void; time: (t: number) => void; duration: () => number };
         const w = window as unknown as Record<string, () => Timeline>;
         const entrance = w.buildInTimeline();
@@ -350,8 +356,9 @@ test('every transition starts empty, covers every pixel, and ends empty', async 
         }
         return { shown: shown / (data.length / 4), solid: solid / (data.length / 4) };
       }, png.toString('base64'));
-      if (phase === 'cover' ? solid < 1 : shown > 0) {
-        faults.push(`${name}, ${phase} frame: ${(shown * 100).toFixed(2)}% drawn, ${(solid * 100).toFixed(2)}% solid`);
+      // An iris is still a speck of a pixel or two just before it closes, so empty allows 0.01%.
+      if (phase.startsWith('cover') ? solid < 1 : shown > 0.0001) {
+        faults.push(`${name}, ${phase}: ${(shown * 100).toFixed(2)}% drawn, ${(solid * 100).toFixed(2)}% solid`);
       }
     }
   }

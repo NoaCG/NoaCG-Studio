@@ -75,7 +75,7 @@ ${Array.from(
   top: 0;                              /* the panel's full height, top… */
   bottom: 0;                           /* …to bottom */
   width: 26%;                          /* a quarter of the frame, plus an overlap */
-  background: ${cover('var(--panel-bg)')};  /* the frosted wash on its opaque base */
+  ${cover('var(--panel-bg)')}  /* the frosted wash on its opaque base */
   box-shadow: var(--panel-keyline);    /* the family's 1px inner edge, on every column */
 }
 

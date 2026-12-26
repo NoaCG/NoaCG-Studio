@@ -75,7 +75,7 @@ const orbit = archetype({
     css: `/* Three flat discs, largest underneath: at rest the big one covers the frame and the
    smaller two read as concentric rings — the whole design is circles and one accent. */
 ${discCss('.orbit-a, .orbit-b, .orbit-c', '125vmax', 'transparent')}
-.orbit-a { background: ${cover('var(--accent)')}; }
+.orbit-a { ${cover('var(--accent)')} }
 /* The two smaller discs are drawn inside frame-sized panels: the motion moves a panel by its
    own size, so a small one would not travel clear of the picture. */
 .orbit-b::before,
@@ -83,9 +83,11 @@ ${discCss('.orbit-a, .orbit-b, .orbit-c', '125vmax', 'transparent')}
   content: '';
   position: absolute;
 }
-${discCss('.orbit-b::before', '78vmax', cover('var(--panel-bg)'))}
-${discCss('.orbit-c::before', '42vmax', cover('color-mix(in srgb, var(--accent) 22%, var(--panel-bg))'))}
+${discCss('.orbit-b::before', '78vmax', 'transparent')}
+${discCss('.orbit-c::before', '42vmax', 'transparent')}
+.orbit-b::before { ${cover('var(--panel-bg)')} }
 .orbit-c::before {
+  ${cover('color-mix(in srgb, var(--accent) 22%, var(--panel-bg))')}
   /* The innermost disc holds the lockup, so it gets the one drawn edge. */
   box-shadow: inset 0 0 0 calc(2px * var(--scale)) color-mix(in srgb, var(--text-color) 24%, transparent);
 }
@@ -186,15 +188,15 @@ const bloom = archetype({
 }
 .bloom-back {
   border-radius: 52% 48% 0 0 / 16% 12% 0 0;   /* the organic crown — shallow, corner-safe */
-  background: ${cover(`linear-gradient(120deg,
+  ${cover(`linear-gradient(120deg,
     color-mix(in srgb, var(--accent) 55%, var(--panel-bg)) 0%,
-    var(--panel-bg) 78%)`)};
+    var(--panel-bg) 78%)`)}
 }
 .bloom-front {
   border-radius: 44% 56% 0 0 / 10% 15% 0 0;   /* a different crown, so the layers read */
-  background: ${cover(`linear-gradient(135deg,
+  ${cover(`linear-gradient(135deg,
     var(--accent) 0%,
-    color-mix(in srgb, var(--accent) 46%, var(--panel-bg)) 100%)`)};
+    color-mix(in srgb, var(--accent) 46%, var(--panel-bg)) 100%)`)}
 }
 /* Three pearls float on the front cover — the one decorative dose. */
 .bloom-pearl {
@@ -312,12 +314,12 @@ const chevron = archetype({
 .chev-lead::before {
   clip-path: polygon(0 0, 78% 0, 100% 50%, 78% 100%, 0 100%);   /* flat back, arrow front */
   left: 0;
-  background: ${cover('var(--accent)')};
+  ${cover('var(--accent)')}
 }
 .chev-2::before { left: 18.33%; background: #10090b; }
-.chev-3::before { left: 36.67%; background: ${cover('color-mix(in srgb, var(--accent) 82%, #10090b)')}; }
+.chev-3::before { left: 36.67%; ${cover('color-mix(in srgb, var(--accent) 82%, #10090b)')} }
 .chev-4::before { left: 55%; background: #10090b; }
-.chev-5::before { left: 73.33%; width: 33.33%; background: ${cover('var(--accent)')}; }
+.chev-5::before { left: 73.33%; width: 33.33%; ${cover('var(--accent)')} }
 ${labelCss(`  padding: calc(12px * var(--scale)) calc(30px * var(--scale));
   background: #10090b;             /* the train is loud, so the lockup sits on quiet ink */
 `)}`,
@@ -347,7 +349,7 @@ const wordSlam = archetype({
    then the word — three beats from two surfaces and a mark. */
 .word-page {
   inset: 0;
-  background: ${cover('var(--panel-bg)')};
+  ${cover('var(--panel-bg)')}
 }
 /* Hairline folio rules, drawn on the page so they travel with it. */
 .word-page::before,
@@ -366,7 +368,7 @@ const wordSlam = archetype({
   width: 104%;
   top: 33%;
   height: 34%;
-  background: ${cover('var(--accent)')};
+  ${cover('var(--accent)')}
 }
 ${labelCss(`  font-size: calc(168px * var(--scale) * var(--type-scale));
   letter-spacing: -0.01em;         /* display size tightens, the editorial way */
@@ -403,10 +405,10 @@ const gradientDrift = archetype({
    hairline rings, not confetti: two rings and one dot. */
 .drift-field {
   inset: -4%;                      /* over-cover: blur travel must never show an edge */
-  background: ${cover(`linear-gradient(118deg,
+  ${cover(`linear-gradient(118deg,
     color-mix(in srgb, var(--accent) 20%, #f4f6f4) 0%,
     color-mix(in srgb, var(--accent) 42%, #eef2ef) 52%,
-    color-mix(in srgb, var(--accent) 72%, #dde7e0) 100%)`)};
+    color-mix(in srgb, var(--accent) 72%, #dde7e0) 100%)`)}
 }
 .drift-ring {
   position: absolute;
@@ -456,9 +458,9 @@ const flashFrame = archetype({
    leaves the flash saying nothing — the traditional form. */
 .flash-field {
   inset: -4%;                      /* over-cover: the sweep's blur must never show an edge */
-  background: ${cover(`radial-gradient(circle at 50% 46%,
+  ${cover(`radial-gradient(circle at 50% 46%,
     var(--panel-bg) 0%,
-    color-mix(in srgb, var(--panel-bg) 88%, var(--accent)) 100%)`)};
+    color-mix(in srgb, var(--panel-bg) 88%, var(--accent)) 100%)`)}
 }
 .flash-flare {
   position: absolute;

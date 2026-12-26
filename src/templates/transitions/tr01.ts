@@ -72,21 +72,21 @@ export const tr01: TemplateVariant = defineTransitionVariant(
 .transition-panel-1::before {
   top: 0;                             /* from over the top edge */
   height: 38.5%;                      /* running a little under slab 2 */
-  background: ${cover('var(--panel-bg)')};  /* the near-black slab, on an opaque base */
+  ${cover('var(--panel-bg)')}  /* the near-black slab, on an opaque base */
 }
 
 /* Slab 2 — the accent band through the middle: the sting's one loud surface. */
 .transition-panel-2::before {
   top: 37.93%;                        /* overlapping slab 1, so no seam of picture survives */
   height: 24.6%;                      /* running a little under slab 3 */
-  background: ${cover('var(--accent)')};  /* the one accent surface */
+  ${cover('var(--accent)')}  /* the one accent surface */
 }
 
 /* Slab 3 — the trailing dark band, covering the bottom. */
 .transition-panel-3::before {
   top: 62.07%;                        /* overlapping slab 2 */
   bottom: 0;                          /* …and running past the bottom edge */
-  background: ${cover('var(--panel-bg)')};  /* the near-black slab, on an opaque base */
+  ${cover('var(--panel-bg)')}  /* the near-black slab, on an opaque base */
 }
 
 /* The mark — huge condensed caps over the cover, in the accent's ink so it reads on the

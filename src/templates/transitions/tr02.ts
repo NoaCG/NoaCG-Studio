@@ -50,7 +50,7 @@ export const tr02: TemplateVariant = defineTransitionVariant(
   inset: 0;                           /* covers the whole stage */
   left: calc(-40px * var(--scale));   /* a little over-width on the leading side… */
   right: calc(-40px * var(--scale));  /* …and the trailing one */
-  background: ${cover('var(--panel-bg)')};  /* the quiet solid this family covers with, on an opaque base */
+  ${cover('var(--panel-bg)')}  /* the quiet solid this family covers with, on an opaque base */
 }
 
 /* The leading edge — a thin accent rule on the band's right side, which is the edge that

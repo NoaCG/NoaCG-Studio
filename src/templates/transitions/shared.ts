@@ -63,16 +63,18 @@ import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../mode
 const COVER_BASE = '#0d1117';
 
 /**
- * A covering background: `layer` painted ON an opaque base. The palettes' panel colours are
- * see-through by design (10 % to 96 %), and any palette or custom colour can be chosen for any
- * design, so a surface that must hide a cut never paints one of them bare.
+ * The background of a covering surface: `layer` painted ON an opaque base. The palettes' panel
+ * colours are see-through by design (10% to 96%), and any palette or custom colour can be chosen
+ * for any design, so a surface that must hide a cut never paints one of them bare.
  *
- * `layer` is a colour or a gradient; a colour is wrapped, since only an image can sit on top of
- * a background colour in one element.
+ * Two declarations, not the shorthand: the colour field takes any text, and a value the browser
+ * cannot draw would take the base down with it. `layer` is a colour or a gradient; a colour is
+ * wrapped, since only an image can sit on top of a background colour in one element.
  */
 export function cover(layer: string): string {
   const image = /-gradient\(/.test(layer) ? layer : `linear-gradient(${layer}, ${layer})`;
-  return `${image} ${COVER_BASE}`;
+  return `background-color: ${COVER_BASE};  /* opaque: nothing of the picture shows through */
+  background-image: ${image};`;
 }
 
 export interface TransitionDesign {
