@@ -148,3 +148,9 @@ is made, the person at the computer answers in the window. In the later steps th
 
 `node scripts/package-windows.mjs <folder>` makes a folder with the agent test for Windows that needs nothing installed
 except the agents.
+
+## License
+
+**Apache-2.0**, see [LICENSE](LICENSE), unlike NoaCG Studio itself, which is AGPL-3.0. The files in
+`src/shared/` are copies of Studio's code, and these copies are Apache-2.0 too. The programs that come with
+the window keep their own licences: `scripts/licences.mjs` collects them for the installer.
