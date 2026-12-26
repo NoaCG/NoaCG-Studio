@@ -1442,10 +1442,9 @@
    lifts the border to the accent, exactly as every other wizard control answers a pointer. */
 .wz-help-strip-wrap { margin-bottom: 10px; }
 /* The SVG templates on the import step: a button-shaped link and the line that says what they are.
-   Neutral, because the "?" strip under it is the step's one accent. */
+   The button is neutral, so it does not compete with the drop zone below. */
 .wz-svg-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
 .wz-svg-templates .muted { font-size: 0.875em; }
-.wz-svg-templates .muted a { color: inherit; }
 .wz-svg-templates-get {
   padding: 8px 12px;
   border: 1px solid var(--border);
