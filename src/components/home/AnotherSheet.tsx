@@ -32,6 +32,9 @@ export function AnotherSheet({ show, setShows, source, store, onAir }: {
   const now = useRef({ show, onAir });
   now.current = { show, onAir };
   const followedNow = () => sourcePaths(now.current.show.bindings, source.id).filter((p) => now.current.show.graphics.some((g) => g.name === p.graphic));
+  // A graphic connected or disconnected since, as by Fill more beside this, was not part of the check.
+  const followed = JSON.stringify(sourcePaths(show.bindings, source.id));
+  useEffect(() => setChecked(null), [followed]);
   const airing = () => (now.current.onAir ? [...new Set(followedNow().map((p) => p.graphic))].filter((g) => now.current.onAir!.has(g)) : null);
 
   const reset = (next: string | null) => {

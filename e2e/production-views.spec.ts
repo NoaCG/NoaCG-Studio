@@ -284,7 +284,7 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   // Next week's copy of the workbook takes the place of this one for every graphic at once. A tab
   // without the values, and one that lacks some, change nothing.
   const another = data.getByTestId('data-another');
-  const users = 'fills Hairline (2 of 2 values), Guest (2 of 2 values) and Expert (2 of 2 values)';
+  const users = 'fills Hairline (2 of 2 values), Guest (2 of 2 values), Expert (2 of 2 values) and Late (2 of 2 values)';
   const tab = (gid: string, body: string) =>
     page.context().route(new RegExp(`/1NoaCGStubSheet1111111111/export.format=csv${gid && `&gid=${gid}`}$`), (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body }));
   await tab('1', 'Start here\nMake a copy of this sheet\n');
@@ -313,6 +313,20 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   await link('3');
   await use.click();
   await expect(another.getByTestId('data-another-air')).toHaveText('On air and changes at once: Expert.');
+  // Another graphic starts to follow the sheet meanwhile: what was checked no longer holds.
+  await page.evaluate(async (showId) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = shows.loadShows().find((s) => s.id === showId)!;
+    shows.addGraphicToShow(showId, { ...show.graphics[0].template, name: 'Late' });
+    await commitDurableWrites();
+  }, id);
+  await data.getByTestId('data-fill-more').click();
+  await list.getByTestId('data-fill').click();
+  await expect(data.getByTestId('data-fill-note')).toHaveText('Now fills Late too.');
+  await expect(another.getByTestId('data-another-air')).toHaveCount(0);
+  await use.click();
+  await expect(another.getByTestId('data-another-air')).toBeVisible();
   await expect(air).toContainText('Ann Lee');
   await use.click();
   await expect(another).toHaveCount(0);
