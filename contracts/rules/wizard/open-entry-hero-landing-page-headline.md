@@ -3,7 +3,7 @@ v: 1
 scope: src/components/wizard/steps/EntryStep.tsx
 kind: rule
 fires: contract
-status: active
+status: retired
 since: 2026-09-28
 supersedes: wizard/lead-entry-hero-landing-page-headline
 record: contracts/records/wizard/2026-09-28-open-entry-hero-landing-page-headline.md

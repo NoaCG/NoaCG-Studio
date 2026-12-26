@@ -130,24 +130,30 @@ test('svg import: the export rules lead the drop step, above the zone', async ({
 
 // THE WORKFLOW IN ONE VISIBLE LINE (owner, 2026-09-27: the SVG road should be obvious - name the
 // layers, import the SVG, say how it behaves). Before a drop, the step's summary line walks that
-// road in order and links the layered example package on /tools. It is the one line the
-// section head allows (GOALS goal 4), so it must fit whole, never ellipsized, at 1366x768 and at
-// 1280, the two laptop widths the wizard is walked at.
-test('svg import: the design step says the workflow in one line and links the example files', async ({ page }) => {
+// road in order. It is the one line the section head allows (GOALS goal 4), so it must fit whole,
+// never ellipsized, at 1366x768 and at 1280, the two laptop widths the wizard is walked at.
+test('svg import: the design step says the workflow in one line and offers the SVG templates', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/app');
   await expect(page.locator('.wz-modal')).toBeVisible();
   await page.locator('[data-entry="import-graphic"]').click();
 
-  const line = page.locator('.wz-sec-head .muted', { has: page.getByTestId('import-design-examples') });
+  const line = page.locator('.wz-sec-head .muted', { hasText: 'Name your layers' });
   await expect(line).toBeVisible();
   await expect(line).toContainText('Name your layers');
   await expect(line).toContainText('SVG');
   await expect(line).toContainText('choose what it does');
-  const examples = line.locator('a[href^="/svg-templates"]');
-  await expect(examples).toBeVisible();
-  await expect(examples).toHaveAttribute('href', '/svg-templates');
-  await expect(examples).toHaveText('SVG templates');
+
+  // The templates are taken right here (owner, 2026-12-26): the zip the public pages offer, a page
+  // that shows each one, and the guide. Every link leaves the walk open.
+  const get = page.getByTestId('import-svg-templates-download');
+  await expect(get).toHaveAttribute('href', '/downloads/NoaCG-Template-Library.zip');
+  const [download] = await Promise.all([page.waitForEvent('download'), get.click()]);
+  expect(download.suggestedFilename()).toBe('NoaCG-Template-Library.zip');
+  for (const [id, href] of [['import-design-examples', '/svg-templates'], ['import-svg-guide', '/docs#svg']]) {
+    await expect(page.getByTestId(id)).toHaveAttribute('href', href);
+    await expect(page.getByTestId(id)).toHaveAttribute('target', '_blank');
+  }
 
   for (const size of [{ width: 1366, height: 768 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(size);
@@ -162,10 +168,19 @@ test('svg import: the design step says the workflow in one line and links the ex
     expect(fit.overflow, `summary cut off at ${size.width}`).toBeLessThanOrEqual(0);
   }
 
+  // The zip dropped back as it came: it says what to do instead.
+  await page.locator('.wz-drop input[type="file"]').setInputFiles({
+    name: 'NoaCG-Template-Library.zip',
+    mimeType: 'application/zip',
+    buffer: readFileSync(await download.path()),
+  });
+  await expect(page.getByTestId('import-drop-error')).toContainText('Unzip it and drop one of them under Import graphics');
+
   // It belongs to the empty step: once a file is in, the card below says what was found instead.
   await page.locator('.wz-drop input[type="file"]').setInputFiles(FIXTURE);
   await expect(page.getByTestId('import-svg-card')).toBeVisible();
-  await expect(page.getByTestId('import-design-examples')).toHaveCount(0);
+  await expect(page.getByTestId('import-svg-templates')).toHaveCount(0);
+  await expect(page.getByTestId('import-drop-error')).toHaveCount(0);
 });
 
 test('svg import: mapping — labels from layer names, all on by default, edits carried to the template', async ({ page }) => {

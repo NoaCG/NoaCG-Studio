@@ -71,4 +71,14 @@ test('mobile: the wizard preview keeps a real stage instead of collapsing', asyn
   // The iframe sits INSIDE the stage, not spilling out above it.
   expect(frame.y).toBeGreaterThanOrEqual(stage.y - 1);
   expect(frame.y + frame.height).toBeLessThanOrEqual(stage.y + stage.height + 1);
+
+  // The modal clips what runs past it, so a button beyond the edge cannot be reached at all. Close
+  // and Out both sat there, on Browse and on every step after it.
+  for (const button of [page.locator('.wz-wizard .wz-header .gallery-close'), page.locator('.wz-preview-bar button').last()]) {
+    const box = (await button.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+  }
+  const nav = (await page.locator('.wz-header .shell-nav').boundingBox())!;
+  const close = (await page.locator('.wz-wizard .wz-header .gallery-close').boundingBox())!;
+  expect(nav.x + nav.width).toBeLessThanOrEqual(close.x);
 });

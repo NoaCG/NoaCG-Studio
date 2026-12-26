@@ -95,7 +95,7 @@ test('imported font: embedded, applied, and bundled into the export', async ({ p
     .toBe(true);
 
   // The export bundles the binary beside the HTML, under the path the CSS asks for.
-  await openExportWindow(page);
+  await openExportWindow(page, 'SPX export');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Validate & download/ }).click(),

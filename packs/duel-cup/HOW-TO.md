@@ -13,7 +13,7 @@ The sets, their characters and their race marks are drawn by NoaCG. They are not
 3. **Connect the first graphic.** Select it in the rundown and press **Connect data…**.
    - Google Sheet: share it as "Anyone with the link", open its **NoaCG** tab, copy the address and paste it.
    - Excel: save the file and close it, press **Local file…**, choose it, and pick the sheet **NoaCG**. Then open it in Excel again. Turn AutoSave off and press Ctrl+S after each change.
-4. **Connect the other five.** For each: **Connect data…**, then **Use existing content…**, then the same sheet. Every field finds its own row.
+4. **Connect the other five.** Open the **Data** tab and press **Fill more graphics…**. All five are ticked: confirm, and every field finds its own row.
 
 ## What goes where
 
@@ -38,7 +38,12 @@ In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, *
 
 ## Clear everything
 
-Select the yellow cells of a tab and press Delete, or start again from the empty file.
+For the next event, empty the same file, so the graphics stay connected to it:
+
+- **Players**: select A2 to E17 and press Delete.
+- **Matches**: select C2 to E32 and press Delete.
+- **Maps**: select A2 to C151 and press Delete.
+- **Event**: type over the event name, the casters and the match that is on. The titles can stay.
 
 ## Without a sheet
 
@@ -60,7 +65,7 @@ Give the agent this file and the sheet. The rules for it:
 
 - Write only in the yellow cells: `Event!B2:B12`, `Players!A2:E17`, `Matches!B2:B32`, `Matches!C2:D8`, `Matches!E2:E32`, `Maps!A2:C151`. Every other cell holds a formula or a label.
 - Races are `Terran`, `Zerg`, `Protoss` or `Random`. Groups are `A`, `B`, `C` or `D`, at most four players each.
-- A winner in Maps is the player's name exactly as in Players. An empty winner means the game is not played yet.
+- A winner in Maps is the player's name exactly as in Players. An empty winner means the game is not played yet. A name that is in neither place counts for nobody.
 - `Matches!C2:D8` takes names for the first knockout round only. Leave later rounds empty.
 - Do not type scores, places or "best of". They follow from Maps.
 - After writing, read `Maps!D2:D151`. Any text there is a mistake to fix. Then read the NoaCG tab to check the result.

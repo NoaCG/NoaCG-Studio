@@ -1,16 +1,14 @@
 <!DOCTYPE html>
 <!--
-  THE TOOLS PAGE (/tools, called Downloads until 2026-12; /downloads redirects here): the three things NoaCG ships that you install.
+  THE PRODUCTS PAGE: what NoaCG makes, and where to get it. Its address stays /tools, because released
+  programs link there and the uptime check watches it; /products and /downloads redirect to it.
 
-  THE BRIDGE AND THE CLI COME FIRST (owner, 2026-12-13, #3407): they are the two most important
-  tools, so on a wide screen they open side by side, the CLI at the top of the right column and in
-  the first viewport. On a narrow screen the order is Bridge, CLI, Companion module, SVG templates.
-
-  NoaCG itself runs in the browser and needs nothing installed. Optional tools sit beside it, and
-  a new visitor could not find them: NoaCG Bridge was linked only from Settings -> Playout, the
-  CLI only from one landing section, and the Companion module nowhere. This page names each, says
-  what it is FOR, and gets it onto a machine. Beside the tools sits one SVG templates card:
-  the Template Library's zip of layered graphics to edit and import, and a link to /svg-templates, which previews each file.
+  THE MAIN PRODUCTS COME FIRST, LARGE (owner, 2026-12-26, in place of the Tools page's order of
+  2026-12-13, #3407): with one small card for each tool a visitor could not tell the product from
+  its add-ons. Below them come the things you add to NoaCG Studio: NoaCG Bridge, the Companion module,
+  and the CLI with its plugins. Their setup steps are folded, so the page shows what there is
+  before how to install it. The SVG templates live in the docs' SVG import guide (/docs#svg-start)
+  and on /svg-templates; a line here still answers the old #svg-templates address.
 
   EACH CARD ANSWERS THREE THINGS, in this order: what it is, who needs it, and the one step to
   use it. The words are the landing page's (index.html): a template, your own SVGs, your AI
@@ -50,10 +48,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NoaCG Bridge for CasparCG, vMix and OBS, Companion module and CLI - NoaCG Studio</title>
+  <title>Products: NoaCG Studio, NoaCG Bridge, Companion module and CLI - NoaCG Studio</title>
   <meta
     name="description"
-    content="Three optional tools for NoaCG Studio. NoaCG Bridge connects NoaCG Playout to CasparCG, vMix and OBS. The Companion module runs a production from a Stream Deck through Bitfocus Companion. The NoaCG CLI lets your AI coding agent, such as Claude Code or Codex, make NoaCG graphics. Also here: the Template Library, SVG templates to edit and import."
+    content="NoaCG Studio makes broadcast graphics and runs them live, in your browser. NoaCG Bridge connects NoaCG Playout to CasparCG, vMix and OBS. The Companion module runs a production from a Stream Deck through Bitfocus Companion. The NoaCG CLI lets your AI coding agent, such as Claude Code or Codex, make NoaCG graphics."
   />
   <meta name="theme-color" content="#0a0c10" />
   <link rel="canonical" href="https://noacg.studio/tools" />
@@ -61,7 +59,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
-  <meta property="og:title" content="NoaCG tools: NoaCG Bridge, the Companion module and the NoaCG CLI" />
+  <meta property="og:title" content="NoaCG products: NoaCG Studio, NoaCG Bridge, the Companion module and the NoaCG CLI" />
   <meta property="og:description" content="NoaCG Bridge connects NoaCG Playout to CasparCG, vMix and OBS. The Companion module runs a production from a Stream Deck. The NoaCG CLI lets your AI coding agent make NoaCG graphics." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://noacg.studio/tools" />
@@ -79,36 +77,45 @@
     <!--site:header-->
 
     <div class="doc-hero">
-      <h1>Tools</h1>
+      <h1>Products</h1>
       <p class="lede">
-        NoaCG runs in your browser. Install one of these only if you need what it does.
+        Everything NoaCG makes, and where to get it.
       </p>
     </div>
 
-    <!-- `.doc-body` borrows the docs page's reading type and its copy button on every command
-         block (src/docs/docs.ts); `.dl-grid` lays the tools side by side. -->
-    <div class="doc-body dl-grid">
+    <!-- THE PRODUCTS. NoaCG Studio is large and first; the things you add to it follow, smaller. Each card
+         says what it is and gets it, and folds the rest: src/downloads/downloads.ts opens the fold an
+         address points into, so #browsers and #companion-setup still show what they name. -->
+    <div class="doc-body dl-page">
+      <div class="dl-main">
+        <section class="dl-card dl-big" id="studio" data-testid="product-studio">
+          <img src="/landing/shot-wizard-browse.png" width="2160" height="1350"
+            alt="The template gallery in NoaCG Studio: name graphics in different styles, with search and filters above them." />
+          <div>
+            <p class="kicker">In your browser</p>
+            <h2>NoaCG Studio</h2>
+            <p class="dl-what">
+              Make broadcast graphics and run them live. Start from a template, import your own
+              design or let your AI agent make one.
+            </p>
+            <p class="dl-actions"><a class="btn btn-amber" href="/app#/new">Start creating</a></p>
+            <p class="dl-meta">Free &middot; nothing to install</p>
+            <p class="dl-more"><a href="/templates">See the templates</a> &middot; <a href="/docs">Read the guides</a></p>
+          </div>
+        </section>
+      </div>
+
+      <h2 class="dl-group">Add what your show needs</h2>
+      <div class="dl-grid">
       <!-- NoaCG BRIDGE. `id="bridge"` is an address: Playout settings in the studio links here. -->
-      <div class="dl-col">
       <section class="dl-card" id="bridge" data-testid="download-bridge">
         <p class="kicker">For your playout system</p>
-        <h2>NoaCG Bridge</h2>
+        <h3>NoaCG Bridge</h3>
         <p class="dl-what">
-          One small Windows program that connects NoaCG Playout to your playout systems. The same
-          download works with all of them.
+          Connects NoaCG Studio to CasparCG, vMix, OBS and OGraf servers. One small Windows program
+          for all of them. Its OBS control and vMix clip
+          controls are not tested on the real programs yet.
         </p>
-        <ul data-testid="bridge-systems">
-          <li><strong>CasparCG</strong> on your studio network. The same rundown also plays the
-            templates and clips already on the server.</li>
-          <li><strong>vMix</strong> on the same computer, with its clips, stills and audio. The clip
-            controls are not tested on a real vMix yet. <a href="/docs#vmix">vMix guide</a></li>
-          <li><strong>OBS</strong> on the same computer. Not tested on a real OBS yet.
-            <a href="/docs#obs-bridge">OBS guide</a></li>
-          <li><strong>Other equipment:</strong> an <a href="/docs#ograf-server">OGraf server</a>,
-            Bitfocus Companion, and <a href="/docs#osc">OSC</a>, <a href="/docs#midi">MIDI</a> or
-            web request cues.</li>
-          <li><strong>Local files:</strong> an Excel, CSV, text or JSON file as live data.</li>
-        </ul>
         <p class="dl-note" data-testid="bridge-not-needed">
           <strong>Using OBS, vMix or another browser source?</strong> You can also work without the
           Bridge. Publish the production, copy the link under <strong>Browser source</strong> in
@@ -130,8 +137,23 @@
           &middot;
           <a href="https://github.com/NoaCG/NoaCG-Studio/releases/latest" data-checksum="bridge">SHA-256 checksum</a>
         </p>
-
-        <h3>Set it up</h3>
+        <details class="dl-fold">
+          <summary>What it connects to</summary>
+        <ul data-testid="bridge-systems">
+          <li><strong>CasparCG</strong> on your studio network. The same rundown also plays the
+            templates and clips already on the server.</li>
+          <li><strong>vMix</strong> on the same computer, with its clips, stills and audio. The clip
+            controls are not tested on a real vMix yet. <a href="/docs#vmix">vMix guide</a></li>
+          <li><strong>OBS</strong> on the same computer. Not tested on a real OBS yet.
+            <a href="/docs#obs-bridge">OBS guide</a></li>
+          <li><strong>Other equipment:</strong> an <a href="/docs#ograf-server">OGraf server</a>,
+            Bitfocus Companion, and <a href="/docs#osc">OSC</a>, <a href="/docs#midi">MIDI</a> or
+            web request cues.</li>
+          <li><strong>Local files:</strong> an Excel, CSV, text or JSON file as live data.</li>
+        </ul>
+        </details>
+        <details class="dl-fold" id="bridge-setup">
+          <summary>Set it up</summary>
         <ol>
           <li>Download NoaCG Bridge onto the computer you run the show from.
             There is nothing to install.</li>
@@ -162,12 +184,13 @@
           The Bridge accepts connections from this computer only. It does not open your
           playout system to the internet.
         </p>
-
+        </details>
         <!-- WHICH BROWSER. `id="browsers"` is an address: the pairing page and Playout settings
              link here when a browser keeps asking. Each row says what that browser does with
              the one permission the hosted studio needs, because that is the whole difference.
              Safari is not measured (docs/BRIDGE.md section 1b), so its row says so. -->
-        <h3 id="browsers">Which browser</h3>
+        <details class="dl-fold" id="browsers">
+          <summary>Which browser</summary>
         <table class="dl-browsers" data-testid="bridge-browsers">
           <tbody>
             <tr>
@@ -213,70 +236,8 @@
           If you run NoaCG on a computer in your own studio network instead of using
           noacg.studio, the browser does not ask at all.
         </p>
+        </details>
         <p class="dl-more"><a href="/docs#casparcg-connect">CasparCG guide</a> &middot; <a href="/casparcg">CasparCG HTML templates with NoaCG</a></p>
-      </section>
-
-      <!-- THE SVG TEMPLATES. Not a tool to install: the Template Library's zip, every template in
-           one folder (docs/tutorials/template-library), made by the build (scripts/svg-files.mjs).
-           One card, under the Bridge where the left column has room; /svg-templates previews every
-           file by package, with a zip per package and one-at-a-time downloads.
-           `id="svg-templates"` is an address: SVG_TEMPLATES_CARD_URL in src/downloads/links.ts.
-           `id="svg-examples"` keeps the old examples card's links landing here. -->
-      <section class="dl-card" id="svg-templates" data-testid="download-svg-templates">
-        <span id="svg-examples" aria-hidden="true"></span>
-        <p class="kicker">For your own SVGs</p>
-        <h2>SVG templates</h2>
-        <p class="dl-what">
-          The Template Library: graphics to edit in Illustrator or Inkscape and import into NoaCG,
-          each made for a feature and working with it once imported.
-        </p>
-        <p class="dl-actions">
-          <a class="btn btn-amber" href="/downloads/NoaCG-Template-Library.zip" download
-            data-testid="svg-templates-download">All templates (.zip)</a>
-        </p>
-        <p class="dl-meta">SVG, PNG and PDF, with older Illustrator (.ai) sources</p>
-        <p class="dl-more"><a href="/svg-templates" data-testid="svg-templates-page">Browse the Template Library</a> &middot;
-          <a href="/docs#svg-layers">How to name the layers</a></p>
-      </section>
-      </div>
-      <div class="dl-col">
-      <!-- THE NoaCG CLI. `id="cli"` is an address too. It sits at the top of the right column,
-           beside the Bridge, so it shows without scrolling on a wide screen (owner, 2026-12-13,
-           #3407), and straight after the Bridge on a narrow one. A newcomer picks their agent and
-           reads only its steps: src/docs/agentRoutes.ts renders them into the marker at build,
-           the same steps the docs (#agent-install) and the studio's Create with AI card show. -->
-      <section class="dl-card" id="cli" data-testid="download-cli">
-        <p class="kicker">For AI coding agents</p>
-        <h2>NoaCG CLI</h2>
-        <p class="dl-what">
-          Lets your AI coding agent make NoaCG graphics. The CLI checks that each one plays, then
-          saves it to your NoaCG library.
-        </p>
-        <span id="cli-prompt" aria-hidden="true"></span>
-        <!--agent:routes-->
-        <p class="dl-meta" data-testid="cli-needs">Needs Node.js 20 or newer, and Chrome or Edge for the check.</p>
-        <p class="dl-meta">
-          npm package <code>@noacg/cli</code> &middot; version
-          <span data-version="cli" data-testid="cli-version">latest</span>
-        </p>
-
-        <h3>From a terminal</h3>
-        <p class="dl-note">
-          Saving a graphic needs a free NoaCG account. Sign in once on each computer and approve
-          it in the browser:
-        </p>
-        <pre><code>npx @noacg/cli login</code></pre>
-        <p class="dl-note">Every command runs through npx with nothing installed. To install it once instead:</p>
-        <pre><code>npm i -g @noacg/cli</code></pre>
-        <p class="dl-more">
-          <a href="/agents">What your agent can do in NoaCG</a>
-          &middot;
-          <a href="/docs#claude-code">The coding agent guide in the docs</a>
-          &middot;
-          <a href="/docs#agent-setup">Every install command, MCP included</a>
-          &middot;
-          <a href="https://www.npmjs.com/package/@noacg/cli">@noacg/cli on npm</a>
-        </p>
       </section>
 
       <!-- THE COMPANION MODULE. `id="companion"` and `id="companion-setup"` are addresses: the
@@ -286,7 +247,7 @@
            companion-module/companion/HELP.md, in the words Companion and the page use. -->
       <section class="dl-card" id="companion" data-testid="download-companion">
         <p class="kicker">For Stream Deck</p>
-        <h2>NoaCG Companion module</h2>
+        <h3>NoaCG Companion module</h3>
         <p class="dl-what">
           Runs a production from a Stream Deck or any surface
           <a href="https://bitfocus.io/companion">Bitfocus Companion</a> supports: Take, Out, cues
@@ -309,8 +270,8 @@
           &middot;
           <a href="https://github.com/NoaCG/NoaCG-Studio/releases?q=companion&amp;expanded=true" data-checksum="companion">SHA-256 checksum</a>
         </p>
-
-        <h3 id="companion-setup">Set it up</h3>
+        <details class="dl-fold" id="companion-setup">
+          <summary>Set it up</summary>
         <ol data-testid="companion-steps">
           <li>In Companion open <strong>Modules</strong>, press
             <strong>Import module package</strong> and choose the file you downloaded.</li>
@@ -326,10 +287,53 @@
             onto your buttons.</li>
         </ol>
         <p class="dl-more"><a href="https://github.com/NoaCG/NoaCG-Studio/blob/main/companion-module/companion/HELP.md" data-testid="companion-guide">The full guide</a></p>
+        </details>
       </section>
 
-
+      <!-- THE NoaCG CLI AND PLUGINS. `id="cli"` is an address too. A newcomer picks their agent and
+           reads only its steps: src/docs/agentRoutes.ts renders them into the marker at build,
+           the same steps the docs (#agent-install) and the studio's Create with AI card show. -->
+      <section class="dl-card dl-wide" id="cli" data-testid="download-cli">
+        <div>
+        <p class="kicker">For AI agents</p>
+        <h3>NoaCG CLI and plugins</h3>
+        <p class="dl-what">
+          Let your AI agent make NoaCG graphics. The CLI, a command line tool, checks that each one
+          plays, then saves it to your NoaCG library.
+        </p>
+        <p class="dl-meta" data-testid="cli-needs">Needs Node.js 20 or newer, and Chrome or Edge for the check.</p>
+        <p class="dl-meta">
+          npm package <code>@noacg/cli</code> &middot; version
+          <span data-version="cli" data-testid="cli-version">latest</span>
+        </p>
+        <p class="dl-more">
+          <a href="/agents">What your agent can do in NoaCG</a><br />
+          <a href="/docs#claude-code">The coding agent guide in the docs</a><br />
+          <a href="/docs#agent-setup">Every install command, MCP included</a><br />
+          <a href="https://www.npmjs.com/package/@noacg/cli">@noacg/cli on npm</a>
+        </p>
+        </div>
+        <div>
+        <span id="cli-prompt" aria-hidden="true"></span>
+        <!--agent:routes-->
+        <details class="dl-fold">
+          <summary>From a terminal</summary>
+        <p class="dl-note">
+          Saving a graphic needs a free NoaCG account. Sign in once on each computer and approve
+          it in the browser:
+        </p>
+        <pre><code>npx @noacg/cli login</code></pre>
+        <p class="dl-note">Every command runs through npx with nothing installed. To install it once instead:</p>
+        <pre><code>npm i -g @noacg/cli</code></pre>
+        </details>
+        </div>
+      </section>
       </div>
+
+      <!-- The SVG templates moved to the docs' SVG import guide (owner, 2026-12-26). The two ids are
+           the old card's addresses. -->
+      <p class="dl-note" id="svg-templates"><span id="svg-examples" aria-hidden="true"></span>
+        Drawing your own graphics? The <a href="/docs#svg">SVG templates and the import guide</a> are in the docs.</p>
     </div>
 
     <!--site:footer-->

@@ -94,7 +94,9 @@ export type PreviewCmd =
   // Replay shows a motion that runs past its authored duration in full.
   | { cmd: 'play'; data?: string; settled?: true; still?: StillAfterMotion }
   | { cmd: 'stop'; sound?: false; still?: StillAfterMotion }
-  | { cmd: 'next' }
+  // `after`: a step put back after a restart. It waits until the motion before it is over, at most this
+  // many milliseconds for all the steps since the Take, or an entrance still running would finish over the step it was left for.
+  | { cmd: 'next'; after?: number }
   | { cmd: 'update'; data: string }
   // `id` (playout adjustments): an identified settle or measure answers with the whole measurement
   // under that id (preview/settleGraphic.ts `measureGraphic`); without it, the plain box as before.
@@ -239,9 +241,10 @@ export interface PreviewStateMessage {
   /** A COUNTDOWN UNDER WAY (model/countRecovery.ts): null when none is, or none is there. */
   count?: CountState | null;
   /**
-   * HOW FAR THE DOCUMENT'S ANIMATIONS HAVE RUN — the summed playhead of every animation GSAP
-   * holds plus every web animation the document is running, in milliseconds. It is a reading, not a verdict: two consecutive replies with the
-   * SAME number mean nothing moved in between, which is how a caller tells a settled graphic
+   * HOW FAR THE DOCUMENT'S ANIMATIONS HAVE RUN — the summed playhead of every animation with an
+   * end that GSAP holds, plus every such web animation the document is running, in milliseconds. An
+   * endless one (a drift, a pulse) is left out: it is how the graphic looks at rest. It is a reading, not a verdict: two consecutive replies with the
+   * SAME number mean nothing with an end moved in between, which is how a caller tells a settled graphic
    * from one still playing.
    *
    * The browser-output renderer's boot catch-up replays missed commands off air and has to know
@@ -250,7 +253,8 @@ export interface PreviewStateMessage {
    * Asking "is any tween active" was tried first and is wrong: a template leaves a built-but-
    * unplayed timeline parked on the global timeline, and GSAP reports that one as active for
    * ever (measured 2026-09-22 on the house lower third). A playhead that stops advancing is the
-   * honest question. It rides the state reply for the same reason `overflow` does: the asking is
+   * honest question. While something with an end still runs the answer is the clock, so a document
+   * that could not draw a frame between two asks does not read as still. It rides the state reply for the same reason `overflow` does: the asking is
    * already there. `undefined` from a document that predates the field or carries no GSAP.
    */
   motion?: number;

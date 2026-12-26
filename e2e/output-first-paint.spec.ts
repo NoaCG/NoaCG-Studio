@@ -31,6 +31,7 @@ import { test, expect, type Page } from '@playwright/test';
 const HARNESS = `
 import { createOutputStage } from '/src/output/stage.ts';
 import { airWhenSettled } from '/src/output/catchUp.ts';
+import { stepsBack } from '/src/control/outputRecovery.ts';
 import { lt01 } from '/src/templates/lowerThirds/lt01.ts';
 import { st01 } from '/src/templates/competition/results/st01.ts';
 import { rs01 } from '/src/templates/competition/results/rs01.ts';
@@ -39,8 +40,49 @@ import { tt01 } from '/src/templates/competition/results/tt01.ts';
 import { ss21 } from '/src/templates/startingSoon/ss21.ts';
 import { tk01 } from '/src/templates/tickers/tk01.ts';
 
+// A hand-written graphic with no state machine: an entrance in two parts with a pause between them and,
+// in the same timeline and beside it, motion that never ends, by GSAP and by CSS. A third part waits
+// on its own. Its exit pauses too, and its last part runs slowed down.
+const drift = {
+  create: () => ({
+    ...lt01.create(),
+    html: '<div id="plate">.</div><div id="box">On</div><div id="late">On</div><div id="drift">~</div><div id="pulse">~</div>',
+    css: '#plate, #box, #late { opacity: 0; } @keyframes pulse { to { opacity: 0.2; } } #pulse { animation: pulse 1s infinite alternate; }',
+    js: [
+      'window.update = function () {};',
+      'window.play = function () {',
+      "  gsap.to('#pulse', { x: 40, duration: 3, repeat: -1 });",
+      "  gsap.timeline({ repeat: -1 }).to('#pulse', { y: 9, duration: 0.5 }).to('#pulse', { y: 0, duration: 0.5 });",
+      "  gsap.timeline().to('#plate', { opacity: 1, duration: 0.4 }, 0).to('#box', { opacity: 1, duration: 0.6 }, 2).to('#drift', { x: 200, duration: 9, repeat: -1, yoyo: true }, 0);",
+      "  gsap.to('#late', { opacity: 1, duration: 0.3, delay: 2.6 });",
+      '};',
+      'window.stop = function () {',
+      "  gsap.timeline().to('#box, #late', { opacity: 0, duration: 0.3 }, 0).add(gsap.to('#plate', { opacity: 0, duration: 0.2 }).timeScale(0.2), 2).to('#drift', { y: 9, duration: 1, repeat: -1 }, 0);",
+      '};',
+    ].join(' '),
+  }),
+};
+
+// Another one: an entrance of 1.4 seconds, then steps that each fade the one before out, as a template
+// that never expects a step during its entrance does.
+const steps = {
+  create: () => ({
+    ...lt01.create(),
+    html: [0, 1, 2, 3].map((n) => '<div id="s' + n + '">' + n + '</div>').join(''),
+    css: 'div { opacity: 0; }',
+    js: [
+      'var at = 0;',
+      'window.update = function () {};',
+      "window.play = function () { gsap.to('#s0', { opacity: 1, duration: 1.4 }); };",
+      "window.next = function () { gsap.to('#s' + at, { opacity: 0, duration: 0.3 }); at += 1; gsap.to('#s' + at, { opacity: 1, duration: 0.3 }); };",
+      // Played backwards, as a hand-written exit often is.
+      "window.stop = function () { gsap.timeline().from('#s0', { x: 99, duration: 5 }).progress(1).reverse(); };",
+    ].join(' '),
+  }),
+};
+
 const q = new URLSearchParams(location.search);
-const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01 };
+const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, drift, steps };
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.
 const keys = q.get('designs') ? q.get('designs').split(',') : Array.from({ length: Number(q.get('n') || 1) }, () => 'lt01');
 const graphics = [];
@@ -64,6 +106,7 @@ await new Promise((r) => setTimeout(r, Number(q.get('delay') || 250)));
 const stage = createOutputStage(document.body, { v: 1, resolution: design.resolution, graphics, cues: [] }, { settled: q.get('settled') === '1' });
 window.__stage = stage;
 window.__airWhenSettled = airWhenSettled;
+window.__stepsBack = stepsBack;
 // ?hide=lt0: hidden by its own flag before its document loads, and taken (live-publishing G2 R9).
 window.__outcomes = [];
 stage.onOutcome((at, graphic, outcome) => window.__outcomes.push({ at, graphic, outcome }));
@@ -119,11 +162,13 @@ async function painted(page: Page, shot: Buffer): Promise<{ covered: number; max
   }, shot.toString('base64'));
 }
 
-/** A graphic's animation playhead as the stage last heard it (stage.motion). */
+/** What a graphic answers about its motion (stage.motion): the same twice means it stood still. */
 async function motionOf(page: Page, graphic: string): Promise<number> {
-  return page.evaluate((key) => {
-    const stage = (window as unknown as { __stage: { requestState(g: string): void; motion: Map<string, number> } }).__stage;
+  return page.evaluate(async (key) => {
+    const stage = (window as unknown as { __stage: { requestState(g: string): void; motion: Map<string, number>; replies: Map<string, number> } }).__stage;
+    const before = stage.replies.get(key) ?? 0;
     stage.requestState(key);
+    while ((stage.replies.get(key) ?? 0) === before) await new Promise((r) => setTimeout(r, 5));
     return stage.motion.get(key) ?? -1;
   }, graphic);
 }
@@ -177,10 +222,17 @@ test.describe('the /output shell on load', () => {
     // playhead is not monotonic - GSAP drops a timeline from its global one the moment it
     // finishes - so the question is whether ANY reading beat the first, not whether the last
     // one did; a shorter entrance than this design's must not read as a frozen document.
-    const readings = [await motionOf(page, 'lt0')];
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    const playhead = () => frame.evaluate(() => {
+      type Tween = { totalTime(): number };
+      const all = (window as unknown as { gsap?: { globalTimeline: { getChildren(nested: boolean, tweens: boolean, timelines: boolean): Tween[] } } }).gsap?.globalTimeline.getChildren(true, true, true) ?? [];
+      return all.reduce((sum, t) => sum + Math.round(t.totalTime() * 1000), 0);
+    });
+    await page.evaluate(() => (window as unknown as { __stage: { whenLoaded(): Promise<void> } }).__stage.whenLoaded());
+    const readings = [await playhead()];
     for (let i = 0; i < 4; i++) {
       await page.waitForTimeout(150);
-      readings.push(await motionOf(page, 'lt0'));
+      readings.push(await playhead());
     }
     expect(Math.max(...readings), `playhead readings off air: ${readings.join(', ')}`).toBeGreaterThan(readings[0]);
 
@@ -232,6 +284,101 @@ test.describe('the /output shell on load', () => {
       const shot = await painted(page, await page.screenshot({ omitBackground: true, animations: 'allow' }));
       expect(shot, `frame ${i} after coming back on air`).toEqual({ covered: 0, maxAlpha: 0 });
     }
+  });
+
+  test('a graphic whose background never stops moving comes back once its motion with an end is over, not at the cap', async ({ page }) => {
+    // An endless drift is how such a graphic looks at rest. Counted as motion, it held the whole
+    // output off air until the cap (6 s) at every reload; a pause inside an entrance or an exit is
+    // not the end of it, or the rest would play on air.
+    await page.goto('/first-paint/output?designs=drift');
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    const back = (...commands: unknown[]) =>
+      page.evaluate(async (list) => {
+        const w = window as unknown as { __stage: { setVisible(v: boolean): void; apply(g: string, m: unknown): void }; __airWhenSettled: (s: unknown) => Promise<string> };
+        w.__stage.setVisible(false);
+        for (const msg of list) w.__stage.apply('drift', msg);
+        return w.__airWhenSettled(w.__stage);
+      }, commands);
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    const read = () => frame.evaluate(() => Object.fromEntries(['plate', 'box', 'late'].map((id) => [id, Number(getComputedStyle(document.getElementById(id)!).opacity)])));
+    const drifted = () => frame.evaluate(() => getComputedStyle(document.getElementById('drift')!).transform);
+
+    expect(await back({ t: 'play' })).toBe('settled');
+    expect(await read(), 'the whole entrance was waited for').toEqual({ plate: 1, box: 1, late: 1 });
+    const at = await drifted();
+    await expect.poll(drifted, { timeout: 5_000, message: 'the drift goes on' }).not.toBe(at);
+
+    expect(await back({ t: 'stop' })).toBe('settled');
+    expect(await read(), 'the whole exit was waited for').toEqual({ plate: 0, box: 0, late: 0 });
+  });
+
+  test('the steps put back after a restart wait for the entrance and for each other, so nothing they replaced stays up', async ({ page }) => {
+    await page.goto('/first-paint/output?designs=steps');
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    const ending = await page.evaluate(async () => {
+      const w = window as unknown as { __stage: { setVisible(v: boolean): void; apply(g: string, m: unknown): void }; __stepsBack: (count: number) => unknown[]; __airWhenSettled: (s: unknown) => Promise<string> };
+      w.__stage.setVisible(false);
+      w.__stage.apply('steps', { t: 'play' });
+      for (const step of w.__stepsBack(3)) w.__stage.apply('steps', step);
+      return w.__airWhenSettled(w.__stage);
+    });
+    expect(ending).toBe('settled');
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    const shown = await frame.evaluate(() => ['s0', 's1', 's2', 's3'].map((id) => Number(getComputedStyle(document.getElementById(id)!).opacity)));
+    expect(shown).toEqual([0, 0, 0, 1]);
+  });
+
+  test('a computer too busy to draw does not bring the output back halfway through a fade', async ({ page }) => {
+    // Messages and timers go on while no frame is drawn, so the playhead reads the same again and again.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __holdFrames: boolean };
+      const real = window.requestAnimationFrame.bind(window);
+      w.__holdFrames = false;
+      window.requestAnimationFrame = (cb) => {
+        const wait = (t: number): void => { if (w.__holdFrames) setTimeout(() => wait(performance.now()), 20); else cb(t); };
+        return real(wait);
+      };
+    });
+    await page.goto('/first-paint/output?designs=steps');
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    await page.evaluate(() => (window as unknown as { __stage: { whenLoaded(): Promise<void> } }).__stage.whenLoaded());
+    const ending = page.evaluate(() => {
+      const w = window as unknown as { __stage: { setVisible(v: boolean): void; apply(g: string, m: unknown): void }; __airWhenSettled: (s: unknown) => Promise<string> };
+      w.__stage.setVisible(false);
+      w.__stage.apply('steps', { t: 'play' });
+      return w.__airWhenSettled(w.__stage);
+    });
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    const held = await frame.evaluate(async () => {
+      const w = window as unknown as { __holdFrames: boolean };
+      const opacity = () => Number(getComputedStyle(document.getElementById('s0')!).opacity);
+      while (opacity() === 0) await new Promise((r) => setTimeout(r, 10));
+      w.__holdFrames = true;
+      // Past the walk's floor (1.2 s) and its two still readings, inside its cap (6 s).
+      setTimeout(() => { w.__holdFrames = false; }, 2_000);
+      return opacity();
+    });
+    expect(held, 'held inside the entrance').toBeLessThan(1);
+    const back = { ending: await ending, opacity: await frame.evaluate(() => Number(getComputedStyle(document.getElementById('s0')!).opacity)) };
+    expect(back).toEqual({ ending: 'settled', opacity: 1 });
+  });
+
+  test('a motion played backwards never answers the same twice while it runs', async ({ page }) => {
+    await page.goto('/first-paint/output?designs=steps');
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    await page.evaluate(async () => {
+      const stage = (window as unknown as { __stage: { whenLoaded(): Promise<void>; apply(g: string, m: unknown): void } }).__stage;
+      await stage.whenLoaded();
+      stage.apply('steps', { t: 'stop' });
+    });
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    await expect.poll(() => frame.evaluate(() => getComputedStyle(document.getElementById('s0')!).transform)).toMatch(/matrix/);
+    const readings: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      readings.push(await motionOf(page, 'steps'));
+      await page.waitForTimeout(100);
+    }
+    expect(new Set(readings).size, readings.join(', ')).toBe(9);
   });
 
   test('a frame hidden by its own flag runs what it holds out of sight, whatever the stage does, and shows when it clears', async ({ page }) => {
@@ -574,13 +721,19 @@ test.describe('the /output shell, a scene link\'s settled Take', () => {
     await take(page, 'ss21', { t: 'play' });
     const root = () => frame.evaluate(() => Number(getComputedStyle(document.querySelector('.starting-soon')!).opacity)).catch(() => -1);
     await expect.poll(root, { timeout: 8_000 }).toBe(1);
-    // Its loop and its countdown go on: the playhead moves, and so does what the clock shows.
+    // Its loop and its countdown go on: the loop's own playhead moves (stage.motion leaves endless
+    // motion out), and so does what the clock shows.
+    const loop = () => frame.evaluate(() => {
+      type Tween = { totalDuration(): number; totalTime(): number };
+      const all = (window as unknown as { gsap: { globalTimeline: { getChildren(nested: boolean, tweens: boolean, timelines: boolean): Tween[] } } }).gsap.globalTimeline.getChildren(true, true, true);
+      return all.filter((t) => t.totalDuration() > 1e9).reduce((sum, t) => sum + Math.round(t.totalTime() * 1000), 0);
+    });
     const clock = () => frame.evaluate(() => document.querySelector('.starting-soon')!.textContent ?? '');
-    const readings = [await motionOf(page, 'ss21')];
+    const readings = [await loop()];
     const shown = [await clock()];
     for (let i = 0; i < 6; i++) {
       await page.waitForTimeout(400);
-      readings.push(await motionOf(page, 'ss21'));
+      readings.push(await loop());
       shown.push(await clock());
     }
     expect(new Set(readings).size, `playhead readings: ${readings.join(', ')}`).toBeGreaterThan(1);

@@ -16,9 +16,6 @@
 import type { Show } from './shows';
 import { mergeTeamShow } from './teamShowMerge.ts';
 
-/** Fields the publish path writes as bookkeeping: both sides publishing is no edit lost. */
-const BOOKKEEPING = new Set(['publishedAt', 'publishedRecord', 'outputOpenedAt', 'hostedSlug', 'outputSlug', 'joinSlug', 'presenterSlug']);
-
 export interface ShowSyncMerge {
   doc: Show;
   /** Readable names of what this device changed and lost to the other side's version. */
@@ -66,7 +63,7 @@ export function mergeSyncedShow(base: Show, ours: Show, theirs: Show, at: string
   restoreTransport(merged.doc, keys);
   return {
     doc: merged.doc,
-    lost: merged.lost.filter((field) => !BOOKKEEPING.has(field)),
+    lost: merged.lost,
     gathered: merged.gathered,
     theirs: same,
   };

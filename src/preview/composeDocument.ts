@@ -482,15 +482,74 @@ window.addEventListener('unhandledrejection', function (ev) {
     for (var j = 0; j < parts.length; j++) {
       var part = parts[j];
       var total = part.totalDuration();
-      if (isFinite(total) && total < 1e9) end = Math.max(end, part.startTime() + total);
-      else if (part.repeat && part.repeat() === 0) end = Math.max(end, part.startTime() + finiteEnd(part));
+      if (!isFinite(total) || total >= 1e9) {
+        if (!part.repeat || part.repeat() !== 0) continue;
+        total = finiteEnd(part);
+      }
+      /* A part's own speed: slowed to a quarter, it takes four times as long here. */
+      end = Math.max(end, part.startTime() + total / Math.abs(part.timeScale() || 1));
     }
     return end;
   }
+  /* A machine's timer (gsap.delayedCall): a wait for the next cue, not motion. */
+  function isTimer(kid) {
+    var v = kid.vars || {};
+    return kid.duration() === 0 && !!v.onComplete && v.onComplete === v.onReverseComplete;
+  }
+  /* How far everything with an end has run, in milliseconds. Endless motion is left out: a drift or a
+     pulse is what the graphic looks like at rest, so counting it would make a graphic that has arrived
+     read as one still arriving. A timeline that also holds an endless child counts up to its last part
+     with an end (finiteEnd), so a pause between two parts is not the end. A move about to start counts
+     as moving; one further off (a graphic that takes itself out) is a wait.
+     WHILE ANYTHING RUNS THE ANSWER IS -1, and motionNow gives the clock instead, so two answers always
+     differ. A computer too busy to draw answers without a frame in between, and the same playhead twice
+     would read as standing still halfway through a fade. */
+  function finitePlayhead(gsap) {
+    var sum = 0;
+    var now = gsap.globalTimeline.time();
+    var kids = gsap.globalTimeline.getChildren(false, true, true);
+    for (var i = 0; i < kids.length; i++) {
+      var kid = kids[i];
+      var total = kid.totalDuration();
+      var endless = !isFinite(total) || total >= 1e9;
+      var end = endless && kid.getChildren ? finiteEnd(kid) : 0;
+      if (endless && (!end || kid.repeat() < 0)) continue;
+      var due = kid.startTime() - now;
+      if (due > 0) {
+        if (due <= 3 && !kid.paused() && !isTimer(kid) && !gsap.globalTimeline.paused()) return -1;
+        continue;
+      }
+      var at = endless ? Math.min(kid.time(), end) : kid.totalTime();
+      sum += Math.round(at * 1000);
+      var speed = kid.paused() ? 0 : kid.timeScale();
+      if (speed > 0 ? at < (endless ? end : total) : speed < 0 && at > 0) {
+        if (!gsap.globalTimeline.paused()) return -1;
+      }
+    }
+    return sum;
+  }
+  function motionNow() {
+    var motion = 0;
+    try {
+      if (window.gsap) motion = finitePlayhead(window.gsap);
+      if (motion < 0) return Date.now();
+    } catch (e1) {}
+    try {
+      /* Chromium 71, which CasparCG 2.3.x embeds, has no getAnimations - GSAP is the engine
+         there and this half simply reads 0. */
+      var css = document.getAnimations ? document.getAnimations() : [];
+      for (var i = 0; i < css.length; i++) {
+        var timing = css[i].effect && css[i].effect.getComputedTiming ? css[i].effect.getComputedTiming() : null;
+        if (timing && !isFinite(timing.endTime)) continue;
+        if (css[i].playState === 'running') return Date.now();
+        motion += Math.round(Number(css[i].currentTime) || 0);
+      }
+    } catch (e2) {}
+    return motion;
+  }
   /* Whether anything with an end is still running. GSAP reports a timeline holding an endless
      child at its 1e10 s sentinel (settleOnAir below): such a timeline runs until its finite parts
-     have, and an endless loop of its own never counts. A machine's timer (gsap.delayedCall) is a
-     wait for the next cue, not motion. A parked timeline is paused and does not count either. A
+     have, and an endless loop of its own never counts, nor does a timer. A parked timeline is paused and does not count either. A
      reading that throws counts as running, and the bound ends it. */
   function motionRunning() {
     try {
@@ -499,8 +558,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       for (var i = 0; i < kids.length; i++) {
         var kid = kids[i];
         if (kid.paused()) continue;
-        var v = kid.vars || {};
-        if (kid.duration() === 0 && v.onComplete && v.onComplete === v.onReverseComplete) continue;
+        if (isTimer(kid)) continue;
         var total = kid.totalDuration();
         if (isFinite(total) && total < 1e9) {
           if (kid.totalTime() < total) return true;
@@ -574,6 +632,24 @@ window.addEventListener('unhandledrejection', function (ev) {
         drain();
       }
     });
+  }
+  function stepOn() {
+    try { window.next && window.next(); } catch (e) {}
+  }
+  /* Run cb once nothing with an end is left to run; the queue waits. ms bounds all the waits since the
+     last Take together, so a long entrance may use the time the steps after it do not need. */
+  var stepsUntil = 0;
+  function afterMotion(ms, cb) {
+    waiting = true;
+    if (!stepsUntil) stepsUntil = Date.now() + ms;
+    var until = stepsUntil;
+    var watch = setInterval(function () {
+      if (Date.now() < until && motionRunning()) return;
+      clearInterval(watch);
+      cb();
+      waiting = false;
+      drain();
+    }, 50);
   }
   /* TYPE AND COLOUR (previewProtocol.ts 'style'). The variables go on documentElement, which no
      reset under the graphic's root wipes, and REPLACE the ones set before; the faces they name are
@@ -744,6 +820,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       if (msg.data != null) keepData(msg.data);
       try { window.update && window.update(msg.data); } catch (e) {}
     } else if (msg.cmd === 'play') {
+      stepsUntil = 0;
       afterFonts(function () {
         try {
           if (msg.data != null) keepData(msg.data);
@@ -790,7 +867,9 @@ window.addEventListener('unhandledrejection', function (ev) {
       if (msg.sound === false && window.noacgSoundSetQuiet) window.noacgSoundSetQuiet(priorQuiet);
       if (msg.still) watchEnd(msg.still);
     } else if (msg.cmd === 'next') {
-      try { window.next && window.next(); } catch (e) {}
+      /* A step put back after a restart waits for what runs, as the operator did (previewProtocol.ts). */
+      if (msg.after) afterMotion(msg.after, stepOn);
+      else stepOn();
     } else if (msg.cmd === 'dispatch') {
       /* Set and LEFT, never cleared after the call: noacgDispatch queues the event and the
          state's own calls fire a frame later, so clearing it here would put it back to null
@@ -862,24 +941,11 @@ window.addEventListener('unhandledrejection', function (ev) {
       /* …the count of a countdown under way (PreviewStateMessage.count)… */
       var count = null;
       try { count = noacgCountNow(); } catch (e10) {}
-      /* …and HOW FAR ITS ANIMATIONS HAVE RUN (PreviewStateMessage.motion): the summed playhead
-         of everything on GSAP's global timeline, which every house template animates on, plus
-         the document's own web animations, which an imported design may use instead. Two equal
-         readings mean nothing moved, which is what the output renderer waits for before ending
-         a hidden boot catch-up so a replayed exit never finishes on air. */
-      var motion = 0;
+      /* …and HOW FAR ITS ANIMATIONS HAVE RUN (PreviewStateMessage.motion). Two equal readings mean
+         nothing with an end moved, which is what the output renderer waits for before ending a
+         hidden boot catch-up so a replayed exit never finishes on air. */
       try {
-        var kids = window.gsap ? window.gsap.globalTimeline.getChildren(true, true, true) : [];
-        for (var ki = 0; ki < kids.length; ki++) motion += Math.round(kids[ki].totalTime() * 1000);
-      } catch (e3) {}
-      try {
-        /* Chromium 71, which CasparCG 2.3.x embeds, has no getAnimations - GSAP is the engine
-           there and this half simply reads 0. */
-        var css = document.getAnimations ? document.getAnimations() : [];
-        for (var ci = 0; ci < css.length; ci++) motion += Math.round(Number(css[ci].currentTime) || 0);
-      } catch (e4) {}
-      try {
-        parent.postMessage({ type: ${JSON.stringify(PREVIEW_STATE_TYPE)}, state: s, overflow: over, waits: waits, held: held, count: count, motion: motion }, '*');
+        parent.postMessage({ type: ${JSON.stringify(PREVIEW_STATE_TYPE)}, state: s, overflow: over, waits: waits, held: held, count: count, motion: motionNow() }, '*');
       } catch (e5) {}
     }
   }
