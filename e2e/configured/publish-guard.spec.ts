@@ -427,8 +427,13 @@ test('a production whose publishing page was closed before its save opens as pub
       return JSON.stringify((data as { body: unknown } | null)?.body ?? null);
     }, showId);
   await expect.poll(() => saved(page), { timeout: 30_000 }).toContain('typed before Publish');
-  // No save of the production goes out from here on.
-  await page.route(/\/rest\/v1\/(documents|rpc\/documents_show_patch)/, (route) => (route.request().method() === 'GET' ? route.continue() : route.abort()));
+  // No save of the production goes out once the publication is on the server.
+  let written = false;
+  await page.route(/\/rest\/v1\/control_shows/, async (route) => {
+    if (route.request().method() === 'POST') written = true;
+    await route.continue();
+  });
+  await page.route(/\/rest\/v1\/(documents|rpc\/documents_show_patch)/, (route) => (written && route.request().method() !== 'GET' ? route.abort() : route.continue()));
   await publishProduction(page);
   const live = await page.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
