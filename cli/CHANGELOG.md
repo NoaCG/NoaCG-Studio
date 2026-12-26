@@ -34,6 +34,9 @@ internal names.
   every Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
   `noacg doctor` says when that copy is older than the tool.
 - **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
+- **The guide covers a match clock that ends by itself.** A penalty or a shot clock that stops with the match clock
+  now keeps its time when that clock reaches 0:00 and nobody presses Stop, in a published production and on control
+  pages exported from now on. The guide tells the agent to hold such a clock in the graphic at that moment too.
 
 ## 0.20.0 - 2026-12-26
 

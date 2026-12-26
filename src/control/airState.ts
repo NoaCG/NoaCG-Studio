@@ -42,6 +42,7 @@ import {
   speakingClockAfterUpdate,
   speakingClockRowEffect,
   speakingClocksFromHtml,
+  stoppedAtZero,
   type ClockSpec,
   type SpeakingClockPair,
 } from './matchClockWire.ts';
@@ -309,7 +310,17 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     // Each declared clock as the renderer moves it (src/output/main.ts): held through a resend, and its
     // value written around the row, whatever the graphic's other clock wrote.
     const msg = item.msg;
+    const match = specs.clocks.get(item.graphic);
+    const held = () => ({ ...speaking[item.graphic], ...(match && clocks[item.graphic] !== undefined ? { [match.field]: clocks[item.graphic] } : {}) });
+    const stopped = stoppedAtZero({ msg, created_at: item.created_at }, match, declared, held(), now);
+    if (stopped) {
+      speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...stopped } };
+      out.push({ graphic: item.graphic, msg: { t: 'update', data: stopped } });
+    }
     const carried = msg.t === 'update' ? msg.data : msg.t === 'event' ? msg.payload : undefined;
+    // The match clock before the row's own effect, with a time the event carries, as the output has it.
+    const matchHeld = match && msg.t === 'event' ? carried?.[match.field] : undefined;
+    const before = { ...held(), ...(matchHeld !== undefined ? { [match!.field]: matchHeld } : {}) };
     const folded: Record<string, string> = {};
     for (const { field } of declared) {
       if (carried?.[field] !== undefined) folded[field] = clockValueAfterUpdate(speaking[item.graphic]?.[field], carried[field]);
@@ -317,7 +328,7 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     if (Object.keys(folded).length > 0) speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...folded } };
     const first = out.length;
     const press = one(msg.t === 'update' && Object.keys(folded).length > 0 ? { ...item, msg: { ...msg, data: { ...msg.data, ...folded } } } : item);
-    const effect = declaredClocksEffect({ msg, created_at: item.created_at }, declared, speaking[item.graphic], now, press);
+    const effect = declaredClocksEffect({ msg, created_at: item.created_at }, declared, { ...before, ...speaking[item.graphic] }, now, press, match);
     if (!effect) continue;
     speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...effect.before, ...effect.after } };
     if (Object.keys(effect.before).length > 0) out.splice(first, 0, { graphic: item.graphic, msg: { t: 'update', data: effect.before } });
