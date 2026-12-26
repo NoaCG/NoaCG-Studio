@@ -1,6 +1,7 @@
   var step = 0;
   var show = null;
   var before = '';
+  var playing = '';
 
   function read() {
     var rows = lines('f6');
@@ -72,22 +73,33 @@
     write(data);
     var m = paint();
     var now = state(m);
-    if (step === 2 && before && now !== before) {
+    // A map won while the maps are up is drawn in; another match is only shown.
+    var teams = val('f2') + '|' + val('f4');
+    if (step === 2 && now !== before && teams === playing) {
       var was = before.split(',');
       var cards = document.querySelectorAll('.card');
+      var scored = {};
       for (var i = 0; i < cards.length; i += 1) {
         if (m.maps[i].won && String(m.maps[i].won) !== was[i]) {
           gsap.from(cards[i].querySelectorAll('.pts i'), { yPercent: 110, duration: 0.6, ease: 'power4.out', stagger: 0.08 });
-          gsap.from(m.maps[i].won === 1 ? '#scoreA' : '#scoreB', { scale: 0.4, autoAlpha: 0, duration: 0.5, ease: 'back.out(1.6)' });
+          scored[m.maps[i].won === 1 ? '#scoreA' : '#scoreB'] = true;
         }
       }
+      for (var id in scored) {
+        gsap.killTweensOf(id);
+        gsap.fromTo(id, { scale: 0.4, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.5, ease: 'back.out(1.6)' });
+      }
     }
+    playing = teams;
     before = now;
   };
   window.play = function () {
     if (show) { show.kill(); }
     gsap.killTweensOf('#root, #bankA, #bankB, .side, .edge, .card, .round');
     before = state(paint());
+    playing = val('f2') + '|' + val('f4');
+    gsap.killTweensOf('#scoreA, #scoreB');
+    gsap.set('#scoreA, #scoreB', { clearProps: 'all' });
     step = 1;
     show = gsap.timeline();
     show.set('#root', { autoAlpha: 1 })

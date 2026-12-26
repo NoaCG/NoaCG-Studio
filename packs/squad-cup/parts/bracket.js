@@ -1,5 +1,6 @@
   var show = null;
-  var shown = '';
+  // The matches whose line was lit before this change.
+  var lit = {};
   var onAir = false;
 
   function read() {
@@ -7,7 +8,7 @@
     var by = {};
     for (var i = 0; i < rows.length; i += 1) {
       var r = rows[i];
-      by[r[0]] = { tag: r[1] || '', now: !!r[9], won: r[8] === '1' ? 0 : r[8] === '2' ? 1 : -1, seats: [{ name: r[2] || '', c: smokeOf(r[3]), pts: r[4] || '' }, { name: r[5] || '', c: smokeOf(r[6]), pts: r[7] || '' }] };
+      by[r[0]] = { id: r[0], tag: r[1] || '', now: !!r[9], won: r[8] === '1' ? 0 : r[8] === '2' ? 1 : -1, seats: [{ name: r[2] || '', c: smokeOf(r[3]), pts: r[4] || '' }, { name: r[5] || '', c: smokeOf(r[6]), pts: r[7] || '' }] };
     }
     return by;
   }
@@ -20,7 +21,7 @@
     if (used(by.S1) || used(by.S2)) { return { S1: { x: 100, y: 545, w: 520 }, S2: { x: 1300, y: 545, w: 520 }, F: { x: 700, y: 497, w: 520 } }; }
     return { F: { x: 560, y: 497, w: 800 } };
   }
-  function wire(d, m) { var won = m && m.won >= 0; return '<path class="' + (won ? 'lit' : 'dull') + '"' + (won ? ' style="stroke:' + m.seats[m.won].c.b + '"' : '') + ' d="' + d + '"/>'; }
+  function wire(d, m) { var won = m && m.won >= 0; if (won) { d += '" data-id="' + m.id; } return '<path class="' + (won ? 'lit' : 'dull') + '"' + (won ? ' style="stroke:' + m.seats[m.won].c.b + '"' : '') + ' d="' + d + '"/>'; }
 
   function paint() {
     if (!el('bank').firstChild) { el('bank').innerHTML = svg('<g class="back">' + floor(985, WHITE, 6) + '</g>'); }
@@ -47,20 +48,23 @@
     if (at.Q1) { w += wire('M480 460V545', by.Q1) + wire('M480 800V715', by.Q2) + wire('M1440 460V545', by.Q3) + wire('M1440 800V715', by.Q4); }
     if (at.S1) { w += wire('M' + (at.S1.x + at.S1.w) + ' 630H' + at.F.x, by.S1) + wire('M' + at.S2.x + ' 630H' + (at.F.x + at.F.w), by.S2); }
     el('wires').innerHTML = w;
+    lit = {};
+    for (id in by) { if (by[id].won >= 0) { lit[id] = true; } }
   }
   window.update = function (data) {
     write(data);
-    var text = val('f1');
+    var was = lit;
     paint();
-    if (onAir && shown && text !== shown && document.querySelector('#wires .lit')) { gsap.from('#wires .lit', { autoAlpha: 0, duration: 0.6 }); }
-    shown = text;
+    var wires = document.querySelectorAll('#wires .lit');
+    for (var i = 0; i < wires.length && onAir; i += 1) {
+      if (!was[wires[i].getAttribute('data-id')]) { gsap.from(wires[i], { autoAlpha: 0, duration: 0.6 }); }
+    }
   };
   window.play = function () {
     if (show) { show.kill(); }
     gsap.killTweensOf('#root, .title');
     paint();
     onAir = true;
-    shown = val('f1');
     show = gsap.timeline();
     show.set('#root', { autoAlpha: 1 }).fromTo('#sky', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.3 }, 0);
     gather('.back', { y: 700 }, 0.05, show);

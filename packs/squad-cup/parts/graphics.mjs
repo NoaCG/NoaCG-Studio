@@ -15,9 +15,13 @@ const bracket = [
   'F | Final | | | | | | | |',
 ].join('\n');
 const schedule = [
-  '12:00 | Quarter-final | Night Shift | Orange | 2 | Lowlight | Yellow | 0 |', '13:30 | Quarter-final | Corner Shop | Green | 1 | Paper Tigers | Blue | 2 |',
-  '15:00 | Quarter-final | Rotterdam Five | Violet | 2 | Eco Round | Teal | 1 |', '16:30 | Quarter-final | Lunch Break | Pink | 0 | Hill Street | Red | 2 |',
-  '18:00 | Semi-final | Night Shift | Orange | 1 | Paper Tigers | Blue | 1 | now', '19:30 | Semi-final | Rotterdam Five | Violet | | Hill Street | Red | |', '21:00 | Final | | | | | | |',
+  '12:00 | Quarter-final | Night Shift | Orange | 2 | Lowlight | Yellow | 0 | 1 |',
+  '13:30 | Quarter-final | Corner Shop | Green | 1 | Paper Tigers | Blue | 2 | 2 |',
+  '15:00 | Quarter-final | Rotterdam Five | Violet | 2 | Eco Round | Teal | 1 | 1 |',
+  '16:30 | Quarter-final | Lunch Break | Pink | 0 | Hill Street | Red | 2 | 2 |',
+  '18:00 | Semi-final | Night Shift | Orange | 1 | Paper Tigers | Blue | 1 | | now',
+  '19:30 | Semi-final | Rotterdam Five | Violet | | Hill Street | Red | | |',
+  '21:00 | Final | | | | | | | |',
 ].join('\n');
 export const graphics = [
   {
@@ -26,7 +30,7 @@ export const graphics = [
   },
   {
     slug: 'schedule', name: 'Schedule', layer: 5, description: "The day's matches with times and results",
-    fields: [['Schedule title', 'textfield', 'Saturday'], ['Schedule: time | round | team 1 | colour 1 | score 1 | team 2 | colour 2 | score 2 | on now', 'textarea', schedule]],
+    fields: [['Schedule title', 'textfield', 'Saturday'], ['Schedule: time | round | team 1 | colour 1 | score 1 | team 2 | colour 2 | score 2 | winner 1/2 | on now', 'textarea', schedule]],
   },
   {
     slug: 'lineups', name: 'Line-ups', layer: 5, description: 'The five players of each team',

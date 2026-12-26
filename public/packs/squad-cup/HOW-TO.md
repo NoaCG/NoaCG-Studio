@@ -48,7 +48,7 @@ Q1 to Q4 are the quarter-finals, S1 and S2 the semi-finals, F the final. With fo
 
 In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, **Next** shows the maps. A full-screen graphic replaces the one before it, because they share a layer. The orange mark on the layer number says only that.
 
-A map counts as won with 13 rounds and a lead of two, or in overtime with 16, 19, 22 and so on. If you play by other rules, or a team gives up, choose the winner yourself in the last yellow column of Maps.
+A map counts as won with 13 rounds and a lead of two, or in overtime with 16, 19, 22 and so on. If you play by other rules, or a team gives up, choose Team 1 or Team 2 as the winner in the last yellow column of Maps.
 
 ## Clear everything
 
@@ -77,6 +77,7 @@ Give the agent this file and the sheet. The rules for it:
 - Write start times as text, such as `18:00`.
 - `Matches!D2:E8` takes names for the first round only. Leave later rounds empty.
 - `Maps!C` is `pick`, `ban` or `decider`. `Maps!D` is the team that chose. Team 1 and Team 2 of a match are in `Maps!E` and `Maps!H`: write the rounds in that order, as numbers.
+- `Maps!I` stays empty, or takes `Team 1` or `Team 2` when the rounds do not tell the winner.
 - Write team and player names exactly as in Teams.
 - Do not type scores in maps or "best of". They follow from the rounds.
 - After writing, read `Teams!I2:I9`, `Matches!L2:L8`, `Maps!J2:J81` and `Event!C13`. Red text, or "is not in Teams", is a mistake to fix. Then read the NoaCG tab to check the result.

@@ -36,7 +36,7 @@
     on = true;
     paint();
     show = gsap.timeline();
-    show.set('#root', { autoAlpha: 1 }).fromTo('#sky', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.3 }, 0);
+    show.set('#root', { autoAlpha: 1 }).set('.five', { y: 0 }, 0).fromTo('#sky', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.3 }, 0);
     gather('.back', { y: 1000 }, 0.05, show);
     gather('.front', { y: 1000 }, 0.4, show);
     show.fromTo('.name', { scale: 2.4, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.5, ease: 'power4.in' }, 0.85)

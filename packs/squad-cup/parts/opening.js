@@ -31,6 +31,7 @@
     paint();
     show = gsap.timeline();
     show.set('#root', { autoAlpha: 1 })
+      .set('.next > *', { y: 0 }, 0)
       .fromTo('#sky', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.3 }, 0);
     gather('.back', { y: 700 }, 0.05, show);
     gather('.left', { x: -900 }, 0.35, show);

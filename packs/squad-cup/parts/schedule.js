@@ -9,14 +9,12 @@
     for (var i = 0; i < rows.length; i += 1) {
       var r = rows[i];
       var c = [smokeOf(r[3]), smokeOf(r[6])];
-      var n = [parseInt(r[4], 10), parseInt(r[7], 10)];
-      var over = !r[8] && n[0] >= 0 && n[1] >= 0 && n[0] !== n[1];
       var who = function (s, cls) {
         var name = r[s ? 5 : 2];
         return '<div class="who ' + cls + '" style="' + (name ? 'background:' + c[s].b + ';color:' + c[s].t : '') + '"><span class="line' + (name ? '' : ' none') + '">' + (name ? esc(name) : 'To be decided') + '</span></div>';
       };
-      html += '<div class="row plate' + (r[8] ? ' now' : '') + '" style="height:' + h.toFixed(0) + 'px;margin-bottom:12px;font-size:' + (h * 0.56).toFixed(0) + 'px"><div class="time">' + esc(r[0]) + '</div><div class="round" style="font-size:' + (h * 0.4).toFixed(0) + 'px"><span class="line">' + esc(r[1]) + '</span></div>' +
-        who(0, 'a') + '<div class="pts' + (over && n[0] > n[1] ? ' won' : '') + '">' + esc(r[4]) + '</div><div class="pts' + (over && n[1] > n[0] ? ' won' : '') + '">' + esc(r[7]) + '</div>' + who(1, 'b') + '<div class="end"></div></div>';
+      html += '<div class="row plate' + (r[9] ? ' now' : '') + '" style="height:' + h.toFixed(0) + 'px;margin-bottom:12px;font-size:' + (h * 0.56).toFixed(0) + 'px"><div class="time">' + esc(r[0]) + '</div><div class="round" style="font-size:' + (h * 0.4).toFixed(0) + 'px"><span class="line">' + esc(r[1]) + '</span></div>' +
+        who(0, 'a') + '<div class="pts' + (r[8] === '1' ? ' won' : '') + '">' + esc(r[4]) + '</div><div class="pts' + (r[8] === '2' ? ' won' : '') + '">' + esc(r[7]) + '</div>' + who(1, 'b') + '<div class="end"></div></div>';
     }
     el('rows').innerHTML = html;
     var names = document.querySelectorAll('.who span');
