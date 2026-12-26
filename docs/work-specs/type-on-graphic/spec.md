@@ -71,17 +71,28 @@ High risk: what the table hands on is what Update, Take or the panel's Live puts
    rule shows "Order by itself", and only there does anything order or count.
 3. **What is handed on is in order at every letter**, counted columns included, so any press that sends the list sends
    what will stand there. The drawn rows stand still until the row is left.
-4. **With Live on, a row being filled in goes out once, when it is left**, not letter by letter: a 12 typed as 1 and
-   2 would throw a team to the bottom and back on air. The card says "staged" until then. A window or tab that comes in
-   front sends it too, and the rows stand still. Update, Play and the graphic's buttons do not wait for it. A list
-   without a rule, or one that is ordered by hand, goes out at each letter as before.
-5. **A press, a key or a letter belongs to the row it was meant for**, also when another page, a button of the graphic or
+4. **With Live on, a row of a ranking goes out when it is left**, typed or pasted, not letter by letter: a 12 typed as
+   1 and 2 would throw a team to the bottom and back on air. Until then the card says "staged", and the panel's own log
+   holds the list as unsent, so a reload brings it back staged and airs nothing. A window or tab that comes in
+   front sends it too, and the rows stand still. Leaving a row sends what the panel holds at that moment, once, and only
+   where Live would send a letter; the table never writes a list of its own back. Update, Play and the graphic's
+   buttons do not wait: a press on one leaves the row first, so the same list can go out twice, which changes nothing.
+   A list without a rule, or one that is ordered by hand, goes out at each letter as before.
+5. **With Live on, a move, a sort, a removed row and the checkbox go out at once**, as a removed row does today: one
+   Update for each press, with a row that was being filled in inside it. Unticking changes no list, so it only
+   sends such a row.
+6. **A press, a key or a letter belongs to the row it was meant for**, also when another page, a button of the graphic or
    the relay changes the list meanwhile: the focus goes with its row, or the box keeps the focus and takes no letters.
    On the controller letters without a box in focus are verbs.
-6. **Clear all sends nothing**, and nothing typed after it goes out before Update or Play, leaving a row included.
-   Undo brings back what it did before.
-7. **The choice to order by hand** is kept in the browser: on the controller for each cue's list, on the panel for each
-   graphic's list, whichever entry is loaded. Where the browser stores nothing it lasts as long as the page.
+7. **Clear all itself sends nothing.** A row left by the press on it goes out first, as its letters did before. Nothing
+   typed after Clear all goes out before Update or Play, leaving a row included. Undo brings back what it did
+   before. A button of the graphic that adds a line still tells what was typed since from what air has, also where the
+   rule has written new places in the rows: no row is added twice.
+8. **The choice to order by hand** is kept in the browser and followed by its other tabs: on the controller by cue and
+   field, on the panel by its channel and field, whichever entry is loaded. Two packages with a graphic of one name
+   share it at one address, as they share the panel's log. Where the browser stores nothing it lasts as long as the
+   page. A list edited while it stands in another order does not begin to order itself when a value brings it in
+   line, nor when Clear all or Undo of another table draws it anew.
 
 Unchanged: the text of a list and every message's form; a list nobody edits; lists without a rule, but for the new
 buttons; outputs and the graphics' code. A package exported before keeps its pages until it is exported again, and a
@@ -90,7 +101,11 @@ show on air changes nothing.
 Failure cases, tested in `e2e/field-table.spec.ts`, or in `scripts/list-order.test.mjs` for the ones on text alone:
 
 - Live on: a win typed in two digits sends one Update, in order and counted, when the row is left. Update pressed with
-  the box still in focus sends the same list. Typing after Clear all and leaving the row sends nothing.
+  the box still in focus sends no other list. Typing after Clear all and leaving the row sends nothing.
+- Live on: the panel is reloaded in the middle of a row: the row is back, staged, and nothing went out.
+- Live on: a row half filled in and then a move, a heading or Remove: one Update with both.
+- Clear all, a row typed, a button that adds a line, the checkbox, the button again, with a column of places.
+- A list edited out of order, then Clear all of another table: an edit still orders nothing.
 - The next box pressed is another team's: once the rows have moved, the focus is still on that team.
 - A row moved by hand, or a heading pressed, empties the checkbox, and an edit then orders nothing, after a reload too.
 - A list that arrives in another order is not ordered by an edit until the checkbox is pressed.
