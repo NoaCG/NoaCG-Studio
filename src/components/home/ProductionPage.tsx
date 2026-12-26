@@ -4305,7 +4305,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           return null;
         },
         airOf: (graphic) => airMark(session.air.get(), graphic),
-        hold: (held) => session.held.set((prev) => holdJoin(prev, held, (graphic) => airMark(session.air.get(), graphic))),
+        hold: (held) => {
+          const markOf = (graphic: string) => airMark(session.air.get(), graphic);
+          const layer = layerOfGraphic(held.graphic);
+          const mates = layered.filter((g) => g.name !== held.graphic && g.layer === layer).map((g) => ({ graphic: g.name, mark: markOf(g.name) }));
+          session.held.set((prev) => holdJoin(prev, { ...held, mates }, markOf));
+        },
         failed: (failures) => {
           const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
           setNote(`Not on air in their OBS scenes: ${failures.map((f) => `${f.join.graphic} (${why(f.error)})`).join(', ')}`);

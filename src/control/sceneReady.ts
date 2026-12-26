@@ -194,7 +194,7 @@ export function sceneReadyViews(input: {
       const graphics = carried.get(scene.id);
       if (!graphics) return [];
       const marks = graphics.map((g) => airMark(input.air, g));
-      const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark).map((h) => h.graphic));
+      const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark && !h.mates?.some((m) => input.air.liveCue[m.graphic] && airMark(input.air, m.graphic) !== m.mark)).map((h) => h.graphic));
       const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake, input.layerOf);
       // One cue in several scenes (D7): a step of its graphic changes every scene whose link carries
       // it. The list names them, and any of them on Program, or unknown, asks for the confirm.

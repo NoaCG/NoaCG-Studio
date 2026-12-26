@@ -79,7 +79,7 @@ export interface CueArmPage {
   timedOff: boolean;
   cues: readonly ShowCue[];
   /** The page's sender (`sendVerb`): every road a press takes. */
-  send: (batches: ControlSendItem[][], label: string) => Promise<({ ok: true } & VerbSent) | { ok: false; note: string; landed?: number; uncertain?: true; stale?: true }>;
+  send: (batches: ControlSendItem[][], label: string) => Promise<({ ok: true } & VerbSent) | { ok: false; note: string; landed?: number; replaced?: true; uncertain?: true; stale?: true }>;
   /** The cue as the operator currently sees it, draft over record. */
   cueView: (cue: ShowCue) => { values: Record<string, string> };
   withBoundValues: (graphic: string, values: Record<string, string>) => Record<string, string>;
@@ -237,7 +237,7 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const answer = await sending;
     // The Take's own call landed and one of only Outs after it did not: taken, as a pressed Take is.
     const partly = !answer.ok && !!next && !!nextGraphic && (answer.landed ?? 0) > (out ? 1 : 0);
-    if (!answer.ok && partly) {
+    if (!answer.ok && partly && !answer.replaced) {
       const reached = new Set(items.slice(0, answer.landed).flat().map((item) => item.graphic));
       p.note(stillUpNote(next!.label, [...new Set(items.flat().map((item) => item.graphic))].filter((g) => !reached.has(g))));
     }

@@ -216,3 +216,19 @@ test('a layer holds one graphic: Ready asks for one base graphic per layer, and 
   }, { id: 'desk', name: 'Desk' }, view().key);
   assert.deepEqual([note, pressed, view().words], [null, ['take c-a'], '']);
 });
+
+test('two joins one publish put on one layer, both held: one Ready settles the scene, and a hand Take since stands over a held join (#4554)', async () => {
+  const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
+  const scenes = [{ id: 'desk', graphics: ['A', 'B'] }];
+  const off = { liveCue: {}, tookAt: {} };
+  const held = ['A', 'B'].map((graphic) => ({ scene: 'desk', graphic, mark: airMark(off, graphic), mates: [{ graphic: graphic === 'A' ? 'B' : 'A', mark: airMark(off, graphic === 'A' ? 'B' : 'A') }] }));
+  const steps = (air, joins = held) => sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air, held: joins, layerOf: () => 5 }).get('desk').steps.map((s) => `${s.action} ${s.graphic}`);
+  assert.deepEqual(steps(off), ['take A']);
+  assert.deepEqual(steps({ liveCue: { A: 'a' }, tookAt: { A: 1 } }), [], 'Ready took A: settled');
+  assert.deepEqual(steps({ liveCue: {}, tookAt: { A: 2 } }), ['take B'], 'A taken and off again: the held join is still owed');
+  // A was up already when B was held: Ready still puts B over it, as the hold said.
+  const up = { liveCue: { A: 'a' }, tookAt: { A: 1 } };
+  const one = [{ scene: 'desk', graphic: 'B', mark: airMark(up, 'B'), mates: [{ graphic: 'A', mark: airMark(up, 'A') }] }];
+  assert.deepEqual(steps(up, one), ['take B']);
+  assert.deepEqual(steps({ liveCue: { A: 'a' }, tookAt: { A: 5 } }, one), [], 'A taken by hand since');
+});
