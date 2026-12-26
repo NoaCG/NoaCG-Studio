@@ -15,8 +15,9 @@ if (!program || !given || !['claude', 'codex', 'antigravity'].includes(id) || fs
 }
 const out = path.resolve(given);
 fs.mkdirSync(out, { recursive: true });
-const packaged = path.join(path.dirname(path.resolve(program)), 'resources', 'app', 'package.json');
-const { _electron } = createRequire(fs.existsSync(packaged) ? packaged : import.meta.url)('playwright-core');
+// On a Mac the program is Contents/MacOS/NoaCG Creator.
+const packaged = ['resources', '../Resources'].map((folder) => path.join(path.dirname(path.resolve(program)), folder, 'app', 'package.json')).find((file) => fs.existsSync(file));
+const { _electron } = createRequire(packaged ?? import.meta.url)('playwright-core');
 
 const lines = [];
 const note = (line) => { console.log(line); lines.push(line); fs.writeFileSync(path.join(out, 'report.md'), `${lines.join('\n')}\n`); };
@@ -24,7 +25,7 @@ const wait = (seconds) => new Promise((resolve) => { setTimeout(resolve, seconds
 /** The agents' programs that run now, by number. */
 const running = () => {
   const windows = process.platform === 'win32';
-  const all = windows ? execFileSync('tasklist', ['/fo', 'csv', '/nh'], { encoding: 'utf8' }).split('\n').map((one) => one.split('","').map((part) => part.replaceAll('"', ''))) : execFileSync('ps', ['-eo', 'comm=,pid='], { encoding: 'utf8' }).split('\n').map((one) => one.trim().split(/\s+/));
+  const all = windows ? execFileSync('tasklist', ['/fo', 'csv', '/nh'], { encoding: 'utf8' }).split('\n').map((one) => one.split('","').map((part) => part.replaceAll('"', ''))) : execFileSync('ps', ['-eo', 'pid=,comm='], { encoding: 'utf8' }).split('\n').map((one) => one.trim().match(/^(\d+)\s+(.+)$/)).filter(Boolean).map(([, pid, file]) => [path.basename(file), pid]);
   return new Map(all.filter(([name]) => /^(claude|codex|agy|node)/i.test(name)).map(([name, pid]) => [pid, name]));
 };
 

@@ -39,8 +39,9 @@ const [LONG, SHORT] = ['Maximilian Featherstonehaugh-Väisänen', 'Li'];
 
 const out = path.resolve(given);
 fs.mkdirSync(out, { recursive: true });
-const packaged = path.join(path.dirname(path.resolve(program)), 'resources', 'app', 'package.json');
-const { _electron } = createRequire(fs.existsSync(packaged) ? packaged : import.meta.url)('playwright-core');
+// On a Mac the program is Contents/MacOS/NoaCG Creator.
+const packaged = ['resources', '../Resources'].map((folder) => path.join(path.dirname(path.resolve(program)), folder, 'app', 'package.json')).find((file) => fs.existsSync(file));
+const { _electron } = createRequire(packaged ?? import.meta.url)('playwright-core');
 const note = (line) => { console.log(line); fs.appendFileSync(path.join(out, 'report.md'), `${line}\n`); };
 const wait = (seconds) => new Promise((resolve) => { setTimeout(resolve, seconds * 1000); });
 

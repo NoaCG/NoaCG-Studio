@@ -1,6 +1,6 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +77,8 @@ export async function start(options = {}) {
   });
   const { webContents } = window;
   window.removeMenu();
+  // A Mac always has a menu, and copying needs it. This one is without Reload and the tools for developers.
+  if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(['appMenu', 'editMenu', 'windowMenu'].map((role) => ({ role }))));
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   webContents.on('will-navigate', (event) => event.preventDefault());
   // A graphic stays on its own address: another program can listen on this computer too.

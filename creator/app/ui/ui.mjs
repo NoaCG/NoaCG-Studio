@@ -623,7 +623,7 @@ function nameSelected() {
   by('points').hidden = !all.length;
   if (!fresh('points', all.map(({ graphic, selector, text }) => [graphic, selector, text]))) return;
   by('points').replaceChildren(...all.map((one) => make('button', {
-    type: 'button', class: 'chip', title: 'Take this part out of the message. Ctrl and a click on another part adds it',
+    type: 'button', class: 'chip', title: `Take this part out of the message. ${navigator.platform.startsWith('Mac') ? 'Cmd' : 'Ctrl'} and a click on another part adds it`,
     onclick: () => { if (same(one, selected)) select(null); else { points = points.filter((other) => other !== one); nameSelected(); placeBar(); } },
   }, `${one.text || 'Selected part'} ×`)));
 }

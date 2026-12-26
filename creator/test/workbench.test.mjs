@@ -115,6 +115,40 @@ test('an edit that was undone before its check is checked when it comes back', a
   assert.deepEqual([undo, redo], ['Text: Anna', null]);
 });
 
+test('undo and redo keep what still waits for its check, also after a restart', async () => {
+  await open({ validate: async () => ({ ok: false, away: 'studio', output: '' }), againAfter: 5000 });
+  const { id } = bench.project;
+  const kept = async () => (await bench.projects.list()).find((one) => one.id === id).unchecked.toSorted();
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.setText({ graphic: 'reporter', selector: '#f0', text: 'Bo' });
+  assert.deepEqual(await kept(), ['reporter', 'strap']);
+  // The other graphic was not touched, so its check is still missing.
+  await bench.undo();
+  assert.deepEqual(await kept(), ['strap']);
+  await bench.undo();
+  assert.deepEqual(await kept(), []);
+  await bench.redo();
+  await bench.redo();
+  assert.deepEqual(await kept(), ['reporter', 'strap']);
+  await bench.close();
+  bench = make();
+  await bench.open(id);
+  await bench.settled();
+  assert.deepEqual([checked.toSorted(), (await bench.view()).checks], [['reporter', 'strap'], { strap: 'passed', reporter: 'passed' }]);
+});
+
+test('a check of another graphic does not take away what was undone', async () => {
+  await open({ checkAfter: 200 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.setText({ graphic: 'reporter', selector: '#f0', text: 'Bo' });
+  await bench.undo();
+  await wait(300);
+  assert.deepEqual([checked, (await bench.view()).redo], [[], 'Text: Bo']);
+  await bench.redo();
+  await bench.settled();
+  assert.deepEqual(checked.toSorted(), ['reporter', 'strap']);
+});
+
 test('without the internet nothing is said against a graphic, and it is checked as soon as that is possible', async () => {
   let away = true;
   const { validate } = make();

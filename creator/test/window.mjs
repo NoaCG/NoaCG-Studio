@@ -633,7 +633,7 @@ try {
     await until(async () => { const { undo } = await view(); return undo && (label.test?.(undo) ?? undo === label); }, true);
     if (label === 'Text: Anna Virtanen') await window.click('#undo');
     // The keys work after a click on the picture too.
-    else { await press('#f0'); await window.waitForTimeout(200); await window.keyboard.press('Control+z'); }
+    else { await press('#f0'); await window.waitForTimeout(200); await window.keyboard.press('ControlOrMeta+z'); }
   }
   await until(shown('#f0'), name);
   await until(() => field('f0').inputValue(), name);
@@ -740,9 +740,9 @@ try {
   await window.waitForTimeout(1500);
   await press('#f0');
   await window.waitForSelector('#points button');
-  await window.keyboard.down('Control');
+  await window.keyboard.down('ControlOrMeta');
   await press('#f1');
-  await window.keyboard.up('Control');
+  await window.keyboard.up('ControlOrMeta');
   await until(() => window.locator('#points button').count(), 2);
   // A box drawn around both takes them too, and a click beside them lets them go.
   await window.keyboard.press('Escape');

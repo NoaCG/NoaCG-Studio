@@ -638,18 +638,18 @@ export class Workbench {
       const { history } = open;
       const { moved, noticed, step } = await history[way]();
       if (noticed) this.#say(`Another program changed ${count(noticed)}. ${way === 'undo' ? 'Nothing was undone. Press Undo again to take that change back.' : 'So what was undone cannot come back. Undo takes that change back.'}`);
-      if (moved) {
-        open.owed.clear();
-        await this.#keepOwed(open);
-      } else if (open.owed.size) this.#planCheck(open);
       const before = this.graphics.map(({ name }) => name);
       await this.#follow(open);
       if (moved) await this.own.stepped(step, way, before, history.steps);
-      // The check after this edit may not have run before it was undone.
-      if (way === 'redo' && moved && step.by === 'person' && history.steps.at(-1).now) {
-        for (const name of graphicsWith(step.changed, this.graphics.map((one) => one.name))) open.owed.add(name);
-        this.#planCheck(open);
+      if (moved) {
+        // The other graphics still wait for their check. The check after this edit may not have run before it was undone.
+        const now = this.graphics.map(({ name }) => name);
+        for (const name of graphicsWith([...step.added, ...step.removed, ...step.changed], [...new Set([...before, ...now])])) open.owed.delete(name);
+        const known = way === 'redo' && step.by === 'person' ? await this.#checksOf(open) : null;
+        if (known) for (const name of graphicsWith(step.changed, now)) if (!known[name]) open.owed.add(name);
+        await this.#keepOwed(open);
       }
+      if (open.owed.size) this.#planCheck(open);
     });
   }
 
@@ -827,6 +827,8 @@ export class Workbench {
   #planCheck(open, after = this.checkAfter ?? CHECK_AFTER) {
     // Without anybody there it comes when the project is opened again.
     if (this.#open !== open || open.leaving) return;
+    // What a check writes would take away the steps that were undone.
+    if (!open.history.steps.at(-1).now) return;
     const stop = new AbortController();
     const wait = new Promise((resolve) => {
       const timer = setTimeout(resolve, after);
