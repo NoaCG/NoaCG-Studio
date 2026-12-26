@@ -248,7 +248,7 @@ function resetTransitionPanels() {
     scale: 1,
     rotation: 0,
     filter: 'blur(0px)'
-  });${backing ? `\n  gsap.set('.${BACKING}', { opacity: 1 });` : ''}
+  });
 }`;
   const js = runtimeJs(meta.name, `${resetHelper}
 
