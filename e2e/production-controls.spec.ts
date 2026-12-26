@@ -1956,7 +1956,7 @@ function behindStart(text: string): number {
 test('an exported package recovers a running match clock when the renderer reloads', async ({ page, context }) => {
   test.setTimeout(120_000);
   await bootstrapGraphic(page, { name: 'House Match Board' });
-  await openExportWindow(page);
+  await openExportWindow(page, 'SPX export');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Validate & download/ }).click(),
