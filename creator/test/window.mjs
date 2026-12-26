@@ -199,6 +199,9 @@ const hand = (kind, name, type, content) => window.evaluate(([kind, name, type, 
 /** "Add to Studio" shows what will happen before it does it. Studio's answers are made up. */
 async function studio() {
   const added = path.join(root, 'studio.json');
+  // With one graphic in the picture the others have no controls on the screen, and they still go along.
+  await window.click('#strip button:has-text("Strap")');
+  await until(() => window.locator('#panels iframe').count(), 1);
   await window.click('#tostudio');
   await window.click('#studioplan button:has-text("Sign in")');
   await window.waitForSelector('#signed:has-text("Signed in")');
@@ -207,19 +210,10 @@ async function studio() {
   assert.equal(await window.inputValue('#production'), 'Evening news');
   assert.equal(await window.locator('#studioplan ol li').count(), 2);
   await see('5b to studio');
-  // It is the same list with one graphic in the picture, when the others have no controls on the screen.
-  await window.keyboard.press('Escape');
-  await window.click('#strip button:has-text("Strap")');
-  await until(() => window.locator('#picture iframe').count(), 1);
-  await window.click('#tostudio');
-  await window.waitForSelector('#studioplan:has-text("A new production")');
-  assert.equal(await window.locator('#studioplan ol li').count(), 2);
-  await see('5b2 one in the picture');
   await window.keyboard.press('Escape');
   await window.click('#strip button:has-text("Both together")');
-  await until(() => window.locator('#picture iframe').count(), 2);
+  await until(() => window.locator('#panels iframe').count(), 2);
   await window.click('#tostudio');
-  await window.waitForSelector('#studioplan:has-text("A new production")');
 
   // A production that has the graphic asks first, and only the answer brings the button to add.
   await window.fill('#production', THERE);
