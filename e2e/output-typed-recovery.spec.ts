@@ -203,6 +203,24 @@ test('a typed report is the baseline: its envelope, steps and place come back ex
   await expect(page.locator('body')).toHaveAttribute('data-plays', '0');
 });
 
+test('a native graphic with no pose comes back on the step it stood on, and its reports count its steps', async ({ page }) => {
+  // A hand-written template has no state machine, so its report carries no pose: an output that
+  // reloaded during a match's second step came back on its first, beside another output on its second.
+  const live = {
+    Strap: { data: { f0: 'MAPS' }, state: { steps: 1 }, event: 1010, seq: 10 },
+    // An output from before reports counted steps wrote this one: played in, as it always was.
+    Bug: { data: { f0: 'OLDER' }, state: null, event: 1010, seq: 10 },
+  };
+  const rows = [row(8, 'Strap', { t: 'play' }), row(9, 'Strap', { t: 'next' }), row(10, 'Bug', { t: 'play' }), row(11, 'Strap', { t: 'next' })];
+  const backend = await standInBackend(page, live, rows, ['Strap', 'Bug']);
+  await page.goto('/output?production=typed-probe');
+
+  await expect(doc(page, 'Strap').locator('#v')).toHaveText('f0=string:"MAPS"', { timeout: 30_000 });
+  await expect(doc(page, 'Strap').locator('#s')).toHaveText('step 2');
+  await expect(doc(page, 'Bug').locator('#s')).toHaveText('step 0');
+  await expect.poll(() => backend.reports.filter((r) => r.graphic === 'Strap').at(-1)?.state?.steps, { timeout: 15_000 }).toBe(2);
+});
+
 test('an envelope this output cannot read is refused with its reason, last good stays on air, and native graphics keep airing', async ({ page }) => {
   // The mixed-version case seen from the output: an envelope of a later version is what an older
   // output meets from a newer page. Here it is a row after a good typed baseline, and a report
