@@ -21,6 +21,10 @@ import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
 import { countdownField, zoneField } from '../../templates/shared/clock';
+import { isForeignGraphic } from '../../model/foreignPackage';
+import { pictureTrial } from '../../model/pictureTrial';
+import type { PictureField } from './PictureEditor';
+import { PictureSlot } from './PictureSlot';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
 import { fillList, graphicListFormat, listFormatFor, numberCells, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
@@ -1905,6 +1909,26 @@ export default function CueEditor({
       </div>
     );
   };
+  /** An empty clock field would set the clock on air, so it is no text to type on the picture either. */
+  const setsClock = (key: string) => clocks.includes(key) || [countdownField, zoneField].some((of) => key === of(poolGraphic.template.js));
+  /** What is typed for a field, in its box or on the picture. Undo of a Clear all keeps a list's rows. */
+  const typeValue = (key: string, value: string, list: boolean) => {
+    const was = clearedCues.of(editingCue.id)[key];
+    editDraft({ values: { [key]: value } });
+    if (was !== undefined && list) clearedCues.cleared(editingCue.id, { [key]: was });
+  };
+  const onPicture: PictureField[] = !pictureTrial || typedForm?.values || isForeignGraphic(poolGraphic.template) ? [] : descriptors
+    .filter((d) => (d.kind === 'text' || d.kind === 'number' || d.kind === 'lines') && !fixed(d.key) && !setsClock(d.key))
+    .map((d) => {
+      const columns = listColumns(d);
+      return {
+        descriptor: d,
+        value: valueNow(d.key),
+        onChange: (value) => typeValue(d.key, value, !!columns),
+        order: columns && orderRuleOf(poolGraphic.template.html, d.key, columns),
+        orderKey: `${editingCue.id}:${d.key}`,
+      };
+    });
   /** The box of one field, in a band or in a cell of the table. */
   const fieldBox = (key: string) => {
     const d = descriptorByKey.get(key);
@@ -1945,13 +1969,9 @@ export default function CueEditor({
         key={columns ? `${editingCue.id}:${d.key}` : d.key}
         descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
         value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
-        onChange={(v) => {
-          const was = clearedCues.of(editingCue.id)[d.key];
-          editDraft({ values: { [d.key]: String(v) } });
-          if (was !== undefined && columns) clearedCues.cleared(editingCue.id, { [d.key]: was });
-        }}
-        // An empty clock field would set the clock on air, so it takes its old number back.
-        onEmpty={clocks.includes(d.key) || [countdownField, zoneField].some((of) => d.key === of(poolGraphic.template.js)) ? undefined : () => editDraft({ values: { [d.key]: '' } })}
+        onChange={(v) => typeValue(d.key, String(v), !!columns)}
+        // One that sets a clock takes its old number back.
+        onEmpty={setsClock(d.key) ? undefined : () => editDraft({ values: { [d.key]: '' } })}
         order={columns && orderRuleOf(poolGraphic.template.html, d.key, columns)}
         orderKey={`${editingCue.id}:${d.key}`}
         overflow={overflowSet.has(d.key)}
@@ -2118,6 +2138,7 @@ export default function CueEditor({
 
       {!fieldsFolded && (
       <div id="pd-setup-fields">
+      <PictureSlot key={editingCue.id} template={poolGraphic.template} fields={onPicture} values={currentValues} onUpdate={editingIsLive ? () => void updateLive() : null} />
       <div className="pd-fields">
         {/* LOAD A DATA ROW (the Data workspace's other half): a table whose column names
             match this graphic's field titles offers its rows here. Loading fills the
