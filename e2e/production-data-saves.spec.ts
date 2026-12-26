@@ -143,6 +143,7 @@ test('a word typed as the page closes is kept while another tab is still reading
   await expect.poll(() => stored(third)).toContain('Full time');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('spx-gfx-closing-saves')), 'the note goes once its word is stored').toBeNull();
   await page.reload();
+  await awaitDurableReady(page);
   expect(await stored(page)).toContain('Full time');
 });
 
