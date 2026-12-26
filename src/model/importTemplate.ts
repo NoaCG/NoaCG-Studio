@@ -241,7 +241,15 @@ export function toDataUrl(mime: string, bytes: Uint8Array): string {
 
 /** Import an SPX-style zip: locate the html, pull in css/js files and binary assets. */
 export async function importZipTemplate(fileName: string, data: ArrayBuffer): Promise<ImportedTemplateResult> {
-  const zip = await JSZip.loadAsync(data);
+  // JSZip's own messages are for a developer and link to its manual.
+  const zip = await JSZip.loadAsync(data).catch((cause: unknown) => {
+    const locked = cause instanceof Error && cause.message.startsWith('Encrypted zip');
+    throw new Error(
+      locked
+        ? `${fileName} is protected with a password. Make the zip again without one and drop it here.`
+        : `${fileName} could not be opened as a zip file. It may be damaged or only partly downloaded. Get it again and drop it here.`,
+    );
+  });
   // Entry names are read with '/' separators whatever the archiver wrote. Windows PowerShell
   // 5.1's Compress-Archive writes BACKSLASHES into zip entry names (a known quirk, fixed in
   // PowerShell 7); Explorer's "Compressed folder", zip, 7-Zip and every exporter here write '/'.

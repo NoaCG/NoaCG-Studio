@@ -110,6 +110,18 @@
   /* The mode caption ("New graphic") is ~110px of a 375px header saying what the user chose
      two taps ago, while the active chip already names where they are. The brand mark stays. */
   .wz-title-step, .wz-title-sep, .wz-title-doc { display: none; }
+  /* The bar ran 130px past a 390px screen, which put Sign in and the close button out of reach. The
+     active chip already counts the steps, so the counter stands down. So does + New graphic: Home
+     keeps the draft just as it does, and offers it again from the same button there. The nav
+     then takes the free width, whichever of the controls after it are there. */
+  .wz-header .wz-stepcount,
+  .wz-header .shell-nav [data-door="new-graphic"] { display: none; }
+  .wz-header .shell-nav { margin-right: auto; }
+  .wz-header .shell-nav ~ * { flex-shrink: 0; }
+  .wz-header .auth-signin { white-space: nowrap; }
+  /* The preview's buttons need the row: beside the format line, Out sat off the screen. */
+  .wz-preview-bar { justify-content: flex-end; }
+  .wz-preview-bar > .muted { display: none; }
   /* ONE COLUMN ON A PHONE. The 2x2 grid is a desktop measure: at 390px it gave each card a
      164px column, which left about 110px of text beside the icon — so every title wrapped to
      two lines with the icon floating against the middle of the block, and the descriptions ran
