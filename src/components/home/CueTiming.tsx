@@ -43,7 +43,7 @@ function missedWords(then: CueEnd, ago: string): string {
  * counts (`0:05 → Out`, warning colour in the last five seconds) and a press holds it; held it reads
  * `Held 0:05` and a press resumes; missed it says what was due and when, and a press clears it.
  */
-export function RowAutoChip({ auto, arm, onToggle, onClear }: { auto: CueAuto | null; arm?: LaneArm; onToggle: () => void; onClear: () => void }) {
+export function RowAutoChip({ auto, arm, tabIndex, onToggle, onClear }: { auto: CueAuto | null; arm?: LaneArm; tabIndex?: number; onToggle: () => void; onClear: () => void }) {
   if (!arm) {
     if (!auto) return null;
     return (
@@ -52,14 +52,14 @@ export function RowAutoChip({ auto, arm, onToggle, onClear }: { auto: CueAuto | 
       </span>
     );
   }
-  return <LiveAutoChip arm={arm} onToggle={onToggle} onClear={onClear} />;
+  return <LiveAutoChip arm={arm} tabIndex={tabIndex} onToggle={onToggle} onClear={onClear} />;
 }
 
-function LiveAutoChip({ arm, onToggle, onClear }: { arm: LaneArm; onToggle: () => void; onClear: () => void }) {
+function LiveAutoChip({ arm, tabIndex, onToggle, onClear }: { arm: LaneArm; tabIndex?: number; onToggle: () => void; onClear: () => void }) {
   const { text, warn } = useArmText(arm);
   if (arm.phase === 'missed') {
     return (
-      <button className="pd-auto missed" onClick={onClear} title={`${missedWords(arm.then, text)}. Nothing ran it in time, so it will not run late. Press to clear.`} data-testid="cue-auto" data-phase="missed">
+      <button className="pd-auto missed" tabIndex={tabIndex} onClick={onClear} title={`${missedWords(arm.then, text)}. Nothing ran it in time, so it will not run late. Press to clear.`} data-testid="cue-auto" data-phase="missed">
         {missedWords(arm.then, text)}
       </button>
     );
@@ -71,6 +71,7 @@ function LiveAutoChip({ arm, onToggle, onClear }: { arm: LaneArm; onToggle: () =
   return (
     <button
       className={`pd-auto live${warn ? ' warn' : ''}${held ? ' held' : ''}${arm.phase === 'waiting' ? ' waiting' : ''}`}
+      tabIndex={tabIndex}
       onClick={onToggle}
       title={
         held

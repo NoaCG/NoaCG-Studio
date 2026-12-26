@@ -396,7 +396,7 @@ ${FIELD_TABLE_PAGE_CSS}  /* What the pair DOES, said where the pair is (§7c's "
   .tag.air { color:#fff; background:var(--air); }
   .tag.pv { color:#1a1205; background:var(--amber); }
 
-  /* A shared layer means two graphics replace each other on air, and the rundown row is the one
+  /* A shared layer means two graphics cover each other on air, and the rundown row is the one
      place that is said — there is no layer list any more (docs/PLAYOUT_DASHBOARD.md §5). */
   .cue .lay.clash { color:var(--amber); font-weight:600; }
 
@@ -690,8 +690,20 @@ function fieldClocked(it, at, fails) {
   }
   if (it.stream === 'preview') return [{ graphic: it.graphic, stream: it.stream, msg: row }];
   fields.forEach(function (clock) { clockOf(fieldKey(it.graphic, clock.field)).settle(null); });
-  var rows = row.t !== 'update' ? [row]
-    : clockVerbRows(fields, row, function (field) { return clockOf(fieldKey(it.graphic, field)).held; }, at).rows;
+  var step = row.t !== 'update' ? { rows: [row], values: {}, stopped: {} }
+    : clockVerbRows(fields, row, function (field) { return clockOf(fieldKey(it.graphic, field)).held; }, at);
+  var rows = step.rows;
+  // A clock the match clock's own end held goes into the cue on air at once, unless a time was typed
+  // there: the next Update would send the cue's older time, which reads as a correction (#4535).
+  var airCue = cueById(pgmLive[it.graphic]);
+  for (var still in step.stopped) {
+    if (!airCue || step.values[still] !== step.stopped[still] || (typedHere[airCue.id] || {})[still]) continue;
+    (drafts[airCue.id] || (drafts[airCue.id] = {}))[still] = step.stopped[still];
+    (pressWrote[airCue.id] || (pressWrote[airCue.id] = {}))[still] = step.stopped[still];
+    var shown = {};
+    shown[still] = step.stopped[still];
+    if (editorCueId === airCue.id) repaintFields(airCue, shown);
+  }
   return rows.map(function (msg) {
     var data = programData(msg);
     fields.forEach(function (clock) {
@@ -1419,8 +1431,10 @@ function fireEvent(g, cue, e, offAir) {
     // puts it on every later ⟳ TAKE and ✎ Update: a stamped value is idempotent, so re-sending it a
     // minute later still resolves to the right second, where a plain snapshot dragged a running
     // clock back to it on every score bump. An imported clock is folded on the way out (withClocks).
-    var step = clockVerbRows(clocksInFields(g), eventRow.msg, function (field) { return fieldClockAt(cue, field, values[field]); }, at);
-    for (var cf in step.values) moved[cf] = step.values[cf];
+    var step = clockVerbRows(clocksInFields(g), eventRow.msg, function (field) { return fieldClockAt(cue, field, values[field]); }, at,
+      function (field) { return clockOf(fieldKey(cue.graphic, field)).held; });
+    // Held by the match clock's own end under a time typed here and not sent: that stays in the cue.
+    for (var cf in step.values) if (step.values[cf] !== step.stopped[cf] || !(typedHere[cue.id] || {})[cf]) moved[cf] = step.values[cf];
     var items = step.rows.map(function (msg) { return msg === eventRow.msg ? eventRow : { graphic: cue.graphic, stream: 'program', msg: msg }; });
     return { items: items, moved: moved, said: '⚡ ' + e.label + ': ' + cue.graphic };
   }, offAir);
@@ -2000,8 +2014,8 @@ function poll() {
 
 // ── Painting: rundown, tallies, the editor for the selected cue. ──
 
-// Which OTHER graphics sit on one graphic's layer. Two on the same number replace each other on
-// air, so the row wears the warning where the operator is already looking.
+// Which OTHER graphics sit on one graphic's layer. Two on the same number stay up together, one
+// over the other, so the row wears the warning where the operator is already looking.
 function layerSharedWith(g) {
   if (!g) return [];
   return PAYLOAD.graphics.filter(function (o) { return o.name !== g.name && o.layer === g.layer; })
@@ -2019,7 +2033,7 @@ function paint() {
     var lay = g
       ? '<span class="lay' + (sharing.length ? ' clash' : '') + '" title="' +
         (sharing.length
-          ? 'Shares layer ' + g.layer + ' with ' + escAttr(sharing.join(', ')) + '. On air they replace each other.'
+          ? 'Shares layer ' + g.layer + ' with ' + escAttr(sharing.join(', ')) + '. They stay on air together, one over the other.'
           : escAttr(g.name) + ' airs on layer ' + g.layer) +
         '">L' + g.layer + '</span> · '
       : '';

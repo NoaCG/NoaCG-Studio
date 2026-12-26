@@ -125,13 +125,24 @@ export function confirmedLines(foreignNames: readonly string[], reported: Readon
  * THE SAME-LAYER RULE FOR AN IMPORTED OGRAF PACKAGE (E3.2a): the graphics a Take of `graphic`
  * replaces on its layer. A package replaces whatever else shares its layer, and a Take on a
  * package's layer replaces the package, as one CG layer holds one thing on a playout server. NoaCG
- * graphics among themselves are left as they were: they stack on a browser output, and the rundown's
- * clash warning says they replace each other elsewhere, so no native production changes here.
+ * graphics among themselves are left as they were: they stack, and the rundown's shared-layer mark
+ * says so (`sharedLayerSays`).
  */
 export function packageLayerPeers(graphics: readonly { name: string; layer: number; foreign: boolean }[], graphic: string): string[] {
   const taken = graphics.find((g) => g.name === graphic);
   if (!taken) return [];
   return graphics.filter((g) => g.name !== graphic && g.layer === taken.layer && (g.foreign || taken.foreign)).map((g) => g.name);
+}
+
+/** What sharing a layer does to a graphic and its `mates` there, in the words of the rundown's
+ *  shared-layer mark: NoaCG graphics stay up together, a package and whatever shares its layer take
+ *  each other off (`packageLayerPeers`). */
+export function sharedLayerSays(graphic: { foreign: boolean }, mates: readonly { name: string; foreign: boolean }[], list: (names: string[]) => string): string {
+  const off = mates.filter((m) => graphic.foreign || m.foreign).map((m) => m.name);
+  const stay = mates.filter((m) => !graphic.foreign && !m.foreign).map((m) => m.name);
+  if (!off.length) return 'They stay on air together, one over the other.';
+  if (!stay.length) return `A Take of it takes ${list(off)} off air.`;
+  return `A Take of it takes ${list(off)} off air. ${list(stay)} ${stay.length === 1 ? 'stays' : 'stay'} up with it, one over the other.`;
 }
 
 /** A Take's command batches with the Outs of the `peers` it replaces (`packageLayerPeers`, those up

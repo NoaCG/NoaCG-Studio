@@ -15,9 +15,11 @@
 .time.end { background: var(--red); color: #fff; }
 .time.end .period { color: #fff; }
 /* What hangs under a team: its penalty times, or its power play. */
-.tab { position: absolute; top: 88px; width: 300px; height: 54px; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 44px; padding-top: 6px; visibility: hidden; z-index: 1; white-space: nowrap; }
+.tab { position: absolute; top: 88px; width: 300px; height: 54px; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 44px; padding-top: 6px; z-index: 1; white-space: nowrap; }
 #tab1 { left: 0; }
 #tab2 { left: 304px; }
+.tab { transform: translateY(-56px); visibility: hidden; transition: transform 0.3s ease-in, visibility 0s linear 0.3s; }
+.tab.on { transform: none; visibility: visible; transition: transform 0.35s ease-out; }
 .tab.box { background: var(--ink); color: #fff; }
 .tab.box span { padding: 0 16px; }
 .tab.box span + span { border-left: 3px solid #5b7282; }

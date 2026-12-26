@@ -1642,7 +1642,18 @@ test('One by one never stops a clip: a step past it leaves it playing, a cue tak
     await page.keyboard.press(' ');
     await expect(cue(page, cueName).locator('.pd-tag.up, .pd-tag.air')).toHaveText(says);
   };
+  /** Solid red means on air and nothing else (#4542): a row, or a collapsed folder's header. */
+  const RED = 'rgb(127, 29, 29)';
+  const fill = (row: ReturnType<typeof cue>) => row.evaluate((el) => getComputedStyle(el).backgroundColor);
   await step('Strap');
+  expect(await fill(cue(page, 'Strap'))).not.toBe(RED);
+  // Collapsed over a graphic that is up on this page only, the header is dashed and not red either.
+  const toggle = folder(page, 'Item').getByTestId('folder-toggle');
+  await toggle.click();
+  await expect(folder(page, 'Item')).toHaveClass(/up-here/);
+  expect(await fill(folder(page, 'Item'))).not.toBe(RED);
+  await toggle.click();
+  await parkFocusOffControls(page);
   await step('Logo');
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toHaveCount(0);
   // A graphic goes off whatever comes next, a clip included.
@@ -1651,6 +1662,17 @@ test('One by one never stops a clip: a step past it leaves it playing, a cue tak
   // A clip is never stopped by a step: the bed comes in under it.
   await step('BED', 'ON AIR');
   await expect(cue(page, 'VT')).toContainText('ON AIR');
+  expect(await fill(cue(page, 'VT'))).toBe(RED);
+  // A row's own color is a tint over the fill: off air it shows, on air nothing dilutes the red.
+  const tint = (row: ReturnType<typeof cue>) => row.evaluate((el) => getComputedStyle(el).backgroundImage);
+  expect(await tint(cue(page, 'Strap'))).toContain('gradient');
+  expect(await tint(cue(page, 'VT'))).toBe('none');
+  expect(await fill(cue(page, 'Strap'))).not.toBe(RED);
+  await toggle.click();
+  await expect(folder(page, 'Item')).toHaveClass(/on-air/);
+  expect(await fill(folder(page, 'Item'))).toBe(RED);
+  await toggle.click();
+  await parkFocusOffControls(page);
   expect(sent(fake)).toEqual(['take 2-10 VT', 'take 2-5 BED']);
 
   // Nothing left: back to the top, and the clips play on.
@@ -2086,10 +2108,24 @@ test('the cursor in a folder that collapses: the header holds it, SPACE takes th
   await parkFocusOffControls(page);
   await page.keyboard.press(' ');
   // The hidden cue went up, and the collapsed header carries its tally.
-  await expect(folder(page, 'Folder 1')).toHaveClass(/on-air/);
+  await expect(folder(page, 'Folder 1')).toHaveClass(/up-here/);
   await expect(folder(page, 'Folder 1').getByTestId('folder-air')).toHaveText('1 UP');
+  // It is the list's one stop for Tab too, in place of the row it hides.
+  const stops = () => list(page).locator('.pd-cue, .pd-folder').evaluateAll((rows) =>
+    rows.flatMap((r, i) => ([...r.querySelectorAll('button')].some((b) => b.tabIndex >= 0) ? [i] : [])));
+  expect(await stops()).toEqual([0]);
+  // The toggle keeps the keyboard through opening and closing, and gives it up when the cursor moves on.
+  const toggle = folder(page, 'Folder 1').getByTestId('folder-toggle');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(cue(page, 'Hairline')).toBeVisible();
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cue(page, 'Hairline')).toHaveCount(0);
+  await expect(toggle).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(cue(page, 'BRAVO').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(cue(page, 'BRAVO').getByTestId('select-cue')).toBeFocused();
 });
 
 test('Remove folder while its header is held: the cues keep their order and lose their indent, the cursor goes to its first cue, nothing airs', async ({ page }) => {

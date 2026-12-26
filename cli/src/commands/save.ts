@@ -55,7 +55,7 @@ import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags
 import { explainFailure, isRefusal, planDelivery, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type DeliveryPlan, type ProductionRequest } from '../auth.js';
 import { sourceDigest } from '../digest.js';
 import { cuesFromSheet, readDeliveryRundown, type RundownSheet } from '../rundown.js';
-import { handoverProblem } from '../handover.js';
+import { handoverProblem, pinTarget } from '../handover.js';
 import { forgetOperation, knownOperation, operationFor, setFingerprint } from '../operations.js';
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
 import { filesOf, fitsOneRequest, MAX_SET_BYTES, patiently, sendLargeFiles } from '../media.js';
@@ -623,7 +623,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
   }
   lines.push(...notDone(plan));
   if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);
-  if (plan.pins.length) lines.push(`${count(plan.pins.length, 'pin')}: ${plan.pins.map((p) => `"${'cue' in p ? p.cue : p.folder}"`).join(', ')}`);
+  if (plan.pins.length) lines.push(`${count(plan.pins.length, 'pin')}: ${plan.pins.map((p) => `"${pinTarget(p)}"`).join(', ')}`);
   if (plan.bound) lines.push(`Shared data fills ${count(plan.bound.fields, 'field')} on ${count(plan.bound.graphics, 'graphic')}.`);
   if (plan.storage) {
     const { used, limit, adds } = plan.storage;

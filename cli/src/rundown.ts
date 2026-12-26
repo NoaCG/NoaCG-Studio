@@ -12,7 +12,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { BridgeClient, SpxTemplate } from './bridgeClient.js';
 import { UsageError } from './output.js';
-import { handoverProblem, readHandover, type Handover } from './handover.js';
+import { handoverProblem, pinTarget, readHandover, type Handover } from './handover.js';
 import { readShowRow, SHOW_ROW_KINDS, type ShowRow } from './showRows.js';
 
 /** One row of the prepared rundown: which graphic, the cue's label, its field values - or a device
@@ -174,7 +174,8 @@ export function rundownProblem(rundown: RundownInput, alongside: readonly string
   const named = new Set([...rundown.cues.flatMap((c) => c.graphic ?? []), ...alongside]);
   const labels = new Set(rundown.cues.map((c) => c.label.trim() || (c.graphic ?? '')));
   const asked = [...(rundown.folders ?? []).flatMap((f) => f.cues), ...(rundown.pins ?? []).flatMap((p) => ('cue' in p ? [p.cue] : []))];
-  const unresolved = [...new Set(asked.filter((l) => !labels.has(l) && !named.has(l)))];
+  const pinned = (rundown.pins ?? []).flatMap((p) => ('graphic' in p ? [p.graphic] : []));
+  const unresolved = [...new Set([...asked.filter((l) => !labels.has(l)), ...pinned].filter((l) => !named.has(l)))];
   return { problem: handoverProblem(rundown, rundown.cues, [...alongside, ...unresolved]), unresolved };
 }
 
@@ -191,7 +192,7 @@ export function describeRundown(rundown: RundownInput): string {
   const pins = rundown.pins ?? [];
   lines.push('', `Pins (${pins.length})`);
   if (!pins.length) lines.push('  (none)');
-  pins.forEach((p, i) => lines.push(`  ${i + 1}. ${'cue' in p ? `cue "${p.cue}"` : `folder "${p.folder}"`}`));
+  pins.forEach((p, i) => lines.push(`  ${i + 1}. ${'cue' in p ? 'cue' : 'folder' in p ? 'folder' : 'live controls of'} "${pinTarget(p)}"`));
   const bound = Object.entries(rundown.bindings ?? {}).flatMap(([graphic, fields]) => Object.entries(fields).map(([field, path]) => `  ${graphic} ${field} follows ${path}`));
   if (bound.length) lines.push('', `Shared data (${bound.length})`, ...bound);
   return lines.join('\n');

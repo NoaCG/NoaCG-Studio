@@ -72,6 +72,10 @@ The page (`src/components/home/PictureEditor.tsx`) asks a copy of the graphic ma
 missed. A value it does not find is changed in the boxes below the picture, which stay. A clock's
 value, a connected field and a design from elsewhere are not typed on the picture yet.
 
+The picture is no wider than a monitor above it and at most 720 px. Where the window leaves the monitors
+under 480 px it is 480 px wide, as smaller rows are hard to press. "Hide picture" in the cue editor's
+head takes it away for every graphic, and this browser remembers that.
+
 While it is on trial it shows only in a tab opened at `/app?picture`. The tab remembers it.
 
 ## Typing on the picture: the rules

@@ -80,7 +80,7 @@ const PLACES_JS = `
 (function () {
   // By value: the element that draws it, where that stood while it held the word, and for elements that
   // draw several ("66-41") the values in the order they stand there.
-  var paths = [], spots = [], shared = [], words = [];
+  var paths = [], spots = [], shared = [], words = [], texts = new Map();
   function squeezed(text) { return String(text || '').toLowerCase().replace(/\\s+/g, ''); }
   function holds(text, word) {
     var all = squeezed(text), one = squeezed(word);
@@ -101,18 +101,26 @@ const PLACES_JS = `
     });
     return r > l && b > t ? { x: l, y: t, w: r - l, h: b - t } : null;
   }
+  var unseen = /^(SCRIPT|STYLE|TITLE|TEMPLATE)$/i;
+  // Each element's text is read once in a look, not once for every word, and the document's own scripts
+  // never. A style inside a drawing is read: its "11px" says that the drawing around it does not hold an 11.
+  function textOf(e) {
+    var text = texts.get(e);
+    if (text === undefined) texts.set(e, text = e.parentNode === document.body && unseen.test(e.tagName) ? '' : squeezed(e.textContent));
+    return text;
+  }
   function find(word) {
-    var best = null, size = 0;
+    var best = null, size = 0, one = squeezed(word);
     (function walk(e) {
       var inside = false, below = false;
       // Numbers of neighbours run together in the text of what is around them, so only the last look is exact.
-      for (var i = 0; i < e.children.length; i += 1) if (squeezed(e.children[i].textContent).indexOf(squeezed(word)) >= 0) {
+      for (var i = 0; i < e.children.length; i += 1) if (textOf(e.children[i]).indexOf(one) >= 0) {
         inside = walk(e.children[i]) || inside;
         below = below || holds(e.children[i].textContent, word);
       }
       // What only a hidden part holds, as a list's source, is not drawn by what is around it.
       if (inside || below) return inside;
-      if (e === document.body || /^(SCRIPT|STYLE|TITLE|TEMPLATE)$/i.test(e.tagName) || !holds(e.textContent, word)) return false;
+      if (e === document.body || unseen.test(e.tagName) || !holds(e.textContent, word)) return false;
       var box = e.getBoundingClientRect();
       if (box.width < 1 || box.height < 1 || !seen(e)) return false;
       if (box.width * box.height > size) { best = e; size = box.width * box.height; }
@@ -136,6 +144,7 @@ const PLACES_JS = `
     var missed = probe.words.map(function (word, i) { return word && !paths[i] ? word : null; });
     if (!missed.some(Boolean)) return;
     try { window.update && window.update(probe.data); } catch (e) {}
+    texts.clear();
     missed.forEach(function (word, i) {
       var e = word && find(word);
       if (!e) { paths[i] = paths[i] || null; return; }
