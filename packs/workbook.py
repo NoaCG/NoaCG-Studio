@@ -24,6 +24,11 @@ def cell(ref):
     return f'SUBSTITUTE(SUBSTITUTE({ref},"|","/"),CHAR(10)," ")'
 
 
+def there(ref):
+    """Whether a place is filled. An error in it is a name that is not right yet."""
+    return f'NOT(IFERROR({ref}="",FALSE))'
+
+
 def side_of(ref, one, two):
     """1 or 2 for the first or the second team. A team's name is taken too, but the number goes first: a team may be named "2"."""
     return f'IF({ref}&""="1",1,IF({ref}&""="2",2,IF({ref}&""="","",IF({same(ref, one)},1,IF({same(ref, two)},2,"")))))'

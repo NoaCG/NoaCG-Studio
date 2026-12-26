@@ -12,7 +12,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent))
 sys.dont_write_bytecode = True   # nothing to clean up beside the packs
 import workbook
-from workbook import broken, cell, expect, like_the_sample, same, tried
+from workbook import broken, cell, expect, like_the_sample, same, there, tried
 
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent
 INK, PAPER, WHITE, CARD, RED, SMOKE = '17231F', 'CFDCD4', 'FFFFFF', 'FDFEFD', 'DC2F3C', 'A9B9B1'
@@ -67,6 +67,12 @@ def team(ref, column):
 
 
 CARDS_ = 'Teams!$N$1'   # in the margin of Teams: whether a card has red words
+
+
+def comes(code):
+    """Whether a match can still have a winner: both places are filled, or will be."""
+    sides = [there(f'Schedule!${own}${ROW[code]}') for own in 'NO']
+    return 'AND(' + ','.join(f'OR({side},{comes(before)})' for side, before in zip(sides, FEEDS[code])) + ')' if code in FEEDS else f'AND({",".join(sides)})'
 
 
 def waits(field):
@@ -176,7 +182,7 @@ def build(filled):
         te.aside(f'K{h}', f'={c}{r}&""')
         te.aside(f'L{h}', f'=IF({c}{r + 6}&""="","{COLOURS[i]}",IF({one_of(f"{c}{r + 6}", COLOURS)},{c}{r + 6}&"",NA()))')
         te.aside(f'M{h}', '=' + '&'.join(f'IF({c}{r + 1 + j}&""="","",{cell(f"{c}{r + 1 + j}")}&CHAR(10))' for j in range(5)))
-        te.check(f'{c}{r + 7}', f'=IF(ISERROR(K{h}&M{h}),"Type the red name again",IF(K{h}="",IF(M{h}="","","Type the name of the team"),IF({count(f"K{h}", "$K$4:$K$11")}>1,"This name is here twice",IF(ISERROR(L{h}),"Choose a colour from the list",""))))')
+        te.check(f'{c}{r + 7}', f'=IF(ISERROR(K{h}&M{h}),"Type the red name again",IF(K{h}="",IF(M{h}="","","Type the name of the team"),IF(IFERROR({count(f"K{h}", "$K$4:$K$11")}>1,FALSE),"This name is here twice",IF(ISERROR(L{h}),"Choose a colour from the list",""))))')
         te.when(f'{c}{r}:{c}{r + 5}', f'ISERROR({c}{r})', 'C00000', WHITE)
     te.aside('N1', f'=IF(SUMPRODUCT((B11:H11<>"")*1)+SUMPRODUCT((B21:H21<>"")*1)=0,"","x")')
     te.note('B23:H23', 'The cell under the five players is the colour. Leave it empty, and each team gets its own.')
@@ -304,8 +310,7 @@ def build(filled):
         # Somebody can still arrive, so the name is not to be typed: the match before has no yes yet.
         empty = '"A team is missing. Type it in Schedule"'
         for before, own in zip(FEEDS.get(code, ())[::-1], 'ON'):
-            there = '&'.join(f'Schedule!$N${ROW[x]}&Schedule!$O${ROW[x]}' for x in (before, *FEEDS.get(before, ())))
-            empty = f'IF(AND(IFERROR(Schedule!${own}${s}="",FALSE),NOT(IFERROR({there}="",FALSE))),"Waits for {before}: no yes under Finished",{empty})'
+            empty = f'IF(AND(NOT({there(f"Schedule!${own}${s}")}),{comes(before)}),"Waits for {before}: no yes under Finished",{empty})'
         mt.aside(f'AC{b}', f'=IF(SUMPRODUCT(({span(0)}<>"")*1)>0,{first},IF(AND({fin}<>"",{fin}<>"yes"),"Finished takes yes, or nothing",IF(AND(Y{b}+Z{b}+AA{b}>0,{sides}),{empty},'
                              f'IF({fin}="","",IF(AA{b}>0,"Finished, but a map has no winner yet",IF(Y{b}=Z{b},"Finished, but no team has won more maps",""))))))')
         # Nothing to correct here: it waits for a team.
@@ -552,6 +557,12 @@ def check():
     got, said = game({'Teams!B5': '=1/0', 'Schedule!E7': '=1/0'})     # Excel reads "-Smith" as a formula
     expect('a broken name', got, {**lists, **now, **player}, usual)
     assert said['Teams!B11'] == 'Type the red name again' and said['Schedule!M7'].startswith('Type the time'), said
+    got, said = game({'Teams!B4': '=1/0'})
+    expect('a broken team', got, {**lists, **now, **player}, usual)
+    assert [k for k in said if k[:5] == 'Teams'] == ['Teams!B11'] and all(said[f'{at}'].endswith('at the red words in Teams') for at in ('Opening!B11', 'Schedule!B12', 'Line-ups!B10', 'Bracket!B17')) and 'the red words in Teams' in said['Match!B4'], said
+    # Alone in a quarter-final nobody can win, so a yes there is not what is missing.
+    got, said = game({'Schedule!H5': None, **m('Q1', 1, *(None,) * 6), **m('Q1', 2, *(None,) * 6), f'Match!M{BLOCK["Q1"]}': None})
+    assert said[f'Match!N{BLOCK["S1"] + 1}'] == 'A team is missing. Type it in Schedule', said
 
     # The next event: the ranges that Start here names are cells to type in, and emptied they read as the empty workbook.
     empty, said = game(filled=False)

@@ -12,7 +12,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent))
 sys.dont_write_bytecode = True   # nothing to clean up beside the packs
 import workbook
-from workbook import broken, cell, expect, like_the_sample, same, tried
+from workbook import broken, cell, expect, like_the_sample, same, there, tried
 
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent
 INK, GROUND, PLATE, WHITE, CARD, LIGHT = '0B0C22', '2A2274', '12122E', 'FFFFFF', 'FBFAFF', 'C9C4F5'
@@ -72,6 +72,12 @@ def race(ref):
 
 def whole(ref, most):
     return f'IF(ISNUMBER({ref}),AND({ref}>=0,{ref}=INT({ref}),{ref}<={most}),{ref}&""="")'
+
+
+def comes(code):
+    """Whether a knockout match can still have a winner: both places are filled, or will be."""
+    sides = [there(f'{own}{ROW[code]}') for own in ('AB', 'AC')]
+    return 'AND(' + ','.join(f'OR({side},{comes(before)})' for side, before in zip(sides, FEEDS[code])) + ')' if code in FEEDS else f'AND({",".join(sides)})'
 
 
 def waits(field, matches, follows=True):
@@ -178,7 +184,7 @@ def build(filled):
         pl.aside(f'P{r}', f'=IF(O{r}="","",1+' + '+'.join(f'IF($O${x}="",0,IF($O${x}>O{r},1,0))' for x in range(top, top + 4)) + ')')
         pl.aside(f'Q{r}', f'=IF(P{r}="","","{g}|"&P{r}&"|"&{cell(f"C{r}")}&"|"&J{r}&"|"&K{r}&"|"&L{r}&"|"&M{r}&"|"&N{r}&"|"&IF(AND(P{r}<=Groups!$T$3,K{r}+L{r}>0),"through","")&CHAR(10))')
         pl.when(f'C{r}:F{r}', f'ISERROR($C{r}&$D{r}&$E{r}&$F{r})', 'C00000', WHITE)
-        pl.check(f'H{r}', f'=IF(ISERROR(C{r}&D{r}&E{r}&F{r}),"Type the red cell again",IF(C{r}&""="","",IF(TRIM(C{r}&"")="","Type the name, or empty the cell",IF({count(f"C{r}", NAMES)}>1,"This name is here twice",IF(ISERROR(J{r}),"Choose a race from the list",IF({whole(f"F{r}", 99)},"","The tie order is a whole number, such as 1"))))))')
+        pl.check(f'H{r}', f'=IF(ISERROR(C{r}&D{r}&E{r}&F{r}),"Type the red cell again",IF(C{r}&""="","",IF(TRIM(C{r}&"")="","Type the name, or empty the cell",IF(IFERROR({count(f"C{r}", NAMES)}>1,FALSE),"This name is here twice",IF(ISERROR(J{r}),"Choose a race from the list",IF({whole(f"F{r}", 99)},"","The tie order is a whole number, such as 1"))))))')
     pl.menu('D5:D20', '"' + ','.join(RACES) + '"')
     pl.note('B21:F21', 'Without groups the letters mean nothing: use any seat.')
     pl.note('B22:F22', 'Tie order: only to split players who are level after a group. 1 stands above 2.')
@@ -196,7 +202,9 @@ def build(filled):
         mt.aside(ref, '=' + '&'.join(f'IF($AN${ROW[c]}="",""," {c} (row {ROW[c]})")' for c in codes))
     mt.aside('S2', '=S1&T1')
     on = lambda col: f'INDEX(${col}${M1}:${col}${MN},MATCH($S$3,$B${M1}:$B${MN},0))'
-    mt.aside('T2', f'=IFERROR(IF(S3="","",IF(LEN(S3)=1,S1,IF(OR(LEFT(S3,1)="Q",LEFT(S3,1)="S"),S1,IF({on("AN")}="",""," "&S3&" (row "&(MATCH(S3,$B${M1}:$B${MN},0)+{M1 - 1})&")")))),"")')
+    feeds = lambda c: (c, *(x for later, before in FEEDS.items() if c in before for x in feeds(later)))      # a match and those it leads to
+    fed = '&'.join(f'IF(OR($AN${ROW[c]}="",AND({",".join(f"$S$3<>{chr(34)}{x}{chr(34)}" for x in feeds(c))})),""," {c} (row {ROW[c]})")' for c in KO)
+    mt.aside('T2', f'=IFERROR(IF(S3="","",IF(COUNT(MATCH(S3,$B${M1}:$B${ROW["F"]},0))=1,{fed},IF({on("AN")}="",""," "&S3&" (row "&(MATCH(S3,$B${M1}:$B${MN},0)+{M1 - 1})&")"))),"")')
     mt.aside('T3', '=IF(SUMPRODUCT((Players!$H$5:$H$20<>"")*1)=0,"","x")')
     mt.check('B4:Q4', '=IF(ISERROR(S3),"Choose a match from the list, such as S1 or A3. ","")&IF(S2="","","Red words to look at:"&S2)&IF(T3="","",IF(S2="","Look at"," and")&" the red words in Players")')
     for i, c in enumerate(MAPS):
@@ -264,8 +272,7 @@ def build(filled):
             # Somebody can still arrive, so the name is not to be typed: the match before has no yes yet.
             empty = '"A player is missing. Type the name in Bracket"'
             for before, own in zip(FEEDS.get(code, ())[::-1], ('AC', 'AB')):
-                there = '&'.join(f'AB{ROW[x]}&AC{ROW[x]}' for x in (before, *FEEDS.get(before, ())))
-                empty = f'IF(AND(IFERROR({own}{b}="",FALSE),NOT(IFERROR({there}="",FALSE))),"Waits for {before}: no yes under Finished",{empty})'
+                empty = f'IF(AND(NOT({there(f"{own}{b}")}),{comes(before)}),"Waits for {before}: no yes under Finished",{empty})'
             words = words.replace('{gone}', empty)
             names = '""'
             for ref in hand[::-1]:
@@ -521,7 +528,13 @@ def check():
     expect('broken', got, {**lists, **best, 'Groups': broken}, usual)
     got, said = game({'Players!C9': '=1/0'})     # Excel reads "-Smith" as a formula
     expect('a broken name', got, {**lists, **now, 'Groups': broken}, usual)
-    assert said['Players!H9'] == 'Type the red cell again', said
+    assert [k for k in said if k[:7] == 'Players'] == ['Players!H9'] and said['Players!H9'] == 'Type the red cell again', said
+    assert all(said[at].endswith('the red words in Players') for at in ('Opening!B9', 'Match!B4', 'Bracket!B17', 'Groups!B13')), said
+    # Alone in a quarter-final nobody can win, so a yes there is not what is missing.
+    got, said = game({'Bracket!N6': None, **m('Q3', (None,) * 3), **yes('Q3', None)})
+    assert said[f'Match!Q{ROW["S2"]}'] == 'A player is missing. Type the name in Bracket', said
+    got, said = game({'Match!F3': 'Q1', 'Players!D5': 'Zorg', **m('Q3', (1, 'x'))})
+    assert said['Opening!B9'] == 'This graphic waits. Look at the red words in Players' and f'Q3 (row {ROW["Q3"]})' in said['Bracket!B17'], said
 
     # The next event: the ranges that Start here names are cells to type in, and emptied they read as the empty workbook.
     empty, said = game(filled=False)

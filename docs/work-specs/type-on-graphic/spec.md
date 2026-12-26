@@ -258,8 +258,8 @@ knockout of two to eight, fed by the maps played, so they share these rules.
 - Match on now that is not one of the matches holds what follows it. Empty, it sends empty texts.
 - A colour or a race that is not in the list holds every field that shows it. Empty is right, as today.
 - What to correct is said in the margin beside the match. A match that only waits for an earlier one says so, not that
-  something is missing: a name typed there would stay when that match is corrected. The top of every tab whose graphic waits names the match. It names
-  only what feeds that graphic.
+  something is missing: a name typed there would stay when that match is corrected. The top of every tab whose graphic
+  waits names what feeds that graphic and is not right.
 - Round names stay cells to type in, filled in from the start.
 - **Squad Cup.** Teams are eight cards like Line-ups: a name, a colour, five players. Line-ups itself shows the match
   on now and takes nothing. The player of the match is found in Teams. With a team chosen beside the name, that team
@@ -269,9 +269,9 @@ knockout of two to eight, fed by the maps played, so they share these rules.
   Kills, deaths and damage are numbers or empty.
 - **Duel Cup.** Players sit in four groups of four seats, and the seat makes the pairs, so somebody who leaves moves
   nobody else's results. An emptied seat takes its three matches out of the table; the guide says to empty them before
-  somebody new sits there. Without groups the seats are only a list, and Groups is not taken. A name that has two seats holds the tables and its
-  matches. A tie order or a number of
-  places that is not a whole number holds the tables; empty is right. One workbook serves both looks, drawn as Duel Cup.
+  somebody new sits there. Without groups the seats are only a list, and Groups is not taken. A name that has two seats
+  holds the tables and its matches. A tie order or a number of places that is not a whole number holds the tables;
+  empty is right. One workbook serves both looks, drawn as Duel Cup.
 
 Their values differ from today's workbooks only where these rules say so.
 
