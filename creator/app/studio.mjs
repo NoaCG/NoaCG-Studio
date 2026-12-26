@@ -44,9 +44,10 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
     ...(apart(upright).length && { apart: apart(upright) }),
     ...(repeat === 'update' || repeat === 'add' ? { repeat } : {}),
   });
-  /** Whether the picture shows other values than the files have. What is typed below it stays there. */
+  /** Whether the picture shows other values than the files have. What is typed below it stays there.
+   *  `shown` has nothing to say about a graphic whose panel is not on the screen: all but one of a set. */
   const onlyTyped = async (name) => {
-    const now = await shown(name).catch(() => null);
+    const now = await shown(name);
     const own = now && await bench.valuesOf(name).catch(() => null);
     return Boolean(own) && Object.entries(now.data).some(([field, value]) => field in own && String(value ?? '') !== String(own[field] ?? ''));
   };

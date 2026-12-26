@@ -207,6 +207,19 @@ async function studio() {
   assert.equal(await window.inputValue('#production'), 'Evening news');
   assert.equal(await window.locator('#studioplan ol li').count(), 2);
   await see('5b to studio');
+  // It is the same list with one graphic in the picture, when the others have no controls on the screen.
+  await window.keyboard.press('Escape');
+  await window.click('#strip button:has-text("Strap")');
+  await until(() => window.locator('#picture iframe').count(), 1);
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan:has-text("A new production")');
+  assert.equal(await window.locator('#studioplan ol li').count(), 2);
+  await see('5b2 one in the picture');
+  await window.keyboard.press('Escape');
+  await window.click('#strip button:has-text("Both together")');
+  await until(() => window.locator('#picture iframe').count(), 2);
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan:has-text("A new production")');
 
   // A production that has the graphic asks first, and only the answer brings the button to add.
   await window.fill('#production', THERE);

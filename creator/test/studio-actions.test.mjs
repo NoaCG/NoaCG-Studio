@@ -58,6 +58,11 @@ test('what Studio calls the graphics is kept, also after half an update, and val
   assert.deepEqual([own.added.id, own.added.graphics], ['p1', { strap: { id: 'g1' }, clock: { id: 'g2' } }]);
 });
 
+test('a set is planned also when only one of its graphics is on the screen', async () => {
+  const { actions } = studioActions({ ...rest, shown: () => null, studio: { plan: async () => ({ id: 'a1' }) } });
+  assert.deepEqual(await actions.plan({ graphics: ['strap', 'clock'], production: 'News' }), { id: 'a1', typed: [] });
+});
+
 test('the order is kept with the project, from the graphics when nobody arranged them', async () => {
   const { actions } = studioActions({ ...rest, studio: {} });
   await actions.cue(1, 0);
