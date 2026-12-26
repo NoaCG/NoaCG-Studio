@@ -1,0 +1,210 @@
+# Release NoaCG Creator: the Windows installer, tried on Windows, as a GitHub Release.
+#
+# A push to a branch that changes what is in the program only rehearses: it builds the installer, installs it,
+# opens it, updates it and removes it, and keeps the file for three days. NOTHING IS RELEASED BY LANDING A CHANGE. A
+# release is the "Run workflow" button on main with `publish` ticked, after the owner's yes.
+#
+# The version is creator/package.json's, and creator/CHANGELOG.md has a section for it. The Release is a
+# pre-release and never the repository's latest, because releases/latest is NoaCG Bridge.
+#
+# To withdraw a version: put "(withdrawn)" into the title of its Release and delete its files. The
+# download page stops offering it and the program tells its users at their next start (creator/src/newer.mjs).
+name: Release NoaCG Creator
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - '.github/workflows/release-creator.yml'
+      - 'creator/app/**'
+      - 'creator/src/**'
+      - 'creator/scripts/**'
+      - 'creator/test/installer.mjs'
+      - 'creator/test/programs.mjs'
+      - 'creator/test/window-package.mjs'
+      - 'creator/package.json'
+      - 'creator/package-lock.json'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the release. Without it everything is only tried.'
+        type: boolean
+        default: false
+      without_claude:
+        description: 'Leave Claude Code out of this version'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-creator-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the installer
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Read the version, and refuse one without its text
+        id: version
+        run: |
+          node creator/scripts/release-notes.mjs
+          echo "version=$(node -p 'require("./creator/package.json").version')" >> "$GITHUB_OUTPUT"
+      - name: Refuse to publish what is not on main, or a version that is already out
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::${GITHUB_SHA} is not on main."; exit 1; }
+          if gh release view "creator-v${VERSION}" --json tagName >/dev/null 2>&1; then echo "::error::NoaCG Creator ${VERSION} is already out. Move the version in creator/package.json."; exit 1; fi
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+      - name: Install
+        run: |
+          (cd cli && npm ci --no-audit --no-fund)
+          (cd creator && npm ci --omit=optional --no-audit --no-fund)
+      - name: Make the folder and the installer
+        working-directory: creator
+        run: |
+          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" ../cli ${{ inputs.without_claude && '--without-claude' || '' }}
+          node scripts/package-installer.mjs "$RUNNER_TEMP/NoaCG Creator" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: NoaCG-Creator-Setup
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  try:
+    name: Install, open, update and remove it on Windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v6
+        with:
+          name: NoaCG-Creator-Setup
+          path: ${{ runner.temp }}/out
+      - run: npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+      - run: (cd "$RUNNER_TEMP/out" && sha256sum -c ./*.sha256)
+      - name: The agent programs, the way a person installs them
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+      - env:
+          GET_PART: ${{ !inputs.without_claude && '1' || '' }}
+        run: node test/installer.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: installed
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    name: Publish the release
+    needs: [build, try]
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: NoaCG-Creator-Setup
+          path: ${{ runner.temp }}/out
+      - name: Create the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          node creator/scripts/release-notes.mjs > "$RUNNER_TEMP/notes.md"
+          gh release create "creator-v${VERSION}" --target "${GITHUB_SHA}" --title "NoaCG Creator ${VERSION}" \
+            --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false "$RUNNER_TEMP"/out/*
+
+  # Linux and Mac are not offered yet. This says whether they could be: each is packed, installed and opened on
+  # a machine of its own. The real Claude Code and
+  # Codex work there with a pretend model behind them. Nobody has used it there with an account.
+  elsewhere:
+    name: Pack and open it on ${{ matrix.for }}
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && !inputs.publish }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { for: linux-x64, os: ubuntu-latest }
+          - { for: darwin-arm64, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install
+        run: |
+          (cd cli && npm ci --no-audit --no-fund)
+          (cd creator && npm ci --omit=optional --no-audit --no-fund)
+      - name: Pack
+        working-directory: creator
+        run: node scripts/package-window.mjs "$RUNNER_TEMP/made" ../cli --for=${{ matrix.for }}
+      - name: The agent programs, the way a person installs them
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+      - name: Install the package for Ubuntu and open it, with its own protection on
+        if: ${{ runner.os == 'Linux' }}
+        working-directory: creator
+        run: |
+          node scripts/package-deb.mjs "$RUNNER_TEMP/made" "$RUNNER_TEMP/out"
+          sudo apt-get install -y "$RUNNER_TEMP"/out/*.deb
+          GET_PART=1 xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
+          sudo apt-get remove -y noacg-creator
+          test ! -e /opt/noacg-creator
+      - name: Check the signature on the Mac and open it
+        if: ${{ runner.os == 'macOS' }}
+        working-directory: creator
+        run: |
+          app="$RUNNER_TEMP/made/NoaCG Creator.app"
+          codesign --verify --deep --strict "$app"
+          # What a Mac says to a person who downloaded it. A refusal is expected without Apple's membership.
+          spctl --assess --type execute -vv "$app" || true
+          GET_PART=1 node test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
+          mkdir -p "$RUNNER_TEMP/out"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/out/NoaCG-Creator-mac-arm64.zip"
+          ls -l "$RUNNER_TEMP/out"
+      - name: Its own copy of everything works with the real agent programs and a pretend model
+        working-directory: creator
+        run: |
+          at="$RUNNER_TEMP/made/noacg-creator"; inside="$RUNNER_TEMP/made/resources/app"
+          if [ "$RUNNER_OS" = macOS ]; then at="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/MacOS/NoaCG Creator"; inside="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/Resources/app"; fi
+          mkdir "$inside/test" && cp test/programs.mjs test/pretend-model.mjs "$inside/test/"
+          ELECTRON_RUN_AS_NODE=1 "$at" "$inside/test/programs.mjs"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: opened-${{ matrix.for }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7

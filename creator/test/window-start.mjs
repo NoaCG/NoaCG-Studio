@@ -1,0 +1,32 @@
+// The window for the journey in window.mjs. Everything is the real program, except the agent.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { start } from '../app/start.mjs';
+import { AS_NODE } from '../src/agents.mjs';
+import { AgentSession } from '../src/session.mjs';
+import { studioAnswers } from './studio-answers.mjs';
+
+const root = process.env.CREATOR_TEST;
+start({
+  data: path.join(root, 'data'),
+  notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
+  // The computer's own dictation is not here, so the press is only counted.
+  material: { open: { openPath: async (file) => { fs.appendFileSync(path.join(root, 'opened.txt'), file); return ''; } }, start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
+  studio: { studio: studioAnswers(root) },
+  bench: {
+    own: { old: path.join(root, 'old') },
+    documents: path.join(root, 'documents'),
+    home: root,
+    agents: [{ id: 'stand-in', name: 'Stand-in', needs: 'Needs a test', mode: 'default', auto: 'review', adapter: 'stand-in', asks: 'makes graphics without asking. It asks before every command.', unprotected: 'Nothing holds back a command that you allow.' }],
+    look: async () => (fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio' } : { version: '1.2.3', problem: null, help: '' }),
+    // What the agent's own sign-in would do and say.
+    signedIn: async () => ({ yes: true, no: false }[fs.readFileSync(path.join(root, 'signed.txt'), { encoding: 'utf8', flag: 'a+' })] ?? null),
+    signIn: async () => { fs.writeFileSync(path.join(root, 'signing.txt'), ''); while (fs.existsSync(path.join(root, 'signing.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); }); },
+    connect: (options) => AgentSession.start({
+      ...options, mcpServers: [],
+      start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+      env: { ...process.env, ...AS_NODE, STAND_IN_MEMORY: path.join(root, 'memory.json') },
+    }),
+  },
+});

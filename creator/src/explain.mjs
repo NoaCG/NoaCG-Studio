@@ -1,0 +1,61 @@
+// A permission question in plain words, for a person who does not read scripts. The agent's own title
+// is never repeated as if it were true. The whole call stays one click away.
+import { describe, plain } from './ask.mjs';
+import { openedPicture } from './pictures.mjs';
+import { commandOf, makesPicture, noacgCall, pathsOf, webCall } from './policy.mjs';
+
+/** What a command is known to do. Only a help: a command that fits none can still do anything. */
+const EFFECTS = [
+  [/\b(rm|rmdir|del|erase|rd|unlink|Remove-Item)\b/i, 'delete files'],
+  [/\b(npm|pnpm|yarn|pip3?|winget|choco|scoop|brew|apt(-get)?)\s+(i|install|add|ci)\b|\b(npx|uvx)\b|Install-(Module|Package)/i, 'install or fetch programs'],
+  [/\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|ssh|scp|ftp)\b|https?:\/\//i, 'use the internet'],
+  [/\bgit\s+push\b|\bgh\s/i, 'send work to GitHub'],
+  [/noacg[^;&|]*\s(save|pack)\b/i, 'send work to a NoaCG library'],
+  [/noacg[^;&|]*\slogin\b/i, 'sign in to NoaCG'],
+  [/noacg[^;&|]*\soperate\b/i, 'run a show'],
+  [/\b(sudo|runas|Set-ExecutionPolicy|reg(\.exe)?\s+(add|delete))\b/i, 'change settings of this computer'],
+];
+
+/**
+ * @param {string} name the agent, as the person knows it
+ * @param {object} request from the session: what kind of call it is
+ * @param {object} call everything the agent told about it
+ * @returns {{ text: string, may: string[], places: string[], details: string, command?: string, web?: boolean }}
+ */
+export function explain(name, request, call) {
+  const details = describe(request, call);
+  const args = noacgCall(call);
+  const places = pathsOf(call);
+  const raw = call.rawInput ?? {};
+  const say = (text, may = []) => ({ text: `${name} wants to ${text}`, may, places, details });
+  if (args?.command === 'save') return say('save a graphic to your NoaCG library');
+  if (args?.command === 'pack') return say('pack the graphics together. This can also send them to your NoaCG library');
+  if (args) return say('use the NoaCG tools on a place outside this project');
+  if (request.what === 'edit') return say(places.length ? 'change a file outside this project' : 'change a file, and does not say which one');
+  if (request.what === 'read') return say(places.length ? 'read a file outside this project' : 'read a file, and does not say which one');
+  if (request.what === 'command') {
+    const command = commandOf(raw) || call.title || '';
+    return {
+      ...say('run a command on this computer', EFFECTS.filter(([sign]) => sign.test(command)).map(([, effect]) => effect)),
+      command: command.split(/\r?\n/).map((line) => plain(line).replace(/\\(["\\])/g, '$1')).join('\n'),
+    };
+  }
+  if (request.what === 'web') {
+    const { url, Url, query, Query } = raw;
+    const where = webCall(call) === 'search' ? query ?? Query : url ?? Url;
+    return { ...say(webCall(call) === 'search' ? 'search the web' : 'open a web page'), command: typeof where === 'string' ? plain(where) : '', web: true };
+  }
+  if (request.what === 'picture') return say('make a picture from one outside this project');
+  return say('use a tool that Creator does not know');
+}
+
+const DOING = { scaffold: 'Starting a graphic', picture: 'Putting a picture in', fonts: 'Getting a typeface', validate: 'Checking the graphic', screenshot: 'Checking the graphic', inspect: 'Checking the graphic', docs: 'Reading', types: 'Reading' };
+
+/** What an agent is doing now, in a few words, or null when only it knows. */
+export function doing(call) {
+  if (call.args) return DOING[call.args.command] ?? null;
+  if (makesPicture(call)) return 'Making a picture';
+  if (webCall(call)) return 'Looking on the web';
+  if (openedPicture(call)) return 'Looking at a picture';
+  return { edit: 'Changing files', delete: 'Changing files', move: 'Changing files', read: 'Reading', search: 'Reading' }[call.kind] ?? null;
+}

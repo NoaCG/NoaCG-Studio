@@ -1,0 +1,156 @@
+# NoaCG Creator
+
+A desktop window for making broadcast graphics with your own Claude Code, Codex or Antigravity. What it
+is for and what it must do: [the spec](../docs/work-specs/creator/spec.md). What changed: [CHANGELOG.md](CHANGELOG.md).
+
+```sh
+npm ci --omit=optional   # without the copies of the agents that the adapters bring
+npm run window           # opens it
+npm test                 # against a stand-in agent, no account and no browser
+npm run test:window      # the whole window with a stand-in agent
+npm run test:stranger    # what a folder from somebody else may start, with the real programs
+npm run test:programs    # the real Claude Code and Codex programs with a pretend model, no account
+```
+
+## The window
+
+It runs on Electron: the chat on the left, the graphic on a large picture, its fields
+below. `app/start.mjs` is the program, `app/ui/` the page. The page has no access to files or programs:
+it draws what the program sends and asks for the few actions that `start.mjs` lists.
+
+The graphic and its fields are the pages of `noacg preview`, each graphic on an address of its own. The
+fields are the control panel that NoaCG generated, in the window's colors, so what works there is what
+an operator gets. `npm run test:window` walks through all of it with a stand-in agent and the real NoaCG
+tools (on Linux without a screen: `xvfb-run npm run test:window`).
+
+It needs `embedIn` of `startPreview` and `noacg picture`, which no released `@noacg/cli` has yet. Until then install the one of
+this repository over it, as `.github/workflows/creator.yml` does.
+
+`node scripts/package-window.mjs <folder>` makes a folder for Windows with the window and everything it
+needs except the agents. `scripts/package-installer.mjs` makes the installer from it, and
+`.github/workflows/release-creator.yml` tries that on Windows and publishes it when it is started by hand.
+
+| File | What it does |
+| --- | --- |
+| `src/projects.mjs` | The projects on disk: ordinary folders with graphics. What Creator remembers is kept elsewhere |
+| `src/history.mjs` | Undo and redo of a whole project, large media included, also after a restart |
+| `src/conversation.mjs` | What the window shows of a conversation: messages, what the agent did, checks and open questions |
+| `src/explain.mjs` | A permission question in plain words |
+| `src/workbench.mjs` | All of the above for the window: what it shows, and each thing a person can do |
+| `src/style.mjs` | The look and motion that a person chooses beside the message |
+| `src/versions.mjs` | Several versions of one design: how an agent makes them, and which graphics belong together |
+| `src/form.mjs` | An agent's own question to the person, and the answer in its form |
+| `src/trouble.mjs` | What went wrong with an agent, in plain words |
+| `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |
+| `src/part.mjs`, `src/part-hook.mjs` | Gets Anthropic's own part for Claude Code from npm when a person asks for it, and shows it to the adapter |
+| `src/looks.mjs` | Which graphic the agent saw a picture of |
+| `src/programs.mjs` | Ends every program that an agent left running |
+| `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git |
+| `src/newer.mjs` | Whether a newer version is out, or this one was withdrawn |
+| `app/watch.mjs` | Ends a graphic that never answers again |
+| `src/studio.mjs` | Plans a save to Studio and adds exactly what was shown |
+| `src/stage.mjs` | The previews of a project's graphics |
+| `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
+| `src/own.mjs` | What a person brings, for the window: files, tables, templates, earlier projects |
+| `src/material.mjs` | The project's folder `material`, and what the agent is told about it |
+| `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |
+| `src/starts.mjs` | Kits, packages and projects of earlier test versions, made into graphics |
+| `src/dictate.mjs` | Starts the computer's own dictation |
+| `src/shared/` | Studio's spreadsheet readers and kits, made by `node scripts/build-shared.mjs`. Not edited by hand |
+
+Everything that changes a project goes through `history.turn()`. An agent's message and the `noacg
+validate` after it are one turn, so they are one step. A change by another program becomes a step of
+its own, and an undo that meets one keeps it and stops, so that the window can tell the person first.
+What another program changes during an agent's turn cannot be told apart from the agent's work.
+The agent is told about both with its next message.
+`.git` is left alone. The newest 200 steps are kept.
+
+## What a person brings
+
+Files that are added, dropped or pasted are copied into `material` in the project, so undo and every
+agent know them. A table is kept there as CSV. `material/data.json` says which graphic follows which
+table and row, in the form that `src/material.mjs` tells the agent, so an agent can connect a graphic
+too. Where a table came from is only in Creator's own notes: a project folder names no Google Sheet.
+
+A refresh changes the fields whose cells changed. A row is found by a column that tells the rows apart.
+When it is gone or there twice, the graphic stays as it was and the window says so. A text that a person
+changed by hand stays.
+
+Transcribe presses the Windows key and H, or starts dictation on macOS. The computer types the words
+where the cursor is, and sends nothing. Windows does this with Microsoft's own online service.
+
+## Traps
+
+- Without a mode, both adapters start in one that approves by itself. The session sets the asking
+  mode and refuses to go on without it.
+- Codex sends a short permission request. What it is about was told when the tool call began.
+- In Codex, a no ends the whole turn.
+- Codex can ask something and go on. An answer that comes after its turn would make its adapter start a
+  turn by itself, outside of undo. So the session answers the form empty at once and sends the person's
+  answer as the next message.
+- In Auto an agent reviews its own steps and sends no question for most of them, so nothing may depend on
+  Creator being asked. The agent's shell gets a `NOACG_CREDENTIALS_DIR` that can never hold a sign-in.
+- Claude Code can fall back from its auto mode to one that accepts every edit, and tells it only as a mode
+  change. The session sets the asking mode then, and the window says that this agent has no Auto here.
+- A project's folder can hold programs for an agent to start: hooks, tool servers, plugins. Claude Code
+  gets the person's own settings only, and Codex hears that the folder is not trusted. Antigravity has no
+  such choice, so the person is asked first. The same goes for Git's settings, which an agent uses by looking. `npm run test:stranger` tries it with the real programs. Inside
+  another agent's session those programs leave out hooks, so the test makes a clean environment.
+- The graphic and its fields load again when files change, in any order. `app/frames.mjs` puts the graphic
+  back on air when it was on air before.
+- On Windows, Codex asks before every command, even to read a project file, until its own protection
+  is set up. Without a choice by the person, the test turns on the light form for its conversation.
+- What a person's own agent settings allow never reaches this program. The receipt counts such calls.
+- Antigravity reports every tool of a tool server as the command `call_mcp_tool`.
+- Antigravity saves the pictures of a tool as files and only names them. The model gets a picture when
+  it opens the file, so the name alone does not count as a look.
+- The ACP library leaves out parts of a message that it does not know. `call.raw` holds them.
+- Electron has no speech recognition of its own: the one of Chrome needs Google's keys.
+- On Linux a file that replaced another one can escape the preview's watcher, so `src/stage.mjs` looks too.
+- npm installs the ready part of `koffi` only on its own system. `package-window.mjs` unpacks it by hand.
+- Claude Code reports its sign-in a moment after the start.
+- `noacg validate` also renews the generated parts of a package, so two moments are compared by
+  validated copies.
+
+- The previews differ only in their port, so all graphics would share one process. `app/watch.mjs` asks for one each.
+
+## The agent test
+
+A program without an interface that checks whether Claude Code, Codex and Antigravity can make and
+change a graphic in a lasting conversation.
+
+```sh
+node src/main.mjs check  # finds the agents and starts each one, sends no message
+node src/main.mjs run    # the whole test, uses your subscriptions, asks first
+```
+
+`run` sends about 10 messages to each agent, 13 at most. It never passes on an API key, and it stops
+before the first message when an agent says that it is not signed in with a subscription. The files,
+`result.html` and `receipt.json` end up in `NoaCG agent test` in the home folder. The receipt holds
+no account names, but look at it before you pass it on.
+
+### How it works
+
+| File | What it does |
+| --- | --- |
+| `src/agents.mjs` | Finds the person's own agent programs, checks versions, cleans the environment |
+| `src/session.mjs` | One conversation over ACP, with a named state for every way it can end |
+| `src/policy.mjs` | What an agent may do without a question |
+| `src/pictures.mjs` | Whether a picture reached the agent, and what it changed after seeing one |
+| `src/ask.mjs` | Shows a question to the person, with everything the agent told about it |
+| `src/trial.mjs` | The steps and what must be true after each |
+| `src/check.mjs`, `src/files.mjs` | The program's own checks of the files, never the agent's word |
+
+The rule: edits inside the project and NoaCG tools on places inside the project go ahead. Links are
+followed first, and dot folders such as `.claude` do not count as inside. Everything else is a
+question, `noacg save` and `noacg pack` too, because they can send work to a library. While a graphic
+is made, the person at the computer answers in the window. In the later steps the test answers.
+
+`node scripts/package-windows.mjs <folder>` makes a folder with the agent test for Windows that needs nothing installed
+except the agents.
+
+## License
+
+**Apache-2.0**, see [LICENSE](LICENSE), unlike NoaCG Studio itself, which is AGPL-3.0. The files in
+`src/shared/` are copies of Studio's code, and these copies are Apache-2.0 too. The programs that come with
+the window keep their own licences: `scripts/licences.mjs` collects them for the installer.

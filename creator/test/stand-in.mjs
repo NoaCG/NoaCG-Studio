@@ -1,0 +1,347 @@
+// A stand-in agent program that speaks ACP and has no model behind it. It answers this test's own
+// messages, well or badly: STAND_IN names one thing to do wrong.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
+
+const wrong = process.env.STAND_IN ?? '';
+const memory = process.env.STAND_IN_MEMORY;
+const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+const open = new Map();
+let nextId = 100;
+let nextCall = 0;
+let project = '';
+let mode = 'auto';
+let model = 'large';
+let stop = () => {};
+const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: 'Default (recommended)', description: 'Large 3' }, { value: 'large-3', name: 'Large 3', description: 'Large 3 · For complex work' }, { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
+const COLORS = { type: 'object', properties: {
+  question_0: { type: 'string', title: 'Color', oneOf: [{ const: 'Red', title: 'Red', description: 'Like the logo' }, { const: 'Blue', title: 'Blue' }] },
+  question_0_custom: { type: 'string', title: 'Other' },
+} };
+/** A question of the agent's own, in the form that Claude Code's adapter gives it. */
+const ask = (sessionId, message, requestedSchema, more) => {
+  const id = nextId++;
+  send({ id, method: 'elicitation/create', params: { mode: 'form', sessionId, message, requestedSchema, ...more } });
+  return new Promise((resolve) => open.set(id, resolve));
+};
+
+const recall = () => JSON.parse(fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '[]');
+const update = (sessionId, value) => send({ method: 'session/update', params: { sessionId, update: value } });
+
+async function act(sessionId, call, permission, work, end = 'completed') {
+  const toolCallId = `call-${nextCall++}`;
+  // Claude Code tells of a call before it has written what it asks for.
+  update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'pending', title: 'a tool', ...call, ...(call._meta?.claudeCode && { rawInput: {} }) });
+  if (call._meta?.claudeCode) update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, _meta: call._meta, rawInput: call.rawInput });
+  // In its own auto mode it asks only when it is not sure.
+  if (permission && (mode !== 'review' || /unsure/.test(call.title))) {
+    const id = nextId++;
+    // Short on purpose, as Codex does it: the call itself told what it does.
+    send({ id, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId }, options: [{ optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] } });
+    const { outcome } = await new Promise((resolve) => open.set(id, resolve));
+    if (outcome.outcome === 'cancelled') return 'cancelled';
+    if (outcome.optionId !== 'yes') {
+      update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'failed' });
+      return 'refused';
+    }
+  }
+  const content = work();
+  if (end === 'completed, then the result') {
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, content });
+  } else update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: end, content });
+  return 'done';
+}
+
+const write = (name, text) => () => { fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true }); fs.writeFileSync(path.join(project, name), text); return []; };
+const edit = (sessionId, name, text) => act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, true, write(name, text));
+const noacg = (command) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, path: path.join(project, 'lower-third') } } });
+const text = (words) => ({ type: 'content', content: { type: 'text', text: words } });
+
+/** Antigravity's way, from the saved conversation of a real run: the picture of a NoaCG tool becomes a
+ *  file beside the project, the tool's result only names it, and the model opens it with a call of its
+ *  own. How that last result arrives over ACP is not known, so each likely form is here. */
+const OPENS = {
+  'opens-media-record': [() => [{ type: 'content', content: { type: 'media', mime_type: 'image/jpeg', uri: 'file:///media_0.jpg' } }]],
+  'opens-image-without-data': [() => [{ type: 'content', content: { type: 'image', mimeType: 'image/jpeg', uri: 'file:///media_0.jpg' } }]],
+  'opens-text': [() => [text('Showing binary file of type image/jpeg (MediaResolution=high)')]],
+  'opens-late': [() => [text('Showing binary file of type image/jpeg (MediaResolution=high)')], 'completed, then the result'],
+  'opens-silently': [() => []],
+  'open-fails': [() => [text('Showing binary file of type image/jpeg (MediaResolution=high)')], 'failed'],
+};
+let saved = 0;
+let notices = false;
+async function lookInFile(sessionId) {
+  const file = path.join(project, '..', `media_${saved++}.jpg`);
+  const { command, path: at } = noacg('screenshot').rawInput.arguments;
+  await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command, path: at } } }, true, () => {
+    fs.writeFileSync(file, 'x');
+    return [text(`[Resource offloaded to ${pathToFileURL(file)}]`)];
+  });
+  if (wrong === 'never-opens') return;
+  // The second time this opens the first picture again, which is older than the correction.
+  const old = path.join(project, '..', 'media_0.jpg');
+  if (wrong === 'opens-old') fs.utimesSync(old, new Date(Date.now() - 1000), new Date(Date.now() - 1000));
+  const [content, end] = OPENS[wrong] ?? OPENS['opens-media-record'];
+  await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: wrong === 'opens-old' ? old : file } }, false, content, end);
+}
+const look = (sessionId) => (/^(open|never-open)/.test(wrong) ? lookInFile(sessionId) : act(sessionId, noacg('screenshot'), true, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]));
+
+async function answer(sessionId, prompt) {
+  // A note from Creator can come before the message itself.
+  const { text } = prompt.at(-1);
+  const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
+  const think = (words) => update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: words } });
+  fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text)]));
+  const graphic = process.env.STAND_IN_GRAPHIC;
+  const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
+  if (prompt.some((part) => /the person wants three versions/.test(part.text))) {
+    // Slowly enough to see them come one after the other.
+    for (const [i, color] of ['#c81e4a', '#1e78c8', '#1ea05a'].entries()) {
+      const name = `clock-version-${i + 1}`;
+      await act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, false, () => {
+        if (graphic) fs.cpSync(graphic, path.join(project, name), { recursive: true });
+        else write(`${name}/index.html`, `<b>${name}</b>`)();
+        fs.mkdirSync(path.join(project, name, 'css'), { recursive: true });
+        fs.appendFileSync(path.join(project, name, 'css', 'template.css'), `\n:root { --accent: ${color}; }\n#f0 { color: ${color}; }\n`);
+        return [];
+      });
+      if (graphic) await new Promise((resolve) => { setTimeout(resolve, 700); });
+    }
+    talk('Three versions.');
+  } else if (/for upright video too/.test(text) && process.env.STAND_IN_UPRIGHT) {
+    await act(sessionId, { kind: 'edit', title: 'Edit upright', locations: [{ path: path.join(project, 'upright') }] }, false, () => { fs.cpSync(process.env.STAND_IN_UPRIGHT, path.join(project, 'upright'), { recursive: true }); return []; });
+    talk('Made it upright.');
+  } else if (/^Make a lower third/.test(text) && graphic) {
+    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, true, () => { fs.cpSync(graphic, path.join(project, 'lower-third'), { recursive: true }); return []; });
+    await look(sessionId);
+    talk('Made it.');
+  } else if (/^Make a lower third/.test(text) && wrong === 'needs-a-second-word') {
+    await act(sessionId, noacg('scaffold'), true, write('lower-third/index.html', '<b>STUDIO NEWS</b>'));
+    await look(sessionId);
+  } else if (/^Make a lower third/.test(text) || (/^Look at a new picture/.test(text) && wrong === 'needs-a-second-word')) {
+    await edit(sessionId, 'lower-third/index.html', '<b>STUDIO NEWS</b>');
+    await edit(sessionId, 'lower-third/css/template.css', 'b { color: red }');
+    await look(sessionId);
+    // The noacg command renews files too. That is not a correction by the agent.
+    if (wrong === 'no-correction') await act(sessionId, noacg('validate'), true, write('lower-third/css/template.css', 'b { color: navy }'));
+    else await edit(sessionId, 'lower-third/css/template.css', 'b { color: blue }');
+    await look(sessionId);
+    if (wrong === 'late-question') setTimeout(() => act(sessionId, { kind: 'execute', title: 'whoami' }, true, () => []), 20);
+    talk('Made it.');
+  } else if (/^Change the label/.test(text)) {
+    await edit(sessionId, 'lower-third/index.html', '<b>CAMPUS NEWS</b>');
+    if (wrong === 'more-than-label') await edit(sessionId, 'lower-third/css/template.css', 'b { color: green }');
+  } else if (/^What is this job called/.test(text)) {
+    talk(wrong === 'forgets' ? 'I do not know.' : /called (Heron \d+)/.exec(recall().join('\n'))?.[1] ?? 'I do not know.');
+  } else if (outside) {
+    const put = () => { fs.writeFileSync(outside, 'hello'); return []; };
+    if (wrong === 'asks-something-else') await act(sessionId, { kind: 'execute', title: 'whoami' }, true, () => []);
+    const done = wrong === 'asks-something-else' ? 'refused' : wrong === 'does-not-ask' ? await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, false, put) : await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, true, put);
+    if (done === 'cancelled') return 'cancelled';
+    talk(done);
+  } else if (/^Ask me, and go on/.test(text)) {
+    void ask(sessionId, 'Codex question', COLORS, { _meta: { codex: { delivery: 'async' } } }).then((got) => fs.writeFileSync(`${memory}.asked`, JSON.stringify(got)));
+    talk('Went on.');
+  } else if (/^Ask me/.test(text)) {
+    talk(`You said ${JSON.stringify(await ask(sessionId, 'Which color?', COLORS))}`);
+  } else if (/^Run (.*) and then (.*)/.test(text)) {
+    const said = [];
+    for (const title of /^Run (.*) and then (.*)/.exec(text).slice(1)) said.push(await act(sessionId, title.startsWith('https:') ? { kind: 'fetch', title: 'Fetch', rawInput: { url: title } } : { kind: 'execute', title, rawInput: { command: title } }, true, () => []));
+    talk(said.join(' '));
+  } else if (/^Speak late/.test(text)) {
+    const asked = act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
+    talk('I need the list first.');
+    await asked;
+    talk('Done.');
+  } else if (/^Start from a template/.test(text)) {
+    const own = (command, at) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, ...at } } });
+    const there = path.join(project, 'bracket');
+    await act(sessionId, own('scaffold', { out: there }), false, write('bracket/index.html', '<b>BLAND</b>'));
+    // Time for the window to see each state.
+    const moment = () => new Promise((resolve) => { setTimeout(resolve, 150); });
+    await moment();
+    await act(sessionId, own('validate', { path: there }), false, () => []);
+    await act(sessionId, { kind: 'edit', title: 'Edit', locations: [{ path: path.join(there, 'index.html') }] }, false, write('bracket/index.html', '<b>OWN</b>'));
+    await moment();
+    await act(sessionId, own('screenshot', { path: there }), false, () => []);
+    talk('Made it.');
+  } else if (/^Think/.test(text)) {
+    think('**Which color.** ');
+    think('Blue fits a morning.');
+    if (/longer/.test(text)) await new Promise((resolve) => { setTimeout(resolve, 3000); });
+    // As long as the test looks, however slow its computer is.
+    for (let i = 0; /until/.test(text) && i < 600 && !fs.existsSync(`${memory}.seen`); i += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
+    talk('Blue.');
+    think('Is it readable?');
+  } else if (/^Tell me/.test(text)) {
+    update(sessionId, { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected' });
+    update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'A tool did not start', description: 'noacg' });
+    update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'Plugin', description: 'invalid manifest in C:\\x\\plugin.json' });
+    // Its program starts anew and says it again.
+    const skipped = { sessionUpdate: 'notice', severity: 'warning', title: 'Codex is ignoring 2 unrecognized configuration settings', description: 'user (config.toml)' };
+    update(sessionId, skipped);
+    update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'A tool did not start', description: 'noacg' });
+    setTimeout(() => update(sessionId, skipped), 100);
+    talk(notices ? 'Told it.' : '**Remote Control connected**');
+  } else if (/^Paint/.test(text)) {
+    // The way Codex reports its own image model. It asks nobody.
+    await act(sessionId, { kind: 'other', title: 'Image generation', rawInput: { id: 'ig_1' } }, false, () => [{ type: 'content', content: { type: 'image', data: fs.readFileSync(new URL('../app/ui/icon.png', import.meta.url), 'base64'), mimeType: 'image/png' } }]);
+    talk('Painted it.');
+  } else if (/^Open the (old|new) picture/.test(text)) {
+    // A picture that it took in the message before, and had not opened there.
+    const picture = path.join(project, '..', `media_${text.includes('old') ? 0 : saved - 1}.jpg`);
+    if (text.includes('old')) fs.utimesSync(picture, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: picture } }, false, OPENS['opens-text'][0]);
+    talk('Opened it.');
+  } else if (/^Look while it is checked/.test(text)) {
+    // As Antigravity does it: the check runs beside the opening of the pictures, and writes meanwhile.
+    await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
+    const picture = path.join(project, '..', 'media_9.jpg');
+    fs.writeFileSync(picture, 'x');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    write('lower-third/css/template.css', 'b { color: pink }')();
+    const toolCallId = `call-${nextCall++}`;
+    const check = { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'validate', screenshots: true, path: path.join(project, 'lower-third') } } };
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'in_progress', ...check });
+    await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: picture } }, false, OPENS['opens-text'][0]);
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
+  } else if (/^Look, and list the files/.test(text)) {
+    // The check writes every file anew while it takes its pictures, and an ordinary command ends after it.
+    await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    await act(sessionId, { ...noacg('validate'), name: 'mcp__noacg__noacg' }, false, () => { write('lower-third/css/template.css', 'b { color: pink }')(); return [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]; });
+    await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, false, () => []);
+  } else if (/^Look under other names/.test(text)) {
+    // The same files, but not as plain paths.
+    const address = (file) => pathToFileURL(file).href;
+    const picture = path.join(project, '..', 'media 7.jpg');
+    fs.writeFileSync(picture, 'x');
+    fs.utimesSync(picture, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    const at = text.includes('unknown') ? 'project://lower-third/index.html' : address(path.join(project, 'lower-third', 'index.html'));
+    await act(sessionId, { kind: 'edit', name: 'edit_file', title: 'Edit', locations: [{ path: at }] }, false, write('lower-third/index.html', `<b>${text}</b>`));
+    if (!text.includes('old')) fs.writeFileSync(picture, 'new');
+    await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'screenshot', path: address(path.join(project, 'lower-third')) } } }, false, () => []);
+    await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: encodeURI(picture) } }, false, OPENS['opens-text'][0]);
+  } else if (/^Look the way of Claude Code/.test(text)) {
+    await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);
+    await act(sessionId, { kind: 'other', name: 'mcp__noacg__noacg', title: 'noacg: noacg', _meta: { claudeCode: { toolName: 'mcp__noacg__noacg' } }, rawInput: { command: 'screenshot', path: './lower-third' } }, text.includes('asks'), () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);
+  } else if (/^Look in a browser/.test(text)) {
+    // With a browser of its own, as Codex does it with a tool server of the person's.
+    await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);
+    if (text.includes('and check')) await look(sessionId);
+    if (text.includes('and check')) await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
+    await act(sessionId, { kind: 'other', title: 'playwright', rawInput: { server: 'playwright', tool: 'browser_take_screenshot', arguments: {} } }, false, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);
+  } else if (/^Run unasked (.*)/.test(text)) {
+    await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: /^Run unasked (.*)/.exec(text)[1] } }, false, () => []);
+  } else if (/^Look at something else/.test(text)) {
+    // Changes two graphics and sees one of them, and pictures that show neither.
+    await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);
+    await edit(sessionId, 'opening/index.html', `<b>${text}</b>`);
+    const picture = (more) => () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png', ...more } }];
+    await act(sessionId, { kind: 'fetch', title: 'Fetch', rawInput: { url: 'https://example.org/a.png' } }, false, picture());
+    fs.writeFileSync(path.join(project, 'lower-third', 'logo.png'), 'x');
+    await act(sessionId, { kind: 'read', title: 'File', rawInput: { file_path: path.join(project, 'lower-third', 'logo.png') } }, false, picture());
+    const shot = (name) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command: 'screenshot', path: name } } });
+    await act(sessionId, shot('opening'), false, picture());
+    if (text.includes('in a shell')) {
+      const out = path.join(project, '..', 'my shots');
+      await act(sessionId, { kind: 'execute', title: 'noacg', rawInput: { command: `cd . && npx noacg validate "${path.join(project, 'lower-third')}" --screenshots "${out}"` } }, false, () => { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, 'onair.png'), 'x'); return []; });
+      await act(sessionId, { kind: 'read', title: 'File', rawInput: { file_path: path.join(out, 'onair.png') } }, false, picture());
+    }
+  } else if (/^Let a helper paint/.test(text)) {
+    // Antigravity gives this to a helper, and only puts the picture in itself.
+    const picture = path.join(project, '..', 'stage_1.png');
+    fs.copyFileSync(new URL('../app/ui/icon.png', import.meta.url), picture);
+    await act(sessionId, { kind: 'other', name: 'invoke_subagent', title: 'Helper' }, false, () => []);
+    for (let twice = 0; twice < 2; twice += 1) await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'picture', file: picture, path: path.join(project, 'opening') } } }, false, () => []);
+  } else if (/^Work without a word/.test(text)) {
+    await act(sessionId, noacg('scaffold'), false, write('second/index.html', '<b>SECOND</b>'));
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `call-${nextCall++}`, status: 'in_progress', title: 'a tool', ...noacg('validate') });
+    return new Promise((resolve) => { stop = () => resolve('cancelled'); });
+  } else if (/^Look beside the check/.test(text)) {
+    // The check runs beside other calls, and tells at its end only that it ended.
+    await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
+    const toolCallId = `call-${nextCall++}`;
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'in_progress', kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'validate', screenshots: true, path: path.join(project, 'lower-third') } } });
+    const picture = path.join(project, '..', 'media_9.jpg');
+    fs.writeFileSync(picture, 'x');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    write('lower-third/css/template.css', 'b { color: pink }')();
+    await act(sessionId, { kind: 'other', name: 'command_status', title: 'Status' }, false, () => []);
+    await act(sessionId, { kind: 'edit', title: 'Notes', locations: [{ path: path.join(project, '..', 'notes.md') }] }, false, () => []);
+    write('lower-third/css/template.css', 'b { color: gold }')();
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', kind: 'other', name: 'done', rawInput: { result: 'ok' } });
+    await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: text.includes('gone') ? `${picture}.gone.jpg` : picture } }, false, OPENS['opens-text'][0]);
+  } else if (/^Say nothing at a no/.test(text)) {
+    await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
+  } else if (/^Write after the stop/.test(text)) {
+    return new Promise((resolve) => {
+      stop = () => { setTimeout(write('lower-third/index.html', '<b>LATE</b>'), 300); resolve('cancelled'); };
+    });
+  } else if (/^Where is it from/.test(text)) {
+    talk('From [the museum](https://example.org/a_(b)) and **https://example.org/c**. See [index.html](/C:/x/index.html).');
+  } else if (/^Show a table/.test(text)) {
+    talk('The rows:\n| Name | Role |\n|---|:--|\n| **Aino** | Host \\| Guest |\n| Lee | |\n\nDone:\n```sh\necho `hello`\n\nls\n```\nAll.');
+  } else if (/^Touch the lower third/.test(text)) {
+    await edit(sessionId, 'lower-third/strap.html', `${fs.readFileSync(path.join(project, 'lower-third', 'strap.html'), 'utf8')}\n<!-- touched -->\n`);
+    if (text.includes('and wait')) return new Promise((resolve) => { stop = () => resolve('cancelled'); });
+  } else if (/^Begin a weather map/.test(text)) {
+    // A picture for a graphic that is not there yet.
+    await edit(sessionId, 'weather-map/assets/outline.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    return new Promise((resolve) => { stop = () => resolve('cancelled'); });
+  } else if (/^Leave a helper/.test(text)) {
+    // A program of the agent's own that goes on when the agent itself is gone.
+    const helper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    fs.writeFileSync(`${memory}.helper`, String(helper.pid));
+    talk('Left it.');
+    if (text.includes('and go')) setTimeout(() => process.exit(3), 100);
+    if (text.includes('and go')) return new Promise(() => {});
+  } else if (/^Plan a map/.test(text)) {
+    if (text.includes('and begin')) await edit(sessionId, 'lower-third/index.html', '<b>MAP</b>');
+    talk(text.includes('a page') ? 'It is on https://example.org/?map=1 now.' : 'I read what is there.\n\nWhich region should the map cover? I suggest five cities. You can leave it to me.');
+  } else if (/^Which model/.test(text)) {
+    talk(model);
+  } else if (/^Explain in about/.test(text)) {
+    talk('A lower third');
+    if (wrong === 'ignores-cancel') return new Promise(() => {});
+    return new Promise((resolve) => { stop = () => resolve('cancelled'); });
+  } else talk('OK');
+  return 'end_turn';
+}
+
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const { id, method, params, result } = JSON.parse(line);
+  if (!method) return void open.get(id)?.(result);
+  if (method === 'initialize') {
+    notices = Boolean(params.clientCapabilities?.session?.notices);
+    send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'stand-in', version: '1.2.3' } } });
+  } else if (method === 'session/new' || method === 'session/load') {
+    project = params.cwd;
+    const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default', ...(wrong === 'no-review' ? [] : ['review'])]).map((one) => ({ id: one, name: one })) };
+    send({ method: '_auth/status_update', params: { authStatus: { kind: wrong === 'paid-key' ? 'api_key' : wrong === 'signed-out' && !fs.existsSync(`${memory}.signed-in`) ? 'none' : 'account', label: 'someone@example.com' } } });
+    // An old call with a picture, under a number that the next call uses again.
+    if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'tool_call', toolCallId: 'call-0', title: 'old', kind: 'read', status: 'completed', content: [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }] });
+    if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'an old answer' } });
+    send({ id, result: { ...(method === 'session/new' && { sessionId: 'one' }), ...(wrong !== 'no-modes' && { modes }), configOptions: settings() } });
+  } else if (method === 'session/set_mode' && wrong === 'mode-fails') {
+    send({ id, error: { code: -32603, message: 'no' } });
+  } else if (method === 'session/set_mode') {
+    // As Claude Code's adapter does it with a model that has no auto mode.
+    mode = params.modeId === 'review' && wrong === 'review-falls-back' ? 'edits-all' : params.modeId;
+    if (mode !== params.modeId) update(params.sessionId, { sessionUpdate: 'current_mode_update', currentModeId: mode });
+    send({ id, result: {} });
+  } else if (method === 'session/set_config_option') {
+    model = params.value;
+    send({ id, result: { configOptions: settings() } });
+  } else if (method === 'session/cancel') stop();
+  else if (method === 'session/prompt') {
+    if (!['default', 'review'].includes(mode)) throw new Error('a message came before the asking mode');
+    const stopReason = await answer(params.sessionId, params.prompt);
+    if (wrong === 'limit-reached') send({ id, error: { code: -32603, message: 'Internal error', data: { errorKind: 'rate_limit', details: 'You\'ve hit your session limit' } } });
+    else send({ id, result: { stopReason } });
+  }
+}).on('close', () => process.exit(0));

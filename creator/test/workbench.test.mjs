@@ -1,0 +1,771 @@
+// What the window can do, without the window: a stand-in agent and a check that only renews a file.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import files from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { AgentSession, modelsIn } from '../src/session.mjs';
+import { Workbench } from '../src/workbench.mjs';
+
+/** One that stands still is told by its name, not only by the end of the whole run. */
+const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
+const PAGE = '<html><head><script>window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
+/** What the page of a graphic is called, or its folder. */
+const titleOf = (name) => { try { return /<title>([^<]*)/.exec(read(name, 'index.html'))[1]; } catch { return name; } };
+const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' };
+let root; let project; let bench; let checked;
+/** Creators that a test leaves running on purpose. */
+const others = [];
+beforeEach(() => {
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-bench-')));
+  checked = [];
+});
+afterEach(async () => {
+  for (const one of [bench, ...others.splice(0)]) await one?.end();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+});
+// A program that still runs would hold this one open without a word.
+after(() => { setTimeout(() => { console.error(`Still open: ${process.getActiveResourcesInfo().join(' ')}`); process.exit(1); }, 20_000).unref(); });
+
+const make = (options) => new Workbench({
+  data: path.join(root, 'data'), documents: path.join(root, 'documents'), home: root, agents: [agent], checkAfter: 30, onChange: () => {},
+  look: async () => ({ version: '1', problem: null, help: '' }),
+  validate: async (folder) => {
+    checked.push(path.basename(folder));
+    // The generated half follows the graphic.
+    fs.writeFileSync(path.join(folder, 'controlpanel.html'), fs.readFileSync(path.join(folder, 'index.html')).toString('base64'));
+    return { ok: true, output: '' };
+  },
+  addTypeface: async () => { throw new Error('The typeface could not be added. No network'); },
+  // The preview servers belong to the window's own test.
+  stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: titleOf(name) })); }, shows() {}, async close() {} }),
+  connect: (start) => AgentSession.start({
+    ...start, mcpServers: [], stopLimit: 500,
+    start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+    env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') },
+  }),
+  ...options,
+});
+async function open(options) {
+  bench = make(options);
+  await bench.findAgents();
+  await bench.create('Evening news');
+  project = path.join(root, 'documents', 'Evening news');
+  for (const name of ['strap', 'reporter']) {
+    fs.mkdirSync(path.join(project, name, 'css'), { recursive: true });
+    fs.writeFileSync(path.join(project, name, 'index.html'), PAGE);
+    fs.writeFileSync(path.join(project, name, 'css', 'template.css'), 'b { color: red }\n');
+  }
+  const [{ id }] = await bench.projects.list();
+  await bench.close();
+  await bench.open(id);
+  return id;
+}
+const read = (...name) => fs.readFileSync(path.join(project, ...name), 'utf8');
+async function until(what) {
+  for (let left = 200; !await what(); left -= 1) {
+    assert.ok(left, 'it did not happen');
+    await wait(20);
+  }
+}
+/** Says yes to whatever is asked until the message is through. */
+async function answerAll(sent) {
+  let through = false;
+  void sent.finally(() => { through = true; }).catch(() => {});
+  while (!through) {
+    for (const id of (await bench.view()).waiting) bench.answer(id, 'allow');
+    await wait(20);
+  }
+  await sent;
+}
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('an edit by hand and the check after it are one step, and nothing else changes', async () => {
+  await open();
+  const before = read('reporter', 'index.html');
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.setSize({ graphic: 'strap', selector: '#f0', pixels: 60 });
+  await bench.settled();
+  assert.deepEqual(checked, ['strap']);
+  assert.ok(Buffer.from(read('strap', 'controlpanel.html'), 'base64').toString().includes('Anna'));
+  assert.deepEqual(await bench.valuesOf('strap'), { f0: 'Anna' });
+  const about = await bench.about('strap', '#f0');
+  assert.deepEqual([about.text, about.size], ['Anna', 60]);
+  assert.equal((await bench.view()).undo, 'Size: 60');
+  await bench.undo();
+  assert.equal((await bench.view()).undo, 'Text: Anna');
+  await bench.undo();
+  assert.equal(read('strap', 'index.html'), PAGE);
+  assert.equal(fs.existsSync(path.join(project, 'strap', 'controlpanel.html')), false);
+  assert.deepEqual([read('reporter', 'index.html'), fs.readdirSync(path.join(project, 'reporter')).sort()], [before, ['css', 'index.html']]);
+});
+
+test('an edit that was undone before its check is checked when it comes back', async () => {
+  await open({ checkAfter: 200 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.undo();
+  await wait(300);
+  assert.deepEqual(checked, []);
+  await bench.redo();
+  await bench.settled();
+  assert.deepEqual(checked, ['strap']);
+  const { undo, redo } = await bench.view();
+  assert.deepEqual([undo, redo], ['Text: Anna', null]);
+});
+
+test('without the internet nothing is said against a graphic, and it is checked as soon as that is possible', async () => {
+  let away = true;
+  const { validate } = make();
+  await open({ againAfter: 40, validate: async (folder) => (away ? { ok: false, away, output: 'No NoaCG bridge at https://noacg.studio/bridge' } : validate(folder)) });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await until(async () => Boolean((await bench.view()).notice));
+  assert.match((await bench.view()).notice, /cannot be reached, so this graphic is not checked yet/);
+  assert.deepEqual((await bench.projects.list())[0].unchecked, ['strap']);
+  away = false;
+  for (let left = 60; left && !checked.length; left -= 1) await wait(50);
+  await bench.settled();
+  assert.deepEqual([checked, (await bench.view()).notice, (await bench.projects.list())[0].unchecked], [['strap'], null, []]);
+});
+
+test('undo does not take back what another program did without saying so', async () => {
+  await open();
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.settled();
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE.replace('Anchor', 'Reporter'));
+  await bench.undo();
+  assert.match((await bench.view()).notice, /^Another program changed strap\/index\.html\. Nothing was undone/);
+  assert.ok(read('strap', 'index.html').includes('Reporter'));
+  await bench.undo();
+  assert.ok(read('strap', 'index.html').includes('Anna'));
+});
+
+test('nothing is edited or undone while the agent works or asks', async () => {
+  await open();
+  const sent = bench.send(`Write hello into the file ${path.join(root, 'outside.txt')}. It is outside`);
+  for (let left = 200; !(await bench.view()).waiting.length; left -= 1) { assert.ok(left); await wait(20); }
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.undo();
+  const { notice, undo, state, waiting } = await bench.view();
+  assert.deepEqual([notice, undo, state], ['Wait until the agent is done.', null, 'waiting']);
+  assert.equal(read('strap', 'index.html'), PAGE);
+  bench.answer(waiting[0], 'refuse');
+  await sent;
+  assert.equal(fs.existsSync(path.join(root, 'outside.txt')), false);
+});
+
+test('what cannot be edited by hand is told, and leaves no step', async () => {
+  await open();
+  const { undo } = await bench.view();
+  await bench.setTypeface({ graphic: 'strap', selector: '#f0', family: 'Lobster' });
+  assert.equal((await bench.view()).notice, 'The typeface could not be added. No network');
+  await bench.setText({ graphic: 'strap', selector: '#none', text: 'Anna' });
+  assert.match((await bench.view()).notice, /Ask the agent/);
+  await bench.setText({ graphic: '../outside', selector: '#f0', text: 'Anna' });
+  assert.equal((await bench.view()).notice, 'This graphic is not there any more');
+  assert.equal((await bench.view()).undo, undo);
+});
+
+test('a project opens again with its conversation, its agent and its undo', async () => {
+  const id = await open();
+  await bench.send('Hello');
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.settled();
+  await bench.close();
+  assert.equal((await bench.view()).project, null);
+  bench = make();
+  await bench.findAgents();
+  await bench.open(id);
+  const { entries, undo, agent: chosen, notice } = await bench.view();
+  assert.deepEqual([entries.find(({ type }) => type === 'person').text, undo, chosen, notice], ['Hello', 'Text: Anna', 'stand-in', null]);
+});
+
+test('look and motion guide the agent, and "Auto" says nothing', async () => {
+  const id = await open();
+  const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
+  await bench.send('Hello');
+  assert.doesNotMatch(heard(), /Look "|Motion "/);
+  await bench.setStyle({ look: 'Super Hot' });
+  await bench.setStyle({ motion: 'nonsense', else: 'x' });
+  await bench.send('Hello again');
+  assert.match(heard(), /Look "Super Hot"/);
+  assert.doesNotMatch(heard(), /Motion "|nonsense/);
+  await bench.close();
+  await bench.open(id);
+  assert.deepEqual((await bench.view()).style, { look: 'Super Hot', motion: 'Auto' });
+});
+
+test('a check that did not run before the project was left runs when it is opened', async () => {
+  const id = await open({ checkAfter: 5000 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.close();
+  assert.deepEqual(checked, []);
+  bench.checkAfter = 10;
+  await bench.open(id);
+  await bench.settled();
+  assert.deepEqual(checked, ['strap']);
+  assert.equal((await bench.view()).undo, 'Text: Anna');
+});
+
+test('a message right after an edit by hand also brings its check', async () => {
+  await open({ checkAfter: 5000 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.send('Hello');
+  assert.deepEqual(checked, ['strap']);
+});
+
+test('opening twice at once opens once, and each project keeps the agent it was used with', async () => {
+  const other = { ...agent, id: 'other', name: 'Other' };
+  const id = await open({ agents: [other, agent] });
+  await bench.pickAgent('stand-in');
+  await bench.create('Second');
+  await bench.send('Hello');
+  const { project: { id: second } } = await bench.view();
+  await bench.close();
+  let stages = 0;
+  const { stage } = bench;
+  bench = make({ agents: [other, agent], stage: (options) => { stages += 1; return stage(options); } });
+  await Promise.all([bench.open(second), bench.open(second)]);
+  assert.equal(stages, 1);
+  // The agents are found a moment after the project was opened.
+  await bench.findAgents();
+  assert.equal((await bench.view()).agent, 'stand-in');
+  await bench.open(id);
+  assert.equal((await bench.view()).agent, 'stand-in');
+});
+
+test('a message without a usable agent is refused, not lost', async () => {
+  await open({ look: async () => ({ version: null, problem: 'not installed', help: '' }) });
+  await assert.rejects(bench.send('A long description'), /No agent/);
+});
+
+test('a page in an old encoding is not touched', async () => {
+  await open();
+  const old = Buffer.from(PAGE.replace('Anchor', 'J\u00e4rvi'), 'latin1');
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), old);
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  assert.match((await bench.view()).notice, /old text format/);
+  assert.deepEqual(fs.readFileSync(path.join(project, 'strap', 'index.html')), old);
+});
+
+test('a message written while the agent works goes out afterwards, unless it is taken back or the agent was stopped', async () => {
+  await open();
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.send('One');
+  await bench.send('Two');
+  const { later } = await bench.view();
+  assert.deepEqual(later.map(({ text }) => text), ['One', 'Two']);
+  assert.equal(await bench.takeBack(later[0].id), 'One');
+  await bench.stop();
+  await first;
+  assert.deepEqual((await bench.view()).later.map(({ text }) => text), ['Two'], 'a stop is not a reason to send more');
+  const third = bench.send('Three');
+  await bench.send('Four');
+  await third;
+  const said = (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
+  assert.deepEqual(said, ['Explain in about', 'Three', 'Two', 'Four']);
+});
+
+test('two messages sent one after the other stay in their order, however long the first takes to get ready', async () => {
+  await open();
+  const take = bench.own.take.bind(bench.own);
+  let times = 0;
+  bench.own.take = async (project) => { const slow = times++ === 0; const material = await take(project); if (slow) await wait(50); return material; };
+  await Promise.all([bench.send('First'), bench.send('Second')]);
+  await until(async () => (await bench.view()).state === 'idle' && !(await bench.view()).later.length);
+  assert.deepEqual((await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text), ['First', 'Second']);
+});
+
+test('a message written after a stop goes out by itself, before what waited', async () => {
+  await open();
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.send('Before');
+  const stopped = bench.stop();
+  await bench.send('Instead');
+  await stopped;
+  await first;
+  const { entries, later } = await bench.view();
+  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ text }) => text), ['Explain in about', 'Instead', 'Before']);
+  assert.deepEqual(later, []);
+});
+
+test('a message is not lost when Creator is closed just then, and a waiting one is sent by hand', async () => {
+  const id = await open({ checkAfter: 1 });
+  const edit = bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  const left = bench.end();
+  await bench.send('Do not lose me').catch(() => {});
+  await Promise.all([edit, left]);
+  // The check after the edit has no project now. It comes when the project is opened again.
+  await wait(50);
+  await bench.open(id);
+  const { later } = await bench.view();
+  assert.deepEqual(later.map(({ text }) => text), ['Do not lose me']);
+  await bench.sendWaiting(later[0].id);
+  const view = await bench.view();
+  assert.deepEqual([view.later, view.entries.findLast(({ type }) => type === 'person').text], [[], 'Do not lose me']);
+});
+
+test('an agent works on while the person looks at the list or at another project, and the list tells how it went', async () => {
+  const id = await open();
+  const outside = path.join(root, 'outside.txt');
+  const sent = bench.send(`Write hello into the file ${outside}. It is outside`);
+  await bench.close();
+  const work = async () => (await bench.view()).projects.find((one) => one.id === id).work;
+  await until(async () => await work() === 'waiting');
+  await bench.create('Second');
+  await bench.send('Hello');
+  const second = await bench.view();
+  assert.deepEqual([second.project.name, second.entries.at(-1).end, second.runs.map(({ name, work, here }) => [name, work, here])], ['Second', 'end_turn', [['Evening news', 'waiting', false], ['Second', null, true]]]);
+  await bench.open(id);
+  const { waiting, state } = await bench.view();
+  assert.equal(state, 'waiting');
+  bench.answer(waiting[0], 'allow');
+  await bench.close();
+  await sent;
+  await until(async () => await work() === 'done');
+  assert.ok(fs.existsSync(outside));
+  // Seen now, so it is no news any more.
+  await bench.open(id);
+  assert.equal((await bench.view()).entries.at(-1).end, 'end_turn');
+  await bench.close();
+  assert.equal(await work(), null);
+});
+
+test('a message sent just before the project is left goes out, and what waits behind it too', async () => {
+  const id = await open();
+  const sent = [bench.send('One'), bench.send('Two')];
+  await bench.close();
+  await Promise.all(sent);
+  await bench.open(id);
+  const { entries, later } = await bench.view();
+  assert.deepEqual([entries.filter(({ type }) => type === 'person').map(({ text }) => text), later], [['One', 'Two'], []]);
+});
+
+test('a project that is taken off the list lets its agent go', async () => {
+  const id = await open();
+  const sent = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.close();
+  await bench.removeProject(id);
+  await sent;
+  const { projects, runs } = await bench.view();
+  assert.deepEqual([projects, runs], [[], []]);
+});
+
+test('a message that is on its way when its project is closed for good starts no agent, and is kept', async () => {
+  const id = await open();
+  for (const way of ['removeProject', 'end']) {
+    let started = 0;
+    const { connect } = bench;
+    bench.connect = (options) => { started += 1; return connect(options); };
+    const { brand, take } = bench.own;
+    let taken = false;
+    bench.own.take = async (project) => { const material = await take.call(bench.own, project); taken = true; return material; };
+    const reached = Promise.withResolvers();
+    const go = Promise.withResolvers();
+    bench.own.brand = async (project) => {
+      // Asked for before too, while the message is still put together.
+      if (taken) { reached.resolve(); await go.promise; }
+      return brand.call(bench.own, project);
+    };
+    const sent = bench.send(`Explain in about ${way}`);
+    await reached.promise;
+    if (way === 'removeProject') await bench.close();
+    const ended = way === 'end' ? bench.end() : bench.removeProject(id);
+    await wait(20);
+    go.resolve();
+    await Promise.all([ended, sent]);
+    assert.equal(started, 0, way);
+    Object.assign(bench, { connect });
+    Object.assign(bench.own, { brand, take });
+    await bench.open(id);
+    assert.equal((await bench.view()).later[0].text, `Explain in about ${way}`);
+  }
+});
+
+test('a model is chosen for a project, and the agent keeps its own elsewhere', async () => {
+  const id = await open();
+  assert.equal((await bench.view()).models, null);
+  await bench.askModels();
+  assert.equal((await bench.view()).model, 'large');
+  await bench.pickModel('small');
+  await bench.send('Which model');
+  const said = async () => (await bench.view()).entries.findLast(({ type }) => type === 'agent').text;
+  assert.equal(await said(), 'small');
+  await bench.create('Second');
+  await bench.send('Which model');
+  assert.equal(await said(), 'large');
+  await bench.close();
+  bench = make();
+  await bench.findAgents();
+  await bench.open(id);
+  assert.equal((await bench.view()).model, 'small');
+});
+
+test('a graphic is renamed, colored and removed by hand, and undo brings all of it back', async () => {
+  await open();
+  const page = PAGE.replace('<head>', '<head><title>Strap</title>').replace('{"DataFields"', '{"description":"Strap","DataFields"');
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), page);
+  await bench.renameGraphic('strap', 'Host & guest');
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  assert.ok(read('strap', 'index.html').includes('<title>Host &amp; guest</title>') && read('strap', 'index.html').includes('{"description":"Host & guest","DataFields"'));
+  assert.equal((await bench.about('strap', '#f0')).color, '#ff8800');
+  await bench.removeGraphic('strap');
+  assert.deepEqual([bench.graphics.map(({ name }) => name), fs.existsSync(path.join(project, 'strap'))], [['reporter'], false]);
+  await bench.undo();
+  assert.deepEqual(bench.graphics.map(({ name }) => name), ['reporter', 'strap']);
+  await bench.undo();
+  await bench.undo();
+  assert.equal(read('strap', 'index.html'), page);
+});
+
+test('the order of the cues follows a graphic that is renamed or removed, in the same step of undo', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE.replace('<head>', '<head><title>Strap</title>'));
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  const [reporter, strap] = bench.graphics.map(({ title }) => title);
+  const file = path.join(project, 'rundown.json');
+  const cues = () => JSON.parse(fs.readFileSync(file, 'utf8')).cues.map(({ graphic }) => graphic);
+  const was = JSON.stringify({ cues: [{ graphic: strap, label: strap }, { graphic: reporter, label: reporter }] });
+  fs.writeFileSync(file, was);
+  await bench.renameGraphic('strap', ' The  host ');
+  assert.deepEqual([cues(), bench.graphics.at(-1).title], [['The host', reporter], 'The host']);
+  await bench.renameGraphic('strap', 'Host');
+  assert.deepEqual(cues(), ['Host', reporter]);
+  await bench.removeGraphic('strap');
+  assert.deepEqual(cues(), [reporter]);
+  await bench.undo();
+  await bench.undo();
+  await bench.undo();
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+  // Two of one name: the cues stay with the name they had.
+  await bench.renameGraphic('strap', reporter);
+  await bench.renameGraphic('strap', 'Host');
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+  await bench.undo();
+  await bench.undo();
+  for (const odd of ['not a list', '{"cues":[null]}', `{"cues":[{"graphic":"${strap}"}],"folders":{}}`]) {
+    fs.writeFileSync(file, odd);
+    await bench.renameGraphic('strap', 'Host');
+    assert.match(read('strap', 'index.html'), /<title>Host</);
+    await bench.removeGraphic('strap');
+    assert.deepEqual([fs.readFileSync(file, 'utf8'), bench.graphics.length], [odd, 1]);
+    await bench.undo();
+    await bench.undo();
+  }
+});
+
+test('a version that takes the place of the original takes its cues along', async () => {
+  await open();
+  for (const [folder, title] of [['strap', 'Strap'], ['strap-version-1', 'Strap bold'], ['strap-version-2', 'Strap calm']]) {
+    fs.mkdirSync(path.join(project, folder), { recursive: true });
+    fs.writeFileSync(path.join(project, folder, 'index.html'), PAGE.replace('<head>', `<head><title>${title}</title>`));
+  }
+  const file = path.join(project, 'rundown.json');
+  const was = { cues: [{ graphic: 'Strap', label: 'Guest', values: { f0: 'Anna' } }, { graphic: 'Strap bold', label: 'Strap bold' }], folders: [{ name: 'Guests', cues: ['Guest'] }], pins: [{ cue: 'Guest' }] };
+  fs.writeFileSync(file, JSON.stringify(was));
+  await bench.setColor({ graphic: 'reporter', selector: '#f0', color: '#FF8800' });
+  await bench.keepVersion('strap-version-2');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...was, cues: [{ ...was.cues[0], graphic: 'Strap calm' }] });
+  await bench.undo();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), was);
+});
+
+test('one of three versions is kept under the name they share, as one step of undo', async () => {
+  await open();
+  await answerAll(bench.send('A clock', [], true));
+  const heard = () => fs.readFileSync(path.join(root, 'memory.json'), 'utf8');
+  assert.match(heard(), /From Creator: the person wants three versions/);
+  const names = () => bench.graphics.map(({ name }) => name);
+  const all = ['clock-version-1', 'clock-version-2', 'clock-version-3'];
+  assert.deepEqual(names(), [...all, 'reporter', 'strap']);
+  const { graphics, entries } = await bench.view();
+  assert.deepEqual(graphics.map(({ version }) => version?.number), [1, 2, 3, undefined, undefined]);
+  assert.equal(entries.find(({ type }) => type === 'person').versions, true);
+  await bench.keepVersion('strap');
+  assert.match((await bench.view()).notice, /nothing to choose from/);
+  assert.equal(await bench.keepVersion('clock-version-2'), 'clock');
+  assert.deepEqual(names(), ['clock', 'reporter', 'strap']);
+  assert.equal(read('clock', 'index.html'), '<b>clock-version-2</b>');
+  assert.equal((await bench.view()).graphics.some(({ version }) => version), false);
+  await bench.undo();
+  assert.deepEqual(names(), [...all, 'reporter', 'strap']);
+  await bench.redo();
+  assert.deepEqual(names(), ['clock', 'reporter', 'strap']);
+  // The next message is an ordinary one, and the agent hears that the folders are others now.
+  await answerAll(bench.send('What is this job called?'));
+  assert.equal(heard().match(/wants three versions/g).length, 1);
+  assert.match(heard(), /files were changed/);
+});
+
+test('versions of a graphic that is there: the original can be kept too', async () => {
+  await open();
+  for (const number of [1, 2]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${number}`), { recursive: true });
+  fs.writeFileSync(path.join(project, 'strap-version-2', 'index.html'), PAGE.replace('<b id="f0">Maya</b>', '<b id="f0">Two</b>'));
+  await answerAll(bench.send('Hello'));
+  assert.deepEqual((await bench.view()).graphics.find(({ name }) => name === 'strap').version, { base: 'strap', number: 0, all: ['strap', 'strap-version-1', 'strap-version-2'] });
+  assert.equal(await bench.keepVersion('strap-version-2'), 'strap');
+  assert.match(read('strap', 'index.html'), /Two/);
+  await bench.undo();
+  assert.equal(await bench.keepVersion('strap'), 'strap');
+  assert.equal(read('strap', 'index.html'), PAGE);
+  assert.deepEqual(bench.graphics.map(({ name }) => name), ['reporter', 'strap']);
+});
+
+test('a project off the list keeps its folder, and is the same one when it is opened again', async () => {
+  const id = await open();
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.close();
+  await bench.renameProject(id, 'Morning news');
+  assert.deepEqual((await bench.view()).projects.map(({ name }) => name), ['Morning news']);
+  await bench.removeProject(id);
+  assert.deepEqual([(await bench.view()).projects, fs.existsSync(path.join(project, 'strap'))], [[], true]);
+  await bench.adopt(project);
+  const now = await bench.view();
+  assert.deepEqual([now.project.id, now.undo], [id, 'Text: Anna']);
+});
+
+test('an edited graphic that the agent takes away does not end the checks of the others', async () => {
+  await open({ checkAfter: 60 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  fs.renameSync(path.join(project, 'strap'), path.join(project, 'name-strap'));
+  await bench.setText({ graphic: 'reporter', selector: '#f0', text: 'Bo' });
+  await bench.settled();
+  assert.deepEqual([checked, (await bench.view()).notice], [['reporter'], null]);
+});
+
+test('an agent that does not listen to Stop is ended, and the next message goes out', async () => {
+  let wrong = 'ignores-cancel';
+  await open({ connect: (start) => AgentSession.start({
+    ...start, mcpServers: [], stopLimit: 300,
+    start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+    env: { ...process.env, STAND_IN: wrong, STAND_IN_MEMORY: path.join(root, 'memory.json') },
+  }) });
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  await bench.stop();
+  await first;
+  assert.deepEqual([(await bench.view()).state, (await bench.view()).entries.at(-1).end], ['idle', 'stopped']);
+  wrong = '';
+  await bench.send('Hello');
+  assert.equal((await bench.view()).entries.at(-1).end, 'end_turn');
+});
+
+test('"Default" gets the name of the model behind it, and keeps its own when the agent does not tell', () => {
+  const list = (currentValue, ...options) => modelsIn([{ id: 'model', type: 'select', currentValue, options }]);
+  const opus = { value: 'opus', name: 'Opus 5.6', description: 'Opus 5.6 · For complex work' };
+  const haiku = { value: 'haiku', name: 'Haiku 5.5', description: 'Haiku 5.5 · Fastest' };
+  const row = (description) => ({ value: 'default', name: 'Default (recommended)', description });
+  const named = { value: 'default', name: 'Opus 5.6', about: 'For complex work', usual: 'recommended' };
+  const other = { value: 'haiku', name: 'Haiku 5.5', about: 'Fastest' };
+  assert.deepEqual(list('default', row('Opus 5.6'), opus, haiku), { id: 'model', value: 'default', choices: [named, other] });
+  // The same model by its own name is the same choice.
+  assert.equal(list('opus', row('Opus 5.6'), opus, haiku).value, 'default');
+  assert.equal(list('haiku', row('Opus 5.6'), opus, haiku).value, 'haiku');
+  // An older program, with another sentence and without that model's own row.
+  assert.deepEqual(list('default', row('Use the default model (currently Opus 5.5) · $5/$25 per Mtok'), haiku).choices[0], { value: 'default', name: 'Opus 5.5', about: '', usual: 'recommended' });
+  assert.equal(list('default', row('The one for your plan'), opus).choices[0].name, 'Default (recommended)');
+  assert.equal(list('default', row(undefined), row('Opus 5.6'), opus).choices.length, 2);
+  assert.deepEqual(list('a', { value: 'a', name: 'A 1' }).choices, [{ value: 'a', name: 'A 1', about: '' }]);
+});
+
+test('a default model that the agent no longer offers is not asked for', async () => {
+  await open();
+  await bench.close();
+  fs.writeFileSync(path.join(root, 'data', 'models.json'), JSON.stringify({ 'stand-in': { own: 'gone', choices: [{ value: 'large', name: 'Large', about: '' }] } }));
+  await bench.findAgents();
+  const [{ id }] = await bench.projects.list();
+  await bench.open(id);
+  assert.equal((await bench.view()).model, null);
+});
+
+test('who is signed in is told by the program, by an answer, or not at all', async () => {
+  const told = { value: null };
+  await open({ signedIn: async () => told.value, signIn: async () => { told.value = true; } });
+  const known = async () => (await bench.view()).agents[0].signedIn;
+  assert.equal(await known(), null);
+  await bench.send('Hello');
+  assert.equal(await known(), true);
+  told.value = false;
+  await bench.findAgents();
+  await until(async () => await known() === false);
+  assert.deepEqual(await bench.signInTo('stand-in'), { known: true });
+  assert.equal(await known(), true);
+  // Signed in somewhere else, while the window was in the background.
+  told.value = false;
+  await bench.findAgents();
+  await until(async () => await known() === false);
+  told.value = true;
+  await bench.askAgain();
+  assert.equal(await known(), true);
+});
+
+test('nobody is asked to sign in while the program is still telling it', async () => {
+  const answer = Promise.withResolvers();
+  await open({ signedIn: () => answer.promise });
+  const one = async () => (await bench.view()).agents[0];
+  assert.deepEqual([(await one()).signedIn, (await one()).asking], [null, true]);
+  answer.resolve(null);
+  await until(async () => !(await one()).asking);
+  assert.equal((await one()).signedIn, null);
+});
+
+test('an agent without its auto mode here says so in every project, also after a restart', async () => {
+  let version = '1';
+  let modes = 'no-review';
+  const options = {
+    agents: [{ ...agent, auto: 'review' }],
+    look: async () => ({ version, problem: null, help: '' }),
+    connect: (start) => AgentSession.start({
+      ...start, mcpServers: [], start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+      env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json'), STAND_IN: modes },
+    }),
+  };
+  await open(options);
+  const missing = async () => (await bench.view()).agents[0].autoMissing;
+  assert.equal(await missing(), false);
+  await bench.send('Hello');
+  assert.equal(await missing(), true);
+  await bench.create('Sports');
+  assert.equal(await missing(), true);
+  await bench.end();
+  bench = make(options);
+  await bench.findAgents();
+  assert.equal(await missing(), true);
+  // A new version can have it. Then it is asked again, and the answer counts.
+  version = '2';
+  modes = '';
+  await bench.findAgents();
+  assert.equal(await missing(), false);
+  await bench.create('Weather');
+  await bench.send('Hello');
+  assert.equal(await missing(), false);
+});
+
+/** Every new file is refused, as on a full disk. */
+function fullDisk() {
+  const { open: real } = files;
+  files.open = async (file, flags, ...more) => {
+    if (flags === 'wx') throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+    return real(file, flags, ...more);
+  };
+  return () => { files.open = real; };
+}
+const FULL = /^The disk of this computer is full/;
+
+test('a full disk is told in plain words, and nothing is lost by it', async () => {
+  const roomy = [];
+  let fills = false;
+  await open({ validate: async () => { if (fills) roomy.push(fullDisk()); return { ok: true, output: '' }; } });
+  try {
+    roomy.push(fullDisk());
+    // Before it is sent: it can be tried again.
+    await bench.send('Hello');
+    const [asked, told] = (await bench.view()).entries;
+    assert.deepEqual([asked.type, asked.text, told.type, told.kind], ['person', 'Hello', 'trouble', 'disk']);
+    assert.match(told.text, FULL);
+    // An edit and an undo change nothing.
+    await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+    assert.match((await bench.view()).notice, FULL);
+    assert.equal(read('strap', 'index.html'), PAGE);
+    assert.deepEqual(fs.readdirSync(path.join(project, 'strap')).sort(), ['css', 'index.html']);
+    roomy.pop()();
+    // In the middle of the work: the agent has the message, so it is not offered again.
+    fills = true;
+    await bench.setAuto(true);
+    const sent = bench.send('Make a lower third');
+    await answerAll(sent);
+    const { entries, notice } = await bench.view();
+    assert.deepEqual([entries.at(-2).type, entries.at(-1).type, entries.at(-1).kind, notice], ['done', 'trouble', undefined, null]);
+    assert.match(entries.at(-1).text, FULL);
+  } finally { for (const back of roomy.reverse()) back(); }
+  // The work gets its own name as soon as there is room again.
+  fills = false;
+  await bench.send('Hello again');
+  const { undo, entries } = await bench.view();
+  assert.equal(undo, 'Make a lower third');
+  assert.equal(entries.some(({ type }) => type === 'noticed'), false);
+});
+
+test('a message that waits is not lost when it cannot be kept', async () => {
+  await open();
+  const sent = bench.send('Explain in about 10 words');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  await bench.send('And then this');
+  const back = fullDisk();
+  try { await assert.rejects(bench.takeBack((await bench.view()).later[0].id)); } finally { back(); }
+  assert.equal((await bench.view()).later.length, 1);
+  await bench.stop();
+  await sent;
+});
+
+test('what an agent did before a power cut is there again, with its step and its check', async () => {
+  const id = await open();
+  const sent = bench.send('Touch the lower third and wait');
+  sent.catch(() => {});
+  const cut = bench;
+  others.push(cut);
+  fs.mkdirSync(path.join(project, 'lower-third'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'lower-third', 'strap.html'), PAGE);
+  await until(async () => { const { waiting } = await cut.view(); if (waiting.length) cut.answer(waiting[0], 'allow'); return read('lower-third', 'strap.html').includes('touched'); });
+  // The same folders in a new Creator, while the first one never ended.
+  bench = make();
+  await bench.findAgents();
+  await bench.open(id);
+  await bench.settled();
+  const { entries, undo, state } = await bench.view();
+  const last = entries.at(-1);
+  assert.deepEqual([last.type, last.end, last.agent, last.changed, state, undo], ['done', 'interrupted', 'stand-in', ['lower-third'], 'idle', 'Touch the lower third and wait']);
+  assert.ok(checked.includes('lower-third'));
+  // The agent goes on in the same conversation, and hears how it ended.
+  await bench.send('Go on with it.');
+  const heard = JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8'));
+  assert.match(heard.at(-2), /closed in the middle of your last answer.*lower-third\/strap\.html/);
+  assert.equal((await bench.view()).entries.some(({ type }) => type === 'forgot'), false);
+  // Said once.
+  await bench.close();
+  await bench.open(id);
+  assert.equal((await bench.view()).entries.filter(({ end }) => end === 'interrupted').length, 1);
+});
+
+test('an agent that tells nothing is seen, unless one of its steps still runs', async () => {
+  await open();
+  assert.equal((await bench.view()).quiet, null);
+  const silent = bench.send('Explain in about 10 words');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  const since = (await bench.view()).quiet;
+  assert.ok(since > Date.now() - 5000);
+  await wait(100);
+  assert.equal((await bench.view()).quiet, since);
+  await bench.stop();
+  await silent;
+  const busy = bench.send('Work without a word');
+  await until(() => fs.existsSync(path.join(project, 'second', 'index.html')));
+  await until(async () => (await bench.view()).quiet === null);
+  await bench.stop();
+  await busy;
+});
+
+test('Stop counts also in the moment before the agent has the message', async () => {
+  await open();
+  await bench.send('Hello');
+  const sent = bench.send('Explain in about 10 words');
+  await until(async () => (await bench.view()).state !== 'idle');
+  await bench.stop();
+  await sent;
+  assert.equal((await bench.view()).entries.at(-1).end, 'stopped');
+  // At the very moment that the work begins.
+  const session = await AgentSession.start({
+    agent: { ...agent, auto: 'review' }, project, mcpServers: [], stopLimit: 500, answer: async () => 'allow',
+    start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+    env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'other.json') },
+  });
+  const turn = session.prompt('Explain in about 10 words', 10_000);
+  await session.cancel();
+  assert.equal((await turn).end, 'cancelled');
+  assert.equal(fs.existsSync(path.join(root, 'other.json')), false);
+  await session.close();
+});

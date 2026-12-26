@@ -1,0 +1,125 @@
+// What an agent may do without a question: change files inside the project and use the NoaCG tools
+// on paths inside the project. Everything else is a question for the person.
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** `fonts` can fetch a typeface: only from Google Fonts, with its licence, and only into the graphic. */
+const NOACG_VERBS = new Set(['types', 'scaffold', 'picture', 'fonts', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
+/** These can send work out of the project, so a person decides. `pack` also saves to the library of
+ *  a person who is signed in to NoaCG. */
+const ASK_VERBS = new Set(['save', 'pack']);
+
+/** The real place of a path, links followed, also when its last parts do not exist yet. */
+export function realPlace(file) {
+  const rest = [];
+  for (let at = file; ; at = path.dirname(at)) {
+    let link;
+    try {
+      return path.join(fs.realpathSync.native(at), ...rest);
+    } catch {
+      link = fs.lstatSync(at, { throwIfNoEntry: false });
+    }
+    // A link that leads nowhere yet: a write through it would land at its target.
+    if (link?.isSymbolicLink()) return path.join(realPlace(path.resolve(path.dirname(at), fs.readlinkSync(at))), ...rest);
+    if (path.dirname(at) === at) return file;
+    rest.unshift(path.basename(at));
+  }
+}
+
+/** Inside the project, links included. A dot folder or file (.git, .claude, .mcp.json) does not
+ *  count: those can change what an agent is allowed to do. */
+export function insideProject(project, file) {
+  if (typeof file !== 'string' || !file || file.includes('\0')) return false;
+  const root = fs.realpathSync.native(project);
+  const relative = path.relative(root, realPlace(path.resolve(root, file)));
+  if (path.isAbsolute(relative)) return false;
+  const parts = relative.split(path.sep);
+  return !parts.some((part) => part.startsWith('.') || part.includes(':'));
+}
+
+const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
+
+/** The arguments of a NoaCG tool call, or null when the call is something else. */
+export function noacgCall(call) {
+  const raw = call.rawInput ?? {};
+  // Antigravity has one tool for every server's tools, reported as a command.
+  if (call.name === 'call_mcp_tool') return raw.ServerName === 'noacg' && raw.ToolName === 'noacg' ? raw.Arguments ?? {} : null;
+  // Codex names the server and the tool. Claude Code names the tool in its own field, with the
+  // plugin before it when the person has NoaCG's own plugin.
+  if (raw.server !== undefined) return raw.server === 'noacg' && raw.tool === 'noacg' ? raw.arguments ?? {} : null;
+  const claude = call._meta?.claudeCode?.toolName;
+  if (claude !== undefined) return /^mcp__(plugin_noacg(-mcp)?_)?noacg__noacg$/.test(claude) ? raw : null;
+  const named = [call.name, call.title].some((name) => /^(mcp[_:]*)?noacg\W*_*\W*noacg\b/i.test(name ?? ''));
+  const args = raw.arguments ?? raw;
+  return named && call.kind !== 'execute' && NOACG_VERBS.has(args.command) ? args : null;
+}
+
+/** The command that a call runs, as the agent told it. */
+export const commandOf = ({ command, cmd } = {}) => [command, cmd].flat().filter((part) => typeof part === 'string').join(' ');
+
+/** An agent makes a new picture with its own image model, on the person's subscription. Codex reports
+ *  this under a fixed title, Antigravity under its tool's name. */
+export const makesPicture = (call) => call.name === 'generate_image'
+  || (call.kind === 'other' && call.title === 'Image generation' && !call.name && !call._meta?.claudeCode && !call.rawInput?.server);
+
+/** What an agent does on the web with its own tools, never with those of another server.
+ *  @returns {'search'|'page'|null} */
+export function webCall(call) {
+  const raw = call.rawInput ?? {};
+  const tool = call._meta?.claudeCode?.toolName ?? call.name;
+  const own = { WebSearch: 'search', WebFetch: 'page', search_web: 'search', read_url_content: 'page' }[tool];
+  if (own) return own;
+  if (call.kind !== 'fetch' || raw.server || raw.serverName || /^mcp__/.test(tool ?? '')) return null;
+  return typeof raw.query === 'string' && !raw.url ? 'search' : 'page';
+}
+
+const list = (value) => (Array.isArray(value) ? value : []);
+
+/** Every file a call names. */
+export function pathsOf(call) {
+  const raw = call.rawInput ?? {};
+  const paths = [
+    ...list(call.locations).map((at) => at?.path),
+    ...list(call.content).filter((part) => part?.type === 'diff').map((part) => part.path),
+    raw.file_path, raw.notebook_path, raw.path,
+    ...(raw.changes && !Array.isArray(raw.changes) ? Object.keys(raw.changes) : []),
+  ];
+  return [...new Set(paths.filter((file) => typeof file === 'string' && file))];
+}
+
+/** @param {string|null} [pictures] the only folder outside the project that `noacg picture` may read without a
+ *   question, for an agent that keeps the pictures of all its conversations beside each other
+ *  @returns {{ allow: boolean, what: 'noacg'|'picture'|'web'|'edit'|'read'|'command'|'other', why: string }} */
+export function decide(call, project, pictures = null) {
+  const args = noacgCall(call);
+  if (args) {
+    const what = 'noacg';
+    if (!NOACG_VERBS.has(args.command)) return { allow: false, what, why: 'unknown NoaCG command' };
+    if (ASK_VERBS.has(args.command)) return { allow: false, what, why: `noacg ${args.command} can send work out of the project` };
+    // The tool server itself reads pictures only from the project and from the folder where the agent's
+    // own image model puts them (src/connect.mjs). `file` is looked at when that folder is wider.
+    // `background` is a word or a colour, or an image file.
+    const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
+    const own = pictures && typeof args.file === 'string' && within(realPlace(pictures), realPlace(path.resolve(project, args.file)));
+    // The person's own NoaCG plugin has a server without those limits.
+    const free = /^mcp__plugin_/.test(call._meta?.claudeCode?.toolName ?? '');
+    const file = (pictures || free) && !own ? args.file : undefined;
+    const outside = [args.path, file, args.out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
+    return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
+  }
+  if (makesPicture(call)) {
+    const from = list(call.rawInput?.ImagePaths);
+    return from.every((file) => insideProject(project, file))
+      ? { allow: true, what: 'picture', why: 'a new picture' }
+      : { allow: false, what: 'picture', why: 'it uses a picture outside the project' };
+  }
+  if (webCall(call)) return { allow: false, what: 'web', why: 'it uses the web' };
+  const what = { edit: 'edit', delete: 'edit', move: 'edit', read: 'read', search: 'read', execute: 'command' }[call.kind] ?? 'other';
+  if (what !== 'edit' && what !== 'read') return { allow: false, what, why: what === 'command' ? 'a command' : 'something else than a file' };
+  const paths = pathsOf(call);
+  if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: 'it searches outside the project' };
+  if (!paths.length) return { allow: false, what, why: 'it does not say which file' };
+  return paths.every((file) => insideProject(project, file))
+    ? { allow: true, what, why: 'inside the project' }
+    : { allow: false, what, why: 'outside the project' };
+}

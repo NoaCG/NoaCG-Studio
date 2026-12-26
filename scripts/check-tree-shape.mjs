@@ -72,6 +72,9 @@ export const ALLOWED_ROOT_ENTRIES = new Set([
   // typecheck and build, and copied into Bitfocus's repository when published. Its own
   // `yarn test` and `yarn lint` cover it.
   'companion-module',
+  // `creator/` is NoaCG Creator, the desktop window (docs/work-specs/creator/): its own package.json
+  // and lockfile, outside the app's build. creator.yml runs its tests.
+  'creator',
   'docs.html', 'tools.html', 'e2e',
   'eslint.config.js', 'index.html', 'join.html', 'ograf.html', 'output.html', 'package-lock.json',
   'package.json', 'packs', 'player-host', 'playwright.catalog.config.ts', 'playwright.config.ts',

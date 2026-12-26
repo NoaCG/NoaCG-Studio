@@ -1,0 +1,135 @@
+# NoaCG Creator's agent test (creator/README.md): the rules and the steps against a stand-in agent,
+# then the real Claude Code and Codex programs with a pretend model. No account and no cost.
+# Windows is the system the test is made for, so both systems run everything.
+# The second job walks through Creator's window, with a stand-in agent and the real NoaCG tools.
+name: Creator agent test
+
+on:
+  push:
+    branches-ignore: [main]
+    # The window stands on the preview and starts the command line. Its tables and kits are made from
+    # Studio's own source (creator/scripts/shared*.ts), so a change there has to be taken over.
+    paths:
+      - 'creator/**'
+      - '.github/workflows/creator.yml'
+      - 'cli/src/**'
+      - '!cli/src/playout/**'
+      - 'cli/package.json'
+      - 'cli/package-lock.json'
+      - 'src/control/**'
+      - 'src/model/**'
+      - 'src/templates/packs.ts'
+      - 'src/templates/types/**'
+
+concurrency:
+  group: creator-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install, with the noacg command of this repository
+        run: |
+          (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
+          npm ci --omit=optional --no-audit --no-fund
+          npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
+      - run: npm test
+      - name: Many jobs in a row, with stops, undo and power cuts
+        run: node test/many-jobs.mjs 150
+      - name: Install the agent programs the way a person does
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+      - name: The real programs with a pretend model
+        run: npm run test:programs
+      - name: An agent ends when Creator is ended by force
+        run: node test/cut.mjs
+      - name: A folder from somebody else starts nothing of its own
+        run: npm run test:stranger
+      - name: The folder for Windows starts, and says that nobody is signed in
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          node scripts/package-windows.mjs "$RUNNER_TEMP/NoaCG agent test"
+          (cd "$RUNNER_TEMP/NoaCG agent test" && cmd //c "1 Check setup.cmd" < /dev/null) | tee "$RUNNER_TEMP/check.txt"
+          grep -q "NoaCG tools: ready" "$RUNNER_TEMP/check.txt"
+          test "$(grep -c "NOT READY" "$RUNNER_TEMP/check.txt")" = 2
+          grep -q "Antigravity: NOT FOUND" "$RUNNER_TEMP/check.txt"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: result-${{ matrix.os }}
+          path: |
+            ~/noacg agent test */*.html
+            ~/noacg agent test */*.json
+            ~/noacg agent test */*/pictures/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+  window:
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install, with the noacg command of this repository
+        run: |
+          (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
+          npm ci --omit=optional --no-audit --no-fund
+          npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
+      - name: The parts from Studio are up to date
+        run: node scripts/build-shared.mjs --check
+      - name: Walk through the window
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          # Electron's own protection needs this on Ubuntu.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window.mjs "$RUNNER_TEMP/pictures"
+      - name: Walk through the window
+        if: ${{ runner.os == 'Windows' }}
+        run: node test/window.mjs "$RUNNER_TEMP/pictures"
+      - name: The folder for Windows opens
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator"
+          node test/window-package.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
+      - name: The trial with a signed-in agent starts, also without Node, and says that there is none here
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          export ELECTRON_RUN_AS_NODE=1
+          "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/NoaCG Creator/try/window-agents.mjs" "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/trial" codex || true
+          grep -q "The first screen: .*Claude Code | Claude Code is not installed" "$RUNNER_TEMP/trial/report.md"
+          grep -q "codex could not be chosen" "$RUNNER_TEMP/trial/report.md"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: window-${{ matrix.os }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,845 @@
+#!/usr/bin/env node
+// One walk through the real window, with the real NoaCG tools and a stand-in for the agent: a project,
+// a message, a question, a graphic on the picture, edits by hand, undo and redo, and all of it again
+// after a restart. Needs a screen (on Linux: xvfb-run) and a browser for `noacg validate`.
+//   node test/window.mjs [folder for pictures]
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import electron from 'electron';
+import { _electron } from 'playwright-core';
+import { noacg } from '../src/check.mjs';
+import { LIVE, THERE } from './studio-answers.mjs';
+
+const pictures = process.argv[2];
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator window ')));
+const project = path.join(root, 'documents', 'Evening news');
+const strap = path.join(project, 'lower-third');
+const files = (folder) => fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).sort().map((file) => [path.relative(folder, file), fs.readFileSync(file, 'base64')]);
+
+async function graphic(name, label, ...more) {
+  const folder = path.join(root, 'ready', name);
+  for (const args of [['scaffold', '--type', 'lower-third', '--name', label, ...more, '--out', folder], ['validate', folder]]) {
+    const { ok, output } = await noacg(args);
+    assert.ok(ok, output);
+  }
+  return folder;
+}
+
+let app; let window; let step = 'start';
+async function open() {
+  app = await _electron.launch({
+    executablePath: electron,
+    args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), fileURLToPath(new URL('window-start.mjs', import.meta.url))],
+    env: { ...process.env, CREATOR_TEST: root, STAND_IN_GRAPHIC: path.join(root, 'ready', 'lower-third'), STAND_IN_UPRIGHT: path.join(root, 'ready', 'upright') },
+  });
+  window = await app.firstWindow();
+  window.setDefaultTimeout(20_000);
+  // A graphic can load while this test still copies its files, and it loads again after that. The window's
+  // own scripts cannot be half there: without them nothing below works.
+  window.on('pageerror', (error) => { if (error.message !== 'Unexpected end of input') throw error; });
+}
+/** Three versions of one design with one press, and one of them is kept. */
+async function versions() {
+  await window.keyboard.press('Escape');
+  const choose = window.locator('#strip .choose');
+  await window.click('#versions');
+  assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'true');
+  await see('6 versions asked');
+  await say('A clock for the show');
+  assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'false', 'it counts for one message');
+  await window.waitForSelector('#strip .set button:has-text("Version 2")');
+  assert.equal(await choose.count(), 0, 'nothing is chosen while they are being made');
+  await until(async () => (await view()).state, 'idle');
+  await until(() => window.locator('#strip .set button').count(), 4);
+  await window.waitForSelector('#talk .person:has-text("3 versions"):has-text("A clock for the show")');
+  await window.waitForSelector('#talk .done:has-text("Version 1, Version 2, and Version 3")');
+  await until(() => window.locator('#strip .set img').count(), 3);
+  await window.click('#strip .set button:has-text("Version 2")');
+  const color = () => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).color);
+  await until(color, 'rgb(30, 120, 200)');
+  // Only one of them can be on air at a time.
+  await window.waitForSelector('#strip .all:has-text("Both together")');
+  await see('6a versions');
+  // They are not put in a production before one is chosen.
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan:has-text("Choose one of the versions first")');
+  await window.keyboard.press('Escape');
+  await choose.click();
+  await until(() => window.locator('#strip .set').count(), 0);
+  await until(async () => (await view()).graphics.filter(({ name }) => name.startsWith('clock')).map(({ name }) => name).join(), 'clock');
+  await until(color, 'rgb(30, 120, 200)');
+  await until(() => window.textContent('#which').then((text) => text.length > 0), true);
+  await see('6b chosen');
+  // One step of undo brings all of them back.
+  await window.click('#undo');
+  await until(() => window.locator('#strip .set button[aria-pressed]').count(), 3);
+  assert.equal(fs.existsSync(path.join(project, 'clock')), false);
+  await window.click('#redo');
+  await until(() => window.locator('#strip .set').count(), 0);
+}
+
+/** Sliders and lists below the picture change the files, each as one step of Undo. */
+async function tune(strap) {
+  const { undo } = await view();
+  const back = async () => { await window.click('#undo'); await until(async () => (await view()).undo, undo); };
+  const read = (...file) => fs.readFileSync(path.join(strap, ...file), 'utf8');
+  const script = read('js', 'template.js');
+  await window.click('#totune');
+  await window.waitForSelector('#rows .row');
+  await see('3a tune');
+  // The picture follows while the slider moves, and does not load again.
+  await graphicFrame().locator('body').evaluate(() => { window.stillHere = true; });
+  const place = window.locator('#rows input[type=number]').first();
+  const at = Number(await place.inputValue());
+  const left = () => graphicFrame().locator('#f0').evaluate((element) => Math.round(element.getBoundingClientRect().left));
+  const was = await left();
+  await place.fill(String(at + 100));
+  await place.press('Enter');
+  await until(left, was + 100);
+  await until(async () => (await view()).undo?.startsWith('Position: '), true);
+  await window.waitForTimeout(1500);
+  assert.equal(await graphicFrame().locator('body').evaluate(() => window.stillHere), true);
+  await window.click('#tune [data-press=Play]');
+  await back();
+  await until(left, was);
+  await until(() => window.locator('#rows input[type=number]').first().inputValue(), String(at));
+  // Another way in is played at once.
+  const list = window.locator('#rows select').first();
+  const now = await list.inputValue();
+  const other = await list.locator('option').evaluateAll((all, one) => all.map(({ value }) => value).find((value) => value && value !== one), now);
+  await list.selectOption(other);
+  await until(async () => (await view()).undo?.startsWith('In animation: '), true);
+  assert.notEqual(read('js', 'template.js'), script);
+  await window.waitForTimeout(2500);
+  assert.equal(await graphicFrame().locator('#f0').evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
+  await see('3a2 tuned');
+  await back();
+  assert.equal(read('js', 'template.js'), script);
+  await window.click('#grounds button:has-text("Bright video")');
+  await see('3a3 bright');
+  await window.click('#grounds button:has-text("Plain")');
+  await window.click('#tocontrols');
+}
+
+/** The same graphic once more for upright video, with a production of its own. */
+async function upright() {
+  await until(async () => (await view()).state, 'idle');
+  await window.click('#strip button:has-text("Reporter")');
+  await window.click('#which');
+  await see('7 upright asked');
+  await window.click('#upright');
+  await window.waitForSelector('#talk .person:has-text("Make “Reporter” for upright video too, as a second graphic.")');
+  await window.waitForSelector('#strip button:has-text("Reporter upright")');
+  await until(async () => (await view()).state, 'idle');
+  await until(() => window.getAttribute('#strip button:has-text("Reporter upright")', 'aria-pressed'), 'true');
+  await until(() => window.locator('#picture').evaluate(({ clientWidth, clientHeight }) => Math.round(clientWidth * 16 / clientHeight)), 9);
+  // The wide ones cannot lie on top of it.
+  assert.equal(await window.locator('#strip .all').count(), 0);
+  await window.waitForTimeout(3000);
+  await see('7a upright');
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan :text("Only the upright graphics")');
+  assert.match(await window.inputValue('#production'), / upright$/);
+  await see('7b upright to studio');
+  // Somebody new learns how it gets on air.
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("press “Publish”")');
+  await see('7c upright added');
+  await window.keyboard.press('Escape');
+  // What is gone keeps its name in the chat.
+  await window.click('#undo');
+  await window.waitForSelector('#talk .done:has-text("Undone: Reporter upright")');
+  await window.click('#redo');
+  await window.waitForSelector('#strip button:has-text("Reporter upright")');
+}
+const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
+const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
+const view = () => window.evaluate(() => window.creator.do('view'));
+const graphicFrame = () => window.frameLocator('#picture iframe');
+const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
+const until = async (what, wanted, seconds = 25) => {
+  let now;
+  for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+    now = await what().catch((error) => error.message);
+    if (now === wanted) return;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.equal(now, wanted);
+};
+/** The text of an element that is on air, not only in the page. */
+const shown = (selector) => () => graphicFrame().locator(selector).evaluate((element) => (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? element.innerText : 'not on air'));
+/** Presses on the picture where the element is. The frame is drawn smaller than it is. */
+async function press(selector) {
+  // The graphic can be loading again just now, after an undo. A click into a page that goes away is never
+  // answered, so it has to stay the same page for a moment first.
+  let at = null;
+  await until(async () => {
+    const page = () => graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); const middle = [x + width / 2, y + height / 2]; return [...middle, innerWidth, performance.timeOrigin, element.contains(document.elementFromPoint(...middle))]; });
+    const before = await page();
+    await window.waitForTimeout(400);
+    at = await page();
+    // And it stands still, with nothing over it: the part can still be on its way in.
+    return at.at(-1) && at.every((value, i) => value === before[i]);
+  }, true);
+  const box = await window.locator('#picture').boundingBox();
+  await window.mouse.click(box.x + at[0] * box.width / at[2], box.y + at[1] * box.width / at[2]);
+}
+
+/** Pastes or drops a file into the window. */
+const hand = (kind, name, type, content) => window.evaluate(([kind, name, type, content]) => {
+  const data = new DataTransfer();
+  data.items.add(new File([content], name, { type }));
+  const [Event, where, key] = kind === 'paste' ? [ClipboardEvent, '#message', 'clipboardData'] : [DragEvent, '#canvas', 'dataTransfer'];
+  document.querySelector(where).dispatchEvent(new Event(kind, { bubbles: true, cancelable: true, [key]: data }));
+}, [kind, name, type, content]);
+
+/** "Add to Studio" shows what will happen before it does it. Studio's answers are made up. */
+async function studio() {
+  const added = path.join(root, 'studio.json');
+  await window.click('#tostudio');
+  await window.click('#studioplan button:has-text("Sign in")');
+  await window.waitForSelector('#signed:has-text("Signed in")');
+  await window.waitForSelector('#studioplan:has-text("A new production")');
+  await see('5a signed in');
+  assert.equal(await window.inputValue('#production'), 'Evening news');
+  assert.equal(await window.locator('#studioplan ol li').count(), 2);
+  await see('5b to studio');
+
+  // A production that has the graphic asks first, and only the answer brings the button to add.
+  await window.fill('#production', THERE);
+  await window.press('#production', 'Enter');
+  await window.waitForSelector('#studioplan button:has-text("Add again")');
+  assert.equal(await window.locator('#studioplan button:has-text("Add to Studio")').count(), 0);
+  await see('5c there already');
+  await window.click('#studioplan button:has-text("Update")');
+  await window.waitForSelector('#studioplan:has-text("Changes in “Morning show” too")');
+  // What the update takes away is named before it.
+  await window.waitForSelector('#studioplan:has-text("“lower-third” loses Company")');
+  await see('5c2 update');
+  assert.equal(fs.existsSync(added), false);
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("Added.")');
+  await window.waitForSelector('#studioplan:has-text("lower-third no longer has Company.")');
+  await until(() => window.innerText('#openstudio'), 'Open “Late show” in Studio');
+  const { production, repeat, graphics } = JSON.parse(fs.readFileSync(added, 'utf8'));
+  assert.deepEqual([production, repeat, graphics.length], [THERE, 'update', 2]);
+  await see('5d added');
+  // A production that is published is never updated from here.
+  await window.fill('#production', LIVE);
+  await window.press('#production', 'Enter');
+  await window.waitForSelector('#studioplan:has-text("not changed from here")');
+  assert.deepEqual(await window.locator('#studioplan .row button').allInnerTexts(), ['Add again']);
+  await see('5d2 published');
+  // The file goes where the person says, and the list tells that it is there.
+  const out = path.join(root, 'strap for air.zip');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, out);
+  await window.click('#studio summary:has-text("Other ways")');
+  await see('5d3 other ways');
+  await window.click('#ograf');
+  await window.waitForSelector('#saved:has-text("Saved as strap for air.zip")');
+  assert.ok(fs.statSync(out).size > 1000);
+  await see('5e saved');
+  // The picture shows the graphic as it stands now, also what was only typed below it, and nothing around it.
+  await window.keyboard.press('Escape');
+  const panel = window.frameLocator('#panels iframe[title="Strap"]');
+  await panel.locator('.field[data-key="f0"] input').fill('Only on air');
+  await panel.locator('.actions button:has-text("Update")').click();
+  await until(() => window.frameLocator('#picture iframe[title="Strap"]').locator('#f0').innerText(), 'Only on air');
+  const still = path.join(root, 'strap.png');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
+  await window.click('#tostudio');
+  if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
+  await window.click('#still');
+  await window.waitForSelector('#saved:has-text("Saved as strap.png")');
+  const saved = await app.evaluate(({ nativeImage }, file) => { const image = nativeImage.createFromPath(file); return { ...image.getSize(), corner: image.toBitmap()[3], filled: image.toBitmap().some((byte, i) => i % 4 === 3 && byte === 255) }; }, still);
+  assert.deepEqual(saved, { width: 1920, height: 1080, corner: 0, filled: true });
+  if (pictures) fs.copyFileSync(still, path.join(pictures, '5f still.png'));
+  assert.ok(await window.locator('#studio').evaluate((list) => list.scrollWidth <= list.clientWidth), 'the list of Studio is cut at the side');
+  await window.keyboard.press('Escape');
+}
+
+/** What a person brings: files, a table, templates, speech and a project of an earlier version. */
+async function own() {
+  await window.click('#strip button:has-text("Strap")');
+  // A logo is pasted, a picture dropped, and a table chosen with the button.
+  await hand('paste', 'Club logo.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"/>');
+  await window.waitForSelector('#given:has-text("Club logo.svg")');
+  assert.equal(await window.inputValue('#given select'), 'logo');
+  await hand('drop', 'Studio.png', 'image/png', 'x');
+  await window.waitForSelector('#given:has-text("Studio.png")');
+  await hand('drop', 'show.zip', 'application/zip', 'not a zip');
+  await until(() => window.innerText('#notice'), 'show.zip: This ZIP cannot be opened. It may be damaged.');
+  const table = path.join(root, 'guests.csv');
+  const guests = (role) => fs.writeFileSync(table, `Nr,Name,Title\n1,Aino Mäki,Mayor\n2,Lee Taylor,${role}\n`);
+  guests('Coach');
+  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, table);
+  await window.click('#more');
+  await window.click('#add button:has-text("Files")');
+  await window.waitForSelector('#given:has-text("guests.csv")');
+  await window.selectOption('#data [aria-label="Spreadsheet"]', { label: 'guests.csv' });
+  await until(shown('#f0'), 'Aino Mäki');
+  await window.selectOption('#data [aria-label="Row"]', '2');
+  await until(shown('#f0'), 'Lee Taylor');
+  await until(() => field('f1').inputValue(), 'Coach');
+  guests('Head coach');
+  await window.click('#data button:has-text("Refresh")');
+  await until(() => field('f1').inputValue(), 'Head coach');
+  await until(shown('#f1'), 'HEAD COACH');
+  await window.click('#more');
+  await window.click('#add button:has-text("questions")');
+  await window.waitForSelector('#given:has-text("Ask me questions first")');
+  // One press, and the words come to where the cursor is.
+  await window.fill('#message', 'Use these');
+  await window.click('#transcribe');
+  await until(() => window.evaluate(() => document.activeElement.id), 'message');
+  await until(async () => fs.readFileSync(path.join(root, 'dictated.txt'), 'utf8'), 'pressed ');
+  await see('6 material');
+  await window.press('#message', 'Enter');
+  await window.waitForSelector('.person:has-text("Club logo.svg")');
+  await until(async () => (await view()).state, 'idle');
+  await until(() => window.isVisible('#given'), false);
+
+  // Escape goes back from the first screen to the same graphic, and a button there says so.
+  await window.click('#strip button:has-text("Reporter")');
+  await window.fill('#message', 'Not sent yet');
+  await window.click('#home');
+  await window.click('#settings');
+  await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
+  await see('9a settings');
+  // Signing in to an agent always ends with a clear yes or no.
+  const signs = async (says) => {
+    await window.click('#agents button:has-text("Sign in")');
+    await window.waitForSelector('#agents .row:has-text("Go on in the window that opened")');
+    await until(async () => fs.existsSync(path.join(root, 'signing.txt')), true);
+    fs.writeFileSync(path.join(root, 'signed.txt'), says);
+    fs.rmSync(path.join(root, 'signing.txt'));
+  };
+  fs.writeFileSync(path.join(root, 'signed.txt'), 'no');
+  await window.evaluate(() => window.creator.do('agents'));
+  await window.waitForSelector('#agents .row:has-text("Not signed in")');
+  await signs('no');
+  await window.waitForSelector('#news:has-text("You are not signed in to Stand-in yet")');
+  await signs('yes');
+  await window.waitForSelector('#news:has-text("You are signed in to Stand-in")');
+  await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
+  await see('9c signed in to an agent');
+  await window.click('#news button[aria-label="Close"]');
+  assert.equal(await window.isVisible('#news'), false);
+  await window.uncheck('#sounds');
+  await until(async () => (await view()).sounds, false);
+  await window.check('#sounds');
+  await window.click('#toprivacy');
+  await window.waitForSelector('#privacy:has-text("What leaves this computer")');
+  await see('9b privacy');
+  await window.keyboard.press('Escape');
+  await until(() => window.isVisible('#privacy'), false);
+  await window.keyboard.press('Escape');
+  await until(() => window.isVisible('#options'), false);
+  await until(() => window.innerText('#goback'), 'Back to Evening news');
+  await see('6b back');
+  await window.keyboard.press('Escape');
+  await until(async () => (await view()).project?.name, 'Evening news');
+  await until(() => window.inputValue('#message'), 'Not sent yet');
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  await window.fill('#message', '');
+  await window.click('#tostudio');
+  await window.waitForSelector('#openstudio:has-text("Late show")');
+  await window.keyboard.press('Escape');
+  assert.equal((await view()).project?.name, 'Evening news');
+
+  // Another project starts from templates, and a third from an earlier test version.
+  await window.click('#home');
+  await window.waitForSelector('#earlier button:has-text("Old show")');
+  await window.waitForTimeout(300);
+  await see('7 projects');
+  await window.fill('#name', 'Sports day');
+  await window.click('#new button');
+  await window.waitForSelector('#starts');
+  await see('8 empty');
+  // An example goes into the message, and nothing is sent.
+  await window.click('#examples button:has-text("lower third")');
+  await until(() => window.inputValue('#message'), 'A lower third for the host and guests of a talk show');
+  await until(async () => (await view()).state, 'idle');
+  await window.fill('#message', '');
+  await window.click('#starts button:has-text("Templates")');
+  await window.waitForSelector('#kits img:not([hidden])');
+  await window.waitForTimeout(500);
+  await see('9 templates');
+  await window.click('#kits .grid button:has-text("Sports")');
+  for (const box of await window.locator('#kits input:not([value="st01"])').all()) await box.setChecked(false);
+  await until(() => window.innerText('#kits .first'), 'Add 1');
+  await window.waitForTimeout(500);
+  await see('10 kit');
+  await window.click('#kits .first');
+  await until(async () => (await view()).graphics.map((one) => one.name).join(), 'standings');
+  fs.writeFileSync(table, 'Team,Points\nHome United,12\nAway City,9\n');
+  await hand('paste', 'league.csv', 'text/csv', fs.readFileSync(table, 'utf8'));
+  await window.selectOption('#data [aria-label="Spreadsheet"]', { label: 'league.csv' });
+  await until(async () => (await graphicFrame().locator('body').innerText()).includes('HOME UNITED'), true);
+  await until(async () => (await view()).busy, null);
+  await window.waitForTimeout(2500);
+  // A pasted table has no file, so it becomes one that the person can open and read again.
+  await window.click('#data button:has-text("Open")');
+  await window.waitForSelector('#data button:has-text("Refresh")');
+  assert.match(fs.readFileSync(path.join(root, 'opened.txt'), 'utf8'), /Spreadsheets.*league\.xlsx$/);
+  await see('11 standings');
+
+  await window.click('#home');
+  await window.click('#earlier button:has-text("Old show")');
+  await until(async () => (await view()).project?.name, 'Old show');
+  await until(async () => await shown('#f0')() !== 'not on air' && (await shown('#f0')()).length > 0, true);
+  await until(async () => (await window.locator('#data option:checked').allInnerTexts()).join(), 'people.csv,Maya');
+  await see('12 earlier');
+  await window.click('#home');
+  await window.waitForSelector('#list button:has-text("Old show")');
+  assert.equal(await window.isVisible('#earlier'), false);
+}
+
+try {
+  if (pictures) fs.mkdirSync(pictures, { recursive: true });
+  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter'), graphic('upright', 'Reporter upright', '--resolution', '1080x1920')]);
+  const part = (...name) => fs.readFileSync(path.join(reporter, ...name), 'utf8');
+  const id = '0008065d-8af7-42e6-a51c-0da2ff6ffb4e';
+  fs.mkdirSync(path.join(root, 'old', id), { recursive: true });
+  fs.writeFileSync(path.join(root, 'old', id, '0000000001.json'), JSON.stringify({
+    id, title: 'Old show', rev: 1, updated: Date.now(),
+    graphics: [{ id: 'one', template: { name: 'Reporter', type: 'lower-third', html: part(fs.readdirSync(reporter).find((one) => one.endsWith('.html') && one !== 'controlpanel.html')), css: part('css', 'template.css'), js: part('js', 'template.js') } }],
+    tables: [{ name: 'people', columns: [{ key: 'a', label: 'Nr' }, { key: 'b', label: 'Name' }], rows: [{ id: 'r', values: { a: '1', b: 'Maya' } }], selected: 'r', links: [{ graphicId: 'one', field: 'f0', column: 'b' }] }],
+  }));
+  fs.writeFileSync(path.join(root, 'no-agent'), '');
+  await open();
+
+  // Without an agent the first screen says what to do, and sees by itself when it is done.
+  await window.waitForSelector('#agents.needed h2');
+  await see('0 no agent');
+  fs.rmSync(path.join(root, 'no-agent'));
+  await window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await until(() => window.locator('#needed .row').count(), 0);
+  // The first thing to do is to write, so the cursor is there.
+  await until(() => window.evaluate(() => document.activeElement.id), 'name');
+  await window.fill('#name', 'Evening news');
+  await window.click('#new button');
+  await window.waitForSelector('#work');
+  await until(() => window.evaluate(() => document.activeElement.id), 'message');
+  await say('Make a lower third');
+  // While it works something turns, in the chat and above the picture, and only the end says "Done".
+  await window.waitForSelector('#now:has-text("Stand-in: ")');
+  await window.waitForSelector('#state.now');
+  await see('1a working');
+  await window.waitForSelector('#state.good:has-text("Done")');
+  assert.equal(await window.isVisible('#now'), false);
+  await window.waitForSelector('text=Looked at the result');
+  await window.waitForSelector('text=Changed Strap');
+  await until(async () => (await view()).state, 'idle');
+  const made = files(strap);
+  await until(async () => await shown('#f0')() !== 'not on air', true);
+  const name = await shown('#f0')();
+  await until(() => field('f0').inputValue(), name);
+  await see('1 made');
+
+  // Its thinking is there to read along, and one line afterwards.
+  await say('Think until it was seen');
+  await window.waitForSelector('#talk > .thought:has-text("Blue fits a morning.")');
+  await see('1a2 thinking');
+  // Agents try again for minutes when the connection is gone, without a word about it.
+  await window.context().setOffline(true);
+  await window.waitForSelector('#now:has-text("waits for the internet connection")');
+  await see('1a3 no connection');
+  await window.context().setOffline(false);
+  fs.writeFileSync(path.join(root, 'memory.json.seen'), '');
+  await window.waitForSelector('#talk > details:has-text("What it thought")');
+  await until(async () => (await view()).state, 'idle');
+
+  await say('Paint a stage');
+  await until(() => window.evaluate(() => document.querySelector('#talk .made')?.naturalWidth > 0), true);
+  await until(async () => (await view()).state, 'idle');
+
+  // A link reads as its words, and a file on the disk is no link.
+  await say('Where is it from');
+  await until(async () => (await window.locator('#talk .agent').last().innerText()).trim(), 'From the museum and https://example.org/c. See index.html.');
+  assert.deepEqual(await window.locator('#talk .agent').last().locator('a').evaluateAll((all) => all.map((one) => one.href)), ['https://example.org/a_(b)', 'https://example.org/c']);
+  await until(async () => (await view()).state, 'idle');
+
+  await say('Show a table');
+  await until(() => window.locator('#talk .agent table').last().evaluate((table) => [...table.rows].map((row) => [...row.cells].map((cell) => cell.innerText).join('/')).join(' ')), 'Name/Role Aino/Host | Guest Lee/');
+  // Between two lines of ``` everything stays as it is.
+  await until(() => window.locator('#talk .agent').last().evaluate((all) => [...all.querySelectorAll('pre, p:last-child')].map((one) => one.textContent).join('/')), 'echo `hello`\n\nls/All.');
+  await until(async () => (await view()).state, 'idle');
+
+  // A press beside the text of the message is a press on the message.
+  await window.evaluate(() => document.activeElement.blur());
+  await window.click('#write', { position: { x: 5, y: 5 } });
+  assert.equal(await window.evaluate(() => document.activeElement.id), 'message');
+
+  // How strong it should look goes to the agent with the message, and stays with the project.
+  // A small screen shows the look and motion as an icon, so its name is read.
+  await window.click('#style');
+  await window.click('#styles label:has-text("Bold")');
+  await window.click('#styles label:has-text("Alive")');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
+  await see('1b style');
+  await window.keyboard.press('Escape');
+
+  // Auto is on from the start. What the agent may do is always there to read, and one click changes it.
+  assert.match(await window.innerText('#rules'), /works by itself. It asks only when a step looks risky/);
+  await window.click('#ask');
+  await until(() => window.getAttribute('#ask', 'aria-checked'), 'true');
+  // It offers its models when its list is opened.
+  assert.match(await window.innerText('#rules'), /makes graphics without asking. It asks before every command/);
+  await window.click('#rules summary');
+  await window.waitForSelector('#rules p:has-text("Its own settings can let it do more")');
+  await window.click('#rules summary');
+  await window.click('#agent');
+  // The agent's "Default" stands there under the name of its model, and what is chosen shows without opening the list.
+  await window.waitForSelector('#who:has-text("For complex work. Stand-in recommends it for your account.")');
+  assert.deepEqual(await window.locator('#model option').allInnerTexts(), ['Large 3 (recommended)', 'Small']);
+  await until(() => window.innerText('#agent'), 'Large 3');
+  await see('1c model');
+  await window.selectOption('#model', 'small');
+  await until(() => window.innerText('#agent'), 'Small');
+  await see('1c agent');
+  await window.keyboard.press('Escape');
+
+  // The agent asks something itself. What is written meanwhile goes out afterwards.
+  await say('Ask me');
+  await window.waitForSelector('.question.open .asks');
+  await window.fill('#message', 'Which model');
+  await window.press('#message', 'Enter');
+  await window.waitForSelector('.later');
+  await see('1d asked');
+  await window.click('.asks button:has-text("Blue")');
+  await window.waitForSelector('.agent:has-text("Blue")');
+  await window.waitForSelector('.agent:has-text("small")');
+  await until(() => window.locator('.later').count(), 0);
+
+  // A question that is skipped keeps its words.
+  await say('Ask me');
+  await window.click('.asks button:has-text("Skip"), .question.open button:has-text("Skip")');
+  await window.waitForSelector('.question:not(.open):has-text("Skipped")');
+  await until(async () => (await view()).state, 'idle');
+  await see('1e skipped');
+
+  // A question waits, and the answer is no.
+  const outside = path.join(root, 'outside.txt');
+  await say(`Write hello into the file ${outside}. It is outside`);
+  await window.waitForSelector('text=Waiting for your answer');
+  assert.equal((await view()).state, 'waiting');
+  assert.equal(await window.isDisabled('#undo'), true);
+  await see('2 question');
+  await window.waitForSelector('#state:has-text("waits for your answer")');
+  // The question waits while the person looks at the settings, the list and another project.
+  await window.click('#settings');
+  await window.keyboard.press('Escape');
+  await window.click('#home');
+  await window.waitForSelector('#list button:has-text("Waits for your answer")');
+  await see('2b list');
+  await window.fill('#name', 'Meanwhile');
+  await window.click('#new button');
+  await window.waitForSelector('#others button:has-text("Evening news")');
+  await see('2c another project');
+  await window.click('#others button');
+  await until(async () => (await view()).project?.name, 'Evening news');
+  await window.click('text=Don’t allow');
+  await window.waitForSelector('text=Not allowed');
+  await until(async () => (await view()).state, 'idle');
+  assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).some((part) => part.includes('Look "Bold"') && part.includes('Motion "Alive"')));
+  assert.equal(fs.existsSync(outside), false);
+
+  // The work ends while the person is in another project: a small message says so, and leads back.
+  await say('Think longer');
+  await until(async () => (await view()).state, 'working');
+  await window.click('#home');
+  await window.click('#list button:has-text("Meanwhile")');
+  await window.waitForSelector('#news button:has-text("Stand-in is done")');
+  await see('2d a message');
+  await window.click('#news button:has-text("Stand-in is done")');
+  // What is typed goes to the project that the page shows, which can come a moment later.
+  await until(() => window.innerText('#title'), 'Evening news');
+
+  // A question in plain words ends its work. That is not "Done", and the list says so too.
+  await say('Plan a map');
+  await window.waitForSelector('#state.ask:has-text("Stand-in waits for your answer in the chat")');
+  await window.waitForSelector('#talk .did.ask:has-text("waits for your answer")');
+  await see('2e asked in words');
+
+  // Another program puts a second graphic beside it. Nothing below may touch it.
+  fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
+  await say('Hello');
+  await window.waitForSelector('text=Changed outside Creator: Reporter');
+  // Removed and made again, as an agent does it with a command: the picture follows the new folder.
+  fs.rmSync(path.join(project, 'reporter'), { recursive: true });
+  fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
+  await until(async () => (await view()).state, 'idle');
+  await say('Hello again');
+  await window.waitForSelector('text=Hello again');
+  await until(async () => (await view()).state, 'idle');
+  // The window looks at the folder a moment after the last change.
+  await until(async () => (await view()).graphics.some((one) => one.name === 'reporter'), true);
+  const { stamp } = (await view()).graphics.find((one) => one.name === 'reporter');
+  fs.appendFileSync(path.join(project, 'reporter', 'css', 'template.css'), '\n');
+  await until(async () => (await view()).graphics.find((one) => one.name === 'reporter').stamp > stamp, true);
+  const untouched = files(path.join(project, 'reporter'));
+  await window.click('#strip button:has-text("Strap")');
+
+  await until(shown('#f0'), name);
+  await press('#f0');
+  await window.waitForSelector('#bar');
+  await window.fill('#text', 'Anna Virtanen');
+  await window.press('#text', 'Enter');
+  await until(shown('#f0'), 'Anna Virtanen');
+  await until(() => field('f0').inputValue(), 'Anna Virtanen');
+  await window.locator('#color').evaluate((input) => { input.value = '#ff8800'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+  await until(() => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).color), 'rgb(255, 136, 0)');
+  const size = () => graphicFrame().locator('#f0').evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+  const before = await size();
+  await window.click('#larger');
+  await window.click('#larger');
+  await until(async () => await size() > before * 1.1, true);
+  await window.selectOption('#typeface', 'JetBrains Mono');
+  await until(() => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).fontFamily.includes('JetBrains Mono') && document.fonts.check('20px "JetBrains Mono"')), true);
+  // The check that follows an edit writes the graphic's own control panel anew.
+  await until(async () => fs.readFileSync(path.join(strap, 'controlpanel.html'), 'utf8').includes('Anna Virtanen'), true);
+  await window.waitForTimeout(500);
+  await see('3 edited');
+  await tune(strap);
+  assert.equal(await window.isVisible('#notice'), false);
+  assert.deepEqual(files(path.join(project, 'reporter')), untouched);
+  const edited = files(strap);
+
+  for (const label of ['Typeface: JetBrains Mono', /^Size/, /^Size/, 'Color: #ff8800', 'Text: Anna Virtanen']) {
+    await until(async () => { const { undo } = await view(); return undo && (label.test?.(undo) ?? undo === label); }, true);
+    if (label === 'Text: Anna Virtanen') await window.click('#undo');
+    // The keys work after a click on the picture too.
+    else { await press('#f0'); await window.waitForTimeout(200); await window.keyboard.press('Control+z'); }
+  }
+  await until(shown('#f0'), name);
+  await until(() => field('f0').inputValue(), name);
+  assert.deepEqual(files(strap), made);
+
+  // The whole of it is still there after a restart.
+  await app.close();
+  await open();
+  await window.click('#list button:has-text("Evening news")');
+  await window.waitForSelector('text=Not allowed');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
+  for (let left = 5; left; left -= 1) {
+    await until(() => window.isEnabled('#redo'), true);
+    const { redo } = await view();
+    await window.click('#redo');
+    await until(async () => (await view()).undo, redo);
+  }
+  // What a message changed comes to the front when it is through.
+  await window.click('#strip button:has-text("Reporter")');
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  await say('Touch the lower third');
+  await until(() => window.getAttribute('#strip button:has-text("Strap")', 'aria-pressed'), 'true');
+  await until(async () => (await view()).state, 'idle');
+  // A message that was stopped halfway counts for the graphic that it changed, and only until it is undone.
+  const { stamp: touched } = (await view()).graphics.find((one) => one.name === 'lower-third');
+  await say('Touch the lower third and wait');
+  await until(async () => (await view()).graphics.find((one) => one.name === 'lower-third').stamp > touched, true);
+  await window.click('#stop');
+  await window.waitForSelector('#state.bad:has-text("Not finished. It was stopped")');
+  await see('3b stopped');
+  await window.click('#strip button:has-text("Reporter")');
+  await window.waitForSelector('#state.good:has-text("Done")');
+  await window.click('#strip button:has-text("Strap")');
+  await window.waitForSelector('#state.bad');
+  await until(() => window.isEnabled('#undo'), true);
+  await window.click('#undo');
+  await window.waitForSelector('#state.good:has-text("Done")');
+  await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone: Strap")');
+  await see('3c undone');
+  // Stopped before there was a graphic to name: then what was asked for is the name.
+  await say('Begin a weather map of Finland with the temperatures of ten cities, and wait');
+  await until(async () => fs.existsSync(path.join(project, 'weather-map', 'assets', 'outline.svg')), true);
+  await window.click('#stop');
+  await until(() => window.isEnabled('#undo'), true);
+  await window.click('#undo');
+  await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone: “Begin a weather map of Finland with the temperatures of ten…”")');
+  await see('3d undone early');
+  await until(shown('#f0'), 'Anna Virtanen');
+  await until(() => field('f0').inputValue(), 'Anna Virtanen');
+  // Each small picture shows something, and there is one for each graphic.
+  await until(() => window.evaluate(() => [...document.querySelectorAll('#strip img')].filter((one) => {
+    const pen = new OffscreenCanvas(one.naturalWidth, one.naturalHeight).getContext('2d');
+    pen.drawImage(one, 0, 0);
+    return pen.getImageData(0, 0, one.naturalWidth, one.naturalHeight).data.some((byte) => byte > 0);
+  }).length), 2);
+  await see('4 again');
+
+  // Studio's keys: the space bar takes it off and plays it again.
+  // The graphic and its panel load again at the same time, and the panel comes last: it is on air again.
+  await window.evaluate(async () => {
+    const loaded = (frame, src) => new Promise((resolve) => { frame.addEventListener('load', resolve, { once: true }); frame.src = src; });
+    const frames = [...document.querySelectorAll('#picture iframe, #panels iframe')];
+    const [graphic, panel] = frames;
+    const was = panel.src;
+    await loaded(panel, 'about:blank');
+    await loaded(graphic, `${graphic.src}&again`);
+    await loaded(panel, was);
+  });
+  await until(shown('#f0'), 'Anna Virtanen');
+  await window.waitForTimeout(1500);
+  assert.equal(await shown('#f0')(), 'Anna Virtanen');
+  await window.evaluate(() => document.activeElement?.blur());
+  await window.keyboard.press(' ');
+  await until(shown('#f0'), 'not on air');
+  await window.keyboard.press(' ');
+  await until(shown('#f0'), 'Anna Virtanen');
+
+  // Ctrl and a click takes a second part into the message.
+  await window.waitForTimeout(1500);
+  await press('#f0');
+  await window.waitForSelector('#points button');
+  await window.keyboard.down('Control');
+  await press('#f1');
+  await window.keyboard.up('Control');
+  await until(() => window.locator('#points button').count(), 2);
+  // A box drawn around both takes them too, and a click beside them lets them go.
+  await window.keyboard.press('Escape');
+  const parts = await graphicFrame().locator('#f0').evaluate(() => ['#f0', '#f1'].map((one) => { const { left, top, right, bottom } = document.querySelector(one).getBoundingClientRect(); return [left, top, right, bottom].map((at, i) => at / (i % 2 ? innerHeight : innerWidth)); }));
+  const ground = await window.locator('#picture').boundingBox();
+  const corner = (i, beside, pick) => { const at = pick(...parts.map((one) => one[i])); return i % 2 ? ground.y + at * ground.height + beside : ground.x + at * ground.width + beside; };
+  await window.mouse.click(ground.x + ground.width - 20, ground.y + 20);
+  await until(() => window.isVisible('#points'), false);
+  const draw = async () => {
+    await window.mouse.move(corner(0, -8, Math.min), corner(1, -8, Math.min));
+    await window.mouse.down();
+    await window.mouse.move(corner(2, 0, Math.max), corner(3, 0, Math.max), { steps: 5 });
+    await window.mouse.move(corner(2, 8, Math.max), corner(3, 8, Math.max), { steps: 3 });
+  };
+  await draw();
+  await until(() => window.isVisible('#box'), true);
+  await see('4a box');
+  await window.mouse.up();
+  await until(() => window.locator('#points button').count(), 2);
+  assert.equal(await window.isVisible('#box'), false);
+  await see('4a2 boxed');
+  await say('Hello parts');
+  await until(async () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).some((part) => /points at these parts:\n- in the folder "lower-third": #f0.*\n- in the folder "lower-third": #f1/.test(part)), true);
+  await until(async () => (await view()).state, 'idle');
+
+  // A graphic is renamed and removed, and undo brings it back.
+  await window.click('#which');
+  await window.fill('#called', 'Name & strap');
+  await window.press('#called', 'Enter');
+  await window.waitForSelector('#strip button:has-text("Name & strap")');
+  // The check gives the files their new name a moment later.
+  await until(async () => fs.readdirSync(strap).some((one) => /^name_(amp_)?strap\.html$/.test(one)), true);
+  await until(shown('#f0'), 'Anna Virtanen');
+  await window.click('#which');
+  await see('4b name');
+  await window.click('#remove');
+  await until(async () => (await view()).graphics.length, 1);
+  await until(async () => fs.existsSync(strap), false);
+  await window.click('#undo');
+  await until(async () => (await view()).graphics.length, 2);
+  await until(async () => (await view()).undo, 'Name: Name & strap');
+  await window.click('#undo');
+  await window.waitForSelector('#strip button:has-text("Strap")');
+
+  // A file that is taken out of the message is deleted only when the person says so.
+  const given = window.locator('#given');
+  await hand('drop', 'Spare.png', 'image/png', 'x');
+  await window.waitForSelector('#given:has-text("Spare.png")');
+  await window.click('#given [aria-label="Take Spare.png out of the message"]');
+  await window.waitForSelector('#given:has-text("Spare.png stays in the project.")');
+  // A brand of somebody else is shown before it counts.
+  const brand = path.join(project, 'material', 'brand.md');
+  const had = fs.existsSync(brand) ? fs.readFileSync(brand) : null;
+  fs.writeFileSync(brand, 'Only red. Always loud.');
+  await given.locator('button:has-text("Delete it")').click();
+  await until(async () => fs.existsSync(path.join(project, 'material', 'Spare.png')), false);
+  await given.locator('summary').click();
+  await window.waitForSelector('#given pre:has-text("Always loud")');
+  await window.evaluate(() => window.creator.do('ask', true));
+  await window.waitForSelector('#given:has-text("Ask me questions first")');
+  assert.equal(await given.locator('details').evaluate((one) => one.open), true);
+  await window.evaluate(() => window.creator.do('ask', false));
+  await see('4e brand');
+  await given.locator('button:has-text("Follow it")').click();
+  await window.waitForSelector('#given .given:has-text("brand.md")');
+  await window.click('#given [aria-label="Take brand.md out of the message"]');
+  if (had) fs.writeFileSync(brand, had); else fs.rmSync(brand);
+
+  // A folder that nobody can show is there with its name, and a click asks for its repair.
+  for (const page of ['one.html', 'two.html']) { fs.mkdirSync(path.join(project, 'clock'), { recursive: true }); fs.writeFileSync(path.join(project, 'clock', page), '<p>'); }
+  await say('Hello clock');
+  await window.waitForSelector('#strip .broken:has-text("Cannot be shown")');
+  await see('4c broken');
+  await window.click('#strip .broken');
+  await until(() => window.inputValue('#message'), 'The graphic “clock” cannot be shown. Repair it.');
+  await window.fill('#message', '');
+  fs.rmSync(path.join(project, 'clock'), { recursive: true });
+  await until(async () => (await view()).state, 'idle');
+  await say('Hello again without it');
+  await until(() => window.locator('#strip .broken').count(), 0);
+  await until(async () => (await view()).state, 'idle');
+
+  // All together: the one in front is clicked, and its own fields come.
+  await window.click('#strip button:has-text("Both together")');
+  await until(() => window.locator('#picture iframe').count(), 2);
+  const front = window.frameLocator('#picture iframe[title="Strap"]').locator('#f0');
+  await until(() => front.evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
+  await window.waitForTimeout(1500);
+  const spot = await front.evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [(x + width - 10) / innerWidth, (y + height / 2) / innerHeight]; });
+  const picture = await window.locator('#picture').boundingBox();
+  await window.mouse.click(picture.x + picture.width * spot[0], picture.y + picture.height * spot[1]);
+  await until(() => window.textContent('#whose'), 'Strap');
+  await window.waitForSelector('#bar');
+  await see('5 together');
+  await window.keyboard.press('Escape');
+  await studio();
+  await own();
+  await versions();
+  await upright();
+  // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.
+  await window.click('#strip button:has-text("Strap")');
+  const here = await view();
+  const page = path.join(root, 'documents', here.project.name, ...['name', 'entry'].map((part) => here.graphics.find(({ title }) => title === 'Strap')[part]));
+  const good = fs.readFileSync(page, 'utf8');
+  fs.writeFileSync(page, good.replace('</body>', '<script>setTimeout(() => { for (;;); }, 300);</script></body>'));
+  // Playwright takes the end of the graphic's process for the end of the page, and gives up what it waits
+  // for at that moment. So this comes last, and every look can be repeated.
+  await until(async () => (await view()).cannot.map(({ name }) => name).join(), here.graphics.find(({ title }) => title === 'Strap').name, 60);
+  await until(() => window.locator('#strip .broken:has-text("Cannot be shown")').count(), 1);
+  await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Reporter,Reporter upright');
+  await see('4d stuck').catch(() => see('4d stuck'));
+  // The program itself knows better whether its window is well, and that no graphic shares its process.
+  assert.deepEqual(await app.evaluate(async ({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows().find((one) => one.isVisible());
+    const graphics = webContents.mainFrame.frames.filter((frame) => { try { return frame.url.startsWith('http://127.0.0.1'); } catch { return false; } });
+    return [webContents.isCrashed(), await webContents.mainFrame.executeJavaScript('document.querySelectorAll("#strip .broken").length'), graphics.length > 0, graphics.some((frame) => frame.osProcessId === webContents.mainFrame.osProcessId)];
+  }), [false, 1, true, false]);
+  fs.writeFileSync(page, good);
+  await until(async () => (await view()).graphics.length, 3);
+  await until(() => window.locator('#strip .broken').count(), 0);
+  assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
+  assert.deepEqual(files(path.join(project, 'reporter')), untouched);
+  // Auto stays the person's choice, and an agent that has none here shows Ask.
+  await app.evaluate(() => { process.env.STAND_IN = 'no-review'; });
+  await window.evaluate(() => window.creator.do('auto', true));
+  await until(() => window.getAttribute('#auto', 'aria-checked'), 'true');
+  await window.evaluate(() => window.creator.do('fresh'));
+  await say('Hello');
+  await until(() => window.getAttribute('#auto', 'aria-checked'), 'false');
+  assert.deepEqual([await window.getAttribute('#ask', 'aria-checked'), await window.isDisabled('#auto'), (await view()).auto], ['true', true, true]);
+  assert.match(await window.innerText('#rules'), /Stand-in has no Auto here, so it asks/);
+  await see('7 no auto');
+  await app.close();
+  app = null;
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  console.log('The whole walk went through.');
+} catch (error) {
+  console.error(`After "${step}":`, error);
+  if (app) {
+    await see('failed').catch(() => {});
+    console.error(JSON.stringify(await view().catch(() => null), null, 1));
+    await app.close().catch(() => {});
+  }
+  process.exitCode = 1;
+}

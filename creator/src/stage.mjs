@@ -1,0 +1,170 @@
+// The graphics of a project as the window shows them: `noacg preview`'s own server for each one, which
+// follows every change of its files. The window frames them in place of the preview's page.
+import fs from 'node:fs';
+import path from 'node:path';
+import { readPreviewPackage, startPreview } from '@noacg/cli/dist/preview/server.js';
+import { isSource } from './conversation.mjs';
+
+/** The preview tells of a change within this time, or it missed it. */
+const PATIENCE = 600;
+
+export class Stage {
+  #shown = new Map();
+  /** By name: why a folder cannot be shown. */
+  #failed = new Map();
+  #turn = Promise.resolve();
+
+  /**
+   * @param {{ project: string, embedIn: string, state: string, onChange: () => void, onLost?: () => void }} options
+   *   `embedIn` is the window's origin, `state` a folder for the servers' own notes,
+   *   `onLost` asks for another `follow`
+   */
+  constructor({ project, embedIn, state, onChange, onLost = onChange }) {
+    Object.assign(this, { project, embedIn, state, onChange, onLost });
+  }
+
+  /** What the window draws. `stamp` and `panelStamp` change when a frame has to load again, `changes`
+   *  with every change that can be seen. */
+  get graphics() {
+    return [...this.#shown].map(([name, one]) => ({ name, ...one.about }));
+  }
+
+  /** The graphics that could not be shown at the last look. While an agent writes that can be for a moment. */
+  get failed() { return [...this.#failed].map(([name, why]) => ({ name, why })); }
+
+  /** The picture shows what is in the files of this graphic already, so it does not load again for it. */
+  shows(name) {
+    const one = this.#shown.get(name);
+    if (!one) return;
+    one.seen = marks(path.join(this.project, name));
+    one.calm = one.seen.graphic;
+    one.about.changes += 1;
+    this.onChange();
+  }
+
+  /** Follows the graphics that are in the project now. One that cannot be shown does not stop the others. */
+  follow(names) {
+    const done = this.#turn.then(async () => {
+      let changed = false;
+      const failed = new Map();
+      for (const [name, one] of this.#shown) {
+        // A folder that was removed and made again is another one: the preview follows the old one.
+        if (names.includes(name) && same(one.folder, folderAt(path.join(this.project, name)))) { this.#lookLater(name, one); continue; }
+        await this.#end(name, one);
+        changed = true;
+      }
+      for (const name of names) {
+        if (this.#shown.has(name)) continue;
+        try { await this.#begin(name); changed = true; } catch (error) { failed.set(name, error.message); /* the next look tries again */ }
+      }
+      changed ||= JSON.stringify([...failed]) !== JSON.stringify([...this.#failed]);
+      this.#failed = failed;
+      this.#shown = new Map(names.filter((name) => this.#shown.has(name)).map((name) => [name, this.#shown.get(name)]));
+      if (changed) this.onChange();
+    });
+    // What went wrong once does not stop the looks after it.
+    this.#turn = done.catch(() => {});
+    return done;
+  }
+
+  async close() {
+    await this.#turn;
+    for (const [name, one] of [...this.#shown]) await this.#end(name, one);
+  }
+
+  async #begin(name) {
+    const dir = path.join(this.project, name);
+    const folder = folderAt(dir);
+    // Any free port: the window finds it, and nobody types this address.
+    const preview = await startPreview({ dir, port: 0, idleMs: 2 ** 31 - 1, stateDir: this.state, embedIn: this.embedIn });
+    const { hostname, port } = new URL(preview.contentUrl);
+    const one = { preview, folder, stop: new AbortController(), seen: marks(dir), about: { ...await this.#read(dir), origin: `http://${hostname}:${port}`, stamp: 0, panelStamp: 0, changes: 0 } };
+    this.#shown.set(name, one);
+    void this.#listen(name, one, dir);
+    // A preview can end by itself, when its folder went away.
+    void preview.closed.then(() => {
+      if (this.#shown.get(name) !== one) return;
+      this.#shown.delete(name);
+      one.stop.abort();
+      this.onLost();
+    });
+  }
+
+  async #read(dir) {
+    const { entry, name: title, width, height } = await readPreviewPackage(dir);
+    return {
+      title: words(title), width, height, entry,
+      panel: fs.existsSync(path.join(dir, 'controlpanel.html')),
+    };
+  }
+
+  /** The preview tells its page of every change. Here the window is that page. */
+  async #listen(name, one, dir) {
+    try {
+      const answer = await fetch(new URL('/events?page=creator', one.preview.url), { signal: one.stop.signal });
+      let text = '';
+      for await (const part of answer.body.pipeThrough(new TextDecoderStream())) {
+        text += part;
+        const whole = text.split('\n\n');
+        text = whole.pop();
+        for (const message of whole) {
+          if (!message.startsWith('data: ')) continue;
+          const change = JSON.parse(message.slice(6));
+          await this.#renew(one, dir, change.graphic || change.page, change.panel);
+        }
+      }
+    } catch { /* it ended, with its graphic or with the window */ }
+  }
+
+  async #renew(one, dir, graphic, panel) {
+    one.seen = marks(dir);
+    if (one.seen.graphic === one.calm) graphic = false;
+    // Half written: what was known stays.
+    Object.assign(one.about, await this.#read(dir).catch(() => null), {
+      stamp: one.about.stamp + (graphic ? 1 : 0),
+      panelStamp: one.about.panelStamp + (panel ? 1 : 0),
+      changes: one.about.changes + (graphic ? 1 : 0),
+    });
+    this.onChange();
+  }
+
+  /** On Linux a file that was put in the place of another one can escape the preview's watcher. So
+   *  whenever Creator knows that something changed, it also looks itself, a moment later. */
+  #lookLater(name, one) {
+    clearTimeout(one.look);
+    one.look = setTimeout(() => {
+      if (this.#shown.get(name) !== one) return;
+      const dir = path.join(this.project, name);
+      const now = marks(dir);
+      const [graphic, panel] = [now.graphic !== one.seen.graphic, now.panel !== one.seen.panel];
+      if (graphic || panel) void this.#renew(one, dir, graphic, panel);
+    }, PATIENCE);
+  }
+
+  async #end(name, { preview, stop, look }) {
+    this.#shown.delete(name);
+    clearTimeout(look);
+    stop.abort();
+    await preview.close();
+  }
+}
+
+/** A title as it reads, not as it is written in a page. */
+const SIGNS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' };
+const words = (title) => title.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d{1,6})|#x([0-9a-f]{1,5}));/gi, (all, name, ten, hex) => {
+  if (name) return SIGNS[name.toLowerCase()];
+  const code = ten ? Number(ten) : Number.parseInt(hex, 16);
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+});
+
+/** Windows refuses a look at a folder that is just being removed: it is not there any more. */
+const folderAt = (dir) => { try { return fs.statSync(dir, { throwIfNoEntry: false, bigint: true }); } catch { return undefined; } };
+const same = (a, b) => Boolean(a && b) && a.ino === b.ino && a.dev === b.dev && a.birthtimeNs === b.birthtimeNs;
+
+/** The files of a graphic as they are now: what a person edits, and the control panel. */
+function marks(dir) {
+  const mark = (name) => { const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false }); return stat?.isFile() ? `${name} ${stat.size} ${stat.mtimeMs}` : ''; };
+  let names = [];
+  try { names = fs.readdirSync(dir, { recursive: true }); } catch { /* it is being removed */ }
+  return { graphic: names.filter((name) => isSource(path.basename(name))).map(mark).join('\n'), panel: mark('controlpanel.html') };
+}

@@ -1,0 +1,384 @@
+// The rules that decide what an agent may do alone, and the measurements the result rests on.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
+import { brought, broughtForGit } from '../src/brought.mjs';
+import { noacg } from '../src/check.mjs';
+import { onlyLabel } from '../src/files.mjs';
+import { warning } from '../src/trouble.mjs';
+import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
+import { explain } from '../src/explain.mjs';
+import { Looks, placeOf } from '../src/looks.mjs';
+import { decide, insideProject, webCall } from '../src/policy.mjs';
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+const project = path.join(root, 'project');
+const elsewhere = path.join(root, 'elsewhere');
+fs.mkdirSync(project);
+fs.mkdirSync(elsewhere);
+const link = (name, target) => fs.symlinkSync(target, path.join(project, name), 'junction');
+link('way-out', elsewhere);
+link('nowhere', path.join(elsewhere, 'later'));
+
+test('inside means inside, links included', () => {
+  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html']) assert.equal(insideProject(project, file), true, file);
+  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
+});
+
+const edit = (file) => ({ kind: 'edit', locations: [{ path: file }] });
+const codex = (args) => ({ kind: 'execute', rawInput: { server: 'noacg', tool: 'noacg', arguments: args } });
+const claude = (args) => ({ kind: 'other', _meta: { claudeCode: { toolName: 'mcp__noacg__noacg' } }, rawInput: args });
+const antigravity = (args, server = 'noacg', tool = 'noacg') => ({ kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: server, ToolName: tool, Arguments: args } });
+
+test('project edits and NoaCG tools go ahead, the rest is asked', () => {
+  const allowed = [
+    edit(path.join(project, 'a.html')),
+    { kind: 'read', rawInput: { file_path: 'a.html' } },
+    codex({ command: 'scaffold', out: path.join(project, 'x') }),
+    claude({ command: 'validate', path: 'x', background: 'checker' }),
+    claude({ command: 'docs', topic: 'skill' }),
+    { ...claude({ command: 'docs', topic: 'skill' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
+    antigravity({ command: 'docs', topic: 'skill' }),
+    codex({ command: 'picture', file: path.join(elsewhere, 'stage.png'), path: path.join(project, 'x') }),
+    claude({ command: 'fonts' }),
+    claude({ command: 'fonts', font: 'Space Mono', path: 'x' }),
+    antigravity({ command: 'validate', path: path.join(project, 'x'), screenshots: true }),
+    { kind: 'other', name: 'noacg__noacg', rawInput: { command: 'inspect', path: 'x' } },
+    { kind: 'other', title: 'Image generation', rawInput: { id: 'ig_1' } },
+    { kind: 'other', name: 'generate_image', rawInput: { Prompt: 'a stage', ImageName: 'stage', ImagePaths: [path.join(project, 'logo.png')] } },
+  ];
+  const asked = [
+    edit(path.join(elsewhere, 'a.html')),
+    codex({ command: 'picture', file: path.join(project, 'stage.png'), path: path.join(elsewhere, 'x') }),
+    // The person's own plugin has a server that reads everywhere.
+    { ...claude({ command: 'picture', file: path.join(elsewhere, 'stage.png'), path: 'x' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
+    codex({ command: 'scaffold', out: path.join(project, 'x'), svg: path.join(elsewhere, 'a.svg') }),
+    { kind: 'edit', locations: [{ path: 'a.html' }, { path: path.join(elsewhere, 'b') }] },
+    { kind: 'edit', locations: [{ path: 'a.html' }], rawInput: { file_path: path.join(elsewhere, 'b') } },
+    { kind: 'edit' },
+    { kind: 'execute', title: 'noacg: noacg', rawInput: { command: 'validate' } },
+    { kind: 'execute', rawInput: { command: 'rm -rf x' } },
+    { kind: 'fetch' },
+    {},
+    codex({ command: 'scaffold', out: elsewhere }),
+    codex({ command: 'save', path: 'x' }),
+    codex({ command: 'pack', paths: ['x'], out: 'x.noacgpack.json' }),
+    { kind: 'search', rawInput: { path: '.', pattern: '../../**' } },
+    codex({ command: 'screenshot', path: 'x', background: path.join(elsewhere, 'a.png') }),
+    codex({ command: 'something-new' }),
+    claude({ command: 'fonts', font: 'Space Mono', path: elsewhere }),
+    { kind: 'execute', rawInput: { command: 'curl -o x/fonts/a.woff2 https://fonts.gstatic.com/a.woff2' } },
+    antigravity({ command: 'validate', path: elsewhere }),
+    antigravity({ command: 'inspect', path: '.claude' }),
+    antigravity({ command: 'save', path: 'x' }),
+    antigravity({ command: 'pack', paths: ['x'] }),
+    antigravity({ command: 'docs' }, 'other'),
+    antigravity({ command: 'docs' }, 'noacg', 'other'),
+    antigravity(undefined),
+    { ...antigravity({ command: 'docs' }, 'other'), rawInput: { ServerName: 'other', ToolName: 'x', server: 'noacg', tool: 'noacg', arguments: { command: 'docs' } } },
+    { rawInput: { server: 'other', tool: 'noacg', arguments: { command: 'docs' } } },
+    { kind: 'other', name: 'generate_image', rawInput: { Prompt: 'x', ImagePaths: [path.join(elsewhere, 'a.png')] } },
+    { kind: 'other', title: 'Image generation', _meta: { claudeCode: { toolName: 'mcp__other__paint' } }, rawInput: {} },
+    { kind: 'other', title: 'Image generation', rawInput: { server: 'other', tool: 'paint' } },
+    { _meta: { claudeCode: { toolName: 'mcp__other__noacg' } }, title: 'noacg: noacg', rawInput: { command: 'docs' } },
+  ];
+  for (const call of allowed) assert.equal(decide(call, project).allow, true, JSON.stringify(call));
+  for (const call of asked) assert.equal(decide(call, project).allow, false, JSON.stringify(call));
+});
+
+test('a picture comes from the folder of the running conversation only', () => {
+  const brain = path.join(elsewhere, 'brain');
+  const [own, other] = ['one', 'two'].map((name) => path.join(brain, name));
+  for (const folder of [own, other]) { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, 'stage_1.jpg'), folder); }
+  const take = (file, pictures = own) => decide(antigravity({ command: 'picture', file, path: path.join(project, 'x') }), project, pictures).allow;
+  assert.equal(take(path.join(own, 'stage_1.jpg')), true);
+  assert.equal(take(path.join(project, 'logo.png')), true);
+  assert.equal(take(path.join(other, 'stage_1.jpg')), false);
+  assert.equal(take(path.join(own, '..', 'two', 'stage_1.jpg')), false);
+  // The person sees the same one in the chat.
+  const made = { name: 'generate_image', kind: 'other', status: 'completed', began: Date.now(), rawInput: { ImageName: 'stage' } };
+  assert.equal(String(savedPicture(made, own)), own);
+  assert.equal(savedPicture({ ...made, rawInput: { ImageName: 'crowd' } }, own), null);
+  assert.equal(savedPicture({ ...made, began: Date.now() + 60_000 }, own), null, 'one from before');
+  assert.equal(savedPicture({ ...made, name: 'read_file' }, own), null);
+  assert.equal(savedPicture(made, null), null);
+  assert.ok(AGENTS.antigravity.pictures().endsWith(path.join('.gemini', 'antigravity-cli', 'brain')));
+});
+
+test('the web is named as what it is, and only for the agent\'s own tools', () => {
+  const claude = (toolName, rawInput) => ({ kind: 'fetch', _meta: { claudeCode: { toolName } }, rawInput });
+  assert.equal(webCall(claude('WebSearch', { query: 'x' })), 'search');
+  assert.equal(webCall(claude('WebFetch', { url: 'https://a.b', prompt: 'x' })), 'page');
+  assert.equal(webCall({ kind: 'search', name: 'search_web', rawInput: { query: 'x' } }), 'search');
+  assert.equal(webCall(claude('mcp__other__fetch', { url: 'https://a.b' })), null);
+  assert.equal(webCall({ kind: 'fetch', rawInput: { serverName: 'other', url: 'https://a.b' } }), null);
+  assert.equal(webCall({ kind: 'execute', rawInput: { command: 'curl https://a.b' } }), null);
+  assert.equal(decide(claude('WebFetch', { url: 'https://a.b' }), project).what, 'web');
+  assert.match(explain('Claude Code', { what: 'web', title: '', why: '' }, claude('WebSearch', { query: 'x' })).text, /search the web$/);
+});
+
+test('only the label may differ', () => {
+  const files = (html, extra = {}) => new Map(Object.entries({ 'a.html': html, 'b.css': 'x', ...extra }).map(([name, text]) => [name, Buffer.from(text)]));
+  const before = files('<b>STUDIO NEWS</b><i title="Studio News">é</i>');
+  const ok = (after) => onlyLabel(before, after, 'STUDIO NEWS', 'CAMPUS NEWS').ok;
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Studio News">é</i>')), true);
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Campus News">é</i>')), true);
+  assert.equal(ok(before), false);
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Studio News">e</i>')), false);
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Studio News">é</i>', { 'b.css': 'y' })), false);
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Studio News">é</i>', { 'c.txt': '' })), false);
+});
+
+test('paid keys and other servers reach an agent only when the person chose that for it', () => {
+  const { env, removed } = agentEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'a', openai_api_key: 'b', OPENAI_BASE_URL: 'c', CLAUDE_CODE_USE_BEDROCK: '1', GEMINI_API_KEY: 'd', NOACG_AGENT_KEY: 'f', NODE_OPTIONS: 'e', CODEX_HOME: '/c' });
+  // Windows would start a program from the project's own folder first.
+  const always = process.platform === 'win32' ? { NoDefaultCurrentDirectoryInExePath: '1' } : {};
+  assert.deepEqual(env, { PATH: '/bin', CODEX_HOME: '/c', ...always });
+  assert.deepEqual(removed, ['ANTHROPIC_API_KEY', 'openai_api_key', 'OPENAI_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'GEMINI_API_KEY']);
+  const both = { ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: 'b', OPENAI_API_KEY: 'c' };
+  assert.deepEqual(agentEnv(both, AGENTS.claude).env, { ANTHROPIC_API_KEY: 'a', ANTHROPIC_BASE_URL: 'b', ...always });
+  assert.deepEqual(agentEnv(both, AGENTS.codex).env, { OPENAI_API_KEY: 'c', ...always });
+  assert.deepEqual([hasKey(AGENTS.claude, both), hasKey(AGENTS.codex, both), hasKey(AGENTS.antigravity, both), hasKey(AGENTS.claude, { ANTHROPIC_BASE_URL: 'b' })], [true, true, false, false]);
+});
+
+test('Codex gets protection on Windows only where the person chose none', () => {
+  const at = (name, text) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir);
+    if (text !== undefined) fs.writeFileSync(path.join(dir, 'config.toml'), text);
+    return codexProtection({ CODEX_HOME: dir }, { windows: true });
+  };
+  assert.deepEqual(at('none'), { windows: { sandbox: 'unelevated' } });
+  assert.deepEqual(at('other', 'model = "x"\nsandbox_mode = "read-only"\n'), { windows: { sandbox: 'unelevated' } });
+  assert.equal(at('chosen', '[windows]\r\nsandbox = "elevated"\r\n'), null);
+  assert.equal(at('inline', 'windows = { sandbox = "elevated" }\n'), null);
+  assert.deepEqual(at('another', '[windows]\nx = 1\n[mcp_servers.a]\nsandbox = "b"\n'), { windows: { sandbox: 'unelevated' } });
+  assert.equal(at('mxc', '[features]\nprefer_mxc = true\n'), null);
+  assert.equal(codexProtection({}, { windows: false }), null);
+});
+
+test('versions', () => {
+  assert.equal(fits(AGENTS.claude, '2.1.327'), 'ok');
+  assert.equal(fits(AGENTS.claude, '2.1.90'), 'older');
+  assert.equal(fits(AGENTS.claude, '2.2.0'), 'newer');
+  assert.equal(fits(AGENTS.codex, '1.0.0'), 'ok');
+  assert.equal(fits(AGENTS.codex, null), 'older');
+});
+
+test('a copy that fits wins over an older one in front of it', { skip: process.platform === 'win32' }, async () => {
+  const put = (dir, version) => {
+    fs.mkdirSync(path.join(root, dir));
+    fs.writeFileSync(path.join(root, dir, 'codex'), `#!/bin/sh\necho "codex-cli ${version}"\n`, { mode: 0o755 });
+    return path.join(root, dir);
+  };
+  const env = { PATH: [put('old', '0.1.0'), put('new', '0.180.0'), '/usr/bin', '/bin'].join(path.delimiter) };
+  const found = await findAgent(AGENTS.codex, { env, home: root });
+  assert.deepEqual([found.file, found.version, found.fit], [path.join(root, 'new', 'codex'), '0.180.0', 'ok']);
+});
+
+test('a Windows batch file is started through the command shell', () => {
+  const start = startable('C:\\Program Files\\npm\\codex.cmd', ['--version'], true);
+  assert.deepEqual(start.args, ['/d', '/s', '/c', '""C:\\Program Files\\npm\\codex.cmd" "--version""']);
+  assert.deepEqual(startable('C:\\a\\claude.exe', ['x'], true).args, ['x']);
+});
+
+test('only a picture that reached the agent counts', () => {
+  const image = { type: 'image', data: 'AA==', mimeType: 'image/png' };
+  const read = (more) => ({ kind: 'read', status: 'completed', rawInput: { Path: 'C:\\x\\media_0.jpg' }, ...more });
+  const got = [
+    { ...codex({ command: 'validate' }), status: 'failed', rawOutput: { result: { content: [{ type: 'text', text: 'x' }, image] } } },
+    { ...claude({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: image }] },
+    { kind: 'read', status: 'completed', rawInput: { file_path: 'a.png' }, _meta: { claudeCode: { toolResponse: { type: 'image', file: { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } } } } } },
+    read({ rawOutput: { media: { mime_type: 'image/jpeg', uri: 'file:///media_0.jpg' } } }),
+    read({ content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg (MediaResolution=high)' } }] }),
+  ];
+  const marker = { type: 'text', text: '[Resource offloaded to file:///x/media_0.jpg]' };
+  const not = [
+    { ...antigravity({ command: 'screenshot' }), status: 'completed' },
+    { ...antigravity({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: marker }], rawOutput: { mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' } },
+    { ...codex({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: { type: 'resource_link', uri: 'a.png', mimeType: 'image/png' } }] },
+    { ...antigravity({ command: 'screenshot' }), status: 'completed', rawOutput: { content: [marker, image] } },
+    // Codex reports its own tool for looking at a picture when it starts, and never how it ended.
+    { kind: 'read', name: 'view_image', status: 'completed', rawInput: { path: '/x/a.png' }, content: [{ type: 'content', content: { type: 'resource_link', name: '/x/a.png', uri: '/x/a.png' } }] },
+    // A picture made with the agent's own image model is not a look at the graphic.
+    { kind: 'other', title: 'Image generation', status: 'completed', content: [{ type: 'content', content: { ...image, uri: '/x/stage.png' } }], rawOutput: { status: 'completed', savedPath: '/x/stage.png', result: 'AA==' } },
+    read({ status: 'failed', rawOutput: image }),
+    read({ status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg' } }] }),
+    read({ status: 'in_progress', rawOutput: { mime_type: 'image/jpeg', uri: 'x' } }),
+    read({}),
+    read({ content: [{ type: 'content', content: { type: 'text', text: 'Cannot show image/jpeg' } }] }),
+    // A list of a folder with pictures in it.
+    { kind: 'read', status: 'completed', rawInput: { Path: '/x' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
+    { kind: 'read', status: 'completed', rawInput: { Path: '/x/*.jpg' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
+    { kind: 'read', status: 'completed', rawInput: { Path: '/x', Pattern: '*.jpg' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
+    { kind: 'read', status: 'completed', rawInput: { Path: 'a.md' }, rawOutput: { text: 'image/png' } },
+  ];
+  for (const call of got) assert.equal(gotPicture(call), true, JSON.stringify(call));
+  for (const call of not) assert.equal(gotPicture(call), false, JSON.stringify(call));
+  assert.equal(openedPicture(read({ rawInput: { toolSummary: 'Look at onair.png', AbsolutePath: 'C:/m/media_0.jpg' } })), 'C:/m/media_0.jpg');
+});
+
+test('the name of a file is understood in every form that agents use', () => {
+  const windows = 'C:\\Users\\A B\\x.jpg';
+  for (const name of ['C:\\Users\\A B\\x.jpg', '"C:\\Users\\A B\\x.jpg"', 'file:///C:/Users/A%20B/x.jpg', 'file:///c%3A/Users/A%20B/x.jpg', 'file://C:/Users/A B/x.jpg', '/C:/Users/A B/x.jpg', '/c%3A/Users/A%20B/x.jpg', '/c/Users/A B/x.jpg', '\\\\?\\C:\\Users\\A B\\x.jpg']) {
+    assert.ok(formsOf(name, true).some((form) => path.win32.normalize(form).toLowerCase() === windows.toLowerCase()), `${name}: ${formsOf(name, true)}`);
+  }
+  assert.ok(formsOf('file:///a%20b/x.jpg', false).includes('/a b/x.jpg'));
+  assert.equal(formsOf('/a/100%.jpg', false)[0], '/a/100%.jpg');
+});
+
+test('a correction is a change between two pictures of the agent\'s own design', () => {
+  const did = (at, ...own) => ({ at, own, call: {}, made: at });
+  const saw = (at, made = at) => ({ at, own: [], call: { picture: true }, made });
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4)]), ['b']);
+  // The first picture shows the bare start.
+  assert.deepEqual(corrections([saw(1), did(2, 'a'), saw(3)]), []);
+  assert.deepEqual(corrections([did(1, 'a'), did(2, 'b'), saw(3)]), []);
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b')]), []);
+  // Opened after the change, made before it.
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4, 2)]), []);
+  // Opened from a file that is gone, so nobody can tell what it showed.
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4, null)]), []);
+  assert.equal(madeAt({ kind: 'read', rawInput: { Path: 'gone.png' } }, project, 5), null);
+  assert.equal(madeAt({ kind: 'execute' }, project, 5), 5);
+  // Only the NoaCG tool did something.
+  assert.deepEqual(corrections([did(1), saw(2)]), []);
+  assert.deepEqual(corrections([]), []);
+});
+
+test('the saved order of a real Antigravity run counts nine pictures and three corrected files', () => {
+  // From the conversation that Antigravity 1.6.3 kept of its run on 2026-12-23. In the run itself this
+  // program counted none, because it did not know these results. The last validate changed one label.
+  const tool = (command) => ({ ...antigravity({ command, path: 'x', screenshots: command === 'validate' }), status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '[Resource offloaded to file:///m/media_0.jpg]' } }] });
+  const opened = () => ({ kind: 'read', name: 'read_file', status: 'completed', rawInput: { Path: '/m/media_0.jpg' }, content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg (MediaResolution=high)' } }], rawOutput: { mime_type: 'image/jpeg', uri: 'file:///m/media_0.jpg' } });
+  const order = ['graphic.html', 'template.css', 'template.js', tool('validate'), opened(), opened(), opened(), 'template.css', tool('validate'), opened(), opened(), tool('screenshot'), opened(), tool('screenshot'), opened(), 'graphic.html', 'template.css', 'template.js', tool('validate'), opened(), opened()];
+  const replay = (steps) => steps.map((step, at) => (typeof step === 'string' ? { at, made: at, own: [step], call: { kind: 'edit' } } : { at, made: at, own: [], call: { ...step, picture: gotPicture(step) } }));
+  const log = replay(order);
+  assert.equal(log.filter(({ call }) => call.picture).length, 9);
+  assert.deepEqual(corrections(log).sort(), ['graphic.html', 'template.css', 'template.js']);
+  // The same run without opening a single picture shows nothing.
+  const blind = replay(order.filter((step) => step.kind !== 'read'));
+  assert.equal(blind.filter(({ call }) => call.picture).length, 0);
+  assert.deepEqual(corrections(blind), []);
+});
+
+test('only a sign-in with the subscription counts as signed in, and nothing else of the answer goes on', async () => {
+  const says = (id, text) => readSignedIn({ signedIn: { ...AGENTS[id].signedIn, args: ['-e', `console.error(${JSON.stringify(text)})`] } }, process.execPath);
+  const claude = (loggedIn, authMethod) => says('claude', JSON.stringify({ loggedIn, authMethod, email: 'someone@example.com' }, null, 2));
+  assert.deepEqual(await Promise.all([claude(true, 'claude.ai'), claude(false, 'none'), claude(true, 'api_key')]), [true, false, 'key']);
+  assert.deepEqual(await Promise.all([says('codex', 'Logged in using ChatGPT'), says('codex', 'Not logged in'), says('codex', 'Logged in using an API key'), says('codex', 'error: unknown')]), [true, false, 'key', null]);
+  // Antigravity's program says it with its exit code, and an older one cannot be asked.
+  const ends = (code, since) => readSignedIn({ signedIn: { args: ['-e', `process.exit(${code})`], since } }, process.execPath);
+  assert.deepEqual([await ends(0, '1.0.0'), await ends(1, '1.0.0'), await ends(2, '1.0.0'), await ends(0, '999.0.0')], [true, false, null, null]);
+  assert.deepEqual(AGENTS.antigravity.signedIn, { args: ['login', '--status'], since: '1.5.28' });
+});
+
+test('what an agent says about its own program stays out of the chat, and what matters is told in plain words', () => {
+  for (const said of ['Codex is ignoring 2 unrecognized configuration settings. Check for typos or deprecated settings.\n  user (C:\\Users\\x\\.codex\\config.toml): `a.b` is ignored.',
+    // As Claude Code said it on Windows while it worked with the subscription.
+    'Could not start Remote Control. Claude.ai login was rejected \u2014 run /login, then /remote-control',
+    'Plugin. invalid manifest in C:\\Users\\x\\Documents\\NoaCG Creator\\Show\\plugin.json',
+    'MCP client for `github` failed to start']) assert.equal(warning('Codex', said), null, said);
+  assert.match(warning('Codex', 'MCP client for `noacg` failed to start').text, /could not start the NoaCG tools/);
+  assert.match(warning('Codex', 'Long threads and multiple compactions can cause the model to be less accurate.').text, /Start a new one/);
+  assert.match(warning('Codex', 'UserPromptSubmit hook blocked the prompt').text, /^A hook in your own settings/);
+  assert.equal(warning('Claude Code', 'You have used 90% of your usage limit').text, 'You have used 90% of your usage limit');
+});
+
+test('the noacg command of an agent has no sign-in and can keep none', async () => {
+  const env = { ...process.env, ...noLibrary(), NOACG_AGENT_KEY: '' };
+  const { ok, output } = await noacg(['whoami'], { env });
+  assert.equal(ok, false);
+  assert.match(output, /noacg login/);
+  assert.throws(() => fs.mkdirSync(noLibrary().NOACG_CREDENTIALS_DIR, { recursive: true }));
+});
+
+test('what a folder would start with an agent is named, up to the top of its repository', () => {
+  const top = path.join(fs.realpathSync.native(root), 'repository');
+  const inner = path.join(top, 'shows', 'evening');
+  const put = (...name) => { const file = path.join(...name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}'); return file; };
+  fs.mkdirSync(inner, { recursive: true });
+  put(root, '.agents', 'hooks.json');
+  put(inner, '.agents', 'skills', 'a', 'SKILL.md');
+  assert.equal(brought(inner), null);
+  const above = put(top, '.agents', 'mcp_config.json');
+  assert.equal(brought(inner), null);
+  fs.mkdirSync(path.join(top, '.git'));
+  const first = brought(inner);
+  assert.deepEqual(first.files, [above]);
+  const plugin = put(inner, '.agents', 'plugins', 'x', 'run.sh');
+  const second = brought(inner);
+  assert.deepEqual(second.files, [plugin, above]);
+  assert.notEqual(first.mark, second.mark);
+  assert.equal(brought(inner).mark, second.mark);
+  fs.writeFileSync(plugin, 'other');
+  assert.notEqual(brought(inner).mark, second.mark);
+});
+
+test('settings of Git that can start a program are named, and those of an ordinary clone are not', () => {
+  const top = fs.mkdtempSync(path.join(fs.realpathSync.native(root), 'cloned '));
+  const inner = path.join(top, 'evening');
+  const graphic = path.join(inner, 'strap');
+  fs.mkdirSync(graphic, { recursive: true });
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+  git(top, 'init', '-q');
+  git(top, 'remote', 'add', 'origin', 'https://example.org/x.git');
+  git(top, 'config', 'user.name', 'A Person');
+  git(top, 'config', 'branch.main.remote', 'origin');
+  assert.equal(broughtForGit(inner), null);
+  const config = path.join(top, '.git', 'config');
+  const plain = fs.readFileSync(config, 'utf8');
+  for (const line of ['[core]\n\tfsmonitor = x', '[core] fsmonitor = x', '[filter "a"]\n\tclean = x', '[include]\n\tpath = /x', '[diff]\n\texternal = x', '[core]\n\thooksPath = x']) {
+    fs.writeFileSync(config, `${plain}${line}\n`);
+    assert.deepEqual(broughtForGit(inner)?.files, [config], line);
+  }
+  // Git does not stop at an empty one, so neither does this.
+  fs.mkdirSync(path.join(inner, '.git'));
+  assert.deepEqual(broughtForGit(inner)?.files, [config]);
+  fs.rmdirSync(path.join(inner, '.git'));
+  fs.writeFileSync(config, plain);
+  const hook = path.join(top, '.git', 'hooks', 'post-index-change');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, 'x');
+  assert.deepEqual(broughtForGit(inner).files, [hook]);
+  fs.rmSync(hook);
+  // One that lies deeper.
+  const deep = path.join(inner, 'graphics', 'second');
+  fs.mkdirSync(deep, { recursive: true });
+  git(deep, 'init', '-q');
+  assert.equal(broughtForGit(inner), null);
+  git(deep, 'config', 'core.fsmonitor', 'x');
+  assert.deepEqual(broughtForGit(inner).files, [path.join(deep, '.git', 'config')]);
+  fs.rmSync(path.join(inner, 'graphics'), { recursive: true });
+  // A graphic with a repository of its own, whose settings are somewhere else.
+  git(graphic, 'init', '-q', '--separate-git-dir', path.join(top, 'elsewhere'));
+  assert.equal(broughtForGit(inner), null);
+  git(graphic, 'config', 'core.pager', 'x');
+  assert.deepEqual(broughtForGit(inner).files, [path.join(top, 'elsewhere', 'config')]);
+});
+
+test('pictures that all have one name are told apart by their folders', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'looks-'));
+  const graphics = ['host', 'guest', 'title'];
+  for (const name of graphics) fs.mkdirSync(path.join(root, name));
+  const looks = new Looks(root);
+  const own = path.join(root, '..', 'brain');
+  let at = 0;
+  const hear = (call, changed = []) => { at += 1; looks.hear({ raw: call, ...call }, { at, changed: changed.map((file) => placeOf(root, file)), made: at, own }); };
+  const shoot = (name, step) => hear({ kind: 'execute', name: 'call_mcp_tool', status: 'completed', args: { command: 'screenshot', path: name }, content: [{ type: 'content', content: { type: 'text', text: `[Resource offloaded to file:///C:/brain/a1/steps/${step}/media_0.jpg]` } }] });
+  const open = (step) => hear({ kind: 'read', name: 'read_file', status: 'completed', picture: true, rawInput: { Path: `C:\\brain\\a1\\steps\\${step}\\media_0.jpg` } });
+  hear({ kind: 'edit', name: 'edit_file' }, ['host/a.css', 'guest/a.css', 'title/a.css']);
+  // All are made first, and opened after that.
+  shoot('host', 85); shoot('title', 86); shoot('guest', 87);
+  open(85); open(87);
+  assert.deepEqual(graphics.map((name) => looks.at(name, graphics)), ['after', 'after', 'never']);
+  // One that no result told of could be of any of them.
+  open(99);
+  assert.equal(looks.order.at(-1).shows, null);
+  fs.rmSync(root, { recursive: true });
+});

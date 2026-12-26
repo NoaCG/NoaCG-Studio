@@ -1,0 +1,36 @@
+// The page is built from elements and text, never from HTML in a string.
+export const by = (id) => document.getElementById(id);
+export const make = (tag, props = {}, ...children) => {
+  const { class: name, ...rest } = props;
+  const element = Object.assign(document.createElement(tag), rest);
+  if (name) element.className = name;
+  element.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  return element;
+};
+export const icon = (path) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  line.setAttribute('d', path);
+  svg.append(line);
+  return svg;
+};
+
+const last = {};
+/** Whether something is new since it was drawn. What did not change is not drawn again: that would
+ *  close an open list and take the focus away. */
+export function fresh(name, ...what) {
+  const now = JSON.stringify(what);
+  if (last[name] === now) return false;
+  last[name] = now;
+  return true;
+}
+
+/** Opens a small list just above its button. */
+export function above(button, popover) {
+  popover.addEventListener('toggle', ({ newState }) => {
+    if (newState !== 'open') return;
+    const { left, top } = button.getBoundingClientRect();
+    Object.assign(popover.style, { left: `${left}px`, bottom: `${innerHeight - top + 8}px` });
+  });
+}
