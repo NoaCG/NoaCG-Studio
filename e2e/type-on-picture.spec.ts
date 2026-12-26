@@ -103,10 +103,35 @@ test('a value is typed on the picture, counted and ordered as in the table, and 
   await expect(air).toContainText(/Harbour[\s\S]*Timber/);
 });
 
+test('on a large screen the picture is no wider than the monitors, and one press hides it until another shows it', async ({ page }) => {
+  const { air, below, picture, on } = await onAir(page, 'House Standings', STANDINGS);
+  await expect(on('Won, row 3')).toBeVisible();
+  const wide = async (one: Locator) => (await one.boundingBox())!.width;
+  for (const [width, height] of [[1920, 950], [1920, 1080], [2560, 1300]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => (await wide(picture)) - (await wide(page.getByTestId('program-stage')))).toBeLessThanOrEqual(1);
+  }
+
+  await on('Title').fill('GROUP B');
+  await page.getByRole('button', { name: 'Hide picture' }).click();
+  await expect(picture).toHaveCount(0);
+  await expect(below('F0 · Title')).toHaveValue('GROUP B');
+  await page.getByTestId('verb-update').click();
+  await expect(air).toContainText('GROUP B');
+
+  await page.reload();
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await expect(below('F0 · Title')).toBeVisible();
+  await expect(picture).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show picture' }).click();
+  await expect(on('Title')).toHaveValue('GROUP B');
+});
+
 test('without the trial address the cue editor has its boxes alone', async ({ page }) => {
   const { below, picture } = await onAir(page, 'House Standings', STANDINGS, false);
   await expect(below('Team, row 1')).toBeVisible();
   await expect(picture).toHaveCount(0);
+  await expect(page.getByTestId('picture-toggle')).toHaveCount(0);
 });
 
 test('a box keeps the focus while its value is emptied and typed anew, so no letter is a verb', async ({ page }) => {
@@ -173,6 +198,18 @@ test('a name that is part of another row’s is not taken for it', async ({ page
   await expect(on('Title')).toBeVisible();
   await page.waitForTimeout(2000);
   await expect(picture.getByLabel(/, row/)).toHaveCount(0);
+});
+
+test('a number in a drawing’s own style is not a value drawn there', async ({ page }) => {
+  // The first search word for a number is 11, and the style of an imported drawing says "11px".
+  const { on } = await onAir(page, 'Hairline', {
+    fields: { f0: { title: 'Score', value: '40' } },
+    js: drawnAs(`document.getElementById('art') || document.body.insertAdjacentHTML('beforeend', '<svg id="art" style="position:fixed;left:300px;top:200px" width="1200" height="500"><style>.a{font-size:11px} .b{font-size:40px}</style><rect class="a" width="1200" height="500" fill="#345"/></svg>'); e.textContent = v.f0;`),
+  });
+  await expect(on('Score')).toBeVisible();
+  const box = (await on('Score').boundingBox())!;
+  const picture = (await page.getByTestId('picture-editor').boundingBox())!;
+  expect(box.width).toBeLessThan(picture.width / 4);
 });
 
 test('an empty row has no box over the row drawn in its place', async ({ page }) => {
