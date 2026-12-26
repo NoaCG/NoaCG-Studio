@@ -39,13 +39,14 @@ test('an agent operates a published production on air, and nothing airs that nob
   const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
   const user = (await admin.auth.admin.listUsers({ perPage: 1000 })).data.users.find((u) => u.email === E2E_EMAIL)?.id ?? '';
   const tag = randomBytes(3).toString('hex');
-  const agent = `On air ${tag}`;
+  // As long as an ordinary sign-in, with an agent's name before it.
+  const agent = `noacg CLI on DESKTOP-${tag.toUpperCase()}`;
   const key = `noacg_ak_${randomBytes(32).toString('hex')}`;
   expect((await admin.from('agent_keys').insert({ user_id: user, name: agent, key_hash: createHash('sha256').update(key).digest('hex'), prefix: 'noacg_ak_e2e…', scopes: ['graphics:create', 'productions:read'] })).error).toBeNull();
-  /** One command, as an agent runs it. */
+  /** One command, as Codex runs it, whoever runs this test. */
   const run = (...args: string[]) =>
     new Promise<string>((resolve) => {
-      const child = spawn(process.execPath, [path.join(cli, 'index.js'), 'operate', ...args], { env: { ...process.env, NOACG_URL: origin, NOACG_AGENT_KEY: key, NOACG_CREDENTIALS_DIR: work } });
+      const child = spawn(process.execPath, [path.join(cli, 'index.js'), 'operate', ...args], { env: { ...process.env, CLAUDECODE: '', ANTIGRAVITY_AGENT: '', AGENT: '', CODEX_THREAD_ID: 'e2e', NOACG_URL: origin, NOACG_AGENT_KEY: key, NOACG_CREDENTIALS_DIR: work } });
       let text = '';
       child.stdout.on('data', (d: Buffer) => { text += d.toString(); });
       child.on('close', () => resolve(text.trim()));
@@ -65,10 +66,18 @@ test('an agent operates a published production on air, and nothing airs that nob
     const asking = run('ask', show, '--on-air');
     const line = on.getByTestId('agent-bar');
     await expect(line).toHaveAttribute('data-at', 'asked', { timeout: 40_000 });
+    await expect(line).toContainText(`Codex (signed in as ${agent})`);
     await expect(line).toContainText('ON AIR');
     await expect(line).toContainText('can make mistakes');
     await expect(on.getByTestId('agent-allow')).toHaveText('Allow on air');
+    // The buttons stay in reach on a phone, whatever the length of the name.
+    const size = on.viewportSize()!;
+    await on.setViewportSize({ width: 390, height: 844 });
+    await expect(on.getByTestId('agent-refuse')).toBeInViewport({ ratio: 1 });
+    await expect(on.getByTestId('agent-allow')).toBeInViewport({ ratio: 1 });
     await on.getByTestId('agent-allow').click();
+    await expect(on.getByTestId('agent-stop')).toBeInViewport({ ratio: 1 });
+    await on.setViewportSize(size);
     return asking;
   };
   try {
@@ -194,10 +203,6 @@ test('an agent operates a published production on air, and nothing airs that nob
       await expect(page.getByTestId(`tab-${view}`)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByTestId('agent-stop')).toBeInViewport();
     }
-    const size = page.viewportSize()!;
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByTestId('agent-stop')).toBeInViewport({ ratio: 1 });
-    await page.setViewportSize(size);
     await page.getByTestId('tab-playout').click();
     await page.getByTestId('agent-stop').click();
     await pick('Anna');

@@ -114,7 +114,7 @@ const askAgain = (name: string) => `Ask with \`noacg operate ask "${name}"\`.`;
 export function askingAgent(env: Record<string, string | undefined> = process.env): string | undefined {
   const marks = { claude: env.CLAUDECODE, codex: env.CODEX_THREAD_ID, antigravity: env.ANTIGRAVITY_AGENT };
   const found = Object.entries(marks).filter(([, mark]) => mark);
-  // Amp sets Claude Code's mark beside its own, AGENT.
+  // AGENT is another agent's own mark. Amp sets Claude Code's beside it.
   return found.length === 1 && !env.AGENT ? found[0][0] : undefined;
 }
 
