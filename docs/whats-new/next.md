@@ -17,6 +17,7 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 
 - Squad Cup: A ready set for your own Counter-Strike event, with schedule, line-ups, map picks, bracket and champion. One Google Sheet or Excel file fills it.
 - Home Ice: A ready set for ice hockey games. The score, the clock and the penalties are buttons, and one Google Sheet or Excel file fills line-ups, goals, periods, three stars and the league table.
+- Home Ground: A ready set for soccer matches. The score, the clock with its added time and the red cards are buttons, and one Google Sheet or Excel file fills line-ups in formation, goals, cards, substitutions, match numbers, a penalty shoot-out and the league table.
 - What went to air: Save the last days of a published show, press by press, as a CSV file from Activity.
 - Export for OBS first: The export window now opens on OBS and vMix, with SPX right under it, and remembers the one you use.
 - SVG templates where you import: The Import graphics page has the free SVG templates to download, with a link to the guide.

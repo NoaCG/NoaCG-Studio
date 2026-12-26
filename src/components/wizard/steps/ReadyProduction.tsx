@@ -79,6 +79,15 @@ export const readyProductions = [
     cues: 11,
     details: sheetDetails('home-ice', 'home-ice-sheet', 'the names, goals and tables', 'Score, clock and penalties are buttons in the production.'),
   },
+  {
+    id: 'home-ground',
+    file: 'home-ground',
+    name: 'Home Ground',
+    description: 'Soccer: score and clock, line-ups, goals, cards, substitutions, shoot-out and league table.',
+    keywords: 'football fifa uefa sport match game scorebug scoreboard formation starting eleven added stoppage injury time yellow red card penalty shootout extra time half pitch team club shirt standings google sheet excel',
+    cues: 12,
+    details: sheetDetails('home-ground', 'home-ground-sheet', 'the names, goals and tables', 'Score, clock, added time and red cards are buttons in the production.'),
+  },
 ];
 
 export default function ReadyProduction({ kit, onInstalled }: {

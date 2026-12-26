@@ -99,3 +99,23 @@ test('Home Ice is found and created, its table keeps itself in order, and its bu
   await page.getByRole('button', { name: 'TIM 2:00' }).first().click();
   await expect(air.locator('#tab2')).toContainText('2:00');
 });
+
+test('Home Ground is found and created, its sheet fills the match, and its buttons run the clock over the break', async ({ page }, testInfo) => {
+  await create(page, 'football', ['Home Ground'], 'home-ground', 'Score, clock, added time and red cards are buttons', 12, testInfo.outputPath('match.xlsx'));
+  // The score and the added minutes on the bug belong to its buttons, so no row fills them.
+  for (const [cue, fields] of [['Line-ups', 15], ['Goal', 16], ['Card', 12], ['Score and numbers', 11], ['Player', 6], ['Score and clock', 8]] as const) {
+    await page.getByTestId('select-cue').filter({ hasText: cue }).first().click();
+    await connect(page, fields);
+  }
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Score and clock"]');
+  await page.getByRole('button', { name: 'Goal QUA' }).click();
+  await expect(air.locator('#f1')).toHaveText('1');
+  await page.getByRole('button', { name: 'Start clock' }).click();
+  await page.getByRole('button', { name: 'Stop clock' }).click();
+  await page.getByRole('button', { name: 'Half-time' }).click();
+  await expect(air.locator('#break')).toHaveText('Half-time');
+  await page.getByRole('button', { name: 'Second half' }).click();
+  await page.getByRole('button', { name: 'Start clock' }).click();
+  await expect(air.locator('#digits')).toHaveText(/^45:0[1-9]$/);
+});

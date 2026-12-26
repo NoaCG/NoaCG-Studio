@@ -1,0 +1,34 @@
+{
+  "name": "Home Ground",
+  "description": "A whole soccer match: score bug with the match clock, added time and red cards, opening, line-ups in formation, goals, cards, substitutions, added time, score and match numbers, penalty shoot-out, a player, league table and commentators. Buttons run the clock and the score, one sheet fills the rest.",
+  "assemble": "parts/assemble.mjs",
+  "graphics": [
+    { "slug": "opening", "name": "Opening", "type": "starting-soon", "layer": 5 },
+    { "slug": "lineups", "name": "Line-ups", "type": "matchup", "layer": 5 },
+    { "slug": "numbers", "name": "Score and numbers", "type": "infographic", "layer": 5 },
+    { "slug": "table", "name": "League table", "type": "infographic", "layer": 5 },
+    { "slug": "scorebug", "name": "Score and clock", "type": "scoreboard", "layer": 12 },
+    { "slug": "shootout", "name": "Penalty shoot-out", "type": "scoreboard", "layer": 14 },
+    { "slug": "goal", "name": "Goal", "type": "lower-third", "layer": 14 },
+    { "slug": "card", "name": "Card", "type": "lower-third", "layer": 14 },
+    { "slug": "substitution", "name": "Substitution", "type": "lower-third", "layer": 14 },
+    { "slug": "added", "name": "Added time", "type": "lower-third", "layer": 14 },
+    { "slug": "player", "name": "Player", "type": "infographic", "layer": 14 },
+    { "slug": "commentators", "name": "Commentators", "type": "lower-third", "layer": 14 }
+  ],
+  "cues": [
+    { "graphic": "Opening", "label": "Opening or break" },
+    { "graphic": "Commentators", "label": "Commentators" },
+    { "graphic": "Line-ups", "label": "Line-ups", "note": "Next shows the other team." },
+    { "graphic": "Score and clock", "label": "Score and clock", "note": "Goals, clock, added time and red cards are buttons." },
+    { "graphic": "Goal", "label": "Goal" },
+    { "graphic": "Card", "label": "Card" },
+    { "graphic": "Substitution", "label": "Substitution" },
+    { "graphic": "Added time", "label": "Added time" },
+    { "graphic": "Player", "label": "Player" },
+    { "graphic": "Score and numbers", "label": "Score and numbers", "note": "Next shows the match in numbers." },
+    { "graphic": "Penalty shoot-out", "label": "Penalty shoot-out" },
+    { "graphic": "League table", "label": "League table" }
+  ],
+  "publish": ["home-ground-sheet-empty.xlsx", "home-ground-sheet-example.xlsx", "HOW-TO.md"]
+}

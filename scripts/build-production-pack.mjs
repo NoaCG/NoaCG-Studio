@@ -19,6 +19,8 @@
 //                                   public/packs/squad-cup/;
 //   packs/home-ice               -> the kit step's ice hockey set, and its sheet in
 //                                   public/packs/home-ice/;
+//   packs/home-ground            -> the kit step's soccer set, and its sheet in
+//                                   public/packs/home-ground/;
 //   packs/community/<slug>       -> public/packs/community/<slug>.noacgpack.json plus its
 //                                   preview image, and public/packs/community/index.json - the
 //                                   seeded Community packs shelf the template wizard lists
@@ -256,5 +258,6 @@ if (process.argv[2]) {
   buildOne(join(repo, 'packs', 'toon-cup'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'squad-cup'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'home-ice'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'home-ground'), join(repo, 'public', 'packs'));
   buildCommunityShelf();
 }
