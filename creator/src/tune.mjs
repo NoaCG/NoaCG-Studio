@@ -20,7 +20,7 @@ async function read(folder, { width, height }) {
 export const tuned = async (folder, size) => inWords(readTune(await read(folder, size)));
 
 /** Not every agent says what a value is for. Its name in the stylesheet is all there is to show then. */
-const inWords = (state) => ({ ...state, vars: state.vars.map((one) => ({ ...one, label: one.label || one.name.replace(/[-_]+/g, ' ').trim() })) });
+const inWords = (state) => ({ ...state, vars: state.vars.map((one) => ({ ...one, label: one.label || one.name.replace(/[-_]+/g, ' ').trim().replace(/^bg\b/, 'background') })) });
 
 const KIND = { speed: () => 'Motion speed', place: () => 'Position', motion: ({ phase }) => (phase === 'in' ? 'In animation' : 'Out animation') };
 

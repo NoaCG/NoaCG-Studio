@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { Stage } from '../src/stage.mjs';
 import { nameOf, tune, tuned } from '../src/tune.mjs';
 
-const CSS = ':root {\n  --accent: #f6a623; /* the accent color */\n  --edge-width: 4px;\n}\n.strap { position: absolute; left: 120px; bottom: 90px; }\n';
+const CSS = ':root {\n  --accent: #f6a623; /* the accent color */\n  --edge-width: 4px;\n  --bg-top: #0b1230;\n}\n.strap { position: absolute; left: 120px; bottom: 90px; }\n';
 const JS = "var NOACG_ANIM = { \"root\": \".strap\", \"speed\": 1, \"steps\": [] };\n";
 const SIZE = { width: 1920, height: 1080 };
 
@@ -24,7 +24,7 @@ function graphic(t) {
 
 test('a value changes in its one place, and Undo says it in words', async (t) => {
   const { folder, css, js } = graphic(t);
-  assert.deepEqual((await tuned(folder, SIZE)).vars.map(({ name, label }) => [name, label]), [['accent', 'the accent color'], ['edge-width', 'edge width']]);
+  assert.deepEqual((await tuned(folder, SIZE)).vars.map(({ name, label }) => [name, label]), [['accent', 'the accent color'], ['edge-width', 'edge width'], ['bg-top', 'background top']]);
   for (const [change, name] of [
     [{ name: 'accent', value: '#00ff00' }, 'The accent color: #00ff00'], [{ name: 'edge-width', value: '6px' }, 'Edge width: 6px'],
     [{ speed: 1.5 }, 'Motion speed: 1.5'], [{ axis: 'x', value: 200 }, 'Position: 200px'],
