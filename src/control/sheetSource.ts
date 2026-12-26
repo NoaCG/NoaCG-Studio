@@ -590,6 +590,22 @@ function keyedValues(rows: string[][], noValue: readonly NoValueCell[], blanks: 
   return { leaves, labels, preview, problems, held, byFieldId: template };
 }
 
+/** The followed values a tab cannot give, by name, and how many are followed: what would be lost if it
+ *  took the place of the one they come from. `fits`: whether a field can hold the text (`fieldValue`). */
+export function missingFrom(
+  content: Pick<SheetContent, 'leaves'>,
+  sourceId: string,
+  followed: readonly { graphic: string; fieldId: string; path: string }[],
+  fits: (graphic: string, fieldId: string, text: string) => boolean,
+): { missing: string[]; of: number } {
+  const from = `${sourcePrefix(sourceId, 'sheet')}.`;
+  const leaf = (path: string) => path.slice(from.length);
+  const gives = ({ graphic, fieldId, path }: (typeof followed)[number]) =>
+    Object.prototype.hasOwnProperty.call(content.leaves, leaf(path)) && fits(graphic, fieldId, content.leaves[leaf(path)]);
+  const missing = new Set(followed.filter((f) => !gives(f)).map((f) => leaf(f.path).replace(/^values\./, '')));
+  return { missing: [...missing], of: new Set(followed.map((f) => f.path)).size };
+}
+
 /**
  * What one read writes: the connected paths whose text differs from what this reader last
  * wrote, as one merge patch, and the snapshot to diff the next read against.

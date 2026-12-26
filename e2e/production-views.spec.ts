@@ -281,6 +281,36 @@ test('Fill more graphics connects the ones a sheet names, and one on air only wh
   await expect(data.getByTestId('data-fill-more')).toHaveCount(0);
   await expect(air).toContainText('Ann Lee');
 
+  // Next week's copy of the workbook takes the place of this one for every graphic at once. A tab
+  // without the values, and one that lacks some, change nothing.
+  const another = data.getByTestId('data-another');
+  const users = 'fills Hairline (2 of 2 values), Guest (2 of 2 values) and Expert (2 of 2 values)';
+  const tab = (gid: string, body: string) =>
+    page.context().route(new RegExp(`/1NoaCGStubSheet1111111111/export.*gid=${gid}`), (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body }));
+  await tab('1', 'Start here\nMake a copy of this sheet\n');
+  await tab('2', 'Name,Value\nName,Bo Ek\n');
+  await tab('3', 'Name,Value\nName,Bo Ek\nTitle,Host\nPlayer 1: name,Bo\nPlayer 1: club,"Home\nAway"\nPlayer 2: name,Cy\nPlayer 2: club,HIFK\nPlayer 3: name,Di\nPlayer 3: club,TPS\n');
+  await data.getByTestId('data-another-sheet').click();
+  const link = (gid: string) => another.getByTestId('data-another-link').fill(`https://docs.google.com/spreadsheets/d/1NoaCGStubSheet1111111111/edit#gid=${gid}`);
+  const use = another.getByTestId('data-another-use');
+  await link('1');
+  await use.click();
+  await expect(another.getByTestId('data-another-note')).toContainText('This tab has none of the values');
+  await link('2');
+  await use.click();
+  await expect(another.getByTestId('data-another-note')).toContainText('no usable value for Title');
+  await expect(air).toContainText('Ann Lee');
+  await link('3');
+  await use.click();
+  await expect(another.getByTestId('data-another-air')).toHaveText('On air and changes at once: Expert.');
+  await expect(air).toContainText('Ann Lee');
+  await use.click();
+  await expect(another).toHaveCount(0);
+  await expect(air).toContainText('Bo Ek', { timeout: 10_000 });
+  await expect(air).not.toContainText('Ann Lee');
+  await expect(data.getByTestId('data-source-users')).toHaveText(users);
+  await settleDurableWrites(data);
+
   // A graphic whose titles name rows and columns shows its values as that table. A value of two lines
   // is only read there: a one-line box would join them, and send that on air at the next edit.
   await page.evaluate(async (showId) => {

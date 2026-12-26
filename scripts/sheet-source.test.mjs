@@ -25,6 +25,7 @@ const {
   fieldValue,
   initialStatus,
   latestWriter,
+  missingFrom,
   missedStatus,
   pathValue,
   connectedFields,
@@ -1491,4 +1492,17 @@ test('a board of names and figures reads a table, and still the keyed values it 
     const failed = withoutErrors(parseDelimited(csv, ','), 'sheet');
     assert.deepEqual(sheetContent('schedule', failed.rows, failed.noValue).leaves, { lines }, csv);
   }
+});
+
+test('another sheet in place of one: what it cannot give is named, counted by value and not by field', () => {
+  const followed = [
+    { graphic: 'Card', fieldId: 'f0', path: 'sheet.a.values.Home' },
+    { graphic: 'Board', fieldId: 'f3', path: 'sheet.a.values.Home' },
+    { graphic: 'Board', fieldId: 'f4', path: 'sheet.a.values.Score' },
+  ];
+  const fits = (graphic, fieldId, text) => fieldId !== 'f4' || Number.isFinite(Number(text));
+  const missing = (csv) => missingFrom(sheetContent('values', parseDelimited(csv, ',')), 'a', followed, fits);
+  assert.deepEqual(missing('Name,Value\nHome,Ann\nScore,2\n'), { missing: [], of: 2 });
+  assert.deepEqual(missing('Name,Value\nHome,\nScore,two\n'), { missing: ['Score'], of: 2 }, 'an empty value is a value; text in a number is none');
+  assert.deepEqual(missing('Start here\nCopy this sheet\n'), { missing: ['Home', 'Score'], of: 2 });
 });

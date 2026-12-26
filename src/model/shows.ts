@@ -23,6 +23,7 @@ import {
   type SelectionWrite,
   sourceInUse,
   sourcePaths,
+  sourcePrefix,
   withBindings,
   type BindingEntry,
   type CollectionRecipe,
@@ -3518,6 +3519,28 @@ export function setShowSourcePaused(showId: string, sourceId: string, paused: bo
     else delete next.paused;
     return next;
   });
+}
+
+/**
+ * ANOTHER SHEET IN PLACE OF ONE: every field that followed a value of `sourceId` follows the value of
+ * the same name in `next`, in one write. `next` has an id of its own, so a page or the server still
+ * reading the old Sheet finds its source gone and cannot write the old values back.
+ */
+export function replaceShowSheet(showId: string, sourceId: string, next: SheetShowSource): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const at = show.sources?.findIndex((s) => s.id === sourceId) ?? -1;
+    if (at < 0 || show.sources![at].kind !== 'sheet') return 'This source is no longer connected.';
+    const from = `${sourcePrefix(sourceId, 'sheet')}.`;
+    const to = `${sourcePrefix(next.id, 'sheet')}.`;
+    show.sources = show.sources!.map((s, i) => (i === at ? next : s));
+    show.bindings = Object.fromEntries(
+      Object.entries(show.bindings ?? {}).map(([graphic, fields]) => [
+        graphic,
+        Object.fromEntries(Object.entries(fields).map(([field, path]) => [field, path.startsWith(from) ? to + path.slice(from.length) : path])),
+      ]),
+    );
+    return true;
+  }, true);
 }
 
 /** Rename a source for the operator. Its id, and so every connection, stays. */

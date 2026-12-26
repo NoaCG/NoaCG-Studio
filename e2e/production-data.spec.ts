@@ -1908,7 +1908,22 @@ test('a Sheet that needs a look stays open on its review, and Another system sta
   await review.getByTestId('cue-connect-link').fill(SHEET_LINK.replace('gid=0', 'gid=7'));
   await review.getByTestId('cue-connect-go').click();
   await expect(review.getByTestId('cue-connect-held')).toBeVisible();
+  await expect(review.getByTestId('cue-connect-wrong-tab')).toBeVisible();
+  await expect(review.getByTestId('cue-connect-confirm')).toBeDisabled();
   expect((await storedBindings(page, showId)).bindings).toEqual(bindings);
+
+  // Change… to a copy of the sheet: the fields keep the first one until one press moves them all,
+  // and Connect waits for that rather than closing with nothing changed.
+  tab.csv = 'Name,Value\nName,Bo Ek\nTitle,Host\n';
+  await review.getByTestId('cue-connect-link').fill(SHEET_LINK.replace('gid=0', 'gid=9'));
+  await review.getByTestId('cue-connect-read').click();
+  await expect(review.getByTestId('cue-connect-elsewhere')).toBeVisible();
+  await expect(review.getByTestId('cue-connect-wrong-tab')).toHaveCount(0);
+  await expect(review.getByTestId('cue-connect-confirm')).toBeDisabled();
+  await review.getByTestId('cue-connect-replace-all').click();
+  await expect(review.getByTestId('cue-connect-elsewhere')).toHaveCount(0);
+  await expect(review.getByTestId('cue-connect-confirm')).toBeEnabled();
+  expect((await storedBindings(page, showId)).bindings, 'nothing is written before Connect').toEqual(bindings);
 
   // A Connect still reading when the operator picks existing content instead: the pick is a
   // review of its own, so the earlier press never links it.

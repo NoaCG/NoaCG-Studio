@@ -388,6 +388,11 @@ function CueConnectReview({
   const removed = users.filter((g) => !show.graphics.some((x) => x.name === g));
   // A link that names no tab reads the first tab, which the operator confirms before connecting.
   const noTab = Boolean(read && 'link' in read && read.link.gid === null);
+  // Fields that follow something else while this read offers them a value: each keeps what it follows
+  // until the operator says otherwise, here for all of them at once.
+  const elsewhere = mapping.filter((r) => r.status !== 'refused' && r.current !== null && r.path !== null && r.current !== r.path && chosen(r) === r.current);
+  // A new tab whose review would connect nothing: Connect there closed the review and changed nothing.
+  const nothing = Boolean(content) && !reuse && entries.length === 0;
 
   // The preview monitor shows the reviewed mapping on the real graphic while the review is open,
   // and nothing of it once the review closes, fails to read, or leaves with its graphic.
@@ -1005,6 +1010,11 @@ function CueConnectReview({
       )}
       {reviewing && (
         <>
+          {content && read && 'link' in read && matched === 0 && !mapping.some((r) => r.candidates.length > 0) && (
+            <p className="status-warn" data-testid="cue-connect-wrong-tab">
+              Nothing in this tab has the name of a field here. In the Sheet, open the tab with the values and copy its address.
+            </p>
+          )}
           {content && noTab && (
             <label className="hint" data-testid="cue-connect-first-tab">
               <input type="checkbox" checked={firstTab} onChange={(e) => setFirstTab(e.target.checked)} /> The link names no tab,
@@ -1186,6 +1196,14 @@ function CueConnectReview({
               })}
             </tbody>
           </table>
+          {elsewhere.length > 0 && (
+            <p className="hint" data-testid="cue-connect-elsewhere">
+              {elsewhere.length === 1 ? '1 field follows' : `${elsewhere.length} fields follow`} something else and {elsewhere.length === 1 ? 'keeps' : 'keep'} it.{' '}
+              <button type="button" onClick={() => setChoices((c) => ({ ...c, ...Object.fromEntries(elsewhere.map((r) => [r.fieldId, r.path])) }))} data-testid="cue-connect-replace-all">
+                Follow this instead
+              </button>
+            </p>
+          )}
           <p className="hint" data-testid="cue-connect-summary">
             {matched} connected · {attention} need{attention === 1 ? 's' : ''} attention · Used by {usedBy} cue{usedBy === 1 ? '' : 's'}
             {removed.length > 0 && <span className="status-warn" data-testid="cue-connect-removed"> · {removed.join(', ')} no longer in this production</span>}
@@ -1203,7 +1221,7 @@ function CueConnectReview({
             </button>
           )}
           <div className="row">
-            <button type="button" className="primary" disabled={(noTab && !firstTab) || saving || reading} onClick={() => void confirm()} data-testid="cue-connect-confirm">
+            <button type="button" className="primary" disabled={(noTab && !firstTab) || nothing || saving || reading} onClick={() => void confirm()} data-testid="cue-connect-confirm">
               {api ? 'Connect to another system' : 'Connect'}
             </button>
             {/* Fill copies what the read gives into this cue and connects nothing: the cue keeps
