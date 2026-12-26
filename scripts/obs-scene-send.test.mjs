@@ -1,4 +1,4 @@
-// guards: src/control/obsSceneSend.ts, src/control/controlSend.ts, src/control/playoutLink.ts, src/model/controlCue.ts
+// guards: src/control/obsSceneSend.ts, src/control/obsSceneLook.ts, src/control/controlSend.ts, src/control/playoutLink.ts, src/model/controlCue.ts
 //
 // AN OBS SCENE CUE'S TAKE (docs/work-specs/obs-scene-cues/spec.md), run in Node: what one press sends and
 // why it would not, what the row warns of before, a cue of a later version, and the page's call to the
@@ -10,6 +10,8 @@ import './lib/tsResolve.mjs';
 
 const { controlBlocker, controlDetails, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
 const { obsSceneTake, obsSceneWarning } = await import('../src/control/obsSceneSend.ts');
+const { watchObsScenes } = await import('../src/control/obsSceneLook.ts');
+const { storePart } = await import('../src/control/storePart.ts');
 const { controlFrozen, controlKeep, controlReadOnly, emptyObsSceneControl, oscOutMessage, readControl } = await import('../src/model/controlCue.ts');
 const { throughMisfit } = await import('../src/model/showFolders.ts');
 const { togetherPlan } = await import('../src/control/serverPlayout.ts');
@@ -99,4 +101,44 @@ test('the page calls the Bridge once per press, and an unpaired browser or an ol
   fake = fakeBridge(() => assert.fail('an old Bridge is sent nothing'), ['osc', 'companion']);
   assert.match((await changeObsScene(paired, request)).detail, /too old to send OBS scene change cues/);
   assert.match((await readObsScenes(paired)).detail, /too old/);
+});
+
+test('the page looks at OBS every three seconds while it is visible, one question at a time, until stopped', async () => {
+  const look = storePart(null);
+  const timers = new Set();
+  const visible = new Set();
+  let hidden = false;
+  let answers = [];
+  let asked = 0;
+  const has = (program) => ({ found: { program, scenes: ['Camera 1'], transitions: [] } });
+  const watch = watchObsScenes(look, {
+    every: (ms, run) => (assert.equal(ms, 3000), timers.add(run), () => timers.delete(run)),
+    onVisible: (run) => (visible.add(run), () => visible.delete(run)),
+    hidden: () => hidden,
+    read: () => new Promise((r) => (asked++, answers.push(r))),
+  });
+  const tick = () => { for (const run of timers) run(); };
+  const answer = async (value) => { answers.shift()(value); await new Promise((r) => setImmediate(r)); };
+  assert.equal(asked, 1, 'at once');
+  tick();
+  watch.again();
+  assert.equal(asked, 1, 'not again while a question is out');
+  await answer(has('Camera 1'));
+  const first = look.get();
+  assert.deepEqual(first, has('Camera 1'));
+  tick();
+  await answer(has('Camera 1'));
+  assert.equal(look.get(), first, 'the same answer changes nothing');
+  hidden = true;
+  tick();
+  assert.equal(asked, 2, 'a hidden page asks nothing');
+  hidden = false;
+  for (const run of visible) run();
+  assert.equal(asked, 3, 'and asks at once when it is seen again');
+  watch.stop();
+  await answer(has('Late'));
+  assert.equal(look.get(), null, 'an answer after the stop is dropped');
+  assert.deepEqual([timers.size, visible.size], [0, 0]);
+  watch.again();
+  assert.equal(asked, 3);
 });

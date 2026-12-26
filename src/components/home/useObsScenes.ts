@@ -1,42 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { ShowCue } from '../../model/shows';
 import { bridgePaired, readObsScenes, type PlayoutSettings } from '../../control/playoutLink';
+import type { PlayoutSession } from '../../control/playoutSession';
+import { watchObsScenes, type ObsSceneLookIo } from '../../control/obsSceneLook';
 import { obsSceneControlOf, type ObsScenesLook } from '../../control/obsSceneSend';
+import { useStorePart } from './useStorePart';
 
-/** How long the page waits between two looks at OBS. */
-const LOOK_EVERY_MS = 3000;
-
-/** The scenes and transitions in OBS, asked again every three seconds while the page is visible
- *  (docs/work-specs/obs-scene-cues/spec.md D6), and `again` to ask at once. A rundown without OBS scene
- *  cues, or a browser with no paired Bridge, asks nothing. */
-export function useObsScenes(cues: readonly ShowCue[], settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): { look: ObsScenesLook; again: () => void } {
-  const [look, setLook] = useState<ObsScenesLook>(null);
-  const [asked, setAsked] = useState(0);
+/** The scenes and transitions in OBS (control/obsSceneLook.ts), and `again` to ask at once. A rundown
+ *  without OBS scene changes, or a browser with no paired Bridge, asks nothing. */
+export function useObsScenes(session: PlayoutSession, cues: readonly ShowCue[], settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, io: Omit<ObsSceneLookIo, 'read'>): { look: ObsScenesLook; again: () => void } {
+  const look = useStorePart(session.obsLook);
+  const watch = useRef<ReturnType<typeof watchObsScenes> | null>(null);
   const { agentUrl, agentToken } = settings;
   const asks = cues.some((c) => !!obsSceneControlOf(c)) && bridgePaired({ agentUrl, agentToken });
   useEffect(() => {
     if (!asks) return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const ask = async () => {
-      clearTimeout(timer);
-      if (document.visibilityState === 'hidden') return;
-      const found = await readObsScenes({ agentUrl, agentToken });
-      if (!live) return;
-      setLook((before) => (JSON.stringify(before) === JSON.stringify(found) ? before : found));
-      clearTimeout(timer);
-      timer = setTimeout(() => void ask(), LOOK_EVERY_MS);
-    };
-    const back = () => {
-      if (document.visibilityState === 'visible') void ask();
-    };
-    document.addEventListener('visibilitychange', back);
-    void ask();
+    const started = watchObsScenes(session.obsLook, { ...io, read: () => readObsScenes({ agentUrl, agentToken }) });
+    watch.current = started;
     return () => {
-      live = false;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', back);
+      started.stop();
+      watch.current = null;
     };
-  }, [asks, agentUrl, agentToken, asked]);
-  return { look: asks ? look : null, again: useCallback(() => setAsked((n) => n + 1), []) };
+  }, [session, asks, agentUrl, agentToken, io]);
+  return { look, again: useCallback(() => watch.current?.again(), []) };
 }
