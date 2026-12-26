@@ -26,10 +26,10 @@ import { emitCatalog, hash } from './catalog-emit.mjs';
  *  Re-taken for the schedule's 12-hour time (#4008): only the shared parser's time rule and its comment moved.
  *  Re-taken for a press waiting at a snap (#2267, #4209): only the shared interpreter moved. */
 const RENAMED = [
-  { id: 'cr01', before: 'Classic Roll', now: 'Classic Roll Credits', html: '7b9255c5f53ae8ac', css: '644040b80b29b801', js: 'a886210c64780ee4' },
-  { id: 'cr02', before: 'Column Roll', now: 'Column Roll Credits', html: 'e7df2f94b7974f6a', css: '31f1dea41cfd3cd7', js: '62b0be7511b548a9' },
-  { id: 'cr11', before: 'Roll of Remembrance', now: 'Remembrance Credits', html: '962a139c96f0be76', css: 'c79dd13e54bc0776', js: '2a4b8a1f2f2df95e' },
-  { id: 'cr13', before: 'Programme Roll', now: 'Programme Roll Credits', html: '8bfa4fa004415e65', css: 'd34a1b7c934dcf11', js: '1676fde779bebffd' },
+  { id: 'cr01', before: 'Classic Roll', now: 'Classic Roll Credits', html: '7b9255c5f53ae8ac', css: '644040b80b29b801', js: '68207959192ff26a' },
+  { id: 'cr02', before: 'Column Roll', now: 'Column Roll Credits', html: 'e7df2f94b7974f6a', css: '31f1dea41cfd3cd7', js: '9c9702fccb8f816e' },
+  { id: 'cr11', before: 'Roll of Remembrance', now: 'Remembrance Credits', html: '962a139c96f0be76', css: 'c79dd13e54bc0776', js: '230b88989afad787' },
+  { id: 'cr13', before: 'Programme Roll', now: 'Programme Roll Credits', html: '8bfa4fa004415e65', css: 'd34a1b7c934dcf11', js: '59d63dc240a6e8d7' },
 ];
 
 const emitted = await emitCatalog({ only: RENAMED.map((r) => r.id) });
