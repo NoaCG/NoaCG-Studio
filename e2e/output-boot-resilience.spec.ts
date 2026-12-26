@@ -5,7 +5,7 @@
 // module, hostedControl and supabase-js; only the backend is stood in for. The offline suite has
 // no backend, so the build config is swapped for one naming a host that exists only inside this
 // spec, and that host's RPCs are answered here.
-// covers: output.html, src/output/main.ts, src/backend/supabase.ts, src/control/hostedControl.ts
+// covers: src/output/main.ts, src/backend/supabase.ts, src/control/hostedControl.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
