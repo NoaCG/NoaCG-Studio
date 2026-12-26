@@ -1658,6 +1658,7 @@ function graphicDataSheet(template) {
   const follows = shape === "values" ? match(template, rows).mapping.flatMap((m) => m.path ? [{ field: m.fieldId, label: m.label, leaf: m.path.slice(PREFIX.length) }] : []) : listLeaves(shape, graphic).flatMap((l) => l.field && fields.some((d) => d.key === l.field) ? [{ field: l.field, label: label(l.field), leaf: l.leaf }] : []);
   return { shape, rows, follows, left: fields.filter((d) => !follows.some((f) => f.field === d.key)).map((d) => d.label) };
 }
+var graphicDataSheetFile = (template) => xlsxFile(graphicDataSheet(template).rows);
 var isLink = (from) => typeof from === "string";
 async function checkGraphicSheet(template, from, tab) {
   let rows;
@@ -1831,6 +1832,7 @@ export {
   fileFormatOf,
   fillList,
   graphicDataSheet,
+  graphicDataSheetFile,
   graphicListFormat,
   parseCsvFile,
   parseJsonTable,

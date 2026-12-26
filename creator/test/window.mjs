@@ -600,6 +600,14 @@ try {
   await window.waitForSelector('#state.good:has-text("Done")');
   await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone: Strap")');
   await see('3c undone');
+  // Stopped before there was a graphic to name: then what was asked for is the name.
+  await say('Begin a weather map of Finland with the temperatures of ten cities, and wait');
+  await until(async () => fs.existsSync(path.join(project, 'weather-map', 'assets', 'outline.svg')), true);
+  await window.click('#stop');
+  await until(() => window.isEnabled('#undo'), true);
+  await window.click('#undo');
+  await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone: “Begin a weather map of Finland with the temperatures of ten…”")');
+  await see('3d undone early');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');
   // Each small picture shows something, and there is one for each graphic.
@@ -759,6 +767,16 @@ try {
   await until(() => window.locator('#strip .broken').count(), 0);
   assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);
+  // Auto stays the person's choice, and an agent that has none here shows Ask.
+  await app.evaluate(() => { process.env.STAND_IN = 'no-review'; });
+  await window.evaluate(() => window.creator.do('auto', true));
+  await until(() => window.getAttribute('#auto', 'aria-checked'), 'true');
+  await window.evaluate(() => window.creator.do('fresh'));
+  await say('Hello');
+  await until(() => window.getAttribute('#auto', 'aria-checked'), 'false');
+  assert.deepEqual([await window.getAttribute('#ask', 'aria-checked'), await window.isDisabled('#auto'), (await view()).auto], ['true', true, true]);
+  assert.match(await window.innerText('#rules'), /Stand-in has no Auto here, so it asks/);
+  await see('7 no auto');
   await app.close();
   app = null;
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });

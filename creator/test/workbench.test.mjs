@@ -603,6 +603,16 @@ test('who is signed in is told by the program, by an answer, or not at all', asy
   assert.equal(await known(), true);
 });
 
+test('nobody is asked to sign in while the program is still telling it', async () => {
+  const answer = Promise.withResolvers();
+  await open({ signedIn: () => answer.promise });
+  const one = async () => (await bench.view()).agents[0];
+  assert.deepEqual([(await one()).signedIn, (await one()).asking], [null, true]);
+  answer.resolve(null);
+  await until(async () => !(await one()).asking);
+  assert.equal((await one()).signedIn, null);
+});
+
 test('an agent without its auto mode here says so in every project, also after a restart', async () => {
   let version = '1';
   let modes = 'no-review';

@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { checkGraphicSheet, FILE_MAX_BYTES, fileFormatOf, fillList, graphicDataSheet, graphicListFormat, parseCsvFile, parseJsonTable, parseSheetLink, parseXlsx, readGraphicSheet, readSheet, serializeCsv, SHEET_TIMEOUT_MS, xlsxFile } from './shared/studio.mjs';
+import { checkGraphicSheet, FILE_MAX_BYTES, fileFormatOf, fillList, graphicDataSheet, graphicDataSheetFile, graphicListFormat, parseCsvFile, parseJsonTable, parseSheetLink, parseXlsx, readGraphicSheet, readSheet, serializeCsv, SHEET_TIMEOUT_MS, xlsxFile } from './shared/studio.mjs';
 import { fieldsOf } from './handedit.mjs';
 
 const norm = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -87,6 +87,9 @@ export const manyValues = (about) => Boolean(graphicListFormat(about)) || about.
 
 /** The rows of the spreadsheet, with the values that the graphic has now. */
 export const valueRows = (about) => graphicDataSheet(templateOf(about)).rows;
+
+/** The same as an Excel file, in which the cells of number fields are numbers and all others text. */
+export const valueFile = (about) => graphicDataSheetFile(templateOf(about));
 
 /** Whether a table is such a spreadsheet, of whichever graphic. */
 export const isValueSheet = ([[first]]) => /^NoaCG (table|values)$/i.test(String(first).trim());

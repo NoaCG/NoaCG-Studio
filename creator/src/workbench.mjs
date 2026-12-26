@@ -39,6 +39,8 @@ export class Workbench {
   #door = Promise.resolve();
   /** By agent: whether its subscription is signed in, or null when that is not known. */
   #signedIn = {};
+  /** The agents that are being asked now for the first time whether they are signed in. */
+  #asking = new Set();
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
   /** `auto`: agents review their own steps. `keys`: the agents that may use the person's own paid key.
@@ -88,7 +90,7 @@ export class Workbench {
         const autoMissing = this.#choices.auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
         const key = Boolean(this.#choices.keys[one.id]) && (one.hasKey || signedIn === 'key');
-        return { ...one, needs: this.#about(one.id).needs, signedIn, key, autoMissing, ...rules(this.#about(one.id), this.#choices.auto && !autoMissing) };
+        return { ...one, needs: this.#about(one.id).needs, signedIn, asking: signedIn === null && this.#asking.has(one.id), key, autoMissing, ...rules(this.#about(one.id), this.#choices.auto && !autoMissing) };
       }),
       agent: this.#agent,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
@@ -136,7 +138,10 @@ export class Workbench {
     this.#choices = await fs.readFile(this.#choicesFile, 'utf8').then((text) => ({ ...this.#choices, ...JSON.parse(text) })).catch(() => this.#choices);
     this.#agents = await Promise.all(this.agents.map(async (agent) => {
       const { problem, help, version, file = null, note = null, hasKey = false, part = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
-      if (!problem) void this.#askSignedIn(agent, file);
+      if (!problem) {
+        this.#asking.add(agent.id);
+        void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
+      }
       return { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part };
     }));
     // A list from an earlier build does not say what each model is for, so it is asked for again.

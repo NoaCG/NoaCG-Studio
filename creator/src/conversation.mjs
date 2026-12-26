@@ -37,7 +37,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Everything is set up. Do not run setup, "doctor", "whoami", "login" or "profile", whatever the docs say. When the person asks for one, answer only that this window does not need it.
 - The person tries a graphic with the buttons under its picture: Play, Stop, Update and Next. Call them that.
 - The person can save a graphic as a picture, with "Picture (PNG)" in "Add to Studio" under "Other ways". Tell them that when they ask for one.
-- When a detail is missing, choose what fits the show and say what you chose. Ask only when a wrong guess would waste the work.
+- When a detail is missing, choose what fits the show and say what you chose. When you would recommend an answer yourself, do that instead of asking. Ask only when a wrong guess would waste the work. Put such questions in one message, and make the graphic after the answer to them, whatever is still open. Only when the person wants to be asked, ask more.
 - Make every graphic at 1920 by 1080, and do not ask about it: on air it scales itself to 720p, 4K and any other size of that shape. Another shape, such as upright video for phones, needs a layout of its own: make it as a second graphic when it is asked for. Upright is 1080 by 1920: give that to "scaffold" as its "resolution". Keep the look of the first one, but lay it out anew for a phone that is held upright: larger type, and nothing important at the very top, at the very bottom or at the right edge, where the apps put their own buttons. Say "upright" in its title.
 - When the person asks for several versions to choose from: ${HOW}
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
@@ -515,12 +515,15 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
   /** What the agent cannot know by itself. */
   async #news(agent, first) {
     const known = this.sessions[agent.id];
+    const last = this.entries.findLast((entry) => entry.type === 'done');
     if (!known) return [FIRST, agent.advice, first].filter(Boolean).join('\n');
     const files = await this.history.since(known.tree);
     const own = files?.filter(isSource);
     if (own?.length === 0) return null;
     const which = own && own.length <= 20 ? `: ${own.join(', ')}` : '';
-    if (this.entries.findLast((entry) => entry.type === 'done')?.end === 'interrupted') return `From Creator, not from the person: this window was closed in the middle of your last answer. What you had changed by then is kept${which}. Look at the files before you go on.`;
+    // Without this an agent took the half of a graphic that was gone for one it had never begun.
+    if (last?.end === 'stopped' && this.history.isUndone(last.kept)) return `From Creator, not from the person: the person stopped your last answer in the middle and then took back everything you had made in it${which}. Look at the files before you go on, and begin it again only when the person asks for it.`;
+    if (last?.end === 'interrupted') return `From Creator, not from the person: this window was closed in the middle of your last answer. What you had changed by then is kept${which}. Look at the files before you go on.`;
     return `From Creator, not from the person: since your last message files were changed or changes were undone${which}. Read them again before you change anything, and keep those changes.`;
   }
 

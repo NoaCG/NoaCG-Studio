@@ -118,6 +118,11 @@ export class History {
     return this.#steps.map(({ label, by, at, changes }, i) => ({ label, by, at, ...changes, now: i === this.#at }));
   }
 
+  /** Whether the step of this time was taken back. One too old to be kept was not. */
+  isUndone(at) {
+    return at >= this.#steps[0]?.at && !this.#steps.slice(0, this.#at + 1).some((step) => step.at === at);
+  }
+
   /** A name for the project as the newest look found it, for `since`. */
   get now() { return this.#steps[this.#at].tree; }
 

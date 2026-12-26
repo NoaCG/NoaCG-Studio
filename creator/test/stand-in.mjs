@@ -289,6 +289,10 @@ async function answer(sessionId, prompt) {
   } else if (/^Touch the lower third/.test(text)) {
     await edit(sessionId, 'lower-third/strap.html', `${fs.readFileSync(path.join(project, 'lower-third', 'strap.html'), 'utf8')}\n<!-- touched -->\n`);
     if (text.includes('and wait')) return new Promise((resolve) => { stop = () => resolve('cancelled'); });
+  } else if (/^Begin a weather map/.test(text)) {
+    // A picture for a graphic that is not there yet.
+    await edit(sessionId, 'weather-map/assets/outline.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    return new Promise((resolve) => { stop = () => resolve('cancelled'); });
   } else if (/^Leave a helper/.test(text)) {
     // A program of the agent's own that goes on when the agent itself is gone.
     const helper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });

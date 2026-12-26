@@ -597,3 +597,8 @@ Three versions and upright video worked. The repairs after it:
 - **Installing.** One Setup file for Windows, without administrator rights and without a signature, so Windows warns about it.
   Anthropic's own part for Claude Code does not come with Creator: "Get it" in the list of agents fetches the fixed
   version, about 1 MB. Codex and Antigravity need nothing more. The start tells when there is a newer version.
+- **The same test on Windows, 26 December.** An agent asked a second question instead of making the bracket: it now asks
+  in one message and makes the graphic after the answer. Numbers typed into the Excel file got warning marks: the cells of
+  number fields are numbers now, and a score is such a field. What was stopped before it had a graphic is named by the
+  person's own words after Undo, and the agent hears that its work was taken back. An agent without Auto shows "Ask
+  permission" as chosen. "Sign in" waits until the agent's program has told whether the person is signed in.

@@ -577,6 +577,19 @@ test('what a stopped agent still writes belongs to its own step', async () => {
   assert.equal(last(conversation, 'noticed').late, true);
 });
 
+test('an agent that was stopped hears whether its work was taken back', async () => {
+  const conversation = await talk();
+  const sent = conversation.send(agent, 'Write after the stop');
+  await until(() => conversation.state === 'working');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await conversation.stop();
+  await sent;
+  await conversation.history.undo();
+  assert.equal(conversation.history.isUndone(last(conversation, 'done').kept), true);
+  await conversation.send(agent, 'Hello');
+  assert.match(JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).at(-2), /stopped your last answer in the middle and then took back everything/);
+});
+
 test('a copy of a graphic in the top folder hides nothing', () => {
   const put = (name) => { fs.mkdirSync(path.join(project, name, 'css'), { recursive: true }); fs.writeFileSync(path.join(project, name, `${path.basename(name)}.html`), 'x'); };
   put('strap');

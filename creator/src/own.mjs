@@ -11,7 +11,7 @@ import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTabl
 import { folderName, SPREADSHEETS } from './projects.mjs';
 import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isValueSheet, manyValues, placeOf, readLinks, readTable, sheetLink, sheetValues, toCsv, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isValueSheet, manyValues, placeOf, readLinks, readTable, sheetLink, sheetValues, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -298,7 +298,7 @@ export class Own {
     const folder = this.#spreadsheets;
     if (source?.file && await fs.stat(source.file).catch(() => null)) return { file: source.file };
     if (source?.file && path.dirname(source.file) !== folder) throw new Error(`${path.basename(source.file)} is not where it was. Add it again.`);
-    const file = await this.#newFile(`${project.name} ${path.parse(name).name}`, await this.#rows(project, name));
+    const file = await this.#newFile(`${project.name} ${path.parse(name).name}`, await xlsxFile(await this.#rows(project, name)));
     this.#here(project);
     await this.#from(name, { file }, source?.label ?? name);
     this.bench.say('Change the spreadsheet and save it. Then press Refresh here.');
@@ -308,8 +308,7 @@ export class Own {
   get #spreadsheets() { return path.join(this.bench.projects.documents, SPREADSHEETS); }
 
   /** A spreadsheet of the person's own. It never takes the place of another one. */
-  async #newFile(title, rows) {
-    const bytes = await xlsxFile(rows);
+  async #newFile(title, bytes) {
     await fs.mkdir(this.#spreadsheets, { recursive: true });
     for (let n = 1; ; n += 1) {
       const at = path.join(this.#spreadsheets, `${folderName(title)}${n === 1 ? '' : ` ${n}`}.xlsx`);
@@ -339,7 +338,7 @@ export class Own {
     }
     const { folder, entry } = this.bench.graphic(graphic);
     const { title } = this.bench.graphics.find((one) => one.name === graphic);
-    const file = await this.#newFile(`${project.name} ${title}`, valueRows(await graphicAbout(folder, entry)));
+    const file = await this.#newFile(`${project.name} ${title}`, await valueFile(await graphicAbout(folder, entry)));
     this.#here(project);
     await this.#keepSheet(graphic, { file, label: path.basename(file) });
     this.bench.say('Fill in the spreadsheet and save it. Then press Refresh here.');
