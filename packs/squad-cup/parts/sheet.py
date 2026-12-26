@@ -66,9 +66,12 @@ def team(ref, column):
     return f'IF({ref}&""="","",IF({count(ref, NAMES)}=1,INDEX({column},SUMPRODUCT({same(NAMES, ref)}*(ROW({NAMES})-3)))&"",NA()))'
 
 
+CARDS_ = 'Teams!$N$1'   # in the margin of Teams: whether a card has red words
+
+
 def waits(field):
     """What the top of a tab says while its graphic waits."""
-    return f'=IF(ISERROR({field}),"This graphic waits. "&IF(ISERROR({NOW}),"Choose the match again, at the top of Match",IF(Schedule!$AA$2="","Look at the red words in Teams","Look at"&Schedule!$AA$2&" in Schedule")),"")'
+    return f'=IF(ISERROR({field}),"This graphic waits. "&IF(ISERROR({NOW}),"Choose the match again, at the top of Match","Look"&IF(Schedule!$AA$2="",""," at"&Schedule!$AA$2&" in Schedule")&IF(AND(Schedule!$AA$2<>"",{CARDS_}=""),"",IF(Schedule!$AA$2="",""," and")&" at the red words in Teams")),"")'
 
 
 def time_of(ref):
@@ -85,12 +88,15 @@ def whole(ref):
     return f'IF(ISNUMBER({ref}),AND({ref}>=0,{ref}=INT({ref}),{ref}<1000),FALSE)'
 
 
+SHOWN = {'Teams': 'I', 'Schedule': 'M', 'Match': 'O', 'Player': 'I'}   # the last column before the margin
+
+
 class Tab(workbook.Tab):
     ground, ink, dim, soft, mark, big, text = PAPER, INK, '566A60', '8FA197', 'FFC928', BIG, TEXT
 
     def __init__(self, wb, title, widths, rows, tall=24):
         super().__init__(wb, title, widths, rows, tall)
-        self.ws.print_area = f'A1:{self.last}{rows}'   # the margin stays off the paper
+        self.ws.print_area = f'A1:{SHOWN.get(title, self.last)}{rows}'   # the margin stays off the paper
 
     def cloud(self, ref, colour, only=''):
         """These cells in the colour a cell names."""
@@ -172,6 +178,7 @@ def build(filled):
         te.aside(f'M{h}', '=' + '&'.join(f'IF({c}{r + 1 + j}&""="","",{cell(f"{c}{r + 1 + j}")}&CHAR(10))' for j in range(5)))
         te.check(f'{c}{r + 7}', f'=IF(ISERROR(K{h}&M{h}),"Type the red name again",IF(K{h}="",IF(M{h}="","","Type the name of the team"),IF({count(f"K{h}", "$K$4:$K$11")}>1,"This name is here twice",IF(ISERROR(L{h}),"Choose a colour from the list",""))))')
         te.when(f'{c}{r}:{c}{r + 5}', f'ISERROR({c}{r})', 'C00000', WHITE)
+    te.aside('N1', f'=IF(SUMPRODUCT((B11:H11<>"")*1)+SUMPRODUCT((B21:H21<>"")*1)=0,"","x")')
     te.note('B23:H23', 'The cell under the five players is the colour. Leave it empty, and each team gets its own.')
 
     # ---- Schedule: the seven matches ----
@@ -243,7 +250,7 @@ def build(filled):
     mt.aside('P3', f'=IF(D3&""="","",IF({count("D3", f"Schedule!$B${S5}:$B${S11}")}=1,D3&"",NA()))')
     mt.put('E3:L3', '=IFERROR(IF(P3="","Choose the match",IF(NoaCG!$B$6="","To be decided",NoaCG!$B$6)&"  –  "&IF(NoaCG!$B$9="","To be decided",NoaCG!$B$9)),"…")', None, INK, 20, 'left', BIG)
     faults = '&'.join(f'IF($AC${b}="",""," {code}")' for code, b in BLOCK.items())
-    mt.check('B4:N4', f'=IF(ISERROR(P3),"Choose a match from the list, such as S1. ","")&IF({faults}="",IF(OR(ISERROR(P3),NOT(ISERROR(Schedule!$AC$4))),"","This graphic waits. Look at"&IF(Schedule!$AA$2=""," the red words in Teams",Schedule!$AA$2&" in Schedule")),"Red words to look at:"&{faults})')
+    mt.check('B4:N4', f'=IF(ISERROR(P3),"Choose a match from the list, such as S1. ","")&IF({faults}="",IF(OR(ISERROR(P3),NOT(ISERROR(Schedule!$AC$4))),"","This graphic waits. Look at"&IF(Schedule!$AA$2=""," the red words in Teams",Schedule!$AA$2&" in Schedule"&IF({CARDS_}="",""," and at the red words in Teams"))),"Red words to look at:"&{faults}&IF({CARDS_}="",""," and the red words in Teams"))')
     for i, c in enumerate(MAPS):
         mt.note(f'{c}5', i + 1, at='center')
     mt.note('M5', 'Finished', at='center')
@@ -277,13 +284,13 @@ def build(filled):
             hi, lo = f'MAX({p},{q})', f'MIN({p},{q})'
             won = f'OR(AND({hi}=13,{lo}<=11),AND({hi}>13,MOD({hi}-13,3)=0,{hi}-{lo}>=2,{hi}-{lo}<=4))'
             mt.aside(chk, f'=IF(NOT({started}),"",IF(AND({k}&""<>"",NOT({one_of(k, KINDS)})),"choose pick, ban or decider",IF(AND({y}&""<>"",NOT({side(y)})),"whose it is, is 1 or 2",IF(AND({w}&""<>"",NOT({side(w)})),"the winner is 1 or 2",'
-                          f'IF(AND({k}="ban",{p}&{q}&{w}<>""),"a ban has no rounds or winner",IF(AND({m}&""="",{k}&""<>"pick",{k}&""<>"decider"),"type the map",IF(({p}&""="")<>({q}&""=""),"type the rounds of both teams",IF({p}&""="","",IF(NOT(AND({whole(p)},{whole(q)})),"rounds are whole numbers",'
+                          f'IF(AND({k}="ban",{p}&{q}&{w}<>""),"a ban has no rounds or winner",IF(AND(TRIM({m}&"")="",{k}&""<>"pick",{k}&""<>"decider"),"type the map",IF(({p}&""="")<>({q}&""=""),"type the rounds of both teams",IF({p}&""="","",IF(NOT(AND({whole(p)},{whole(q)})),"rounds are whole numbers",'
                           f'IF(AND({w}&""="",{hi}>13,OR({lo}<12,{hi}>16+3*INT(({lo}-12)/3))),"no map ends like that. Correct it, or choose the winner",""))))))))))')
             mt.aside(won_, f'=IF({chk}<>"",NA(),IF({k}="ban","",IF({w}&""<>"",VALUE({w}),IF({p}&""="","",IF({won},IF({p}>{q},1,2),"")))))')
             mt.aside(run, f'=IF({chk}<>"",NA(),IF(AND({p}&""<>"",{won_}=""),1,0))')
             mt.aside(place, f'=IF({started},COUNT($O{b + 4}:{chr(ord(h) - 1)}{b + 4})+1,"")')
             rounds = lambda ref: f'IF({k}="ban","",{ref}&"")'
-            mt.aside(line, f'=IF({chk}<>"",NA(),IF({started},IF({m}&""="","Map "&{place},{cell(m)})&"|"&IF({k}&""="","pick",{k})&"|"&{y}&"|"&{rounds(p)}&"|"&{rounds(q)}&"|"&{won_}&CHAR(10),""))')
+            mt.aside(line, f'=IF({chk}<>"",NA(),IF({started},IF(TRIM({m}&"")="","Map "&{place},{cell(m)})&"|"&IF({k}&""="","pick",{k})&"|"&{y}&"|"&{rounds(p)}&"|"&{rounds(q)}&"|"&{won_}&CHAR(10),""))')
         mt.put(f'M{b}:M{end}', 'yes' if filled and code[0] == 'Q' else None, bg, size=20, face=BIG, **typed)
         mt.menu(f'M{b}', '"yes"', why='Choose yes, or leave it empty.')
         span = lambda n: f'P{b + n}:X{b + n}'
@@ -294,7 +301,12 @@ def build(filled):
         for i, h in reversed(list(enumerate(HID, 1))):
             first = f'IF({h}{b}<>"","Map {i}: "&{h}{b},{first})'
         fin, sides = f'M{b}&""', f'OR(IFERROR(Schedule!$N${s}="",FALSE),IFERROR(Schedule!$O${s}="",FALSE))'
-        mt.aside(f'AC{b}', f'=IF(SUMPRODUCT(({span(0)}<>"")*1)>0,{first},IF(AND({fin}<>"",{fin}<>"yes"),"Finished takes yes, or nothing",IF(AND(Y{b}+Z{b}+AA{b}>0,{sides}),"A team is missing. Type it in Schedule",'
+        # Somebody can still arrive, so the name is not to be typed: the match before has no yes yet.
+        empty = '"A team is missing. Type it in Schedule"'
+        for before, own in zip(FEEDS.get(code, ())[::-1], 'ON'):
+            there = '&'.join(f'Schedule!$N${ROW[x]}&Schedule!$O${ROW[x]}' for x in (before, *FEEDS.get(before, ())))
+            empty = f'IF(AND(IFERROR(Schedule!${own}${s}="",FALSE),NOT(IFERROR({there}="",FALSE))),"Waits for {before}: no yes under Finished",{empty})'
+        mt.aside(f'AC{b}', f'=IF(SUMPRODUCT(({span(0)}<>"")*1)>0,{first},IF(AND({fin}<>"",{fin}<>"yes"),"Finished takes yes, or nothing",IF(AND(Y{b}+Z{b}+AA{b}>0,{sides}),{empty},'
                              f'IF({fin}="","",IF(AA{b}>0,"Finished, but a map has no winner yet",IF(Y{b}=Z{b},"Finished, but no team has won more maps",""))))))')
         # Nothing to correct here: it waits for a team.
         held = f'IF(ISERROR(Schedule!$N${s}),"Waits for {FEEDS[code][0]}",IF(ISERROR(Schedule!$O${s}),"Waits for {FEEDS[code][1]}",""))' if code in FEEDS else '""'
@@ -464,7 +476,7 @@ def check():
     # A quarter-final opened again while the semi-final has maps: held. Before it has any, its place is empty.
     got, said = game(yes('Q1', None))
     expect('opened again', got, {**lists, **now}, usual)
-    assert said['Schedule!M9'] == 'Look at S1 in Match' and 'A team is missing' in said[f'Match!N{BLOCK["S1"] + 1}'], said
+    assert said['Schedule!M9'] == 'Look at S1 in Match' and said[f'Match!N{BLOCK["S1"] + 1}'] == 'Waits for Q1: no yes under Finished', said
     got, said = game(yes('Q3', None))
     assert line(got, 'S2') == 'S2|Semi-final||||Hill Street|Red|||' and not said, said
     # A typing mistake there: it says which match it waits for, not that a team is missing.

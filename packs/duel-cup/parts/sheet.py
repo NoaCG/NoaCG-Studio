@@ -33,7 +33,8 @@ PLACES = {k: [f'Bracket!${c}${r}:${c}${r + 1}' for code, (c, r) in TYPED.items()
 SIDES = {'Q': '$AD$6:$AE$13', 'S': '$AD$14:$AE$17', 'F': '$AD$18:$AE$19'}
 
 NAMES, LOOKS, TEAMS = 'Players!$C$5:$C$20', 'Players!$D$5:$D$20', 'Players!$E$5:$E$20'
-CODE_LIST, NOW, WAIT = f'Match!$B${M1}:$B${MN}', 'Match!$S$3', 'Match!$S$2'
+CODE_LIST, NOW = f'Match!$B${M1}:$B${MN}', 'Match!$S$3'
+KNOCKOUT, GROUPS, ON, SEATS = (f'Match!${ref}' for ref in ('S$1', 'T$1', 'T$2', 'T$3'))   # in the margin of Match: what each of them has to correct
 
 TITLES = ['Tidewater Reach', 'Cinder Shelf', 'Pale Orchard', 'Glass Meridian', 'Low Tide Station', 'Old Harrow', 'Kestrel Point']
 EXAMPLE = {
@@ -54,6 +55,11 @@ def count(name, *lists):
     return '(' + '+'.join(f'SUMPRODUCT({same(x, name)}*1)' for x in lists) + ')'
 
 
+def sure(ref):
+    """A name in Players that can go out: it stands there once, and is more than a space."""
+    return f'AND({count(ref, NAMES)}=1,TRIM({ref}&"")<>"")'
+
+
 def player(ref, column):
     """A column of Players for a name that stands there once, or an empty text."""
     return f'IF({ref}&""="","",IF({count(ref, NAMES)}=1,INDEX({column},SUMPRODUCT({same(NAMES, ref)}*(ROW({NAMES})-4)))&"",NA()))'
@@ -68,9 +74,13 @@ def whole(ref, most):
     return f'IF(ISNUMBER({ref}),AND({ref}>=0,{ref}=INT({ref}),{ref}<={most}),{ref}&""="")'
 
 
-def waits(field):
-    """What the top of a tab says while its graphic waits."""
-    return f'=IF(ISERROR({field}),"This graphic waits. "&IF({WAIT}<>"","Look in Match at"&{WAIT},IF(ISERROR({NOW}),"Choose the match again, at the top of Match","Look at the red words in Players")),"")'
+def waits(field, matches, follows=True):
+    """What the top of a tab says while its graphic waits: only the matches that feed it, and Players if there is anything."""
+    look = f'"Look"&IF({matches}="",""," in Match at"&{matches})&IF(AND({matches}<>"",{SEATS}=""),"",IF({matches}="",""," and")&" at the red words in Players")'
+    return f'=IF(ISERROR({field}),"This graphic waits. "&' + (f'IF(ISERROR({NOW}),"Choose the match again, at the top of Match",{look})' if follows else look) + ',"")'
+
+
+SHOWN = {'Players': 'I', 'Match': 'R', 'Groups': 'M'}   # the last column before the margin
 
 
 class Tab(workbook.Tab):
@@ -78,7 +88,7 @@ class Tab(workbook.Tab):
 
     def __init__(self, wb, title, widths, rows, tall=24):
         super().__init__(wb, title, widths, rows, tall)
-        self.ws.print_area = f'A1:{self.last}{rows}'   # the margin stays off the paper
+        self.ws.print_area = f'A1:{SHOWN.get(title, self.last)}{rows}'   # the margin stays off the paper
 
     def look(self, ref, race_, only=''):
         """These cells in the colour of the race a cell names."""
@@ -140,7 +150,7 @@ def build(filled):
     op.put('B6:D7', '=IFERROR(NoaCG!$B$3,"…")', PLATE, WHITE, 18)
     for (a, z), name, look in ((('E', 'F'), 4, 5), (('G', 'H'), 7, 8)):
         op.put(f'{a}6:{z}7', f'=IFERROR(IF(NoaCG!$B${name}="","To be decided",NoaCG!$B${name}),"…")', '3B3F73', WHITE, 20, face=BIG), op.look(f'{a}6:{z}7', f'NoaCG!$B${look}')
-    op.check('B9:H9', waits('NoaCG!$B$4'))
+    op.check('B9:H9', waits('NoaCG!$B$4', ON))
     op.note('B10:H10', 'The round and the players follow the match that is on, at the top of Match.')
 
     # ---- Players: four groups of four seats ----
@@ -163,12 +173,12 @@ def build(filled):
         total = lambda col: '+'.join(col(b, side) for b, side in mine)
         pl.aside(f'K{r}', '=' + total(lambda b, side: f'IF(Match!$AK${b}={side + 1},1,0)')), pl.aside(f'L{r}', '=' + total(lambda b, side: f'IF(Match!$AK${b}={2 - side},1,0)'))
         pl.aside(f'M{r}', '=' + total(lambda b, side: f'Match!${"AI AJ".split()[side]}${b}')), pl.aside(f'N{r}', '=' + total(lambda b, side: f'Match!${"AJ AI".split()[side]}${b}'))
-        pl.aside(f'O{r}', f'=IF(C{r}&""="","",IF({whole(f"F{r}", 99)},K{r}*100000000+(M{r}-N{r})*1000000+M{r}*10000-N(F{r})*100-ROW(),NA()))')
+        pl.aside(f'O{r}', f'=IF(C{r}&""="","",IF(AND({sure(f"C{r}")},{whole(f"F{r}", 99)}),K{r}*100000000+(M{r}-N{r})*1000000+M{r}*10000-N(F{r})*100-ROW(),NA()))')
         top = 5 + 4 * (i // 4)
         pl.aside(f'P{r}', f'=IF(O{r}="","",1+' + '+'.join(f'IF($O${x}="",0,IF($O${x}>O{r},1,0))' for x in range(top, top + 4)) + ')')
         pl.aside(f'Q{r}', f'=IF(P{r}="","","{g}|"&P{r}&"|"&{cell(f"C{r}")}&"|"&J{r}&"|"&K{r}&"|"&L{r}&"|"&M{r}&"|"&N{r}&"|"&IF(AND(P{r}<=Groups!$T$3,K{r}+L{r}>0),"through","")&CHAR(10))')
-        pl.when(f'C{r}:F{r}', f'ISERROR(C{r})', 'C00000', WHITE)
-        pl.check(f'H{r}', f'=IF(ISERROR(C{r}&E{r}),"Type the red cell again",IF(C{r}&""="",IF(D{r}&E{r}&F{r}="","","Type the name"),IF({count(f"C{r}", NAMES)}>1,"This name is here twice",IF(ISERROR(J{r}),"Choose a race from the list",IF({whole(f"F{r}", 99)},"","The tie order is a whole number, such as 1")))))')
+        pl.when(f'C{r}:F{r}', f'ISERROR($C{r}&$D{r}&$E{r}&$F{r})', 'C00000', WHITE)
+        pl.check(f'H{r}', f'=IF(ISERROR(C{r}&D{r}&E{r}&F{r}),"Type the red cell again",IF(C{r}&""="","",IF(TRIM(C{r}&"")="","Type the name, or empty the cell",IF({count(f"C{r}", NAMES)}>1,"This name is here twice",IF(ISERROR(J{r}),"Choose a race from the list",IF({whole(f"F{r}", 99)},"","The tie order is a whole number, such as 1"))))))')
     pl.menu('D5:D20', '"' + ','.join(RACES) + '"')
     pl.note('B21:F21', 'Without groups the letters mean nothing: use any seat.')
     pl.note('B22:F22', 'Tie order: only to split players who are level after a group. 1 stands above 2.')
@@ -178,14 +188,17 @@ def build(filled):
     mt.tall({1: 12, 2: 8, 3: 40, 4: 20, 5: 20})
     mt.put('B3:E3', 'MATCH ON NOW', None, WHITE, 24, 'right', BIG)
     mt.put('F3', said('On now'), CARD, size=24, face=BIG, **typed)
-    mt.menu('F3', CODE_LIST.replace('Match!', ''), why='Choose a match, such as S1 or A3.')
+    mt.menu('F3', '"' + ','.join(CODES) + '"', why='Choose a match, such as S1 or A3.')
     mt.aside('S3', f'=IF(F3&""="","",IF({count("F3", CODE_LIST)}=1,F3&"",NA()))')
     mt.put('G3:O3', '=IFERROR(IF(S3="","Choose the match",IF(NoaCG!$B$4="","To be decided",NoaCG!$B$4)&"  –  "&IF(NoaCG!$B$7="","To be decided",NoaCG!$B$7)),"…")', None, WHITE, 20, 'left', BIG)
-    # What to look at, with its row: the matches with a fault. In two halves, so no formula grows long.
-    for ref, codes in (('S1', CODES[:16]), ('T1', CODES[16:])):
+    # What to look at, with its row: the matches with a fault, the knockout and the groups.
+    for ref, codes in (('S1', KO), ('T1', CODES[7:])):
         mt.aside(ref, '=' + '&'.join(f'IF($AN${ROW[c]}="",""," {c} (row {ROW[c]})")' for c in codes))
     mt.aside('S2', '=S1&T1')
-    mt.check('B4:Q4', '=IF(ISERROR(S3),"Choose a match from the list, such as S1 or A3. ","")&IF(S2="",IF(OR(ISERROR(S3),NOT(ISERROR($AT$5))),"","This graphic waits. Look at the red words in Players"),"Red words to look at:"&S2)')
+    on = lambda col: f'INDEX(${col}${M1}:${col}${MN},MATCH($S$3,$B${M1}:$B${MN},0))'
+    mt.aside('T2', f'=IFERROR(IF(S3="","",IF(LEN(S3)=1,S1,IF(OR(LEFT(S3,1)="Q",LEFT(S3,1)="S"),S1,IF({on("AN")}="",""," "&S3&" (row "&(MATCH(S3,$B${M1}:$B${MN},0)+{M1 - 1})&")")))),"")')
+    mt.aside('T3', '=IF(SUMPRODUCT((Players!$H$5:$H$20<>"")*1)=0,"","x")')
+    mt.check('B4:Q4', '=IF(ISERROR(S3),"Choose a match from the list, such as S1 or A3. ","")&IF(S2="","","Red words to look at:"&S2)&IF(T3="","",IF(S2="","Look at"," and")&" the red words in Players")')
     for i, c in enumerate(MAPS):
         mt.note(f'{c}5', i + 1, at='center')
     mt.note('O5', 'Finished', at='center'), mt.note('P5', 'Round', at='center')
@@ -211,7 +224,7 @@ def build(filled):
         else:
             for t, (own, col, team) in enumerate((('AB', 'AF', 'AP'), ('AC', 'AG', 'AQ'))):
                 seat = SEAT[code[0], PAIRS[int(code[1]) - 1][t]]
-                mt.aside(f'{own}{b}', f'=Players!$C${seat}&""'), mt.aside(f'{col}{b}', f'=IF({own}{b}="","",Players!$J${seat})'), mt.aside(f'{team}{b}', f'=IF({own}{b}="","",Players!$E${seat}&"")')
+                mt.aside(f'{own}{b}', f'=IF(Players!$C${seat}&""="","",IF({sure(f"Players!$C${seat}")},Players!$C${seat}&"",NA()))'), mt.aside(f'{col}{b}', f'=IF({own}{b}="","",Players!$J${seat})'), mt.aside(f'{team}{b}', f'=IF({own}{b}="","",Players!$E${seat}&"")')
         mt.aside(f'AD{b}', f'=IFERROR(AB{b},"")'), mt.aside(f'AE{b}', f'=IFERROR(AC{b},"")')
         for t, (own, look, pts) in enumerate((('AB', 'AF', 'AI'), ('AC', 'AG', 'AJ'))):
             mt.put(f'C{b + t}', f'="{t + 1}  "&IFERROR(IF({own}{b}="","To be decided",{own}{b}),"…")', '3B3F73', WHITE, 14, 'left')
@@ -224,10 +237,10 @@ def build(filled):
             if k == 0:      # one rule for all nine: the columns are relative
                 for t in (1, 2):
                     mt.look(f'{m}:N{b + 1}', f'${("AF", "AG")[t - 1]}${b}', f',{c}${b + 1}&""="{t}"')
-                mt.when(f'{m}:N{b + 1}', f'ISERROR({h}${b + 1})', 'F8C9CC', 'A01020')
+                mt.when(f'{m}:N{b + 1}', f'ISERROR({h}${b})', 'F8C9CC', 'A01020')
             mt.aside(f'{h}{b + 1}', f'=IF({w}&""="","",IF(OR({w}&""="1",{w}&""="2"),VALUE({w}),NA()))')
-            place = '1' if k == 0 else f'1+SUMPRODUCT(($F{b}:{MAPS[k - 1]}{b}&$F{b + 1}:{MAPS[k - 1]}{b + 1}<>"")*1)'
-            mt.aside(f'{h}{b}', f'=IF({m}&{w}="","",IF({m}&""="","Game "&{place},{cell(m)})&"|"&{h}{b + 1}&CHAR(10))')
+            place = '1' if k == 0 else f'1+SUMPRODUCT((TRIM($F{b}:{MAPS[k - 1]}{b}&$F{b + 1}:{MAPS[k - 1]}{b + 1})<>"")*1)'
+            mt.aside(f'{h}{b}', f'=IF(TRIM({m}&"")&{w}="","",IF(TRIM({m}&"")="","Game "&{place},{cell(m)})&"|"&{h}{b + 1}&CHAR(10))')
         end = b + 1
         mt.put(f'O{b}:O{end}', 'yes' if filled and code not in ('S2', 'F') and code[0] != 'D' else None, bg, size=16, face=BIG, **typed)
         mt.menu(f'O{b}', '"yes"', why='Choose yes, or leave it empty.')
@@ -248,7 +261,12 @@ def build(filled):
         gone = f'OR(IFERROR(AB{b}="",FALSE),IFERROR(AC{b}="",FALSE))'
         words = f'IF({half(1)}+{half(2)}=0,IF({fin}="","",IF({fin}<>"yes","Finished takes yes, or nothing","Finished, but no map has a winner")),IF({gone},{{gone}},IF({fin}="","",IF({fin}<>"yes","Finished takes yes, or nothing",IF({half(1)}={half(2)},"Finished, but nobody has won more maps","")))))'
         if knock:
-            words = words.replace('{gone}', '"A player is missing. Type the name in Bracket"')
+            # Somebody can still arrive, so the name is not to be typed: the match before has no yes yet.
+            empty = '"A player is missing. Type the name in Bracket"'
+            for before, own in zip(FEEDS.get(code, ())[::-1], ('AC', 'AB')):
+                there = '&'.join(f'AB{ROW[x]}&AC{ROW[x]}' for x in (before, *FEEDS.get(before, ())))
+                empty = f'IF(AND(IFERROR({own}{b}="",FALSE),NOT(IFERROR({there}="",FALSE))),"Waits for {before}: no yes under Finished",{empty})'
+            words = words.replace('{gone}', empty)
             names = '""'
             for ref in hand[::-1]:
                 names = f'IF(AND({ref}&""<>"",{count(ref, NAMES)}<>1),{ref}&IF({count(ref, NAMES)}=0," is not in Players"," is twice in Players"),IF(AND({ref}&""<>"",{count(ref, *PLACES[code[0]])}>1),{ref}&" has two places in this round",{names}))'
@@ -257,13 +275,12 @@ def build(filled):
         else:
             # Said, but no fault: only the graphic of the match that is on waits for it.
             words = words.replace('{gone}', f'IF($S$3="{code}","A player has left, so this match waits","")')
-        mt.aside(f'AN{b}', f'=IFERROR(IF(SUMPRODUCT(ISERROR($S{end}:$AA{end})*1)>0,"A winner is 1 or 2, or empty",{words}),"Type the red cell again, here or in Bracket")')
+        mt.aside(f'AN{b}', f'=IFERROR(IF(SUMPRODUCT(ISERROR($S{end}:$AA{end})*1)>0,"A winner is 1 or 2, or empty",IF(SUMPRODUCT(ISERROR($S{b}:$AA{b})*1)>0,"Type the red map again",IF(ISERROR(P{b}),"Type the name of the round again",{words}))),"Type the red cell again, here or in Bracket")')
         # Nothing to correct here: it waits for a player, or for nobody.
-        left = f'IF(AND(ISERROR(AB{b}),{hand[0]}&""=""),"Waits for {FEEDS[code][0]}",IF(AND(ISERROR(AC{b}),{hand[1]}&""=""),"Waits for {FEEDS[code][1]}",""))' if code in FEEDS else '""' if knock else f'IF(AND({missing},COUNTA(F{end}:N{end})>0),"A player has left, so this match is not in the table","")'
+        left = f'IF(AND(ISERROR(AB{b}),{hand[0]}&""=""),"Waits for {FEEDS[code][0]}",IF(AND(ISERROR(AC{b}),{hand[1]}&""=""),"Waits for {FEEDS[code][1]}",""))' if code in FEEDS else '""' if knock else f'IF(ISERROR(AB{b}&AC{b}),"Look at the red words in Players",IF(AND({missing},COUNTA(F{end}:N{end})>0),"A player has left, so this match is not in the table",""))'
         mt.put(f'Q{b}:Q{end}', f'=IF(AN{b}<>"",AN{b},{left})', None, 'C00000', 12, 'left', wrap=True), mt.when(f'Q{b}:Q{end}', f'$Q${b}<>""', 'FFE3E8', 'C00000')
         mt.menu(f'F{end}:N{end}', '"1,2"', why='1 is the upper player, 2 the lower one.')
     # All that follows the match that is on, one under the other: it goes out together or not at all.
-    on = lambda col: f'INDEX(${col}${M1}:${col}${MN},MATCH($S$3,$B${M1}:$B${MN},0))'
     FOLLOW = ('P', 'AB', 'AF', 'AP', 'AC', 'AG', 'AQ', 'AO', 'AH')
     for i, col in enumerate(FOLLOW, 6):
         mt.aside(f'AT{i}', f'=IF($S$3="","",{on(col)}&"")')
@@ -290,7 +307,7 @@ def build(filled):
                 br.when(here, f'Match!$AK${b}={2 - t}', PLATE, WHITE)     # who lost, dark as on the graphic
         if code in FEEDS:
             br.note(f'{c}{r + 2}:{d}{r + 2}', 'Starts in this round:')
-    br.check('B17:O17', waits('$R$3'))
+    br.check('B17:O17', waits('$R$3', KNOCKOUT))
     br.aside('R3', '=IF(ISERROR(' + '&'.join(f'Match!AM{ROW[c]}' for c in KO) + '),NA(),"")')
     br.note('B18:O18', 'Eight players start in the quarter-finals, four in the semi-finals, two in the final. A player without an opponent starts in the next round.')
     br.note('B19:O19', 'A winner moves on when its match has a yes under Finished, in Match.')
@@ -315,7 +332,7 @@ def build(filled):
             gr.put(f'{d}{r}:{d}{r + 1}', shown(f'{at("K")}&"\u2013"&{at("L")}'), PLATE, WHITE, 20, face=BIG)
             gr.look(f'{c}{r}:{d}{r + 1}', f'${"PQRS"[i]}${r}', f',${"PQRS"[i]}${r + 1}')
     gr.aside('T4', '=IF(ISERROR(' + '&'.join(f'Players!Q{r}' for r in SEAT.values()) + '),NA(),"")')
-    gr.check('B13:L13', '=IF(ISERROR(T3),"Type how many go through: a number from 0 to 4",' + waits('$T$4')[1:] + ')')
+    gr.check('B13:L13', '=IF(ISERROR(T3),"Type how many go through: a number from 0 to 4",' + waits('$T$4', GROUPS, False)[1:] + ')')
     gr.note('B14:L14', 'The order follows the results: matches won, then map difference, then maps won. Players and Tie order are in Players.')
 
     # ---- Casters ----
@@ -338,7 +355,7 @@ def build(filled):
     result = f'IF({champ}="","",MAX(Match!$AI${F}:$AJ${F})&"\\u2013"&MIN(Match!$AI${F}:$AJ${F})&" against "&{side("AC", "AB")})'.replace('\\u2013', '\u2013')
     ch.aside('H1', f'={side("AF", "AG")}'), ch.aside('H2', f'={result}'), ch.aside('H3', f'={side("AP", "AQ")}'), ch.aside('H4', f'=IF(ISERROR({champ}&H1&H2&H3),NA(),1)')
     ch.put('B5:D5', '=IFERROR(H2,"…")', PLATE, WHITE, 18, 'left')
-    ch.check('B7:F7', waits('$H$4'))
+    ch.check('B7:F7', waits('$H$4', KNOCKOUT, False))
     ch.note('B8:F8', 'The winner of the final, once it has a yes under Finished in Match.')
 
     # ---- What the graphics read ----
@@ -410,7 +427,9 @@ def check():
     assert 'F (row' in said['Champion!B7'], said
     got, said = game(yes('Q3', None))
     expect('opened again', got, {**lists, **now}, usual)
-    assert 'A player is missing' in said[f'Match!Q{ROW["S2"]}'], said
+    assert said[f'Match!Q{ROW["S2"]}'] == 'Waits for Q3: no yes under Finished', said
+    got, said = game({**yes('S1', None), **m('F', (1,))})
+    assert said[f'Match!Q{ROW["F"]}'] == 'Waits for S1: no yes under Finished', said
     got, said = game(m('Q3', (1, 'x')))
     assert said[f'Match!Q{ROW["S2"]}'] == 'Waits for Q3' and said['Match!B4'].endswith(f'look at: Q3 (row {ROW["Q3"]})'), said
     got, said = game({**yes('Q3', None), **m('S2', (None,) * 5)})
@@ -432,7 +451,7 @@ def check():
     # The names of the first round, and those typed later.
     for change, words, held in (
         ({'Players!C5': 'Kesha'}, 'Kessa is not in Players', lists), ({'Players!C9': 'Orin'}, 'Orrin is not in Players', {**lists, **now}), ({'Bracket!N14': 'Kessa'}, 'has two places in this round', {**lists, **now}),
-        ({'Players!C16': 'Orrin'}, 'is twice in Players', {**lists, **now}), ({'Bracket!K13': 'Orrin'}, 'two places in this round', {**lists, **now}), ({'Bracket!H12': '?'}, '? is not in Players', lists),
+        ({'Players!C16': 'Orrin'}, 'is twice in Players', {**lists, **now, 'Groups': broken}), ({'Bracket!K13': 'Orrin'}, 'two places in this round', {**lists, **now}), ({'Bracket!H12': '?'}, '? is not in Players', lists),
     ):
         got, said = game(change)
         expect(change, got, held)
@@ -460,10 +479,27 @@ def check():
     got, said = game({**small, 'Bracket!B5': 'A', **m('Q1', (1,)), **yes('Q1')}, False)
     expect('nobody to play', got, lists)
 
+    # What each tab is told to look at: only what feeds it.
+    got, said = game({'Players!D9': 'Zorg', **m('A3', (1, 'x'))})
+    assert said['Opening!B9'] == said['Bracket!B17'] == 'This graphic waits. Look at the red words in Players' and f'A3 (row {ROW["A3"]}) and at the red words in Players' in said['Groups!B13'], said
+    got, said = game({'Players!F5': 'x', **m('Q2', (1, 'x'))})
+    assert said['Groups!B13'] == 'This graphic waits. Look at the red words in Players' and f'Q2 (row {ROW["Q2"]})' in said['Bracket!B17'], said
+    # A name that is there twice without a place in the bracket, a space for a name, and cells that Excel took for formulas.
+    for change, held in (({'Players!C16': 'Vireo'}, {}), ({'Players!C8': ' '}, {}), ({'Players!C6': 'Kessa', 'Match!F3': 'A1'}, {**lists, **now})):
+        got, said = game(change)
+        expect(change, got, {'Groups': broken, **held}, usual)
+    got, said = game({f'Match!I{ROW["S2"]}': '=1/0'})
+    expect('a broken map', got, now, usual)
+    assert said[f'Match!Q{ROW["S2"]}'] == 'Type the red map again', said
+    got, said = game({f'Match!P{ROW["Q1"]}': '=1/0'})
+    expect('a broken round', got, lists, usual)
+    assert 'Q1 (row' in said['Bracket!B17'], said
+
     # Groups: three in one, somebody who leaves, a tie split by hand, wrong numbers.
     got, said = game({'Players!C8': None, 'Players!D8': None})
     expect('Castellane has left', got, {'Groups': lambda v: v.startswith('A|1|Kessa|Terran|2|0|4|1|through\nA|2|Drayk|Zerg|1|1|3|3|through\nA|3|Fenn|Zerg|0|2|1|4|\nB|1|')}, usual)
     assert len(said) == 3 and all(v == 'A player has left, so this match is not in the table' for v in said.values()), said
+    assert game({'Players!C8': None})[0] == got      # the race may stay
     got, said = game({'Players!C8': None, 'Players!D8': None, 'Match!F3': 'A2'})
     expect('and is on', got, now)
     assert 'A2 (row' in said['Match!B4'], said
