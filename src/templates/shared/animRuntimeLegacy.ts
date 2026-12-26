@@ -65,6 +65,11 @@ export const ANIM_INTERPRETER_BEFORE_RELOAD_MOTION_LOOPS_HASH = 'fdb7c9e5e7bf4';
 // interpreter-before-own-inline-loops.js the text a graphic with authored loops carried.
 export const ANIM_INTERPRETER_BEFORE_OWN_INLINE_HASH = '4b6c93df0783c';
 export const ANIM_INTERPRETER_BEFORE_OWN_INLINE_LOOPS_HASH = '970aedc0703e5';
+// The interpreter emitted until the next entrance undid a move the exit made on a piece the entrance
+// moves another way (#4526). e2e/fixtures/interpreter-before-exit-moves.js holds its text, and
+// interpreter-before-exit-moves-loops.js the text a graphic with authored loops carried.
+export const ANIM_INTERPRETER_BEFORE_EXIT_MOVES_HASH = '4e9d5c16363f9';
+export const ANIM_INTERPRETER_BEFORE_EXIT_MOVES_LOOPS_HASH = '496118282a02f';
 
 // Frozen PR #469 interpreter for exact, source-preserving upgrades. Do not edit.
 export const ANIM_INTERPRETER_PRE_OUT_JS = `// ---- The interpreter (the same in every template — edit the DATA above instead) ----

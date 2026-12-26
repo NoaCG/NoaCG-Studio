@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/templates/**, src/preview/composeDocument.ts, src/preview/simulatorRuntime.ts, src/blocks/animMigration.ts
+// guards: src/templates/**, src/blocks/presetApply.ts, src/blocks/presetRegistry.ts, src/preview/composeDocument.ts, src/preview/simulatorRuntime.ts, src/blocks/animMigration.ts
 //
 // A SECOND STOP NEVER FREEZES A GRAPHIC ON AIR (issue #759).
 //
@@ -37,6 +37,11 @@
 // style attribute: each part placed by one fell into the corner. A small graphic is reloaded, taken
 // and reset through both resets, and two catalog designs that place parts inline are reloaded.
 //
+// A TAKE RESTS WHERE THE FIRST ONE DID, WHICHEVER WAY IN AND OUT MOVE A PIECE (#4526). Every move is
+// one transform, so an exit's slide stayed under an entrance that scales. A small graphic is taken
+// three times for each way a rest can be lost, and the In and Out pairs the wizard offers are walked,
+// one design per type and pair.
+//
 // Text is not compared: a time-of-day readout reads `new Date()`, which the driven clock leaves
 // real, and a frozen exit shows in opacity, visibility and transforms anyway.
 import test from 'node:test';
@@ -52,6 +57,8 @@ const SPECS = [
   { entry: fileURLToPath(new URL('../src/preview/composeDocument.ts', import.meta.url)), globalName: 'NOACG_COMPOSE' },
   { entry: fileURLToPath(new URL('../src/templates/shared/animRuntime.ts', import.meta.url)), globalName: 'NOACG_ANIM_RUNTIME' },
   { entry: fileURLToPath(new URL('../src/preview/simulatorRuntime.ts', import.meta.url)), globalName: 'NOACG_SIM' },
+  { entry: fileURLToPath(new URL('../src/blocks/presetApply.ts', import.meta.url)), globalName: 'NOACG_PRESETS' },
+  { entry: fileURLToPath(new URL('../src/blocks/animData.ts', import.meta.url)), globalName: 'NOACG_ANIM_DATA' },
 ];
 
 /** Long enough for every catalog entrance to land and every exit to finish. */
@@ -443,6 +450,117 @@ const STEP_REST_EDGES_PROBE = async () => {
   return { backToFirst, hidden, afterSettle, rested };
 };
 
+/** One small graphic per way a rest can be lost between two Takes, each taken three times. Every
+ *  `expect` is where the piece stands on air, as x y width height. Runs in the browser. */
+const MOVES_BACK_PROBE = async () => {
+  const to = (a, b) => [{ time: 0, value: a }, { time: 0.4, value: b }];
+  const step = (name, layers, more = {}) => ({ name, duration: 0.4, ease: 'none', layers, ...more });
+  const css = '.probe { opacity: 0; } #p { position: absolute; left: 100px; top: 100px; width: 100px; height: 40px; }';
+  const html = (style = '') => `<div class="probe"><div id="p" style="${style}"></div></div>`;
+  const drawn = (transform) => `<div class="probe" style="position:absolute;left:0;top:0"><svg style="display:block" width="800" height="400"><g id="p" transform="${transform}"><rect width="40" height="40"/></g></svg></div>`;
+  const fade = { opacity: to(0, 1) }, grow = { scale: to(0.8, 1) }, slide = { y: to(0, 18) };
+  const svgCss = '.probe { opacity: 0; }';
+  const cases = {
+    'scale in, y out': { in: grow, out: slide, expect: '100 100 100 40' },
+    'x in, y out': { in: { x: to(-50, 0) }, out: slide, expect: '100 100 100 40' },
+    'scaleX in, x out': { in: { scaleX: to(0, 1) }, out: { x: to(0, 30) }, expect: '100 100 100 40' },
+    'y in, yPercent out': { in: { y: to(9, 0) }, out: { yPercent: to(0, 110) }, expect: '100 100 100 40' },
+    'y in, scale out': { in: { y: to(9, 0) }, out: { scale: to(1, 0.5) }, expect: '100 100 100 40' },
+    'scale in, x out in percent': { in: grow, out: { x: to('0%', '-110%') }, expect: '100 100 100 40' },
+    'a builder brings it in': { in: {}, builder: "function build(t) { return gsap.fromTo(t, { scale: 0.5 }, { scale: 1, duration: 0.3 }); }", out: slide, expect: '100 100 100 40' },
+    'the root itself': { root: '#p', in: grow, out: slide, expect: '100 100 100 40' },
+    'placed by its stylesheet': { css: css + ' #p { transform: translate(-50%, -50%); }', in: grow, out: slide, expect: '50 80 100 40' },
+    'placed by a style attribute, only Out moves it': { html: html('transform: translateX(50px)'), in: fade, out: slide, expect: '150 100 100 40' },
+    'a drawn SVG group': { html: drawn('translate(100.3 100.7)'), css: svgCss, in: grow, out: { y: to(100.7, 118) }, expect: '100.3 100.7 40 40' },
+    'a drawn SVG group only Out moves': { html: drawn('translate(100 100)'), css: svgCss, in: fade, out: { y: to(100, 118) }, expect: '100 100 40 40' },
+    'a Next moves it the way Out does': { in: grow, next: step('Next', { '#p': { y: to(0, 50) } }), out: { y: to(50, 80) }, expect: '100 150 100 40' },
+    'a call of a Next moves it': { in: grow, next: step('Next', {}, { calls: [{ call: 'go', time: 0 }] }), js: "function go() { gsap.to('#p', { x: 200, duration: 0.2 }); }", out: { x: to(200, 0) }, expect: '300 100 100 40' },
+    'Out cuts the entrance short': { in: grow, out: slide, firstOut: 200, expect: '100 100 100 40' },
+    'a Take cuts Out short': { in: grow, out: slide, againAt: 200, expect: '100 100 100 40' },
+    'outside the root': { html: '<div class="probe">r</div><div id="p"></div>', in: grow, out: slide, expect: '100 100 100 40' },
+    'outside the root, a Take cuts Out short': { html: '<div class="probe">r</div><div id="p"></div>', in: grow, out: slide, againAt: 200, expect: '100 100 100 40' },
+    'a styled Take': { in: grow, out: slide, style: 'push-left', expect: '100 100 100 40' },
+    // What the design's own code writes is not the exit's to undo.
+    'update() moves it off air, past GSAP': { in: fade, out: slide, js: "function update(x) { document.getElementById('p').style.transform = 'translateX(' + x + 'px)'; }", before: '5', offAir: '300', expect: '400 100 100 40', first: '105 100 100 40' },
+    "update() writes off air what Out ended on": { in: { y: to(9, 0) }, out: { scaleX: to(0.6, 0) }, js: "function update(x) { gsap.set('#p', { scaleX: Number(x), transformOrigin: '0 0' }); }", before: '0.6', offAir: '0', expect: '100 100 0 40', first: '100 100 60 40' },
+  };
+  const results = {};
+  const mount = (c, data) => window.__mountDesign({
+    html: c.html ?? html(), css: c.css ?? css, fields: [], assets: [], fps: 25, settings: {}, resolution: { width: 800, height: 400 },
+    js: window.NOACG_ANIM_RUNTIME.emitAnimRegion(data) + `\n${c.js ?? ''}\n${c.builder ?? ''}`
+      + '\nfunction play() { return buildInTimeline(); }\nfunction next() { return revealNextStep(); }\nfunction stop() { return buildOutTimeline(); }\n',
+  });
+  const box = (w) => {
+    const r = w.document.getElementById('p').getBoundingClientRect();
+    return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(' ');
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    const data = { version: 2, root: c.root ?? '.probe', speed: 1, steps: [
+      step('In', { '#p': c.in }, c.builder ? { dynamics: [{ build: 'build', target: '#p', time: 0 }] } : {}), ...(c.next ? [c.next] : []), step('Out', { '#p': c.out }),
+    ] };
+    if (c.style) data.machine = { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'], states: [{ id: 'off' }, { id: 'in' }, { id: 'out' }],
+      transitions: [{ from: 'off', to: 'in', trigger: 'operator', event: 'play', style: c.style, duration: 0.4 }] }] };
+    const w = await mount(c, data), seen = [];
+    if (c.before) w.update(c.before);
+    for (let take = 0; take < 3; take++) {
+      if (take && c.offAir) w.update(c.offAir);
+      w.play();
+      const cut = take === 0 && c.firstOut;
+      w.__advance(cut || 1500);
+      if (c.next) { w.next(); w.__advance(1000); }
+      if (!cut) seen.push(box(w));
+      w.stop(); w.__advance(c.againAt || 1500);
+    }
+    results[name] = { seen, expect: seen.map((_, i) => (i === 0 && c.first) || c.expect) };
+  }
+  // Seeking the exit back over its end shows the exit again (the editor's playhead).
+  const w = await mount({}, { version: 2, root: '.probe', speed: 1, steps: [step('In', { '#p': grow }), { ...step('Out', { '#p': slide }), duration: 0.8 }] });
+  w.play(); w.__advance(1000);
+  const out = w.stop().pause(), seek = [];
+  for (const time of [0.6, 0.8, 0.6, 0.8]) { out.time(time); seek.push(box(w).split(' ')[1]); }
+  document.getElementById('fx')?.remove();
+  return { results, seek };
+};
+
+/** Every In and Out pair the wizard can make whose Out moves a piece another way than its In, one
+ *  design per type and pair, taken twice in one document. Runs in the browser. */
+const WIZARD_PAIRS = async ({ onAirMs, exitMs }) => {
+  const { presetDonor, applyPresetData } = window.NOACG_PRESETS, { parseAnimData, spliceAnimData } = window.NOACG_ANIM_DATA;
+  const move = /^(x|y|xPercent|yPercent|scale|scaleX|scaleY|rotation|rotationX|rotationY|skewX|skewY)$/;
+  const seen = new Set(), differ = [];
+  for (const variant of Object.values(window.NOACG_CATALOG.CATALOG).flat().filter(Boolean)) {
+    const presets = variant.animationPresets ?? [], template = variant.create({}), data = parseAnimData(template.js);
+    if (!data) continue;
+    const donors = Object.fromEntries(presets.map((id) => [id, presetDonor(template, data, id)]));
+    for (const from of presets) for (const to of presets) {
+      const key = `${template.type}: ${from} in, ${to} out`;
+      if (from === to || seen.has(key) || !donors[from] || !donors[to]) continue;
+      const entered = applyPresetData(data, donors[from], 'in', 'all'), mixed = entered && applyPresetData(entered, donors[to], 'out', 'all');
+      if (!mixed) continue;
+      const first = mixed.steps[0].layers, last = mixed.steps.at(-1).layers;
+      const moved = Object.keys(last).filter((selector) => Object.keys(first[selector] ?? {}).some((prop) => move.test(prop))
+        && Object.keys(last[selector]).some((prop) => move.test(prop) && !first[selector][prop]));
+      if (!moved.length) continue;
+      seen.add(key);
+      const w = await window.__mountDesign({ ...template, js: spliceAnimData(template.js, mixed) });
+      const values = Object.fromEntries((template.fields ?? []).filter((f) => f.field).map((f) => [f.field, String(f.value ?? '')]));
+      if (typeof w.update === 'function') w.update(JSON.stringify(values));
+      const boxes = () => moved.flatMap((selector) => [...w.document.querySelectorAll(selector)].map((el) => {
+        const r = el.getBoundingClientRect();
+        return `${selector} ${[r.x, r.y, r.width, r.height].map(Math.round).join(' ')}`;
+      }));
+      w.play(); w.__advance(onAirMs);
+      const one = boxes();
+      w.stop(); w.__advance(exitMs);
+      w.play(); w.__advance(onAirMs);
+      const two = boxes(), at = one.findIndex((box, i) => box !== two[i]);
+      if (at >= 0) differ.push(`${variant.id}, ${key}: ${one[at]}  vs  ${two[at]}`);
+    }
+  }
+  document.getElementById('fx')?.remove();
+  return { pairs: seen.size, differ };
+};
+
 const { ids: only } = parseOnly(process.argv.slice(2));
 
 const started = Date.now();
@@ -462,7 +580,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   for (const id of SAVED_BEFORE_FIX) {
     if (ids.includes(id)) saved.push({ ...(await run(id, { source: GUARD_LINE.source, flags: GUARD_LINE.flags })), id: `${id} saved before the fix` });
   }
-  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE), ownInline: await page.evaluate(OWN_INLINE_PROBE), ownInlineEdges: await page.evaluate(OWN_INLINE_EDGES_PROBE), stepRest: await page.evaluate(STEP_REST_PROBE), stepRestEdges: await page.evaluate(STEP_REST_EDGES_PROBE) };
+  return { current, saved, movesBack: await page.evaluate(MOVES_BACK_PROBE), wizard: await page.evaluate(WIZARD_PAIRS, { onAirMs: ON_AIR_MS, exitMs: EXIT_MS }), probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE), ownInline: await page.evaluate(OWN_INLINE_PROBE), ownInlineEdges: await page.evaluate(OWN_INLINE_EDGES_PROBE), stepRest: await page.evaluate(STEP_REST_PROBE), stepRestEdges: await page.evaluate(STEP_REST_EDGES_PROBE) };
 });
 const results = [...runs.current, ...runs.saved];
 
@@ -519,7 +637,20 @@ test('a Take after the Out looks as the first Take did (#1795)', () => {
 test('a Take after the Out undoes what the Out wrote, and leaves an SVG group where its markup put it', () => {
   assert.equal(runs.probe.panel, '1', 'the panel the Out faded is back');
   assert.equal(runs.probe.mark, '1', 'the group the Out faded is back');
-  assert.match(String(runs.probe.transform), /^matrix\(1,0,0,1,40,/, 'the group keeps the x its transform attribute gave it');
+  assert.equal(runs.probe.transform, 'translate(40,30)', 'the group is back where its transform attribute put it');
+});
+
+for (const [name, { seen, expect }] of Object.entries(runs.movesBack.results)) {
+  test(`three Takes rest at the same place: ${name} (#4526)`, () => assert.deepEqual(seen, expect));
+}
+
+test('a seek back over the end of Out shows the exit, not the rest it left behind (#4526)', () => {
+  assert.deepEqual(runs.movesBack.seek, ['118', '100', '118', '100']);
+});
+
+test('every In and Out pair the wizard offers rests where its first Take did (#4526)', () => {
+  assert.ok(runs.wizard.pairs > 150, `only ${runs.wizard.pairs} pairs were walked`);
+  assert.deepEqual(runs.wizard.differ, []);
 });
 
 for (const [road, { first, walked, again }] of Object.entries(runs.stepRest ?? {})) {
