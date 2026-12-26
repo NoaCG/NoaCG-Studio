@@ -1,0 +1,14 @@
+.title { position: absolute; left: 110px; top: 44px; max-width: 1200px; padding: 20px 46px 13px; font-size: 80px; }
+.title span { display: block; }
+#rows { position: absolute; left: 110px; top: 178px; width: 1700px; }
+.r { display: flex; align-items: center; background: #fff; }
+.r.heads { background: none; color: #35505f; font-weight: 900; }
+.r .place { flex: none; text-align: center; }
+.r .club { flex: 1; min-width: 0; padding: 0 20px; }
+.r .n { flex: none; width: 124px; text-align: center; font-weight: 700; }
+.r .goals { width: 190px; }
+.r .points { flex: none; width: 170px; align-self: stretch; display: flex; align-items: center; justify-content: center; font-weight: 900; }
+.r .points { background: #1d2b38; color: #fff; }
+.r.heads .points { background: none; color: #35505f; }
+.r.now { background: #1d2b38; color: #fff; }
+.r.now .points { background: var(--red); }

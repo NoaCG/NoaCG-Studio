@@ -6,13 +6,14 @@ import WizardConfirm from '../WizardConfirm';
 
 // Duel Cup and Toon Cup are two looks of one set (packs/duel-cup), filled from the same sheet.
 const cupKeywords = 'starcraft sc2 esports e-sports gaming tournament cup playoffs knockout versus players races terran zerg protoss maps google sheet excel';
-const sheetDetails = (folder: string, sheet: string, count: string, publisher: string) => <>
-  <p>One Google Sheet or Excel file fills all {count} graphics. Open the <a href={`/packs/${folder}/${sheet}-empty.xlsx`} download>empty
+const notConnected = (publisher: string) => `Drawn by NoaCG. Not connected to or endorsed by ${publisher}.`;
+const sheetDetails = (folder: string, sheet: string, what: string, note: string) => <>
+  <p>One Google Sheet or Excel file fills {what}. Open the <a href={`/packs/${folder}/${sheet}-empty.xlsx`} download>empty
     sheet</a> or a <a href={`/packs/${folder}/${sheet}-example.xlsx`} download>filled example</a>: its first tab says how to
     connect it. For an agent: <a href={`/packs/${folder}/HOW-TO.md`} download>instructions</a>.</p>
-  <p>Drawn by NoaCG. Not connected to or endorsed by {publisher}.</p>
+  <p>{note}</p>
 </>;
-const cupDetails = sheetDetails('duel-cup', 'cup-sheet', 'six', 'Blizzard Entertainment');
+const cupDetails = sheetDetails('duel-cup', 'cup-sheet', 'all six graphics', notConnected('Blizzard Entertainment'));
 
 // These kits reuse graphics across cues. The regular one-cue-per-design builder
 // would lose the running order, pins and shared data bindings.
@@ -67,7 +68,16 @@ export const readyProductions = [
     description: 'Counter-Strike events: schedule, line-ups, map picks, bracket and champion.',
     keywords: 'cs2 csgo cs:go esports e-sports gaming tournament cup playoffs knockout versus teams players maps veto bans schedule lan google sheet excel',
     cues: 8,
-    details: sheetDetails('squad-cup', 'squad-sheet', 'eight', 'Valve'),
+    details: sheetDetails('squad-cup', 'squad-sheet', 'all eight graphics', notConnected('Valve')),
+  },
+  {
+    id: 'home-ice',
+    file: 'home-ice',
+    name: 'Home Ice',
+    description: 'Ice hockey: score, clock and penalties, line-ups, goals, periods, three stars and league table.',
+    keywords: 'hockey nhl iihf sport match game scorebug scoreboard power play penalty shootout overtime rink puck team club jersey standings google sheet excel',
+    cues: 11,
+    details: sheetDetails('home-ice', 'home-ice-sheet', 'the names, goals and tables', 'Score, clock and penalties are buttons in the production.'),
   },
 ];
 
