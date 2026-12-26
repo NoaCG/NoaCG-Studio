@@ -15,6 +15,8 @@
 //                                   (docs/work-specs/playout-election-package/spec.md, E7.2a);
 //   packs/duel-cup, packs/toon-cup -> the two cup sets the wizard's kit step offers, and the sheet
 //                                   that fills both in public/packs/duel-cup/;
+//   packs/squad-cup              -> the kit step's Counter-Strike set, and its sheet in
+//                                   public/packs/squad-cup/;
 //   packs/community/<slug>       -> public/packs/community/<slug>.noacgpack.json plus its
 //                                   preview image, and public/packs/community/index.json - the
 //                                   seeded Community packs shelf the template wizard lists
@@ -250,5 +252,6 @@ if (process.argv[2]) {
   buildOne(join(repo, 'packs', 'election-rehearsal'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'duel-cup'), join(repo, 'public', 'packs'));
   buildOne(join(repo, 'packs', 'toon-cup'), join(repo, 'public', 'packs'));
+  buildOne(join(repo, 'packs', 'squad-cup'), join(repo, 'public', 'packs'));
   buildCommunityShelf();
 }

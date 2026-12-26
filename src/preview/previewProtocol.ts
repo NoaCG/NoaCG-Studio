@@ -253,7 +253,8 @@ export interface PreviewStateMessage {
    * Asking "is any tween active" was tried first and is wrong: a template leaves a built-but-
    * unplayed timeline parked on the global timeline, and GSAP reports that one as active for
    * ever (measured 2026-09-22 on the house lower third). A playhead that stops advancing is the
-   * honest question. It rides the state reply for the same reason `overflow` does: the asking is
+   * honest question. While something with an end still runs the answer is the clock, so a document
+   * that could not draw a frame between two asks does not read as still. It rides the state reply for the same reason `overflow` does: the asking is
    * already there. `undefined` from a document that predates the field or carries no GSAP.
    */
   motion?: number;

@@ -2,7 +2,8 @@
 
 `noacg preview <dir>` plays a package on a local page: the graphic over a ground the user picks
 (transparent, video, bright video or black), its own generated control panel (Play, Update, Next,
-Stop and every custom button), and a Tune tab.
+Stop and every custom button), and a Tune tab with its own Play. Update is dimmed while Live is on
+(values go as they are typed), and Next on a graphic with one step.
 It needs no account and no network, answers in about a second and follows every edit you make.
 Use it so the user sees the graphic while you build it, not only after the save.
 
@@ -55,7 +56,8 @@ Show the page to the user:
 
 Tell the user in one or two sentences what they can do there: press Play to see it on air, type
 into the fields, move the sliders on the Tune tab, and click any part of the graphic and then
-tell you what to change about it. Do not explain more than that.
+tell you what to change about it. In the Codex app, add that they can also right-click a part to
+leave a comment there. Do not explain more than that.
 
 It stops by itself after 30 minutes with no page open. `noacg preview stop ./my-graphic` stops
 it now. You do not need to stop it before `noacg save`.
