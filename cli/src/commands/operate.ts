@@ -109,6 +109,15 @@ const ENDED: Record<string, string> = {
 };
 const askAgain = (name: string) => `Ask with \`noacg operate ask "${name}"\`.`;
 
+/** Which agent runs this command, for the person who allows it: only shown, and none unless exactly one is
+ *  recognised. An agent started by another carries the marks of both. */
+export function askingAgent(env: Record<string, string | undefined> = process.env): string | undefined {
+  const marks = { claude: env.CLAUDECODE, codex: env.CODEX_THREAD_ID, antigravity: env.ANTIGRAVITY_AGENT };
+  const found = Object.entries(marks).filter(([, mark]) => mark);
+  // Amp sets Claude Code's mark beside its own, AGENT.
+  return found.length === 1 && !env.AGENT ? found[0][0] : undefined;
+}
+
 // ── What this machine last showed ───────────────────────────────────────────────────────────
 
 const file = () => path.join(credentialsDir(), 'operate.json');
@@ -274,7 +283,8 @@ export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
   try {
     if (verb === 'ask') {
       const onAir = flagBool(args, 'on-air', false);
-      const asked = await post({ do: 'ask', production: words.join(' '), ...(onAir ? { air: true } : {}) });
+      const agent = askingAgent();
+      const asked = await post({ do: 'ask', production: words.join(' '), ...(onAir ? { air: true } : {}), ...(agent ? { agent } : {}) });
       const production = asked.production as { id: string; name: string };
       if (asked.refused) return say(false, String(asked.message), { refused: asked.refused, production });
       await remember(origin, { ...production, air: onAir });

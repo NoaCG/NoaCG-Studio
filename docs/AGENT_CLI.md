@@ -822,6 +822,7 @@ version, and a plugin with two versions cached and no install record naming the 
 ambiguous and therefore silent. The harness is named on the line rather than inferred from the
 environment - a subprocess cannot tell which agent invoked it (this laptop's sessions carry both
 `CLAUDECODE` and `CODEX_*`), and a wrong guess would print the wrong update command.
+`noacg operate ask` does name the agent when exactly one of those marks is set, because there the name is only shown.
 
 Verified
 2026-08-22: `npm pack --dry-run` = 31 files (dist, skill, package.json, README, LICENSE); the plugin

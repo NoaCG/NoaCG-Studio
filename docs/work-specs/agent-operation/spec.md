@@ -129,6 +129,17 @@ Everything below is a derived choice.
   refuses as overtaken is told so.
 - **R24, the record says on air.** The list and its download say which passes were for air.
 
+## Which agent asked (#4557)
+
+- **R25, an ask names its agent beside its sign-in.** Every agent on a computer shares one sign-in, so its name alone
+  does not say who asks. The command names the agent when it recognises exactly one from what the agent sets for its
+  commands (`CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT`); the route takes only names of its own list; `agent_ask_named`
+  (0204) writes "Codex (signed in as noacg CLI on PC)" on the ask it makes. The name is only shown and decides nothing. An
+  open ask or pass keeps it, so it says who asked, as the person read it at Allow, not who pressed: two agents with one
+  sign-in still share the pass (R2). An agent started by another carries the marks of both and is not named. One that
+  carries only the mark of the other, or a person in a terminal that an agent opened, gets the wrong name. The
+  mark of Codex was read in its source and that of Claude Code in a session; that of Antigravity is from lists that others keep.
+
 A show on air when phase B deploys changes nothing until somebody asks and a person presses "Allow on air".
 
 ## How it travels

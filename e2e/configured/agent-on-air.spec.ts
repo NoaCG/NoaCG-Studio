@@ -194,6 +194,10 @@ test('an agent operates a published production on air, and nothing airs that nob
       await expect(page.getByTestId(`tab-${view}`)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByTestId('agent-stop')).toBeInViewport();
     }
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('agent-stop')).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize(size);
     await page.getByTestId('tab-playout').click();
     await page.getByTestId('agent-stop').click();
     await pick('Anna');
