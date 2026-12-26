@@ -21,6 +21,8 @@
 .stat .pull { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; display: flex; }
 .stat .pull i { display: block; height: 14px; }
 .stat .pull i + i { margin-left: 8px; }
+.small .stat { height: 78px; padding: 4px 28px 12px; font-size: 56px; }
+.small .stat .pull, .small .stat .pull i { height: 10px; }
 #goals { position: absolute; left: 110px; top: 612px; width: 1700px; height: 420px; visibility: hidden; }
 .list { position: absolute; top: 0; width: 838px; }
 .list.r { left: 862px; }

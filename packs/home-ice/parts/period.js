@@ -28,15 +28,17 @@
 
     rows = lines('f6');
     html = '';
-    for (i = 0; i < rows.length && i < 4; i += 1) {
-      if (!rows[i][1] && !rows[i][2]) { continue; }
+    rows = rows.filter(function (r) { return r[1] || r[2]; }).slice(0, 5);
+    var small = rows.length > 4;
+    for (i = 0; i < rows.length; i += 1) {
       var a = parseFloat(rows[i][1]) || 0;
       var b = parseFloat(rows[i][2]) || 0;
       var part = a + b ? Math.max(4, Math.min(96, a / (a + b) * 100)) : 50;
       html += '<div class="stat"><span class="n">' + esc(rows[i][1]) + '</span><span class="what line">' + esc(rows[i][0]) + '</span><span class="n r">' + esc(rows[i][2]) + '</span><div class="pull"><i style="width:' + part.toFixed(1) + '%;background:' + (a + b ? c[0].b : '#b4c6d0') + '"></i><i style="flex:1;background:' + (a + b ? c[1].white ? '#93a9b6' : c[1].b : '#b4c6d0') + '"></i></div></div>';
     }
     el('stats').innerHTML = html;
-    fitAll('.stat .what', 52, 30);
+    el('stats').className = small ? 'small' : '';
+    fitAll('.stat .what', small ? 44 : 52, 30);
 
     // Each team's goals under it, as large as the longer list allows.
     rows = lines('f7');
