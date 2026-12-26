@@ -755,11 +755,13 @@ GRAPHICS.forEach(function (g) {
     var v = state[c.key];
     if (c.kind === 'number') {
       var input = el('input', { type: 'number', class: 'num-input' });
-      input.value = v || '0';
+      // No value is an empty box, as the graphic shows it: a 0 here would be one nobody set.
+      var shown = function (value) { return value == null ? '' : value; };
+      input.value = shown(v);
       input.oninput = function () { onChange(c.key, input.value); };
       // An ⚡ event that ADJUSTS this figure (a goal's +1) writes the state and asks the box to
       // repaint - the box is the operator's only view of the number the press just aired.
-      repaint[c.key] = function () { input.value = state[c.key] || '0'; };
+      repaint[c.key] = function () { input.value = shown(state[c.key]); };
       var minus = el('button', { class: 'step' }, ['−']);
       var plus = el('button', { class: 'step' }, ['+']);
       // A declared step fixes the increment; a field that declares none (every SPX number
