@@ -717,6 +717,28 @@ test('a style value named speed is the stylesheet\'s, and writes arriving togeth
   assert.equal(await fs.readFile(path.join(dir, 'js', 'template.js'), 'utf8'), JS);
 });
 
+test('what Tune reports is never half a write: the undo count and the file go together', async () => {
+  const dir = await writePackage();
+  const cssFile = path.join(dir, 'css', 'template.css');
+  const css = `${CSS}\n/* ${'x'.repeat(4_000_000)} */\n`; // Long enough that a write can be caught half done.
+  await fs.writeFile(cssFile, css);
+  const running = await preview(dir);
+  const { post } = await tuneAccess(running);
+  const state = async () => (await fetch(`${running.url}tune`)).json();
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await post('tune', { name: 'gap', value: '30px' })).status, 200);
+    let busy = true;
+    const undone = post('tune/undo', {}).finally(() => (busy = false));
+    while (busy) {
+      const { undo, vars } = await state();
+      const file = await fs.readFile(cssFile, 'utf8');
+      assert.equal(vars.find((v) => v.name === 'gap')?.value, undo ? '30px' : '12px');
+      if (!undo) assert.ok(file === css, 'every byte is back once the undo is reported');
+    }
+    assert.equal((await undone).status, 200);
+  }
+});
+
 test('a graphic of many parts can be given an animation: the request carries them all', async () => {
   const dir = await writePackage();
   const data = { version: 2, root: '.graphic', speed: 1, steps: [{ name: 'In', duration: 0.5, ease: 'none', layers: {} }, { name: 'Out', duration: 0.5, ease: 'none', layers: {} }] };
