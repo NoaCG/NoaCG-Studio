@@ -501,6 +501,12 @@ The page:
   for good after a deploy, so after three failures in a row the page reloads itself, but only
   when its own URL answers: a reload during an outage would put the browser's error page on air
   (`e2e/output-boot-resilience.spec.ts`).
+- A page opened while one of its own scripts is refused or lost runs none of its code, so nothing
+  above can help it. A small script in `output.html` notices that `main.ts` never started: 3 s after
+  loading ends, then at growing intervals up to 30 s, it asks for the page and for the scripts the
+  page names now, and reloads once every one of them answers and the page is ours, not a sign-in
+  page that answers 200 (#4503). A page that is itself refused
+  or unreachable when it is opened runs nothing of ours: only the playout program can load it again.
 - A studio page (`/app`) left open across a deploy asks for the old deploy's code
   files when it opens something new, and they answer 404. It reloads itself
   (`src/app/deploySkew.ts`, issue #758), but only with nothing on air or on its way from that page
