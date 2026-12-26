@@ -20,7 +20,7 @@
 
 import { apiError, json, methodGuard, readJson, sha256 } from '../http.js';
 import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../rateLimit.js';
-import { agentAccessConfigured, GraphicLocked, GraphicMissing, GraphicTypeChanged, SetDoorUnavailable, supabaseAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
+import { agentAccessConfigured, GraphicLocked, GraphicMissing, GraphicMoved, GraphicTypeChanged, SetDoorUnavailable, supabaseAgentAccessStore, type AgentAccessStore, type GraphicReplaceOutcome, type ReplaceSeen } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { editedSince } from './designStamp.js';
 import { graphicSaveShape } from './graphicShape.js';
@@ -46,6 +46,9 @@ export interface ReplaceResponse {
 const refused = (reason: string, status = 400, code: Parameters<typeof apiError>[0] = 'invalid'): Response => apiError(code, `${reason} Nothing was saved.`, status);
 
 export const NO_UPDATE_SCOPE = 'This key may not save new versions of graphics. Run `noacg login` again and allow new versions, or save without --replace for a new graphic.';
+
+/** How often an update looks at records that move under it before it gives up. */
+const LOOKS = 3;
 
 /** What makes two replaces "the same payload": the target and the design as the server stores it. */
 export function replaceHash(graphicId: string, design: unknown): string {
@@ -110,22 +113,41 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
         const store = storeOf();
         // `noacg save --update` planned this a while ago, and may have waited since: looked at again
         // here, so what somebody changed in the studio meanwhile is not written over.
-        if (b.unedited === true) {
-          const [[stored], holding] = await Promise.all([store.libraryRecords(userId, [graphicId], () => true), store.productionsHolding(userId, graphicId)]);
-          if (stored && holding.flatMap((p) => p.copies).concat(null).some((copy) => editedSince(stored, copy))) {
-            return apiError('invalid', `"${stored.name}" was edited in the studio since it was delivered, and this version would replace that work, so it was not written.`, 400);
+        // The database writes only over that look (`seen`, #4537). What moved in between may be a typed
+        // cue rather than the design, so the door then looks again.
+        let answer: GraphicReplaceOutcome | null = null;
+        for (let look = 1; answer === null; look += 1) {
+          let seen: ReplaceSeen | undefined;
+          if (b.unedited === true) {
+            const [[stored], holding] = await Promise.all([store.libraryRecords(userId, [graphicId], () => true), store.productionsHolding(userId, graphicId)]);
+            seen = { graphic: stored?.stamp ?? null, productions: Object.fromEntries(holding.map((p) => [p.id, p.stamp])) };
+            if (stored && holding.flatMap((p) => p.copies).concat(null).some((copy) => editedSince(stored, copy))) {
+              if (!(await store.operationClaimed(userId, operationId))) {
+                return apiError('invalid', `"${stored.name}" was edited in the studio since it was delivered, and this version would replace that work, so it was not written.`, 400);
+              }
+              // This operation landed before that edit: its own answer, which writes nothing.
+              seen = undefined;
+            }
+          }
+          try {
+            answer = await store.replaceGraphic({
+              userId,
+              keyId: principal.keyId ?? null,
+              operationId,
+              payloadHash,
+              graphicId,
+              // After the hash, as the set door stamps it.
+              design: { ...design, origin: stampedOrigin(record, files) },
+              at: now().toISOString(),
+              ...(seen ? { seen } : {}),
+            });
+          } catch (e) {
+            if (!(e instanceof GraphicMoved)) throw e;
+            // `conflict`, not the set door's `busy`: a released CLI prints this sentence as it is, and
+            // would call a 503 unconfirmed.
+            if (look === LOOKS) return apiError('conflict', 'The graphic or a production that holds it kept changing while this was saved. Nothing was saved. Run the same command again.', 409);
           }
         }
-        const answer = await store.replaceGraphic({
-          userId: principal.userId,
-          keyId: principal.keyId ?? null,
-          operationId,
-          payloadHash,
-          graphicId,
-          // After the hash, as the set door stamps it.
-          design: { ...design, origin: stampedOrigin(record, files) },
-          at: now().toISOString(),
-        });
         if (answer.outcome === 'conflict') {
           return apiError('conflict', `Operation ${operationId} was already used for something else, or by another credential. Nothing was saved. Send the new version under a new operation.`, 409);
         }

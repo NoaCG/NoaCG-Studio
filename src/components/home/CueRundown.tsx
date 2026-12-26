@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
@@ -27,7 +27,8 @@ import type { PinnedItem } from '../../model/profile';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
 import { newestFirst } from '../../model/newestFirst';
-import { libraryKind } from '../../model/foreignPackage';
+import { isForeignGraphic, libraryKind } from '../../model/foreignPackage';
+import { sharedLayerSays } from '../../control/ografOutcome';
 import { checkCloudSoon } from '../../backend/syncController';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
 import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
@@ -92,6 +93,17 @@ import { said } from '../../control/practiceWords';
 export function nameList(names: string[]): string {
   if (names.length <= 2) return names.join(' and ');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** What sharing its layer does to `graphic`, for the shared-layer mark (control/ografOutcome.ts).
+ *  Warned before air: its Take is refused while one of `refused` is up (AC-2), so of those it says
+ *  only that. */
+function layerSays(graphic: SavedGraphic, mates: readonly SavedGraphic[], refused: readonly string[]): string {
+  const sharing = mates.filter((g) => !refused.includes(g.name)).map((g) => ({ name: g.name, foreign: isForeignGraphic(g.template) }));
+  return [
+    sharing.length ? sharedLayerSays({ foreign: isForeignGraphic(graphic.template) }, sharing, nameList) : '',
+    refused.length ? `Its Take is refused while ${nameList([...refused])} is on air: not in this OBS scene.` : '',
+  ].filter(Boolean).join(' ');
 }
 
 /** How long the list stays where the operator scrolled it before it follows the air again. */
@@ -588,6 +600,31 @@ export default function CueRundown({
     const rowId = rundown.rowOf.get(id);
     if (rowId) list.current?.querySelector(`[data-row="${CSS.escape(rowId)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
+  // ONE CURSOR (#4542). A click leaves keyboard focus on the row it pressed, so when the selection
+  // moves on without the mouse, focus goes with it: left behind, the old row wore a focus ring beside
+  // the selected one, and Enter there selected it again. Focus only ever moves from one rundown row
+  // to another: never out of a text box, a menu or a dialog, and never into the list from elsewhere.
+  const focusCursor = useRef({ cursorRowId, selectedCueId, heldFolderRowId });
+  useLayoutEffect(() => {
+    const was = focusCursor.current;
+    const moved = was.cursorRowId !== cursorRowId;
+    focusCursor.current = { cursorRowId, selectedCueId, heldFolderRowId };
+    const at = document.activeElement;
+    if (finding || !cursorRowId || !(at instanceof HTMLButtonElement) || !list.current?.contains(at) || at.closest('[role="menu"], [data-holds-keys]')) return;
+    const from = at.closest<HTMLElement>('[data-row]');
+    if (!from || from.dataset.row === cursorRowId) return;
+    // A Ctrl-, Shift- or right-click focuses a row the cursor did not move to; any other button in a
+    // row keeps its focus until the cursor moves. Opening a folder moves the cursor to the selected
+    // cue inside it without selecting another: its toggle keeps focus, to close it again.
+    if (at.classList.contains('pd-folder-toggle') && was.selectedCueId === selectedCueId && was.heldFolderRowId === heldFolderRowId) return;
+    if (!moved && !at.classList.contains('pd-cue-label')) return;
+    if (list.current.querySelector('[role="menu"]')) return;
+    list.current.querySelector<HTMLElement>(`[data-row="${CSS.escape(cursorRowId)}"] .pd-cue-label`)?.focus({ preventScroll: true });
+  }, [cursorRowId, selectedCueId, heldFolderRowId, range, finding, menuRowId]);
+  /** The rundown is one stop for Tab, the selected row, and the arrows move between rows. The matches
+   *  of Find are each a stop. */
+  const stopRowId = shownRows.some((r) => r.id === cursorRowId) ? cursorRowId : shownRows[0]?.id;
+  const tabStop = (row: RundownRow): -1 | undefined => (finding || row.id === stopRowId ? undefined : -1);
   const onFindKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1079,7 +1116,7 @@ export default function CueRundown({
                 clash={
                   hiddenClash
                     ? {
-                        title: `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. On air they replace each other. Click to repair.`,
+                        title: `${hiddenClash.c.label} shares layer ${graphicLayer(hiddenClash.g!)} with another graphic. ${layerSays(hiddenClash.g!, (clashes.get(graphicLayer(hiddenClash.g!)) ?? []).filter((g) => g.id !== hiddenClash.g!.id), sceneClash?.(hiddenClash.g!.name) ?? [])} Click to repair.`,
                         onRepair: () => {
                           toggleFolder(folder.id);
                           onLayerRepair(hiddenClash.c.id);
@@ -1094,6 +1131,7 @@ export default function CueRundown({
                   setRundownNote(null);
                   clickRow(row, shift, toggle);
                 }}
+                tabIndex={tabStop(row)}
                 onToggle={() => toggleFolder(folder.id)}
                 onMenu={() => { if (authoring) setMenuRowId((m) => (m === row.id ? null : row.id)); }}
                 onCloseMenu={() => setMenuRowId(null)}
@@ -1164,7 +1202,6 @@ export default function CueRundown({
           const pictures = poolEntry?.type === 'picture' ? poolEntry.template.assets.length : 0;
           const layer = poolEntry ? graphicLayer(poolEntry) : 0;
           const clashWith = poolEntry ? (clashes.get(layer) ?? []).filter((g) => g.id !== poolEntry.id) : [];
-          // Warned before air: a Take of it is refused while one of these is up (AC-2).
           const sceneClashWith = poolEntry && clashWith.length ? (sceneClash?.(poolEntry.name) ?? []) : [];
           // A clip of a Play-through folder plays on the folder's slot, not its own (plan §6.6), so
           // everything that says where it plays names the folder's.
@@ -1277,6 +1314,7 @@ export default function CueRundown({
                   screen reader nothing. */}
               <button
                 className="pd-cue-label"
+                tabIndex={tabStop(row)}
                 // A shift-click extends the selection; it must not also select the text under it.
                 onMouseDown={(e) => e.shiftKey && e.preventDefault()}
                 onClick={(e) => {
@@ -1378,7 +1416,7 @@ export default function CueRundown({
               {/* A TIMED CUE (docs/RUNDOWN_AUTOMATION_PLAN.md §2.1): its length and end, counting
                   while it is on air, and a press holds it. The cue Next cue will take is ARMED. */}
               {laneArm || timedAuto ? (
-                <RowAutoChip auto={timedAuto} arm={laneArm} onToggle={() => toggleHold(cueGraphic!)} onClear={() => manualLane(cueGraphic!)} />
+                <RowAutoChip tabIndex={tabStop(row)} auto={timedAuto} arm={laneArm} onToggle={() => toggleHold(cueGraphic!)} onClear={() => manualLane(cueGraphic!)} />
               ) : null}
               {armingArm && <ArmedTag arm={armingArm} />}
               {/* The row was ON AIR until something else took its slot on the server: said next
@@ -1463,16 +1501,17 @@ export default function CueRundown({
                 </span>
               )}
               {/* The LAYER, and the one place a shared layer is announced now that the layer
-                  list is gone (§5): two graphics on one number replace each other on air, so both
+                  list is gone (§5): two graphics on one number cover or replace each other on air, so both
                   rows wear the warning where the operator is already looking, and the badge IS
                   the door to the repair - it selects the cue and opens its layer under Advanced. */}
               {poolEntry &&
                 (clashWith.length ? (
                   <button
                     className="pd-cue-layer clash"
+                    tabIndex={tabStop(row)}
                     {...ch}
                     onClick={() => onLayerRepair(cue.id)}
-                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. On air they replace each other.${sceneClashWith.length ? ` Its Take is refused while ${nameList([...sceneClashWith])} is on air: not in this OBS scene.` : ''} Click to repair.`}
+                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(poolEntry, clashWith, sceneClashWith)} Click to repair.`}
                     data-scene-clash={sceneClashWith.length ? 'true' : undefined}
                     data-testid="cue-layer"
                   >
@@ -1510,6 +1549,7 @@ export default function CueRundown({
               <div className="pd-cue-menu-host" inert={!authoring}>
                 <button
                   className="pd-icon pd-cue-more"
+                  tabIndex={tabStop(row)}
                   onClick={() => {
                     setArmedRemove(null);
                     setMenuRowId((m) => (m === rowMenuId ? null : rowMenuId));

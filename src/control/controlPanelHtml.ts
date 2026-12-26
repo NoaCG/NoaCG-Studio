@@ -731,9 +731,12 @@ GRAPHICS.forEach(function (g) {
   // An Update's typed time is judged against the value last sent, which still says when it ran.
   function sendRow(msg, at, failed) {
     var stands = msg.t === 'update' ? lastSent : state;
-    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at);
+    var step = clockVerbRows(FIELD_CLOCKS, msg, function (field) { return stands[field]; }, at, function (field) { return lastSent[field]; });
     step.rows.forEach(function (row) { post(row, row === step.row ? failed : undefined); });
     for (var field in step.values) {
+      // Held by the match clock's own end (#4535) under a time typed here and not sent: that stays staged.
+      // An Update sends what is typed, so it leaves nothing staged.
+      if (msg.t !== 'update' && step.values[field] === step.stopped[field] && state[field] !== lastSent[field]) { lastSent[field] = step.values[field]; paintStaged(); continue; }
       state[field] = step.values[field];
       lastSent[field] = state[field];     // it just aired: not staged
       // Never under the hands of an operator typing with Live on.

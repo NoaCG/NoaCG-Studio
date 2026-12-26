@@ -1,0 +1,19 @@
+#disc { position: absolute; left: 96px; top: 736px; width: 250px; height: 250px; z-index: 2; }
+#slip { position: absolute; left: 250px; top: 760px; width: 1570px; height: 204px; padding: 22px 0 0 124px; }
+.who { height: 104px; line-height: 104px; }
+.under { display: flex; align-items: center; height: 60px; font-size: 46px; font-weight: 600; width: 960px; }
+.min { background: var(--ink); color: var(--paper); font-weight: 800; padding: 9px 16px 6px; margin-right: 20px; white-space: nowrap; }
+.note { font-weight: 800; margin-right: 18px; white-space: nowrap; }
+.assist { flex: 1; min-width: 0; }
+.score { position: absolute; right: 0; top: 0; width: 460px; height: 204px; display: flex; align-items: center; justify-content: center; }
+.score .one { width: 190px; text-align: center; font-size: 44px; }
+.score .one .press { display: block; font-size: 116px; line-height: 116px; }
+.score .one .line { display: block; }
+.score .off { color: var(--dim); }
+#balls { position: absolute; left: 372px; top: 706px; overflow: visible; }
+#moment { position: absolute; left: 0; top: 480px; width: 1920px; height: 600px; overflow: hidden; visibility: hidden; }
+#circle { position: absolute; left: -740px; top: 14px; width: 3400px; height: 3400px; border-radius: 50%; border: 24px solid var(--ink); }
+#word { position: absolute; left: 0; right: 0; top: 165px; text-align: center; }
+#word .press { font-size: 400px; line-height: 400px; color: var(--paper); text-shadow: 0.035em 0.045em 0 var(--ink); -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; }
+#roll { position: absolute; left: 0; top: 560px; width: 440px; height: 440px; visibility: hidden; }
+.card.none { display: none; }

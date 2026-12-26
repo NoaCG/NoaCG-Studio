@@ -22,7 +22,7 @@ import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
 import { countdownField, zoneField } from '../../templates/shared/clock';
 import { isForeignGraphic } from '../../model/foreignPackage';
-import { pictureTrial } from '../../model/pictureTrial';
+import { hidePicture, pictureHidden, pictureTrial } from '../../model/pictureTrial';
 import type { PictureField } from './PictureEditor';
 import { PictureSlot } from './PictureSlot';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
@@ -1762,6 +1762,7 @@ export default function CueEditor({
    *  page's: e2e/playout-air-contract.spec.ts proves typing moves this one and not that one. */
   const renders = useRef(0);
   renders.current += 1;
+  const [noPicture, setNoPicture] = useState(pictureHidden);
   /** Why the last layer change was refused (setCueLayer), cleared by the next one. */
   const [layerRefused, setLayerRefused] = useState<{ cueId: string; error: string } | null>(null);
   const layerRefusal = layerRefused?.cueId === editingCue.id ? layerRefused.error : null;
@@ -2080,6 +2081,19 @@ export default function CueEditor({
           fed={fed.filter((source) => source.kind !== 'youtube')}
           onDisconnect={(source) => disconnect(Object.keys(bound).filter((f) => isSourcePath(source.id, bound[f])))}
         />
+        {onPicture.length > 0 && !fieldsFolded && (
+          <button
+            type="button"
+            className="pd-editor-switch"
+            onClick={() => {
+              hidePicture(!noPicture);
+              setNoPicture(!noPicture);
+            }}
+            data-testid="picture-toggle"
+          >
+            {noPicture ? 'Show picture' : 'Hide picture'}
+          </button>
+        )}
         {/* Phone only (the bottom bar carries TAKE/Next/Out): Update belongs beside the
             line that names it rather than hidden from the operator entirely. */}
         {editingIsLive && (
@@ -2138,7 +2152,7 @@ export default function CueEditor({
 
       {!fieldsFolded && (
       <div id="pd-setup-fields">
-      <PictureSlot key={editingCue.id} template={poolGraphic.template} fields={onPicture} values={currentValues} onUpdate={editingIsLive ? () => void updateLive() : null} />
+      {!noPicture && <PictureSlot key={editingCue.id} template={poolGraphic.template} fields={onPicture} values={currentValues} onUpdate={editingIsLive ? () => void updateLive() : null} />}
       <div className="pd-fields">
         {/* LOAD A DATA ROW (the Data workspace's other half): a table whose column names
             match this graphic's field titles offers its rows here. Loading fills the
@@ -2288,7 +2302,7 @@ export default function CueEditor({
       {/* ADVANCED: the graphic's PLAYOUT LAYER (docs/CLIP_PLAYBACK_PLAN.md §6.5). Closed by
           default with the number in its summary, because most productions never change it
           (§5 counts from 20, distinct by construction). WHEN IT CLASHES it is open and
-          cannot be closed: two graphics on one layer replace each other on air, so the
+          cannot be closed: two graphics on one layer cover or replace each other on air, so the
           repair must never be one click away behind a closed disclosure. The rundown's
           clash badge lands here too (`openLayerRepair`). */}
       {designUpdate && (
@@ -2363,8 +2377,8 @@ export default function CueEditor({
             </div>
             {sharingLayer && (
               <p className="status-warn pd-layer-clash" data-testid="layer-clash">
-                {nameList(sharingLayer.map((g) => g.name))} share layer {editedLayer}. On air
-                they replace each other.
+                {nameList(sharingLayer.map((g) => g.name))} share layer {editedLayer}.{' '}
+                {sharingLayer.some((g) => isForeignGraphic(g.template)) ? 'On air an imported package and the others replace each other.' : 'They stay on air together, one over the other.'}
                 <button
                   ref={clashFix}
                   onClick={() => setShows(setShowGraphicLayer(show.id, poolGraphic.id, nextFreeLayer(show.graphics)))}

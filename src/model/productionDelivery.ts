@@ -25,7 +25,7 @@ import type { SpxTemplate, TemplateType } from './types';
 import { gatheredOrder, handoverRows, hasHandover, resolveHandover, type HandoverMode, type HandoverFolder, type HandoverPin } from './productionHandover.js';
 // Imports nothing at runtime either: the pins go into the profile's own canonical form.
 import { outAfter } from './cueLength.js';
-import { withPinnedItem, type ShowProfile } from './profile.js';
+import { withPinnedGraphic, withPinnedItem, type ShowProfile } from './profile.js';
 import { connectSheets, hasDeliveredData, type DeliveredData, type DeliveredSource } from './deliveredData.js';
 import type { JsonObject, ProductionBindings } from './productionData.js';
 import { deliveredControl, deliveredDestinations, type DeliveredDevice, type ShowRow } from './deliveredCues.js';
@@ -255,7 +255,9 @@ function handedOver(rows: DeliveredCueRow[], graphics: DeliveredGraphic[], reque
   const folderOf = new Map(resolved.folders.flatMap((f, j) => f.rows.map((r) => [r, folders[j].id] as const)));
   const cues = gatheredOrder(rows.length, resolved).map((r) => (folderOf.has(r) ? { ...rows[r], folderId: folderOf.get(r)! } : rows[r]));
   const profile = resolved.pins.reduce<ShowProfile | undefined>(
-    (p, pin) => withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: rows[pin.row].id } : { kind: 'folder', id: folders[pin.folder].id }, true),
+    (p, pin) => pin.kind === 'graphic'
+      ? withPinnedGraphic(p, pin.graphic, true, graphics.map((g) => g.name))
+      : withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: rows[pin.row].id } : { kind: 'folder', id: folders[pin.folder].id }, true),
     undefined,
   );
   return { cues, ...(folders.length ? { folders } : {}), ...(profile ? { profile } : {}) };
@@ -322,8 +324,8 @@ export function refusedOnExisting(request: ProductionRequest): string | null {
  * defaults (or the request's rundown rows, then a default row for a graphic it never names). The cues
  * go last, or first with `first`.
  *
- * Refused, with nothing written: a layer the production already uses (two graphics on one layer put
- * each other off air), and a place after a timed graphic cue whose end takes the next cue - the new
+ * Refused, with nothing written: a layer the production already uses (two graphics on one layer cover
+ * or replace each other on air), and a place after a timed graphic cue whose end takes the next cue - the new
  * cue would then go on air when that timer ends, with nobody pressing anything.
  */
 export function addedToProduction(input: {
@@ -348,7 +350,7 @@ export function addedToProduction(input: {
   const asked = request.layers ?? [];
   const busy = asked.find((l, i) => used.has(l) || asked.indexOf(l) !== i);
   if (busy !== undefined) {
-    return { ok: false, reason: `Layer ${busy} is already taken in this production${used.has(busy) ? '' : ' by another graphic of this delivery'}: two graphics on one layer put each other off air. Choose a free layer, or leave the layer out to take the next free one.` };
+    return { ok: false, reason: `Layer ${busy} is already taken in this production${used.has(busy) ? '' : ' by another graphic of this delivery'}: two graphics on one layer cover or replace each other on air. Choose a free layer, or leave the layer out to take the next free one.` };
   }
   const first = request.first === true;
   if (!first) {
@@ -363,7 +365,7 @@ export function addedToProduction(input: {
   // Each graphic needs a layer of its own: with too few free, nothing is added.
   const free = MAX_LAYER - MIN_LAYER + 1 - new Set([...used, ...asked]).size;
   if (graphics.length - asked.length > free) {
-    return { ok: false, reason: `This production has ${Math.max(free, 0)} free layer${free === 1 ? '' : 's'} and the delivery needs ${graphics.length - asked.length} more: two graphics on one layer put each other off air. Free some layers in the studio, or add fewer graphics.` };
+    return { ok: false, reason: `This production has ${Math.max(free, 0)} free layer${free === 1 ? '' : 's'} and the delivery needs ${graphics.length - asked.length} more: two graphics on one layer cover or replace each other on air. Free some layers in the studio, or add fewer graphics.` };
   }
   const at = nextUpdatedAt(show.updatedAt, input.at);
   for (const layer of asked) used.add(layer);

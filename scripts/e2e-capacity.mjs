@@ -486,16 +486,21 @@ const tierRules = (side) => { try { return JSON.parse(side.read(JOB_TIERS_FILE))
 const runnersIn = (text) => Number(/export const MAIN_RUNNERS = (\d+);/.exec(text ?? '')?.[1] ?? NaN);
 
 /** The configured suite's stack constants as one side of a change holds them (scripts/configured-shards.mjs). */
-export const stacksIn = (text) => ({
-  shards: Number(/export const CONFIGURED_SHARDS = (\d+);/.exec(text ?? '')?.[1] ?? NaN),
-  quantum: Number(/export const SELECTED_SHARD_MINUTES = (\d+(?:\.\d+)?);/.exec(text ?? '')?.[1] ?? NaN),
-});
+export const stacksIn = (text) => {
+  const shards = Number(/export const CONFIGURED_SHARDS = (\d+);/.exec(text ?? '')?.[1] ?? NaN);
+  return {
+    shards,
+    // Without a count of its own, a selection gets at most what a full run gets.
+    selected: Number(/export const SELECTED_SHARDS = (\d+);/.exec(text ?? '')?.[1] ?? shards),
+    quantum: Number(/export const SELECTED_SHARD_MINUTES = (\d+(?:\.\d+)?);/.exec(text ?? '')?.[1] ?? NaN),
+  };
+};
 
 /**
  * A change to the configured stack count (#2172), priced on the backend tier like an added spec.
- * `CONFIGURED_SHARDS` and `SELECTED_SHARD_MINUTES` add no spec and no job, yet each stack a run
+ * `CONFIGURED_SHARDS`, `SELECTED_SHARDS` and `SELECTED_SHARD_MINUTES` add no spec and no job, yet each stack a run
  * gains pays `backendStackSetupMinutes` of setup. A full run holds `shards` stacks; a pull request's
- * selection of W test-minutes holds min(shards, max(1, ceil(W / quantum))) (`selectedShardCount`).
+ * selection of W test-minutes holds min(selected, max(1, ceil(W / quantum))) (`selectedShardCount`).
  * The added stacks per PR run are the most any selection gains, so the price never depends on
  * which specs a pull request happens to select. Per landing: the full-set runs
  * (`runsPerLanding.backend`) each gain the full count's difference, and every PR run
@@ -505,15 +510,15 @@ export const stacksIn = (text) => ({
  * Pure.
  */
 export function stackAdditions({ base, head, estimates: e }) {
-  if (![base.shards, base.quantum, head.shards, head.quantum].every((n) => Number.isFinite(n) && n > 0)) return [];
-  const stacks = ({ shards, quantum }, w) => Math.min(shards, Math.max(1, Math.ceil(w / quantum)));
+  if (![base.shards, base.selected, base.quantum, head.shards, head.selected, head.quantum].every((n) => Number.isFinite(n) && n > 0)) return [];
+  const stacks = ({ selected, quantum }, w) => Math.min(selected, Math.max(1, Math.ceil(w / quantum)));
   // The difference is constant between the two sides' breakpoints, so their multiples and a
   // selection past both counts (the whole set) find its largest value.
   const widths = [Infinity];
-  for (const side of [base, head]) for (let m = 1; m <= Math.max(base.shards, head.shards); m++) widths.push(m * side.quantum);
+  for (const side of [base, head]) for (let m = 1; m <= Math.max(base.selected, head.selected); m++) widths.push(m * side.quantum);
   const perRun = Math.max(0, ...widths.map((w) => stacks(head, w) - stacks(base, w)));
   const full = Math.max(0, head.shards - base.shards);
-  if (!(perRun > 0)) return [];
+  if (!(perRun > 0 || full > 0)) return [];
   const setup = e.backendStackSetupMinutes;
   const daily = e.scheduledRunsPerDay?.backend ?? 0;
   return [{
@@ -521,7 +526,7 @@ export function stackAdditions({ base, head, estimates: e }) {
     id: 'stacks:scripts/configured-shards.mjs',
     perLanding: setup * (e.runsPerLanding.backend * full + e.prRunsPerLanding * perRun),
     perDay: setup * daily * full,
-    how: `configured stacks ${base.shards} per ${base.quantum} test-min to ${head.shards} per ${head.quantum}: +${perRun} per PR run x ${e.prRunsPerLanding}, +${full} per full run x ${e.runsPerLanding.backend} per landing and ${daily} scheduled a day, at ${setup} setup-min a stack`,
+    how: `configured stacks ${base.shards} a full run and ${base.selected} a selection per ${base.quantum} test-min to ${head.shards} and ${head.selected} per ${head.quantum}: +${perRun} per PR run x ${e.prRunsPerLanding}, +${full} per full run x ${e.runsPerLanding.backend} per landing and ${daily} scheduled a day, at ${setup} setup-min a stack`,
   }];
 }
 

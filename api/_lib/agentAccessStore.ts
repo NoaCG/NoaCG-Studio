@@ -137,7 +137,9 @@ export interface AgentAccessStore {
   libraryRecords(userId: string, ids: string[], wants: (record: Omit<LibraryRecordFacts, 'template'>) => boolean): Promise<LibraryRecordFacts[]>;
   /** The caller's own live productions that hold a library graphic, each with the design of its
    *  copies: the ones `replaceGraphic` writes. */
-  productionsHolding(userId: string, graphicId: string): Promise<Array<{ id: string; name: string; copies: unknown[] }>>;
+  productionsHolding(userId: string, graphicId: string): Promise<Array<{ id: string; name: string; copies: unknown[]; stamp: unknown }>>;
+  /** Has this operation of the caller's landed? A claim commits with what it wrote. */
+  operationClaimed(userId: string, operationId: string): Promise<boolean>;
   /** Deliver a set INTO an existing production (migration 0144, `agent_deliver_into_production`):
    *  the set as `deliverGraphicSet` delivers it, and the pool entries and cues appended to the
    *  stored record in the same transaction, over the `updatedAt` the caller read. `into` null only
@@ -160,7 +162,9 @@ export interface AgentAccessStore {
    *  `agent_replace_graphic`): its design replaced in place, and the copies of it in the caller's own
    *  productions brought to that design, in one transaction under the operation's claim. Throws
    *  `GraphicMissing` (not the caller's live library graphic), `GraphicLocked` (from a community
-   *  pack) or `GraphicTypeChanged`; a database without 0145 throws `SetDoorUnavailable`. */
+   *  pack) or `GraphicTypeChanged`; a database without 0145 throws `SetDoorUnavailable`. With `seen`
+   *  (migration 0203, `agent_replace_graphic_seen`) it is written only over those records, compared
+   *  once their rows are locked, and throws `GraphicMoved` with nothing written otherwise. */
   replaceGraphic(replace: GraphicReplace): Promise<GraphicReplaceOutcome>;
 }
 
@@ -174,6 +178,13 @@ export interface GraphicReplace {
   design: { template: SpxTemplate; baseline?: SpxTemplate; origin?: GraphicOrigin | null };
   /** The API's clock; the stored stamp moves past it when a clock ran ahead. */
   at: string;
+  seen?: ReplaceSeen;
+}
+
+/** The stored `updatedAt` of each record an unedited update looked at, as stored (null for none). */
+export interface ReplaceSeen {
+  graphic: unknown;
+  productions: Record<string, unknown>;
 }
 
 export interface GraphicReplaceOutcome {
@@ -193,6 +204,8 @@ export interface GraphicReplaceOutcome {
 export class GraphicMissing extends Error {}
 /** Installed from a community pack: its design is locked (community-packs D7). */
 export class GraphicLocked extends Error {}
+/** A record changed since it was looked at, or another production took the graphic: look again. */
+export class GraphicMoved extends Error {}
 /** The new version is another type of graphic. */
 export class GraphicTypeChanged extends Error {}
 
@@ -204,6 +217,8 @@ export interface LibraryRecordFacts {
   origin: GraphicOrigin | null;
   createdAt: string;
   updatedAt: string;
+  /** `updatedAt` as stored, read no later than the design: what a write over this look compares. */
+  stamp: unknown;
   /** Its design, only when it was asked for. */
   template?: SpxTemplate;
 }
@@ -743,11 +758,23 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       return { id: row.id, name: row.name ?? '', body: row.body as Record<string, unknown> };
     },
     async productionsHolding(userId, graphicId) {
-      const { data, error } = await (await serviceRoleDb())
-        .from('documents').select('id, name, graphics:body->graphics').eq('user_id', userId).eq('kind', 'show').eq('deleted', false)
+      const db = await serviceRoleDb();
+      const { data, error } = await db
+        .from('documents').select('id, name, graphics:body->graphics, stamp:body->updatedAt').eq('user_id', userId).eq('kind', 'show').eq('deleted', false)
         .filter('body->graphics', 'cs', JSON.stringify([{ graphicId }]));
       if (error) throw new Error(error.message);
-      return ((data ?? []) as unknown as Array<{ id: string; name: string | null; graphics: unknown }>).map((r) => ({ id: r.id, name: r.name ?? '', copies: copiesOf(r.graphics, graphicId) }));
+      const rows = (data ?? []) as unknown as Array<{ id: string; name: string | null; graphics: unknown; stamp: unknown }>;
+      if (rows.length === 0) return [];
+      // The personal row a production leaves behind when it moves to a team is not written either.
+      const moved = await db.from('team_productions').select('id').in('id', rows.map((r) => r.id));
+      if (moved.error) throw new Error(moved.error.message);
+      const inTeam = new Set(((moved.data ?? []) as Array<{ id: string }>).map((r) => r.id));
+      return rows.filter((r) => !inTeam.has(r.id)).map((r) => ({ id: r.id, name: r.name ?? '', copies: copiesOf(r.graphics, graphicId), stamp: r.stamp ?? null }));
+    },
+    async operationClaimed(userId, operationId) {
+      const { data, error } = await (await serviceRoleDb()).from('agent_operations').select('operation_id').eq('user_id', userId).eq('operation_id', operationId).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data !== null;
     },
     async libraryRecords(userId, ids, wants) {
       const db = await serviceRoleDb();
@@ -756,7 +783,7 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       const records: LibraryRecordFacts[] = [];
       // In parts: the ids travel in the request's address, which has a length limit.
       for (let i = 0; i < uuids.length; i += 100) {
-        const { data, error } = await live('id, name, type:body->>type, origin:body->origin, createdAt:body->>createdAt, updatedAt:body->>updatedAt', uuids.slice(i, i + 100));
+        const { data, error } = await live('id, name, type:body->>type, origin:body->origin, createdAt:body->>createdAt, updatedAt:body->>updatedAt, stamp:body->updatedAt', uuids.slice(i, i + 100));
         if (error) throw new Error(error.message);
         for (const r of (data ?? []) as unknown as Array<Record<keyof Omit<LibraryRecordFacts, 'template'>, unknown>>) {
           records.push({
@@ -766,6 +793,7 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
             origin: r.origin && typeof r.origin === 'object' ? (r.origin as GraphicOrigin) : null,
             createdAt: String(r.createdAt ?? ''),
             updatedAt: String(r.updatedAt ?? ''),
+            stamp: r.stamp ?? null,
           });
         }
       }
@@ -798,7 +826,8 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       return deliverIntoRpc('agent_deliver_into_team_production', set, set.into);
     },
     async replaceGraphic(r) {
-      const { data, error } = await (await serviceRoleDb()).rpc('agent_replace_graphic', {
+      const db = await serviceRoleDb();
+      const sent = {
         p_user_id: r.userId,
         p_key_id: r.keyId,
         p_operation_id: r.operationId,
@@ -806,11 +835,18 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
         p_graphic_id: r.graphicId,
         p_design: r.design,
         p_at: r.at,
-      });
+      };
+      let { data, error } = r.seen ? await db.rpc('agent_replace_graphic_seen', { ...sent, p_seen: r.seen }) : await db.rpc('agent_replace_graphic', sent);
+      if (r.seen && error?.code === 'PGRST202') {
+        // Deployed before migration 0203 is applied: written as before it, without the comparison.
+        console.warn('[agent-replace] agent_replace_graphic_seen is not there yet: written without comparing', error.message);
+        ({ data, error } = await db.rpc('agent_replace_graphic', sent));
+      }
       if (error) {
         // PGRST202: a database 0145 has not reached yet. Nothing was written.
         if (error.code === 'PGRST202') throw new SetDoorUnavailable(error.message);
         if (error.code === 'NC404') throw new GraphicMissing(error.message);
+        if (error.code === 'NC409') throw new GraphicMoved(error.message);
         if (error.code === 'NC423') throw new GraphicLocked(error.message);
         if (error.code === 'NC422') throw new GraphicTypeChanged(error.message);
         throw new Error(error.message);
@@ -1104,15 +1140,18 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     },
     async productionsHolding(userId, graphicId) {
       return store.productions
-        .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id))
-        .map((p) => ({ id: p.id, name: p.name, copies: copiesOf(p.body.graphics, graphicId) }))
+        .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id) && !store.teamProductions.some((t) => t.id === p.id))
+        .map((p) => ({ id: p.id, name: p.name, copies: copiesOf(p.body.graphics, graphicId), stamp: p.body.updatedAt }))
         .filter((p) => p.copies.length > 0);
+    },
+    async operationClaimed(userId, operationId) {
+      return store.operations.has(`${userId}:${operationId}`);
     },
     async libraryRecords(userId, ids, wants) {
       return store.graphics
         .filter((g) => g.userId === userId && ids.includes(g.doc.id) && !store.deletedGraphics.has(g.doc.id))
         .map(({ doc }) => {
-          const facts = { id: doc.id, name: doc.name, type: doc.type, origin: doc.origin ?? null, createdAt: doc.createdAt, updatedAt: doc.updatedAt };
+          const facts = { id: doc.id, name: doc.name, type: doc.type, origin: doc.origin ?? null, createdAt: doc.createdAt, updatedAt: doc.updatedAt, stamp: doc.updatedAt };
           return wants(facts) ? { ...facts, template: structuredCopy(doc.template) } : facts;
         });
     },
@@ -1218,6 +1257,8 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
         return { outcome: 'replayed', name: record.doc.name, updatedAt: record.doc.updatedAt, productions: linked().map((p) => ({ id: p.id, name: p.name })) };
       }
       if (!record) throw new GraphicMissing('no such graphic of the caller\'s');
+      const { seen } = r;
+      if (seen && (seen.graphic !== record.doc.updatedAt || linked().some((p) => seen.productions[p.id] !== p.body.updatedAt))) throw new GraphicMoved('a record moved since the look');
       if (record.doc.fromPack) throw new GraphicLocked('a community pack graphic');
       if (record.doc.type !== r.design.template.type) throw new GraphicTypeChanged('another type');
       const shows = linked();

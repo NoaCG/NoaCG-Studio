@@ -46,7 +46,7 @@ Q1 to Q4 are the quarter-finals, S1 and S2 the semi-finals, F the final. With fo
 3. When the match is over, put **yes** under Finished in Matches.
 4. Type the player of the match and the numbers from the scoreboard in Event.
 
-In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, **Next** shows the maps. A full-screen graphic replaces the one before it, because they share a layer. The orange mark on the layer number says only that.
+In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, **Next** shows the maps. Take removes nothing else, so press Out on a full-screen graphic before you take the next one.
 
 A map counts as won with 13 rounds and a lead of two, or in overtime with 16, 19, 22 and so on. If you play by other rules, or a team gives up, choose Team 1 or Team 2 as the winner in the last yellow column of Maps.
 

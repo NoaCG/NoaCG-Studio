@@ -3,6 +3,7 @@
 // practice run started there, whose address carries nothing else, shows it too.
 
 const KEY = 'noacg-picture-trial';
+const HIDDEN = 'noacg-picture-hidden';
 
 export const pictureTrial: boolean = (() => {
   try {
@@ -12,3 +13,23 @@ export const pictureTrial: boolean = (() => {
     return false;
   }
 })();
+
+/** The operator's choice to work without the picture, for every graphic, kept in this browser
+ *  for its practice runs too: it is a look, not a part of the show. */
+let hidden = false; // for this page, where the browser stores nothing or is full
+export const pictureHidden = (): boolean => {
+  try {
+    return hidden || localStorage.getItem(HIDDEN) !== null;
+  } catch {
+    return hidden;
+  }
+};
+export const hidePicture = (hide: boolean): void => {
+  hidden = hide;
+  try {
+    if (hide) localStorage.setItem(HIDDEN, '1');
+    else localStorage.removeItem(HIDDEN);
+  } catch {
+    // This page keeps the choice.
+  }
+};

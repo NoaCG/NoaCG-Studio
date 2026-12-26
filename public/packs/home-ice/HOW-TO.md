@@ -7,6 +7,7 @@ Graphics for a whole ice hockey game. The score, the clock and the running penal
 | Opening | The two teams, a message and a start time |
 | Line-ups | The six starters of each team on the rink |
 | Score and clock | Score, period, clock and penalties, in the corner during play |
+| Goal celebration | "Goal!" in the colours of the team, without a name |
 | Goal | "Goal!", then the scorer, the assists and the new score |
 | Penalty | The player, the minutes and the reason |
 | Player | A jersey with the number, and up to four numbers beside it |
@@ -15,7 +16,7 @@ Graphics for a whole ice hockey game. The score, the clock and the running penal
 | League table | Up to 16 teams |
 | Commentators | One or two names |
 
-There are two versions of Score and clock. One counts down from 20:00, the other counts up from 0:00. Keep the one your league uses and delete the other.
+There are two versions of Score and clock. One counts down from 20:00, the other counts up from 0:00. Keep the one your league uses and delete the other. If you keep the one that counts up, pin it: press **⋯** on its row, then **Pin live controls**.
 
 ## Set up once
 
@@ -24,7 +25,7 @@ There are two versions of Score and clock. One counts down from 20:00, the other
 3. **Connect the first graphic.** Select it in the rundown and press **Connect data…**.
    - Google Sheet: share it as "Anyone with the link", open its **NoaCG** tab, copy the address and paste it.
    - Excel: save the file and close it, press **Local file…**, choose it, and pick the sheet **NoaCG**. Then open it in Excel again. Turn AutoSave off and press Ctrl+S after each change.
-4. **Connect the others.** Open the **Data** tab and press **Fill more graphics…**. They are ticked: confirm, and every field finds its own row.
+4. **Connect the others.** Open the **Data** tab and press **Fill more graphics…**. Tick them all and confirm. Every field finds its own row.
 
 ## What goes where
 
@@ -49,14 +50,24 @@ Two teams with the same colour: the second one is shown in a white jersey.
 
 One person can do it, two is easier: one at the buttons, one at the sheet.
 
-**The buttons, on Score and clock**
+**Always at hand**
+
+These stay at the top, under the monitors, whatever you select in the rundown:
+
+- The buttons of Score and clock.
+- **Goal! Team 1** and **Goal! Team 2**: the celebration in the team's colours. Press Play the moment it happens, before anyone knows who scored. It goes away by itself.
+- **Goal** and **Penalty**, each with its own Play and Out.
+
+To pin something else, press **⋯** on its row in the rundown, then **Pin cue** or **Pin live controls**. To let one go, unpin it there.
+
+**The buttons of Score and clock**
 
 1. **Start clock** and **Stop clock** follow the referee.
 2. **Goal** adds one to the score and says "Goal!". **−1** takes one away.
 3. A penalty: stop the clock, press **2:00** for the team. It waits, and runs when you press Start clock. For another length type it in the penalty's box, such as 5:00. Four minutes is 4:00.
 4. A goal ends a penalty early: press **end**.
 5. A second player in the box has buttons of its own under **Second penalty**.
-6. When the period ends, press **Stop clock** first, then **Next period**. Penalties that are still running wait for the next Start clock. Without Stop clock they can be lost.
+6. When the period ends, press **Stop clock** first, then **Next period**. Penalties that are still running wait for the next Start clock.
 7. Overtime: type its length in the Clock box, such as 5:00.
 
 To set the clock right, type the time in the Clock box.
@@ -69,7 +80,7 @@ To set the clock right, type the time in the Clock box.
 
 Goal and Penalty show the newest row. To show an older one, type its number in **Show goal** or **Show penalty** in Game.
 
-**Take** shows a graphic and **Out** removes it. A full-screen graphic replaces the one before it, because they share a layer. The orange mark on the layer number says only that. Goal, Penalty, Player and Commentators share a layer in the same way.
+**Take** shows a graphic and **Out** removes it. Take removes nothing else, so press **Out** on a graphic before you take the next one in the same place. Opening, Line-ups, Score by period, Three stars and League table fill the screen. Goal, Penalty, Player and Commentators share the lower part.
 
 ## Clear everything
 

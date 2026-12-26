@@ -2622,7 +2622,7 @@ CG 1-20 STOP</code></pre>
           <h3 id="agent-setup">Reference</h3>
           <p>
             <strong>The install commands, one by one.</strong> The plugin is optional: the prompt
-            above works without it. All three routes install the same package.
+            above works without it. Every route uses the same package.
           </p>
           <p>
             <strong>Claude Code.</strong> The plugin brings the <code>/noacg:graphic</code> skill
@@ -2661,13 +2661,18 @@ CG 1-20 STOP</code></pre>
           </p>
           <pre><code>codex plugin marketplace remove noacg-studio</code></pre>
           <p>
+            <strong>Antigravity.</strong> <a href="#agent-install">Its install command</a>, under
+            Antigravity in the list of agents, puts the skill in <code>~/.gemini/config/skills</code>,
+            where every new chat finds it. Run it again to update it.
+          </p>
+          <p>
             <strong>Any other agent that speaks MCP.</strong> Register the server over stdio,
             with the command <code>npx</code> and the arguments <code>-y @noacg/cli mcp</code>.
             It brings the tools, and the contract text comes with them as the server's resources.
           </p>
           <pre><code>npx -y @noacg/cli mcp</code></pre>
           <p>
-            <strong>The package.</strong> All three routes install one npm package,
+            <strong>The package.</strong> All of these use one npm package,
             <a href="https://www.npmjs.com/package/@noacg/cli"><code>@noacg/cli</code></a>. It
             gives you one command, <code>noacg</code>. You can also install it yourself:
           </p>

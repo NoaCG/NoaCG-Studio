@@ -481,12 +481,15 @@ td strong { color: var(--paper); }
 .agent-routes .agent-alt label { color: var(--amber); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 #agent-claude:checked ~ .agent-tabs label[for="agent-claude"],
 #agent-codex:checked ~ .agent-tabs label[for="agent-codex"],
+#agent-antigravity:checked ~ .agent-tabs label[for="agent-antigravity"],
 #agent-other:checked ~ .agent-tabs label[for="agent-other"] {
   color: var(--amber); border-color: color-mix(in srgb, var(--amber) 60%, transparent);
 }
 #agent-claude:focus-visible ~ .agent-tabs label[for="agent-claude"],
 #agent-codex:focus-visible ~ .agent-tabs label[for="agent-codex"],
+#agent-antigravity:focus-visible ~ .agent-tabs label[for="agent-antigravity"],
 #agent-other:focus-visible ~ .agent-tabs label[for="agent-other"] { outline: 2px solid var(--amber); outline-offset: 2px; }
 #agent-claude:checked ~ .agent-panel[data-agent="claude"],
 #agent-codex:checked ~ .agent-panel[data-agent="codex"],
+#agent-antigravity:checked ~ .agent-panel[data-agent="antigravity"],
 #agent-other:checked ~ .agent-panel[data-agent="other"] { display: block; }

@@ -26,6 +26,10 @@ internal names.
   Google Fonts family with its licence to a graphic in that folder, as `noacg fonts add` does in a
   terminal.
 
+- **A show you hand over can keep a scoreboard's buttons on screen.** `"pins"` in a rundown takes
+  `{ "graphic": "Scorebug" }` beside cues and folders: that graphic's live controls stay under the monitors
+  whatever the operator selects. It works for `noacg save --production` and `noacg pack`.
+
 ## 0.21.0 - 2026-12-26
 
 This version changes a graphic's animation right in the preview, writes a whole show for SPX, and gives Antigravity
@@ -53,6 +57,9 @@ the skill with one command. Nothing to do besides updating, except in Antigravit
   Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
   `noacg doctor` says when that copy is older than the tool.
 - **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
+- **The guide covers a match clock that ends by itself.** A penalty or a shot clock that stops with the match clock
+  now keeps its time when that clock reaches 0:00 and nobody presses Stop, in a published production and on control
+  pages exported from now on. The guide tells the agent to hold such a clock in the graphic at that moment too.
 
 ## 0.20.0 - 2026-12-26
 
