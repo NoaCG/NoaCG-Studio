@@ -390,10 +390,11 @@ The page:
   paints transparent while the frame stays visible to the compositor, so the replay runs at full
   frame rate and is over before air returns.
 - **When to come back is asked, not guessed.** Each document answers `motion` on its ordinary
-  state reply — the summed playhead of its animations — and the renderer waits for two asks in a
+  state reply — the summed playhead of its animations that have an end (endless motion, such as
+  a drifting background, is how a graphic looks at rest) — and the renderer waits for two asks in a
   row that come back ANSWERED with the same number (a document mid-replay answers nothing at
   all, and silence is not stillness). A floor of 1.2 s covers the fonts wait every entrance goes
-  through, and a 6 s ceiling covers a graphic that never stops moving (a ticker, a clock), which
+  through, and a 6 s ceiling covers a very long move with an end (a credits roll), which
   is the one case where a replay can still be seen finishing. `e2e/output-first-paint.spec.ts`
   pins all of it against the real shell.
 - **A MATCH CLOCK is the one value a snapshot cannot rebuild, so it carries its own origin.**

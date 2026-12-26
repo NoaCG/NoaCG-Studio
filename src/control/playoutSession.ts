@@ -140,6 +140,9 @@ export interface AirPart {
    *  graphic reports no pose, so PROGRAM is rebuilt at its step by replaying them. ADDITIVE
    *  OPTIONAL: absent is none. */
   typedSteps?: Readonly<Record<string, readonly ReplayItem['msg'][]>>;
+  /** The `next`s each graphic took since its entrance (./outputRecovery.ts `stepsAfter`): one that
+   *  reports no pose is rebuilt at its step by them. ADDITIVE OPTIONAL: absent is none. */
+  steps?: Readonly<Record<string, number>>;
   /** Per graphic and field, how many commands applied here carried that field: what a resolve
    *  answered later tells a field moved meanwhile by, whatever its value. Only differences are
    *  read, so it is never reset; it holds one number per field a graphic ever aired. ADDITIVE
