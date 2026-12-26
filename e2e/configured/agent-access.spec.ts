@@ -16,7 +16,7 @@
 // covers: api/_lib/{principal,agentAccessStore}.ts, api/me/?...path?.ts, scripts/meDevPlugin.mjs
 // covers: api/_lib/me/{deliveries,deliveryReceipt,packages}.ts, supabase/migrations/0092_agent_deliveries.sql
 // covers: api/_lib/me/{deliveryPlan,designStamp,media,mediaStore}.ts, cli/src/media.ts, src/model/{deliveryPlan,deliveredData}.ts
-// covers: api/_lib/me/{graphicSets,graphicReplace}.ts, supabase/migrations/0093_agent_graphic_sets.sql, supabase/migrations/0145_agent_replace_graphic.sql
+// covers: api/_lib/me/{graphicSets,graphicReplace}.ts, supabase/migrations/0093_agent_graphic_sets.sql, supabase/migrations/0145_agent_replace_graphic.sql, supabase/migrations/0203_agent_replace_graphic_seen.sql
 // covers: supabase/migrations/0094_agent_production_delivery.sql, supabase/migrations/0144_agent_add_to_production.sql, src/model/productionDelivery.ts
 // covers: supabase/migrations/0146_agent_add_to_team_production.sql, supabase/migrations/0147_agent_add_to_split_team_production.sql
 // covers: cli/src/commands/docs.ts, cli/src/commands/status.ts, cli/src/commands/save.ts, cli/src/commands/pack.ts, cli/src/commands/login.ts, cli/src/receipt.ts, cli/src/operations.ts, cli/src/auth.ts
@@ -29,7 +29,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { execSync, spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -1443,6 +1443,159 @@ test.describe('agent add to a split team production (configured)', () => {
       await setSwitch('team_designs', false).catch(() => undefined);
       await admin.from('teams').delete().eq('id', team);
       if (delivered) await admin.from('documents').delete().eq('id', delivered);
+      await wipeE2EKeys(page, name).catch(() => undefined);
+    }
+  });
+});
+
+/** One database session of its own on this run's stack: `run` answers once its statements are through. */
+function databaseSession() {
+  const db = execSync(`docker ps --filter name=supabase_db_${process.env.NOACG_STACK_PROJECT ?? ''} --format '{{.Names}}'`).toString().trim().split('\n')[0];
+  expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
+  const psql = spawn('docker', ['exec', '-i', db, 'psql', '-U', 'postgres', '-d', 'postgres', '-X', '-tAq', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  let out = '';
+  let err = '';
+  psql.stdout.on('data', (d) => (out += String(d)));
+  psql.stderr.on('data', (d) => (err += String(d)));
+  return {
+    async run(sql: string): Promise<string> {
+      const mark = `done-${randomUUID()}`;
+      out = '';
+      psql.stdin.write(`${sql};\nselect '${mark}';\n`);
+      await expect.poll(() => out.includes(mark) || err, { timeout: 15_000, message: sql }).toBe(true);
+      return out.replace(mark, '').trim();
+    },
+    close: () => psql.kill(),
+  };
+}
+
+// AN UPDATE KEEPS WHAT WAS EDITED JUST BEFORE IT (#4537). The door looks at a graphic and its copies and
+// then has the database write; each round holds a row on a connection of its own, so the edit commits
+// exactly between the two. Through 0145 alone every one of these edits is lost.
+test.describe('agent update beside an edit (configured)', () => {
+  test.skip(!haveCreds || !haveServiceKey || !isLocalStack(), 'holds row locks: local stack and its service key only');
+
+  test('an update waits for the edit it meets, keeps it, and is written once', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    const origin = baseURL!.replace(/\/+$/, '');
+    const admin = createClient(SUPABASE_URL, serviceRoleKey(), { auth: { persistSession: false } });
+    const name = 'Claude Code beside an edit on E2E';
+    await signIn(page);
+    await dismissWizard(page);
+    await settleSync(page);
+    await wipeE2EKeys(page, name);
+    const holder = databaseSession();
+    const other = databaseSession();
+    const made: string[] = [];
+    try {
+      const key = await mintKey(page, origin, name, 'productions:create,productions:edit,graphics:update');
+      const post = (door: string, body: object, operation = randomUUID() as string) => fetch(`${origin}/api/me/${door}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'x-noacg-operation': operation },
+        body: JSON.stringify(body),
+      });
+      const tag = randomBytes(3).toString('hex');
+      const doc = async (title: string, css: string) => (await page.evaluate(async ([n, added]) => {
+        const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+        const { graphicDoc } = await __noacgImport('/src/bridge/bridgeApi.ts');
+        const template = variantsFor('lower-third')[0].create({});
+        return graphicDoc({ ...template, name: n, css: template.css + added }, { name: n, origin: { tool: 'noacg-cli', version: 'e2e' } });
+      }, [title, css])) as { id: string; name: string };
+      /** A graphic and a production of it, as a delivery leaves them, and an update of it. */
+      const delivered = async (what: string) => {
+        const title = `${what} ${tag}`;
+        const sent = await post('graphic-sets', { graphics: [await doc(title, '')], production: { name: `${title} show` } });
+        expect(sent.status, await sent.clone().text()).toBe(201);
+        const answer = (await sent.json()) as { graphics: Array<{ id: string }>; production: { id: string } };
+        const [graphic, show] = [answer.graphics[0].id, answer.production.id];
+        made.push(graphic, show);
+        const next = await doc(title, '\n.v2-update { opacity: 1; }');
+        const css = async (id: string) => {
+          const body = (must(await admin.from('documents').select('body').eq('id', id).single()) as { body: { template?: { css: string }; graphics?: Array<{ template: { css: string } }> } }).body;
+          return (body.template ?? body.graphics![0].template).css;
+        };
+        return { graphic, show, css, update: (operation?: string) => post('graphic-replace', { replace: graphic, graphic: next, unedited: true }, operation) };
+      };
+      /** Until `n` calls wait for a lock: the door has looked and is about to write. */
+      const waiting = (n: number) => expect.poll(async () => Number(await other.run("select count(*) from pg_stat_activity where datname = 'postgres' and wait_event_type = 'Lock'")), { timeout: 20_000 }).toBe(n);
+      const refused = async (res: Response, what: string) => {
+        expect(res.status, what).toBe(400);
+        expect(await res.text(), what).toContain('was edited in the studio since it was delivered');
+      };
+      const edit = (path: string) => `body = jsonb_set(jsonb_set(body, '${path}', to_jsonb('.by-hand{}'::text)), '{updatedAt}', to_jsonb(to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))`;
+
+      // The library graphic, by the studio's own save: it is first in line for the row, the update second.
+      const a = await delivered('Library');
+      await page.goto(`/app#/graphic/${a.graphic}`);
+      await expect.poll(() => page.evaluate(async (id) => Boolean((await __noacgImport('/src/model/library.ts')).graphicById(id)), a.graphic), { timeout: 30_000 }).toBe(true);
+      await settleSync(page);
+      await holder.run(`begin; select 1 from public.documents where id = '${a.graphic}' for update`);
+      const saved = page.evaluate(async (id) => {
+        const { graphicById, updateGraphic } = await __noacgImport('/src/model/library.ts');
+        const now = graphicById(id)!;
+        updateGraphic(id, { template: { ...now.template, css: `${now.template.css}\n.by-hand{}` } });
+        await (await __noacgImport('/src/backend/syncController.ts')).syncNow();
+      }, a.graphic);
+      await waiting(1);
+      const first = a.update();
+      await waiting(2);
+      await holder.run('commit');
+      await saved;
+      await refused(await first, 'the library graphic');
+      expect(await a.css(a.graphic)).toContain('.by-hand{}');
+      expect(await a.css(a.show), 'nothing was written anywhere').not.toContain('.v2-update');
+
+      // A copy in a production, and only the production's name.
+      const b = await delivered('Copy');
+      await holder.run(`begin; update public.documents set ${edit('{graphics,0,template,css}')} where id = '${b.show}'`);
+      const second = b.update();
+      await waiting(1);
+      await holder.run('commit');
+      await refused(await second, 'a copy in a production');
+      expect(await b.css(b.show)).toBe('.by-hand{}');
+      expect(await b.css(b.graphic)).not.toContain('.v2-update');
+
+      const c = await delivered('Renamed');
+      await holder.run(`begin; update public.documents set ${edit('{name}')} where id = '${c.show}'`);
+      const third = c.update();
+      await waiting(1);
+      await holder.run('commit');
+      expect((await third).status, 'nobody edited the design: looked at again and written').toBe(201);
+      expect(await c.css(c.show)).toContain('.v2-update');
+      expect((must(await admin.from('documents').select('body').eq('id', c.show).single()) as { body: { name: string } }).body.name).toBe('.by-hand{}');
+
+      // A production that takes the graphic after the comparison: the claim is held, so the update has
+      // compared and waits inside 0145, which would find and write that production too.
+      const d = await delivered('Late');
+      const operation = randomUUID();
+      const late = randomUUID();
+      made.push(late);
+      await holder.run(`begin; insert into public.agent_operations (user_id, operation_id, payload_hash, item_count) select user_id, '${operation}', repeat('0', 64), 1 from public.documents where id = '${d.graphic}'`);
+      const fourth = d.update(operation);
+      await waiting(1);
+      await other.run(`insert into public.documents (id, user_id, kind, name, body, deleted) select '${late}', user_id, kind, 'Late', body || jsonb_build_object('id', '${late}'), false from public.documents where id = '${d.show}'; update public.documents set ${edit('{graphics,0,template,css}')} where id = '${late}'`);
+      await holder.run('rollback');
+      await refused(await fourth, 'a production that took the graphic just then');
+      expect(await d.css(late)).toBe('.by-hand{}');
+      expect(await d.css(d.graphic)).not.toContain('.v2-update');
+      expect(must(await admin.from('agent_operations').select('operation_id').eq('operation_id', operation)), 'no claim is left').toEqual([]);
+
+      // The same operation twice at once: one write, one replay, and a replay again after a hand edit.
+      const e = await delivered('Twice');
+      const twice = randomUUID();
+      await holder.run(`begin; select 1 from public.documents where id = '${e.graphic}' for update`);
+      const both = [e.update(twice), e.update(twice)];
+      await waiting(2);
+      await holder.run('commit');
+      expect((await Promise.all(both)).map((r) => r.status).sort()).toEqual([200, 201]);
+      await other.run(`update public.documents set ${edit('{template,css}')} where id = '${e.graphic}'`);
+      expect((await e.update(twice)).status, 'sent again after it landed').toBe(200);
+      expect(await e.css(e.graphic)).toBe('.by-hand{}');
+      await refused(await e.update(), 'a new update');
+    } finally {
+      holder.close();
+      other.close();
+      if (made.length) await admin.from('documents').delete().in('id', made);
       await wipeE2EKeys(page, name).catch(() => undefined);
     }
   });
