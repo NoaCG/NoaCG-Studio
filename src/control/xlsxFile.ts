@@ -3,7 +3,9 @@
 //
 // Every cell, and every cell typed later in the same columns, is formatted as Text: Excel turns
 // "2-1" into a date and "007" into 7 otherwise, and that is what would go on air. A number stored as
-// text gets a green warning triangle in Excel, so the sheet says to leave that check out.
+// text gets a green warning triangle in Excel, so the sheet says to leave that check out. Excel forgets
+// that for a cell as soon as somebody types in it, so the cell of a field that takes only a number is a
+// number cell: there is nothing to warn of, and such a field refuses what Excel makes a date.
 //
 // Node-importable: scripts/file-source.test.mjs reads its files back.
 
@@ -28,7 +30,13 @@ const xml = (text: string) =>
 /** A column's name: 0 is A, 26 is AA. */
 const columnName = (at: number): string => (at >= 26 ? columnName(Math.floor(at / 26) - 1) : '') + String.fromCharCode(65 + (at % 26));
 
-export async function xlsxFile(rows: string[][]): Promise<Uint8Array> {
+/** Whether a number cell gives this text back exactly: not "007", "2.0", "10+", or more digits than
+ *  Excel keeps. */
+const isPlainNumber = (text: string): boolean => /^-?\d+(\.\d+)?$/.test(text) && String(Number(text)) === text && text.replace(/\D/g, '').length <= 15;
+
+/** @param numbers the cells of fields that take only a number, as "row:column" counted from 0. One that holds another text
+ *  now stays a text cell. */
+export async function xlsxFile(rows: string[][], numbers: ReadonlySet<string> = new Set()): Promise<Uint8Array> {
   const JSZip = (await import('jszip')).default;
   const zip = new JSZip();
   const width = Math.max(1, ...rows.map((r) => r.length));
@@ -39,7 +47,11 @@ export async function xlsxFile(rows: string[][]): Promise<Uint8Array> {
   const data = rows.map(
     (cells, r) =>
       `<row r="${r + 1}">${cells
-        .map((c, at) => (c === '' ? '' : `<c r="${columnName(at)}${r + 1}" s="1" t="inlineStr"><is><t xml:space="preserve">${xml(c)}</t></is></c>`))
+        .map((c, at) => {
+          const name = `${columnName(at)}${r + 1}`;
+          if (numbers.has(`${r}:${at}`) && (c === '' || isPlainNumber(c))) return c === '' ? `<c r="${name}" s="2"/>` : `<c r="${name}" s="2"><v>${c}</v></c>`;
+          return c === '' ? '' : `<c r="${name}" s="1" t="inlineStr"><is><t xml:space="preserve">${xml(c)}</t></is></c>`;
+        })
         .join('')}</row>`,
   );
   zip.file(
@@ -58,10 +70,10 @@ export async function xlsxFile(rows: string[][]): Promise<Uint8Array> {
     'xl/_rels/workbook.xml.rels',
     `${HEAD}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
   );
-  // Number format 49 is Excel's own Text.
+  // Number format 49 is Excel's own Text, and 0 its General. Number cells stand left, as the text does.
   zip.file(
     'xl/styles.xml',
-    `${HEAD}<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    `${HEAD}<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
   );
   zip.file(
     'xl/worksheets/sheet1.xml',

@@ -1,4 +1,4 @@
-// guards: src/control/fileSource.ts, src/control/xlsxFile.ts, src/model/decodeText.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
+// guards: src/control/fileSource.ts, src/control/xlsxFile.ts, src/control/contentFormats.ts, src/model/decodeText.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
 //
 // A LOCAL FILE AS A SOURCE (issue #2184), run in Node against the real module with fake file
 // handles, a fake clock and lease storage.
@@ -24,6 +24,7 @@ import './lib/tsResolve.mjs';
 const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, FILE_SETTLE_MS, createFileReader, fileAsk, fileChoice, fileFormatOf, fileHandleKey, fileNameOf, fileRead, parseCsvFile, parseXlsx, readCsvFile, readTextFile } = await import('../src/control/fileSource.ts');
 const { cellNames, offeredValues, sheetContent, SHEET_READ_MS } = await import('../src/control/sheetSource.ts');
 const { columnsFor, connectorPlan, jsonOffers, needsRepair, proposeConnector } = await import('../src/control/connectorReview.ts');
+const { dataSheetRows, numberCells, valueFor } = await import('../src/control/contentFormats.ts');
 const { xlsxFile } = await import('../src/control/xlsxFile.ts');
 const { readExternalRegistration, readFileSettings } = await import('../src/control/externalSource.ts');
 const { projectJson } = await import('../src/control/jsonSource.ts');
@@ -1113,4 +1114,26 @@ test('a starter workbook is read back exactly as it was written, and stays text 
   // A control character would make the file unreadable; an empty graphic still gives a file.
   assert.deepEqual((await parseXlsx(await xlsxFile([['a\u0007b']]))).rows, [['ab']]);
   assert.deepEqual((await parseXlsx(await xlsxFile([]))).rows, []);
+});
+
+test('the cells of number fields are numbers in Excel, and everything reads back as it was written', async () => {
+  const kinds = { name: 'text', score: 'number' };
+  const written = { 'P 1': ['Serral', '3'], 'P 2': ['007', ''], 'P 3': ['2-1', '2.5'], 'P 4': ['4', '-1'], 'P 5': ['x', '007'], 'P 6': ['x', '10+'], 'P 7': ['x', '2-1'], 'P 8': ['x', '2,5'], 'P 9': ['x', '1234567890123456'] };
+  const fields = Object.keys(written).flatMap((p) => ['name', 'score'].map((what) => ({ key: `${p} ${what}`, label: `${p}: ${what}`, kind: kinds[what], defaultValue: '' })));
+  const values = Object.fromEntries(Object.entries(written).flatMap(([p, [name, score]]) => [[`${p} name`, name], [`${p} score`, score]]));
+  const rows = dataSheetRows(fields, values);
+  assert.deepEqual(rows[0], ['NoaCG table', 'Name', 'Score']);
+  const bytes = await xlsxFile(rows, numberCells(fields));
+  assert.deepEqual((await parseXlsx(bytes)).rows, rows);
+  const zip = await JSZip.loadAsync(bytes);
+  const sheet = await zip.file('xl/worksheets/sheet1.xml').async('string');
+  // Excel marks a number that is typed into a text cell, whatever the file says of the marks. An empty
+  // score has to be a number cell too, since that is where one is typed.
+  assert.deepEqual([...sheet.matchAll(/<c r="(\w+)" s="2"(?:\/>|><v>([^<]*)<\/v>)/g)].map(([, name, v]) => [name, v]), [['C2', '3'], ['C3', undefined], ['C4', '2.5'], ['C5', '-1']]);
+  assert.match(await zip.file('xl/styles.xml').async('string'), /<cellXfs count="3">.*<xf numFmtId="0"[^>]*><alignment horizontal="left"\/><\/xf><\/cellXfs>/);
+  // Without a table of its own, the values stand in the data template.
+  const plain = [{ key: 'f0', label: 'Name', kind: 'text', defaultValue: '' }, { key: 'f1', label: 'Points', kind: 'number', defaultValue: 0 }];
+  assert.deepEqual([...numberCells(plain)], ['2:2']);
+  // What Excel makes a date in such a cell never reaches the graphic.
+  assert.equal(valueFor(plain[1], '2026-02-01'), null);
 });

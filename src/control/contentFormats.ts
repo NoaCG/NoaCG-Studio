@@ -502,6 +502,13 @@ export function dataSheetRows(fields: FieldDescriptor[], values: Record<string, 
   return tableSheet(fields, values)?.rows ?? scalarTemplateRows(fields, values);
 }
 
+/** Which cells of `dataSheetRows` hold a field that takes only a number (for ./xlsxFile.ts). */
+export function numberCells(fields: FieldDescriptor[]): Set<string> {
+  // The place of a value does not depend on it, so a mark in its place finds it.
+  const marks = Object.fromEntries(fields.map((d) => [d.key, d.kind === 'number' ? '\u0000' : '']));
+  return new Set(dataSheetRows(fields, marks).flatMap((cells, row) => cells.flatMap((c, col) => (c === '\u0000' ? [`${row}:${col}`] : []))));
+}
+
 /** The data template as a CSV file. */
 export function scalarTemplateCsv(fields: FieldDescriptor[], values: Record<string, string>): string {
   const [head, ...rows] = scalarTemplateRows(fields, values);
