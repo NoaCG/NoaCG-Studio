@@ -17,6 +17,10 @@ internal names.
   under the graphic, and a line there says that a click on a part picks it for the chat. Update is dimmed while
   Live is on, and Next on a graphic with one step, because they have nothing to do there. Exported control pages
   are unchanged.
+- **Pick how the graphic comes in and goes out, in the preview.** Tune has a list for In and one for Out (fade,
+  slide, wipe, pop, zoom, blur, and a typewriter for In) with an ease beside each: smooth, slow at the end,
+  overshoot, bounce, spring. A pick plays at once. The elements keep their order and end where they did, Undo
+  brings the old animation back, and the agent is told what was picked. Anything else is one request in the chat.
 - **`noacg sheet --check` and `noacg inspect` take a whole set.** Give them a `.noacgpack.json` and every graphic of
   it is checked against the sheet, or described; `--graphic "<name>"` picks one, and `noacg sheet --out` makes the
   sheet of that one.
