@@ -41,6 +41,8 @@ Type only in the yellow cells.
 | Shown | The player to show, and the three stars | Player, Three stars |
 | League | Wins, losses and goals of each team before the game | League table. Points and order are worked out |
 
+No sheet? Type in the League table in NoaCG. Points and games follow the wins and losses, and **Order by itself** moves the teams.
+
 Two teams with the same colour: the second one is shown in a white jersey.
 
 ## During the game

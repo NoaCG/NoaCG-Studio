@@ -23,7 +23,7 @@ for (const g of [...graphics, ...bugs]) {
     description: g.description, playserver: 'OVERLAY', playchannel: '1', playlayer: String(g.layer), webplayout: String(g.layer),
     out: 'manual', steps: String(g.steps ?? 1), dataformat: 'json', uicolor: '3', DataFields: fields,
   };
-  const holders = fields.map((f) => `  <div id="${f.field}" ${g.clocks?.[f.field] ?? 'class="holder"'}>${escape(f.value)}</div>`).join('\n');
+  const holders = fields.map((f, i) => `  <div id="${f.field}" ${g.clocks?.[f.field] ?? 'class="holder"'}${g.fields[i][3] ? ` data-order='${JSON.stringify(g.fields[i][3])}'` : ''}>${escape(f.value)}</div>`).join('\n');
   writeFileSync(join(out, 'template.html'), `<script>\n  window.SPXGCTemplateDefinition = ${JSON.stringify(definition, null, 2).replace(/\n/g, '\n  ')};\n</script>\n\n<div id="root"${g.root ? ` ${g.root}` : ''}>\n${holders}\n${read(`${part}.html`).trimEnd()}\n</div>\n`);
   writeFileSync(join(out, 'style.css'), `${read('common.css')}\n${read(`${part}.css`)}`);
   // The bug's buttons are found on the page by name, so its code is not wrapped in a function.
