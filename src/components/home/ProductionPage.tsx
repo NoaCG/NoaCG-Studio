@@ -4172,7 +4172,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       bringBusyRef.current = false;
       // A bring that could not be prepared still leaves the sign-in itself, as it was before.
       if (error) setNote(error);
-      openSignIn(error ? undefined : andPublish ? BRING_TO_PUBLISH_REASON : BRING_REASON);
+      if (error) openSignIn();
+      else openSignIn(andPublish ? BRING_TO_PUBLISH_REASON : BRING_REASON, 'bring');
     }
     : undefined;
   const { claimName, downloadEmbed, copy, loadOnSlot, reloadOnSlot, unloadFromSlot, clearThroughBridge, vmixVerb, publishNow, publish } = publishActions(
