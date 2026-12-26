@@ -461,6 +461,7 @@ const MOVES_BACK_PROBE = async () => {
   const fade = { opacity: to(0, 1) }, grow = { scale: to(0.8, 1) }, slide = { y: to(0, 18) };
   const svgCss = '.probe { opacity: 0; }';
   const pushed = { js: "function update(x) { gsap.set('#p', { x: Number(x) }); }", before: '5', offAir: '30', expect: '130 100 100 40', first: '105 100 100 40' };
+  const late = { out: { opacity: [{ time: 0, value: 1 }, { time: 0.8, value: 0 }], y: [{ time: 0.4, value: 0 }, { time: 0.8, value: 18 }] }, outMore: { duration: 0.8 }, firstOut: 200, firstAgainAt: 200 };
   const cases = {
     'scale in, y out': { in: grow, out: slide, expect: '100 100 100 40' },
     'x in, y out': { in: { x: to(-50, 0) }, out: slide, expect: '100 100 100 40' },
@@ -478,6 +479,8 @@ const MOVES_BACK_PROBE = async () => {
     'a call of a Next moves it': { in: grow, next: step('Next', {}, { calls: [{ call: 'go', time: 0 }] }), js: "function go() { gsap.to('#p', { x: 200, duration: 0.2 }); }", out: { x: to(200, 0) }, expect: '300 100 100 40' },
     'Out cuts the entrance short': { in: grow, out: slide, firstOut: 200, expect: '100 100 100 40' },
     'a Take cuts Out short': { in: grow, out: slide, againAt: 200, expect: '100 100 100 40' },
+    'a drawn SVG group, a Take cuts Out before it moves': { html: drawn('translate(100 100)'), css: svgCss, in: fade, ...late, expect: '100 100 40 40' },
+    'placed by a style attribute, a Take cuts Out before it moves': { html: html('transform: translateX(50px)'), in: fade, ...late, expect: '150 100 100 40' },
     'outside the root': { html: '<div class="probe">r</div><div id="p"></div>', in: grow, out: slide, expect: '100 100 100 40' },
     'outside the root, a Take cuts Out short': { html: '<div class="probe">r</div><div id="p"></div>', in: grow, out: slide, againAt: 200, expect: '100 100 100 40' },
     'a Next moves it another way': { in: grow, next: step('Next', { '#p': { x: to(0, 50) } }), out: slide, expect: '150 100 100 40' },
@@ -528,7 +531,7 @@ const MOVES_BACK_PROBE = async () => {
       if (c.badOut) break; // its Out never worked: the Take must
       if (c.snapOut) w.noacgSnap({ main: 'out' }); else w.stop();
       if (c.inOut) { w.__advance(600); w.update(c.inOut); }
-      w.__advance(c.againAt || 1500);
+      w.__advance((take === 0 && c.firstAgainAt) || c.againAt || 1500);
     }
     results[name] = { seen, expect: seen.map((_, i) => (i === 0 && c.first) || c.expect) };
   }

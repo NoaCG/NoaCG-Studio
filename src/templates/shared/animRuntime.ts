@@ -212,6 +212,9 @@ function noacgLanding(root) {
 // cannot destroy a repeated Out. The property setter also runs during silent seek.
 function noacgExitProxy(element, prop, value) {
   noacgNoteExitWrite(element, prop);
+  // What stands now is the exit's until its first move: an Out cut before that still goes back.
+  var noted = element.__noacgMovesBack;
+  if (noted && noted.text === null && noacgMovesOf(prop).length) noted.text = noacgMoveText(element);
   var proxy = {};
   Object.defineProperty(proxy, 'value', {
     get: function () { return value; },
