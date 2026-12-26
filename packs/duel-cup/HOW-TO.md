@@ -9,11 +9,12 @@ The sets, their characters and their race marks are drawn by NoaCG. They are not
 ## Set up once
 
 1. **The graphics.** In NoaCG choose **Duel Cup** or **Toon Cup** under the kits, and create the production.
-2. **The sheet.** Open [cup-sheet-empty.xlsx](https://noacg.studio/packs/duel-cup/cup-sheet-empty.xlsx) in Excel, or upload it to Google Drive and open it as a Google Sheet. [cup-sheet-example.xlsx](https://noacg.studio/packs/duel-cup/cup-sheet-example.xlsx) is the same file filled in.
-3. **Connect the first graphic.** Select it in the rundown and press **Connect data…**.
+2. **The sheet, the short way.** In Chrome or Edge on a computer, open the **Data** tab and press **Make my sheet…**. It saves the filled example where you choose and connects every graphic to it. Open the file in Excel, turn AutoSave off, and press Ctrl+S after each change. The next three steps are for a Google Sheet, another browser or a file you already have.
+3. **The sheet.** Open [cup-sheet-empty.xlsx](https://noacg.studio/packs/duel-cup/cup-sheet-empty.xlsx) in Excel, or upload it to Google Drive and open it as a Google Sheet. [cup-sheet-example.xlsx](https://noacg.studio/packs/duel-cup/cup-sheet-example.xlsx) is the same file filled in.
+4. **Connect the first graphic.** Select it in the rundown and press **Connect data…**.
    - Google Sheet: share it as "Anyone with the link", open its **NoaCG** tab, copy the address and paste it.
    - Excel: save the file and close it, press **Local file…**, choose it, and pick the sheet **NoaCG**. Then open it in Excel again. Turn AutoSave off and press Ctrl+S after each change.
-4. **Connect the other five.** Open the **Data** tab and press **Fill more graphics…**. All five are ticked: confirm, and every field finds its own row.
+5. **Connect the other five.** Open the **Data** tab and press **Fill more graphics…**. All five are ticked: confirm, and every field finds its own row.
 
 ## What goes where
 

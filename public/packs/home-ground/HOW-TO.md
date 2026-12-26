@@ -21,11 +21,12 @@ Graphics for a whole soccer match. The score, the clock, the added time and the 
 ## Set up once
 
 1. **The graphics.** In NoaCG choose **Home Ground** under the kits, and create the production.
-2. **The sheet.** Open [home-ground-sheet-empty.xlsx](https://noacg.studio/packs/home-ground/home-ground-sheet-empty.xlsx) in Excel, or upload it to Google Drive and open it as a Google Sheet. [home-ground-sheet-example.xlsx](https://noacg.studio/packs/home-ground/home-ground-sheet-example.xlsx) is the same file filled in.
-3. **Connect the first graphic.** Select it in the rundown and press **Connect data…**.
+2. **The sheet, the short way.** In Chrome or Edge on a computer, open the **Data** tab and press **Make my sheet…**. It saves the filled example where you choose and connects every graphic to it. Open the file in Excel, turn AutoSave off, and press Ctrl+S after each change. The next three steps are for a Google Sheet, another browser or a file you already have.
+3. **The sheet.** Open [home-ground-sheet-empty.xlsx](https://noacg.studio/packs/home-ground/home-ground-sheet-empty.xlsx) in Excel, or upload it to Google Drive and open it as a Google Sheet. [home-ground-sheet-example.xlsx](https://noacg.studio/packs/home-ground/home-ground-sheet-example.xlsx) is the same file filled in.
+4. **Connect the first graphic.** Select it in the rundown and press **Connect data…**.
    - Google Sheet: share it as "Anyone with the link", open its **NoaCG** tab, copy the address and paste it.
    - Excel: save the file and close it, press **Local file…**, choose it, and pick the sheet **NoaCG**. Then open it in Excel again. Turn AutoSave off and press Ctrl+S after each change.
-4. **Connect the others.** Open the **Data** tab and press **Fill more graphics…**. Tick them all, Score and clock too, and confirm. Every field finds its own row. Eight fields of Score and clock stay unconnected, because its buttons set them.
+5. **Connect the others.** Open the **Data** tab and press **Fill more graphics…**. Tick them all, Score and clock too, and confirm. Every field finds its own row. Eight fields of Score and clock stay unconnected, because its buttons set them.
 
 ## What goes where
 
