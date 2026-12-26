@@ -241,3 +241,11 @@ test('where nothing is known, and for code that moves its own machine, a press c
   assert.equal(machineToFollow('function play() {}'), null);
   assert.deepEqual(followCommand(null, undefined, { t: 'event', event: 'x' }, null, T).msg, { t: 'event', event: 'x' });
 });
+
+test('a graphic edited while the page is open starts from nothing known', () => {
+  const press = { t: 'event', event: 'secondHalf', payload: SECOND_HALF };
+  const told = (stands) => followCommand(MACHINE, stands, press, { spec: CLOCK, value: '0:00' }, T).msg;
+  assert.equal(told(atRest(MACHINE)), null);
+  assert.equal(told([['onair']]), press, 'fewer groups');
+  assert.equal(told([['onair'], ['gone'], ['off'], ['off'], ['off']]), press, 'a state it no longer has');
+});

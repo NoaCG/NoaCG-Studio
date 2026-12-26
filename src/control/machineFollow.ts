@@ -131,6 +131,12 @@ export const atRest = (machine: FollowedMachine): StandsIn => machine.groups.map
 /** Nothing is known of it: every state is possible. */
 const anywhere = (machine: FollowedMachine): StandsIn => machine.groups.map((g) => g.states.map((s) => s.id));
 
+/** What a page followed, unless the graphic was edited since: other groups or states say nothing. */
+const stillOf = (machine: FollowedMachine, stands: StandsIn | undefined): StandsIn =>
+  stands?.length === machine.groups.length && stands.every((states, i) => states.every((id) => machine.groups[i].states.some((s) => s.id === id)))
+    ? stands
+    : anywhere(machine);
+
 /** The first arrow for this event from this state, as `noacgOperatorEdge` finds it. */
 const arrowFor = (group: Group, from: string, event: string): Arrow | undefined =>
   group.transitions.find((t) => t.from === from && t.trigger === 'operator' && t.event === event);
@@ -252,7 +258,7 @@ export function followCommand(
 ): Followed {
   if (!machine) return { msg, after: () => undefined };
   const held = clock && { ...clock, value: clock.value ?? clock.spec.seed };
-  const from = meanwhile(machine, stands ?? anywhere(machine), held, now);
+  const from = meanwhile(machine, stillOf(machine, stands), held, now);
   const press = (states: StandsIn, event: string | undefined): StandsIn =>
     event === undefined ? states : fired(machine, states, (group, state) => arrowFor(group, state, event)?.to);
   const has = (event: string, groups: readonly Group[], states: StandsIn): boolean =>
