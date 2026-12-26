@@ -383,7 +383,19 @@ test('focus follows the selection between rows, one ring at a time, and is never
   // One stop for Tab: past the selected row's own controls, focus leaves the rows.
   expect(await rows.evaluateAll((els) => els.map((el) => [...el.querySelectorAll('button')].filter((b) => b.tabIndex >= 0).length > 0))).toEqual([false, false, false, true, false, false]);
 
-  // Focus outside the rows stays where it is when the selection moves.
+  // A right-click focuses its row and opens the menu; closed again, the cursor's row has the focus.
+  await name(5).click({ button: 'right' });
+  await expect(page.getByTestId('cue-actions-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('cue-actions-menu')).toHaveCount(0);
+  await expect(name(3)).toBeFocused();
+  await expect(rows.nth(3)).toHaveClass(/selected/);
+
+  // Focus outside the rows stays where it is when the selection moves, a text box's above all.
+  await page.getByTestId('cue-label').focus();
+  await rows.nth(1).getByTestId('cue-menu').evaluate((el: HTMLElement) => el.click());
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('cue-label')).toBeFocused();
   const take = page.getByTestId('verb-next-cue').or(page.getByTestId('verb-take')).first();
   await take.focus();
   await page.keyboard.press('ArrowUp');

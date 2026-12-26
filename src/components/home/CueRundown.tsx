@@ -605,12 +605,14 @@ export default function CueRundown({
     if (finding || !cursorRowId || !(at instanceof HTMLButtonElement) || !list.current?.contains(at) || at.closest('[role="menu"], [data-holds-keys]')) return;
     const from = at.closest<HTMLElement>('[data-row]');
     if (!from || from.dataset.row === cursorRowId) return;
-    // A Ctrl- or Shift-click focuses a row the cursor did not move to; any other button in a row
-    // keeps its focus until the cursor moves.
+    // A Ctrl-, Shift- or right-click focuses a row the cursor did not move to; any other button in a
+    // row keeps its focus until the cursor moves, and a folder's toggle keeps it through that too:
+    // opening a folder brings the selected cue out of it, and the next press closes it again.
+    if (at.classList.contains('pd-folder-toggle')) return;
     if (!moved && !at.classList.contains('pd-cue-label')) return;
     if (list.current.querySelector('[role="menu"]')) return;
     list.current.querySelector<HTMLElement>(`[data-row="${CSS.escape(cursorRowId)}"] .pd-cue-label`)?.focus({ preventScroll: true });
-  }, [cursorRowId, range, finding]);
+  }, [cursorRowId, range, finding, menuRowId]);
   /** The rundown is one stop for Tab, the selected row, and the arrows move between rows. The matches
    *  of Find are each a stop. */
   const stopRowId = shownRows.some((r) => r.id === cursorRowId) ? cursorRowId : shownRows[0]?.id;
@@ -1194,6 +1196,8 @@ export default function CueRundown({
           const clashWith = poolEntry ? (clashes.get(layer) ?? []).filter((g) => g.id !== poolEntry.id) : [];
           // Warned before air: a Take of it is refused while one of these is up (AC-2).
           const sceneClashWith = poolEntry && clashWith.length ? (sceneClash?.(poolEntry.name) ?? []) : [];
+          // The rest of the layer can be up with it. The refused ones never are, so the mark says only that.
+          const sharesWith = clashWith.filter((g) => !sceneClashWith.includes(g.name));
           // A clip of a Play-through folder plays on the folder's slot, not its own (plan §6.6), so
           // everything that says where it plays names the folder's.
           const through = playoutItem?.kind === 'media' ? throughRoleOf(cue) : null;
@@ -1502,7 +1506,7 @@ export default function CueRundown({
                     tabIndex={tabStop(row)}
                     {...ch}
                     onClick={() => onLayerRepair(cue.id)}
-                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. ${layerSays(poolEntry, clashWith)}${sceneClashWith.length ? ` Its Take is refused while ${nameList([...sceneClashWith])} is on air: not in this OBS scene.` : ''} Click to repair.`}
+                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}.${sharesWith.length ? ` ${layerSays(poolEntry, sharesWith)}` : ''}${sceneClashWith.length ? ` Its Take is refused while ${nameList([...sceneClashWith])} is on air: not in this OBS scene.` : ''} Click to repair.`}
                     data-scene-clash={sceneClashWith.length ? 'true' : undefined}
                     data-testid="cue-layer"
                   >

@@ -1663,6 +1663,10 @@ test('One by one never stops a clip: a step past it leaves it playing, a cue tak
   await step('BED', 'ON AIR');
   await expect(cue(page, 'VT')).toContainText('ON AIR');
   expect(await fill(cue(page, 'VT'))).toBe(RED);
+  // A row's own color is a tint over the fill: off air it shows, on air nothing dilutes the red.
+  const tint = (row: ReturnType<typeof cue>) => row.evaluate((el) => getComputedStyle(el).backgroundImage);
+  expect(await tint(cue(page, 'Strap'))).toContain('gradient');
+  expect(await tint(cue(page, 'VT'))).toBe('none');
   expect(await fill(cue(page, 'Strap'))).not.toBe(RED);
   await toggle.click();
   await expect(folder(page, 'Item')).toHaveClass(/on-air/);
@@ -2104,8 +2108,12 @@ test('the cursor in a folder that collapses: the header holds it, SPACE takes th
   await parkFocusOffControls(page);
   await page.keyboard.press(' ');
   // The hidden cue went up, and the collapsed header carries its tally.
-  await expect(folder(page, 'Folder 1')).toHaveClass(/on-air/);
+  await expect(folder(page, 'Folder 1')).toHaveClass(/up-here/);
   await expect(folder(page, 'Folder 1').getByTestId('folder-air')).toHaveText('1 UP');
+  // It is the list's one stop for Tab too, in place of the row it hides.
+  const stops = () => list(page).locator('.pd-cue, .pd-folder').evaluateAll((rows) =>
+    rows.flatMap((r, i) => ([...r.querySelectorAll('button')].some((b) => b.tabIndex >= 0) ? [i] : [])));
+  expect(await stops()).toEqual([0]);
   await page.keyboard.press('ArrowDown');
   await expect(cue(page, 'BRAVO').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
 });
