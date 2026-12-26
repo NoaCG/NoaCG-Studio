@@ -1169,7 +1169,9 @@ test('an entrance picked from the list ends where the old one did, keeps the ord
     assert.deepEqual(step.layers['.dot'], OWN.steps[0].layers['.dot'], 'the loop is kept');
     assert.deepEqual(step.layers['.held'], OWN.steps[0].layers['.held'], 'a part held back stays back');
     assert.equal(step.layers['.more'], undefined, 'a part a Next brings is not brought early');
-    if ('#f1 opacity' in at) assert.equal(at['#f1 opacity'], 0.6, 'a dimmed line lands dimmed');
+    assert.equal(at['#f1 opacity'], 0.6, `${motion}: a dimmed line lands dimmed`);
+    assert.equal(step.ease, 'expo.out', 'what is kept keeps the ease it leaned on');
+    for (const then of ['fade', 'type']) assert.equal(lands(stepOf(picked(next, 'in', { motion: then }, PIECES), 0))['#f1 opacity'], 0.6, `${motion}, then ${then}: still dimmed`);
     for (const [name, value] of Object.entries(at)) if (/ (x|y)$/.test(name)) assert.equal(value, 0, name);
     const starts = ['.bar', '.panel', '#f0', '#f1'].map((s) => Object.values(step.layers[s])[0][0].time);
     assert.deepEqual(starts, [...starts].sort((a, b) => a - b), `${motion}: ${starts}`);

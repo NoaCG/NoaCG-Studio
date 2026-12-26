@@ -364,6 +364,8 @@ function rewrite(data: Data, phase: Phase, motionId: string | undefined, easeId:
       }
       if (!tracks.clipPath) track('opacity', 0, shown, curve('opacity'), half.duration);
     }
+    // A clip shows the element as its stylesheet has it: one the old entrance left dimmer stays so.
+    if (tracks.clipPath && phase === 'in' && shown !== part.opacity) tracks.opacity = tracks.clipPath.map((key) => ({ ...key, value: shown }));
     made.push({ selector: part.selector, tracks: { ...Object.fromEntries(stays.filter((p) => !(p in tracks)).map((p) => [p, old[p]])), ...tracks } });
   }
   if (!made.length) return null;
@@ -376,7 +378,7 @@ function rewrite(data: Data, phase: Phase, motionId: string | undefined, easeId:
   for (const call of step.calls ?? []) end = Math.max(end, call.time);
   for (const move of step.dynamics ?? []) end = Math.max(end, move.time ?? 0);
   step.duration = round(end);
-  step.ease = ease ? (ease[phase] as string) : half.ease;
+  // `step.ease` stays: every track made here names its own, and the ones kept may lean on it.
   return step;
 }
 
