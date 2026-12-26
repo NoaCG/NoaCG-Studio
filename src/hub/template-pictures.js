@@ -33,6 +33,7 @@
       if (performance.now() - since < SETTLE_MS) settling = true;
       else if (asked.size < (wait ? 1 : AT_ONCE)) {
         asked.add(img);
+        img.loading = 'eager'; // or the browser may put it off again and answer neither way
         img.src = img.dataset.src;
       }
     });
@@ -67,8 +68,9 @@
       if (!asked.delete(img)) return;
       near.delete(img);
       watcher.unobserve(img);
+      if (paused) return; // asked for before the refusal, so no sign that it is over
       wait = 0;
-      if (!paused) ask();
+      ask();
     },
     true,
   );
