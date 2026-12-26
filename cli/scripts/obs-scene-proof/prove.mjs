@@ -9,7 +9,7 @@
 // should be. OBS draws a small canvas, because the machine this runs on has no graphics card.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -43,17 +43,18 @@ function read(recording) {
   }).join('');
 }
 
-async function obsCalls(password) {
-  const hash = (s) => createHash('sha256').update(s).digest('base64');
+/** This OBS is only this run's and asks for no password. */
+async function obsCalls() {
   const socket = new WebSocket('ws://127.0.0.1:4455');
   const waiting = new Map();
   await new Promise((ok, no) => {
     socket.onerror = () => no(new Error('OBS does not answer'));
     socket.onmessage = (m) => {
       const { op, d } = JSON.parse(m.data);
-      if (op === 0) socket.send(JSON.stringify({ op: 1, d: { rpcVersion: 1, eventSubscriptions: 0, authentication: d.authentication && hash(hash(password + d.authentication.salt) + d.authentication.challenge) } }));
+      if (op === 0) socket.send(JSON.stringify({ op: 1, d: { rpcVersion: 1, eventSubscriptions: 0 } }));
       if (op === 2) ok();
-      if (op === 7) waiting.get(d.requestId)(d.requestStatus.result ? (d.responseData ?? {}) : Promise.reject(new Error(`${d.requestType}: ${d.requestStatus.code}`)));
+      const answer = op === 7 && waiting.get(d.requestId);
+      if (typeof answer === 'function') answer(d.requestStatus.result ? (d.responseData ?? {}) : Promise.reject(new Error(`${d.requestType}: ${d.requestStatus.code}`)));
     };
   });
   return {
@@ -93,11 +94,10 @@ const scene = (name, colour) => {
     { id: 'scene', versioned_id: 'scene', name, uuid: randomUUID(), settings: { id_counter: 1, custom_size: false, items: [{ name: `Picture ${name}`, source_uuid: uuid, visible: true, id: 1, align: 5, pos: { x: 0, y: 0 }, scale: { x: 1, y: 1 } }] } },
   ];
 };
-const password = randomUUID();
 fs.writeFileSync(path.join(home, 'portable_mode.txt'), '');
 write('global.ini', '[General]\nFirstRun=true\nEnableAutoUpdates=false\nInfoIncrement=99\n');
 write('user.ini', '[General]\nFirstRun=true\nConfirmOnExit=false\n[Basic]\nProfile=proof\nProfileDir=proof\nSceneCollection=proof\nSceneCollectionFile=proof.json\nConfigOnNewProfile=false\n');
-write('plugin_config/obs-websocket/config.json', JSON.stringify({ alerts_enabled: false, auth_required: true, first_load: false, server_enabled: true, server_password: password, server_port: 4455 }));
+write('plugin_config/obs-websocket/config.json', JSON.stringify({ alerts_enabled: false, auth_required: false, first_load: false, server_enabled: true, server_port: 4455 }));
 write('basic/profiles/proof/basic.ini', `[General]\nName=proof\n[Output]\nMode=Simple\n[SimpleOutput]\nFilePath=${work.replaceAll('\\', '/')}\nRecFormat2=mkv\nRecQuality=Small\nRecEncoder=x264\n[Video]\nBaseCX=960\nBaseCY=540\nOutputCX=960\nOutputCY=540\nFPSType=2\nFPSNum=${FPS}\nFPSDen=1\n`);
 write('basic/scenes/proof.json', JSON.stringify({
   name: 'proof', sources: [...scene('A', 'red'), ...scene('B', 'green')], scene_order: [{ name: 'A' }, { name: 'B' }],
@@ -112,7 +112,7 @@ const at = 'http://127.0.0.1:48321';
 const bridge = spawn(process.execPath, [fileURLToPath(new URL('../../dist/index.js', import.meta.url)), 'bridge', '--no-open', '--quiet', '--port', '48321', '--token', token, '--obs-config', config], { stdio: ['ignore', 'inherit', 'inherit'] });
 
 try {
-  const o = await until('OBS', () => obsCalls(password));
+  const o = await until('OBS', obsCalls);
   const health = await until('NoaCG Bridge', async () => (await fetch(`${at}/health`)).json());
   check('the Bridge offers scene changes', health.features.includes('obs-scenes'));
   await sleep(4000);
