@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const { counted, movedRow, ordered, orderOf, readOrderRule, sortedBy, valueOf } = await import('../src/control/listOrder.ts');
+const { counted, movedRow, ordered, orderOf, orderRuleOf, readOrderRule, sortedBy, valueOf } = await import('../src/control/listOrder.ts');
 
 const LEAGUE = ['Team', 'Won', 'Drawn', 'Lost', 'For', 'Against', 'Points'];
 const rule = (json, columns = LEAGUE) => readOrderRule(JSON.stringify(json), columns);
@@ -119,4 +119,13 @@ test('ordering twice changes nothing, with places, words, headings and emptied r
     const once = ordered(list, columns, by);
     assert.equal(ordered(once, columns, by), once, JSON.stringify(list));
   }
+});
+
+test('the rule is read from the field\'s own element, in either quotes', () => {
+  const by = '{"by":[{"column":"Points","top":"high"}]}';
+  const expected = { by: [{ column: 'Points', top: 'high' }], count: {}, place: undefined };
+  assert.deepEqual(orderRuleOf(`<div id="f1"></div>\n<div class="holder" id="f2" data-order='${by}'>A | 1</div>`, 'f2', LEAGUE), expected);
+  assert.deepEqual(orderRuleOf(`<div data-order="${by.replaceAll('"', '&quot;')}" hidden id='f2'>`, 'f2', LEAGUE), expected);
+  assert.equal(orderRuleOf(`<div id="f1" data-order='${by}'></div><div id="f2"></div>`, 'f2', LEAGUE), null);
+  assert.equal(orderRuleOf('<div id="f2">data-order</div>', 'f2', LEAGUE), null);
 });

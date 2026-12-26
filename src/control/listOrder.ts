@@ -59,14 +59,19 @@ export function readOrderRule(text: string | null | undefined, columns: readonly
   return { by, count: count as OrderRule['count'], place: raw.place as string | undefined };
 }
 
-/** The rule a graphic declares for one of its list fields. */
+/** The rule a graphic declares for one of its list fields, read from the text of its HTML. */
 export function orderRuleOf(html: string, field: string, columns: readonly string[]): OrderRule | null {
   if (!html.includes('data-order')) return null;
-  // Asked at every letter typed, always of the graphic being edited.
-  if (parsed?.html !== html) parsed = { html, page: new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html') };
-  return readOrderRule(parsed.page.getElementById(field)?.getAttribute('data-order'), columns);
+  for (const [, attributes] of html.matchAll(/<[a-z][\w-]*((?:\s+[^\s"'=<>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*\/?>/gi)) {
+    if (!attributes.includes('data-order')) continue;
+    const read = (name: string) => {
+      const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(attributes);
+      return (found?.[1] ?? found?.[2])?.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
+    };
+    if (read('id') === field) return readOrderRule(read('data-order'), columns);
+  }
+  return null;
 }
-let parsed: { html: string; page: Document } | null = null;
 
 const at = (columns: readonly string[], name: string) => columns.findIndex((c) => c.toLowerCase() === name.trim().toLowerCase());
 
