@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/control/matchClockWire.ts, src/templates/behaviours/clock.ts, src/templates/behaviours/score.ts, src/templates/importedDesign/svg.ts, src/templates/shared/matchClock.ts, src/output/main.ts
+// guards: src/control/matchClockWire.ts, src/control/airState.ts, src/templates/behaviours/clock.ts, src/templates/behaviours/score.ts, src/templates/importedDesign/svg.ts, src/templates/shared/matchClock.ts, src/output/main.ts
 //
 // THE IMPORTED CLOCK ON THE WIRE (docs/work-specs/jev-svg-import/spec.md, row 9, AC-8, AC-10). A
 // clock an author picks on their own artwork answers to its own namespaced verbs (`clock_start`,
@@ -34,6 +34,7 @@ const SPECS = [
   ['preview/composeDocument.ts', 'NOACG_COMPOSE'],
   ['ai/svgInterpretation/contract.ts', 'NOACG_CONTRACT'],
   ['control/matchClockWire.ts', 'NOACG_WIRE'],
+  ['control/airState.ts', 'NOACG_AIR'],
   ['templates/catalog.ts', 'NOACG_CATALOG'],
 ].map(([rel, globalName]) => ({ entry: root(`src/${rel}`), globalName }));
 
@@ -257,6 +258,20 @@ const HOLDS = ({ html, js }) => {
   };
 };
 
+/** Runs in the browser: a graphic's clocks as the operator's pages keep them, against a reading of their own. */
+const KEPT = ({ html, js }) => {
+  const { NOACG_AIR: A, NOACG_WIRE: W, NOACG_CATALOG: K } = window;
+  const graphics = Object.values(K.CATALOG).flat().filter((v) => v.create).map((v) => v.create({})).filter((t) => /-clock|data-speaking/.test(t.html));
+  const changed = js.replace(/function markBreak\(\)\s*\{\s*stopMatchClock\(\);/, 'function markBreak() {');
+  if (changed === js) throw new Error('the saved scorebug has no break to change');
+  const all = [...graphics, { html, js }, { html, js: changed }, { html, js }, { html: html.replace(/data-start="[^"]*"/, 'data-start="7:07"'), js }];
+  const own = (t) => ({ clock: W.clockSpecFromHtml(t.html, t.js), pair: W.speakingClocksFromHtml(t.html), declared: W.declaredClocksFromHtml(t.html) });
+  const kept = (t) => { const { clock, pair, declared } = A.graphicClocks(t.html, t.js); return { clock, pair, declared }; };
+  const wrong = [];
+  for (let round = 0; round < 2; round += 1) all.forEach((t, i) => JSON.stringify(kept(t)) !== JSON.stringify(own(t)) && wrong.push(`${round}: ${t.name ?? i}`));
+  return { wrong, count: graphics.length, codeCounts: JSON.stringify(kept({ html, js })) !== JSON.stringify(kept({ html, js: changed })), onceOnly: A.graphicClocks(html, js) === A.graphicClocks(html, js) };
+};
+
 /** Long enough for any state's transition, and its calls, to have run. */
 const SETTLE = 1500;
 
@@ -384,6 +399,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
       'a scorebug saved before #3196, Full time': await paused(SAVED_SCOREBUG, 'final'),
     },
     holds: await page.evaluate(HOLDS, SAVED_SCOREBUG),
+    kept: await page.evaluate(KEPT, SAVED_SCOREBUG),
     ranOut: { 'the Arena Board': await ranOut('arena'), 'an imported duration': await ranOut('duration') },
     caughtUp: {
       'the house scorebug': await caughtUp('native'),
@@ -820,4 +836,12 @@ test('same-value off-air fields become the Take length on both outputs and survi
     assert.match(row.A.held, /^0:30@\d+\/0:30\/0:30$/, label);
     assert.ok(secs(row.A.value) <= 30 && secs(row.A.value) >= 27, row.A.value);
   }
+});
+
+test('the clocks kept for an operator’s page are what a new reading says, for every graphic and a changed one', () => {
+  const { kept } = runs;
+  assert.ok(kept.count > 10, `${kept.count} graphics with a clock`);
+  assert.deepEqual(kept.wrong, []);
+  assert.ok(kept.codeCounts, 'the same markup with other code is read again');
+  assert.ok(kept.onceOnly, 'and the same graphic is not');
 });
