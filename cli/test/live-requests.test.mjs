@@ -77,6 +77,7 @@ before(async () => {
   files = await mkdtemp(path.join(os.tmpdir(), 'noacg-requests-'));
   await mkdir(path.join(files, 'Strap'));
   await writeFile(path.join(files, 'Strap', 'strap.html'), '<p></p>');
+  for (const mark of ['CLAUDECODE', 'CODEX_THREAD_ID', 'ANTIGRAVITY_AGENT', 'AGENT']) delete process.env[mark];
   Object.assign(process.env, { NOACG_URL: SITE, NOACG_AGENT_KEY: KEY, NOACG_CREDENTIALS_DIR: path.join(files, 'config') });
   globalThis.fetch = website;
 });
@@ -132,7 +133,12 @@ test('the account, reading and operating commands send what is recorded', async 
   assert.deepEqual(await command(runOperate, 'operate', 'next', 'Anna'), ['press next on air', ran]);
   assert.deepEqual(await command(runOperate, 'operate', 'action', 'Score', 'Home', '1'), ['press a control on air', ran]);
   assert.deepEqual(await command(runOperate, 'operate', 'all-out'), ['take everything out on air', ran]);
+  process.env.CODEX_THREAD_ID = 'x';
+  assert.deepEqual(await command(runOperate, 'operate', 'ask', 'News', '--on-air'), ['ask to operate a show on air, saying which agent', 'read how operating a show on air stands']);
   onAir = false;
+  practice = false;
+  assert.deepEqual(await command(runOperate, 'operate', 'ask', 'News'), ['ask to operate a production, saying which agent', read]);
+  delete process.env.CODEX_THREAD_ID;
   assert.deepEqual(await command(runOperate, 'operate', 'stop'), ['stop operating']);
 
   await storeKey(SITE, { key: KEY, prefix: 'noacg_ak_', name: 'Laptop', createdAt: '' });

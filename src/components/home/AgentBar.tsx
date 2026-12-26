@@ -142,7 +142,7 @@ export function AgentBar({ pass }: { pass: AgentPass }) {
   if (view.at === 'none') return null;
   return (
     <div className={`pd-team-note pd-agent pd-agent--${view.at}`} role="status" data-testid="agent-bar" data-at={view.at}>
-      <strong>{view.agent || 'An agent'}</strong>
+      <strong title={view.agent || undefined}>{view.agent || 'An agent'}</strong>
       {view.at === 'asked' && (
         <>
           <span>

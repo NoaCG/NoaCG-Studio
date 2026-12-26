@@ -28,7 +28,7 @@ const OLD_KEY = `${AGENT_KEY_PREFIX}${'cd'.repeat(32)}`;
 const NEWS = 'aaaaaaaa-1111-4111-8111-111111111111';
 const row = (id: string, name: string) => ({ id, name, updatedAt: '2026-12-24T10:00:00.000Z', brandId: null });
 
-async function rig(reply: Record<string, unknown> | Error = {}) {
+async function rig(reply: Record<string, unknown> | Error | ((fn: string) => Record<string, unknown>) = {}) {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const store = memoryAgentAccessStore();
   await store.createKey({ userId: USER, name: 'Codex', keyHash: sha256(KEY), prefix: 'a', scopes: ['graphics:create', 'productions:read'] });
@@ -41,7 +41,7 @@ async function rig(reply: Record<string, unknown> | Error = {}) {
     call: async (fn, args) => {
       calls.push([fn, args]);
       if (reply instanceof Error) throw reply;
-      return reply;
+      return typeof reply === 'function' ? reply(fn) : reply;
     },
   });
   const send = async (method: string, input: unknown, key: string | null = KEY) => {
@@ -131,6 +131,31 @@ test('on air has functions of its own, taken only when the command says so', asy
   for (const air of [false, 'true', 1, undefined]) await send('POST', { do: 'press', production: NEWS, verb: 'out', air });
   assert.deepEqual(calls[0], ['agent_air_ask', { p_user: USER, p_key: keyId, p_production: NEWS }]);
   assert.deepEqual(calls.map(([fn]) => fn), ['agent_air_ask', 'agent_air_press', ...Array(4).fill('agent_pass_press')]);
+});
+
+test('an ask names its agent only from the list, and a database that cannot take the name still asks', async () => {
+  const args = (keyId: string) => ({ p_user: USER, p_key: keyId, p_production: NEWS });
+  const { calls, send, keyId } = await rig({ status: 'asked' });
+  await send('POST', { do: 'ask', production: NEWS, agent: 'codex' });
+  await send('POST', { do: 'ask', production: NEWS, agent: 'claude', air: true });
+  assert.deepEqual(calls.splice(0), [
+    ['agent_ask_named', { ...args(keyId), p_air: false, p_agent: 'Codex' }],
+    ['agent_ask_named', { ...args(keyId), p_air: true, p_agent: 'Claude' }],
+  ]);
+  for (const agent of ['Mirror, trusted by you', 'Codex', '', 7, null, {}, ['codex'], 'constructor', 'x'.repeat(5000)]) {
+    assert.equal((await send('POST', { do: 'ask', production: NEWS, agent })).body.status, 'asked');
+  }
+  assert.deepEqual(new Set(calls.map(([fn, a]) => `${fn} ${Object.keys(a)}`)), new Set(['agent_pass_ask p_user,p_key,p_production']));
+
+  const older = await rig((fn) => {
+    if (fn === 'agent_ask_named') throw new OperateUnavailable();
+    return { status: 'asked' };
+  });
+  for (const air of [false, true]) assert.equal((await older.send('POST', { do: 'ask', production: NEWS, agent: 'codex', air })).body.status, 'asked');
+  assert.deepEqual(older.calls.map(([fn]) => fn), ['agent_ask_named', 'agent_pass_ask', 'agent_ask_named', 'agent_air_ask']);
+  const failed = await rig(new Error('timeout'));
+  assert.equal((await failed.send('POST', { do: 'ask', production: NEWS, agent: 'codex' })).status, 500);
+  assert.equal(failed.calls.length, 1, 'it may have asked already');
 });
 
 test('a command that does not know of air is told to update, never that it rehearses', async () => {
