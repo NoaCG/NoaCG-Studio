@@ -308,11 +308,10 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   // PREVIEW is the picture the Take leaves: the staged graphic replaces its layer mate there too.
   await row('Goal').click();
   await ctl.locator('#v-preview').click();
-  await expect(row('Goal')).toHaveClass(/on-pvw/);
+  await expect(ctl.locator('#pvw-label')).toHaveText('Clock · Goal');
   await row('Penalty').click();
   await ctl.locator('#v-preview').click();
-  await expect(row('Penalty')).toHaveClass(/on-pvw/);
-  await expect(row('Goal')).not.toHaveClass(/on-pvw/);
+  await expect(ctl.locator('#pvw-label')).toHaveText('Clock · Penalty');
   // Two Takes before the relay has shown the first back: the later one stands alone.
   await row('Goal').click();
   await ctl.evaluate(() => {
