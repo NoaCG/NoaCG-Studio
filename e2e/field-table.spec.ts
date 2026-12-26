@@ -1,5 +1,6 @@
 // covers: src/control/{fieldTable,fieldTablePageJs,listTable,listOrder,controlPanelHtml,productionControllerHtml}.ts
 // covers: src/components/fields/{FieldControl,FieldTable,ListTable}.tsx, src/components/home/CueEditor.tsx
+// covers: src/templates/**
 // focus
 //
 // THE TABLE OF BOXES and its Clear all, on the three operator surfaces. The one promise that must
