@@ -263,7 +263,8 @@ function listTable(of) {
     // Nor is the row being typed in taken away, when it and those above it are empty for a moment.
     var typedIn = 0;
     for (var at = 0; at < body.children.length; at++) if (body.children[at].contains(document.activeElement)) typedIn = at + 1;
-    // And none goes while the pointer is down: the button under it would move away before its click.
+    // And none goes while the pointer is down: the button under it would move away before its click. Such a
+    // row only keeps its room (below): a letter in it would leave an empty line above.
     while (!pointerDown && body.children.length > Math.max(rows.length, typedIn)) body.removeChild(body.lastChild);
     while (rows.length < body.children.length) rows.push(rows[filled]);
     while (body.children.length < rows.length) addRow(body.children.length);
@@ -277,6 +278,7 @@ function listTable(of) {
         if (boxes[col].value !== cell) boxes[col].value = cell;
         boxes[col].style.width = 'calc(' + wide[col] + 'ch + 22px)';
       });
+      body.children[row].style.visibility = row > filled && row >= typedIn ? 'hidden' : '';
       var end = body.children[row].lastChild;
       end.style.visibility = row < filled ? '' : 'hidden';
       end.children[0].disabled = row === 0;

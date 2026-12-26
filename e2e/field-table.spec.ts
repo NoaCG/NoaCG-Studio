@@ -617,6 +617,13 @@ test('the exported panel: a ranking orders itself, and with Live on goes out whe
   await expect(songs.getByLabel('Title, row 1')).toHaveValue('Alfa');
   await songs.getByLabel('Move row 1 down').click();
   await expect(songs.getByLabel('Title, row 1')).toHaveValue('Zulu');
+  // The room a removed row leaves for the length of a press takes no letters.
+  expect(await songs.getByLabel('Remove row 1').evaluate((remove) => {
+    remove.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const rows = [...remove.closest('tbody')!.children];
+    (remove as HTMLElement).click();
+    return rows.map((row) => getComputedStyle(row).visibility);
+  })).toEqual(['visible', 'visible', 'hidden']);
 });
 
 test('the exported controller: a ranking orders itself, airs on Update, and a box keeps its team when the list changes', async ({ page, context }) => {
