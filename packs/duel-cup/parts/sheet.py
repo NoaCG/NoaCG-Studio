@@ -132,7 +132,7 @@ def build(filled):
 
     # ---- Opening ----
     op = Tab(wb, 'Opening', [3, *[15] * 7, 3], 12, 26)
-    op.tall({1: 14, 2: 34, 3: 34, 5: 12, 8: 14, 9: 20})
+    op.tall({1: 14, 2: 24, 3: 58, 4: 34, 5: 12, 8: 14, 9: 20})
     for a, z, name in (('B', 'C', 'Terran'), ('D', 'F', 'Zerg'), ('G', 'H', 'Protoss')):
         op.paint(f'{a}2:{z}7', RACES[name][0])
     op.put('B3:H3', said('Event name'), PLATE, WHITE, 40, face=BIG, **typed)
@@ -286,6 +286,8 @@ def build(filled):
                 br.put(here, hand[t], CARD, size=16, at='left', **typed), br.menu(here, NAMES, why='Choose a player from the Players tab.')
             br.put(f'{d}{r + t}', f'=IFERROR(IF(Match!AI{b}+Match!AJ{b}=0,"",Match!{pts}{b}),"…")', PLATE, WHITE, 16, face=BIG)
             br.look(f'{here}:{d}{r + t}', f'Match!${look}${b}', f',Match!$AK${b}<>{2 - t}')
+            if code not in FEEDS:
+                br.when(here, f'Match!$AK${b}={2 - t}', PLATE, WHITE)     # who lost, dark as on the graphic
         if code in FEEDS:
             br.note(f'{c}{r + 2}:{d}{r + 2}', 'Starts in this round:')
     br.check('B17:O17', waits('$R$3'))
