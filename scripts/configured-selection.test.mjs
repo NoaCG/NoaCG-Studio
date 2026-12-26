@@ -15,7 +15,7 @@ import test from 'node:test';
 import { checkoutSourceGraph, configuredByImports, configuredFullFor, configuredManifest, REASON_FILES_CAP, configuredToolchain, planFor, sourceGraph } from './e2e-affected.mjs';
 import { CONFIGURED_HEADERS, CONFIGURED_SPECS } from './e2e-lists.mjs';
 import { manifestProblems, verdict } from './configured-verdict.mjs';
-import { CONFIGURED_SHARDS, selectedShardCount } from './configured-shards.mjs';
+import { SELECTED_SHARDS, selectedShardCount } from './configured-shards.mjs';
 
 const CI_YML = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const plan = (files, opts = {}) => planFor(files, { traced: null, helpers: null, readers: null, ...opts });
@@ -261,11 +261,13 @@ test('ci06: the verdict CLI refuses an unreadable manifest rather than judging w
   }
 });
 
-test('ci06: a selection gets one stack per ten measured minutes, never more than a landing gets', () => {
+test('ci06: a selection gets one runner per ten measured minutes, never more than SELECTED_SHARDS', () => {
   assert.equal(selectedShardCount(['a.spec.ts']), 1);
-  assert.equal(selectedShardCount(CONFIGURED_SPECS), Math.min(CONFIGURED_SHARDS, Math.ceil(CONFIGURED_SPECS.length / 10)));
+  assert.equal(selectedShardCount(CONFIGURED_SPECS), Math.min(SELECTED_SHARDS, Math.ceil(CONFIGURED_SPECS.length / 10)));
   const report = { suites: [{ file: 'a.spec.ts', specs: [{ file: 'a.spec.ts', title: 'x', tests: [{ status: 'expected', results: [{ duration: 25 * 60_000 }] }] }] }] };
   assert.equal(selectedShardCount(['a.spec.ts'], [report]), 3);
+  report.suites[0].specs[0].tests[0].results[0].duration = 200 * 60_000;
+  assert.equal(selectedShardCount(['a.spec.ts'], [report]), SELECTED_SHARDS);
 });
 
 // ── the two ci.yml steps, run as written ───────────────────────────────────────────────────────
