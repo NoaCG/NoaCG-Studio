@@ -318,6 +318,40 @@ test.describe('the /output shell on load', () => {
     expect(shown).toEqual([0, 0, 0, 1]);
   });
 
+  test('a computer too busy to draw does not bring the output back halfway through a fade', async ({ page }) => {
+    // Messages and timers go on while no frame is drawn, so the playhead reads the same again and again.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __holdFrames: boolean };
+      const real = window.requestAnimationFrame.bind(window);
+      w.__holdFrames = false;
+      window.requestAnimationFrame = (cb) => {
+        const wait = (t: number): void => { if (w.__holdFrames) setTimeout(() => wait(performance.now()), 20); else cb(t); };
+        return real(wait);
+      };
+    });
+    await page.goto('/first-paint/output?designs=steps');
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    const ending = page.evaluate(() => {
+      const w = window as unknown as { __stage: { setVisible(v: boolean): void; apply(g: string, m: unknown): void }; __airWhenSettled: (s: unknown) => Promise<string> };
+      w.__stage.setVisible(false);
+      w.__stage.apply('steps', { t: 'play' });
+      return w.__airWhenSettled(w.__stage);
+    });
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    const held = await frame.evaluate(async () => {
+      const w = window as unknown as { __holdFrames: boolean };
+      const opacity = () => Number(getComputedStyle(document.getElementById('s0')!).opacity);
+      while (opacity() === 0) await new Promise((r) => setTimeout(r, 10));
+      w.__holdFrames = true;
+      // Past the walk's floor (1.2 s) and its two still readings, inside its cap (6 s).
+      setTimeout(() => { w.__holdFrames = false; }, 2_500);
+      return opacity();
+    });
+    expect(held, 'held inside the entrance').toBeLessThan(1);
+    const back = { ending: await ending, opacity: await frame.evaluate(() => Number(getComputedStyle(document.getElementById('s0')!).opacity)) };
+    expect(back).toEqual({ ending: 'settled', opacity: 1 });
+  });
+
   test('a frame hidden by its own flag runs what it holds out of sight, whatever the stage does, and shows when it clears', async ({ page }) => {
     // live-publishing G2 R7, R9: a late Take's frame, or a boot frame that had not loaded when the
     // stage came back, is hidden before anything it holds runs; the stage coming back on air does
