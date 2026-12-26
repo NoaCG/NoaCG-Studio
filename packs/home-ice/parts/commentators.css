@@ -1,0 +1,9 @@
+.tag { position: absolute; bottom: 104px; width: 800px; }
+#one { left: 110px; }
+#two { right: 110px; }
+.tag .knit { height: 168px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.tag .hem { bottom: 0; height: 40px; }
+.tag .name { max-width: 720px; padding: 19px 34px 12px; margin-top: -36px; font-size: 84px; }
+.tag .name span { display: block; }
+.tag .note { display: inline-block; max-width: 800px; background: var(--ink); color: #fff; font-size: 46px; font-weight: 700; padding: 14px 30px 9px; vertical-align: top; }
+.tag .foot { text-align: center; }
