@@ -296,7 +296,7 @@ the file is connected.
 1. **The workbook** is the kit's filled example, the one whose rows would connect the most fields by rule 2, in two graphics
    or more. A tie between two workbooks, or none, is no card, and so is a production in which a graphic follows a sheet or a
    file already: Fill more is for that. A new production goes on showing what it shows, but for what the example itself has otherwise: the
-   cups' example is in the middle of the event, so its match on now is another and its champion is empty.
+   cups' example is in the middle of the event, so its match on now is another, its groups are three instead of two and its champion is empty.
 2. **Whole graphics are connected, by Fill more's rule for what it ticks**: the graphic follows nothing yet, two or more
    of its fields and over half of them have a row of their own with their title and a value they can hold, and its cues agree in every
    one of these. Any other graphic is left alone, and named with the reason. The refusals of today stay: pictures, prepared messages,
