@@ -303,6 +303,7 @@ test('a database without migration 0203 writes the update as before, and says so
   const asked: Array<[string, Record<string, unknown>]> = [];
   t.mock.method(globalThis, 'fetch', async (url: string | URL | Request, init?: RequestInit) => {
     const fn = String(url).split('/rpc/')[1];
+    if (!fn) return Response.json([]);
     asked.push([fn, JSON.parse(String(init?.body)) as Record<string, unknown>]);
     return fn === 'agent_replace_graphic'
       ? Response.json({ outcome: 'replaced', name: 'Strap', updatedAt: '2026-12-01T12:00:00.000Z', productions: [], dropped: [] })
