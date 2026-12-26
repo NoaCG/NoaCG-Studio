@@ -18,6 +18,9 @@ internal names.
 - **A workbook with several sheets is read from the right one.** `noacg sheet --check` took the first sheet, often
   the instructions. It now takes the one that gives the graphic the most values and says which, and `--tab <name>`
   reads another. A Google link that names no tab and gives nothing says to open the right tab.
+- **Antigravity gets the skill with one command.** `npx -y @noacg/cli@latest skill install antigravity` puts it where
+  every Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
+  `noacg doctor` says when that copy is older than the tool.
 - **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
 
 ## 0.20.0 - 2026-12-26
