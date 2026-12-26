@@ -173,6 +173,8 @@ async function answer(sessionId, prompt) {
     think('**Which color.** ');
     think('Blue fits a morning.');
     if (/longer/.test(text)) await new Promise((resolve) => { setTimeout(resolve, 3000); });
+    // As long as the test looks, however slow its computer is.
+    for (let i = 0; /until/.test(text) && i < 600 && !fs.existsSync(`${memory}.seen`); i += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
     talk('Blue.');
     think('Is it readable?');
   } else if (/^Tell me/.test(text)) {

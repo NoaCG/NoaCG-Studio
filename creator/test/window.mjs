@@ -389,7 +389,7 @@ try {
   await see('1 made');
 
   // Its thinking is there to read along, and one line afterwards.
-  await say('Think longer');
+  await say('Think until it was seen');
   await window.waitForSelector('#talk > .thought:has-text("Blue fits a morning.")');
   await see('1a2 thinking');
   // Agents try again for minutes when the connection is gone, without a word about it.
@@ -397,6 +397,7 @@ try {
   await window.waitForSelector('#now:has-text("waits for the internet connection")');
   await see('1a3 no connection');
   await window.context().setOffline(false);
+  fs.writeFileSync(path.join(root, 'memory.json.seen'), '');
   await window.waitForSelector('#talk > details:has-text("What it thought")');
   await until(async () => (await view()).state, 'idle');
 
