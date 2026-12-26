@@ -721,7 +721,8 @@ async function openGraphic(dir: string, host: Host) {
     showing,
     reread,
     edited,
-    tuneState,
+    // In turn too: an answer given during a write would pair a half-written file with the new count.
+    tuneState: () => inTurn(tuneState),
     takeTuned,
     tune: (body: Record<string, unknown>) => inTurn(() => tune(body)),
     undoTune: () => inTurn(undoTune),

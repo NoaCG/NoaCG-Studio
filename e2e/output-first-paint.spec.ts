@@ -81,6 +81,8 @@ const steps = {
   }),
 };
 
+// As main.ts does: the page's code runs, so output.html need not open the page again.
+window.__outputStarted?.();
 const q = new URLSearchParams(location.search);
 const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, drift, steps };
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.

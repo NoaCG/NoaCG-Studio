@@ -16,7 +16,8 @@ import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
 import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../control/fieldTable';
-import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml } from '../../control/matchClockWire';
+import { graphicClocks } from '../../control/airState';
+import { clockFieldsOf } from '../../control/matchClockWire';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
@@ -1795,11 +1796,8 @@ export default function CueEditor({
   /** CLEAR ALL empties the table as if each cell were typed empty: it airs on Take or Update and never
    *  by itself. Undo brings back every cell nobody has written in since. */
   const buttons = eventButtons(poolGraphic.template.js);
-  const clocks = clockFieldsOf(
-    clockSpecFromHtml(poolGraphic.template.html, poolGraphic.template.js),
-    speakingClocksFromHtml(poolGraphic.template.html),
-    declaredClocksFromHtml(poolGraphic.template.html),
-  );
+  const itsClocks = graphicClocks(poolGraphic.template.html, poolGraphic.template.js);
+  const clocks = clockFieldsOf(itsClocks.clock, itsClocks.pair, itsClocks.declared);
   const valueNow = (key: string) => String(editingView.values[key] ?? descriptorByKey.get(key)?.defaultValue ?? '');
   /** The two presses over a table of these fields; null where no cell of it can be emptied. */
   const clearing = (keys: readonly (string | null)[]) => {
