@@ -76,7 +76,7 @@ function noacgClearExitResidue() {
 // One that changed on air was moved by a step, a design's own code or update(), and is left alone.
 // The notes stand until the graphic is off air: an entrance played on air finds pieces moved.
 var noacgTakeMoves = [];
-var noacgMovesNoted = false;
+var noacgMovesNoted = false; // 'outside' after a reset on air, which leaves pieces outside the root as they stand
 var noacgMovesBack = [];
 function noacgMovesOf(prop) {
   if (!noacgTransformChannel.test(prop)) return [];
@@ -102,11 +102,14 @@ function noacgPlacedApart(element) {
   return !!element.getAttribute('transform') || ['translate', 'rotate', 'scale'].some(function (name) { return css[name] && css[name] !== 'none'; });
 }
 function noacgNoteTakeMoves() {
-  if (!noacgMovesNoted) {
-    noacgTakeMoves.forEach(function (element) { element.__noacgTakeMoves = element.__noacgOutMoves = undefined; });
-    noacgTakeMoves = [];
-  }
-  var onAir = noacgMovesNoted, steps = NOACG_ANIM.steps, entered = [];
+  var noted = noacgMovesNoted, root = document.querySelector(NOACG_ANIM.root);
+  var onAir = function (element) { return noted === 'outside' ? !(root && root.contains(element)) : noted; };
+  noacgTakeMoves = noacgTakeMoves.filter(function (element) {
+    if (onAir(element)) return true;
+    element.__noacgTakeMoves = element.__noacgOutMoves = undefined;
+    return false;
+  });
+  var steps = NOACG_ANIM.steps, entered = [];
   noacgMovesNoted = true;
   if (steps.length < 2) return;
   noacgNoteAllDrawn();
@@ -122,7 +125,7 @@ function noacgNoteTakeMoves() {
     // A marked group composes its transform in CSS.
     if (!element.getAttribute || element.hasAttribute('data-noacg-group') || element.hasAttribute('data-noacg-carrier')) return;
     var held = noacgHoldsMove(element);
-    if (onAir && fresh.indexOf(element) < 0) {
+    if (onAir(element) && fresh.indexOf(element) < 0) {
       if (held || element.__noacgTakeMoves || element.__noacgOutMoves) return;
       fresh.push(element);
     }
@@ -1428,7 +1431,7 @@ function noacgPutInlineBack(element, own, now) {
 function noacgResetGraphic() {${loopCode(`
   noacgClearLoopHolds();`)}
   noacgRestoreRest(); // layers outside the root, which the clear below does not reach
-  noacgMovesNoted = false; // at rest: the next entrance notes afresh
+  if (noacgMovesNoted) noacgMovesNoted = 'outside'; // the root is at rest: the next entrance notes it afresh
   if (noacgOutTimeline) noacgOutTimeline.kill();
   noacgOutTimeline = null;
   noacgLiveTimeline = null;

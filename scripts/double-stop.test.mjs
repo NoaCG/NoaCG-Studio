@@ -485,6 +485,7 @@ const MOVES_BACK_PROBE = async () => {
     'a drawn SVG group a Next moves another way': { html: drawn('translate(100 100)'), css: svgCss, in: fade, next: step('Next', { '#p': { x: to(100, 150) } }), out: { y: to(100, 118) }, expect: '150 100 40 40' },
     'placed by the translate property, only Out moves it': { css: css + ' #p { translate: 50px 0; }', in: fade, out: slide, expect: '150 100 100 40' },
     'a second Take on air, after a call moved it': { in: grow, next: step('Next', {}, { calls: [{ call: 'go', time: 0 }] }), js: "function go() { gsap.to('#p', { x: 200, duration: 0.2 }); }", out: { x: to(200, 0) }, takeOnAir: true, beforeNext: true, expect: '100 100 100 40', first: '300 100 100 40' },
+    'a reset on air, after a call moved a piece outside the root': { html: '<div class="probe">r</div><div id="p"></div>', in: grow, next: step('Next', {}, { calls: [{ call: 'go', time: 0 }] }), js: "function go() { gsap.to('#p', { x: 200, duration: 0.2 }); }", out: { x: to(200, 0) }, resetOnAir: true, beforeNext: true, expect: '100 100 100 40', first: '300 100 100 40' },
     'an Out no browser can select from still airs': { in: grow, out: {}, badOut: true, expect: '100 100 100 40' },
     'a styled Take': { in: grow, out: slide, style: 'push-left', expect: '100 100 100 40' },
     // What the design's own code writes is not the exit's to undo.
@@ -517,6 +518,7 @@ const MOVES_BACK_PROBE = async () => {
       if (c.beforeNext && take) seen.push(box(w));
       if (c.next) { w.next(); w.__advance(1000); }
       if (c.takeOnAir && take === 0) { w.play(); w.__advance(1500); }
+      if (c.resetOnAir && take === 0) { w.noacgSnap({ main: 'in' }); w.__advance(500); }
       if (!cut && !(c.beforeNext && take)) seen.push(box(w));
       if (c.badOut) break; // its Out never worked: the Take must
       w.stop(); w.__advance(c.againAt || 1500);
