@@ -37,7 +37,11 @@ the surface serves it.
   started keeps every verb, but a graphic's Take then plays on this page only: its row reads `UP`
   in grey with a dashed border, the line under the verbs says "up, not live", and the program
   monitor reads PROGRAM · NOT PUBLISHED. A server cue plays through NoaCG Bridge either way and reads
-  ON AIR in red.
+  ON AIR in red. In the rundown, a solid red row means on air and nothing else does (#4542): the
+  cue's own colour gives way to it, and a collapsed folder's header follows the same rule.
+- **One cursor in the rundown** (#4542). Only the selected row wears the light ring, outside its
+  border, so it stacks with the red. Keyboard focus on a row follows the selection, so Enter and
+  SPACE never mean two rows, and the rows are one stop for Tab.
 
 ## 2. Layout — desktop
 
@@ -814,7 +818,7 @@ the rundown, or for ten seconds after a hand scrolled it. Only the list scrolls,
 beside the graphic's content, where the decision is actually made.
 
 **They are DISTINCT by construction.** Counting starts at 20 — the first graphic is 20, the next
-21, the next 22 — because two graphics on one layer replace each other on air and there is no
+21, the next 22 — because two graphics on one layer cover each other on air and there is no
 reason to begin from a state the operator then has to repair. Most productions never touch the
 number; one that wants a particular stack just types it.
 
@@ -833,7 +837,9 @@ A duplicate can still be typed deliberately, so **the surface says when one exis
 letting it be discovered live: the editor flags it inline with a one-click move to the next free
 number, and **every rundown row on the shared number wears the warning colour**, naming its
 partner on hover. Both rows, not just the one being edited — the point is which two graphics are
-about to replace each other. Both surfaces mark it the same way. On the production page the
+about to meet. NoaCG graphics stay up together, one over the other, and the mark says so; an
+imported OGraf package and whatever shares its layer take each other off
+(`src/control/ografOutcome.ts`). Both surfaces mark it the same way. On the production page the
 row's badge is also the door to the repair (an amber `⚠` outline, since 2026-09-27): pressing it
 selects that cue, whose editor has Advanced open because the layer clashes, and puts the
 one-click move in front with the focus on it.

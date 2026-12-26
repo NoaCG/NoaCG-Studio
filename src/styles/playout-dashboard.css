@@ -3380,6 +3380,8 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pd-rundown :is(.pd-cue, .pd-folder).selected { outline: 2px solid #cfd8e6; outline-offset: 0; }
 .pd-rundown :is(.pd-cue, .pd-folder).selected:has(> .pd-cue-label:focus-visible) { outline-color: #fff; }
 .pd-rundown :is(.pd-cue, .pd-folder).selected > .pd-cue-label:focus-visible { outline: none; box-shadow: none; }
+/* Nor does the pointer draw a box inside the row. */
+.pd-rundown .pd-cue-label:hover { background: none; }
 .pd-cue-hotkey { flex: none; padding: 1px 4px; font: 10px/1.2 monospace; color: #fff; border: 1px solid #a9b4c4; border-radius: 3px; }
 .pd-cue-type { flex: 0 100 auto; max-width: 96px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font-size: 10px; }
 .pd-cue-layer[data-ch]:not(.clash) { border-left: 2px solid var(--pd-ch); padding-left: 4px; }
