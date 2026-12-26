@@ -62,6 +62,8 @@ transition OBS itself has selected.
   production has such cues asks the Bridge every three seconds. A row wears NO OBS, NO SCENE or
   NO TRANSITION. Only a cue without a scene, or a browser with no paired Bridge, refuses a Take before
   the press, so in an All together folder the graphic still goes up.
+  Two OBS scene changes in one All together folder refuse its Take, because the later one would decide
+  what is on program.
 - **D7. What "Sent" means:** OBS accepted the change.
 - **D8. A Bridge that cannot do it** does not list `obs-scenes` on `/health`, and the page says that the
   Bridge must be updated.
@@ -88,8 +90,8 @@ The adapter's other verbs, `/status`, `/connect`, `/state` and `/list` never sen
 
 ### AC-4: The rundown
 
-+ Add, OBS scene change, choose a scene and a transition, Take: exactly one request. Undo, duplicate, copy,
-save and reload keep it. Each warning of D6 comes and goes and blocks nothing. A page that is hidden,
++ Add, OBS scene change, choose a scene and a transition, Take: exactly one request. Save and
+reload keep it; undo, duplicate and copy are those of every control cue. Each warning of D6 comes and goes and blocks nothing. A page that is hidden,
 unpaired or without such a cue asks nothing. Layer: a journey in the production page's E2E file with the
 fake Bridge; Node tests.
 

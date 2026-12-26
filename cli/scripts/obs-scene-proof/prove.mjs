@@ -85,13 +85,13 @@ const write = (file, text) => {
 };
 const stinger = path.join(work, 'goal.mov');
 ffmpeg('-f', 'lavfi', '-i', `color=c=blue:s=960x540:r=${FPS}:d=2,format=rgba,fade=in:0:5:alpha=1,fade=out:45:5:alpha=1`, '-c:v', 'png', stinger);
-const scene = (name, colour) => {
+const scene = (name, colour, own) => {
   const picture = path.join(work, `${name}.png`);
   ffmpeg('-f', 'lavfi', '-i', `color=c=${colour}:s=960x540`, '-frames:v', '1', picture);
   const uuid = randomUUID();
   return [
     { id: 'image_source', versioned_id: 'image_source', name: `Picture ${name}`, uuid, settings: { file: picture }, enabled: true },
-    { id: 'scene', versioned_id: 'scene', name, uuid: randomUUID(), settings: { id_counter: 1, custom_size: false, items: [{ name: `Picture ${name}`, source_uuid: uuid, visible: true, id: 1, align: 5, pos: { x: 0, y: 0 }, scale: { x: 1, y: 1 } }] } },
+    { id: 'scene', versioned_id: 'scene', name, uuid: randomUUID(), private_settings: own ?? {}, settings: { id_counter: 1, custom_size: false, items: [{ name: `Picture ${name}`, source_uuid: uuid, visible: true, id: 1, align: 5, pos: { x: 0, y: 0 }, scale: { x: 1, y: 1 } }] } },
   ];
 };
 fs.writeFileSync(path.join(home, 'portable_mode.txt'), '');
@@ -100,7 +100,7 @@ write('user.ini', '[General]\nFirstRun=true\nConfirmOnExit=false\n[Basic]\nProfi
 write('plugin_config/obs-websocket/config.json', JSON.stringify({ alerts_enabled: false, auth_required: false, first_load: false, server_enabled: true, server_port: 4455 }));
 write('basic/profiles/proof/basic.ini', `[General]\nName=proof\n[Output]\nMode=Simple\n[SimpleOutput]\nFilePath=${work.replaceAll('\\', '/')}\nRecFormat2=mkv\nRecQuality=Small\nRecEncoder=x264\n[Video]\nBaseCX=960\nBaseCY=540\nOutputCX=960\nOutputCY=540\nFPSType=2\nFPSNum=${FPS}\nFPSDen=1\n`);
 write('basic/scenes/proof.json', JSON.stringify({
-  name: 'proof', sources: [...scene('A', 'red'), ...scene('B', 'green')], scene_order: [{ name: 'A' }, { name: 'B' }],
+  name: 'proof', sources: [...scene('A', 'red', { transition: 'Removed', transition_duration: 300 }), ...scene('B', 'green')], scene_order: [{ name: 'A' }, { name: 'B' }],
   current_scene: 'A', current_program_scene: 'A', current_transition: 'Cut',
   transitions: [{ name: 'Goal', id: 'obs_stinger_transition', settings: { path: stinger, tp_type: 1, transition_point: 25 } }],
 }));
@@ -124,6 +124,8 @@ try {
   };
   console.log(`OBS ${(await o.call('GetVersion')).obsVersion}: ${JSON.stringify((await ask('/obs/scenes', {})).obsScenes)}`);
 
+  // A's own transition is one that is no longer in OBS. After the first change to A it has none.
+  check('OBS kept the name of a removed transition', (await o.call('GetSceneSceneTransitionOverride', { sceneName: 'A' })).transitionName === 'Removed', 'Removed');
   for (const studio of [false, true]) {
     const mode = studio ? 'Studio Mode' : 'normal mode';
     await o.call('SetStudioModeEnabled', { studioModeEnabled: studio });

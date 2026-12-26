@@ -38,6 +38,7 @@ import {
   type PlaybackAbility,
 } from './cuePlayback.ts';
 import { isControlCue, isServerCue, OSC_NOT_YET } from '../model/controlCue.ts';
+import { shownControl } from '../model/heldCue.ts';
 import { ografAirWords, ografSure, ografUpAt } from './ografCues.ts';
 import { ografPlaceName } from '../model/ografItem.ts';
 
@@ -600,7 +601,7 @@ function bridgeGate(first: ShowCue | undefined, ability: PlaybackAbility | null)
 /**
  * WHAT AN ALL-TOGETHER TAKE SENDS, or why it cannot go - found before anything is sent, the first
  * problem in this order, as one sentence naming the cue: a file or graphic that is gone; two server
- * cues on one slot; two cues of one graphic; two graphics on one layer; a server cue while NoaCG
+ * cues on one slot; two cues of one graphic; two graphics on one layer; two OBS scene changes; a server cue while NoaCG
  * Bridge is not there; any server cue's own Take check. A server cue set to Play next finds no clip
  * inside the folder to play, so it blocks with that check's own reason.
  */
@@ -643,6 +644,11 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
   if (sameLayer) {
     const [a, b] = sameLayer.map((i) => graphics[i]);
     return { ok: false, reason: `${a.cue.label} and ${b.cue.label} both air on layer ${a.layer}. Give one of their graphics another layer to take this folder.` };
+  }
+  // OBS takes one scene change at a time, and which of two came last would decide what is on program.
+  const sceneChanges = controls.filter((m) => shownControl(m.cue.control)?.kind === 'obs-scene');
+  if (sceneChanges.length > 1) {
+    return { ok: false, reason: `${sceneChanges[0].cue.label} and ${sceneChanges[1].cue.label} both change the scene in OBS, which shows one at a time. Keep one of them in this folder.` };
   }
   // An OBS or OGraf cue answers for itself when it is sent: the server's ability is asked of the others.
   const gate = bridgeGate(enabled.find((m) => m.item.adapter !== 'obs' && m.item.adapter !== 'ograf')?.cue, r.ability);

@@ -326,8 +326,9 @@ export function obsAdapterOver({ line, readPage, now = Date.now, timings }: ObsP
     }
     if (list.currentProgramSceneName === scene) return { ok: true, value: { already: true }, raw: 'already on program' };
     const own = transition ? await read('GetSceneSceneTransitionOverride', { sceneName: scene }) : null;
-    const { transitionCursor } = await read('GetCurrentSceneTransitionCursor');
+    // The cursor last, so that a transition that starts during these reads is seen.
     const selected = await read('GetCurrentSceneTransition');
+    const { transitionCursor } = await read('GetCurrentSceneTransitionCursor');
     // Changing the scene while a transition runs leaves OBS reporting one scene and showing the other.
     // OBS's cursor follows its selected transition only, and the start of one can come without its end.
     const running = connection.transitioning();

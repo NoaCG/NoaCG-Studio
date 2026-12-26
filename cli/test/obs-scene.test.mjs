@@ -112,6 +112,19 @@ test('a press while OBS is still changing scenes is refused, whoever started the
   assert.equal((await change('Camera 2')).ok, true, 'not held up for longer than that');
 });
 
+test('a transition that starts while the Bridge is looking is seen', async (t) => {
+  const { obs, change, sent } = await bridge(t, { selected: 'Fade' });
+  obs.setHook((r) => {
+    if (r.type === 'GetCurrentSceneTransition') {
+      obs.say('SceneTransitionStarted', { transitionName: 'Fade' });
+      obs.look.cursor = 0.1;
+    }
+    return null;
+  });
+  assert.equal((await change('Camera 2', 'Goal')).error?.code, 'refused');
+  assert.deepEqual(sent(), []);
+});
+
 test('two presses at once: the second sees the transition of the first', async (t) => {
   const { obs, change } = await bridge(t, { transitionMs: 100 });
   const [a, b] = await Promise.all([change('Camera 2', 'Goal'), change('Break', 'Goal')]);

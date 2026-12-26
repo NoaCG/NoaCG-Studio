@@ -65,6 +65,7 @@ test('the row warns of what OBS has, and a warning never refuses a folder', () =
   assert.equal(says({ detail: 'gone' }, emptyObsSceneControl()), null);
   const r = { items: [], addressOf: () => '', graphicOf: (c) => ({ name: c.sourceId, layer: 20 }), ability: null, blockerOf: () => null, controlBlockerOf: (c) => controlBlocker(c, [], true) };
   assert.equal(togetherPlan([{ id: 'A', sourceId: 'g', label: 'A', values: {} }, cue('L')], r).ok, true);
+  assert.deepEqual(togetherPlan([cue('L'), cue('M')], r), { ok: false, reason: 'L and M both change the scene in OBS, which shows one at a time. Keep one of them in this folder.' });
 });
 
 function fakeBridge(reply, features = ['osc', 'obs-scenes']) {
