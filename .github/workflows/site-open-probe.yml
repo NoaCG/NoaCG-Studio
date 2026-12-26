@@ -1,0 +1,21 @@
+# Opens the deployed site in a real browser on two systems. Lives only on its own branch.
+name: site-open-probe
+on:
+  push:
+    branches: [claude/checkpoint-probe-1798270647]
+permissions:
+  contents: read
+jobs:
+  open:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm init -y && npm install playwright-core
+        working-directory: ${{ runner.temp }}
+      - run: cp probe/open.mjs "$RUNNER_TEMP/open.mjs" && cd "$RUNNER_TEMP" && node open.mjs
+        shell: bash
