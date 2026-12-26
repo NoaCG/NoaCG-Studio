@@ -7,6 +7,7 @@ Graphics for a whole soccer match. The score, the clock, the added time and the 
 | Opening | The two teams, a message and the kick-off time |
 | Line-ups | Team 1 on the pitch in its formation, with substitutes and coach. **Next** shows team 2 |
 | Score and clock | Score, clock, added time and red cards, in the corner during play |
+| Goal celebration | "Goal!" in the colours of the team, without a name |
 | Goal | "Goal!", then the scorer, the assist and the new score |
 | Card | Yellow, second yellow or red, with the player and the reason |
 | Substitution | Who goes off and who comes on |
@@ -53,7 +54,17 @@ Two teams with the same colour: the second one is shown in a white shirt.
 
 One person can do it, two is easier: one at the buttons, one at the sheet.
 
-**The buttons, on Score and clock**
+**Always at hand**
+
+These stay at the top, under the monitors, whatever you select in the rundown:
+
+- The buttons of Score and clock.
+- **Goal! Team 1** and **Goal! Team 2**: the celebration in the team's colours. Press Play the moment it happens, before anyone knows who scored. It goes away by itself.
+- **Goal**, **Card** and **Substitution**, each with its own Play and Out.
+
+To pin something else, press **⋯** on its row in the rundown, then **Pin cue** or **Pin live controls**. To let one go, unpin it there.
+
+**The buttons of Score and clock**
 
 1. **Start clock** at kick-off. It runs from 0:00.
 2. **Goal** adds one to the score and says "Goal!". **−1** takes one away.
@@ -79,7 +90,7 @@ Halves of another length: type the minutes in **Minutes in a half**, such as 30.
 
 Goal, Card and Substitution show the newest row. To show an older one, type its number in **Show goal**, **Show card** or **Show substitution** in Game.
 
-**Take** shows a graphic and **Out** removes it. A full-screen graphic replaces the one before it, because they share a layer. The orange mark on the layer number says only that. Goal, Card, Substitution, Added time, Player, Penalty shoot-out and Commentators share a layer in the same way.
+**Take** shows a graphic and **Out** removes it. Take removes nothing else, so press **Out** on a graphic before you take the next one in the same place. Opening, Line-ups, Score and numbers and League table fill the screen. Goal, Card, Substitution, Added time, Player, Penalty shoot-out and Commentators share the lower part.
 
 ## Clear everything
 

@@ -166,6 +166,8 @@ function assemble(packDir, manifest = readManifest(packDir)) {
     description: manifest.description ?? '',
     graphics,
     ...(cues.length ? { cues } : {}),
+    // Checked by name when the studio reads the pack (src/model/productionHandover.ts).
+    ...(manifest.pins ? { pins: manifest.pins } : {}),
     ...production,
   };
   return { failures, pack };

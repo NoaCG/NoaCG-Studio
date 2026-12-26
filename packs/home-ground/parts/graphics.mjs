@@ -38,6 +38,11 @@ export const graphics = [
       s1, c1, k1, ['Goal score 1', 'textfield', '2'], s2, c2, k2, ['Goal score 2', 'textfield', '1']],
   },
   {
+    // Only the moment, ready to press before anyone knows who scored; its side is in no sheet.
+    slug: 'celebration', part: 'goal', ids: [0, 7, 9, 10, 13, 14], name: 'Goal celebration', layer: 14, description: 'The goal moment in the colours of the team that scored',
+    fields: [['Goal word', 'textfield', 'Goal!'], ['Team that scored (1 or 2)', 'textfield', '1'], c1, k1, c2, k2],
+  },
+  {
     slug: 'card', name: 'Card', layer: 14, description: 'A yellow card, a second yellow or a red card',
     fields: [['Card', 'textfield', 'Yellow'], ['Card number', 'textfield', '4'], ['Card player', 'textfield', 'Andr\u00e9 Lopes'], ['Card minute', 'textfield', '54'], ['Card reason', 'textfield', 'Holding'], ['Card side', 'textfield', '2'], t1, c1, k1, t2, c2, k2],
   },

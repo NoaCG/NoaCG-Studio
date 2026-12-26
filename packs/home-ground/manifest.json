@@ -10,6 +10,7 @@
     { "slug": "scorebug", "name": "Score and clock", "type": "scoreboard", "layer": 12 },
     { "slug": "shootout", "name": "Penalty shoot-out", "type": "scoreboard", "layer": 14 },
     { "slug": "goal", "name": "Goal", "type": "lower-third", "layer": 14 },
+    { "slug": "celebration", "name": "Goal celebration", "type": "lower-third", "layer": 14 },
     { "slug": "card", "name": "Card", "type": "lower-third", "layer": 14 },
     { "slug": "substitution", "name": "Substitution", "type": "lower-third", "layer": 14 },
     { "slug": "added", "name": "Added time", "type": "lower-third", "layer": 14 },
@@ -21,7 +22,9 @@
     { "graphic": "Commentators", "label": "Commentators" },
     { "graphic": "Line-ups", "label": "Line-ups", "note": "Next shows the other team." },
     { "graphic": "Score and clock", "label": "Score and clock", "note": "Goals, clock, added time and red cards are buttons." },
-    { "graphic": "Goal", "label": "Goal" },
+    { "graphic": "Goal celebration", "label": "Goal! Team 1", "values": { "f7": "1" }, "duration": 4 },
+    { "graphic": "Goal celebration", "label": "Goal! Team 2", "values": { "f7": "2" }, "duration": 4 },
+    { "graphic": "Goal", "label": "Goal", "note": "With the scorer, from the sheet." },
     { "graphic": "Card", "label": "Card" },
     { "graphic": "Substitution", "label": "Substitution" },
     { "graphic": "Added time", "label": "Added time" },
@@ -30,5 +33,6 @@
     { "graphic": "Penalty shoot-out", "label": "Penalty shoot-out" },
     { "graphic": "League table", "label": "League table" }
   ],
+  "pins": [{ "graphic": "Score and clock" }, { "cue": "Goal! Team 1" }, { "cue": "Goal! Team 2" }, { "cue": "Goal" }, { "cue": "Card" }, { "cue": "Substitution" }],
   "publish": ["home-ground-sheet-empty.xlsx", "home-ground-sheet-example.xlsx", "HOW-TO.md"]
 }

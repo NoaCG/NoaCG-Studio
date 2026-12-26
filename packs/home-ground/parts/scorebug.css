@@ -19,7 +19,9 @@
 .time i { display: inline-block; font-style: normal; width: 0.56em; }
 .time i.dot { width: 0.28em; }
 #break { display: block; padding: 0 12px; margin: 0; }
-.tab { position: absolute; top: 84px; height: 56px; visibility: hidden; z-index: 1; }
+.tab { position: absolute; top: 84px; height: 56px; z-index: 1; }
+.tab { transform: translateY(-62px); visibility: hidden; transition: transform 0.3s ease-in, visibility 0s linear 0.3s; }
+.tab.on { transform: none; visibility: visible; transition: transform 0.35s ease-out; }
 #reds1 { left: 62px; }
 #reds2 { left: 418px; }
 .tab .red { display: inline-block; width: 30px; height: 44px; margin: 6px 8px 0 0; background: #d92b22; border: 5px solid var(--ink); border-radius: 5px; }

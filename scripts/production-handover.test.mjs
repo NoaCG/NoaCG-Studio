@@ -69,6 +69,7 @@ test('a name that matches nothing, or more than one, is refused naming it and ev
   assert.equal(resolve({ pins: [{ cue: 'Weather' }] }), 'A pin names the cue "Weather", and no cue is labelled that.');
   assert.equal(resolve({ folders: [{ name: 'A', cues: ['Weather'] }] }), 'Folder "A" names the cue "Weather", and no cue is labelled that.');
   assert.equal(resolve({ pins: [{ folder: 'Breaks' }] }), 'A pin names the folder "Breaks", and no folder is named that.');
+  assert.equal(resolve({ pins: [{ graphic: 'Weather' }] }), 'A pin names the graphic "Weather", and no graphic is named that.');
   assert.equal(resolve({ pins: [{ cue: 'host' }] }), 'A pin names the cue "host", and no cue is labelled that.', 'matching is exact, case and all');
   const shared = handoverRows([{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Bug', label: 'Sponsor' }], ['Strap', 'Bug']);
   assert.equal(
@@ -104,7 +105,7 @@ test('a delivered production opens with its folders and pins, and no folder is c
     name: 'Match night',
     cues: RUNDOWN,
     folders: [{ name: 'Straps', cues: ['Host', 'Guest', 'Reporter'] }, { name: 'Breaks', cues: ['Sponsor', 'Halftime'], mode: 'together' }],
-    pins: [{ cue: 'Sponsor' }, { folder: 'Breaks' }, { cue: 'Clock' }],
+    pins: [{ cue: 'Sponsor' }, { folder: 'Breaks' }, { graphic: 'Bug' }, { cue: 'Clock' }],
   };
   const show = deliveredProduction({ id: 'p', at: '2026-12-15T10:00:00.000Z', request, graphics: delivering, mintId: minted() });
   assert.deepEqual(show.cues.map((c) => c.label), ['Host', 'Guest', 'Reporter', 'Sponsor', 'Halftime', 'Clock']);
@@ -113,7 +114,7 @@ test('a delivered production opens with its folders and pins, and no folder is c
   assert.ok(show.folders.every((f) => !('collapsed' in f)));
   assert.deepEqual(show.cues.map((c) => c.folderId ?? null), [straps.id, straps.id, straps.id, breaks.id, breaks.id, null]);
   const byLabel = (label) => show.cues.find((c) => c.label === label).id;
-  assert.deepEqual(show.profile, { v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: byLabel('Sponsor') }, { kind: 'folder', id: breaks.id }, { kind: 'cue', id: byLabel('Clock') }] });
+  assert.deepEqual(show.profile, { v: 1, arrange: {}, pinnedGraphics: ['Bug'], pinnedItems: [{ kind: 'cue', id: byLabel('Sponsor') }, { kind: 'folder', id: breaks.id }, { kind: 'cue', id: byLabel('Clock') }] });
 });
 
 test('a delivery without folders or pins builds exactly the record it always did', () => {
@@ -138,6 +139,9 @@ test('the CLI copy gives the same answers as the studio and the server', () => {
     { folders: [{ name: 'Straps', cues: ['Host', 'Guest'] }], pins: [{ cue: 'Sponsor' }, { folder: 'Straps' }] },
     { pins: [{ cue: 'Weather' }] },
     { pins: [{ folder: 'Nope' }] },
+    { pins: [{ graphic: 'Bug' }, { graphic: ' Bug ' }] },
+    { pins: [{ graphic: 'Nope' }] },
+    { pins: [{ graphic: 'Bug', cue: 'Sponsor' }] },
     { folders: [{ name: 'A', cues: ['Host'] }, { name: 'A', cues: ['Guest'] }] },
     { folders: [{ name: 'A', cues: ['Host'] }, { name: 'B', cues: ['Host'] }] },
     { folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] },
@@ -214,7 +218,7 @@ async function packStore() {
   const entry = path.join(dir, 'store-entry.ts');
   writeFileSync(entry, [
     `export * from ${JSON.stringify(path.join(root, 'src/model/shows.ts'))};`,
-    `export { withPinnedItem } from ${JSON.stringify(path.join(root, 'src/model/profile.ts'))};`,
+    `export { withPinnedGraphic, withPinnedItem } from ${JSON.stringify(path.join(root, 'src/model/profile.ts'))};`,
     `export { buildPack, parsePack, packLeftOutNote } from ${JSON.stringify(path.join(root, 'src/packs/graphicsPack.ts'))};`,
   ].join('\n'));
   const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
@@ -251,6 +255,7 @@ function production(store, name, labels, folders = [], pins = []) {
   }
   let profile = read().profile;
   for (const p of pins) {
+    if (p.startsWith('graphic:')) { profile = store.withPinnedGraphic(profile, p.slice(8), true, ['Strap', 'Bug']); continue; }
     const item = p.startsWith('folder:') ? { kind: 'folder', id: folderIds.get(p.slice(7)) } : { kind: 'cue', id: read().cues.find((c) => c.label === p).id };
     profile = store.withPinnedItem(profile, item, true);
   }
@@ -262,11 +267,11 @@ test('an exported production carries its folders and pins, and its own import re
   const store = await packStore();
   const show = production(store, 'Round trip', ['Open', 'Host', 'Guest', 'Ad', 'Score'],
     [{ name: 'People', labels: ['Host', 'Guest'] }, { name: 'Break', labels: ['Ad', 'Score'], mode: 'together' }],
-    ['Score', 'folder:People', 'Open']);
+    ['Score', 'folder:People', 'graphic:Bug', 'Open']);
   const left = [];
   const file = await store.buildPack(show, (lines) => left.push(...lines));
   assert.deepEqual(file.folders, [{ name: 'People', cues: ['Host', 'Guest'] }, { name: 'Break', cues: ['Ad', 'Score'], mode: 'together' }]);
-  assert.deepEqual(file.pins, [{ cue: 'Score' }, { folder: 'People' }, { cue: 'Open' }]);
+  assert.deepEqual(file.pins, [{ cue: 'Score' }, { folder: 'People' }, { cue: 'Open' }, { graphic: 'Bug' }]);
   assert.deepEqual(left, []);
   const { pack, error } = store.parsePack(JSON.stringify(file));
   assert.equal(error, null);

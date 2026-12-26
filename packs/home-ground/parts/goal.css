@@ -16,3 +16,4 @@
 #word { position: absolute; left: 0; right: 0; top: 165px; text-align: center; }
 #word .press { font-size: 400px; line-height: 400px; color: var(--paper); text-shadow: 0.035em 0.045em 0 var(--ink); -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; }
 #roll { position: absolute; left: 0; top: 560px; width: 440px; height: 440px; visibility: hidden; }
+.card.none { display: none; }

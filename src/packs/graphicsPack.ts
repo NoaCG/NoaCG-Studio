@@ -73,8 +73,8 @@ import { nextGraphicCue, playsOut, readAuto, takesNext } from '../model/cueEnd';
 import { shortcutRefusal } from '../model/cueShortcuts';
 import { readOgrafDeclared, readTypedArgs, typedValuesOf, type TypedArgs, type TypedValues } from '../model/ografTyped';
 import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
-import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
-import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
+import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, pinTarget, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
+import { pinnedGraphicsOf, pinnedItemsOf, withPinnedGraphic, withPinnedItem, type ShowProfile } from '../model/profile';
 
 /** A prepared cue shipped with a pack graphic — label + field values, ready to Take. */
 export interface PackCue {
@@ -896,7 +896,8 @@ function installHandover(pack: GraphicsPack, showId: string): void {
   const show = loadShows().find((s) => s.id === showId);
   const cues = show?.cues ?? [];
   // `setShowCues` wrote the rundown, then a row per graphic it never names, in pool order.
-  const resolved = resolveHandover(handoverRows(pack.rundown ?? [], (show?.graphics ?? []).map((g) => g.name)), pack);
+  const pool = (show?.graphics ?? []).map((g) => g.name);
+  const resolved = resolveHandover(handoverRows(pack.rundown ?? [], pool), pack);
   if (typeof resolved === 'string') throw new Error(resolved);
   const folderIds: string[] = [];
   for (const f of resolved.folders) {
@@ -910,7 +911,9 @@ function installHandover(pack: GraphicsPack, showId: string): void {
   }
   if (!resolved.pins.length) return;
   const profile = resolved.pins.reduce<ShowProfile | undefined>(
-    (p, pin) => withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: cues[pin.row].id } : { kind: 'folder', id: folderIds[pin.folder] }, true),
+    (p, pin) => pin.kind === 'graphic'
+      ? withPinnedGraphic(p, pin.graphic, true, pool)
+      : withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: cues[pin.row].id } : { kind: 'folder', id: folderIds[pin.folder] }, true),
     show?.profile,
   );
   if (profile && setShowProfile(showId, profile).refused) throw new Error('The pack’s pins could not be saved.');
@@ -1031,19 +1034,26 @@ export function packHandover(
       pin = { cue: label };
     }
     if (!pin) continue;
-    const key = 'cue' in pin ? `cue:${pin.cue}` : `folder:${pin.folder}`;
+    const key = `${p.kind}:${pinTarget(pin)}`;
     if (pinned.has(key)) continue;
     pinned.add(key);
     if (pins.length >= HANDOVER_LIMITS.pins) {
-      leftOut.push(`pin “${'cue' in pin ? pin.cue : pin.folder}” (too many pins)`);
+      leftOut.push(`pin “${pinTarget(pin)}” (too many pins)`);
       continue;
     }
     pins.push(pin);
   }
+  // The live controls kept on screen are pinned by their graphic's name, which the pack keeps.
+  const names = new Set(show.graphics.map((g) => g.name));
+  for (const graphic of pinnedGraphicsOf(show.profile)) {
+    if (!names.has(graphic)) continue;
+    if (pins.length < HANDOVER_LIMITS.pins) pins.push({ graphic });
+    else leftOut.push(`pin “${graphic}” (too many pins)`);
+  }
   const handover: Handover = { ...(folders.length ? { folders } : {}), ...(pins.length ? { pins } : {}) };
   // The import's own check, last: should it still refuse, the file carries neither.
   if (hasHandover(handover) && handoverProblem(handover, cues, show.graphics.map((g) => g.name))) {
-    return { handover: {}, leftOut: [...leftOut, ...folders.map((f) => `folder “${f.name}”`), ...pins.map((p) => `pin “${'cue' in p ? p.cue : p.folder}”`)] };
+    return { handover: {}, leftOut: [...leftOut, ...folders.map((f) => `folder “${f.name}”`), ...pins.map((p) => `pin “${pinTarget(p)}”`)] };
   }
   return { handover, leftOut };
 }

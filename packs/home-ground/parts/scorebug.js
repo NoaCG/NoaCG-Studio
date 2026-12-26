@@ -36,14 +36,11 @@ function paintClocks() {
     hang(el('reds' + (s + 1)), reds > 0, new Array(reds + 1).join('<span class="red"></span>'));
   }
 }
-// A tab drops out from under the bug, and goes back up when it is over.
+// A tab drops out from under the bug, and goes back up when it is over. It moves by its class
+// alone: an output that opens again ends every GSAP motion under way and would leave it half out.
 function hang(tab, on, html) {
   if (on) { put(tab, html); }
-  if (!!tab.__on === !!on) { return; }
-  tab.__on = on;
-  gsap.killTweensOf(tab);
-  if (on) { gsap.fromTo(tab, { y: -62, autoAlpha: 1 }, { y: 0, duration: 0.35, ease: 'power3.out' }); }
-  else { gsap.to(tab, { y: -62, duration: 0.3, ease: 'power2.in', onComplete: function () { gsap.set(tab, { autoAlpha: 0 }); } }); }
+  tab.className = on ? 'tab on' : 'tab';
 }
 function letters(node, text, size, floor, room) {
   if (node.__shown === text) { return; }

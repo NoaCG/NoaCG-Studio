@@ -11,6 +11,7 @@
     { "slug": "scorebug", "name": "Score and clock", "type": "scoreboard", "layer": 12 },
     { "slug": "scorebug-up", "name": "Score and clock, counting up", "type": "scoreboard", "layer": 12 },
     { "slug": "goal", "name": "Goal", "type": "lower-third", "layer": 14 },
+    { "slug": "celebration", "name": "Goal celebration", "type": "lower-third", "layer": 14 },
     { "slug": "penalty", "name": "Penalty", "type": "lower-third", "layer": 14 },
     { "slug": "player", "name": "Player", "type": "infographic", "layer": 14 },
     { "slug": "commentators", "name": "Commentators", "type": "lower-third", "layer": 14 }
@@ -20,7 +21,9 @@
     { "graphic": "Commentators", "label": "Commentators" },
     { "graphic": "Line-ups", "label": "Line-ups" },
     { "graphic": "Score and clock", "label": "Score and clock", "note": "Goals, clock and penalties are buttons." },
-    { "graphic": "Goal", "label": "Goal" },
+    { "graphic": "Goal celebration", "label": "Goal! Team 1", "values": { "f7": "1" }, "duration": 4 },
+    { "graphic": "Goal celebration", "label": "Goal! Team 2", "values": { "f7": "2" }, "duration": 4 },
+    { "graphic": "Goal", "label": "Goal", "note": "With the scorer, from the sheet." },
     { "graphic": "Penalty", "label": "Penalty" },
     { "graphic": "Player", "label": "Player" },
     { "graphic": "Score by period", "label": "Score by period", "note": "Next shows the goals." },
@@ -28,5 +31,6 @@
     { "graphic": "League table", "label": "League table" },
     { "graphic": "Score and clock, counting up", "label": "Score and clock, counting up", "note": "For leagues whose clock counts up. Remove the one you do not use." }
   ],
+  "pins": [{ "graphic": "Score and clock" }, { "cue": "Goal! Team 1" }, { "cue": "Goal! Team 2" }, { "cue": "Goal" }, { "cue": "Penalty" }],
   "publish": ["home-ice-sheet-empty.xlsx", "home-ice-sheet-example.xlsx", "HOW-TO.md"]
 }

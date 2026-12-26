@@ -22,3 +22,4 @@
 .moment #word { position: relative; z-index: 2; display: block; font-size: 400px; line-height: 1; margin-top: -30px; }
 #lamp { position: absolute; left: 960px; top: 170px; width: 0; height: 0; }
 #lamp svg { position: absolute; left: -1400px; top: -1400px; width: 2800px; height: 2800px; }
+.card.none { display: none; }

@@ -25,6 +25,8 @@
     fitPress(el('word').firstChild, 400, 120, 1640);
     if (!el('roll').firstChild) { el('roll').innerHTML = '<g id="spin">' + ball() + '</g>'; }
   }
+  // The celebration is this graphic without the card: it has no field for a number.
+  if (!el('f1')) { el('card').className += ' none'; }
   stage(paint, function (t) {
     var word = !!val('f0');
     var at = word ? 2.1 : 0;

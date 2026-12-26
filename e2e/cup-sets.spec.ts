@@ -47,6 +47,18 @@ async function connect(page: Page, fields: number) {
   await expect(menu).toHaveCount(0);
 }
 
+/** What a set pins: the celebration goes on air and the score moves while another cue is selected. */
+async function celebrate(page: Page, pins: string[], goal: string) {
+  await expect(page.getByTestId('pin-chip').locator('.pd-pin-name')).toHaveText(['Goal! Team 1', 'Goal! Team 2', ...pins]);
+  await page.getByTestId('select-cue').filter({ hasText: 'League table' }).click();
+  await page.getByTestId('pin-chip').filter({ hasText: 'Goal! Team 2' }).getByTestId('pin-play').click();
+  const moment = page.frameLocator('[data-testid="program-stage"] iframe[title="Goal celebration"]');
+  await expect(moment.locator('#moment')).toBeVisible();
+  await expect(moment.locator('#card')).toBeHidden();
+  await page.getByTestId('live-stack').getByRole('button', { name: goal }).click();
+  await expect(page.frameLocator('[data-testid="program-stage"] iframe[title="Score and clock"]').locator('#much2')).toHaveText('1');
+}
+
 test('Toon Cup is found, created and filled from the workbook its card offers', async ({ page }, testInfo) => {
   await create(page, 'StarCraft tournament', ['Duel Cup', 'Toon Cup'], 'toon-cup', 'Not connected to or endorsed by Blizzard Entertainment.', 6, testInfo.outputPath('cup.xlsx'));
   const preview = page.frameLocator('iframe[title="Cue preview"]');
@@ -78,7 +90,7 @@ test('Squad Cup is found, created and every graphic is filled from the workbook 
 });
 
 test('Home Ice is found and created, its table keeps itself in order, and its buttons run the score', async ({ page }, testInfo) => {
-  await create(page, 'ice hockey', ['Home Ice'], 'home-ice', 'Score, clock and penalties are buttons', 11, testInfo.outputPath('game.xlsx'));
+  await create(page, 'ice hockey', ['Home Ice'], 'home-ice', 'Score, clock and penalties are buttons', 13, testInfo.outputPath('game.xlsx'));
 
   // A win typed for the second team counts three points and takes it past the first.
   await page.getByTestId('select-cue').filter({ hasText: 'League table' }).click();
@@ -89,7 +101,7 @@ test('Home Ice is found and created, its table keeps itself in order, and its bu
   await expect(page.frameLocator('iframe[title="Cue preview"]').locator('.team').first()).toContainText('Copper Bay');
 
   for (const [cue, fields] of [['Goal', 14], ['Score by period', 8], ['Line-ups', 6], ['Score and clock', 7]] as const) {
-    await page.getByTestId('select-cue').filter({ hasText: cue }).first().click();
+    await page.getByTestId('select-cue').filter({ has: page.getByText(cue, { exact: true }) }).click();
     await connect(page, fields);
   }
   await page.getByTestId('verb-take').click();
@@ -98,13 +110,14 @@ test('Home Ice is found and created, its table keeps itself in order, and its bu
   await expect(air.locator('#much1')).toHaveText('1');
   await page.getByRole('button', { name: 'TIM 2:00' }).first().click();
   await expect(air.locator('#tab2')).toContainText('2:00');
+  await celebrate(page, ['Goal', 'Penalty'], 'Goal TIM');
 });
 
 test('Home Ground is found and created, its sheet fills the match, and its buttons run the clock over the break', async ({ page }, testInfo) => {
-  await create(page, 'football', ['Home Ground'], 'home-ground', 'Score, clock, added time and red cards are buttons', 12, testInfo.outputPath('match.xlsx'));
+  await create(page, 'football', ['Home Ground'], 'home-ground', 'Score, clock, added time and red cards are buttons', 14, testInfo.outputPath('match.xlsx'));
   // The score and the added minutes on the bug belong to its buttons, so no row fills them.
   for (const [cue, fields] of [['Line-ups', 15], ['Goal', 16], ['Card', 12], ['Score and numbers', 11], ['Player', 6], ['Score and clock', 8]] as const) {
-    await page.getByTestId('select-cue').filter({ hasText: cue }).first().click();
+    await page.getByTestId('select-cue').filter({ has: page.getByText(cue, { exact: true }) }).click();
     await connect(page, fields);
   }
   await page.getByTestId('verb-take').click();
@@ -118,4 +131,5 @@ test('Home Ground is found and created, its sheet fills the match, and its butto
   await page.getByRole('button', { name: 'Second half' }).click();
   await page.getByRole('button', { name: 'Start clock' }).click();
   await expect(air.locator('#digits')).toHaveText(/^45:0[1-9]$/);
+  await celebrate(page, ['Goal', 'Card', 'Substitution'], 'Goal LIN');
 });

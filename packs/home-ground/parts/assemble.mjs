@@ -18,7 +18,7 @@ for (const g of [...graphics, ...bugs]) {
   const out = join(here, '..', g.slug);
   mkdirSync(out, { recursive: true });
   const fields = g.fields.map(([title, kind, value], i) => ({
-    field: `f${i}`, ftype: lists[kind] ? 'dropdown' : kind, title, value, ...(lists[kind] ? { items: lists[kind] } : {}),
+    field: `f${g.ids?.[i] ?? i}`, ftype: lists[kind] ? 'dropdown' : kind, title, value, ...(lists[kind] ? { items: lists[kind] } : {}),
   }));
   const definition = {
     description: g.description, playserver: 'OVERLAY', playchannel: '1', playlayer: String(g.layer), webplayout: String(g.layer),
