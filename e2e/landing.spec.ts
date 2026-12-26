@@ -221,6 +221,42 @@ test('the landing leads to the templates hub, which lists each design with its p
   expect(await first.getAttribute('src')).toMatch(/^\/template-previews\/[^/]+\.jpg$/);
 });
 
+// The host refuses requests that come too fast, so the hub asks only for the pictures near the
+// screen, and a refused one is asked for again (src/hub/template-pictures.js).
+test('the templates hub asks for the pictures near the screen, and a refused one comes back', async ({ page }) => {
+  const asked: string[] = [];
+  let refusing = true;
+  await page.route('**/template-previews/*.jpg', (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return refusing ? route.fulfill({ status: 403, contentType: 'text/html', body: 'refused' }) : route.fallback();
+  });
+  const seen = () =>
+    page.locator('.hub-grid img').evaluateAll((all) => {
+      const onScreen = (all as HTMLImageElement[]).filter((img) => {
+        const box = img.getBoundingClientRect();
+        return box.bottom > 0 && box.top < window.innerHeight;
+      });
+      return { on: onScreen.length, loaded: onScreen.filter((img) => img.naturalWidth === 1200).length };
+    });
+  await page.goto('/templates#corner-bug');
+  // Refused: a handful at first, then one more after a pause rather than the whole screen again.
+  await expect.poll(() => asked.length).toBeGreaterThan(6);
+  expect(asked.length).toBeLessThan(10);
+  expect((await seen()).loaded).toBe(0);
+  refusing = false;
+  await expect.poll(async () => { const { on, loaded } = await seen(); return on > 0 && on === loaded; }, { timeout: 15_000 }).toBe(true);
+  // The browser's own lazy loading asked for over a hundred here.
+  expect(new Set(asked).size).toBeLessThan(60);
+});
+
+test('a template page brings back its large picture after a refusal', async ({ page }) => {
+  let refused = 0;
+  await page.route('**/template-previews/*.jpg', (route) =>
+    refused++ < 9 ? route.fulfill({ status: 403, contentType: 'text/html', body: 'refused' }) : route.fallback());
+  await page.goto('/templates/club-scorebug');
+  await expect.poll(() => page.locator('img.shot').evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 20_000 }).toBe(1200);
+});
+
 test('the OBS scoreboard guide opens Club Scorebug on Fields and ends with optional dock help', async ({ page }) => {
   await page.goto('/templates#scoreboard');
   await page.locator('#scoreboard a[href="/obs-scoreboard"]').click();
