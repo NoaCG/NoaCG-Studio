@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const { listColumns, listEdits, LIST_EDITS_PAGE_JS } = await import('../src/control/listTable.ts');
+const { listColumns, listEdits, listName, LIST_EDITS_PAGE_JS } = await import('../src/control/listTable.ts');
 const page = (js) => {
   const context = vm.createContext({});
   vm.runInContext(js, context);
@@ -102,3 +102,9 @@ for (const [name, make] of [['the module', listEdits], ['the page script', page(
     assert.equal(e.paste('', 0, 0, 'Ann'), null);
   });
 }
+
+test('what a title says beside its columns', () => {
+  for (const [label, name] of [['Results (home | 6-4 | away)', 'Results'], ['F2 · Table: team | won | points', 'F2 · Table'], ['Match | Player | Score', ''], ['F2 · Match | Player | Score', 'F2']]) {
+    assert.equal(listName(label), name, label);
+  }
+});
