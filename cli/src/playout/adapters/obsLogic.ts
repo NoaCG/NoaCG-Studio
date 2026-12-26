@@ -8,11 +8,12 @@
 // `emit_event` with one `noacg` envelope; any other page (the production output) is a url slot,
 // put on air by showing its browser source and taken off by hiding it.
 //
-// What it never sends: anything that changes the program or preview scene, a transition, a scene
+// `changeScene` alone changes the program scene, for a cue made for it (docs/work-specs/obs-scene-cues).
+// No verb does. What nothing here sends: the preview scene, OBS's selected transition, a scene
 // collection, profile, output or obs-websocket settings request, a remove, or obs-browser's
-// `refreshnocache`. The operator cuts scenes, and Put on air never reloads a page already on its URL.
+// `refreshnocache`. Put on air never reloads a page already on its URL.
 
-import type { AgentError, ItemRef, ListItem, ObsInfo, ObsSlot, ObsTarget, PlayoutAction, Slot, SlotData } from '../protocol.js';
+import type { AgentError, ItemRef, ListItem, ObsInfo, ObsScenesWire, ObsSlot, ObsTarget, PlayoutAction, Slot, SlotData } from '../protocol.js';
 import type { ActResult, AdapterResult, ObsSceneReading, ObsSourceReading, PlayoutAdapter } from './casparcgLogic.js';
 
 /** What a connection to OBS throws: the answer the page gets. */
@@ -46,6 +47,8 @@ export interface ObsLine {
   connect(): Promise<ObsHello>;
   hello(): Promise<ObsHello>;
   request(type: string, data: Record<string, unknown> | undefined, mutates: boolean, timeoutMs?: number): Promise<ObsReply>;
+  /** The transition of a scene change that OBS started and has not finished, by name, or null. */
+  transitioning(): string | null;
   close(): void;
 }
 
@@ -60,6 +63,11 @@ export interface ObsAdapter extends PlayoutAdapter<ObsTarget> {
   connect(target: ObsTarget): Promise<AdapterResult<{ version: string; obs: ObsInfo }>>;
   act(target: ObsTarget, action: PlayoutAction): Promise<ActResult>;
   scene(target: ObsTarget, scene: string): Promise<AdapterResult<ObsSceneReading>>;
+  /** The scenes and transitions OBS has now. */
+  scenes(target: ObsTarget): Promise<AdapterResult<ObsScenesWire>>;
+  /** Change the program scene once, with a transition OBS already has, or as set in OBS without one.
+   *  `already`: the scene was on program, so nothing was sent. */
+  changeScene(target: ObsTarget, scene: string, transition?: string): Promise<AdapterResult<{ already?: true }>>;
   close(): void;
 }
 
@@ -76,6 +84,12 @@ export interface ObsParts {
   now?: () => number;
   timings?: Partial<ObsTimings>;
 }
+
+/** How long a scene change may wait for the one before it, take, and take to put the scene's own
+ *  transition back. The page waits 7 s, so none is made after it gave up. */
+const SCENE_WAIT_MS = 1_000;
+const SCENE_BUDGET_MS = 3_500;
+const PUT_BACK_BUDGET_MS = 1_500;
 
 /** The one event name a NoaCG page listens for. */
 export const OBS_EVENT_NAME = 'noacg';
@@ -109,6 +123,11 @@ class Run {
     this.connection = connection;
     this.now = now;
     this.deadline = now() + budgetMs;
+  }
+
+  /** Out of time: the next request would not be sent. */
+  get spent(): boolean {
+    return this.deadline <= this.now();
   }
 
   async send(type: string, data?: Record<string, unknown>, mutates = false): Promise<ObsReply> {
@@ -293,6 +312,61 @@ export function obsAdapterOver({ line, readPage, now = Date.now, timings }: ObsP
     return verb === 'clear' ? `stopped, ${await hide()}` : 'sent';
   }
 
+  /** One scene change at a time: the next one must see the transition of the one before. */
+  let changing: Promise<unknown> = Promise.resolve();
+
+  async function runSceneChange(connection: ObsLine, scene: string, transition: string | undefined): Promise<AdapterResult<{ already?: true }>> {
+    const run = new Run(connection, now, SCENE_BUDGET_MS);
+    const read = (type: string, data?: Record<string, unknown>) => run.must(type, data, false);
+    // One after another: OBS holds back some of several answers for 40 ms, and a stinger is pressed on the beat.
+    const list = await requireScene(run, scene);
+    const known = transition ? asArray((await read('GetSceneTransitionList')).transitions).map((x) => x.transitionName) : [];
+    if (transition && !known.includes(transition)) {
+      throw new ObsFailure({ hop: 'target', code: 'not-found', detail: `OBS has no transition "${transition}".` });
+    }
+    if (list.currentProgramSceneName === scene) return { ok: true, value: { already: true }, raw: 'already on program' };
+    const own = transition ? await read('GetSceneSceneTransitionOverride', { sceneName: scene }) : null;
+    // The cursor last, so that a transition that starts during these reads is seen.
+    const selected = await read('GetCurrentSceneTransition');
+    const { transitionCursor } = await read('GetCurrentSceneTransitionCursor');
+    // Changing the scene while a transition runs leaves OBS reporting one scene and showing the other.
+    // OBS's cursor follows its selected transition only, and the start of one can come without its end.
+    const running = connection.transitioning();
+    if ((typeof transitionCursor === 'number' && transitionCursor < 1) || (running !== null && running !== selected.transitionName)) {
+      throw new ObsFailure({ hop: 'target', code: 'refused', detail: 'OBS is still changing scenes. Nothing was changed.' });
+    }
+
+    const change = () => run.must('SetCurrentProgramScene', { sceneName: scene }, true);
+    if (!own || own.transitionName === transition) {
+      await change();
+      return { ok: true, value: {}, raw: 'changed' };
+    }
+
+    // The scene's own transition is the cue's for this one change, then what it was. OBS keeps the name
+    // of a transition somebody removed, plays its selected one, and does not take the old name back.
+    const before = known.includes(own.transitionName) ? own.transitionName : null;
+    const wear = (on: Run, transitionName: unknown, transitionDuration: unknown) =>
+      on.must('SetSceneSceneTransitionOverride', { sceneName: scene, transitionName: transitionName ?? null, transitionDuration: transitionDuration ?? null }, true);
+    let failure: AgentError | null = null;
+    let reached = false;
+    try {
+      await wear(run, transition, selected.transitionDuration);
+      reached = !run.spent;
+      await change();
+    } catch (e) {
+      if (!(e instanceof ObsFailure)) throw e;
+      failure = reached ? e.error : { ...e.error, code: 'refused', detail: 'OBS did not take the transition. The scene was not changed.' };
+    }
+    try {
+      await wear(new Run(connection, now, PUT_BACK_BUDGET_MS), before, own.transitionDuration);
+    } catch (e) {
+      if (!(e instanceof ObsFailure)) throw e;
+      const stayed = `"${scene}" may still have "${transition}" as its own transition in OBS. Before, it had ${before ? `"${asString(before)}"` : 'none'}.`;
+      failure = failure ? { ...failure, detail: `${failure.detail} ${stayed}` } : { hop: 'target', code: 'uncertain', detail: `The scene was changed. ${stayed}` };
+    }
+    return failure ? fail(failure) : { ok: true, value: {}, raw: `changed with ${transition}` };
+  }
+
   return {
     id: 'obs',
     capabilities: () => ({ lists: ['template'], thumbnails: false, verbs: ['take', 'update', 'next', 'out', 'clear'], target: ['state'] }),
@@ -376,6 +450,34 @@ export function obsAdapterOver({ line, readPage, now = Date.now, timings }: ObsP
           raw: `${slots.length} browser sources`,
         };
       }),
+
+    scenes: (target) =>
+      guard(async () => {
+        const run = new Run(connectionFor(target), now, t.verbMs);
+        const list = await run.must('GetSceneList', undefined, false);
+        const { transitions } = await run.must('GetSceneTransitionList', undefined, false);
+        const scenes = asArray(list.scenes).map((s) => asString(s.sceneName));
+        return {
+          ok: true,
+          value: {
+            program: asString(list.currentProgramSceneName),
+            // OBS answers from the bottom of its own list.
+            scenes: scenes.reverse(),
+            transitions: asArray(transitions).map((x) => ({ name: asString(x.transitionName), ...(x.transitionKind === 'obs_stinger_transition' ? { stinger: true as const } : {}) })),
+          },
+          raw: `${scenes.length} scenes`,
+        };
+      }),
+
+    changeScene: (target, scene, transition) => {
+      const asked = now();
+      const change = changing.then(() =>
+        now() - asked > SCENE_WAIT_MS
+          ? fail({ hop: 'target', code: 'refused', detail: 'OBS is still changing scenes. Nothing was changed.' })
+          : guard(() => runSceneChange(connectionFor(target), scene, transition)));
+      changing = change;
+      return change;
+    },
 
     close: () => {
       for (const c of connections.values()) c.close();

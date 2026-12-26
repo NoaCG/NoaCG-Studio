@@ -9,6 +9,7 @@ import {
   addSavedEntryCues,
   addShowCue,
   addCompanionCue,
+  addObsSceneCue,
   addHttpCue,
   addMidiCue,
   addOscCue,
@@ -82,6 +83,7 @@ import { openParts, showOpen } from '../../model/showOpen.ts';
 import { isControlCue, isGraphicCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
+import { obsSceneWarning, type ObsScenesLook } from '../../control/obsSceneSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
 import { said } from '../../control/practiceWords';
@@ -196,6 +198,7 @@ export default function CueRundown({
   takeMisses,
   oscMarks,
   companionLooks,
+  obsLook,
   oscOwed,
   cueArms,
   toggleHold,
@@ -306,6 +309,8 @@ export default function CueRundown({
   takeMisses: Readonly<Record<string, string>>;
   /** What Companion showed when last asked: a Companion cue's row warns before its Take. */
   companionLooks: CompanionLooks;
+  /** What OBS had when last asked: an OBS scene cue's row warns before its Take. */
+  obsLook: ObsScenesLook;
   /** Each OSC cue's last send, and the OSC cues whose On Out is owed (control/oscMarks.ts). */
   oscMarks: Readonly<Record<string, OscMark>>;
   oscOwed: ReadonlyMap<string, boolean>;
@@ -855,6 +860,12 @@ export default function CueRundown({
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
+    { id: 'add-obs-scene', label: 'OBS scene change', help: 'Changes the scene in OBS on Take, with a stinger or another transition you have in OBS.', disabled: false, footer: false, run: () => {
+      const result = addObsSceneCue(show.id, selectedCue?.id, heldFolderId ?? undefined);
+      setShows(result.shows);
+      setRundownNote(result.error);
+      if (result.cueId) selectCue(result.cueId);
+    } },
     { id: 'add-empty-folder', label: 'New folder', help: undefined, disabled: false, footer: false, run: () => void newEmptyFolder() },
     { id: 'add-folder', label: 'Folder from selected cues', help: undefined, disabled: !folderCueIds.length, footer: false, run: () => void newFolder(folderCueIds) },
   ];
@@ -1160,12 +1171,12 @@ export default function CueRundown({
           const through = playoutItem?.kind === 'media' ? throughRoleOf(cue) : null;
           const address = through ? folderSlotOf(through.folder) : ografItem ? (ografLive ? ografUpAt(ografLive, ografItem) : ografPlaceName(ografItem)) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
           const oscCue = isControlCue(cue);
-          const companionWarns = oscCue ? companionWarning(cue, companionLooks) : null;
+          const deviceWarns = oscCue ? companionWarning(cue, companionLooks) ?? obsSceneWarning(cue, obsLook) : null;
           const deviceLocked = oscCue && !!readLocked(cue.control);
-          const sendTags = oscCue ? oscTags(oscMarks[cue.id], oscOwed.has(cue.id), deviceLocked || !!companionWarns) : [];
+          const sendTags = oscCue ? oscTags(oscMarks[cue.id], oscOwed.has(cue.id), deviceLocked || !!deviceWarns) : [];
           // Two state tags are all a device cue's row has room for beside its name (#4342): NOT TAKEN
           // would repeat them, and the row's outline already says it is the selected one.
-          const deviceTagsFull = Number(deviceLocked) + Number(!!companionWarns) + sendTags.length > 1;
+          const deviceTagsFull = Number(deviceLocked) + Number(!!deviceWarns) + sendTags.length > 1;
           const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
           const kind = oscCue
             ? { glyph: '⇢', tone: 'control', name: controlKindName(cue) }
@@ -1405,7 +1416,7 @@ export default function CueRundown({
                 </span>
               )}
               {deviceLocked && <span className="pd-tag osc-warn" title="Nothing sends this cue until it is tested or allowed." data-testid="cue-lock">LOCKED</span>}
-              {companionWarns && <span className="pd-tag osc-warn" title={companionWarns.title} data-testid="cue-companion-warning">{companionWarns.text}</span>}
+              {deviceWarns && <span className="pd-tag osc-warn" title={deviceWarns.title} data-testid="cue-device-warning">{deviceWarns.text}</span>}
               {sendTags.map((t) => (
                 <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={said(t.title)} data-testid={t.testid}>
                   {said(t.text)}
