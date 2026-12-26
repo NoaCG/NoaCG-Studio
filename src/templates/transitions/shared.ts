@@ -55,7 +55,7 @@ import {
 import type { AnimData } from '../../blocks/animData';
 import { convertToDataRegion } from '../shared/standard';
 import type { PresetConfig } from '../lowerThirds/animPresets';
-import { BACKINGS, transitionPresetById } from './transitionPresets';
+import { BACKING, transitionPresetById } from './transitionPresets';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
 
 /** The opaque colour under every covering surface. Near-black, because the see-through panels
@@ -94,27 +94,17 @@ export interface TransitionDesign {
   backing?: string;
 }
 
-/** The backing this easing needs, or null: see BACKINGS. */
-function backingFor(easing: EasingId) {
-  if (easing === 'bounce') return BACKINGS.far;
-  if (easing === 'back' || easing === 'elastic') return BACKINGS.near;
-  return null;
-}
+/** The easings that carry a panel off an edge once the frame was covered: see BACKING. */
+const SWINGING: EasingId[] = ['back', 'bounce', 'elastic'];
 
 /** The backing's CSS. */
-function backingCss(backing: NonNullable<ReturnType<typeof backingFor>>, colour: string): string {
+function backingCss(colour: string): string {
   return `
-/* ── The backing: a plain cover behind the design. The chosen easing swings past its resting
+/* ── The backing: a still cover behind the design. The chosen easing swings past its resting
       place, and this is what shows at the edge then, instead of the picture. ── */
-.transition-backing {
+.${BACKING} {
   position: absolute;
-  inset: 0;                        /* frame-sized: it moves by a share of its own size */
-  will-change: transform, filter;  /* it travels with the panels */
-}
-.transition-backing::before {
-  content: '';                     /* the cover itself, no text */
-  position: absolute;
-  inset: -${backing.reach}%;                    /* past every edge, further than the easing swings */
+  inset: 0;                        /* exactly the frame */
   ${cover(colour)}
 }
 `;
@@ -157,11 +147,11 @@ export function assembleTransition(
   // A transition has one beat and no reveal sequence: cover, hold, clear.
   const settings = baseSettings(meta, o, { steps: '1' });
 
-  const backing = backingFor(o.animation.easing);
+  const backing = SWINGING.includes(o.animation.easing);
   const stage = '<div class="transition-box">\n';
   const body = backing
-    ? design.html.replace(stage, `${stage}      <!-- A plain cover behind the design, for an easing that swings past the edges. -->
-      <div class="transition-premium-panel transition-backing ${backing.part}"></div>\n`)
+    ? design.html.replace(stage, `${stage}      <!-- A still cover behind the design, for an easing that swings past the edges. -->
+      <div class="${BACKING}"></div>\n`)
     : design.html;
 
   const html = documentHtml({
@@ -207,7 +197,7 @@ ${zoneCssText(o.zone, o.nudge, o.resolution)}
   position: absolute;              /* each panel states its own band */
   will-change: transform, filter;  /* the panels travel, and one preset blurs them */
 }
-${backing ? backingCss(backing, design.backing ?? 'var(--panel-bg)') : ''}
+${backing ? backingCss(design.backing ?? 'var(--panel-bg)') : ''}
 /* ── The centred lockup. ── */
 .transition-mark {
   position: absolute;              /* a full-frame wrapper: scaling it pivots on the centre */
@@ -241,7 +231,7 @@ ${design.css}
     prefix: 'transition',
     lineCount: 1, // the label, and only the label
     hasAccent: false,
-    parts: backing ? [backing.part] : [],
+    parts: backing ? [BACKING] : [],
     steps: false, // cover, hold, clear — there is nothing to reveal on Continue
     speed: o.animation.speed,
     easeIn: ease.easeIn,
@@ -258,7 +248,7 @@ function resetTransitionPanels() {
     scale: 1,
     rotation: 0,
     filter: 'blur(0px)'
-  });${backing ? "\n  gsap.set('.transition-backing', { opacity: 1 });" : ''}
+  });${backing ? `\n  gsap.set('.${BACKING}', { opacity: 1 });` : ''}
 }`;
   const js = runtimeJs(meta.name, `${resetHelper}
 

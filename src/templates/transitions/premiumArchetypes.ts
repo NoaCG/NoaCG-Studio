@@ -197,7 +197,7 @@ const chapter = archetype({
   sample: 'CHAPTER 04 - THE TURNING POINT',
   presets: ['transition-wipe', 'transition-sweep', 'transition-slam'],
   design: () => ({
-    backing: 'linear-gradient(90deg, #12110f 0 50%, #e7e0d5 50% 100%)',
+    backing: 'linear-gradient(90deg, #12110f 0 32%, #e7e0d5 32% 100%)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <div class="chapter-number">04</div><div class="chapter-rule"></div>
@@ -295,7 +295,7 @@ const editorial = archetype({
   sample: 'THE BRIEFING',
   presets: ['transition-wipe', 'transition-sweep', 'transition-slam'],
   design: () => ({
-    backing: 'linear-gradient(90deg, #171513 0 50%, #d8d0c4 50% 100%)',
+    backing: 'linear-gradient(100deg, #171513 0 12%, #d8d0c4 12% 100%)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <div class="page-sheet page-back"></div><div class="page-sheet page-front"></div>
