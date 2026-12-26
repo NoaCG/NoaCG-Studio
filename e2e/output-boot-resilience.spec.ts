@@ -1,11 +1,11 @@
 // runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
-// THE /output RENDERER'S BOOT UNDER TWO FAULTS THAT USED TO REACH AIR (docs/PLAYOUT_ISOLATION_RESEARCH.md
-// §5.6, §16 item 3): the supabase-js chunk failing once while the page boots, and a production
+// THE /output RENDERER'S BOOT UNDER THREE FAULTS THAT USED TO REACH AIR (docs/PLAYOUT_ISOLATION_RESEARCH.md
+// §5.6, §16 item 3): the supabase-js chunk failing once while the page boots, a script of the page itself refused, and a production
 // that is not (or no longer) published. The page is the real /output shell with its real boot
 // module, hostedControl and supabase-js; only the backend is stood in for. The offline suite has
 // no backend, so the build config is swapped for one naming a host that exists only inside this
 // spec, and that host's RPCs are answered here.
-// covers: src/output/main.ts, src/backend/supabase.ts, src/control/hostedControl.ts
+// covers: output.html, src/output/main.ts, src/backend/supabase.ts, src/control/hostedControl.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
@@ -160,6 +160,35 @@ test('while the network is down the boot never reloads onto an error page', asyn
   down.on = false;
   await expect(page.locator('body')).toHaveAttribute('data-plays', '0', { timeout: 20_000 });
   expect(documents.length, 'one reload, once the page answered').toBe(2);
+});
+
+// NONE OF THE PAGE'S CODE RUNS when one script of its bundle is refused, so the retry above is not
+// there to help: output.html's own watch reloads it (#4503).
+test('an output opened while one of its scripts is refused comes up by itself once it answers', async ({ page }) => {
+  await standInBackend(page, PRODUCTION);
+  const documents = documentsOf(page);
+  const refused = { page: false, script: true, asked: 0 };
+  const no = (route: Route) => route.fulfill({ status: 403, contentType: 'text/html', body: '<p>Refused</p>' });
+  await page.route('**/src/output/main.ts*', (route) => (refused.script ? no(route) : route.fallback()));
+  await page.route('**/output?production=*', (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback();
+    refused.asked += 1;
+    return refused.page ? no(route) : route.fallback();
+  });
+
+  await page.goto('/output?production=boot-probe');
+  await expect.poll(() => refused.asked, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+  // The script answers now, and the page does not: a reload would paint the refusal on air.
+  refused.page = true;
+  refused.script = false;
+  const before = refused.asked;
+  await expect.poll(() => refused.asked, { timeout: 20_000 }).toBeGreaterThan(before);
+  expect(documents, 'no reload while the page is refused').toHaveLength(1);
+  expect(await coveredPixels(page), 'pixels painted over the key layer').toBe(0);
+
+  refused.page = false;
+  await expect(page.locator('body')).toHaveAttribute('data-plays', '0', { timeout: 40_000 });
+  expect(documents.length, 'one reload, once everything answered').toBe(2);
 });
 
 test.describe('a production that is not published paints nothing on air', () => {
