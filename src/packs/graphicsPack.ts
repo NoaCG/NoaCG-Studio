@@ -1163,7 +1163,7 @@ export async function buildPack(
     // Likewise a recipe whose graphic has gone (its cues went with it).
     ...(collections.length ? { collections } : {}),
   };
-  // Folders and pins (format v1, additive): an older build reads the file without them.
+  // Folders and pins (format v1, additive). A build that knows no graphic pin refuses one.
   const { handover, leftOut } = packHandover(show, cues, exported);
   // Never carried (docs/work-specs/playout-adjustments/spec.md, "Lifecycle").
   if (show.graphics.some((g) => g.adjust !== undefined) || show.cues?.some((c) => c.adjust !== undefined)) leftOut.unshift('the cues’ adjustments');

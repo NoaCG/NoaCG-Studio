@@ -75,11 +75,11 @@ To pin something else, press **⋯** on its row in the rundown, then **Pin cue**
 7. Extra time: **Extra time**, then **Start clock**. For its second half **Stop clock**, **Extra time, 2nd half**, then **Start clock**.
 8. **Red card** adds a red card under the team.
 
-Half-time, Second half, Full time and Extra time work only after Stop clock, so that a slip never moves a running clock.
+Press Stop clock before Half-time, Second half, Full time or Extra time. Their buttons wait for it.
 
-To set the clock right, type the time in the Clock box, such as 67:00.
+To set the clock right, type the time in the Clock box, such as 67:00. If you start in the middle of a match, also type the half in the **Half** box, such as 2. Otherwise the clock stands still at 45:00.
 
-Halves of another length: type the minutes in **Minutes in a half**, such as 30. After **Second half** type where it starts in the Clock box, such as 30:00, before you press Start clock.
+Halves of another length: type the minutes in **Minutes in a half**, such as 30. After **Second half** type where it starts in the Clock box, such as 30:00, before you press Start clock. Do the same after Extra time (60:00) and its second half (75:00).
 
 **The sheet**
 

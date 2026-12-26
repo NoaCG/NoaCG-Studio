@@ -143,7 +143,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  project with the rundown.
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
-                                 or {"folder": name}]} to hand the operator folders and pins as well.
+                                 or {"folder": name} or {"graphic": name}]} to hand the operator folders and
+                                 pins as well.
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
