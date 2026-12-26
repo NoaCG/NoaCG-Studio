@@ -67,15 +67,17 @@ export interface GraphicClocks {
   readonly pair: Readonly<SpeakingClockPair> | null;
   readonly declared: readonly ClockSpec[];
 }
-const readClocks = new Map<string, GraphicClocks & { js: string }>();
+const readClocks = new Map<string, (GraphicClocks & { js: string })[]>();
 /** The clocks of a graphic, read once for as long as its markup and code stand: the page asks at every
- *  letter typed in a cue, and a reading parses the whole graphic. */
+ *  letter typed in a cue, and a reading parses the whole graphic. One markup keeps a few codes, since a
+ *  graphic with sounds is asked for with their code and without. */
 export function graphicClocks(html: string, js: string): GraphicClocks {
-  const known = readClocks.get(html);
-  if (known?.js === js) return known;
+  const kept = readClocks.get(html) ?? [];
+  const known = kept.find((k) => k.js === js);
+  if (known) return known;
   const read = { js, clock: clockSpecFromHtml(html, js), pair: speakingClocksFromHtml(html), declared: declaredClocksFromHtml(html) };
   if (readClocks.size >= 200) readClocks.clear();
-  readClocks.set(html, read);
+  readClocks.set(html, [read, ...kept.slice(0, 3)]);
   return read;
 }
 

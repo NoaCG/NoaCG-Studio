@@ -264,12 +264,16 @@ const KEPT = ({ html, js }) => {
   const graphics = Object.values(K.CATALOG).flat().filter((v) => v.create).map((v) => v.create({})).filter((t) => /-clock|data-speaking/.test(t.html));
   const changed = js.replace(/function markBreak\(\)\s*\{\s*stopMatchClock\(\);/, 'function markBreak() {');
   if (changed === js) throw new Error('the saved scorebug has no break to change');
-  const all = [...graphics, { html, js }, { html, js: changed }, { html, js }, { html: html.replace(/data-start="[^"]*"/, 'data-start="7:07"'), js }];
+  const shot = '<span id="f90" data-count="down" data-start="0:24" data-start-on="shotStart shotNew" data-stop-on="shotStop clockStop" data-reset-on="shotNew">0:24</span>';
+  const all = [...graphics, { html: `${html}${shot}`, js }, { html, js }, { html, js: changed }, { html, js }, { html: html.replace(/data-start="[^"]*"/, 'data-start="7:07"'), js }];
   const own = (t) => ({ clock: W.clockSpecFromHtml(t.html, t.js), pair: W.speakingClocksFromHtml(t.html), declared: W.declaredClocksFromHtml(t.html) });
   const kept = (t) => { const { clock, pair, declared } = A.graphicClocks(t.html, t.js); return { clock, pair, declared }; };
   const wrong = [];
+  const first = [A.graphicClocks(html, js), A.graphicClocks(html, changed)];
+  const both = [A.graphicClocks(html, js), A.graphicClocks(html, changed)];
+  const declared = kept({ html: `${html}${shot}`, js }).declared.length;
   for (let round = 0; round < 2; round += 1) all.forEach((t, i) => JSON.stringify(kept(t)) !== JSON.stringify(own(t)) && wrong.push(`${round}: ${t.name ?? i}`));
-  return { wrong, count: graphics.length, codeCounts: JSON.stringify(kept({ html, js })) !== JSON.stringify(kept({ html, js: changed })), onceOnly: A.graphicClocks(html, js) === A.graphicClocks(html, js) };
+  return { wrong, count: graphics.length, codeCounts: JSON.stringify(kept({ html, js })) !== JSON.stringify(kept({ html, js: changed })), declared, onceOnly: first.every((r, i) => r === both[i]) };
 };
 
 /** Long enough for any state's transition, and its calls, to have run. */
@@ -838,10 +842,11 @@ test('same-value off-air fields become the Take length on both outputs and survi
   }
 });
 
-test('the clocks kept for an operator’s page are what a new reading says, for every graphic and a changed one', () => {
+test('the clocks kept for an operator’s page are what a new reading says, for the catalogue, a changed graphic and a declared clock', () => {
   const { kept } = runs;
   assert.ok(kept.count > 10, `${kept.count} graphics with a clock`);
   assert.deepEqual(kept.wrong, []);
   assert.ok(kept.codeCounts, 'the same markup with other code is read again');
-  assert.ok(kept.onceOnly, 'and the same graphic is not');
+  assert.equal(kept.declared, 1, 'a clock declared beside the match clock is among them');
+  assert.ok(kept.onceOnly, 'and the same graphic is not, asked for with two codes in turn');
 });
