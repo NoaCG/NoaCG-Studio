@@ -4165,7 +4165,7 @@ export function nextFreeLayer(graphics: Pick<SavedGraphic, 'layer'>[]): number {
 
 /**
  * Which pool graphics SHARE a layer, keyed by that layer. The surface says so rather than letting
- * it be found live; what a Take does there is `packageLayerPeers` (docs/PLAYOUT_DASHBOARD.md §5).
+ * it be found live; what a Take does there is `layerPeers` (docs/PLAYOUT_DASHBOARD.md §5).
  * Defaulting everything to one number is the deliberate choice; this is what keeps it honest.
  */
 export function duplicateLayers(graphics: SavedGraphic[]): Map<number, SavedGraphic[]> {

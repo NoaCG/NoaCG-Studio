@@ -56,7 +56,8 @@ press ever doing something on air that its button did not say.
 - `src/control/ografOutcome.ts:130-134`, `graphicVerbs.ts:823-840`: a Take sends Outs to other
   graphics on its layer only when one of the pair is an imported OGraf package. The list is
   built over the whole production, so such a Take in one scene can out a graphic of another
-  scene or of none.
+  scene or of none. (Since #4554 two NoaCG graphics replace each other too, within one scene's link:
+  `layerPeers`.)
 - `docs/work-specs/live-publishing/evidence/phase-9-latency-diagnosis.md:56-67`: send to answer
   was 205 ms median and 1,005 ms p95 for answered attempts by one taker in one staging run, and
   324 and 1,523 ms with three people.

@@ -27,6 +27,7 @@ const input = (extra = {}) => ({
   sceneGraphics: () => ['Score', 'Strap', 'Ticker'],
   liveCue: {},
   cueById: (id) => cues.find((x) => x.id === id),
+  replaces: () => [],
   ...extra,
 });
 const drawn = (list) => list.map((x) => `${x.graphic}:${x.cue.id}:${x.live ? 'up' : 'takes'}`);
@@ -56,9 +57,11 @@ test("the previewed cue's own graphic is never drawn behind it, whichever cue pu
   assert.deepEqual(drawn(previewCompanions(input({ ...noScene, cue: a, liveCue: { Score: 'a2', Ticker: 'c' } }))), ['Ticker:c:up']);
 });
 
-test('a graphic on the same layer is drawn: nothing replaces it on a Take, so PROGRAM will show both', () => {
-  // previewCompanions knows no layers: a native graphic up is drawn whatever layer it holds.
-  assert.deepEqual(drawn(previewCompanions(input({ sceneOf: () => null, cue: b, liveCue: { Bug: 'o' } }))), ['Bug:o:up']);
+test('a graphic the Take replaces on its layer is not drawn, a member\'s of an All-together folder included (#4554)', () => {
+  const replaces = (g) => (g === 'Strap' ? ['Bug'] : []);
+  assert.deepEqual(drawn(previewCompanions(input({ sceneOf: () => null, cue: b, replaces, liveCue: { Bug: 'o', Ticker: 'c' } }))), ['Ticker:c:up']);
+  const folder = { mode: 'together', members: [a, b], blocked: false, step: null };
+  assert.deepEqual(drawn(previewCompanions(input({ sceneOf: () => null, cue: a, folder, replaces, liveCue: { Bug: 'o', Ticker: 'c' } }))), ['Strap:b:takes', 'Ticker:c:up']);
 });
 
 test('with nothing PREVIEW can draw - a cue with no graphic, or no cue (preview-first mode before SPACE) - nothing is drawn behind', () => {

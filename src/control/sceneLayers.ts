@@ -1,7 +1,7 @@
 // NO TAKE OUTS A GRAPHIC OF ANOTHER OBS SCENE (docs/work-specs/obs-scene-operations/spec.md AC-2,
-// "No cross-scene Out"). A Take sends Outs to what else is up on its layer only when one of the pair
-// is an imported OGraf package (./ografOutcome.ts `packageLayerPeers`), and that list is built over
-// the whole production. On a scene graphic it could take off a graphic of another scene, or of no
+// "No cross-scene Out"). A Take sends Outs to what else is up on its layer. For two NoaCG graphics
+// that list keeps to what one scene's link shows (./ografOutcome.ts `layerPeers`); with an imported
+// OGraf package it is built over the whole production. On a scene graphic it could take off a graphic of another scene, or of no
 // scene, which no button there said. So such a Take is refused, naming the graphic and the layer;
 // a replacement inside one scene is unchanged. Every Take goes through the one sender
 // (./graphicVerbs.ts `takeSent`), so the rundown, a folder, a Companion key, the dock and a scene's

@@ -23,6 +23,7 @@ import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
 import { countdownField, zoneField } from '../../templates/shared/clock';
 import { isForeignGraphic } from '../../model/foreignPackage';
+import { sharedLayerSays } from '../../control/ografOutcome';
 import { hidePicture, pictureHidden, pictureTrial } from '../../model/pictureTrial';
 import type { PictureField } from './PictureEditor';
 import { PictureSlot } from './PictureSlot';
@@ -1655,6 +1656,7 @@ export default function CueEditor({
   setAdvancedFor,
   clashFix,
   meeting,
+  layerPeers,
   endsRow,
   sounds,
   sourceStatus,
@@ -1736,6 +1738,8 @@ export default function CueEditor({
   clashFix: Ref<HTMLButtonElement>;
   /** What a Take of this cue meets on its layer now (control/layerMeeting.ts), whole. */
   meeting: string | undefined;
+  /** What a Take of a graphic replaces on its layer (control/ografOutcome.ts `layerPeers`). */
+  layerPeers: (graphic: string) => readonly string[];
   /** How the cue ends (home/CueTiming's CueEndsRow), built by the page when the setup fields
    *  are open. */
   endsRow: () => ReactNode;
@@ -2375,7 +2379,7 @@ export default function CueEditor({
             {sharingLayer && (
               <p className="muted pd-layer-clash" data-testid="layer-clash">
                 {nameList(sharingLayer.map((g) => g.name))} share layer {editedLayer}.{' '}
-                {meeting ?? (sharingLayer.some((g) => isForeignGraphic(g.template)) ? 'On air an imported package and the others replace each other.' : 'They stay on air together, one over the other.')}
+                {meeting ?? sharedLayerSays(sharingLayer.map((g) => g.name).filter((name) => name !== poolGraphic.name), layerPeers(poolGraphic.name), nameList)}{' '}
                 <button
                   ref={clashFix}
                   onClick={() => setShows(setShowGraphicLayer(show.id, poolGraphic.id, nextFreeLayer(show.graphics)))}

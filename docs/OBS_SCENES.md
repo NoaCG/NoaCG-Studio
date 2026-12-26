@@ -60,8 +60,11 @@ to, without anyone pressing Take or Out on a cut. The rest of this guide is that
   scenes is on Program: Ready there takes it.
 - A different cue of the same graphic in a second scene (other values, another look) gets that
   scene's own copy ("Lower third · Desk"), with the same data and its own placement.
-- A Take sends an Out to a graphic on its layer when one of the two is an imported OGraf package. A
-  Take of a scene graphic that would send that Out to a graphic of another scene, or of no scene, is
+- A Take takes off what else is up on its layer. Each scene is its own set of layers, so two NoaCG
+  graphics on one number stay up together when they are in different scenes, or when one of them is
+  outside every scene. A cue in several scenes is replaced only by a Take that airs in all of them.
+- An imported OGraf package holds its layer in the whole production: a Take of a scene graphic that
+  would take such a graphic, or take a package, off in another scene, or outside every scene, is
   refused, and the note names that graphic and the layer. The rundown's layer badge warns about such
   a pair before air. Give one of them its own layer. Inside one scene, replacement works as usual.
 
