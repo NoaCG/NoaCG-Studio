@@ -222,6 +222,46 @@ an empty pitch with Players filled; the player to show changed to the other team
 a gap in the kicks; two teams of one colour, and of white; minutes 45+2, 67' and x; a broken formula in each list;
 the next game after the clearing.
 
+**Squad Cup (Counter-Strike) and Duel Cup with Toon Cup (StarCraft II).** High risk, for the same reason. Both are a
+knockout of up to eight, fed by the maps played, so they share these rules.
+
+- **A match has its own block, drawn like the Match graphic**: its maps stand side by side, up to nine, and each is
+  filled from the top down. No row names its match, so a map can't land in another one. Match on now is chosen above
+  the blocks, and lights its block.
+- **Whose map, ban or pick it was is 1 or 2**, the sides of that match. The side's name is taken too.
+- **The first round is typed where it shows**, in Schedule or in Bracket, from a menu of the names. With four or two
+  to start, they are typed in the semi-finals or the final. A typed name goes before the winner that would come there.
+- A first-round name that is not in Teams or Players, that stands twice there, or that stands in two first-round
+  places holds its match, and with it the lists that show it. So a renamed team is held until it is chosen again: the
+  one place where rule 6 cannot hold.
+- **A map that is started and not right holds what its match feeds**: the maps, the score, the schedule, the bracket and
+  whoever moves on. A map without a name is right, and shows as Map 3 as today.
+  - Squad Cup: a ban with rounds or a winner; one side's rounds without the other's; rounds that are not whole numbers;
+    a score no map can have, until its winner is chosen; an unknown word for pick, ban or decider. A score that is still
+    running is right, and has no winner. A chosen winner goes before the rounds, since a team can give up.
+  - Duel Cup: a winner that is neither side.
+- **Finished takes yes and no other word.** Finished without a winner (level, no map, a map still running, a side
+  missing) holds the winner's place and the lists, instead of showing the match as open.
+- Match on now that is not one of the matches holds what follows it. Empty, it sends empty texts.
+- What to correct is said beside the map and in the block's heading, and the top of the tab names the match, since its
+  block may be out of sight.
+- **Squad Cup.** Teams are eight cards like Line-ups: a name, a colour, five players. Line-ups itself shows the match
+  on now and takes nothing. The player of the match holds, with the numbers, while the name is not in Teams, or is two
+  players' and no team is chosen beside it. Kills, deaths and damage are numbers or empty.
+- **Duel Cup.** Players sit in four groups of four seats, and the seat makes the pairs, so somebody who leaves moves
+  nobody else's results. Without groups the seats are only a list, and Groups is not taken. Until the first group match
+  is played its table stands in seat order, as today. A tie order or a number of places that is not a whole number
+  holds the tables; so does a race that is not in the list. One workbook serves both looks, drawn as Duel Cup.
+
+Its values differ from today's workbooks only where these rules say so.
+
+Failure cases, besides those of the other kits that apply: a team renamed in the first round, chosen twice, named with
+a number; the three ways to start, with eight, four and two; a map moved from a ban to a pick; rounds 13 and nothing,
+14-3, 12-12, 16-14, 13-12, "?"; a winner by hand against the rounds; Finished with no map, level, and "no"; the winner
+of a quarter-final corrected after the semi-final has maps; Match on now emptied and mistyped; a player's name in two
+teams; a group of three; a player who leaves a group with results; a tie split by hand; a map row in a match without
+sides; a broken formula in each list; the next event after the clearing.
+
 ### Part 2: "Make my sheet"
 
 Its rules are reviewed again before it is built. What they must hold: the filled example is written, read back
