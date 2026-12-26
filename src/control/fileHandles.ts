@@ -39,6 +39,9 @@ export function canPickFiles(): boolean {
   return typeof window !== 'undefined' && typeof (window as { showOpenFilePicker?: unknown }).showOpenFilePicker === 'function';
 }
 
+/** Whether it can save one and go on reading it. */
+export const canSaveFiles = (): boolean => canPickFiles() && typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function';
+
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB, 1);
@@ -182,6 +185,67 @@ export async function pickFile(): Promise<{ handle: FileHandleLike; format: File
   const format = fileFormatOf(handle.name);
   if (!format) return { error: `${handle.name} is not an Excel, CSV, text or JSON file` };
   return { handle, format };
+}
+
+/** The linked files this browser may read now, with what they hold. */
+async function linkedCopies(): Promise<{ handle: FileHandleLike; bytes: ArrayBuffer }[]> {
+  const stored = await run('readonly', (s) => s.getAll()).catch(() => []);
+  const handles = [...memory.values(), ...stored].filter((h): h is FileHandleLike => typeof (h as FileHandleLike | undefined)?.getFile === 'function' && !isBridge(h as FileHandleLike));
+  const copies = handles.map(async (handle) => {
+    if ((await handle.queryPermission?.({ mode: 'read' })) === 'prompt') return null;
+    return { handle, bytes: await (await handle.getFile()).arrayBuffer() };
+  });
+  return (await Promise.all(copies.map((c) => c.catch(() => null)))).filter((c) => c !== null);
+}
+
+interface NewFileHandle extends FileHandleLike {
+  createWritable: () => Promise<{ write: (data: ArrayBuffer | Uint8Array) => Promise<void>; close: () => Promise<void>; abort?: () => Promise<void> }>;
+  isSameEntry?: (other: unknown) => Promise<boolean>;
+}
+
+async function writeWhole(handle: NewFileHandle, bytes: ArrayBuffer | Uint8Array): Promise<void> {
+  const to = await handle.createWritable();
+  try {
+    await to.write(bytes);
+    await to.close();
+  } catch (error) {
+    await to.abort?.().catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Reading the linked files must not use up the click that opens the save window. */
+const COPIES_MS = 1_500;
+const MAYBE_EMPTY = 'If you picked a file that was there already, it may now be empty.';
+
+/**
+ * Save a new workbook where the operator chooses. Null when they cancelled. The browser empties a file
+ * that is picked again before the page sees which one it is, so a file that feeds a production here
+ * (`taken`, names in lower case) is never written over: it gets back what it held, where that is known.
+ */
+export async function saveNewWorkbook(bytes: Uint8Array, suggestedName: string, taken: ReadonlySet<string>): Promise<{ handle: FileHandleLike } | { error: string } | null> {
+  const picker = (window as unknown as { showSaveFilePicker: (o: unknown) => Promise<NewFileHandle> }).showSaveFilePicker;
+  const copies = await Promise.race([linkedCopies(), new Promise<[]>((resolve) => setTimeout(() => resolve([]), COPIES_MS))]);
+  let handle: NewFileHandle;
+  try {
+    handle = await picker({ suggestedName, excludeAcceptAllOption: true, types: [{ description: 'Excel workbook', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
+  } catch (error) {
+    if ((error as { name?: string })?.name === 'AbortError') return null;
+    return { error: 'The save window did not open. Press again.' };
+  }
+  const same = await Promise.all(copies.map(async (c) => Boolean(await handle.isSameEntry?.(c.handle).catch(() => false))));
+  const copy = copies.find((_, i) => same[i]);
+  if (copy || taken.has(handle.name.toLowerCase()) || !/\.xlsx$/i.test(handle.name)) {
+    const why = copy || taken.has(handle.name.toLowerCase()) ? `${handle.name} already fills graphics. Choose another name.` : 'Give the file a name that ends in .xlsx.';
+    const back = copy ? await writeWhole(handle, copy.bytes).then(() => true, () => false) : false;
+    return { error: back ? why : `${why} ${MAYBE_EMPTY}` };
+  }
+  try {
+    await writeWhole(handle, bytes);
+  } catch {
+    return { error: `${handle.name} could not be saved. ${MAYBE_EMPTY}` };
+  }
+  return { handle };
 }
 
 /** Ask Chrome for permission to read the file again (needs the operator's click). */

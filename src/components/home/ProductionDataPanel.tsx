@@ -34,6 +34,7 @@ import { stripLiveData } from '../../control/liveData';
 import { nameList } from './CueRundown';
 import { AnotherSheet } from './AnotherSheet';
 import { FillMore, fillsByName } from './FillMore';
+import { MakeSheet } from './MakeSheet';
 import { useDeferredEdits } from './useDeferredEdits';
 import { isApiPath } from '../../control/anotherSystem';
 
@@ -632,6 +633,7 @@ function DataOverview({
   };
   return (
     <div className="pd-bindings" data-testid="data-overview">
+      <MakeSheet show={show} setShows={setShows} store={store} onAir={onAir} />
       {sources.map((source) => (
         <OverviewSource
           key={source.id}
