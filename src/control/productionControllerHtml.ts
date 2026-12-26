@@ -396,9 +396,9 @@ ${FIELD_TABLE_PAGE_CSS}  /* What the pair DOES, said where the pair is (§7c's "
   .tag.air { color:#fff; background:var(--air); }
   .tag.pv { color:#1a1205; background:var(--amber); }
 
-  /* A shared layer means two graphics cover each other on air, and the rundown row is the one
-     place that is said — there is no layer list any more (docs/PLAYOUT_DASHBOARD.md §5). */
-  .cue .lay.clash { color:var(--amber); font-weight:600; }
+  /* A shared layer is ordinary, so its number is only underlined; the tooltip names who shares it
+     (docs/PLAYOUT_DASHBOARD.md §5). */
+  .cue .lay.shared { text-decoration:underline dotted; text-underline-offset:2px; }
 
   .nolisten { display:none; margin:10px 14px 0; padding:10px 14px; border:1px solid #8a4a2a;
     border-radius:8px; background:#2d1c12; color:#f0c9a8; font-size:12px; }
@@ -2015,7 +2015,7 @@ function poll() {
 // ── Painting: rundown, tallies, the editor for the selected cue. ──
 
 // Which OTHER graphics sit on one graphic's layer. Two on the same number stay up together, one
-// over the other, so the row wears the warning where the operator is already looking.
+// over the other, and the row's number says so quietly.
 function layerSharedWith(g) {
   if (!g) return [];
   return PAYLOAD.graphics.filter(function (o) { return o.name !== g.name && o.layer === g.layer; })
@@ -2031,7 +2031,7 @@ function paint() {
     var onPvw = pvwLive[cue.graphic] === cue.id;
     var sharing = layerSharedWith(g);
     var lay = g
-      ? '<span class="lay' + (sharing.length ? ' clash' : '') + '" title="' +
+      ? '<span class="lay' + (sharing.length ? ' shared' : '') + '" title="' +
         (sharing.length
           ? 'Shares layer ' + g.layer + ' with ' + escAttr(sharing.join(', ')) + '. They stay on air together, one over the other.'
           : escAttr(g.name) + ' airs on layer ' + g.layer) +

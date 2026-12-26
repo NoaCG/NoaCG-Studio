@@ -354,10 +354,12 @@ test('one function lights every folder, from what is up and never from the clock
   assert.deepEqual(folderAirWords({ ...air.A, onAir: [], lit: 'off' }, 1).tag, 'NOT TAKEN');
   assert.equal(folderAirWords({ ...air.A, onAir: [], lit: 'off' }, 0), null);
   // Cues up in an OBS scene that is not on program are up, not on air.
-  assert.deepEqual(folderAirWords({ ...air.M, onAir: ['x'], offProgram: ['x'] }, 0), { tag: 'Scene not on program', tone: 'up', title: '1 cue up in an OBS scene that is not on program.' });
+  assert.deepEqual(folderAirWords({ ...air.M, onAir: ['x'], offProgram: ['x'] }, 0), { tag: 'Scene not on program', tone: 'off', title: '1 cue up in an OBS scene that is not on program.' });
   const oneAirs = folderAirWords({ ...air.M, onAir: ['x', 'y'], offProgram: ['x'] }, 0);
   assert.equal(oneAirs.tag, '1 ON AIR');
   assert.match(oneAirs.title, /1 cue up in an OBS scene that is not on program\.$/);
+  // Nor is a folder with one of each in PROGRAM as a whole: no red dashes (#4552).
+  assert.equal(folderAirWords({ ...air.M, onAir: ['x', 'y'], offProgram: ['x'], upHere: 1 }, 0).tone, 'off');
   // Before the first publish a graphic plays on this page only: UP, and ON AIR only for what airs.
   const rehearsal = folderAir({ folders, cues, items, ownership, liveCue: { 'g-bug': 'bug', 'g-strap': 'strap' }, graphicName: (c) => c.sourceId, graphicsAir: false });
   assert.equal(rehearsal.M.upHere, 1);

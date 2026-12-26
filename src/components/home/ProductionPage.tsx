@@ -149,6 +149,7 @@ import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount,
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
+import { layerMeeting, layerMeetingSays } from '../../control/layerMeeting';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
@@ -3816,7 +3817,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     else selectFolder(row.folder.id, row.id);
   };
   /** The graphic whose editor has its Advanced part (the playout layer) open by the operator's
-   *  hand, if any: every other graphic's editor shows it closed unless its layer clashes. */
+   *  hand, if any: every other graphic's editor shows it closed. */
   const [advancedFor, setAdvancedFor] = useState<string | null>(null);
   /** The graphics (pool ids) whose SETUP FIELDS the operator folded away under the live actions.
    *  Per graphic rather than per cue, because a scorebug's team names are set once for the game
@@ -3828,17 +3829,22 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  chips that pin, hide and rename, and nothing fires until Done. Keyed on the graphic, so
    *  selecting another graphic's cue never lands on a block whose buttons do not fire. */
   const [arrangingFor, setArrangingFor] = useState<string | null>(null);
-  /** Bumped by a rundown row's clash badge, so the repair is brought into view once it renders. */
+  /** Bumped by a rundown row's shared-layer badge, so its fix is brought into view once it renders. */
   const [repairAsk, setRepairAsk] = useState(0);
   const clashFix = useRef<HTMLButtonElement>(null);
-  /** THE CLASH BADGE'S DOOR (docs/CLIP_PLAYBACK_PLAN.md §6.5): select the cue, and its editor opens
-   *  Advanced by itself because the layer clashes; then the repair is scrolled to and focused. */
+  /** THE SHARED-LAYER BADGE'S DOOR (docs/CLIP_PLAYBACK_PLAN.md §6.5): select the cue, unfold its
+   *  setup fields and open Advanced; then the move to a free layer is scrolled to and focused. */
   const openLayerRepair = useCallback(
     (cueId: string) => {
       selectCue(cueId);
+      const graphicId = cues.find((c) => c.id === cueId)?.sourceId;
+      if (graphicId) {
+        setAdvancedFor(graphicId);
+        setFoldedFields((s) => (s.has(graphicId) ? new Set([...s].filter((id) => id !== graphicId)) : s));
+      }
       setRepairAsk((n) => n + 1);
     },
-    [selectCue],
+    [selectCue, cues],
   );
   useEffect(() => {
     if (!repairAsk) return;
@@ -4871,8 +4877,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // §2.0, phase 1) reads this page through `armPage`: what it sends with, the rundown, the cue as the
   // operator sees it, and the lines it writes. ──────────────────────────────────────────────────
   const logAuto = (graphic: string, text: string) => logHere([(id) => autoEntry(id, graphic, text)]);
+  const layered = show.graphics.map((g) => ({ name: g.name, layer: graphicLayer(g), foreign: isForeignGraphic(g.template) }));
   /** The graphics a Take of this one replaces on its layer (control/ografOutcome.ts). */
-  const layerPeersOf = (graphic: string) => packageLayerPeers(show.graphics.map((g) => ({ name: g.name, layer: graphicLayer(g), foreign: isForeignGraphic(g.template) })), graphic);
+  const layerPeersOf = (graphic: string) => packageLayerPeers(layered, graphic);
   armPage.current = {
     published: !!hostedSlug,
     timedOff: !!hostedSlug && armsServer === 'missing',
@@ -5214,7 +5221,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   })() : null;
   const sharingLayer = poolGraphic ? clashes.get(editedLayer) : undefined;
   const layerClash = !!sharingLayer;
-  const advancedOpen = layerClash || (!!poolGraphic && advancedFor === poolGraphic.id);
+  const advancedOpen = !!poolGraphic && advancedFor === poolGraphic.id;
   // The graphic's own picture assets, so an IMAGE field is actually pickable here. Without
   // them the control renders a select whose only option is "None" — which is how a match
   // board's two crest slots came to be unreachable from the cockpit while the hosted page
@@ -5260,6 +5267,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     ...view.take,
     face: view.take.step ? { ...view.take.step, className: takeFace(view.take.space).className } : takeFace(view.take.space),
   };
+
+  /** What a Take of the selected cue meets on its layer now, in words (control/layerMeeting.ts). */
+  const meeting = !selectedFolder && selectedGraphic && !takeButton.disabled && takeButton.space !== 'take-off' ? layerMeeting(layered, selectedGraphic, (g) => !!liveCue[g], (g) => scenesOfGraphic.get(g) ?? []) : null;
+  const meetingSays = meeting && layerMeetingSays(meeting);
 
   /** WHERE TAKE SENDS THE SELECTION (C6): a server cue to its slot, a graphic to the outputs and
    *  the CasparCG slot this production's output is set to, or this page only before Publish. */
@@ -5885,7 +5896,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const { blocks: liveOrder } = liveBlocks(pinned, poolNames, selectedGraphic);
   const stacked = liveOrder.some((b) => b.pinned);
   const liveFirst = ((events.length > 0 || !!selectedSteps) && !!selectedGraphic) || stacked;
-  const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id) && !layerClash;
+  const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id);
   const arranging = !!selectedGraphic && arrangingFor === selectedGraphic;
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
   const pinnedBlock = (graphic: string): LiveBlockView['actions'] | null => {
@@ -6944,6 +6955,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
               {takeTarget}
             </span>
             <SpaceModeToggle mode={spaceMode} onChange={changeSpaceMode} testId="space-mode" />
+            {/* Where graphics share a layer its room is always there, so nothing moves when it comes
+                and goes (#4552). */}
+            {clashes.size > 0 && (
+              <span className="pd-onair-line pd-layer-meets" title={meetingSays?.title} data-testid="layer-meets">
+                {meetingSays?.text}
+              </span>
+            )}
           </span>
         </div>
         <ClipClock store={serverPlayout} items={playoutItems} cues={cues} />
@@ -7110,6 +7128,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             advancedOpen={advancedOpen}
             setAdvancedFor={setAdvancedFor}
             clashFix={clashFix}
+            meeting={meetingSays?.title}
             sourceStatus={sourceStatus}
             fieldsOf={fieldsOf}
             onConnectPreview={(values) => setConnectPreview(values ? { graphic: poolGraphic.name, values } : null)}
@@ -7480,6 +7499,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         rundownNote={rundownNote}
         feedbackTarget={rundownFeedback}
         clashes={clashes}
+        meeting={meetingSays}
         sceneClash={scenesOfGraphic.size > 0 ? (graphic) => (scenesOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => scenesOfGraphic.get(g) ?? null) : []) : undefined}
         offstage={!!sub}
         draft={cueDraft}
