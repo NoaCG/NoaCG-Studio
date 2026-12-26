@@ -22,7 +22,6 @@ import {
   setOwnReaderStops,
   publishedReaderStops,
   productionsContaining,
-  updateShowCue,
   updateShowCueChecked,
   playoutItemOf,
   productionPlayoutSystem,
@@ -5155,7 +5154,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     writeLive: (cueId, values) => {
       clearedCues.wrote(cueId, Object.keys(values));
       if (practised !== null) practice.pressed(cueId, values);
-      else if (canAuthorAccount()) setShows(updateShowCue(id, cueId, { values }));
+      else if (canAuthorAccount()) setShows(updateShowCueChecked(id, cueId, { values }).shows);
     },
     playoutVerb,
     controlSend,

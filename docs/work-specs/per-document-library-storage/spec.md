@@ -297,6 +297,7 @@ browser opts in with `noacg-library-format` in localStorage. For step 3:
 
 - **Ten times the library is just over AC-2's limit** (about 9 ms, limit 8). The model's edit functions copy the list of
   records on every edit. Move them to one record at a time, or agree on another limit, before AC-2 is called met.
+  (Done, see below.)
 - **Named change events were not needed.** Re-reading after an edit costs about 1 ms on the owner's shape.
 - **Opening takes about twice as long** as from the text (204 ms against 113 ms), because each record is read on its
   own. The limit in step 5 still decides about an index.
@@ -308,6 +309,17 @@ browser opts in with `noacg-library-format` in localStorage. For step 3:
 - **The two tabs test found a loss that `main` had too.** When the cloud refused a tab's push because the other tab
   had saved first, the next push was not noted as this browser's own, and the other tab took it for a save from
   another device. Fixed on its own in [#3888](https://github.com/NoaCG/NoaCG-Studio/pull/3888).
+
+### Before step 3, December 2026 ([measurements](evidence/before-step-3.md))
+
+- **AC-2 holds, ten times the library included.** An edit to one production or graphic reads, compares and stores that
+  record only (`replaceHeld` in `heldRecords.ts`, `saveOne` in `shows.ts`). It no longer rewrites the others in the shape
+  they are read in, so a record from an old build keeps its stored shape until it is edited itself.
+- **An edit answers with every production, copied when that list is first read.** `updateShowCue` answers nothing, and the
+  page's rundown history takes the one production that changed.
+- **An edit to a team production never writes the personal list.** An independent review found that it could put back what
+  another tab had just saved, once other edits had stopped bringing every record into shape.
+- Creating, deleting and moving productions, and a sync pull, still copy the list. AC-2 does not name them.
 
 ## Not in this plan
 

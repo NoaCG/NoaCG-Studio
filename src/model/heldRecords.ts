@@ -50,6 +50,24 @@ function copy(value: unknown): unknown {
   return out;
 }
 
+/** `storedCopy` of a value that is a stored copy already, as every held record is: plain objects, arrays
+ *  and scalars, so nothing has to be left out or converted, and an object keeps its shape. */
+function heldCopy(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  if (Array.isArray(value)) {
+    const out: unknown[] = value.slice();
+    for (let i = 0; i < out.length; i++) if (typeof out[i] === 'object') out[i] = heldCopy(out[i]);
+    return out;
+  }
+  // The spread makes every name a member, `__proto__` too, so the assignments below only replace.
+  const out = { ...value } as Record<string, unknown>;
+  for (const key in out) {
+    const member = out[key];
+    if (typeof member === 'object' && member !== null) out[key] = heldCopy(member);
+  }
+  return out;
+}
+
 /** Whether `value` is written as the same JSON as `held`, a stored copy: member order counts, as it
  *  does in the text. Text the two share compares at once. */
 export function sameStored(value: unknown, held: unknown): boolean {
@@ -164,14 +182,26 @@ function current(key: string, text: DurableValue): unknown {
 
 /** `JSON.parse(text)` for the value `key` holds now, as a copy the caller owns. Throws as it does. */
 export function readHeld<T>(key: string, text: DurableValue): T {
-  return storedCopy(current(key, text)) as T;
+  return heldCopy(current(key, text)) as T;
 }
 
 /** A copy of the first record `match` accepts in the list `key` holds now, without copying the
  *  others. `match` only looks: it is handed the held record. */
 export function findHeld<T>(key: string, text: DurableValue, match: (record: T) => boolean): T | undefined {
   const list = current(key, text);
-  return Array.isArray(list) ? storedCopy((list as T[]).find(match)) : undefined;
+  return Array.isArray(list) ? heldCopy((list as T[]).find(match)) as T | undefined : undefined;
+}
+
+/** The value to write to `key` for the list it holds now with `record` in the place of the first record
+ *  `match` accepts. The others are the held ones, so they are neither copied nor compared. Null when
+ *  none matches. */
+export function replaceHeld<T>(key: string, text: DurableValue, match: (record: T) => boolean, record: T): DurableValue | null {
+  const list = current(key, text);
+  const at = Array.isArray(list) ? (list as T[]).findIndex(match) : -1;
+  if (at < 0) return null;
+  const next = [...list as T[]];
+  next[at] = record;
+  return writeHeld(key, next);
 }
 
 /** `value`, a list about to be stored by record, as the list to store: `bases` lend their records
@@ -220,15 +250,15 @@ export function writeHeld(key: string, value: unknown): DurableValue {
  * A reader of text that may not be what `key` holds now: a transaction's own read of the database, or
  * a write's receipt. It knows the records held when it was made as well as those held when it is
  * asked, so a write that lands on the list it was made from parses nothing. Other text is parsed and
- * not held.
+ * not held. `find` copies only the first record `match` accepts, as `findHeld` does.
  */
-export function heldReader(key: string): <T>(text: DurableValue) => T {
+export function heldReader(key: string): { <T>(text: DurableValue): T; find: <T>(text: DurableValue, match: (record: T) => boolean) => T | undefined } {
   const before = [...(held.get(key) ?? [])];
-  return <T>(text: DurableValue): T => {
-    if (typeof text !== 'string') return storedCopy(text.records) as T;
-    const entry = matching([...(held.get(key) ?? []), ...before], text);
-    return entry ? storedCopy(entry.value) as T : JSON.parse(text) as T;
-  };
+  const look = (text: DurableValue): unknown => (typeof text !== 'string' ? text.records
+    : matching([...(held.get(key) ?? []), ...before], text)?.value ?? JSON.parse(text));
+  return Object.assign(<T>(text: DurableValue): T => heldCopy(look(text)) as T, {
+    find: <T>(text: DurableValue, match: (record: T) => boolean): T | undefined => heldCopy((look(text) as T[]).find(match)) as T | undefined,
+  });
 }
 
 /** The records of `value`, for a reader that only looks. Null when it is not a list. */

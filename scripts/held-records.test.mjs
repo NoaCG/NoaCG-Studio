@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rolldown } from 'rolldown';
 import { rawSuffix } from './rolldown-raw.mjs';
-import { findHeld, HeldList, heldReader, readHeld, sameStored, sharedCopy, shareList, storeByRecord, storedCopy, writeHeld } from '../src/model/heldRecords.ts';
+import { findHeld, HeldList, heldReader, readHeld, replaceHeld, sameStored, sharedCopy, shareList, storeByRecord, storedCopy, writeHeld } from '../src/model/heldRecords.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(path.join(tmpdir(), 'held-records-'));
@@ -69,6 +69,34 @@ test('a copy is what writing and reading JSON gives, member for member', () => {
   assert.equal(sameStored({ a: 1, b: 2 }, { b: 2, a: 1 }), false, 'another order is another text');
   assert.equal(sameStored([], {}), false);
   assert.equal(sameStored({}, []), false);
+});
+
+test('a read of a held record is that copy too, and shares nothing a caller can change', () => {
+  for (const value of values(4000)) {
+    const text = json([value]), first = readHeld('copies', text);
+    assert.deepStrictEqual(first, JSON.parse(text));
+    assert.equal(json(first), text);
+    (function spoil(v) { for (const key of Object.keys(v)) { if (v[key] && typeof v[key] === 'object') spoil(v[key]); delete v[key]; } })(first);
+    assert.equal(json(readHeld('copies', text)), text);
+  }
+});
+
+test('an edit to one record neither copies nor compares another (AC-2)', () => {
+  const looked = [];
+  const other = (id) => new Proxy({ id, big: {} }, { get: (record, key) => { looked.push(key); return record[key]; }, ownKeys: () => assert.fail(`${id} was read`) });
+  const list = new HeldList([other('a'), { id: 'b', n: 1 }, other('c')]);
+  storeByRecord('one', true);
+  try {
+    const is = (record) => record.id === 'b';
+    const own = findHeld('one', list, is);
+    own.n = 2;
+    const next = replaceHeld('one', list, is, own);
+    assert.deepEqual([...new Set(looked)], ['id'], 'the others are only told apart');
+    assert.ok(next.records[0] === list.records[0] && next.records[2] === list.records[2]);
+    assert.deepEqual(next.records[1], { id: 'b', n: 2 });
+    assert.equal(list.records[1].n, 1);
+    assert.equal(replaceHeld('one', next, (record) => record.id === 'gone', own), null);
+  } finally { storeByRecord('one', false); }
 });
 
 test('held records answer only for their own text, and an unknown text is parsed', () => {
@@ -144,7 +172,7 @@ test('changing what a read returned leaves the store and later reads as they wer
     loadEditableShow: () => [shows.loadEditableShow('p', undefined), shows.loadEditableShow('t', 'team')],
     loadGraphics: () => library.loadGraphics(), graphicById: () => [library.graphicById('g1')],
     loadTeamShows: () => teamShows.loadTeamShows(),
-    'an edit\'s own answer': () => shows.updateShowCue('p', 'c', { label: 'Same' }),
+    'an edit\'s own answer': () => shows.updateShowCueChecked('p', 'c', { label: 'Same' }).shows,
     'an undo slice': () => { const show = shows.loadEditableShow('p', undefined); const slice = rundownHistory.rundownSlice(show); return [{ ...slice, cues: slice.cues, graphics: slice.graphics }]; },
   };
   for (const [name, read] of Object.entries(reads)) {
@@ -163,6 +191,24 @@ test('changing what a read returned leaves the store and later reads as they wer
   assert.equal(shows.loadShows().find((s) => s.id === 'p').cues[0].label, 'Cue');
 });
 
+test('an edit\'s answer is every production as the edit left it, whenever it is read', () => {
+  seed();
+  const first = shows.updateShowCueChecked('p', 'c', { label: 'First' });
+  const second = shows.updateShowCueChecked('p', 'c', { label: 'Second' });
+  shows.updateShowCue('q', 'c', { label: 'Later' });
+  const label = (answer, id) => answer.shows.find((s) => s.id === id).cues[0].label;
+  assert.deepEqual([label(first, 'p'), label(first, 'q'), label(second, 'p'), label(second, 'q')], ['First', 'Cue', 'Second', 'Cue']);
+  assert.deepEqual(first.shows.map((s) => s.id), ['p', 'q', 't']);
+  assert.equal(first.edited, first.shows[0]);
+  assert.equal({ ...first }.edited, undefined, 'an answer made from this one says nothing of which production');
+  assert.deepEqual(shows.loadShows().map((s) => s.cues[0].label), ['Second', 'Later', 'Cue']);
+  // One tombstone more or less in the list, or an unknown production, changes nobody else.
+  shows.deleteShow('q');
+  assert.equal(shows.updateShowCueChecked('q', 'c', { label: 'Gone' }).edited, undefined);
+  shows.updateShowCue('p', 'c', { label: 'Third' });
+  assert.deepEqual(shows.loadAllShows().map((s) => [s.id, !!s.deleted]), [['p', false], ['q', true]]);
+});
+
 test('an edit that changes nothing personal writes nothing personal (#2686)', () => {
   seed();
   // Read shapes are stored by the first write; from then on the list is as it is read.
@@ -175,6 +221,28 @@ test('an edit that changes nothing personal writes nothing personal (#2686)', ()
   window.removeEventListener('spx-data-changed', heard);
   assert.equal(teamOnly, true);
   assert.equal(kept.get('spx-gfx-shows'), stored);
+});
+
+test('an edit to a team production leaves the personal list alone, whatever shape its records have', () => {
+  // The whole list written again from this tab's copy would put back what another tab has saved since.
+  seed();
+  const moved = { ...production('t'), deleted: true }, older = production('older');
+  delete older.version; delete older.updatedAt;
+  const text = json([moved, production('p'), older]);
+  kept.set('spx-gfx-shows', text);
+  let teamOnly;
+  const heard = (e) => { teamOnly = e.detail?.teamOnly; };
+  window.addEventListener('spx-data-changed', heard);
+  shows.updateShowCue('t', 'c', { label: 'Team only' });
+  window.removeEventListener('spx-data-changed', heard);
+  assert.equal(teamOnly, true);
+  assert.equal(kept.get('spx-gfx-shows'), text);
+  assert.equal(shows.loadEditableShow('t', 'team').cues[0].label, 'Team only');
+});
+
+test('a tombstone that shares a live production\'s id is not shown as a second one', () => {
+  kept.set('spx-gfx-shows', json([{ ...production('p'), deleted: true }, production('p')]));
+  assert.deepEqual(shows.updateShowCueChecked('p', 'c', { label: 'Edited' }).shows.filter((s) => s.id === 'p').map((s) => s.cues[0].label), ['Edited']);
 });
 
 test('a list stored by record names the same object for what did not change', () => {

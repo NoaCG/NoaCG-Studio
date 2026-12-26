@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { beginTeamRundownEdit, bindTeamCueDraft, commitTeamRundownEdit, restoreTeamRundown, subscribeTeamState, getTeamState, confirmedTeamCueText, type TeamRundownReceipt } from '../../backend/teamProductions';
 import { canAuthorAccount, commitDurableReceipt, captureDurableWrites, libraryInUse, isDurableStoreActive, unsettledWrites, type DurableWriteReceipt } from '../../model/durableStore';
-import { loadEditableShow, loadShows, recoverPersonalCueDraft, restorePersonalRundown, type CueDraftWriteOptions, type Show } from '../../model/shows';
+import { loadEditableShow, loadShows, recoverPersonalCueDraft, restorePersonalRundown, type CueDraftWriteOptions, type EditAnswer, type Show } from '../../model/shows';
 import { heldReader, type DurableValue } from '../../model/heldRecords';
 import { ownTeamEditIn } from '../../model/teamOutbox';
 import type { CueFields, CueRecord, OwedEdit } from '../../control/cueDraft';
@@ -9,7 +9,7 @@ import type { DraftCommitId } from '../../model/cueDraftCommit';
 import { draftSaveOrder } from '../../model/draftSaveOrder';
 import { RundownHistory, carriedCueText, cueFieldsKey, cueKeyFields, cueTakenWhole, cueTextKey, textLanded, landedReplacement, rundownSlice, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 
-type WriteResult = { shows: Show[]; error: string | null; refused?: string | null };
+type WriteResult = Pick<EditAnswer, 'shows' | 'error' | 'edited'> & { refused?: string | null };
 /** `ready`: the snapshot was taken in queue order, after every write queued before the group (#2394). */
 type Group = { key: string; before: RundownSlice; after: RundownSlice; valid: boolean; ready: boolean; at: number };
 type Typing = {
@@ -68,7 +68,7 @@ const stagedWritesSettled = () => Promise.all(unsettledWrites('spx-gfx-shows').m
  * the model/backend; this hook records only exact acknowledged results and never dispatches air. */
 export function useRundownHistory(
   show: Show | null,
-  update: (shows: Show[]) => void,
+  update: Dispatch<SetStateAction<Show[]>>,
   note: (message: string | null) => void,
   safety: (expected: RundownSlice, replacement: RundownSlice) => string | null,
   cancelDraft: () => void,
@@ -257,8 +257,11 @@ export function useRundownHistory(
     const key = team ? 'spx-gfx-team-outbox' : 'spx-gfx-shows';
     const captured = captureDurableWrites(key, () => write({ commit: save?.commit }));
     const result = captured.result;
-    callbacks.current.update(result.shows);
-    const intendedShow = result.shows.find(s => s.id === current.id && s.teamId === current.teamId);
+    const own = (s: Show) => s.id === current.id && s.teamId === current.teamId;
+    // An edit that names its production changed no other, and the write has told the page of itself.
+    const edited = result.edited && own(result.edited) ? result.edited : undefined;
+    callbacks.current.update(edited ? shows => shows.map(s => (s.id === edited.id ? edited : s)) : result.shows);
+    const intendedShow = edited ?? result.shows.find(own);
     const intended = intendedShow ? rundownSlice(intendedShow) : null;
     if (!save && intended) callbacks.current.edited?.(before, intended);
     let error = result.refused ?? result.error;
