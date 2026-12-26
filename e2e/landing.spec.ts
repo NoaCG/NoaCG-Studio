@@ -321,6 +321,8 @@ for (const [width, height] of [
     expect(landingLatest.length).toBeGreaterThan(0);
     const latestIsPost = (await rows.nth(0).locator('.up-post').count()) > 0;
     if (!latestIsPost) expect(inTopicOrder(landingLatest)).toBe(true);
+    // A post's picture keeps its place while it loads, so nothing under it jumps.
+    if (latestIsPost) await expect(rows.nth(0).locator('.up-picture')).toHaveAttribute('height', /^\d+$/);
     await expect(rows.nth(1).locator('.up-label h3')).toHaveText('Now on the roadmap');
     expect(await rows.nth(1).locator('.up-topic h4').count()).toBeGreaterThan(0);
     expect(await rows.nth(1).locator('.up-topic li').count()).toBe(await rows.nth(1).locator('.up-topic').count());

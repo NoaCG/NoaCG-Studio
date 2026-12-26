@@ -196,5 +196,4 @@ control (4); 6 OGraf and EBU (6). List order is not rank.
 
 ### 8. Later
 
-- Stingers from the rundown; an OGraf server with SDI and NDI (owner, 2026-12-25). Video projects (Remotion, HyperFrames): not abandoned, not active; the wizard shows the Video
-  door greyed, not hidden (owner, 2026-09-27).
+- Stingers from the rundown; an OGraf server with SDI and NDI (owner, 2026-12-25). Video projects (Remotion, HyperFrames): not abandoned, not active; the wizard shows the Video door greyed, not hidden (owner, 2026-09-27).

@@ -264,7 +264,13 @@ export function loadUpdates(dir = NOTES_DIR) {
     const date = dateOfFile(name);
     const parsed = date ? parseUpdate(readFileSync(path.join(dir, name), 'utf8')) : { topics: [], problems: [] };
     const src = parsed.post?.picture?.src;
-    if (src && !existsSync(path.join(ROOT, 'public', src))) parsed.problems.push(`its picture ${src} is not in public/`);
+    if (src) {
+      const file = path.join(ROOT, 'public', src);
+      // A PNG states its size in its first bytes. The page needs it to keep the picture's place while it loads.
+      const png = existsSync(file) ? readFileSync(file) : null;
+      if (png?.toString('latin1', 1, 4) === 'PNG') Object.assign(parsed.post.picture, { width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
+      else parsed.problems.push(`its picture ${src} is not a PNG in public/`);
+    }
     if (!date) parsed.problems.push('name an update YYYY-MM-DD.md, after a real day');
     updates.push({ file: name, date, ...parsed });
   }
@@ -321,7 +327,7 @@ const bodyHtml = (u, level) => {
 /** A post: its picture, its paragraph and its link. The headline is the caller's, because its level is. */
 function renderPostHtml({ picture, text, link }) {
   return [
-    picture && `        <img class="up-picture" src="${escapeHtml(picture.src)}" alt="${escapeHtml(picture.alt)}" loading="lazy" />`,
+    picture && `        <img class="up-picture" src="${escapeHtml(picture.src)}" alt="${escapeHtml(picture.alt)}"${picture.width ? ` width="${picture.width}" height="${picture.height}"` : ''} loading="lazy" />`,
     `        <p class="up-text">${escapeHtml(text)}</p>`,
     link && `        <p class="up-link"><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)} <span aria-hidden="true">&rarr;</span></a></p>`,
   ].filter(Boolean).join('\n');
