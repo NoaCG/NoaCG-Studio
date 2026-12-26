@@ -312,6 +312,17 @@ test('the cue editor: an emptied number stays empty, and airs empty with Update'
   await expect(score).toHaveValue('');
   await page.getByTestId('verb-update').click();
   await expect(air).not.toContainText('71');
+
+  // A countdown's length is the one that does not: empty, it would set the count that is on air.
+  const lengths = await page.evaluate(async () => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { countdownField } = await __noacgImport('/src/templates/shared/clock.ts');
+    return ['ss01', 'ss04'].map((id) => {
+      const template = Object.values(CATALOG).flat().find((v) => v.id === id)!.create({});
+      return template.fields.find((f) => f.field === countdownField(template.js))?.title;
+    });
+  });
+  expect(lengths).toEqual(['Minutes', 'Minutes']);
 });
 
 test('the exported controller: Clear all stages, another page’s send does not refill it, and Update airs it', async ({ page, context }) => {

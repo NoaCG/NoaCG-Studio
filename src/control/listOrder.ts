@@ -96,9 +96,11 @@ const written = (line: string, columns: number, col: number, text: string): stri
   return cells.join(' | ');
 };
 
+const isHeading = (line: string) => /^\s*#/.test(line);
+
 /** The list's line numbers, each part of it in the order `each` gives its rows. Headings stay where they
- *  are, and empty lines end their part. */
-function parted(lines: readonly string[], columns: number, each: (rows: string[][], numbers: number[]) => number[]): number[] {
+ *  are, and empty lines end their part, so also a row left with nothing but its place. */
+function parted(lines: readonly string[], columns: number, each: (rows: string[][], numbers: number[]) => number[], place = -1): number[] {
   const out: number[] = [];
   let part: number[] = [];
   let empty: number[] = [];
@@ -108,8 +110,7 @@ function parted(lines: readonly string[], columns: number, each: (rows: string[]
     empty = [];
   };
   lines.forEach((line, i) => {
-    if (line.replace(/[|\s]/g, '') === '') return void empty.push(i);
-    if (!/^\s*#/.test(line)) return void part.push(i);
+    if (!isHeading(line)) return void (cellsOf(line, columns).some((cell, col) => col !== place && cell !== '') ? part : empty).push(i);
     close();
     out.push(i);
   });
@@ -171,7 +172,8 @@ function placed(lines: readonly string[], columns: readonly string[], rule: Orde
       places.set(numbers[i], worths[0][i] === null ? '' : String(place));
     });
     return sorted;
-  });
+  }, rule.place === undefined ? -1 : at(columns, rule.place));
+  lines.forEach((line, i) => !places.has(i) && !isHeading(line) && places.set(i, ''));
   return { order, places };
 }
 
@@ -230,8 +232,7 @@ export function movedRow(value: string, row: number, step: -1 | 1, columns: read
   const lines = linesOf(value);
   const to = row + step;
   if (row < 0 || row >= lines.length || to < 0 || to >= lines.length) return value;
-  const heading = (line: string) => /^\s*#/.test(line);
-  const place = rule?.place === undefined || heading(lines[row]) || heading(lines[to]) ? -1 : at(columns, rule.place);
+  const place = rule?.place === undefined || isHeading(lines[row]) || isHeading(lines[to]) ? -1 : at(columns, rule.place);
   const [here, there] = [row, to].map((i) => cellsOf(lines[i], columns.length)[place] ?? '');
   [lines[row], lines[to]] = [lines[to], lines[row]];
   if (place >= 0) {

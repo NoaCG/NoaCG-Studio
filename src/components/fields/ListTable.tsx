@@ -67,7 +67,7 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
   const [asIs, setAsIs] = useState(false);
   const auto = !!order && !fixed && !asIs && ordered(value, columns, order) === value;
   const [sorted, setSorted] = useState<{ column: number; top: 'high' | 'low'; before: string; after: string; fixed: boolean } | null>(null);
-  const [goTo, setGoTo] = useState<{ row: number; cell: string } | null>(null);
+  const [goTo, setGoTo] = useState<{ row: number; cell: string; select?: boolean } | null>(null);
   // The row being typed in stays, when it and those above it are empty for a moment.
   const [typedIn, setTypedIn] = useState(-1);
 
@@ -141,17 +141,19 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
   useLayoutEffect(() => {
     if (!goTo) return;
     table.current?.querySelector<HTMLInputElement>(`[data-cell="${goTo.row}-${goTo.cell}"]`)?.focus();
+    if (goTo.select && document.activeElement instanceof HTMLInputElement) document.activeElement.select();
     setGoTo(null);
   }, [goTo]);
   /** Leaves the row that was filled in: the rows take their order, and the box just entered goes with
    *  its own row, so no letter lands on another team. */
+  const keyed = useRef(false); // Tab selects what is in the box it goes to, a press does not
   const enter = (row: number, target: EventTarget) => {
     setTypedIn(row);
     if (!held || held.row === row) return;
     const cell = cellIn(target)?.dataset.cell;
     const to = order && auto ? orderOf(shown(held), columns, order).indexOf(row) : row;
     setHeld(null);
-    if (cell && to >= 0 && to !== row) setGoTo({ row: to, cell: cell.split('-')[1] });
+    if (cell && to >= 0 && to !== row) setGoTo({ row: to, cell: cell.split('-')[1], select: keyed.current });
   };
   // A list that changed from outside (another operator, Undo, a fill): the box being typed in goes with
   // its row, or is left, so no letter lands on the row that took its place.
@@ -163,17 +165,18 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
       const box = cellIn(document.activeElement);
       const [row, cell] = box?.dataset.cell?.split('-') ?? [];
       if (box) {
-        const name = (line: string | undefined) => (line ?? '').split('|')[0].trim();
-        const line = before.current.split('\n')[Number(row)] ?? '';
-        const lines = value.split('\n');
-        const same = lines.filter((other) => name(other) === name(line)).length === 1 ? lines.findIndex((other) => name(other) === name(line)) : lines.indexOf(line);
-        const to = line === '' ? edits.rows(value).length : same;
+        // Whose row it is: its first cell that no rule writes. Two of one name cannot be told apart.
+        const own = columns.findIndex((column) => ![order?.place ?? '', ...Object.keys(order?.count ?? {})].some((other) => other.trim().toLowerCase() === column.toLowerCase()));
+        const name = (cells: string[] | undefined) => (cells?.[Math.max(0, own)] ?? '').trim();
+        const was = name(edits.rows(before.current)[Number(row)]);
+        const names = edits.rows(value).map(name);
+        const to = was === '' && !before.current.split('\n')[Number(row)] ? names.length : was !== '' && names.indexOf(was) === names.lastIndexOf(was) ? names.indexOf(was) : -1;
         if (to < 0) box.blur();
         else if (to !== Number(row)) setGoTo({ row: to, cell });
       }
     }
     before.current = drawnValue;
-  }, [value, drawnValue, edits]);
+  }, [value, drawnValue, edits, columns, order]);
   const leave = (inside: boolean) => {
     // Another window in front is not leaving: the same box has the focus again on the way back.
     if (inside || !document.hasFocus()) return;
@@ -185,6 +188,7 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
   const wide = columns.map((_, col) => Math.min(28, Math.max(3, ...rows.map((cells) => cells[col].length))));
   return (
     <div className="ctl-table ctl-list" role="group" aria-label={label} data-testid={testId} ref={table}
+      onKeyDownCapture={() => (keyed.current = true)} onMouseDownCapture={() => (keyed.current = false)}
       onBlur={(e) => leave(e.currentTarget.contains(e.relatedTarget))}>
       <table>
         <thead>

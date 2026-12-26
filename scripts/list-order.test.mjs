@@ -107,3 +107,16 @@ test('places stay where they stand when a row is moved by hand', () => {
   const columns = ['Pos', 'Name'];
   assert.equal(movedRow('1 | A\n2 | B', 1, -1, columns, rule({ by: [{ column: 'Name', top: 'high' }], place: 'Pos' }, columns)), '1 | B\n2 | A');
 });
+
+test('ordering twice changes nothing, with places, words, headings and emptied rows', () => {
+  const columns = ['Pos', 'Name', 'Pts'];
+  const by = rule({ by: [{ column: 'Pts', top: 'high' }], place: 'Pos' }, columns);
+  assert.equal(ordered('1 | A | 9\n2 |  | \n | C | DNF', columns, by), '1 | A | 9\n | C | DNF\n |  | ');
+  let seed = 7;
+  const pick = (from) => from[(seed = (seed * 1103515245 + 12345) % 2147483648) % from.length];
+  for (let n = 0; n < 5000; n += 1) {
+    const list = Array.from({ length: 6 }, () => pick(['', '# Group', `${pick(['', '1', '2'])} | ${pick(['', 'A', 'B'])} | ${pick(['', '3', '9', 'DNF'])}`])).join('\n');
+    const once = ordered(list, columns, by);
+    assert.equal(ordered(once, columns, by), once, JSON.stringify(list));
+  }
+});
