@@ -8,6 +8,10 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 - Starter files in Excel: Connect data can now download a graphic's rows as an Excel file, ready to fill in and link.
 - A ready sheet: Data template gives the same table for Excel or Google Sheets, and Connect data finds every value by its name.
 
+## The website
+
+- Products page: Tools is now called Products. It opens with NoaCG Studio, and the SVG templates have moved to the SVG guide in the docs.
+
 ## Graphics
 
 - What went to air: Save the last days of a published show, press by press, as a CSV file from Activity.

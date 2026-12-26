@@ -18,6 +18,7 @@
     { "path": "/api/data/update-window", "schedule": "45 1,2 * * *" }
   ],
   "redirects": [
+    { "source": "/products", "destination": "/tools", "permanent": false },
     { "source": "/downloads", "destination": "/tools", "permanent": true },
     { "source": "/downloads.html", "destination": "/tools", "permanent": true },
     { "source": "/docs/examples/svg-examples/:file", "destination": "/downloads/svg/examples/:file", "permanent": true },
