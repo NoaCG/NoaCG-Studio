@@ -3372,7 +3372,7 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pd-rundown .pd-cue.on-air, .pd-rundown .pd-folder.on-air { border-color: #ef4444; background-color: #7f1d1d; }
 .pd-rundown .pd-cue.on-air:not(.in-range) { background-image: none; }
 .pd-rundown :is(.pd-cue, .pd-folder).on-air :is(.pd-cue-no, .pd-cue-type, .pd-cue-sum, .pd-cue-len, .pd-folder-count),
-.pd-rundown .pd-cue.on-air .pd-cue-mark:not(.status-warn),
+.pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-cue-mark:not(.status-warn),
 .pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-cue-layer:not(.clash) { color: #fbd5d5; }
 .pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-tag:is(.air, .part) { color: #991b1b; background: #fff; box-shadow: none; }
 /* Up on this page only: the not-live monitor's grey dashes, never red. */
