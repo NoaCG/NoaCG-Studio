@@ -403,6 +403,8 @@ async function own() {
   await window.click('#data button:has-text("Open")');
   await window.waitForSelector('#data button:has-text("Refresh")');
   assert.match(fs.readFileSync(path.join(root, 'opened.txt'), 'utf8'), /Spreadsheets.*league\.xlsx$/);
+  // Nobody wrote a message here, and the check of that edit still has a word.
+  await window.waitForSelector('#state.good:has-text("Checked, no problem found")');
   await see('11 standings');
 
   await window.click('#home');
