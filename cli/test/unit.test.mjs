@@ -2928,3 +2928,12 @@ test('a refusal from the site is its sentence alone, and a crash keeps its stack
     assert.equal(plainRefusal(crash), crash);
   }
 });
+
+test('sheet names each way a set is read once, whatever comes first', async () => {
+  const { connection } = await import('../dist/commands/sheet.js');
+  const list = { name: 'Ticker', shape: 'lines', follows: [{ field: 'f0', label: 'Lines', leaf: 'lines' }] };
+  const card = { name: 'Card', shape: 'values', follows: [{ field: 'f1', label: 'Home', leaf: 'values.Home' }] };
+  const { sheets, bindings } = connection([list, card]);
+  assert.deepEqual(sheets.map((s) => s.name), ['lines', 'values']);
+  assert.deepEqual(bindings, { Ticker: { f0: 'sheet.lines.lines' }, Card: { f1: 'sheet.values.values.Home' } });
+});

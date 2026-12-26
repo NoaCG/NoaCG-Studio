@@ -70,14 +70,18 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  [--zip <file.zip>], the checked package as one file: an OGraf Graphic
                                  for any OGraf renderer, and a NoaCG package.
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
-  inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
+  inspect <dir|zip|.noacgpack.json> [--graphic <name>]
+                                 The operator surface NoaCG derives from the graphic's own contract;
+                                 of a set, every graphic or the one named.
   inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.
   sheet <dir|zip> --out <file.xlsx|file.csv>
                                  A spreadsheet to fill the graphic from, holding its present values:
                                  a table with rows and columns where the field titles make one.
-  sheet <dir|zip> --check <file|Google Sheets link>
+  sheet <dir|zip|.noacgpack.json> --check <file|Google Sheets link> [--graphic <name>] [--tab <sheet>]
                                  What every field takes from the filled-in sheet, and what does not
-                                 arrive. Both print the lines that connect the sheet in a rundown.
+                                 arrive. Of a set, for every graphic or the one named. A workbook is
+                                 read from the sheet that fits best, or --tab.
+                                 Both print the lines that connect the sheet in a rundown.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]
              [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
                                  One frame. --event runs ops after the Take, in order: an event's

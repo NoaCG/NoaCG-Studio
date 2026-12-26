@@ -225,3 +225,17 @@ test('the check of a graphic\'s sheet clears a cell that a formula empties on pu
   const check = await checkGraphicSheet(template, asFile('s.xlsx', await zip.generateAsync({ type: 'uint8array' })));
   assert.deepEqual([check.fields.map((f) => [f.field, f.value]), check.missing], [[['f1', '']], ['Name']]);
 });
+
+test('the check reads the sheet of a workbook that gives the graphic the most, or the one asked for', async () => {
+  const { checkGraphicSheet } = await load(path.join(root, 'src/control/dataSheet.ts'));
+  const template = { type: 'lower-third', js: '', html: '', fields: [field('f0', 'Name', 'Ann'), field('f1', 'Role', 'Host')] };
+  const { readFileSync } = await import('node:fs');
+  const cup = asFile('cup.xlsx', readFileSync(path.join(root, 'packs/duel-cup/cup-sheet-example.xlsx')));
+  const card = { ...template, fields: [field('f0', 'Event name', ''), field('f1', 'Caster 1', '')] };
+  const read = await checkGraphicSheet(card, cup);
+  assert.notEqual(read.workbook.sheet, read.workbook.sheets[0], 'the instructions were read');
+  assert.ok(read.fields.length > 0);
+  const asked = await checkGraphicSheet(card, cup, read.workbook.sheets[0]);
+  assert.deepEqual([asked.workbook.sheet, asked.fields], [read.workbook.sheets[0], []]);
+  assert.equal((await checkGraphicSheet(card, cup, 'Gone')).ok, false);
+});

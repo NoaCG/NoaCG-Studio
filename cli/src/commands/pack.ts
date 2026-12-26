@@ -32,7 +32,7 @@ import { BridgeClient, type BridgeValidation, type SpxTemplate } from '../bridge
 import { durationProblem } from '../cueDuration.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from '../workspace.js';
+import { isEmptyDir, isPackFile, packageEntries, readPackageInput, unzipTo } from '../workspace.js';
 import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
@@ -131,7 +131,7 @@ export interface LiveSource {
 const LAUNCHER_PORT = 8787;
 
 /** Whether `--out` names the pack file; anything else is a folder. */
-export const isPackFile = (out: string): boolean => /\.json$/i.test(out);
+export { isPackFile };
 
 type Payload = { show: { name: string }; graphics: Array<{ name: string; file: string; layer: number; source: string }> };
 const readPayload = async (folder: string): Promise<Payload | null> =>
