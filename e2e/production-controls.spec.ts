@@ -918,7 +918,7 @@ test('the selected cue is still identifiable once it is on air, and the editor n
 
   const selected = rows.first();
   await expect(selected).toHaveClass(/selected/);
-  // Not started, the taken row's tally is UP's grey dashes rather than the red; it stacks the same way.
+  // Not started, the taken row's tally is UP's red dashes rather than the solid red; it stacks the same way.
   await expect(selected).toHaveClass(/up-here/);
 
   const paint = await selected.evaluate((el) => {
@@ -929,9 +929,9 @@ test('the selected cue is still identifiable once it is on air, and the editor n
   expect(paint.outline).toBe('solid');
   expect(paint.outlineWidth, 'the selected ring, not a thin frame other rows could share').toBe('2px');
   // …and the tally is still drawn, which is the half a border-color fix would silently take away:
-  // UP's grey dashes here, since the production is not started (the red is for what airs).
+  // UP's red dashes here, since the production is not started (solid red is for what airs).
   expect(paint.borderStyle).toBe('dashed');
-  expect(paint.border).toContain('139, 152, 168');
+  expect(paint.border).toContain('239, 68, 68');
 
   // Non-visual, for the same reason: a tally colour tells a screen reader nothing.
   await expect(selected.getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
