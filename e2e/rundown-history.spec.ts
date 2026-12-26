@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // covers: src/components/home/{ProductionPage,useRundownHistory,CueRundown}.ts*, src/components/playoutKeys.ts
 // covers: src/components/home/CueEditor.tsx
 // covers: src/model/{rundownHistory,shows,durableStore}.ts, src/backend/teamProductions.ts
@@ -7,6 +6,7 @@
 // covers: src/control/cueDraft.ts
 // covers: src/control/{bridgeWatch,serverVerbs,graphicVerbs}.ts
 import { test, expect, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { settleDurableWrites } from './_durable';
 import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
@@ -26,7 +26,7 @@ async function teamBackend(page: Page, server = false) {
   const user = { id: owner, aud: 'authenticated', role: 'authenticated', email: 'history@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
-  await page.route('**/src/backend/config.ts*', route => route.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
+  await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.addInitScript(({ owner, user, token, expires }) => {
     if (window.top !== window) return;
     localStorage.setItem('spx-gfx-account', owner);

@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // covers: src/components/home/{PlayoutItemPicker,CueRundown,ProductionPage,ProductionSetupMenu,ServerCueEditor}.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/model/shows.ts, src/backend/{teamProductions,syncController}.ts, src/control/{cuePlayback,serverPlayout,playoutProtocol}.ts, src/styles/playout-dashboard.css
@@ -8,6 +7,7 @@
 // covers: src/components/home/useRundownAuthoring.ts
 // covers: src/control/cueDraft.ts
 import { test, expect, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { seedSettings, fakeBridge } from './_fakeBridge';
 import { settleDurableWrites } from './_durable';
 import { conditionalUpdate } from './_cloudDocuments';
@@ -184,7 +184,7 @@ test('Refresh retrieves a newer personal rundown, flushes a draft, and exposes a
   const user = { id: owner, aud: 'authenticated', role: 'authenticated', email: 'rehearsal@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
-  await page.route('**/src/backend/config.ts*', route => route.fulfill({ contentType: 'text/javascript', body: `export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}` }));
+  await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.addInitScript(({ owner, user, token, expires }) => {
     if (window.top !== window) return;
     localStorage.setItem('spx-gfx-account', owner);
