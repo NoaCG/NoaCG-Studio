@@ -40,6 +40,7 @@ import { runSave } from './commands/save.js';
 import { runCaspar } from './commands/caspar.js';
 import { runBridge } from './commands/bridge.js';
 import { runCompanion } from './commands/companion.js';
+import { runStinger } from './commands/stinger.js';
 
 const USAGE = `noacg v${cliVersion()} - the NoaCG CLI: make broadcast graphics for NoaCG Studio.
 
@@ -151,6 +152,12 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
+  stinger <dir|zip> --out <file.mov> (--sound <file.wav> | --silent) [--fps 50] [--data k=v]...
+                                 A transition graphic as the movie OBS or CasparCG plays over a cut.
+                                 It is drawn frame by frame on this computer, and nothing is written
+                                 unless it starts and ends empty and hides the whole picture between.
+                                 Prints the frame to cut on and how to set it up, and puts a picture
+                                 of the moments beside the movie. --fps is the show's frame rate.
   docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|values|design-notes]
   docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
   skill install antigravity      Give the skill to every Antigravity session on this computer. Run it again
@@ -244,6 +251,7 @@ const COMMANDS: Record<string, Command> = {
   coverage: runCoverage,
   record: runRecord,
   pack: runPack,
+  stinger: runStinger,
   docs: runDocs,
   skill: runSkill,
   // Loaded only when asked for: the MCP SDK and its schema library cost every other command a

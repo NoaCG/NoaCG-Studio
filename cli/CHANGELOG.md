@@ -10,6 +10,13 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
+## Unreleased
+
+- **`noacg stinger` makes a transition OBS and CasparCG can play over a cut.** `noacg stinger ./my-stinger --out
+  my-stinger.mov --sound whoosh.wav` draws a transition graphic frame by frame on your computer and writes a movie
+  with transparency and sound. It refuses one that would show the cut, says what to change, and prints the frame to
+  cut on with the setup for both programs. The skill has a recipe for it: `noacg docs recipe stinger`.
+
 ## 0.23.0 - 2026-12-27
 
 This version puts a picture your agent made straight into a graphic, and gives an agent held to one folder more of
