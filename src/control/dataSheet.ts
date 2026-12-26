@@ -67,17 +67,20 @@ export interface CheckedField extends SheetFollows {
 }
 
 export type CheckedSheet =
-  | { ok: true; shape: SheetShape; fields: CheckedField[]; missing: string[]; problems: string[] }
+  | { ok: true; shape: SheetShape; fields: CheckedField[]; missing: string[]; problems: string[]; workbook?: { sheets: string[]; sheet: string } }
   | { ok: false; error: string };
 
 const isLink = (from: string | SheetFile): from is string => typeof from === 'string';
 
 /** Read a filled-in sheet, a Google Sheet's link or a file, and say what every field takes from it.
- *  `missing` are fields that a sheet for this graphic would carry and this one does not. */
-export async function checkGraphicSheet(template: SpxTemplate, from: string | SheetFile): Promise<CheckedSheet> {
+ *  `missing` are fields that a sheet for this graphic would carry and this one does not. In a workbook
+ *  with several sheets `tab` names the one to read; without it, the first that gives a graphic of keyed
+ *  values the most is read, and a list the first one. The answer names it (`workbook`). */
+export async function checkGraphicSheet(template: SpxTemplate, from: string | SheetFile, tab?: string): Promise<CheckedSheet> {
   let rows: string[][];
   let noValue: NoValueCell[] | undefined;
   let blanks: Cell[] | undefined;
+  let workbook: { sheets: string[]; sheet: string } | undefined;
   if (isLink(from)) {
     const read = parseSheetLink(from);
     if ('error' in read) return { ok: false, error: read.error };
@@ -85,9 +88,21 @@ export async function checkGraphicSheet(template: SpxTemplate, from: string | Sh
     if (!sheet.ok) return { ok: false, error: `${sheet.error}. ${sheet.fix}` };
     ({ rows, noValue, blanks } = sheet);
   } else {
-    const file = await readSheetFile(from);
+    let file = await readSheetFile(from, tab ?? null);
     if (!file.ok) return file;
-    ({ rows, noValue, blanks } = file);
+    const gives = (read: { rows: string[][]; noValue?: NoValueCell[]; blanks?: Cell[] }) => {
+      const { shape, mapping } = match(template, read.rows, read.noValue, read.blanks);
+      return shape === 'values' ? mapping.filter((m) => m.path).length : 0;
+    };
+    if (tab === undefined && file.workbook) {
+      let most = gives(file);
+      for (const name of file.workbook.sheets.slice(1)) {
+        const other = await readSheetFile(from, name);
+        const count = other.ok ? gives(other) : 0;
+        if (other.ok && count > most) [file, most] = [other, count];
+      }
+    }
+    ({ rows, noValue, blanks, workbook } = file);
   }
   const { fields, shape, content, offered, mapping } = match(template, rows, noValue, blanks);
   const byKey = new Map<string, FieldDescriptor>(fields.map((d) => [d.key, d]));
@@ -103,5 +118,5 @@ export async function checkGraphicSheet(template: SpxTemplate, from: string | Sh
   // Counted from the graphic, never from what matches: a title no sheet can give back is missing too.
   const sheet = graphicDataSheet(template);
   const expected = sheet.shape === 'values' ? scalarFields({ type: template.type, template }, fields).map((d) => ({ field: d.key, label: d.label })) : sheet.follows;
-  return { ok: true, shape, fields: followed, missing: expected.filter((e) => !followed.some((f) => f.field === e.field)).map((e) => e.label), problems: content.problems };
+  return { ok: true, shape, fields: followed, missing: expected.filter((e) => !followed.some((f) => f.field === e.field)).map((e) => e.label), problems: content.problems, ...(workbook ? { workbook } : {}) };
 }

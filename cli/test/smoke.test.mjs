@@ -82,6 +82,23 @@ test('sheet writes a table, reads it back, and names what does not arrive', { sk
   }
 });
 
+test('sheet checks a whole set against the right sheet of its workbook, and inspect describes it', { skip }, async () => {
+  const pack = path.join(here, '../..', 'public/packs/duel-cup.noacgpack.json');
+  const book = path.join(here, '../..', 'packs/duel-cup/cup-sheet-example.xlsx');
+  const all = await run(['sheet', pack, '--check', book, '--json']);
+  assert.equal(all.code, 0, all.stdout + all.stderr);
+  const { graphics, bindings } = JSON.parse(all.stdout);
+  assert.equal(graphics.length, 6);
+  for (const g of graphics) assert.equal(g.workbook.sheet, 'NoaCG', `${g.name} was read from the wrong sheet`);
+  assert.equal(Object.keys(bindings).length, 6);
+  const [{ name }] = graphics;
+  const first = await run(['sheet', pack, '--check', book, '--graphic', name, '--tab', graphics[0].workbook.sheets[0]]);
+  assert.equal(first.code, 1, 'the instructions fill nothing');
+  assert.equal((await run(['sheet', pack, '--check', book, '--graphic', 'Nobody'])).code, 2);
+  const seen = await run(['inspect', pack, '--graphic', name, '--json']);
+  assert.deepEqual(JSON.parse(seen.stdout).graphics.map((g) => g.name), [name]);
+});
+
 test('types --sheet refuses what it cannot draw before it opens a browser', async () => {
   for (const [args, said] of [
     [['types', '--sheet', 'designs.jpg'], /designs of one type/],

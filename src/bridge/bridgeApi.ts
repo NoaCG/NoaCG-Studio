@@ -40,7 +40,7 @@ import { checkGraphicSheet, graphicDataSheet, graphicDataSheetFile, type Checked
 import { sheetFields } from '../control/deliveredSheets';
 import type { SpxTemplate } from '../model/types';
 import { PALETTES, paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
-import { installPack, packGraphicEntry, parsePack, type PackGraphicFile } from '../packs/graphicsPack';
+import { installPack, packGraphicEntry, parsePack, realizePack, type PackGraphicFile } from '../packs/graphicsPack';
 import { hydrateDurableStore } from '../model/durableStore';
 import { deleteGraphics } from '../model/library';
 import { deleteShow, type Show } from '../model/shows';
@@ -743,9 +743,17 @@ export async function dataSheet(template: SpxTemplate): Promise<GraphicDataSheet
   return { ...graphicDataSheet(template), xlsxBase64: btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')) };
 }
 
-/** What every field would take from a filled-in sheet: a Google Sheet's link, or a file's bytes. */
-export function checkSheet(template: SpxTemplate, from: { link: string } | { bytes: Uint8Array<ArrayBuffer>; fileName: string }): Promise<CheckedSheet> {
-  return checkGraphicSheet(template, 'link' in from ? from.link : new File([from.bytes], from.fileName));
+/** What every field would take from a filled-in sheet: a Google Sheet's link, or a file's bytes and, in
+ *  a workbook, the `tab` to read. */
+export function checkSheet(template: SpxTemplate, from: { link: string } | { bytes: Uint8Array<ArrayBuffer>; fileName: string; tab?: string }): Promise<CheckedSheet> {
+  return 'link' in from ? checkGraphicSheet(template, from.link) : checkGraphicSheet(template, new File([from.bytes], from.fileName), from.tab);
+}
+
+/** The graphics of a pack file as Install would build them, its brand and recipes included. */
+export async function packGraphics(packJson: string): Promise<SpxTemplate[]> {
+  const { pack, error } = parsePack(packJson);
+  if (!pack) throw new Error(error ?? 'That file is not a NoaCG graphics pack.');
+  return (await realizePack(pack)).graphics.map((g) => g.template);
 }
 
 /** That this deployment keeps a delivered cue's `duration`: its doors and Install are of this build. One
@@ -797,6 +805,7 @@ export const bridgeApi = {
   sheetCues,
   dataSheet,
   checkSheet,
+  packGraphics,
   timesCues,
   rundownTakes,
   sheetFields: (template: SpxTemplate) => sheetFields({ type: template.type, template }),

@@ -12,6 +12,14 @@ internal names.
 
 ## Unreleased
 
+- **`noacg sheet --check` and `noacg inspect` take a whole set.** Give them a `.noacgpack.json` and every graphic of
+  it is checked against the sheet, or described; `--graphic "<name>"` picks one, and `noacg sheet --out` makes the
+  sheet of that one.
+- **A workbook with several sheets is read from the right one.** `noacg sheet --check` took the first sheet, often
+  the instructions. It now takes the one that gives the graphic the most values and says which, and `--tab <name>`
+  reads another. A Google link that names no tab and gives nothing says to open the right tab.
+- **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
+
 ## 0.20.0 - 2026-12-26
 
 This version prepares the spreadsheet for a graphic with many values. Nothing to do besides updating.

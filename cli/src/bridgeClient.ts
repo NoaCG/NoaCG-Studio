@@ -194,7 +194,7 @@ export interface DataSheet {
   xlsxBase64: string;
 }
 export type CheckedSheet =
-  | { ok: true; shape: string; fields: Array<SheetFollows & { value: string | null; problem?: string }>; missing: string[]; problems: string[] }
+  | { ok: true; shape: string; fields: Array<SheetFollows & { value: string | null; problem?: string }>; missing: string[]; problems: string[]; workbook?: { sheets: string[]; sheet: string } }
   | { ok: false; error: string };
 
 /** A spreadsheet read as one graphic's cues (src/control/sheetCues.ts GraphicSheet). */
@@ -412,6 +412,16 @@ export class BridgeClient {
     }
   }
 
+  /** The graphics of a pack file, as Install would build them. */
+  async packGraphics(pack: string): Promise<SpxTemplate[]> {
+    try {
+      return await this.call<SpxTemplate[]>('packGraphics', pack);
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('has no function "packGraphics"')) throw new Error(`The NoaCG at ${this.origin} cannot read a .noacgpack.json here yet - point NOACG_URL at a newer deployment.`);
+      throw e;
+    }
+  }
+
   packEntry(template: SpxTemplate, opts: { name?: string; layer?: number } = {}): Promise<Record<string, unknown>> {
     return this.call('packEntry', template, opts);
   }
@@ -442,13 +452,13 @@ export class BridgeClient {
   }
 
   /** What every field would take from a filled-in sheet. */
-  async checkSheet(template: SpxTemplate, from: { link: string } | { bytes: Uint8Array; fileName: string }): Promise<CheckedSheet> {
-    const sent = 'link' in from ? from : { base64: Buffer.from(from.bytes).toString('base64'), fileName: from.fileName };
+  async checkSheet(template: SpxTemplate, from: { link: string } | { bytes: Uint8Array; fileName: string; tab?: string }): Promise<CheckedSheet> {
+    const sent = 'link' in from ? from : { base64: Buffer.from(from.bytes).toString('base64'), fileName: from.fileName, tab: from.tab };
     return this.page.evaluate(
       async ({ template, sent }) => {
         const bridge = (window as unknown as { noacgBridge: { checkSheet?(t: unknown, from: unknown): Promise<unknown> } }).noacgBridge;
         if (!bridge.checkSheet) throw new Error('has no function "checkSheet"');
-        return bridge.checkSheet(template, 'link' in sent ? sent : { bytes: Uint8Array.from(atob(sent.base64), (c) => c.charCodeAt(0)), fileName: sent.fileName });
+        return bridge.checkSheet(template, 'link' in sent ? sent : { bytes: Uint8Array.from(atob(sent.base64), (c) => c.charCodeAt(0)), fileName: sent.fileName, tab: sent.tab });
       },
       { template, sent },
     ).catch((e) => this.noDataSheet(e)) as Promise<CheckedSheet>;
