@@ -608,3 +608,7 @@ Three versions and upright video worked. The repairs after it:
 - **A person's first minutes.** An empty project shows three examples; a click writes one into the message and sends
   nothing. The wait for the first graphic says that it can take a few minutes. "Add to Studio" says before the sign-in what
   NoaCG Studio is for, and after a new production how it gets into OBS. The agents' rows say where a free account is enough.
+- **Tune.** Beside "Controls" below the picture: position, how it comes in and goes out, speed, colors and sizes, with
+  Play and Stop beside them and five backgrounds. The rows are the live preview's own. The picture follows while a slider
+  moves and does not load again. Each change is one step of Undo, in words. Another animation is played at once. While an
+  agent works the rows are locked, because it writes the same files.

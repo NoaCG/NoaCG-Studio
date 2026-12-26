@@ -14,6 +14,7 @@ import { Projects } from './projects.mjs';
 import { besides, follow, renamed, replaced } from './studio.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
+import { nameOf, tune, tuned } from './tune.mjs';
 import { versionsOf } from './versions.mjs';
 
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
@@ -612,6 +613,19 @@ export class Workbench {
     return this.#edit(graphic, `Color: ${color}`, (folder) => setColor(folder, selector, color));
   }
 
+  /** What a person can change of a graphic with a slider, a color or a list, as its files have it now. */
+  tuned(graphic) { return tuned(this.#folder(graphic), this.#shape(graphic)); }
+
+  /** One such change, as the rows of the preview tell it. */
+  async tune(graphic, change) {
+    const label = await nameOf(this.#folder(graphic), this.#shape(graphic), change);
+    return this.#edit(graphic, label, async (folder, { stage }) => {
+      await tune(folder, this.#shape(graphic), change);
+      // The picture shows it already. Only another animation needs a new start.
+      if (!('phase' in change)) stage.shows(graphic);
+    });
+  }
+
   renameGraphic(graphic, wanted) {
     // As a page reads it, and so everything that reads the page: with one space where there are more.
     const name = wanted.trim().replace(/\s+/g, ' ');
@@ -714,6 +728,8 @@ export class Workbench {
 
   /** The values that the fields of a graphic start with in its files. */
   valuesOf(graphic) { return valuesOf(this.#folder(graphic), this.#entry(graphic)); }
+
+  #shape(graphic) { const { width, height } = this.graphics.find((one) => one.name === graphic); return { width, height }; }
 
   #entry(graphic) { return this.graphics.find((one) => one.name === graphic).entry; }
 

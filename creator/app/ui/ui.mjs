@@ -4,6 +4,7 @@ import { above, by, fresh, icon, make } from './dom.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
 import { drawStudio, startStudio } from './studio.mjs';
+import { drawTune, heard, startTune } from './tune.mjs';
 
 const { creator } = window;
 const EYE = 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z';
@@ -496,6 +497,7 @@ window.addEventListener('message', ({ source, origin, data }) => {
   const [name, frame] = [...frames].find(([, one]) => one.element.contentWindow === source) ?? [];
   if (frame && origin === frame.origin && Array.isArray(data?.creatorBox)) return void drag(data.creatorBox, data.end === true && [name]);
   if (!frame || origin !== frame.origin || data?.noacgPreview !== 1) return;
+  heard(name, data);
   if (data.ready) {
     frame.ready = true;
     tell(name, { scale, select: selected?.graphic === name ? selected.selector : null });
@@ -801,6 +803,7 @@ function draw() {
   drawAgent();
   drawMaterial(view, current());
   drawStudio(view, current());
+  drawTune(view, current());
   by('send').disabled = !view.agent;
   by('stop').hidden = state === 'idle' || state === 'checking';
 }
@@ -903,6 +906,7 @@ window.addEventListener('focus', () => { if (view?.agents.length && !view.agent)
 
 startMaterial(act, (files) => told(() => creator.add(files)));
 startStudio(act);
+startTune(act, tell, (name, hidden) => frames.get(name)?.element.classList.toggle('entering', hidden), draw);
 view = await act('view');
 project = view?.project?.id;
 draw();

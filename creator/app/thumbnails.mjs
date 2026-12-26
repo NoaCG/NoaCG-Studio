@@ -21,7 +21,7 @@ export class Thumbnails {
   /** Takes what is new or changed, one at a time. */
   follow(graphics) {
     for (const origin of this.#kept.keys()) if (!graphics.some((one) => one.origin === origin)) this.#kept.delete(origin);
-    for (const { origin, stamp, entry, width, height } of graphics) {
+    for (const { origin, changes: stamp, entry, width, height } of graphics) {
       const kept = this.#kept.get(origin);
       if (kept?.stamp === stamp) continue;
       this.#kept.set(origin, { stamp, picture: kept?.picture ?? null, due: Date.now() + QUIET, url: `${origin}/${encodeURIComponent(entry)}`, width, height });

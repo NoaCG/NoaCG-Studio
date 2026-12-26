@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, net, Notification, po
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, readSignedIn } from '../src/agents.mjs';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
@@ -22,19 +23,22 @@ import { apart, living, Watch } from './watch.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ORIGIN = 'noacg-creator://app';
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png' };
+const TYPES = { '.js': 'text/javascript; charset=utf-8', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png' };
 const POLICY = [
   "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'",
   "img-src 'self' data:", 'frame-src http://127.0.0.1:*',
   "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
 ].join('; ');
 
+/** The live preview's rows for changing values, which this page shows too. */
+const ROWS = new Set(['tune-rows.js', 'motion.js', 'tune.js']);
+
 /** The page's own files, and nothing else on the disk. */
 async function page(request) {
   const { pathname } = new URL(request.url);
   const name = pathname === '/' ? 'index.html' : pathname.slice(1);
   if (!/^[\w-]+\.\w+$/.test(name)) return new Response('Not found', { status: 404 });
-  const bytes = await fs.readFile(path.join(HERE, 'ui', name)).catch(() => null);
+  const bytes = await fs.readFile(ROWS.has(name) ? fileURLToPath(import.meta.resolve(`@noacg/cli/dist/preview/${name}`)) : path.join(HERE, 'ui', name)).catch(() => null);
   return bytes ? new Response(bytes, { headers: { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'content-security-policy': POLICY } }) : new Response('Not found', { status: 404 });
 }
 
@@ -138,7 +142,7 @@ export async function start(options = {}) {
     const now = await bench.view();
     const [stuck, shown] = [true, false].map((is) => now.graphics.filter((one) => watch.stuck(one) === is));
     return {
-      ...now, version, release, ...material.also(now), ...studio.also(), choices: CHOICES,
+      ...now, version, release, ...material.also(now), ...studio.also(), choices: CHOICES, grounds: GROUNDS,
       graphics: shown.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })),
       cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: 'It stopped answering, for example because its code never comes to an end.' }))],
     };
@@ -229,6 +233,9 @@ export async function start(options = {}) {
     text: (graphic, selector, text) => bench.setText({ graphic, selector, text: String(text) }),
     typeface: (graphic, selector, family) => bench.setTypeface({ graphic, selector, family: String(family) }),
     color: (graphic, selector, color) => bench.setColor({ graphic, selector, color: String(color) }),
+    /** What can be changed of a graphic with sliders and lists, and one such change. */
+    tuned: (graphic) => bench.tuned(String(graphic)),
+    tune: async (graphic, change) => { await bench.tune(String(graphic), Object(change)); return true; },
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };
   const answer = async (event, work, ...args) => {

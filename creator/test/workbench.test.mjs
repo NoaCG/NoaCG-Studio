@@ -40,7 +40,7 @@ const make = (options) => new Workbench({
   },
   addTypeface: async () => { throw new Error('The typeface could not be added. No network'); },
   // The preview servers belong to the window's own test.
-  stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: titleOf(name) })); }, async close() {} }),
+  stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: titleOf(name) })); }, shows() {}, async close() {} }),
   connect: (start) => AgentSession.start({
     ...start, mcpServers: [], stopLimit: 500,
     start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },

@@ -81,6 +81,49 @@ async function versions() {
   await until(() => window.locator('#strip .set').count(), 0);
 }
 
+/** Sliders and lists below the picture change the files, each as one step of Undo. */
+async function tune(strap) {
+  const { undo } = await view();
+  const back = async () => { await window.click('#undo'); await until(async () => (await view()).undo, undo); };
+  const read = (...file) => fs.readFileSync(path.join(strap, ...file), 'utf8');
+  const script = read('js', 'template.js');
+  await window.click('#totune');
+  await window.waitForSelector('#rows .row');
+  await see('3a tune');
+  // The picture follows while the slider moves, and does not load again.
+  await graphicFrame().locator('body').evaluate(() => { window.stillHere = true; });
+  const place = window.locator('#rows input[type=number]').first();
+  const at = Number(await place.inputValue());
+  const left = () => graphicFrame().locator('#f0').evaluate((element) => Math.round(element.getBoundingClientRect().left));
+  const was = await left();
+  await place.fill(String(at + 100));
+  await place.press('Enter');
+  await until(left, was + 100);
+  await until(async () => (await view()).undo?.startsWith('Position: '), true);
+  await window.waitForTimeout(1500);
+  assert.equal(await graphicFrame().locator('body').evaluate(() => window.stillHere), true);
+  await window.click('#tune [data-press=Play]');
+  await back();
+  await until(left, was);
+  await until(() => window.locator('#rows input[type=number]').first().inputValue(), String(at));
+  // Another way in is played at once.
+  const list = window.locator('#rows select').first();
+  const now = await list.inputValue();
+  const other = await list.locator('option').evaluateAll((all, one) => all.map(({ value }) => value).find((value) => value && value !== one), now);
+  await list.selectOption(other);
+  await until(async () => (await view()).undo?.startsWith('In animation: '), true);
+  assert.notEqual(read('js', 'template.js'), script);
+  await window.waitForTimeout(2500);
+  assert.equal(await graphicFrame().locator('#f0').evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
+  await see('3a2 tuned');
+  await back();
+  assert.equal(read('js', 'template.js'), script);
+  await window.click('#grounds button:has-text("Bright video")');
+  await see('3a3 bright');
+  await window.click('#grounds button:has-text("Plain")');
+  await window.click('#tocontrols');
+}
+
 /** The same graphic once more for upright video, with a production of its own. */
 async function upright() {
   await until(async () => (await view()).state, 'idle');
@@ -561,6 +604,7 @@ try {
   await until(async () => fs.readFileSync(path.join(strap, 'controlpanel.html'), 'utf8').includes('Anna Virtanen'), true);
   await window.waitForTimeout(500);
   await see('3 edited');
+  await tune(strap);
   assert.equal(await window.isVisible('#notice'), false);
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);
   const edited = files(strap);

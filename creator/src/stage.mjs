@@ -23,13 +23,24 @@ export class Stage {
     Object.assign(this, { project, embedIn, state, onChange, onLost });
   }
 
-  /** What the window draws. `stamp` and `panelStamp` change when a frame has to load again. */
+  /** What the window draws. `stamp` and `panelStamp` change when a frame has to load again, `changes`
+   *  with every change that can be seen. */
   get graphics() {
     return [...this.#shown].map(([name, one]) => ({ name, ...one.about }));
   }
 
   /** The graphics that could not be shown at the last look. While an agent writes that can be for a moment. */
   get failed() { return [...this.#failed].map(([name, why]) => ({ name, why })); }
+
+  /** The picture shows what is in the files of this graphic already, so it does not load again for it. */
+  shows(name) {
+    const one = this.#shown.get(name);
+    if (!one) return;
+    one.seen = marks(path.join(this.project, name));
+    one.calm = one.seen.graphic;
+    one.about.changes += 1;
+    this.onChange();
+  }
 
   /** Follows the graphics that are in the project now. One that cannot be shown does not stop the others. */
   follow(names) {
@@ -67,7 +78,7 @@ export class Stage {
     // Any free port: the window finds it, and nobody types this address.
     const preview = await startPreview({ dir, port: 0, idleMs: 2 ** 31 - 1, stateDir: this.state, embedIn: this.embedIn });
     const { hostname, port } = new URL(preview.contentUrl);
-    const one = { preview, folder, stop: new AbortController(), seen: marks(dir), about: { ...await this.#read(dir), origin: `http://${hostname}:${port}`, stamp: 0, panelStamp: 0 } };
+    const one = { preview, folder, stop: new AbortController(), seen: marks(dir), about: { ...await this.#read(dir), origin: `http://${hostname}:${port}`, stamp: 0, panelStamp: 0, changes: 0 } };
     this.#shown.set(name, one);
     void this.#listen(name, one, dir);
     // A preview can end by itself, when its folder went away.
@@ -107,10 +118,12 @@ export class Stage {
 
   async #renew(one, dir, graphic, panel) {
     one.seen = marks(dir);
+    if (one.seen.graphic === one.calm) graphic = false;
     // Half written: what was known stays.
     Object.assign(one.about, await this.#read(dir).catch(() => null), {
       stamp: one.about.stamp + (graphic ? 1 : 0),
       panelStamp: one.about.panelStamp + (panel ? 1 : 0),
+      changes: one.about.changes + (graphic ? 1 : 0),
     });
     this.onChange();
   }
