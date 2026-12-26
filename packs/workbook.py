@@ -4,7 +4,7 @@ of each failure case (docs/work-specs/type-on-graphic/spec.md, "The workbook").
 LibreOffice works the formulas out, so a program that reads only saved values finds them.
 Only functions that Excel, Google Sheets and LibreOffice share are used.
 """
-import datetime, json, pathlib, shutil, subprocess, tempfile
+import datetime, json, pathlib, re, shutil, subprocess, tempfile
 from openpyxl import load_workbook
 from openpyxl.cell.cell import MergedCell
 from openpyxl.formatting.rule import FormulaRule
@@ -197,6 +197,8 @@ def finish(wb, order):
         for row in ws.iter_rows():
             for c in row:
                 assert len(str(c.value)) < 8192, f'{ws.title}!{c.coordinate}: longer than Excel takes'
+                bare = re.sub('"[^"]*"', '', str(c.value)) if str(c.value).startswith('=') else ''
+                assert bare.count('(') == bare.count(')'), f'{ws.title}!{c.coordinate}: a bracket is missing or one too many'
     wb._sheets = [wb[n] for n in order]
     wb.active = 0
     return wb
