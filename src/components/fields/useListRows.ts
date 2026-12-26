@@ -22,6 +22,8 @@ interface Held {
   cells: ReadonlySet<string>;
   /** What was handed on for it. Any other value coming back is someone else's, and is shown. */
   sent: string;
+  /** That was in the rule's order: then the rows go there, whatever another tab chose since. */
+  orders: boolean;
 }
 
 /** The lists whose order someone fixed by hand on this device, by `orderKey`. */
@@ -102,7 +104,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
     const cells = new Set([...now.cells, ...into]);
     const next = shown({ was: now.was, typed, cells });
     const sent = auto ? trimmed(ordered(next, columns, order)) : next;
-    setHeld({ row, was: now.was, typed, cells, sent });
+    setHeld({ row, was: now.was, typed, cells, sent, orders: auto });
     send(sent);
   };
   const fix = (now: boolean) => setFixed(orderKey, now);
@@ -131,7 +133,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
     setTypedIn(row);
     if (!held || held.row === row) return;
     const cell = cellIn(target)?.dataset.cell;
-    const to = order && auto ? orderOf(shown(held), columns, order).indexOf(row) : row;
+    const to = order && held.orders ? orderOf(shown(held), columns, order).indexOf(row) : row;
     setHeld(null);
     if (cell && to >= 0 && to !== row) setGoTo({ row: to, cell: cell.split('-')[1], select: keyed.current });
   };
@@ -161,7 +163,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
     setHeld(null);
   };
 
-  const place = held && order && auto ? orderOf(shown(held), columns, order).indexOf(held.row) : -1;
+  const place = held?.orders && order ? orderOf(shown(held), columns, order).indexOf(held.row) : -1;
   return {
     /** Goes on the element around the boxes. */
     around: {

@@ -91,6 +91,11 @@ function setFixedOrder(key, fixed) {
   redrawLists();
 }
 window.addEventListener('storage', redrawLists);
+var pointerDown = false;
+window.addEventListener('pointerdown', function () { pointerDown = true; }, true);
+['pointerup', 'pointercancel'].forEach(function (name) {
+  window.addEventListener(name, function () { pointerDown = false; setTimeout(redrawLists, 0); }, true);
+});
 // The text of a list edited while it stood in another order: it does not begin to order itself when a value
 // happens to bring it in line. Another text than this came from elsewhere.
 var outOfOrder = {};
@@ -118,7 +123,8 @@ function hushBox(box) {
 function listTable(of) {
   var columns = of.columns, order = of.order || null, key = of.orderKey, text = of.text;
   var edits = listEdits(columns.length);
-  // While a row is filled in: the list as typed, what it held before, and the cells typed in.
+  // While a row is filled in: the list as typed, what it held before, the cells typed in, and whether what was
+  // handed on for it is in the rule's order: then the rows go there, whatever another tab chose since.
   var held = null;
   var sorted = null;
   var keyed = false;
@@ -128,7 +134,7 @@ function listTable(of) {
   var head = grid.appendChild(tableElement('thead')).appendChild(tableElement('tr'));
   columns.forEach(function (c, col) {
     var th = head.appendChild(tableElement('th', '', { scope: 'col' }));
-    th.appendChild(tableElement('button', c, { type: 'button', title: 'Sort by this column' })).onclick = function (e) { sort(col, e.detail === 0); };
+    th.appendChild(tableElement('button', c, { type: 'button', title: 'Sort by this column' })).onclick = function () { sort(col); };
   });
   head.appendChild(tableElement('td'));
   var body = grid.appendChild(tableElement('tbody'));
@@ -139,7 +145,7 @@ function listTable(of) {
     tick = label.appendChild(tableElement('input', '', { type: 'checkbox', 'data-testid': 'list-order' }));
     label.appendChild(document.createTextNode('Order by itself'));
     going = foot.appendChild(tableElement('span', '', { role: 'status' }));
-    tick.onclick = function (e) { orderItself(tick.checked, e.detail === 0); };
+    tick.onclick = function () { orderItself(tick.checked); };
   }
 
   function auto() { return !!order && !isFixedOrder(key) && outOfOrder[key] !== text && ordering.ordered(text, columns, order) === text; }
@@ -154,10 +160,12 @@ function listTable(of) {
     var now = held && held.row === row ? held : { was: drawnText(), typed: drawnText(), cells: {} };
     var cells = Object.assign({}, now.cells);
     into.forEach(function (cell) { cells[cell] = true; });
-    held = { row: row, was: now.was, typed: edit(now.typed), cells: cells };
+    held = { row: row, was: now.was, typed: edit(now.typed), cells: cells, orders: orders };
     var next = shown(held);
-    if (orders) next = trimmed(ordering.ordered(next, columns, order));
-    else outOfOrder[key] = next;
+    if (orders) {
+      next = trimmed(ordering.ordered(next, columns, order));
+      delete outOfOrder[key];
+    } else outOfOrder[key] = next;
     hand(next, orders);
     draw();
   }
@@ -171,14 +179,14 @@ function listTable(of) {
     hand(next, false);
     draw();
   }
-  function orderItself(on, byKey) {
+  function orderItself(on) {
     var next = drawnText();
     held = null;
     delete outOfOrder[key];
     if (on) hand(trimmed(ordering.ordered(next, columns, order)), false);
     setFixedOrder(key, !on);
     draw();
-    if (!byKey) drop();
+    drop();
   }
   // What a press on a button does with the focus: a mouse leaves it nowhere, so that no letter lands on the
   // row that took this one's place, and a key goes with the row.
@@ -200,7 +208,7 @@ function listTable(of) {
     if (byKey) goTo(Math.max(0, Math.min(row, last - 1)), 'remove');
     else drop();
   }
-  function sort(col, byKey) {
+  function sort(col) {
     var now = drawnText();
     var again = sorted && sorted.column === col && sorted.after === now ? sorted : null;
     if (again && again.top === 'low') {
@@ -214,7 +222,7 @@ function listTable(of) {
       sorted = { column: col, top: top, before: before, after: after, fixed: again ? again.fixed : !!order && isFixedOrder(key) };
       change(after, true);
     }
-    if (!byKey) drop();
+    drop();
   }
   function addRow(row) {
     var tr = body.appendChild(tableElement('tr'));
@@ -246,7 +254,8 @@ function listTable(of) {
     // Nor is the row being typed in taken away, when it and those above it are empty for a moment.
     var typedIn = 0;
     for (var at = 0; at < body.children.length; at++) if (body.children[at].contains(document.activeElement)) typedIn = at + 1;
-    while (body.children.length > Math.max(rows.length, typedIn)) body.removeChild(body.lastChild);
+    // And none goes while the pointer is down: the button under it would move away before its click.
+    while (!pointerDown && body.children.length > Math.max(rows.length, typedIn)) body.removeChild(body.lastChild);
     while (rows.length < body.children.length) rows.push(rows[filled]);
     while (body.children.length < rows.length) addRow(body.children.length);
     // A box is as wide as its column's longest value, so a league table of ten columns can be seen.
@@ -273,7 +282,7 @@ function listTable(of) {
     var orders = auto();
     tick.checked = orders;
     // Where the row being filled in will go, when that is elsewhere.
-    var to = held && orders ? ordering.orderOf(now, columns, order).indexOf(held.row) : -1;
+    var to = held && held.orders ? ordering.orderOf(now, columns, order).indexOf(held.row) : -1;
     going.textContent = to >= 0 && to !== held.row ? (rows[held.row][0] || 'This row') + ' goes to row ' + (to + 1) : '';
   }
   wrap.redraw = draw;
@@ -291,7 +300,7 @@ function listTable(of) {
     var cell = e.target.closest('[data-cell]');
     var into = cell ? cell.getAttribute('data-cell').split('-') : null;
     if (into && Number(into[0]) === held.row) return;
-    var to = into && auto() ? ordering.orderOf(drawnText(), columns, order).indexOf(Number(into[0])) : -1;
+    var to = into && held.orders ? ordering.orderOf(drawnText(), columns, order).indexOf(Number(into[0])) : -1;
     held = null;
     draw();
     if (to >= 0 && to !== Number(into[0])) {
@@ -315,6 +324,7 @@ function listTable(of) {
     var stopped = !!typing && typing.readOnly === true;
     text = next;
     held = null;
+    delete outOfOrder[key];
     draw();
     if (!typing || stopped) return;
     var from = typing.getAttribute('data-cell').split('-');

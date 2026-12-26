@@ -309,6 +309,24 @@ test('the cue editor: a ranking orders itself, holds still while a row is typed,
   await page.keyboard.type('4');
   await expect(box('Points, row 1')).toHaveValue('12');
 
+  // Another tab switches the ordering off in the middle of a row: the rows still go where they were sent.
+  await auto.click();
+  const fixed = await page.evaluate(() => Object.keys(localStorage).find((key) => key.startsWith('noacg-fixed-order:'))!);
+  await auto.click();
+  await box('Team, row 2').fill('Eve');
+  await box('Won, row 2').fill('9');
+  const fixElsewhere = (on: boolean) => page.evaluate(([key, set]) => {
+    if (set) localStorage.setItem(key as string, '1');
+    else localStorage.removeItem(key as string);
+    window.dispatchEvent(new StorageEvent('storage'));
+  }, [fixed, on]);
+  await fixElsewhere(true);
+  await expect(auto).not.toBeChecked();
+  await box('Won, row 1').click();
+  await expect(box('Won, row 2')).toBeFocused();
+  await expect(box('Team, row 2')).toHaveValue('Cy de Wit');
+  await fixElsewhere(false);
+
   // The choice holds also where the browser has no room left to keep it.
   await expect(auto).toBeChecked();
   await page.evaluate(() => {
@@ -425,6 +443,7 @@ test('the exported panel: a ranking orders itself, and with Live on goes out whe
         { field: 'f0', ftype: 'textfield', title: 'Heading', value: 'Tonight' },
         { field: 'f1', ftype: 'textarea', title: 'Table (team | won | points)', value: 'Ann | 3 | 9\nBo | 2 | 6\nCy | 1 | 3' },
         { field: 'f2', ftype: 'textarea', title: 'Race (pos | name | pts)', value: '1 | Eve | 5' },
+        { field: 'f4', ftype: 'number', title: 'Round', value: '1' },
         { field: 'f3', ftype: 'textarea', title: 'Songs (title | singer)', value: 'Zulu | Di\nAlfa | Flo' },
       ],
     } as never, null, {});
@@ -539,6 +558,60 @@ test('the exported panel: a ranking orders itself, and with Live on goes out whe
   await expect(box('Team, row 1')).toHaveValue('Ann');
   await auto.click();
   await expect(box('Team, row 1')).toHaveValue('Bo');
+
+  // Bo 9, Ann 5. A row half filled in goes out in one message with Remove, and with a heading; a ± press
+  // sends it too.
+  const during = async (act: () => Promise<unknown>) => {
+    const from = (await sent()).length;
+    await act();
+    return (await sent()).slice(from).map((m) => m.data!.f1);
+  };
+  await panel.getByRole('button', { name: '✎ Update' }).click();
+  await box('Team, row 3').fill('Cy');
+  await box('Won, row 3').fill('7');
+  expect(await during(() => list.getByLabel('Remove row 2').click())).toEqual(['Bo | 9 | 27\nCy | 7 | 21']);
+  await box('Won, row 2').fill('8');
+  expect(await during(() => list.getByRole('button', { name: 'Team', exact: true }).click())).toEqual(['Bo | 9 | 27\nCy | 8 | 24']);
+  await auto.click();
+  await box('Won, row 2').fill('10');
+  expect(new Set(await during(() => panel.locator('.field[data-key="f4"]').getByRole('button', { name: '+' }).click()))).toEqual(new Set(['Cy | 10 | 30\nBo | 9 | 27']));
+
+  // Another window in front: the list goes out, and the rows stand still until the row is left.
+  await box('Won, row 2').fill('11');
+  expect(await during(() => panel.evaluate(() => {
+    document.hasFocus = () => false;
+    (document.activeElement as HTMLElement).blur();
+    delete (document as { hasFocus?: unknown }).hasFocus;
+  }))).toEqual(['Bo | 11 | 33\nCy | 10 | 30']);
+  await expect(box('Team, row 2')).toHaveValue('Bo');
+
+  // Another tab switches the ordering off in the middle of a row: no letter lands on another team.
+  const other = await context.newPage();
+  await other.route(`${origin}/**`, (r) => r.fulfill(r.request().url() === `${origin}/` ? { contentType: 'text/html', body: withLine } : { status: 404, body: '' }));
+  await other.goto(`${origin}/`);
+  await box('Won, row 2').click();
+  await box('Won, row 2').fill('12');
+  await other.locator('.field[data-key="f1"]').getByTestId('list-order').click();
+  await expect(auto).not.toBeChecked();
+  await box('Won, row 1').click();
+  await expect(box('Won, row 2')).toBeFocused();
+  await expect(box('Team, row 2')).toHaveValue('Cy');
+  await other.close();
+
+  // A row between others emptied, Live off: the button does not move away under the press on it.
+  await auto.click();
+  await panel.locator('#live').uncheck();
+  await box('Team, row 3').fill('Di');
+  for (const cell of ['Team, row 2', 'Won, row 2', 'Points, row 2']) await box(cell).fill('');
+  const press = panel.getByRole('button', { name: '✎ Update' });
+  await panel.setViewportSize({ width: 1280, height: 3000 }); // no scrolling, which would hide a moved button
+  const update = (await press.boundingBox())!;
+  await panel.mouse.move(update.x + 5, update.y + 3);
+  expect(await during(async () => {
+    await panel.mouse.down();
+    await panel.mouse.up();
+  })).toEqual(['Bo | 12 | 36\nDi |  | ']);
+  await expect(list.locator('tbody tr')).toHaveCount(3);
 
   // A list without a rule sorts and moves too, and has no checkbox.
   const songs = panel.locator('.field[data-key="f3"]');

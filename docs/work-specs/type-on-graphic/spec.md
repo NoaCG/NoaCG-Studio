@@ -74,7 +74,8 @@ High risk: what the table hands on is what Update, Take or the panel's Live puts
 4. **With Live on, a row of a ranking goes out when it is left**, typed or pasted, not letter by letter: a 12 typed as
    1 and 2 would throw a team to the bottom and back on air. Until then the card says "staged", and the panel's own log
    holds the list as unsent, apart from the values it replays to a restarted graphic. A reload brings it back staged,
-   and like after Clear all nothing goes out before Update or Play. Any send, and loading an entry, drops that copy. A window or tab that comes in
+   and like after Clear all nothing goes out as it is typed before Update or Play; a button of the graphic that adds a
+   line to the list sends the row with it, as it always sent what was staged. Any send, and loading an entry, drops that copy. A window or tab that comes in
    front sends it too, and the rows stand still. Leaving a row sends what the panel holds at that moment, once, and only
    where Live would send a letter; the table never writes a list of its own back. Update, Play and the graphic's
    buttons do not wait: a press on one leaves the row first, so the same list can go out twice, which changes nothing.
@@ -110,12 +111,15 @@ Failure cases, tested in `e2e/field-table.spec.ts`, or in `scripts/list-order.te
 - Live on: a row half filled in and then a move, a heading or Remove: one Update with both.
 - Clear all, a row typed, a button that adds a line, the checkbox, the button again, with a column of places.
 - A list edited out of order, then Clear all of another table: an edit still orders nothing.
-- The next box pressed is another team's: once the rows have moved, the focus is still on that team.
+- The next box pressed is another team's: once the rows have moved, the focus is still on that team, also when
+  another tab has just switched the ordering off.
+- A row between others is emptied and Update pressed: the button does not move away under the press.
+- Another window comes in front in the middle of a row: the list goes out, and the rows stand still.
 - A row moved by hand, or a heading pressed, empties the checkbox, and an edit then orders nothing, after a reload too.
 - A list that arrives in another order is not ordered by an edit until the checkbox is pressed.
 - The list changes from outside while a box is typed in: the letters stay with the team, or stop.
 - A name with a space at its end, points typed by hand, wins emptied and typed again, wins pasted down a column.
-- A ± press or a button of the graphic between two letters.
+- A ± press after a letter, before the row was left.
 - The rule's code as the production build emits it gives the same answers as the module.
 
 ## How a value finds its place
