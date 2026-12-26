@@ -1,0 +1,30 @@
+#root.bug { visibility: visible; overflow: visible; }
+.bug-box { position: absolute; left: 96px; top: 60px; width: 862px; height: 88px; filter: drop-shadow(0 6px 12px rgba(5, 15, 24, 0.4)); }
+.side { position: absolute; top: 0; height: 88px; width: 300px; overflow: hidden; z-index: 2; }
+#side1 { left: 0; }
+#side2 { left: 304px; }
+.side .cuff { left: 12px; width: 32px; }
+.side .short { position: absolute; left: 60px; top: 0; font-size: 80px; line-height: 88px; }
+.side .much { position: absolute; right: 16px; top: 0; font-size: 100px; line-height: 88px; }
+.side .twill, .shout .twill { line-height: 1; vertical-align: middle; margin-top: -0.06em; }
+.time { position: absolute; left: 608px; top: 0; width: 254px; height: 88px; background: var(--ice); display: flex; align-items: center; justify-content: space-between; padding: 8px 20px 0 18px; z-index: 2; }
+.period { font-size: 42px; color: var(--line); white-space: nowrap; }
+.digits { font-size: 72px; white-space: nowrap; }
+.digits i { display: inline-block; font-style: normal; text-align: center; width: 0.45em; }
+.digits i.dot { width: 0.22em; }
+.time.end { background: var(--red); color: #fff; }
+.time.end .period { color: #fff; }
+/* What hangs under a team: its penalty times, or its power play. */
+.tab { position: absolute; top: 88px; width: 300px; height: 54px; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 44px; padding-top: 6px; visibility: hidden; z-index: 1; white-space: nowrap; }
+#tab1 { left: 0; }
+#tab2 { left: 304px; }
+.tab.box { background: var(--ink); color: #fff; }
+.tab.box span { padding: 0 16px; }
+.tab.box span + span { border-left: 3px solid #5b7282; }
+.tab.box::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 12px; background: repeating-linear-gradient(0deg, #f7fafb 0 6px, #11181e 6px 12px); }
+.tab.play { background: #f4b91f; color: var(--ink); }
+.tab.play b { margin-left: 14px; font-weight: 900; }
+.tab i { display: inline-block; font-style: normal; text-align: center; width: 0.45em; }
+.tab i.dot { width: 0.22em; }
+.shout { position: absolute; left: 0; top: 0; width: 604px; height: 88px; z-index: 3; visibility: hidden; text-align: center; overflow: hidden; }
+.shout #word { font-size: 104px; line-height: 88px; }

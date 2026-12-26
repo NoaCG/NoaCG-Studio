@@ -76,3 +76,26 @@ test('Squad Cup is found, created and every graphic is filled from the workbook 
   await expect(air.locator('#scoreA')).toHaveText('1');
   await expect(air.locator('#scoreA')).toBeVisible();
 });
+
+test('Home Ice is found and created, its table keeps itself in order, and its buttons run the score', async ({ page }, testInfo) => {
+  await create(page, 'ice hockey', ['Home Ice'], 'home-ice', 'Score, clock and penalties are buttons', 11, testInfo.outputPath('game.xlsx'));
+
+  // A win typed for the second team counts three points and takes it past the first.
+  await page.getByTestId('select-cue').filter({ hasText: 'League table' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Order by itself' })).toBeChecked();
+  const won = page.getByRole('textbox', { name: /^Won\b(?! OT)/ });
+  await won.nth(1).fill('11');
+  await page.getByRole('textbox', { name: 'Table title' }).click();
+  await expect(page.frameLocator('iframe[title="Cue preview"]').locator('.team').first()).toContainText('Copper Bay');
+
+  for (const [cue, fields] of [['Goal', 14], ['Score by period', 8], ['Line-ups', 6], ['Score and clock', 7]] as const) {
+    await page.getByTestId('select-cue').filter({ hasText: cue }).first().click();
+    await connect(page, fields);
+  }
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Score and clock"]');
+  await page.getByRole('button', { name: 'Goal NPI' }).click();
+  await expect(air.locator('#much1')).toHaveText('1');
+  await page.getByRole('button', { name: 'TIM 2:00' }).first().click();
+  await expect(air.locator('#tab2')).toContainText('2:00');
+});

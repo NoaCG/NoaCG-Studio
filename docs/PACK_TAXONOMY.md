@@ -95,6 +95,8 @@ from the workbook their dialog offers. They are built from `packs/duel-cup` and 
 (`packs/duel-cup/parts/README.md`).
 Squad Cup is an eight-graphic set for Counter-Strike events, built the same way from
 `packs/squad-cup`, with its own workbook.
+Home Ice is an eleven-graphic set for ice hockey from `packs/home-ice`. The score, the clock and the
+penalties are buttons on its score bug; its workbook fills the rest.
 Only the covers load during browsing. A production downloads on confirmation.
 These entries do not participate in the type matrix or change the 60 format assignments.
 

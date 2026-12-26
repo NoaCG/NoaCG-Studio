@@ -1,0 +1,50 @@
+/* Shared by every graphic in the set (parts/assemble.mjs copies it in). */
+@font-face { font-family: 'Alumni Sans Collegiate One'; src: url("fonts/twill-cyrillic.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+D, U+20, U+A0, U+301, U+401-40C, U+40E-44F, U+451-45C, U+45E-45F, U+2116; }
+@font-face { font-family: 'Alumni Sans Collegiate One'; src: url("fonts/twill-latin-ext.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+D, U+20, U+A0, U+100-130, U+132-148, U+14A-151, U+154-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1C4-1D6, U+1D9-1DC, U+1E6-1E7, U+1EA-1EB, U+1FA-21B, U+22A-22D, U+230-233, U+237, U+259, U+2B9-2BA, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A3-20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AD, U+20B1-20B2, U+20B5, U+20B9-20BA, U+20BC-20BD, U+2113; }
+@font-face { font-family: 'Alumni Sans Collegiate One'; src: url("fonts/twill-latin.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215; }
+@font-face { font-family: 'Alumni Sans'; src: url("fonts/alumni-cyrillic-700.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+D, U+20, U+A0, U+301, U+400-45F, U+2116; }
+@font-face { font-family: 'Alumni Sans'; src: url("fonts/alumni-latin-ext-700.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+D, U+20, U+A0, U+100-130, U+134-148, U+14A-151, U+154-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1C4-1DC, U+1E6-1E7, U+1EA-1EB, U+1FA-21B, U+22A-22D, U+230-233, U+237, U+259, U+2B9-2BA, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A3-20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AD, U+20B1-20B2, U+20B5, U+20B9-20BA, U+20BC-20BD; }
+@font-face { font-family: 'Alumni Sans'; src: url("fonts/alumni-latin-700.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215; }
+@font-face { font-family: 'Alumni Sans'; src: url("fonts/alumni-cyrillic-900.woff2") format("woff2"); font-weight: 900; font-display: swap; unicode-range: U+D, U+20, U+A0, U+301, U+400-45F, U+2116; }
+@font-face { font-family: 'Alumni Sans'; src: url("fonts/alumni-latin-ext-900.woff2") format("woff2"); font-weight: 900; font-display: swap; unicode-range: U+D, U+20, U+A0, U+100-130, U+134-148, U+14A-151, U+154-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1C4-1DC, U+1E6-1E7, U+1EA-1EB, U+1FA-21B, U+22A-22D, U+230-233, U+237, U+259, U+2B9-2BA, U+2BC, U+2C7, U+2DD, U+300-301, U+303-304, U+308-309, U+323, U+1E80-1E85, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A3-20A4, U+20A6-20A7, U+20A9, U+20AB, U+20AD, U+20B1-20B2, U+20B5, U+20B9-20BA, U+20BC-20BD; }
+@font-face { font-family: 'Alumni Sans'; src: url("fonts/alumni-latin-900.woff2") format("woff2"); font-weight: 900; font-display: swap; unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215; }
+
+:root {
+  --ink: #16222d;
+  --ice: #eaf3f7;
+  --paper: #ffffff;
+  --dim: #5b7282;
+  --red: #cf2233;
+  --line: #2a5fb8;
+  --scale: 1;
+  --font-heading: 'Alumni Sans Collegiate One', 'Alumni Sans', 'Arial Narrow', sans-serif;
+  --font-body: 'Alumni Sans', 'Arial Narrow', sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+#root {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden;
+  opacity: 0; visibility: hidden;
+  font-family: var(--font-body); font-weight: 900; color: var(--ink); line-height: 1;
+}
+.holder { display: none; }
+#ice { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: var(--ice); }
+#ice svg { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+/* The padding keeps accents and descenders inside the box that clips a long line; the margin gives the room back. */
+.line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 0.2em; margin-top: -0.2em; padding-bottom: 0.2em; margin-bottom: -0.2em; }
+/* Knitted cloth in a team's colour: rows of small stitches. */
+.cloth {
+  position: relative; color: var(--t); background-color: var(--b);
+  background-image: conic-gradient(from -42deg at 50% 5.5px, rgba(0, 0, 0, 0.2) 0 20deg, transparent 20deg 64deg, rgba(0, 0, 0, 0.2) 64deg 84deg, transparent 84deg), conic-gradient(from -42deg at 50% 8.5px, rgba(255, 255, 255, 0.12) 0 20deg, transparent 20deg 64deg, rgba(255, 255, 255, 0.12) 64deg 84deg, transparent 84deg);
+  background-size: 10px 9px;
+}
+/* The bands at a jersey's hem. */
+.hem { position: absolute; left: 0; right: 0; background: linear-gradient(var(--s) 0 26%, transparent 26% 38%, var(--s) 38% 62%, transparent 62% 74%, var(--s) 74%); }
+.cuff { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, var(--s) 0 26%, transparent 26% 38%, var(--s) 38% 62%, transparent 62% 74%, var(--s) 74%); }
+/* Sewn letters: the face, and beneath it the wider piece of cloth it is sewn to. */
+.twill { position: relative; z-index: 0; display: inline-block; font-family: var(--font-heading); font-weight: 400; font-synthesis: none; text-transform: uppercase; color: var(--t); white-space: nowrap; }
+.twill::before { content: attr(data-t); position: absolute; left: 0; top: 0; z-index: -1; color: var(--o); -webkit-text-stroke: 0.09em var(--o); text-shadow: 0.02em 0.05em 0 rgba(0, 0, 0, 0.28); }
+/* A name bar sewn on, with its row of stitches. */
+.bar { position: relative; background: var(--s); color: var(--n); }
+.bar::after { content: ''; position: absolute; left: 5px; right: 5px; top: 5px; bottom: 5px; border: 2px dashed var(--n); opacity: 0.45; pointer-events: none; }
+.neutral { --b: #1d2b38; --s: #eef4f7; --t: #ffffff; --o: #0c141b; --n: #16222d; }
