@@ -43,6 +43,7 @@ import {
   speakingClockAfterUpdate,
   speakingClockRowEffect,
   speakingClocksFromHtml,
+  stoppedAtZero,
   type ClockSpec,
   type SpeakingClockPair,
 } from '../control/matchClockWire';
@@ -1216,6 +1217,14 @@ async function boot(): Promise<void> {
       const first = clockHeldBeforeRow(clock, before, onAirHere(graphic));
       if (first !== undefined && first !== before) mergedData.set(graphic, { ...mergedData.get(graphic), [clock.field]: first });
     }
+    // ONE "now" for the row: a row with no server time gives its clock stamps and its event the
+    // same instant, which is how the debate engine tells a penalty the wire has docked (#2914).
+    const rowNow = Date.now();
+    // A match clock that ran out by itself stopped the clocks that stop with it (#4535): they are
+    // held where they stood then before this row is merged, whatever it does.
+    const declared = declaredClocks.get(graphic);
+    const stopped = declared ? stoppedAtZero(row, clock, declared, mergedData.get(graphic), rowNow) : null;
+    if (stopped) applyClock(graphic, stopped);
     // `let`, because an update row's CLOCK fields are forwarded as this renderer HOLDS them
     // rather than as the row carried them — see the rewrite in the update branch below.
     let msg = row.msg;
@@ -1236,7 +1245,7 @@ async function boot(): Promise<void> {
       // every Take mid-debate re-sends "05:00" over a speech that has moved on (#2161).
       const pair = speakingClocks.get(row.graphic);
       if (pair) { keepOrigin(pair.fieldA, speakingClockAfterUpdate); keepOrigin(pair.fieldB, speakingClockAfterUpdate); }
-      for (const other of declaredClocks.get(row.graphic) ?? []) keepOrigin(other.field);
+      for (const other of declared ?? []) keepOrigin(other.field);
       mergedData.set(row.graphic, merged);
       // AND THE STAGE IS SENT WHAT WE NOW HOLD, not what the row carried. The template runs its
       // own guard against a resend, but it can only compare the value it last RECEIVED — and
@@ -1262,9 +1271,6 @@ async function boot(): Promise<void> {
       commanded.add(row.graphic);
     }
     const speaking = speakingClocks.get(row.graphic);
-    // ONE "now" for the row: a row with no server time gives its clock stamps and its event the
-    // same instant, which is how the debate engine tells a penalty the wire has docked (#2914).
-    const rowNow = Date.now();
     // A graphic carries one kind of clock or the other, never both: the match clock is read from
     // `.<prefix>-clock` and the speaking pair from `data-speaking`, and no design draws both.
     const effect = clock
@@ -1273,9 +1279,8 @@ async function boot(): Promise<void> {
     const pairEffect = speaking
       ? speakingClockRowEffect(row, speaking, mergedData.get(row.graphic), rowNow)
       : null;
-    const declared = declaredClocks.get(row.graphic);
     const press = pressBeside(row.msg, effect, declared);
-    const declaredEffect = declared ? declaredClocksEffect(row, declared, mergedData.get(row.graphic), rowNow, press) : null;
+    const declaredEffect = declared ? declaredClocksEffect(row, declared, mergedData.get(row.graphic), rowNow, press, clock) : null;
     if (declaredEffect && Object.keys(declaredEffect.before).length > 0) applyClock(row.graphic, declaredEffect.before);
     if (clock && effect?.when === 'before') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'before') applyClock(row.graphic, pairEffect.values);
