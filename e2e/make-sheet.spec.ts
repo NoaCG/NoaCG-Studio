@@ -78,14 +78,14 @@ test('one press saves the kit’s workbook and every graphic follows it, also af
   await page.getByTestId('verb-take').click();
   const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Score and clock"]');
   await page.getByRole('button', { name: 'Goal TIM' }).click();
-  await expect(air.locator('#much1')).toHaveText('1');
+  await expect(air.locator('#much2')).toHaveText('1');
   await page.getByTestId('select-cue').filter({ hasText: 'League table' }).click();
   const preview = page.frameLocator('iframe[title="Cue preview"]');
   await expect(preview.locator('.team').first()).toContainText('Timber Falls');
   await data.reload();
   await writeFile(data, 'Home Ice.xlsx', '/packs/home-ice/home-ice-sheet-empty.xlsx');
   await expect(preview.locator('.team').filter({ hasText: 'Timber Falls' })).toHaveCount(0, { timeout: 20_000 });
-  await expect(air.locator('#much1')).toHaveText('1');
+  await expect(air.locator('#much2')).toHaveText('1');
 });
 
 test('nothing is connected, and no old file lost, when anything is not right', async ({ page }) => {
