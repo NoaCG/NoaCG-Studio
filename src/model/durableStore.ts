@@ -683,7 +683,7 @@ async function takeClosing(): Promise<void> {
       for (let look = 0, more = true; more && look < 5; look++) {
         const note = closingNote(name, key);
         more = await inTransaction(target, 'readwrite', (store) => new Promise<boolean>((resolve, reject) => {
-          readList(store, key, storedKey, null, (read) => {
+          readList(store, key, storedKey, namespace === account ? mirror.get(key) ?? null : null, (read) => {
             try {
               const next = read.value === null ? null : withClosing(name, key, typeof read.value === 'string' ? JSON.parse(read.value) as unknown[] : read.value.records);
               if (next) putList(store, key, storedKey, read, new HeldList(next));
