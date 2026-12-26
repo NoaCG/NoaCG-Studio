@@ -108,6 +108,19 @@ export function mappingLines(mapping: SvgMapping): string[] {
   });
 }
 
+/** The Mapping of imported artwork, headline first; nothing when there is none to show. */
+export function describeMapping(mapping: SvgMapping | undefined): string[] {
+  if (!mapping?.boxes.length) return [];
+  return [`Mapping (${mapping.behaviour ?? `${mapping.proposed?.behaviour}, not yet complete`}):`, ...mappingLines(mapping).map((line) => `  ${line}`)];
+}
+
+/** A deployment older than --as ignores it, and would hand back its own guess as if told. */
+export function refuseIgnoredAs(req: ScaffoldRequest, mapping: SvgMapping | undefined): void {
+  if ('as' in req && req.as && mapping?.from !== 'told') {
+    throw new UsageError('This NoaCG does not know --as yet. Leave it out, or name the layers as https://noacg.studio/docs#svg-layers says.');
+  }
+}
+
 export function scaffoldRequestFrom(args: ParsedArgs): ScaffoldRequest {
   // `scaffold` takes nothing outside its flags, so a leftover word is always an unquoted value -
   // see refuseStrayArgs for what it used to cost.
@@ -171,10 +184,7 @@ export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
   const bridge = await BridgeClient.connect();
   try {
     const { template, notes, mapping } = await bridge.scaffold(req);
-    // A deployment older than --as ignores it, and would hand back its own guess as if told.
-    if ('as' in req && req.as && mapping?.from !== 'told') {
-      throw new UsageError('This NoaCG does not know --as yet. Leave it out, or name the layers as https://noacg.studio/docs#svg-layers says.');
-    }
+    refuseIgnoredAs(req, mapping);
     const zip = await bridge.exportPackage(template);
     const files = await unzipTo(zip, outDir);
     const fieldList = flagString(args, 'fields');
@@ -183,11 +193,8 @@ export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
     out.say(scaffoldedLine('type' in req ? req.type : undefined, template, outDir));
     out.say('');
     for (const n of allNotes) out.say(`- ${n}`);
-    if (mapping?.boxes.length) {
-      out.say('');
-      out.say(`Mapping (${mapping.behaviour ?? `${mapping.proposed?.behaviour}, not yet complete`}):`);
-      for (const line of mappingLines(mapping)) out.say(`  ${line}`);
-    }
+    const mapped = describeMapping(mapping);
+    if (mapped.length) out.say(['', ...mapped].join('\n'));
     out.say('');
     out.say('Files:');
     for (const f of files) out.say(`  ${f}`);

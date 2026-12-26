@@ -115,7 +115,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      drawing, change the SVG. Layer names: https://noacg.studio/docs#svg-layers.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
-   `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them.
+   `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them. A picture you
+   made yourself goes in with `noacg picture <file> <dir>`, which prints the path to use.
 2. **Design and build.** Before you touch the CSS, settle whose graphic this is. A short brief
    leaves the show unsaid: pick the one it most plausibly belongs to (what programme, over what
    pictures, for whom); do not ask. Take colour, typeface, surface and scale from that show and
@@ -127,7 +128,7 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    graphic's job and this show best: television, not a web card. Keep a convention viewers rely on,
    such as red for breaking news.
    A scaffold is a wireframe, and its grey panel, typeface and accent are placeholders to replace;
-   `noacg fonts` lists the faces.
+   `noacg fonts` lists the faces (without a terminal, the tool's `fonts` verb if it has one).
    Map the operator's actions to In, Hold and Out (see "Motion follows the show"). Edit the sources
    with your ordinary tools. Keep the contract
    (`references/contract.md`): the SPX definition with its DataFields (a list the user keeps in a
@@ -368,8 +369,9 @@ the user gives one.
   validator does not check that an `images/` file exists, so see the logo in the frames.
 - **A font** is bundled into `fonts/` with `@font-face` only when its licence allows that (an open
   licence such as the OFL most Google Fonts carry, with the licence text copied beside it). `noacg
-  fonts` lists the faces NoaCG already ships; `noacg fonts add "<family>" <dir>` does the rest for a
-  Google font (files, licence, `@font-face`) and refuses one whose licence it cannot check. A
+  fonts` lists the faces NoaCG already ships; `noacg fonts add "<family>" <dir>` (the tool's
+  `fonts` verb, with `font` and `path`, where it has one) does the rest for a Google font (files,
+  licence, `@font-face`) and refuses one whose licence it cannot check. A
   commercial font: ask the user for its files and their licence, or use a close free font and say so.
 - **Report it** in the final report, the one with the links, even when an earlier message said
   it: the colours, fonts and logo you used and where each came from (a colour the user named is
