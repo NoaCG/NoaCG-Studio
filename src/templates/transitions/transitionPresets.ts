@@ -37,6 +37,28 @@ var easeIn = '${cfg.easeIn}';   // entrance ease — arrives fast, settles smoot
 var easeOut = '${cfg.easeOut}';   // exit ease — starts naturally, leaves quickly`;
 }
 
+/**
+ * The BACKING: a plain cover behind the design's own panels that reaches past every edge of the
+ * frame. An easing that swings past its resting place, or bounces back from it, carries the
+ * panels off an edge just after the frame was first covered, and the picture would show there.
+ *
+ * `reach` is how far past each edge it is drawn, in percent of the frame, and `travel` the least
+ * a panel then moves for the backing to start and end off the frame, soft edge included. Reach
+ * must exceed the easing's swing times the travel, with a little over for the sweep's blur. The
+ * swing is 9% for Back and 12% for Elastic (`near`), and 25% for Bounce (`far`).
+ */
+export const BACKINGS = {
+  near: { part: 'transition-backing-near', reach: 18, travel: 128 },
+  far: { part: 'transition-backing-far', reach: 40, travel: 148 },
+} as const;
+
+/** How far a panel moves, in percent of its own size: the preset's own distance, or more when
+ *  this graphic carries a backing. Read off the markup, so a preset applied later agrees. */
+function travel(cfg: PresetConfig, own: number): number {
+  const backing = Object.values(BACKINGS).find((b) => cfg.parts?.includes(b.part));
+  return Math.max(own, backing?.travel ?? 0);
+}
+
 export const TRANSITION_PRESETS: AnimPreset[] = [
   {
     id: 'transition-slam' as AnimPresetId,
@@ -54,7 +76,7 @@ function buildInTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeIn } });
   tl.set('.transition', { opacity: 1 });               // reveal the (CSS-hidden) graphic
   tl.fromTo('.transition-panel',
-    { xPercent: -128 },                                // fully off the left of the frame…
+    { xPercent: -${travel(cfg, 128)} },                                // fully off the left of the frame…
     { xPercent: 0, duration: 0.42 / animSpeed, stagger: 0.055 / animSpeed }  // …to covering it
   );
   tl.fromTo('.transition-mark',
@@ -70,7 +92,7 @@ function buildOutTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeOut } });
   tl.to('.transition-mark', { scale: 0.94, opacity: 0, duration: 0.18 / animSpeed });
   tl.to('.transition-panel',
-    { xPercent: 128, duration: 0.4 / animSpeed, stagger: 0.05 / animSpeed },
+    { xPercent: ${travel(cfg, 128)}, duration: 0.4 / animSpeed, stagger: 0.05 / animSpeed },
     '-=0.1'
   );
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
@@ -96,7 +118,7 @@ function buildInTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeIn } });
   tl.set('.transition', { opacity: 1 });               // reveal the (CSS-hidden) graphic
   tl.fromTo('.transition-panel',
-    { xPercent: -112 },                                // fully off the left of the frame…
+    { xPercent: -${travel(cfg, 112)} },                                // fully off the left of the frame…
     { xPercent: 0, duration: 0.5 / animSpeed }         // …to covering it
   );
   tl.fromTo('.transition-mark',
@@ -111,7 +133,7 @@ function buildInTimeline() {
 function buildOutTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeOut } });
   tl.to('.transition-mark', { opacity: 0, duration: 0.16 / animSpeed });
-  tl.to('.transition-panel', { xPercent: 112, duration: 0.46 / animSpeed }, '-=0.12');
+  tl.to('.transition-panel', { xPercent: ${travel(cfg, 112)}, duration: 0.46 / animSpeed }, '-=0.12');
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;
@@ -135,7 +157,7 @@ function buildInTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeIn } });
   tl.set('.transition', { opacity: 1 });               // reveal the (CSS-hidden) graphic
   tl.fromTo('.transition-panel',
-    { yPercent: 108, filter: 'blur(18px)' },           // fully below the frame, soft…
+    { yPercent: ${travel(cfg, 108)}, filter: 'blur(18px)' },           // fully below the frame, soft…
     { yPercent: 0, filter: 'blur(0px)', duration: 0.56 / animSpeed, stagger: 0.05 / animSpeed }
   );
   tl.fromTo('.transition-mark',
@@ -151,7 +173,7 @@ function buildOutTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeOut } });
   tl.to('.transition-mark', { opacity: 0, scale: 0.96, duration: 0.2 / animSpeed });
   tl.to('.transition-panel',
-    { yPercent: -108, duration: 0.44 / animSpeed, stagger: 0.045 / animSpeed },
+    { yPercent: -${travel(cfg, 108)}, duration: 0.44 / animSpeed, stagger: 0.045 / animSpeed },
     '-=0.14'
   );
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again

@@ -35,9 +35,10 @@
 import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
-import { resolveEasing } from '../../model/easings';
+import { resolveEasing, type EasingId } from '../../model/easings';
 import {
   resolveOptions,
+  type AnimPresetId,
   type ResolvedOptions,
   type TemplateVariant,
   type WizardOptions,
@@ -55,7 +56,7 @@ import {
 import type { AnimData } from '../../blocks/animData';
 import { convertToDataRegion } from '../shared/standard';
 import type { PresetConfig } from '../lowerThirds/animPresets';
-import { transitionPresetById } from './transitionPresets';
+import { BACKINGS, transitionPresetById } from './transitionPresets';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
 
 /** The opaque colour under every covering surface. Near-black, because the see-through panels
@@ -89,6 +90,59 @@ export interface TransitionDesign {
    * "reuse the exact token values, don't improvise new ones per category".
    */
   tokens?: TokenOverrides;
+  /** The colour behind the design when a playful easing carries it off an edge: the colour the
+   *  design has AT its edges. The panel colour when left out. */
+  backing?: string;
+}
+
+/** The backing this motion and easing need, or null: see BACKINGS. A bloom or a spin only
+ *  uncovers the frame when it shrinks back, which is Bounce; growing past full size covers more. */
+function backingFor(presetId: AnimPresetId, easing: EasingId) {
+  const grows = presetId === 'transition-iris' || presetId === 'transition-spin';
+  if (easing === 'bounce') return { ...BACKINGS.far, grows };
+  if (!grows && (easing === 'back' || easing === 'elastic')) return { ...BACKINGS.near, grows };
+  return null;
+}
+
+/** The backing's CSS. A growing one is a disc, so that no corner shows while it turns, large
+ *  enough to cover the frame's diagonal (~115vmax) at the three quarters Bounce falls back to. */
+function backingCss(backing: NonNullable<ReturnType<typeof backingFor>>, colour: string): string {
+  const shape = backing.grows
+    ? `  left: 50%;                       /* centred on the frame… */
+  top: 50%;
+  width: 160vmax;                  /* …and still covering it when the bounce shrinks it */
+  height: 160vmax;
+  margin: -80vmax 0 0 -80vmax;
+  border-radius: 50%;              /* a disc: turning it never bares a corner */`
+    : `  inset: -${backing.reach}%;                    /* past every edge, further than the easing swings */
+  width: auto;
+  height: auto;`;
+  return `
+/* ── The backing: a plain cover behind the design. The chosen easing swings past its resting
+      place, and this is what shows at the edge then, instead of the picture. ── */
+.transition-box > .transition-backing {
+  inset: 0;                        /* moves exactly as far as the frame is large, */
+  width: auto;                     /* …whatever size the design gives its own panels */
+  height: auto;
+  margin: 0;
+  overflow: visible;               /* the cover below reaches outside it */
+  background: none;                /* the cover below is all it draws */
+}
+.transition-box > .transition-backing::before {
+  content: '';                     /* the cover itself, no text */
+  position: absolute;              /* placed around its frame-sized panel */
+${shape}
+  transform: none;                 /* level, solid and plain, whatever the design does… */
+  opacity: 1;                      /* …with the ::before of its own panels */
+  clip-path: none;
+  box-shadow: none;
+  background-size: auto;
+  ${cover(colour)}
+}
+.transition-box > .transition-backing::after {
+  display: none;                   /* and none of the design's own detail */
+}
+`;
 }
 
 export interface TransitionMeta {
@@ -128,12 +182,19 @@ export function assembleTransition(
   // A transition has one beat and no reveal sequence: cover, hold, clear.
   const settings = baseSettings(meta, o, { steps: '1' });
 
+  const backing = backingFor(o.animation.presetId, o.animation.easing);
+  const stage = '<div class="transition-box">\n';
+  const body = backing
+    ? design.html.replace(stage, `${stage}      <!-- A plain cover behind the design, for an easing that swings past the edges. -->
+      <div class="transition-panel transition-premium-panel transition-backing ${backing.part}"></div>\n`)
+    : design.html;
+
   const html = documentHtml({
     title: meta.name,
     definitionBlock: definitionScriptBlock(settings, fields),
     body: `  <!-- Transition — covers the frame so a cut can happen underneath, then clears. -->
   <div class="transition">
-${design.html}
+${body}
   </div>`,
   });
 
@@ -171,7 +232,7 @@ ${zoneCssText(o.zone, o.nudge, o.resolution)}
   position: absolute;              /* each panel states its own band */
   will-change: transform, filter;  /* the panels travel, and one preset blurs them */
 }
-
+${backing ? backingCss(backing, design.backing ?? 'var(--panel-bg)') : ''}
 /* ── The centred lockup. ── */
 .transition-mark {
   position: absolute;              /* a full-frame wrapper: scaling it pivots on the centre */
@@ -205,6 +266,7 @@ ${design.css}
     prefix: 'transition',
     lineCount: 1, // the label, and only the label
     hasAccent: false,
+    parts: backing ? [backing.part] : [],
     steps: false, // cover, hold, clear — there is nothing to reveal on Continue
     speed: o.animation.speed,
     easeIn: ease.easeIn,
