@@ -833,6 +833,21 @@ test('a match clock and a shot clock both go on through a reload of the output, 
   const both = [await match(), await shot()];
   await page.reload();
   await expect.poll(async () => [await match(), await shot()], { timeout: 30_000 }).toEqual(both);
+
+  // THE MATCH CLOCK ENDS BY ITSELF (#4535): it reached 0:00 twenty seconds ago with ten on the shot
+  // clock gone, and nobody pressed Stop. The shot clock keeps what it had then, through a goal, the
+  // match clock's Reset and a reload. scripts/clock-at-zero.test.mjs has the rest of the cases.
+  show.write({ t: 'update', data: { f5: '0:20' } }, 41_000);
+  show.write({ t: 'event', event: 'clockStart' }, 40_000);
+  show.write({ t: 'event', event: 'shotNew' }, 30_000);
+  show.write({ t: 'update', data: { ...cue, f5: '0:20', f1: '91' } });
+  await expect.poll(shot, { timeout: 20_000 }).toBe(14);
+  show.write({ t: 'event', event: 'clockReset' });
+  await expect.poll(match, { timeout: 20_000 }).toBe(600);
+  expect(await shot()).toBe(14);
+  await expect.poll(() => show.report()?.data[SHOT_FIELD], { timeout: 20_000 }).toMatch(/^0:14@(p\d+)?\/0:24\/0:24$/);
+  await page.reload();
+  await expect.poll(shot, { timeout: 30_000 }).toBe(14);
 });
 
 // THE OPERATOR'S OWN PAGE rebuilds PROGRAM from the outputs' report when it reloads, on a road of its

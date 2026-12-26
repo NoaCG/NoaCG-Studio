@@ -568,6 +568,10 @@ whose function sets the time and `Date.now()`, but does nothing when the last va
 sent was stamped, because the stamp has already done both and is exact after a reload. A clock that
 counts down rounds up (`Math.ceil`) and stops at 0.
 
+A match clock that counts down stops by itself at 0:00, and no event says so. NoaCG then holds every
+clock that names `clockStop` in `data-stop-on` at the time it had, and sends that time with the next
+press or Update. Hold yours at that instant too, or it runs on until then.
+
 **An action the operator can press in every state.** The panel greys a ⚡ button when no group's
 current state has an arrow for its event. A press that must always work (a goal, a correction)
 gets a one-state group of its own with a self-loop:

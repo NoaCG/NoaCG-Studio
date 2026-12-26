@@ -315,7 +315,7 @@ import { getTeamState, refreshTeams, subscribeTeamState } from '../../backend/te
 import type { ReplayItem } from '../../control/outputRecovery';
 import { createSendDebts, stoppedError } from '../../control/failedSends';
 import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, type LogEntry } from '../../control/eventLog';
-import { fastEventGraphics, needsServerInstant } from '../../control/matchClockWire';
+import { fastEventGraphics, needsServerInstant, needsServerInstantAtZero } from '../../control/matchClockWire';
 import { type ProgramStageHandle } from './ProgramStage';
 import PlayoutMonitors, { type PreviewCompanionFrame, type PreviewSnap } from './PlayoutMonitors';
 import type { MultiviewHandle } from './Multiview';
@@ -3882,8 +3882,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     serverInstant: (item) => {
       const { clocks, declared } = clockSpecsRef.current;
       const air = session.air.get();
-      return needsServerInstant(clocks.get(item.graphic), item.msg, air.clocks[item.graphic]) ||
-        !!declared?.get(item.graphic)?.some((clock) => needsServerInstant(clock, item.msg, air.speaking[item.graphic]?.[clock.field]));
+      const match = clocks.get(item.graphic);
+      const matchHeld = air.clocks[item.graphic];
+      return needsServerInstant(match, item.msg, matchHeld) ||
+        !!declared?.get(item.graphic)?.some((clock) => {
+          const held = air.speaking[item.graphic]?.[clock.field];
+          return needsServerInstant(clock, item.msg, held) || needsServerInstantAtZero(match, clock, item.msg, matchHeld, held);
+        });
     },
     debts: () => sendDebts.current,
     stop: sessionStop.signal,

@@ -2195,6 +2195,7 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
   type Msg = { t: string; event?: string; data?: Record<string, string> };
   const RUNS = /^\d+:\d\d@1\d{12}\/0:24\/0:24$/;
   const HELD = /^0:2\d@(p\d+)?\/0:24\/0:24$/;
+  const RUNS_ON = /^0:\d\d@1\d{12}\/0:24\/0:24$/;
   /** The last value the log has for a field, and the log's messages. */
   const last = (rows: { msg: unknown }[], field: string) => rows.map((r) => (r.msg as Msg).data?.[field]).filter((v) => v !== undefined).pop();
 
@@ -2257,6 +2258,41 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
     expect(last(relay.rows, 'f5'), 'Stop banks the time on screen, not the time typed').toMatch(/^4:5\d@(p\d+)?\/10:00\/5:00$/);
     // The box shows that time now, so the time last sent is an edit there.
     await expect(matchBox).toHaveValue(/^4:5\d$/);
+    await matchBox.fill('5:00');
+    await send.click();
+    await expect.poll(() => last(relay.rows, 'f5'), at).toBe('5:00@/10:00/5:00');
+    // THE MATCH CLOCK ENDS BY ITSELF (#4535): the shot clock stopped with it. Two Updates one after the
+    // other resend the time it had then, and so does a late Stop.
+    for (const retyped of at === 'panel' ? [false, true] : [false]) {
+      if (retyped) await ctl.locator('#live').uncheck();
+      await matchBox.fill('0:03');
+      await send.click();
+      await expect.poll(() => last(relay.rows, 'f5'), at).toBe('0:03@/10:00/0:03');
+      await button('Start clock').click();
+      await button('Shot start').click();
+      await expect.poll(() => last(relay.rows, SHOT_FIELD), at).toMatch(RUNS_ON);
+      const wire = (field: string) => last(relay.rows, field)!;
+      const zeroAt = Number(wire('f5').split('@')[1].split('/')[0]) + 3_000;
+      const shotAt = Number(wire(SHOT_FIELD).split('@')[1].split('/')[0]);
+      const left = Number(wire(SHOT_FIELD).split('@')[0].split(':')[1]) * 1000 - (zeroAt - shotAt);
+      await expect.poll(() => Date.now(), { timeout: 10_000 }).toBeGreaterThan(zeroAt + 1_500);
+      const wholes = () => relay.rows.filter((r) => Object.keys((r.msg as Msg).data ?? {}).length > 2).length;
+      const wholesBefore = wholes();
+      // With Live off, the same time typed again in the box is no new time.
+      if (retyped) {
+        const shown = await box.inputValue();
+        await box.fill('0:01');
+        await box.fill(shown);
+      }
+      await send.click();
+      await send.click();
+      await expect.poll(wholes).toBe(wholesBefore + 2);
+      const time = (value: string) => { const [, s, part] = /^0:(\d\d)@(?:p(\d+))?\//.exec(value)!; return Number(s) * 1000 - Number(part ?? 0); };
+      expect(time(wire(SHOT_FIELD)), at).toBe(left);
+      await button('Stop clock').click();
+      await expect.poll(() => wire('f5')).toBe('0:00@/10:00/0:03');
+      expect(time(wire(SHOT_FIELD)), at).toBe(left);
+    }
     await matchBox.fill('5:00');
     await send.click();
     await expect.poll(() => last(relay.rows, 'f5'), at).toBe('5:00@/10:00/5:00');
