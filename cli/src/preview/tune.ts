@@ -37,7 +37,7 @@ export interface RootVar {
  * A brace, a semicolon or `:root` inside a comment or a string is then not there to be found.
  * `script` is for JavaScript, where `//` starts a comment and a backtick a string.
  */
-function maskNonCode(text: string, script: boolean, strings: boolean): string {
+export function maskNonCode(text: string, script: boolean, strings: boolean): string {
   const out = text.split('');
   const blank = (from: number, to: number) => {
     for (let i = from; i < to; i++) if (out[i] !== '\n' && out[i] !== '\r') out[i] = ' ';
@@ -259,7 +259,7 @@ export function writeRootVar(css: string, name: string, value: string): { css: s
  * Where the value of a top-level key of `var NOACG_ANIM = { ... }` sits, or null. `value` is the
  * pattern of the value itself, one capture group, read at the key's colon.
  */
-function animKeySpan(source: string, key: string, value: string): { start: number; end: number } | null {
+export function animKeySpan(source: string, key: string, value: string): { start: number; end: number } | null {
   // Comments out of the way first: the contract tells an agent to explain the data above it, and
   // that explanation may well quote the block's own opening.
   const js = maskNonCode(source, true, false);

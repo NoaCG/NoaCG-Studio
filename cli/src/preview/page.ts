@@ -18,7 +18,9 @@
 // change, so nothing here moves a graphic from one layer to another.
 
 import { CHECKER, GROUND_PLATES } from '../screenshot.js';
-import type { TuneControl } from './tune.js';
+import type { MotionPart, Phase } from './motion.js';
+import { TUNE_LISTS, tuneRows as rowsOf, type ShowMessage, type TuneRows, type TuneRowsHost } from './tune-rows.js';
+import type { TuneState } from './tuning.js';
 
 /** One graphic on the page. */
 export interface PageGraphic {
@@ -47,11 +49,11 @@ export interface PreviewPageConfig {
 }
 
 /** The grounds a graphic is looked at over, the same ones `noacg screenshot --background` paints. */
-const GROUNDS: Array<{ id: string; label: string; css: string }> = [
-  { id: 'checker', label: 'Transparent', css: CHECKER },
-  { id: 'video', label: 'Video', css: GROUND_PLATES.video },
-  { id: 'light', label: 'Bright video', css: GROUND_PLATES.light },
-  { id: 'black', label: 'Black', css: '#000' },
+export const GROUNDS: Array<{ id: string; name: string; css: string }> = [
+  { id: 'checker', name: 'Transparent', css: CHECKER },
+  { id: 'video', name: 'Video', css: GROUND_PLATES.video },
+  { id: 'light', name: 'Bright video', css: GROUND_PLATES.light },
+  { id: 'black', name: 'Black', css: '#000' },
 ];
 
 /** What a framed package may do that a browser denies a frame from another origin by default. A
@@ -68,25 +70,15 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 
 interface ClientConfig extends PreviewPageConfig {
   grounds: Record<string, string>;
-}
-
-/** What `GET /tune` answers (./server.ts tuneState). Declared here because the page reads it. */
-export interface TuneState {
-  /** `note` says why a value has no control, when the reason is not its kind. */
-  vars: Array<{ name: string; value: string; label: string; control: TuneControl; note?: string }>;
-  speed: { value: number; min: number; max: number; step: number } | null;
-  /** Where the graphic sits: one entry per axis its root rule places it on (./tune.ts readPlacement).
-   *  The declaration is `${prop}: ${prefix}${value}${suffix}` in the rule for `selector`. */
-  place: Array<{ axis: 'x' | 'y'; prop: string; from: 'edge' | 'centre'; selector: string; value: number; prefix: string; suffix: string; min: number; max: number; step: number }>;
-  /** How many changes Undo can still step back through. */
-  undo: number;
+  lists: typeof TUNE_LISTS;
 }
 
 /**
  * Runs in the page. It is written here as a function and sent as its own source text, so it is
- * type-checked with the rest of the CLI; it therefore uses nothing from outside its own body.
+ * type-checked with the rest of the CLI; it therefore uses nothing from outside its own body, and is
+ * handed the Tune rows, which are written the same way.
  */
-function previewClient(config: ClientConfig): void {
+function previewClient(config: ClientConfig, tuneRows: (host: TuneRowsHost) => TuneRows): void {
   const byId = (id: string) => document.getElementById(id) as HTMLElement;
   const stage = byId('stage');
   const { graphics } = config;
@@ -109,7 +101,7 @@ function previewClient(config: ClientConfig): void {
 
   /** To the graphic's frame (./frame.ts): a value ahead of the file while a control is held, the
    *  size the frame is shown at, the selection to draw. */
-  const toGraphic = (at: number, message: { vars?: Record<string, string>; place?: Array<{ selector: string; prop: string; value: string }>; speed?: number; scale?: number; select?: string | null; acted?: boolean }) => {
+  const toGraphic = (at: number, message: ShowMessage & { scale?: number; select?: string | null; acted?: boolean }) => {
     // Not before the frame has said it is there: until then it holds an empty document of this
     // page's own origin, and the browser logs a refusal for every message meant for the graphic.
     if (framed.has(at)) frames[at].contentWindow?.postMessage({ noacgPreview: 1, ...message }, graphics[at].contentOrigin);
@@ -187,184 +179,92 @@ function previewClient(config: ClientConfig): void {
   for (const tab of tabs) tab.addEventListener('click', () => show(tab.dataset.tab ?? 'controls'));
   show(remember('noacg-preview-tab') ?? 'controls');
 
-  // ── Tune ──
-  const rows = byId('tune-rows');
+  // ── Tune: the rows are ./tune-rows.ts, their values and changes this server's ──
   const undo = byId('undo') as HTMLButtonElement;
-  // Writes leave one at a time and in order: a key held down on a slider is a write per step.
-  let sending = 0;
-  let line: Promise<unknown> = Promise.resolve();
-  const send = (at: number, path: string, body: unknown): Promise<boolean> => {
-    sending++;
-    const mine = line.then(async () => {
-      const res = await fetch(path + query(at), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-noacg-tune-token': config.tuneToken },
-        body: JSON.stringify(body),
-      }).catch(() => null);
-      // Refused or failed: back to what the file really holds, in the rows and in the graphic.
-      if (!res || !res.ok) behind.add(at);
-      return Boolean(res && res.ok);
-    });
-    line = mine.finally(() => {
-      sending--;
-      catchUp();
-    });
-    return mine;
+  const post = async (at: number, path: string, body: unknown): Promise<string | null> => {
+    const res = await fetch(path + query(at), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-noacg-tune-token': config.tuneToken },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+    return res && res.ok ? ((await res.json()) as { name: string }).name : null;
   };
-  /** Float noise off, and nothing a person typed: 1.125 stays 1.125. */
-  const trim = (n: number) => +n.toFixed(4);
-  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string> = {}, children: Array<Node | string> = []): HTMLElementTagNameMap[K] => {
-    const node = document.createElement(tag);
-    Object.assign(node, props);
-    node.append(...children);
-    return node;
-  };
-
-  /** A slider with the number box beside it. `live` runs while it moves, `keep` when it is let go. */
-  const numberControl = (key: string, n: { value: number; min: number; max: number; step: number }, unit: string, live: (v: number) => void, keep: (v: number) => void) => {
-    const range = el('input', { type: 'range', min: String(n.min), max: String(n.max), step: String(n.step), value: String(n.value) });
-    const box = el('input', { type: 'number', step: String(n.step), value: String(n.value) });
-    range.dataset.key = `${key}:range`;
-    box.dataset.key = `${key}:box`;
-    range.setAttribute('aria-label', key);
-    box.setAttribute('aria-label', `${key} value`);
-    range.addEventListener('input', () => {
-      box.value = String(trim(Number(range.value)));
-      live(Number(range.value));
-    });
-    range.addEventListener('change', () => keep(Number(range.value)));
-    box.addEventListener('change', () => {
-      const v = Number(box.value);
-      if (box.value === '' || !Number.isFinite(v)) return void refresh(now, true);
-      range.value = String(v);
-      live(v);
-      keep(v);
-    });
-    return el('div', { className: 'ctl' }, [range, box, el('span', { className: 'unit' }, [unit])]);
-  };
-
-  const colorControl = (at: number, name: string, c: { hex: string; alpha: number; form: 'hex' | 'rgb' }) => {
-    const swatch = el('input', { type: 'color', value: c.hex });
-    swatch.dataset.key = `${name}:color`;
-    swatch.setAttribute('aria-label', name);
-    const readout = el('span', { className: 'unit' });
-    let alpha = c.alpha;
-    // Written back in the form it came in: an opaque hex stays hex, a see-through one is rgba().
-    const value = () => {
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(swatch.value.slice(i, i + 2), 16));
-      if (alpha < 1) return `rgba(${r}, ${g}, ${b}, ${+alpha.toFixed(3)})`;
-      return c.form === 'rgb' ? `rgb(${r}, ${g}, ${b})` : swatch.value;
-    };
-    // Shown short, as a person says it: the colour and how solid it is.
-    const say = () => (readout.textContent = alpha < 1 ? `${swatch.value} ${Math.round(alpha * 100)}%` : swatch.value);
-    const live = () => {
-      say();
-      toGraphic(at, { vars: { [name]: value() } });
-    };
-    const keep = () => void send(at, '/tune', { name, value: value() });
-    swatch.addEventListener('input', live);
-    swatch.addEventListener('change', keep);
-    say();
-    const parts: Node[] = [swatch];
-    // A colour written with an alpha keeps a control for it; a plain hex has none to lose.
-    if (c.alpha < 1 || c.form === 'rgb') {
-      const opacity = el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(c.alpha), title: 'Opacity' });
-      opacity.dataset.key = `${name}:alpha`;
-      opacity.setAttribute('aria-label', `${name} opacity`);
-      opacity.addEventListener('input', () => {
-        alpha = Number(opacity.value);
-        live();
-      });
-      opacity.addEventListener('change', keep);
-      parts.push(opacity);
-    }
-    parts.push(readout);
-    return el('div', { className: 'ctl' }, parts);
-  };
-
-  const row = (label: string, name: string, control: Node) =>
-    el('div', { className: 'row' }, [el('div', { className: 'what' }, [el('span', { title: label || name }, [label || name]), ...(label && name ? [el('code', {}, [name])] : [])]), control]);
-
-  // Rows are never rebuilt under a finger or while a write is still on its way: that would drop
-  // the drag, or put a slider back a step under a key that is held down. Nor under a number box in
-  // use: the browser would write a half-typed number, and the caret would be lost. They catch up after.
-  let held = false;
-  let typing = false;
-  /** Graphics whose rows or picture may be older than their files. */
-  const behind = new Set<number>();
-  const busy = () => held || sending > 0;
-  const catchUp = () => {
-    if (!behind.size || typing || busy()) return;
-    const late = [...behind];
-    behind.clear();
-    for (const at of late) void refresh(at, true);
-  };
-  const lift = () => {
-    held = false;
-    catchUp();
-  };
-  rows.addEventListener('pointerdown', () => (held = true));
-  window.addEventListener('pointerup', lift);
-  window.addEventListener('pointercancel', lift);
-  // From the box taking the focus until its value is sent (`change`, after the box's own handler)
-  // or it is left. Another window coming to the front also says `focusout`, with the box still active.
-  const typed = () => {
-    typing = false;
-    catchUp();
-  };
-  rows.addEventListener('focusin', (event) => (typing = (event.target as HTMLInputElement).type === 'number'));
-  rows.addEventListener('input', (event) => (typing = (event.target as HTMLInputElement).type === 'number'));
-  rows.addEventListener('change', typed);
-  rows.addEventListener('focusout', (event) => {
-    if (event.target !== document.activeElement) typed();
-  });
-
-  /** A position row says which way its number moves the graphic. */
-  const PLACE_LABEL: Record<string, string> = { left: 'From the left edge', right: 'From the right edge', top: 'From the top edge', bottom: 'From the bottom edge', x: 'Right of centre', y: 'Below the middle' };
-  const render = (at: number, state: TuneState) => {
-    const focused = (document.activeElement as HTMLElement | null)?.dataset?.key;
-    // Where the graphic sits comes first: the change a person reaches for most.
-    const made: Node[] = state.place.map((p) => {
-      const move = (n: number) => [{ selector: p.selector, prop: p.prop, value: `${p.prefix}${trim(n)}${p.suffix}` }];
-      return row(PLACE_LABEL[p.from === 'centre' ? p.axis : p.prop] ?? p.prop, p.prop, numberControl(`@${p.axis}`, p, 'px', (n) => toGraphic(at, { place: move(n) }), (n) => void send(at, '/tune', { axis: p.axis, value: trim(n) })));
-    });
-    made.push(...state.vars.map((v) => {
-      const name = `--${v.name}`;
-      const label = v.label ? v.label[0].toUpperCase() + v.label.slice(1) : '';
-      if (v.control.kind === 'color') return row(label, name, colorControl(at, v.name, v.control));
-      if (v.control.kind === 'number') {
-        const unit = v.control.unit;
-        const text = (n: number) => `${trim(n)}${unit}`;
-        return row(label, name, numberControl(v.name, v.control, unit, (n) => toGraphic(at, { vars: { [v.name]: text(n) } }), (n) => void send(at, '/tune', { name: v.name, value: text(n) })));
-      }
-      // Anything else is the agent's to change: shown, so the person can name it.
-      return row(label, name, el('div', { className: 'ctl text', title: v.note ?? '' }, [v.value]));
-    }));
-    if (state.speed) made.push(row('Motion speed', '', numberControl('@speed', state.speed, '×', (n) => toGraphic(at, { speed: n }), (n) => void send(at, '/tune', { speed: n }))));
-    if (made.length === 0) made.push(el('p', { className: 'empty' }, ['No style values in css/template.css yet.']));
-    rows.replaceChildren(...made);
-    const again = focused ? rows.querySelector<HTMLInputElement>(`[data-key="${focused}"]`) : null;
-    again?.focus();
-    // Selected, so what is typed next replaces the number instead of joining it.
-    if (again?.type === 'number') again.select();
-  };
-
-  /** Read the values again. `push` also sends them to the graphic: after a change made elsewhere
-   *  that did not reload it (another window's slider, an undo). */
-  const refresh = async (at: number, push: boolean) => {
-    if (busy()) return void behind.add(at);
+  const readTune = async (at: number): Promise<(TuneState & { undo: number }) | null> => {
     const res = await fetch(`/tune${query(at)}`).catch(() => null);
-    if (!res || !res.ok) return;
-    const state = (await res.json()) as TuneState;
-    if (busy()) return void behind.add(at);
-    if (at === now) undo.disabled = state.undo === 0;
-    if (push) toGraphic(at, { vars: Object.fromEntries(state.vars.filter((v) => v.control.kind !== 'text').map((v) => [v.name, v.value])), place: state.place.map((p) => ({ selector: p.selector, prop: p.prop, value: `${p.prefix}${p.value}${p.suffix}` })), ...(state.speed ? { speed: state.speed.value } : {}) });
-    if (at !== now) return;
-    if (typing) return void behind.add(at);
-    render(at, state);
+    return res && res.ok ? ((await res.json()) as TuneState & { undo: number }) : null;
   };
-  undo.addEventListener('click', () => void send(now, '/tune/undo', {}));
-  void refresh(now, false);
+  /** What each graphic says it is made of; without it no animation is offered. */
+  const pieces = new Map<number, MotionPart[]>();
+
+  // A picked animation is played at once. The graphic loads again first (the server says so), and
+  // the panel puts it back on air; then an In is pressed, and an Out is pressed and followed by
+  // an In, so the graphic is there for the next pick.
+  const replays = new Map<number, Phase>();
+  const steps: number[] = [];
+  const later = (ms: number, work: () => void) => steps.push(window.setTimeout(work, ms));
+  const cancelReplay = () => steps.splice(0).forEach((timer) => clearTimeout(timer));
+  const replaySoon = (at: number, phase: Phase) => {
+    cancelReplay();
+    replays.set(at, phase);
+    // An entrance starts from nothing: the graphic is not shown standing there first.
+    part('canvas', at).classList.toggle('entering', phase === 'in');
+    later(4000, () => part('canvas', at).classList.remove('entering'));
+  };
+  const replay = (at: number) => {
+    const phase = replays.get(at);
+    if (!phase) return;
+    replays.delete(at);
+    cancelReplay();
+    const seconds = async (half: Phase) => {
+      return (await readTune(at))?.motion[half]?.seconds ?? 1;
+    };
+    const press = (what: string) => toPanel(at, { press: what });
+    if (phase === 'in') {
+      return later(250, () => {
+        press('play');
+        // After the frame in which the entrance takes its first pose.
+        later(60, () => part('canvas', at).classList.remove('entering'));
+      });
+    }
+    part('canvas', at).classList.remove('entering');
+    void Promise.all([seconds('in'), seconds('out')]).then(([enter, leave]) => {
+      const go = (wait: number) =>
+        later(wait, () => {
+          press('stop');
+          later(leave * 1000 + 700, () => press('play'));
+        });
+      if (onAir.get(at)) return go(500);
+      later(250, () => press('play'));
+      go(enter * 1000 + 900);
+    });
+  };
+  /** Whether each graphic is on air, as it last said. */
+  const onAir = new Map<number, boolean | null>();
+
+  const tune = tuneRows({
+    rows: byId('tune-rows'),
+    lists: config.lists,
+    async read(at) {
+      const state = await readTune(at);
+      if (state && at === now) undo.disabled = state.undo === 0;
+      return state;
+    },
+    keep: async (body, at) => (await post(at, '/tune', body)) !== null,
+    show: (message, at) => toGraphic(at, message),
+    parts: (at) => pieces.get(at) ?? [],
+    replay: (phase, at) => replaySoon(at, phase),
+  });
+  undo.addEventListener('click', () => {
+    const at = now;
+    void tune.inTurn(async () => {
+      const name = await post(at, '/tune/undo', {});
+      const phase = /^(in|out) animation$/.exec(name ?? '')?.[1];
+      if (phase) replaySoon(at, phase as Phase);
+      return name !== null;
+    }, at);
+  });
+  tune.pick(now);
+  void tune.refresh(false);
 
   // ── Play beside the values, so a changed one is seen in motion without leaving Tune ──
   // The page presses the panel's own button (./frame.ts panelClient): the panel then remembers
@@ -382,7 +282,10 @@ function previewClient(config: ClientConfig): void {
   const showPresses = () => {
     for (const button of presses) button.disabled = !playable.has(now);
   };
-  for (const button of presses) button.addEventListener('click', () => toPanel(now, { press: button.dataset.press }));
+  for (const button of presses) button.addEventListener('click', () => {
+    cancelReplay();
+    toPanel(now, { press: button.dataset.press });
+  });
 
   // ── What the person clicked in the graphic, and what the graphic shows ──
   // The frame says; this page shows the selection by name and passes all of it to the server,
@@ -409,7 +312,7 @@ function previewClient(config: ClientConfig): void {
   window.addEventListener('message', (event) => {
     const at = frames.findIndex((frame) => frame.contentWindow === event.source);
     if (at < 0 || event.origin !== graphics[at].contentOrigin) return;
-    const message = event.data as { noacgPreview?: number; ready?: boolean; acted?: boolean; clicked?: boolean; next?: boolean; seen?: { selected: { selector: string; tag: string; text: string; field: { title: string } | null } | null } } | null;
+    const message = event.data as { noacgPreview?: number; ready?: boolean; acted?: boolean; clicked?: boolean; next?: boolean; parts?: MotionPart[]; seen?: { live: { onAir: boolean | null }; selected: { selector: string; tag: string; text: string; field: { title: string } | null } | null } } | null;
     if (!message || message.noacgPreview !== 1) return;
     // A graphic that just loaded: hand it the size it is shown at and the selection to draw.
     if (message.ready) {
@@ -420,7 +323,14 @@ function previewClient(config: ClientConfig): void {
       nexts[at] = message.next;
       toPanel(at, { next: message.next });
     }
+    if (message.parts) {
+      const first = !pieces.has(at);
+      pieces.set(at, message.parts);
+      if (first) void tune.refresh(false, at);
+    }
     if (message.seen) {
+      onAir.set(at, message.seen.live.onAir);
+      replay(at);
       // `acted`: the person clicked in this graphic, or the selected element is gone from it.
       const acted = message.acted === true;
       const said = message.seen.selected;
@@ -454,9 +364,9 @@ function previewClient(config: ClientConfig): void {
   const pick = (at: number) => {
     if (at === now) return;
     now = at;
-    rows.replaceChildren();
+    tune.pick(at);
     mark();
-    void refresh(at, false);
+    void tune.refresh(false);
   };
   for (const button of picks) button.addEventListener('click', () => pick(Number(button.dataset.pick)));
   mark();
@@ -537,7 +447,7 @@ function previewClient(config: ClientConfig): void {
     if (change.graphic) reload(frames[at]);
     if (change.panel) reload(panel);
     // An edit may have added, removed or changed a value; a tuned one is already in the file.
-    if (change.graphic || change.tuned) void refresh(at, change.tuned);
+    if (change.graphic || change.tuned) void tune.refresh(change.tuned, at);
   };
   events.addEventListener('order', (message) => {
     order = JSON.parse(String((message as MessageEvent).data)) as number[];
@@ -554,7 +464,7 @@ function previewClient(config: ClientConfig): void {
 export function previewPage(config: PreviewPageConfig): string {
   const { graphics } = config;
   const several = graphics.length > 1;
-  const client: ClientConfig = { ...config, grounds: Object.fromEntries(GROUNDS.map((g) => [g.id, g.css])) };
+  const client: ClientConfig = { ...config, grounds: Object.fromEntries(GROUNDS.map((g) => [g.id, g.css])), lists: TUNE_LISTS };
   const data = JSON.stringify(client).replace(/</g, '\\u003c');
   const title = several ? `${graphics.length} graphics` : escapeHtml(graphics[0].name);
   /** An element's name in the page: plain for the first graphic, with its number for the others. */
@@ -606,7 +516,7 @@ export function previewPage(config: PreviewPageConfig): string {
   .grounds button[data-ground="checker"] span { background-size: 11px 11px !important; }
   .grounds button:hover { border-color: var(--dim); }
   .grounds button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   /* Narrow (a side pane): the graphic on top at the height its shape needs, the rest under it. */
   #look { flex: none; display: flex; flex-direction: column; }
@@ -615,6 +525,7 @@ export function previewPage(config: PreviewPageConfig): string {
   .holder { position: absolute; outline: 1px solid var(--line); }
   .holder.now { outline-color: var(--accent); }
   .canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .canvas.entering iframe { visibility: hidden; }
   .ground, .canvas iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .caption { position: absolute; left: 0; right: 0; top: calc(100% + 4px); font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .holder.now .caption { color: var(--text); }
@@ -649,6 +560,9 @@ export function previewPage(config: PreviewPageConfig): string {
   .ctl input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--accent); }
   .ctl input[type="number"] { flex: none; width: 68px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--deep); color: var(--text); font: 13px ui-monospace, Consolas, monospace; }
   .ctl input[type="color"] { flex: none; width: 36px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+  .ctl select { flex: 1 1 0; min-width: 0; height: 30px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+  .ctl select:hover { border-color: var(--dim); }
+  .more { margin: 0; padding: 8px 0 12px; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--raised); }
   .unit { flex: none; min-width: 18px; font: 12px ui-monospace, Consolas, monospace; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ctl.text { font: 12px ui-monospace, Consolas, monospace; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
   .empty { margin: auto; padding: 24px; color: var(--dim); text-align: center; }
@@ -684,7 +598,7 @@ export function previewPage(config: PreviewPageConfig): string {
       <button type="button" id="selected" title="Clear the selection" hidden>Selected: <b id="selected-name"></b> <span aria-hidden="true">×</span></button>
     </div>
     <div class="grounds" role="group" aria-label="Background">
-      ${GROUNDS.map((g) => `<button type="button" data-ground="${g.id}" aria-pressed="false"><span></span>${g.label}</button>`).join('\n      ')}
+      ${GROUNDS.map((g) => `<button type="button" data-ground="${g.id}" aria-pressed="false"><span></span>${g.name}</button>`).join('\n      ')}
     </div>
   </div>
   </div>
@@ -705,7 +619,7 @@ export function previewPage(config: PreviewPageConfig): string {
   </aside>
 </div>
 <div id="lost" role="status" hidden>Preview stopped. Run <code>noacg preview</code> again.</div>
-<script>(${previewClient.toString()})(${data});</script>
+<script>(${previewClient.toString()})(${data}, ${rowsOf.toString()});</script>
 </body>
 </html>
 `;

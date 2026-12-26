@@ -8,7 +8,8 @@
 //     (the file is written when the control is let go);
 //   - a click selects the element under it, drawn with an outline, so the person can say
 //     "make this bolder" and the agent can read what "this" is (`noacg preview status`);
-//   - what the graphic shows is reported: the selection, each field's value, on air or not.
+//   - what the graphic shows is reported: the selection, each field's value, on air or not, and
+//     the pieces an In or Out animation can move (./motion.ts).
 //
 // It reads the graphic and never changes it: the outline is two boxes of its own laid over the
 // page, and no function of the graphic is wrapped or replaced.
@@ -49,7 +50,7 @@ export interface Seen {
 /** Runs in the graphic's frame. Sent as its own source text, so it uses nothing from outside. */
 function frameClient(pageOrigin: string): void {
   interface Runtime {
-    NOACG_ANIM?: { speed?: number };
+    NOACG_ANIM?: { speed?: number; root?: string; steps?: Array<{ layers?: Record<string, unknown> }> };
     next?: unknown;
     SPXGCTemplateDefinition?: { steps?: string | number; DataFields?: Array<{ field?: string; title?: string }> };
     noacgMachineState?: () => { groups?: Record<string, string> };
@@ -166,6 +167,62 @@ function frameClient(pageOrigin: string): void {
     return (main.transitions ?? []).some((t) => t.trigger === 'operator' && (t.event === 'next' || (t.from === path[0] && t.to === path[1])));
   };
 
+  // ── The pieces an In or Out animation moves (./motion.ts MotionPart) ──
+  interface Part { selector: string; unit: boolean; text: number; opacity: number; move: boolean; clip: boolean; blur: boolean }
+  const pieces = new Map<string, Part>();
+  const findPieces = () => {
+    const all = (selector: string): Element[] => {
+      try {
+        return Array.from(document.querySelectorAll(selector));
+      } catch {
+        return []; // Not a selector this page can read.
+      }
+    };
+    const rootSelector = runtime.NOACG_ANIM?.root ?? '';
+    const top = rootSelector ? all(rootSelector)[0] : undefined;
+    const steps = runtime.NOACG_ANIM?.steps ?? [];
+    if (!top || !steps.length) return;
+    const drawn = (el: Element) => !/^(script|style|template|link|meta|noscript|textarea|input|select)$/i.test(el.tagName) && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const covered = new Set<Element>();
+    /** `named`: the data moves it, so it is told of even while it is not drawn (a part shown only
+     *  in overtime). Then it is known by its opacity alone: it can fade, and holds nothing else back. */
+    const add = (selector: string, elements: Element[], named = false) => {
+      const seen = elements.every(drawn);
+      if (!elements.length || (!seen && !named) || !elements.every((el) => el !== top && top.contains(el)) || elements.some((el) => covered.has(el))) return;
+      elements.forEach((el) => covered.add(el));
+      const free = (test: (style: CSSStyleDeclaration, el: Element) => boolean) => elements.every((el) => test(getComputedStyle(el), el));
+      const none = (value: string | undefined) => !value || value === 'none';
+      pieces.set(selector, {
+        selector,
+        unit: seen && elements.every((el) => el.parentElement === top),
+        text: 0,
+        opacity: Math.min(...elements.map((el) => Number(getComputedStyle(el).opacity))),
+        // A transform of the stylesheet's own would be lost under a move, and an inline box has none.
+        move: seen && free((s) => none(s.transform) && none(s.translate) && none(s.scale) && none(s.rotate) && s.display !== 'inline'),
+        clip: seen && free((s, el) => none(s.clipPath) && s.display !== 'inline' && !(el instanceof SVGElement && el.ownerSVGElement)),
+        blur: seen && free((s) => none(s.filter)),
+      });
+    };
+    // Named as the graphic's own data names them, then the pieces and texts it does not name.
+    for (const step of [steps[0], steps[steps.length - 1]]) for (const selector of Object.keys(step.layers ?? {})) if (!pieces.has(selector)) add(selector, all(selector), true);
+    Array.from(top.children).forEach((el, i) => {
+      const only = [...(el.id ? [`#${CSS.escape(el.id)}`] : []), ...Array.from(el.classList).map((c) => `.${CSS.escape(c)}`)].find((s) => all(s).length === 1);
+      add(only ?? `${rootSelector} > :nth-child(${i + 1})`, [el]);
+    });
+    for (const id of Object.keys(fieldTitles())) add(`#${CSS.escape(id)}`, all(`#${CSS.escape(id)}`));
+  };
+  // Read once, as the page stands before anything has played: later the motion's own inline
+  // styles are in the way. An edit loads the page again.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', findPieces);
+  else findPieces();
+  const motionParts = (): Part[] => {
+    const titles = fieldTitles();
+    return [...pieces.values()].map((p) => {
+      const id = /^#([\w-]+)$/.exec(p.selector)?.[1];
+      return id && titles[id] !== undefined ? { ...p, text: (document.getElementById(id)?.textContent ?? '').trim().length } : p;
+    });
+  };
+
   // ── Telling the page: at once on a click, and whenever what is shown changes ──
   // Nothing is said until the page has answered the first hello: it holds the selection made
   // before this reload, and saying "nothing selected" first would lose it.
@@ -185,7 +242,7 @@ function frameClient(pageOrigin: string): void {
     const key = JSON.stringify(seen);
     if (key === last && !acted) return;
     last = key;
-    toPage({ seen, acted, clicked, next: hasNext() });
+    toPage({ seen, acted, clicked, next: hasNext(), parts: motionParts() });
     acted = false;
   };
 
