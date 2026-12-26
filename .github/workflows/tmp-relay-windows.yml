@@ -1,0 +1,21 @@
+name: Relay port check on Windows (temporary)
+on:
+  push:
+    branches: ['claude/relay-windows-check-*']
+permissions:
+  contents: read
+jobs:
+  relay:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        run: node .github/tmp-relay/r.mjs powershell 29300 80
+      - name: PowerShell 7
+        run: node .github/tmp-relay/r.mjs pwsh 29400 80
