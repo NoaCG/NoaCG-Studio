@@ -15,6 +15,7 @@ import { framingTransform, frameGraphic, type GraphicBox } from '../../preview/f
 import { postPreviewCmd, PREVIEW_BOX_TYPE } from '../../preview/previewProtocol';
 import { PLACES_TYPE, probeWords, withPlaces, type PlacesAnswer, type PlacesAsk, type ValueCell, type ValuePlace } from '../../preview/valuePlaces';
 import { FieldControl } from '../fields/FieldControl';
+import { updatesFromBox } from '../playoutKeys';
 import { holdFocus } from '../fields/typingFocus';
 import { useListRows } from '../fields/useListRows';
 
@@ -265,9 +266,10 @@ export default function PictureEditor({ template, fields, values, onUpdate }: {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'Escape') e.currentTarget.blur();
     if (e.key !== 'Enter') return;
+    const update = updatesFromBox(e.nativeEvent);
     e.preventDefault();
-    if (e.repeat) return;
-    if (e.ctrlKey || e.metaKey) return onUpdate?.();
+    if (update) onUpdate?.();
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const [row, col] = (e.currentTarget.dataset.cell ?? '').split('-').map(Number);
     const below = e.currentTarget.parentElement?.querySelector<HTMLInputElement>(`[data-cell="${row + (e.shiftKey ? -1 : 1)}-${col}"]`);
     below?.focus();
