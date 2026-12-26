@@ -194,7 +194,11 @@ export function sceneReadyViews(input: {
       const graphics = carried.get(scene.id);
       if (!graphics) return [];
       const marks = graphics.map((g) => airMark(input.air, g));
-      const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark && !h.mates?.some((m) => input.air.liveCue[m.graphic] && airMark(input.air, m.graphic) !== m.mark)).map((h) => h.graphic));
+      // A Take since then of another graphic of this scene, on the held one's layer, is the newer word
+      // there. One of another scene, or of none, is on layers of its own and settles nothing here.
+      const rival = (graphic: string) => graphics.includes(graphic) && !scene.onDemand?.includes(graphic);
+      const overtaken = (h: HeldJoin) => !!h.mates?.some((m) => rival(m.graphic) && input.air.liveCue[m.graphic] && airMark(input.air, m.graphic) !== m.mark);
+      const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark && !overtaken(h)).map((h) => h.graphic));
       const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake, input.layerOf);
       // One cue in several scenes (D7): a step of its graphic changes every scene whose link carries
       // it. The list names them, and any of them on Program, or unknown, asks for the confirm.

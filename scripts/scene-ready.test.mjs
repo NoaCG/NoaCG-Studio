@@ -232,3 +232,15 @@ test('two joins one publish put on one layer, both held: one Ready settles the s
   assert.deepEqual(steps(up, one), ['take B']);
   assert.deepEqual(steps({ liveCue: { A: 'a' }, tookAt: { A: 5 } }, one), [], 'A taken by hand since');
 });
+
+test('a Take on the same layer number in another OBS scene leaves a held join owed (#4554)', async () => {
+  const { sceneReadyViews } = await import('../src/control/sceneReady.ts');
+  const scenes = [{ id: 'desk', graphics: ['B', 'D'], onDemand: ['D'] }, { id: 'wide', graphics: ['C'] }];
+  const up = { liveCue: { B: 'b' }, tookAt: { B: 1 } };
+  const held = [{ scene: 'desk', graphic: 'B', mark: airMark(up, 'B'), mates: ['C', 'D', 'E'].map((graphic) => ({ graphic, mark: airMark(up, graphic) })) }];
+  const steps = (air) => sceneReadyViews({ scenes, published: scenes, productionPublished: true, positions: new Map(), air, held, layerOf: () => 5 }).get('desk').steps.map((s) => `${s.action} ${s.graphic}`);
+  assert.deepEqual(steps(up), ['take B']);
+  assert.deepEqual(steps({ liveCue: { B: 'b', C: 'c' }, tookAt: { B: 1, C: 2 } }), ['take B'], 'C is in scene wide');
+  assert.deepEqual(steps({ liveCue: { B: 'b', E: 'e' }, tookAt: { B: 1, E: 2 } }), ['take B'], 'E is in no scene');
+  assert.ok(steps({ liveCue: { B: 'b', D: 'd' }, tookAt: { B: 1, D: 2 } }).includes('take B'), 'D is on demand');
+});
