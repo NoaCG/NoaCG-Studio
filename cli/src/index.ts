@@ -27,6 +27,7 @@ import { runPreview } from './commands/preview.js';
 import { runRecord } from './commands/record.js';
 import { runPack } from './commands/pack.js';
 import { runDocs } from './commands/docs.js';
+import { runSkill } from './commands/skill.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
@@ -148,6 +149,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  "duration", or a Duration column, is its seconds on air, then Out.
   docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|values|design-notes]
   docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
+  skill install antigravity      Give the skill to every Antigravity session on this computer. Run it again
+                                 after an update. In Claude Code and Codex the noacg plugin brings it.
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.
@@ -236,6 +239,7 @@ const COMMANDS: Record<string, Command> = {
   record: runRecord,
   pack: runPack,
   docs: runDocs,
+  skill: runSkill,
   // Loaded only when asked for: the MCP SDK and its schema library cost every other command a
   // startup, and the terminal verbs never need them.
   mcp: async (args, out) => (await import('./mcp.js')).runMcp(args, out),

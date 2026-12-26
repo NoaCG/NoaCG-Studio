@@ -21,6 +21,9 @@ internal names.
 - **`noacg pack` writes a show for SPX.** `noacg pack ./strap ./clock --name "Evening" --rundown cues.json --for spx
   --out evening.zip` makes what the website's SPX export makes: the graphics, and an SPX project with the rundown
   ready to play. The README in it says where its two folders go.
+- **Antigravity gets the skill with one command.** `npx -y @noacg/cli@latest skill install antigravity` puts it where
+  every Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
+  `noacg doctor` says when that copy is older than the tool.
 - **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
 
 ## 0.20.0 - 2026-12-26
