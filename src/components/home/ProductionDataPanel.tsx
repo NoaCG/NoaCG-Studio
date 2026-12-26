@@ -32,6 +32,7 @@ import { loadGraphics } from '../../model/library';
 import { ownReaderHolds, subscribeOwnReaderHolds } from '../../model/ownReaderHolds';
 import { stripLiveData } from '../../control/liveData';
 import { nameList } from './CueRundown';
+import { AnotherSheet } from './AnotherSheet';
 import { FillMore, fillsByName } from './FillMore';
 import { useDeferredEdits } from './useDeferredEdits';
 import { isApiPath } from '../../control/anotherSystem';
@@ -561,6 +562,7 @@ function OverviewSource({ show, setShows, source, store, onAir, pool, leaves, ro
             : 'No graphic follows it'}
         </span>
       </p>
+      {source.kind === 'sheet' && !source.inbox && !source.paused && graphics.length > 0 && <AnotherSheet show={show} setShows={setShows} source={source} store={store} onAir={onAir} />}
       {fillsByName(source) && <FillMore show={show} setShows={setShows} source={source} store={store} onAir={onAir} />}
       {leaves.length > 0 && (
         <details open={leaves.length <= VALUES_OPEN} data-testid="data-source-values">
