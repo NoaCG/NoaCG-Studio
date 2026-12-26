@@ -120,7 +120,7 @@ test('without the internet nothing is said against a graphic, and it is checked 
   const { validate } = make();
   await open({ againAfter: 40, validate: async (folder) => (away ? { ok: false, away, output: 'No NoaCG bridge at https://noacg.studio/bridge' } : validate(folder)) });
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
-  await wait(300);
+  await until(async () => Boolean((await bench.view()).notice));
   assert.match((await bench.view()).notice, /cannot be reached, so this graphic is not checked yet/);
   assert.deepEqual((await bench.projects.list())[0].unchecked, ['strap']);
   away = false;
