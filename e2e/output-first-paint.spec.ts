@@ -162,11 +162,13 @@ async function painted(page: Page, shot: Buffer): Promise<{ covered: number; max
   }, shot.toString('base64'));
 }
 
-/** What a graphic last answered about its motion (stage.motion): the same twice means it stood still. */
+/** What a graphic answers about its motion (stage.motion): the same twice means it stood still. */
 async function motionOf(page: Page, graphic: string): Promise<number> {
-  return page.evaluate((key) => {
-    const stage = (window as unknown as { __stage: { requestState(g: string): void; motion: Map<string, number> } }).__stage;
+  return page.evaluate(async (key) => {
+    const stage = (window as unknown as { __stage: { requestState(g: string): void; motion: Map<string, number>; replies: Map<string, number> } }).__stage;
+    const before = stage.replies.get(key) ?? 0;
     stage.requestState(key);
+    while ((stage.replies.get(key) ?? 0) === before) await new Promise((r) => setTimeout(r, 5));
     return stage.motion.get(key) ?? -1;
   }, graphic);
 }
@@ -376,7 +378,7 @@ test.describe('the /output shell on load', () => {
       readings.push(await motionOf(page, 'steps'));
       await page.waitForTimeout(100);
     }
-    expect(new Set(readings.slice(1)).size, readings.join(', ')).toBe(8);
+    expect(new Set(readings).size, readings.join(', ')).toBe(9);
   });
 
   test('a frame hidden by its own flag runs what it holds out of sight, whatever the stage does, and shows when it clears', async ({ page }) => {
