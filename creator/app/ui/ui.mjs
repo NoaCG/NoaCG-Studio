@@ -148,8 +148,9 @@ const notRun = (how) => `Not checked yet, because ${NOT_RUN[how] ?? NOT_RUN.stud
 const LOOKED = [
   ['after', 'Looked at the result', false],
   ['unsure', 'Looked at a picture, maybe not of its last change', false],
-  ['before', 'Did not look again after its last change', true],
-  ['never', 'Did not look at the result', true],
+  // Creator knows only what the agent's program reports.
+  ['before', 'No sign that it looked again after its last change', 'ask'],
+  ['never', 'No sign that it looked at the result', 'ask'],
 ];
 
 /** Whether what a message changed was undone. What is older than the oldest step cannot be. */
@@ -300,17 +301,20 @@ function standing() {
     : waits ? ['ask', notRun(waits)]
       : those.includes('owed') ? ['', 'Still to check']
         : null;
-  if (!last || last.type === 'person') return checked ?? [];
+  const passed = those.every((how) => how === 'passed');
+  // Without a message about it, as after an edit by hand of a template, there is still a word when the check passed.
+  const alone = checked ?? (passed ? ['good', 'Checked, no problem found'] : []);
+  if (!last || last.type === 'person') return alone;
   // What counts is the last message that changed the graphic on the picture. One that was undone does not.
   const ends = entries.filter((one) => one.type === 'done' && !undone(one)).reverse();
-  if (!ends.length) return checked ?? [];
+  if (!ends.length) return alone;
   const [newest] = ends;
   // The chat tells that this message came to nothing.
   if (newest.end !== 'end_turn' && !newest.changed?.length && newest === last) return [];
   const about = ends.find(({ changed = [] }) => (together ? changed.length : changed.includes(shown))) ?? ends.find(({ end }) => end === 'end_turn');
-  if (!about) return checked ?? [];
+  if (!about) return alone;
   if (about.end !== 'end_turn' && about.changed?.length) return ['bad', `Not finished. ${about.end === 'stopped' ? 'It was stopped' : `${agentName(about.agent)} stopped before the end`}`];
-  return checked ?? (those.every((how) => how === 'passed') ? ['good', 'Done'] : ['', 'Not checked']);
+  return checked ?? (passed ? ['good', 'Done'] : ['', 'Not checked']);
 }
 function doingNow() {
   const { state, quiet, doing } = view;

@@ -31,16 +31,34 @@ function texts(value, depth = 9) {
   return value && typeof value === 'object' && depth ? Object.values(value).flatMap((part) => texts(part, depth - 1)) : [];
 }
 
-/** The pictures that a shell writes with the noacg command: where, and of which graphic. */
-function shotsInShell(command) {
-  return command.split(/&&|\|\||[;|\r\n]/).flatMap((part) => {
+/** What a shell was told to run. Codex names the shell and puts the command in quotes behind it. */
+function insideShell(command) {
+  const [, program, told] = /^\s*("[^"]+"|'[^']+'|\S+)(?:\s+[-/][\w-]+)*?\s+(?:-[a-z]*c|-command|\/c)\s+([\s\S]+)$/i.exec(command) ?? [];
+  if (!program || !/(^|[\\/])(bash|sh|zsh|dash|powershell|pwsh|cmd)(\.exe)?$/i.test(program.replace(/^["']|["']$/g, ''))) return command;
+  const text = told.trim();
+  if (/^'[\s\S]*'$/.test(text)) return text.slice(1, -1).replace(/'(?:\\'|"'")'/g, "'");
+  return /^"[\s\S]*"$/.test(text) ? text.slice(1, -1).replace(/\\(["\\$`])/g, '$1') : text;
+}
+
+/** The pictures that a shell writes with the noacg command: where, and of which graphic.
+ *  @param {string} from the folder where the command runs */
+function shotsInShell(command, from) {
+  let here = from;
+  // An absolute one stays as it was written: there are more ways to write it.
+  const at = (place) => (path.isAbsolute(place) ? place : path.resolve(here, place));
+  return insideShell(command).split(/&&|\|\||[;|\r\n]/).flatMap((part) => {
     const words = [...part.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(([, a, b, c]) => a ?? b ?? c);
-    const at = words.findIndex((word) => word === 'validate' || word === 'screenshot');
-    if (at < 1 || !/(^|[\\/])(noacg(\.cmd)?|cli(@\S+)?)$/i.test(words.slice(0, at).findLast((word) => !word.startsWith('-')) ?? '')) return [];
-    const rest = words.slice(at + 1);
+    if (/^(cd|chdir|set-location|push-location|pushd)$/i.test(words[0] ?? '')) {
+      const to = words.slice(1).find((word) => !/^(-\w+|\/d)$/i.test(word));
+      if (to) here = path.resolve(here, to);
+      return [];
+    }
+    const verb = words.findIndex((word) => word === 'validate' || word === 'screenshot');
+    if (verb < 1 || !/(^|[\\/])(noacg(\.cmd|\.ps1)?|cli(@\S+)?)$/i.test(words.slice(0, verb).findLast((word) => !word.startsWith('-')) ?? '')) return [];
+    const rest = words.slice(verb + 1);
     const into = rest.flatMap((word, i) => (PICTURE_OUT.test(word) && rest[i + 1] ? [rest[i + 1]] : []));
     const of = rest.find((word, i) => !word.startsWith('-') && !rest[i - 1]?.startsWith('--'));
-    return of ? into.map((file) => ({ file, of })) : [];
+    return of ? into.map((file) => ({ file: at(file), of: at(of) })) : [];
   });
 }
 
@@ -68,6 +86,8 @@ export class Looks {
   /** The graphics whose pictures the agent's program saved as files, without a word about their names. */
   #saved = new Set();
   #painted = [];
+  /** A shell made pictures with the NoaCG tool, and its command does not tell where. */
+  #vague = false;
 
   /** What was heard before this message, so that a picture from then can still be opened. */
   #earlier = [];
@@ -89,7 +109,7 @@ export class Looks {
     const raw = call.raw ?? call;
     const args = call.args ?? noacgCall(raw);
     const of = args && SHOWS.has(args.command) && typeof args.path === 'string' ? folderOf(this.project, args.path) : undefined;
-    const opened = call.picture && !of ? this.#opened(raw, own) : of;
+    const opened = call.picture && !of ? this.#opened(raw, own, assets) : of;
     const shows = !call.picture ? undefined : opened === undefined && !args && byBrowser(raw) ? null : opened;
     // The names as the agent wrote them: without them a wrong answer could not be explained.
     this.#log.push({ at, kind: call.kind ?? null, name: call.name ?? null, byNoacg: Boolean(args), changed, picture: shows !== undefined, shows, made: shows === null ? null : made, files: namedFiles(call).slice(0, 3) });
@@ -99,7 +119,12 @@ export class Looks {
       for (const text of texts([raw.content, raw.rawOutput])) for (const [name] of text.matchAll(NAMED)) if (!ours.has(nameOf(name))) this.#named.set(partsOf(name).join('/'), of);
       if (call.name === 'call_mcp_tool' && (args.screenshots || args.command === 'screenshot')) this.#saved.add(of);
     }
-    if (call.kind === 'execute' && !args) this.#shell.push(...shotsInShell(commandOf(call.rawInput)).map((one) => ({ file: placeOf(this.project, one.file), of: folderOf(this.project, one.of) })));
+    if (call.kind === 'execute' && !args) {
+      const command = commandOf(call.rawInput);
+      const shots = shotsInShell(command, path.resolve(this.project, typeof call.rawInput?.cwd === 'string' ? call.rawInput.cwd : '.'));
+      this.#shell.push(...shots.map((one) => ({ file: placeOf(this.project, one.file), of: folderOf(this.project, one.of) })));
+      if (!shots.some(({ file, of }) => !/\$/.test(file + of)) && /\bnoacg\b[\s\S]*\b(screenshot|--screenshots)\b/i.test(command)) this.#vague = true;
+    }
   }
 
   /** A tool of the agent's program can still run while its pictures are opened. */
@@ -110,7 +135,7 @@ export class Looks {
 
   /** The place of the graphic on a picture that was opened from a file. Null when it is one of the
    *  NoaCG tool and nobody can tell of which graphic. Undefined when it is another picture. */
-  #opened(raw, own) {
+  #opened(raw, own, assets) {
     const file = openedPicture(raw);
     if (file === null) return undefined;
     const places = formsOf(file).map((form) => placeOf(this.project, form));
@@ -118,6 +143,7 @@ export class Looks {
     if (shot) return shot.of;
     const named = this.#namedLike(formsOf(file).map(partsOf));
     if (named !== undefined) return named;
+    if (this.#vague && !assets.some((asset) => places.includes(placeOf(this.project, asset)))) return null;
     if (!own || !this.#saved.size || !places.some((place) => within(placeOf(this.project, own), place))) return undefined;
     if (this.#painted.some((painted) => painted && nameOf(file).startsWith(painted))) return undefined;
     return this.#saved.size === 1 ? [...this.#saved][0] : null;

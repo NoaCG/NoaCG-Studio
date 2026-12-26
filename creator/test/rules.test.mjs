@@ -197,20 +197,24 @@ test('only a picture that reached the agent counts', () => {
     read({ rawOutput: { media: { mime_type: 'image/jpeg', uri: 'file:///media_0.jpg' } } }),
     read({ content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg (MediaResolution=high)' } }] }),
   ];
+  got.push(
+    // Codex names the picture in the result of its own tool, and does not send it along.
+    { kind: 'read', name: 'view_image', status: 'completed', rawInput: { path: '/x/a.png' }, content: [{ type: 'content', content: { type: 'resource_link', name: '/x/a.png', uri: '/x/a.png' } }] },
+  );
   const marker = { type: 'text', text: '[Resource offloaded to file:///x/media_0.jpg]' };
   const not = [
     { ...antigravity({ command: 'screenshot' }), status: 'completed' },
     { ...antigravity({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: marker }], rawOutput: { mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' } },
     { ...codex({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: { type: 'resource_link', uri: 'a.png', mimeType: 'image/png' } }] },
     { ...antigravity({ command: 'screenshot' }), status: 'completed', rawOutput: { content: [marker, image] } },
-    // Codex reports its own tool for looking at a picture when it starts, and never how it ended.
-    { kind: 'read', name: 'view_image', status: 'completed', rawInput: { path: '/x/a.png' }, content: [{ type: 'content', content: { type: 'resource_link', name: '/x/a.png', uri: '/x/a.png' } }] },
     // A picture made with the agent's own image model is not a look at the graphic.
     { kind: 'other', title: 'Image generation', status: 'completed', content: [{ type: 'content', content: { ...image, uri: '/x/stage.png' } }], rawOutput: { status: 'completed', savedPath: '/x/stage.png', result: 'AA==' } },
     read({ status: 'failed', rawOutput: image }),
     read({ status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg' } }] }),
     read({ status: 'in_progress', rawOutput: { mime_type: 'image/jpeg', uri: 'x' } }),
     read({}),
+    { kind: 'read', name: 'view_image', status: 'failed', rawInput: { path: '/x/a.png' } },
+    { kind: 'read', name: 'view_image', status: 'completed', rawInput: { path: '/x/a.txt' } },
     read({ content: [{ type: 'content', content: { type: 'text', text: 'Cannot show image/jpeg' } }] }),
     // A list of a folder with pictures in it.
     { kind: 'read', status: 'completed', rawInput: { Path: '/x' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
@@ -386,6 +390,37 @@ test('settings of Git that can start a program are named, and those of an ordina
   assert.equal(broughtForGit(inner), null);
   git(graphic, 'config', 'core.pager', 'x');
   assert.deepEqual(broughtForGit(inner).files, [path.join(top, 'elsewhere', 'config')]);
+});
+
+test('a picture that Codex makes in a shell and opens with its own tool is one of that graphic', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'looks-')));
+  for (const name of ['strap', 'clock']) fs.mkdirSync(path.join(root, name));
+  const seen = (command, file = path.join(root, 'shots', 'a.png'), cwd = root, assets = []) => {
+    const looks = new Looks(root);
+    const run = { kind: 'execute', status: 'completed', rawInput: { command, cwd } };
+    looks.hear({ raw: run, ...run }, { at: 1, changed: [placeOf(root, 'strap/a.css'), placeOf(root, 'clock/a.css')], made: 1, own: null });
+    const open = { kind: 'read', name: 'view_image', status: 'completed', rawInput: { path: file } };
+    assert.equal(gotPicture(open), true);
+    looks.hear({ raw: open, ...open, picture: true }, { at: 2, changed: [], made: 2, own: null, assets });
+    return ['strap', 'clock'].map((name) => looks.at(name, ['strap', 'clock'])).join();
+  };
+  for (const command of [
+    'noacg screenshot strap --out shots/a.png',
+    `/bin/bash -lc 'noacg screenshot strap --out shots/a.png'`,
+    `/bin/bash -lc 'noacg screenshot '\\''strap'\\'' --out shots/a.png'`,
+    '/bin/zsh -lc "noacg validate strap --screenshots shots"',
+    String.raw`"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -Command "noacg screenshot \"strap\" --out shots/a.png"`,
+    String.raw`"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -Command '& noacg.cmd screenshot strap --out "shots/a.png"'`,
+    `/bin/bash -lc 'cd strap && noacg screenshot . --out ../shots/a.png'`,
+  ]) assert.equal(seen(command), 'after,never', command);
+  assert.equal(seen('noacg screenshot . --out ../shots/a.png', undefined, path.join(root, 'strap')), 'after,never');
+  // A place that only the shell knows: it looked, and nobody can tell at which one.
+  assert.equal(seen(`/bin/bash -lc 'for g in strap clock; do noacg screenshot $g --out $TMP/$g.png; done'`, '/elsewhere/strap.png'), 'unsure,unsure');
+  // A logo of the project is no picture of a graphic, and neither is one without the NoaCG tool.
+  const logo = path.join(root, 'strap', 'logo.png');
+  assert.equal(seen(`/bin/bash -lc 'noacg screenshot $g --out $o'`, logo, root, [logo]), 'never,never');
+  assert.equal(seen('ls'), 'never,never');
+  fs.rmSync(root, { recursive: true });
 });
 
 test('pictures that all have one name are told apart by their folders', () => {

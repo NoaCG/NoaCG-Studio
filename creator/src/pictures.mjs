@@ -97,6 +97,9 @@ export function gotPicture(call) {
   // A failed noacg validate still shows its pictures. A failed read shows nothing.
   if (call.kind === 'read' && call.status !== 'completed') return false;
   if (find(results(call), holdsImage)) return true;
+  // Codex tells of its own tool for pictures only after it has read the picture and given it to its model,
+  // and one that cannot be read or shown ends as an error that is not told here.
+  if (call.name === 'view_image' && openedPicture(call) !== null) return true;
   if (call.kind !== 'read' || noacgCall(call)) return false;
   return find(results(call), saysShown) || (openedPicture(call) !== null && find(results(call), namesImage));
 }
