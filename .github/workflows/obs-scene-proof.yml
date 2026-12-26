@@ -1,0 +1,46 @@
+# Prove the OBS scene change cue on Windows: the built NoaCG Bridge changes the scene in a real OBS with a
+# stinger, and every frame of OBS's recording is read (cli/scripts/obs-scene-proof/prove.mjs). By hand, for
+# a change to the Bridge's OBS code or a new OBS. It publishes nothing.
+name: OBS scene proof
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [noacg/project-thread-p3jtd2]
+    paths:
+      - 'cli/scripts/obs-scene-proof/**'
+      - '.github/workflows/obs-scene-proof.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm --prefix cli ci --no-audit --no-fund && npm --prefix cli run build
+      - run: choco install ffmpeg --no-progress -y | tail -2
+      - name: OBS, from its own release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download 32.2.2 -R obsproject/obs-studio -p '*Windows-x64.zip' -O obs.zip
+          7z x obs.zip -oobs > /dev/null
+      - name: Change the scene and read the recording
+        run: node cli/scripts/obs-scene-proof/prove.mjs "$RUNNER_TEMP/obs" "$RUNNER_TEMP/proof"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: obs-scene-proof
+          path: |
+            ${{ runner.temp }}/proof/*.mkv
+            ${{ runner.temp }}/proof/obs-logs/**
