@@ -458,7 +458,8 @@ The page:
   starts the clock over. A Stop or Start the match clock has sent along with a row moves the declared
   clocks that name it, as the graphic hears it too. A match clock that counts down to 0:00 by itself
   writes no row, so the clocks that name `clockStop` are held where they stood at that instant by the
-  first event or Update after it (`stoppedAtZero`, #4535), and Start pressed at 0:00 starts none of
+  first event or Update after it (`stoppedAtZero`, #4535; an Update whose row has no time waits until
+  10 seconds past the zero), and Start pressed at 0:00 starts none of
   them. No catalog design declares one; Home Ice's penalties do (`packs/home-ice`).
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
