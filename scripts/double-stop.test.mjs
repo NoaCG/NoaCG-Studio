@@ -479,6 +479,13 @@ const MOVES_BACK_PROBE = async () => {
     'a Take cuts Out short': { in: grow, out: slide, againAt: 200, expect: '100 100 100 40' },
     'outside the root': { html: '<div class="probe">r</div><div id="p"></div>', in: grow, out: slide, expect: '100 100 100 40' },
     'outside the root, a Take cuts Out short': { html: '<div class="probe">r</div><div id="p"></div>', in: grow, out: slide, againAt: 200, expect: '100 100 100 40' },
+    'a Next moves it another way': { in: grow, next: step('Next', { '#p': { x: to(0, 50) } }), out: slide, expect: '150 100 100 40' },
+    'a Next moves it another way and a Take cuts Out short': { in: grow, next: step('Next', { '#p': { x: to(0, 50) } }), out: slide, againAt: 200, expect: '150 100 100 40' },
+    'outside the root, after a Next that moves it another way': { html: '<div class="probe">r</div><div id="p"></div>', in: grow, next: step('Next', { '#p': { x: to(0, 50) } }), out: slide, expect: '150 100 100 40' },
+    'a drawn SVG group a Next moves another way': { html: drawn('translate(100 100)'), css: svgCss, in: fade, next: step('Next', { '#p': { x: to(100, 150) } }), out: { y: to(100, 118) }, expect: '150 100 40 40' },
+    'placed by the translate property, only Out moves it': { css: css + ' #p { translate: 50px 0; }', in: fade, out: slide, expect: '150 100 100 40' },
+    'a second Take on air, after a call moved it': { in: grow, next: step('Next', {}, { calls: [{ call: 'go', time: 0 }] }), js: "function go() { gsap.to('#p', { x: 200, duration: 0.2 }); }", out: { x: to(200, 0) }, takeOnAir: true, beforeNext: true, expect: '100 100 100 40', first: '300 100 100 40' },
+    'an Out no browser can select from still airs': { in: grow, out: {}, badOut: true, expect: '100 100 100 40' },
     'a styled Take': { in: grow, out: slide, style: 'push-left', expect: '100 100 100 40' },
     // What the design's own code writes is not the exit's to undo.
     'update() moves it off air, past GSAP': { in: fade, out: slide, js: "function update(x) { document.getElementById('p').style.transform = 'translateX(' + x + 'px)'; }", before: '5', offAir: '300', expect: '400 100 100 40', first: '105 100 100 40' },
@@ -496,7 +503,7 @@ const MOVES_BACK_PROBE = async () => {
   };
   for (const [name, c] of Object.entries(cases)) {
     const data = { version: 2, root: c.root ?? '.probe', speed: 1, steps: [
-      step('In', { '#p': c.in }, c.builder ? { dynamics: [{ build: 'build', target: '#p', time: 0 }] } : {}), ...(c.next ? [c.next] : []), step('Out', { '#p': c.out }),
+      step('In', { '#p': c.in }, c.builder ? { dynamics: [{ build: 'build', target: '#p', time: 0 }] } : {}), ...(c.next ? [c.next] : []), step('Out', { [c.badOut ? '#1bad' : '#p']: c.badOut ? slide : c.out }),
     ] };
     if (c.style) data.machine = { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'], states: [{ id: 'off' }, { id: 'in' }, { id: 'out' }],
       transitions: [{ from: 'off', to: 'in', trigger: 'operator', event: 'play', style: c.style, duration: 0.4 }] }] };
@@ -507,8 +514,11 @@ const MOVES_BACK_PROBE = async () => {
       w.play();
       const cut = take === 0 && c.firstOut;
       w.__advance(cut || 1500);
+      if (c.beforeNext && take) seen.push(box(w));
       if (c.next) { w.next(); w.__advance(1000); }
-      if (!cut) seen.push(box(w));
+      if (c.takeOnAir && take === 0) { w.play(); w.__advance(1500); }
+      if (!cut && !(c.beforeNext && take)) seen.push(box(w));
+      if (c.badOut) break; // its Out never worked: the Take must
       w.stop(); w.__advance(c.againAt || 1500);
     }
     results[name] = { seen, expect: seen.map((_, i) => (i === 0 && c.first) || c.expect) };

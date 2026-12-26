@@ -74,7 +74,9 @@ function noacgClearExitResidue() {
 // the exit slides it, the slide would stay under the next entrance (#4526). The moves the exit
 // writes are noted at each Take, before the first pose, and go back once the graphic is off air.
 // One that changed on air was moved by a step, a design's own code or update(), and is left alone.
+// The notes stand until the graphic is off air: an entrance played on air finds pieces moved.
 var noacgTakeMoves = [];
+var noacgMovesNoted = false;
 var noacgMovesBack = [];
 function noacgMovesOf(prop) {
   if (!noacgTransformChannel.test(prop)) return [];
@@ -94,10 +96,18 @@ function noacgSameMove(a, b) {
   return Math.abs(parseFloat(a) - parseFloat(b)) < 0.001 && unit(a) === unit(b);
 }
 function noacgMoveText(element) { return element.style.transform + '|' + element.getAttribute('transform'); }
+// A transform attribute, or the CSS properties GSAP folds into its own transform.
+function noacgPlacedApart(element) {
+  var css = getComputedStyle(element);
+  return !!element.getAttribute('transform') || ['translate', 'rotate', 'scale'].some(function (name) { return css[name] && css[name] !== 'none'; });
+}
 function noacgNoteTakeMoves() {
-  noacgTakeMoves.forEach(function (element) { element.__noacgTakeMoves = undefined; });
-  noacgTakeMoves = [];
-  var steps = NOACG_ANIM.steps, entered = [];
+  if (!noacgMovesNoted) {
+    noacgTakeMoves.forEach(function (element) { element.__noacgTakeMoves = element.__noacgOutMoves = undefined; });
+    noacgTakeMoves = [];
+  }
+  var onAir = noacgMovesNoted, steps = NOACG_ANIM.steps, entered = [];
+  noacgMovesNoted = true;
   if (steps.length < 2) return;
   noacgNoteAllDrawn();
   var each = function (step, run) {
@@ -107,28 +117,44 @@ function noacgNoteTakeMoves() {
     });
   };
   each(steps[0], function (element) { entered.push(element); });
+  var fresh = [];
   each(steps[steps.length - 1], function (element, moves) {
     // A marked group composes its transform in CSS.
     if (!element.getAttribute || element.hasAttribute('data-noacg-group') || element.hasAttribute('data-noacg-carrier')) return;
+    var held = noacgHoldsMove(element);
+    if (onAir && fresh.indexOf(element) < 0) {
+      if (held || element.__noacgTakeMoves || element.__noacgOutMoves) return;
+      fresh.push(element);
+    }
+    if (noacgTakeMoves.indexOf(element) < 0) noacgTakeMoves.push(element);
     // GSAP's first look at a drawn SVG element writes an origin into it, so one that nothing has
-    // moved yet is not looked at on air: with no transform its moves are known without that.
-    var held = noacgHoldsMove(element) || entered.indexOf(element) >= 0;
-    if (!held && (element.getAttribute('transform') || getComputedStyle(element).transform !== 'none')) return;
-    var note = element.__noacgTakeMoves;
-    if (!note) { note = element.__noacgTakeMoves = {}; noacgTakeMoves.push(element); }
-    moves.forEach(function (move) { note[move] = held ? noacgMoveNow(element, move) : /^scale/.test(move) ? 1 : 0; });
+    // moved yet is not looked at on air: with no transform its moves are known without that, and
+    // else they are noted when a step first moves it.
+    held = held || entered.indexOf(element) >= 0;
+    if (!held && (noacgPlacedApart(element) || getComputedStyle(element).transform !== 'none')) {
+      element.__noacgOutMoves = (element.__noacgOutMoves || []).concat(moves);
+      return;
+    }
+    noacgNoteMoves(element, moves, held);
   });
+}
+function noacgNoteMoves(element, moves, held) {
+  var note = element.__noacgTakeMoves || (element.__noacgTakeMoves = {});
+  moves.forEach(function (move) { note[move] = held ? noacgMoveNow(element, move) : /^scale/.test(move) ? 1 : 0; });
 }
 // Called for each track of the exit before GSAP reads the element for it.
 function noacgNoteMoveBack(element, prop) {
   var moves = noacgMovesOf(prop);
-  if (!moves.length || !element.style || !element.getAttribute || (element.style.transform === '' && !element.getAttribute('transform'))) return;
+  if (!moves.length || !element.style || !element.getAttribute || (element.style.transform === '' && !noacgPlacedApart(element))) return;
   var back = element.__noacgMovesBack;
   if (!back) {
     back = element.__noacgMovesBack = { vars: {}, left: {}, text: null };
     noacgMovesBack.push(element);
     // Nothing has moved it on air: it stands as it was drawn, and goes back to exactly that.
-    if (!noacgHoldsMove(element)) back.drawn = { transform: element.getAttribute('transform'), inline: element.style.transform, origin: element.style.transformOrigin };
+    if (!noacgHoldsMove(element)) {
+      back.drawn = { transform: element.getAttribute('transform'), inline: {} };
+      ['transform', 'transform-origin', 'translate', 'rotate', 'scale'].forEach(function (name) { back.drawn.inline[name] = element.style.getPropertyValue(name); });
+    }
   }
   if (back.drawn) return;
   moves.forEach(function (move) {
@@ -147,8 +173,7 @@ function noacgPutMovesBack(root) {
     if (back.text !== noacgMoveText(element)) return null;
     if (!drawn) gsap.set(element, back.vars);
     else {
-      element.style.transform = drawn.inline;
-      element.style.transformOrigin = drawn.origin;
+      Object.keys(drawn.inline).forEach(function (name) { element.style.setProperty(name, drawn.inline[name]); });
       if (drawn.transform === null) element.removeAttribute('transform');
       else element.setAttribute('transform', drawn.transform);
       element.removeAttribute('data-svg-origin');
@@ -166,6 +191,7 @@ function noacgLanding(root) {
     set: function (next) {
       if (next === landed) return;
       landed = next;
+      noacgMovesNoted = !landed;
       if (landed) { pieces = noacgPutMovesBack(root); return; }
       pieces.forEach(function (piece) {
         piece.element.__noacgMovesBack = piece.back;
@@ -318,6 +344,10 @@ function noacgNoteRest(element, channel) {
   if (rest.seen[channel]) return;
   rest.seen[channel] = true;
   var transform = noacgTransformChannel.test(channel);
+  if (transform && element.__noacgOutMoves && !noacgHoldsMove(element)) {
+    noacgNoteMoves(element, element.__noacgOutMoves, true);
+    element.__noacgOutMoves = undefined;
+  }
   var css = transform ? 'transform' : channel.indexOf('--') === 0 ? channel : channel.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
   if (rest.clear[css]) return;
   // A channel the runtime defines on the element itself (an anchor pivot) reads its own value.
@@ -551,7 +581,7 @@ function noacgPaintFirstFrame(tl) {
 function noacgEntranceTimeline() {
   noacgClearExitResidue();
   noacgPutMovesBack();
-  noacgNoteTakeMoves();
+  try { noacgNoteTakeMoves(); } catch (e) { console.error(e); } // a note never keeps a Take off air
   var tl = buildStepTimeline(0);
   tl.set(NOACG_ANIM.root, { opacity: 1 }, 0); // reveal the (CSS-hidden) graphic
   noacgApplyReveals(tl);
@@ -619,6 +649,7 @@ function buildInTimeline() {
     noacgFireCalls({ calls: left });
   }
   noacgLiveTimeline = null;
+  noacgPutMovesBack(); // Out came after the steps, so it is undone before them
   noacgRestoreRest();
   if (NOACG_ANIM.machine) return noacgMachinePlay();
   noacgStepsPlayed = 1;
@@ -1397,6 +1428,7 @@ function noacgPutInlineBack(element, own, now) {
 function noacgResetGraphic() {${loopCode(`
   noacgClearLoopHolds();`)}
   noacgRestoreRest(); // layers outside the root, which the clear below does not reach
+  noacgMovesNoted = false; // at rest: the next entrance notes afresh
   if (noacgOutTimeline) noacgOutTimeline.kill();
   noacgOutTimeline = null;
   noacgLiveTimeline = null;
