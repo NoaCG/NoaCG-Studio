@@ -68,9 +68,10 @@ export function AnotherSheet({ show, setShows, source, store, onAir }: {
     const { missing, of } = missingFrom(content, source.id, followedNow(), fits);
     if (missing.length === of) return setNote('This tab has none of the values. In the Sheet, open the tab that has them and copy its address.');
     if (missing.length > 0) return setNote(`Not changed: it has no usable value for ${nameList(missing)}. Add ${missing.length === 1 ? 'it' : 'them'} in the Sheet, then try again.`);
-    const wrong = content.preview.find((r) => r.problem);
+    const list = source.config.shape === 'values' ? [] : content.preview;
+    const wrong = list.find((r) => r.problem);
     if (wrong) setNote(`“${wrong.text}”: ${wrong.problem}.`);
-    const rows = content.preview.slice(0, 2).map((r) => r.text);
+    const rows = list.slice(0, 2).map((r) => r.text);
     if (airing()?.length === 0 && rows.length === 0) return follow(link);
     setChecked({ link, rows });
   };
