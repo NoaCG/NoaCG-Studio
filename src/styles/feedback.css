@@ -186,6 +186,9 @@
 .pd-fill-more input { width: auto; }
 .pd-fill-more p { margin: 0; }
 .pd-fill-more button + button, .pd-fill-more button + .hint { margin-left: 8px; }
+.pd-another-sheet { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.pd-another-sheet input { flex: 1 1 320px; width: auto; }
+.pd-another-sheet p { flex: 1 1 100%; margin: 0; }
 .pd-source-card details { margin-top: 8px; }
 .pd-source-card summary, .pd-fold > summary { cursor: pointer; font-size: 13px; }
 .pd-source-card .ctl-table { margin: 8px 0; }

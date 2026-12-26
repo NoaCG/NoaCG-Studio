@@ -14,6 +14,7 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 - Lists as tables: A list box whose title names its columns, such as Results (home | score | away), shows as rows and columns. Paste cells from a spreadsheet straight into it.
 - A ready sheet: Data template gives the same table for Excel or Google Sheets, and Connect data finds every value by its name.
 - A clearer Data tab: Each connected sheet, file or feed is one card that says whether it works, which graphics it fills and how many of their values arrive.
+- Next week's sheet: Made a copy of your Google Sheet for the next event? Another sheet on its card moves every graphic to the copy at once.
 
 ## Graphics
 
