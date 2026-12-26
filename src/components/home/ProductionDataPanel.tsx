@@ -633,7 +633,7 @@ function DataOverview({
   };
   return (
     <div className="pd-bindings" data-testid="data-overview">
-      <MakeSheet show={show} setShows={setShows} store={store} onAir={onAir} />
+      <MakeSheet key={show.id} show={show} setShows={setShows} store={store} onAir={onAir} />
       {sources.map((source) => (
         <OverviewSource
           key={source.id}

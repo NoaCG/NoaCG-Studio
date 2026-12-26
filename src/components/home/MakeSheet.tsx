@@ -90,18 +90,21 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   };
 
   /** Connect the file as it was read, by the list on screen. */
-  const connect = async (handle: FileHandleLike, read: Rows, shown: SheetPlan) => {
+  const connect = async (handle: FileHandleLike, read: Rows, shown: SheetPlan, no: number) => {
     const { id } = book!;
     const refused = (why: string) => {
       setShows(loadShows());
       setBook({ ...book!, handle, read });
       say(`${handle.name} is saved but not connected: ${why}`);
     };
-    const live = airNow.current;
-    if (!live || shown.fills.some((g) => live.has(g))) return refused('a graphic it fills has gone on air.');
     const config: FileShowSource['config'] = { ...fileChoice(handle.name, 'xlsx', TAB), shape: 'values' };
     const remembered = await saveFileHandle({ production: show.id, id, config }, handle);
     const offered = offers(read, id);
+    // Nothing waits between this look and the write. A page that was left no longer knows what is on air.
+    if (no !== openNo.current) return;
+    const live = airNow.current;
+    if (!live) return refused('what is on air is not known.');
+    if (shown.fills.some((g) => live.has(g))) return refused('a graphic it fills has gone on air.');
     const result = keptWrite(() => connectNewSheet(show.id, { id, kind: 'file', label: handle.name, config }, shown.entries, (stored) => samePlan(planSheet(sheetView(stored), offered), shown)));
     const failure = result.error ?? (await result.kept);
     if (failure) return refused(failure);
@@ -112,6 +115,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   };
   const press = async () => {
     if (!book || !plan || busy) return;
+    const no = openNo.current;
     setNote(null);
     setBusy('Saving…');
     try {
@@ -132,7 +136,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
         setBook({ ...book, read: back });
         return say(`${handle.name} has changed. Look at what it would do, then press again.`);
       }
-      await connect(handle, back, plan);
+      await connect(handle, back, plan, no);
     } finally {
       setBusy(null);
     }

@@ -138,6 +138,26 @@ test('nothing is connected, and no old file lost, when anything is not right', a
   await expect(note).toContainText('ends in .xlsx');
   expect(await connected(data, show)).toEqual(NOTHING);
 
+  // A graphic taken on air while the save window is open.
+  let taken = () => {};
+  await data.exposeFunction('windowOpen', () => taken());
+  await data.evaluate(() => {
+    (window as unknown as Record<string, unknown>).showSaveFilePicker = async () => {
+      await (window as unknown as { windowOpen: () => Promise<void> }).windowOpen();
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      return (await navigator.storage.getDirectory()).getFileHandle('Late.xlsx', { create: true });
+    };
+  });
+  taken = () => void page.getByTestId('verb-take').click();
+  await save.click();
+  await expect(note).toHaveText('Late.xlsx is saved but not connected: a graphic it fills has gone on air.');
+  await expect(save).toBeDisabled();
+  await page.getByTestId('verb-out').click();
+  await expect(save).toHaveText('Connect the file you saved…');
+  expect(await connected(data, show)).toEqual(NOTHING);
+  await data.getByTestId('make-sheet-cancel').click();
+  await data.getByTestId('make-sheet-open').click();
+
   // A value typed in another tab while the save window is open: saved, not connected, and shown anew.
   await data.evaluate(async (id) => {
     const picker = (window as unknown as Record<string, () => Promise<unknown>>);
