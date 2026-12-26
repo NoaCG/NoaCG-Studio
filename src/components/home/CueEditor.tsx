@@ -1653,6 +1653,7 @@ export default function CueEditor({
   advancedOpen,
   setAdvancedFor,
   clashFix,
+  meeting,
   endsRow,
   sounds,
   sourceStatus,
@@ -1732,6 +1733,8 @@ export default function CueEditor({
   advancedOpen: boolean;
   setAdvancedFor: (graphicId: string | null) => void;
   clashFix: Ref<HTMLButtonElement>;
+  /** What a Take of this cue meets on its layer now (control/layerMeeting.ts), whole. */
+  meeting: string | undefined;
   /** How the cue ends (home/CueTiming's CueEndsRow), built by the page when the setup fields
    *  are open. */
   endsRow: () => ReactNode;
@@ -2374,7 +2377,7 @@ export default function CueEditor({
             {sharingLayer && (
               <p className="muted pd-layer-clash" data-testid="layer-clash">
                 {nameList(sharingLayer.map((g) => g.name))} share layer {editedLayer}.{' '}
-                {sharingLayer.some((g) => isForeignGraphic(g.template)) ? 'On air an imported package and the others replace each other.' : 'They stay on air together, one over the other.'}
+                {meeting ?? (sharingLayer.some((g) => isForeignGraphic(g.template)) ? 'On air an imported package and the others replace each other.' : 'They stay on air together, one over the other.')}
                 <button
                   ref={clashFix}
                   onClick={() => setShows(setShowGraphicLayer(show.id, poolGraphic.id, nextFreeLayer(show.graphics)))}

@@ -16,10 +16,10 @@ export interface LayerMeeting {
 }
 
 /**
- * What a Take of `graphic` meets, or null for nothing. None while it is up itself: its next Take
- * changes nothing on the layer. `isUp` is the page's shared live state, `scenesOf` a graphic's OBS
- * scenes, none for a graphic outside them: two NoaCG graphics with no scene in common are drawn in
- * different links and never meet.
+ * What a Take of `graphic` meets, or null for nothing. While it is up itself, only what the Take
+ * takes off: the rest is already beside it. `isUp` is the page's shared live state, `scenesOf` a
+ * graphic's OBS scenes, none for a graphic outside them. What stays is what PREVIEW draws behind the
+ * cue (control/previewScene.ts): in a scene, that scene's graphics; outside, every graphic up.
  */
 export function layerMeeting(
   graphics: readonly { name: string; layer: number; foreign: boolean }[],
@@ -28,16 +28,13 @@ export function layerMeeting(
   scenesOf: (graphic: string) => readonly string[],
 ): LayerMeeting | null {
   const own = graphics.find((g) => g.name === graphic);
-  if (!own || isUp(graphic)) return null;
+  if (!own) return null;
   const up = graphics.filter((g) => g.name !== graphic && g.layer === own.layer && isUp(g.name)).map((g) => g.name);
   const off = packageLayerPeers(graphics, graphic).filter((g) => up.includes(g));
   const refusedFor = crossSceneLayerMates(graphic, off, scenesOf);
   const mine = scenesOf(graphic);
-  const meets = (g: string) => {
-    const theirs = scenesOf(g);
-    return mine.length + theirs.length === 0 || theirs.some((s) => mine.includes(s));
-  };
-  const stays = up.filter((g) => !off.includes(g) && meets(g));
+  const drawnWith = (g: string) => mine.length === 0 || scenesOf(g).some((s) => mine.includes(s));
+  const stays = isUp(graphic) ? [] : up.filter((g) => !off.includes(g) && drawnWith(g));
   return off.length || stays.length ? { replaces: off, stays, refusedFor } : null;
 }
 
@@ -45,7 +42,7 @@ const short = (names: readonly string[]) => (names.length > 1 ? `${names[0]} and
 const all = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]);
 const are = (names: readonly string[]) => (names.length > 1 ? 'are' : 'is');
 
-/** The line by Take, and its tooltip with every name. */
+/** The line by Take, and the whole of it with every name, for its tooltip and the layer's setting. */
 export function layerMeetingSays({ replaces, stays, refusedFor }: LayerMeeting): { text: string; title: string } {
   if (refusedFor.length) {
     const says = (names: string) => `Take is refused while ${names} ${are(refusedFor)} up`;
@@ -53,7 +50,7 @@ export function layerMeetingSays({ replaces, stays, refusedFor }: LayerMeeting):
   }
   const up = (names: string) => `${names} ${are(stays)} up on the same layer`;
   const full = [
-    ...(replaces.length ? [`The Take takes ${all(replaces)} off air.`] : []),
+    ...(replaces.length ? [`The Take takes ${all(replaces)} off.`] : []),
     ...(stays.length ? [`${up(all(stays))} and ${stays.length > 1 ? 'stay' : 'stays'} up.`] : []),
   ].join(' ');
   return { text: replaces.length ? `Replaces ${short(replaces)}` : up(short(stays)), title: full };

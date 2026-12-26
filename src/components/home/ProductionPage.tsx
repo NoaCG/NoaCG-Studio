@@ -5269,7 +5269,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
 
   /** What a Take of the selected cue meets on its layer now, in words (control/layerMeeting.ts). */
-  const meeting = !selectedFolder && selectedGraphic && !takeButton.disabled ? layerMeeting(layered, selectedGraphic, (g) => !!liveCue[g], (g) => scenesOfGraphic.get(g) ?? []) : null;
+  const meeting = !selectedFolder && selectedGraphic && !takeButton.disabled && takeButton.space !== 'take-off' ? layerMeeting(layered, selectedGraphic, (g) => !!liveCue[g], (g) => scenesOfGraphic.get(g) ?? []) : null;
   const meetingSays = meeting && layerMeetingSays(meeting);
 
   /** WHERE TAKE SENDS THE SELECTION (C6): a server cue to its slot, a graphic to the outputs and
@@ -7128,6 +7128,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             advancedOpen={advancedOpen}
             setAdvancedFor={setAdvancedFor}
             clashFix={clashFix}
+            meeting={meetingSays?.title}
             sourceStatus={sourceStatus}
             fieldsOf={fieldsOf}
             onConnectPreview={(values) => setConnectPreview(values ? { graphic: poolGraphic.name, values } : null)}
