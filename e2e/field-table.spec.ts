@@ -308,6 +308,18 @@ test('the cue editor: a ranking orders itself, holds still while a row is typed,
   await box('Won, row 1').click();
   await page.keyboard.type('4');
   await expect(box('Points, row 1')).toHaveValue('12');
+
+  // The choice holds also where the browser has no room left to keep it.
+  await expect(auto).toBeChecked();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await auto.click();
+  await expect(auto).not.toBeChecked();
+  await auto.click();
+  await expect(auto).toBeChecked();
 });
 
 test('the cue editor: an emptied number stays empty, and airs empty with Update', async ({ page }) => {

@@ -129,7 +129,7 @@ const written = (line: string, columns: number, col: number, text: string): stri
   const cells = parts.length > columns ? [...parts.slice(0, columns - 1), parts.slice(columns - 1).join('|')] : parts;
   while (cells.length <= col) {
     const last = cells.length - 1;
-    cells[last] = last > 0 && cells[last].trim() === '' ? '  ' : `${cells[last].trimEnd()} `;
+    cells[last] = last > 0 && cells[last].trim() === '' ? '  ' : `${cells[last]} `;
     cells.push('');
   }
   cells[col] = `${col > 0 ? ' ' : ''}${text}${col < cells.length - 1 ? ' ' : ''}`;
@@ -180,8 +180,8 @@ function summed(row: readonly string[], columns: readonly string[], parts: Recor
   let any = false;
   for (const [name, weight] of Object.entries(parts)) {
     const text = (row[at(columns, name)] ?? '').trim();
-    if (isBlank(text)) continue;
     const value = read(text);
+    if (value === null && isBlank(text)) continue;
     if (value === null) return null;
     sum += value * weight;
     any = true;

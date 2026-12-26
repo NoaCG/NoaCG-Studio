@@ -24,21 +24,22 @@ interface Held {
 
 /** The lists whose order someone fixed by hand on this device, by `orderKey`. */
 const FIXED = 'noacg-fixed-order:';
-const unstored = new Set<string>(); // for this tab, where the browser stores nothing
+const unstored = new Set<string>(); // for this tab, where the browser stores nothing or is full
 const isFixed = (key: string) => {
+  if (unstored.has(key)) return true;
   try {
     return pageLocal().getItem(FIXED + key) !== null;
   } catch {
-    return unstored.has(key);
+    return false;
   }
 };
 const setFixed = (key: string, fixed: boolean) => {
+  unstored.delete(key);
   try {
     if (fixed) pageLocal().setItem(FIXED + key, '1');
     else pageLocal().removeItem(FIXED + key);
   } catch {
     if (fixed) unstored.add(key);
-    else unstored.delete(key);
   }
   for (const heard of hearing) heard();
 };

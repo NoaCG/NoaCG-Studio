@@ -133,6 +133,14 @@ test('the rule is read from the field\'s own element, in either quotes', () => {
 test('a counted cell leaves the others as typed, also a space at the end of a word', () => {
   assert.equal(counted('Bo | 2 | 0 | 0 | 0 | 0 | 6', 'Bo  | 3 | 0 | 0 | 0 | 0 | 6', LEAGUE, league), 'Bo  | 3 | 0 | 0 | 0 | 0 | 9');
   assert.equal(counted('Bo | 2', 'Bo von | 3', LEAGUE, league), 'Bo von | 3 |  |  |  |  | 9');
+  const notes = ['Team', 'Won', 'Note', 'Points'];
+  assert.equal(counted('Bo | 2 | two ', 'Bo | 3 | two ', notes, rule({ by: [{ column: 'Points', top: 'high' }], count: { Points: { Won: 3 } } }, notes)), 'Bo | 3 | two  | 9');
+});
+
+test('a word declared for a dash has its value in a sum too', () => {
+  const golf = ['Name', 'Out', 'In'];
+  const total = rule({ by: [{ sum: { Out: 1, In: 1 }, top: 'low', words: { '-': 0 } }] }, golf);
+  assert.deepEqual(names(ordered('A | 1 | 1\nB | - | -\nC | |', golf, total)), ['B', 'A', 'C']);
 });
 
 test('emptied wins take their points along, and the next ones count from there', () => {

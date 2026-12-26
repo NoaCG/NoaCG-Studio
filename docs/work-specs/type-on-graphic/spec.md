@@ -45,7 +45,9 @@ reads it:
   sends the ordered list. Moving a row by hand switches the checkbox off and says so.
 - Counted columns move by what changed: a win adds three points to what stands there, so points taken
   from a team stay taken and points typed by hand stay typed. Emptied wins take their points along;
-  wins filled in beside points that were given without them count nothing.
+  wins filled in beside points that were given without them count nothing. The text of a row cannot
+  tell a bonus point from points given alone, so wins emptied and typed again on a later visit leave a
+  row with a bonus point to the operator, and so does a second column filled in beside given points.
 - Rows equal in every key keep the order they stand in. An empty value or a word such as DNF goes last.
   Headings ("# Group A") part the list, and each part has its own order.
 - A list that arrives in another order (a fill, a sample, another device) is taken as set by hand: the
