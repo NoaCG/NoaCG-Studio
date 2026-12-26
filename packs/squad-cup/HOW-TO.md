@@ -61,7 +61,12 @@ For the next event, empty the same file, so the graphics stay connected to it. S
 
 ## Valve's rules for your event
 
-Anyone who runs a Counter-Strike tournament needs a license from Valve. Small events can use the free [Limited Game Tournament License](https://store.steampowered.com/tourney/limited_license). Valve's [requirements for organisers](https://github.com/ValveSoftware/counter-strike_rules_and_regs/blob/main/tournament-operation-requirements.md) say what you must publish and what may not be shown on the broadcast. Read both before you announce the event.
+Anyone who runs a Counter-Strike tournament needs a license from Valve. Small events can use the free [Limited Game Tournament License](https://store.steampowered.com/tourney/limited_license). Valve's [requirements for organisers](https://github.com/ValveSoftware/counter-strike_rules_and_regs/blob/main/tournament-operation-requirements.md) say what you must publish and what may not be shown on the broadcast. Read both before you announce the event. Some of what they say:
+
+- Do not call the event "official" or "authorized", or let it look as if Valve is behind it.
+- Do not mix sponsors' marks with the game's own characters, logos or artwork.
+- Case opening, skin trading and key reselling sites may not be sponsors, and may not be visible on the broadcast, players' jerseys included.
+- The stream may not be behind a paywall.
 
 ## If an agent fills it
 
