@@ -38,7 +38,7 @@ import {
   type PlaybackAbility,
 } from './cuePlayback.ts';
 import { isControlCue, isServerCue, OSC_NOT_YET } from '../model/controlCue.ts';
-import { shownControl } from '../model/heldCue.ts';
+import { obsSceneControlOf } from './obsSceneSend.ts';
 import { ografAirWords, ografSure, ografUpAt } from './ografCues.ts';
 import { ografPlaceName } from '../model/ografItem.ts';
 
@@ -646,7 +646,7 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
     return { ok: false, reason: `${a.cue.label} and ${b.cue.label} both air on layer ${a.layer}. Give one of their graphics another layer to take this folder.` };
   }
   // OBS takes one scene change at a time, and which of two came last would decide what is on program.
-  const sceneChanges = controls.filter((m) => shownControl(m.cue.control)?.kind === 'obs-scene');
+  const sceneChanges = controls.filter((m) => obsSceneControlOf(m.cue));
   if (sceneChanges.length > 1) {
     return { ok: false, reason: `${sceneChanges[0].cue.label} and ${sceneChanges[1].cue.label} both change the scene in OBS, which shows one at a time. Keep one of them in this folder.` };
   }
