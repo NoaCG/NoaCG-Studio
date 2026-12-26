@@ -105,7 +105,7 @@ test('a delivered production opens with its folders and pins, and no folder is c
     name: 'Match night',
     cues: RUNDOWN,
     folders: [{ name: 'Straps', cues: ['Host', 'Guest', 'Reporter'] }, { name: 'Breaks', cues: ['Sponsor', 'Halftime'], mode: 'together' }],
-    pins: [{ cue: 'Sponsor' }, { folder: 'Breaks' }, { graphic: 'Bug' }, { cue: 'Clock' }],
+    pins: [{ cue: 'Sponsor' }, { folder: 'Breaks' }, { graphic: 'Bug' }, { graphic: 'Strap' }, { cue: 'Clock' }],
   };
   const show = deliveredProduction({ id: 'p', at: '2026-12-15T10:00:00.000Z', request, graphics: delivering, mintId: minted() });
   assert.deepEqual(show.cues.map((c) => c.label), ['Host', 'Guest', 'Reporter', 'Sponsor', 'Halftime', 'Clock']);
@@ -114,7 +114,7 @@ test('a delivered production opens with its folders and pins, and no folder is c
   assert.ok(show.folders.every((f) => !('collapsed' in f)));
   assert.deepEqual(show.cues.map((c) => c.folderId ?? null), [straps.id, straps.id, straps.id, breaks.id, breaks.id, null]);
   const byLabel = (label) => show.cues.find((c) => c.label === label).id;
-  assert.deepEqual(show.profile, { v: 1, arrange: {}, pinnedGraphics: ['Bug'], pinnedItems: [{ kind: 'cue', id: byLabel('Sponsor') }, { kind: 'folder', id: breaks.id }, { kind: 'cue', id: byLabel('Clock') }] });
+  assert.deepEqual(show.profile, { v: 1, arrange: {}, pinnedGraphics: ['Bug', 'Strap'], pinnedItems: [{ kind: 'cue', id: byLabel('Sponsor') }, { kind: 'folder', id: breaks.id }, { kind: 'cue', id: byLabel('Clock') }] });
 });
 
 test('a delivery without folders or pins builds exactly the record it always did', () => {

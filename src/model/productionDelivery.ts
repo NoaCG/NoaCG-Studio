@@ -256,7 +256,7 @@ function handedOver(rows: DeliveredCueRow[], graphics: DeliveredGraphic[], reque
   const cues = gatheredOrder(rows.length, resolved).map((r) => (folderOf.has(r) ? { ...rows[r], folderId: folderOf.get(r)! } : rows[r]));
   const profile = resolved.pins.reduce<ShowProfile | undefined>(
     (p, pin) => pin.kind === 'graphic'
-      ? withPinnedGraphic(p, pin.graphic, true, [pin.graphic])
+      ? withPinnedGraphic(p, pin.graphic, true, graphics.map((g) => g.name))
       : withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: rows[pin.row].id } : { kind: 'folder', id: folders[pin.folder].id }, true),
     undefined,
   );

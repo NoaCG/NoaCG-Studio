@@ -49,7 +49,7 @@ const data = {
       { event: 'fullTime', label: 'Full time', section: 'Halves', set: { f4: 'FT', f8: '0' } },
       { event: 'extraTime', label: 'Extra time', section: 'Halves', set: { f4: '3', f5: '90:00', f8: '0' } },
       { event: 'extraSecond', label: 'Extra time, 2nd half', section: 'Halves', set: { f4: '4', f5: '105:00', f8: '0' } },
-      { event: 'clockReset', label: 'Reset clock', section: 'Halves', destructive: true, set: { f4: '1', f8: '0' } },
+      { event: 'clockReset', label: 'Reset clock', section: 'Halves', destructive: true, set: { f4: '1', f5: '0:00', f8: '0' } },
       { event: 'more', label: 'Added time +1', section: 'Added time', adjust: { f8: 1 } },
       { event: 'none', label: 'No added time', section: 'Added time', set: { f8: '0' } },
       { event: 'goal1', label: 'Goal {f0|1}', section: 'Goals', adjust: { f1: 1 } },
