@@ -171,10 +171,11 @@ Unchanged: the graphics' code and fields, the buttons, and workbooks and product
 
 Failure cases, proved by `packs/home-ice/parts/sheet.py` as it builds:
 
-- A goal row with only its team, or with a number that is not in Players: score, periods and Goal stay as they were.
+- A goal row with only its team, or with a number ("?" too, an assist too) that is not in Players: score, periods and Goal stay as they were.
 - Team 1 is renamed: only its name changes. The newest row is emptied: the one before it shows.
 - "Goal to show" is 9 of 5. A formula is broken: its fields hold an error, never an empty text.
 - A name with `|`, `*`, `?`, `<` or a comma; a team named with a number; a time taken for a time of day.
+- The next game after the clearing: nothing of the last one comes back with the first new number.
 - Two teams of one name or colour; a shirt number twice; ties in the league; one place given to two teams.
 
 ### Part 2: "Make my sheet"

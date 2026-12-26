@@ -45,7 +45,7 @@ Each tab looks like one graphic. Type in the cells with a dashed edge; the rest 
 | Commentators | One or two names |
 | Score and clock | Only the words for a power play. The rest is buttons in NoaCG |
 
-A goal or a penalty reaches the graphics once its row is whole. Red words beside a row say what is missing or wrong, and until it is corrected the graphics keep what they had.
+A goal or a penalty reaches the graphics once its row is whole. Red words beside a row say what is missing or wrong, and until it is corrected the graphics keep what they had. Do not change a number in **Players** once it stands in Goal or Penalty: that row would no longer count.
 
 The league table's rows can stay in any order. To decide a place yourself, type it in **Fixed place**.
 
@@ -99,8 +99,8 @@ For the next game, empty the same file, so the graphics stay connected to it. Se
 
 - **Goal**: B11 to H40, and Goal to show.
 - **Penalty**: B11 to G50, and Penalty to show.
-- **Score by period**: D7 to H9.
-- **Line-ups**, **Player** and **Three stars**: the shirt numbers, and the numbers beside the player.
+- **Score by period**: D7 to H9 and B14 to I15. Type the new title.
+- **Line-ups**: the numbers. **Player** and **Three stars**: the numbers, the teams, and the words beside or under them.
 - For new teams also **Players**: B4 to C28, and F4 to G28. Type over **Opening**.
 
 In NoaCG set both scores to 0 and the period to 1, and press **Reset clock**.
@@ -122,7 +122,7 @@ Give the agent this file and the sheet. The rules for it:
 - A team is `1` or `2`, the first or the second in Opening. Players are shirt numbers, never names. A penalty on the bench has no number.
 - Keep the rows in the order they happened, with no empty rows between.
 - `Goal!H` is `PP`, `SH`, `EN` or `PS`, or empty. Goals with `PP` are counted as power-play goals.
-- After writing, read `Opening!B14` and `H14`, `Players!D4:D28` and `H4:H28`, `Goal!M11:M40`, `Penalty!I11:I50`, `Player!B12`, `Three stars!B13`, `F13` and `J13`, `League table!N5:N20`. Red text says what to correct. Then read the NoaCG tab to check the result.
+- After writing, read `Opening!B14` and `H14`, `Players!D4:D28` and `H4:H28`, the names in `Line-ups`, `Goal!M11:M40`, `Penalty!I11:I50`, `Score by period!K8`, `Player!B12`, `Three stars!B13`, `F13` and `J13`, `League table!N5:N20` and `P8`. Red text says what to correct. Then read the NoaCG tab to check the result.
 - An .xlsx written by a program must be recalculated and saved before NoaCG can read it.
 
 ## Limits
