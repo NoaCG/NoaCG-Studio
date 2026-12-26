@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/control/matchClockWire.ts, src/control/airState.ts, src/templates/behaviours/clock.ts, src/templates/behaviours/score.ts, src/templates/importedDesign/svg.ts, src/templates/shared/matchClock.ts, src/output/main.ts
+// guards: src/control/matchClockWire.ts, src/control/machineFollow.ts, src/control/airState.ts, src/templates/behaviours/clock.ts, src/templates/behaviours/score.ts, src/templates/importedDesign/svg.ts, src/templates/shared/matchClock.ts, src/output/main.ts
 //
 // THE IMPORTED CLOCK ON THE WIRE (docs/work-specs/jev-svg-import/spec.md, row 9, AC-8, AC-10). A
 // clock an author picks on their own artwork answers to its own namespaced verbs (`clock_start`,
@@ -16,7 +16,8 @@
 // `applyCommand` and its boot recovery) replayed in the same order over the same pure wire
 // functions: an update keeps a stamped clock (`clockValueAfterUpdate`), a row's clock effect
 // (`clockRowEffect`) is written before or after the row, an event carries its row's instant, and a
-// boot writes the report's data, snaps its pose and writes the data again.
+// boot writes the report's data, snaps its pose and writes the data again. A press the graphic refuses
+// (`followCommand`) changes nothing it holds (#4546).
 //
 //   node --test scripts/imported-clock-wire.test.mjs
 import test from 'node:test';
@@ -35,6 +36,7 @@ const SPECS = [
   ['ai/svgInterpretation/contract.ts', 'NOACG_CONTRACT'],
   ['control/matchClockWire.ts', 'NOACG_WIRE'],
   ['control/airState.ts', 'NOACG_AIR'],
+  ['control/machineFollow.ts', 'NOACG_FOLLOW'],
   ['templates/catalog.ts', 'NOACG_CATALOG'],
 ].map(([rel, globalName]) => ({ entry: root(`src/${rel}`), globalName }));
 
@@ -50,7 +52,7 @@ const LAG = 700;
 
 /** Runs in the browser: the graphics, and a small production of outputs over one command log. */
 const SETUP = (driven) => {
-  const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_IMPORTED: I, NOACG_CONTRACT: C, NOACG_WIRE: W, NOACG_CATALOG: K } = window;
+  const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_IMPORTED: I, NOACG_CONTRACT: C, NOACG_WIRE: W, NOACG_FOLLOW: F, NOACG_CATALOG: K } = window;
 
   /** The imported score+clock in `mode`, the house scorebug for `native`, the Arena Board, whose clock
    *  sits in a box of its own (#4115), for `arena`, or a saved graphic itself. */
@@ -70,6 +72,7 @@ const SETUP = (driven) => {
   window.__production = (template) => {
     const spec = W.clockSpecFromHtml(template.html, template.js);
     const field = spec.field;
+    const machine = F.machineToFollow(template.js);
     const prod = { wall: 1800000000000, log: [], outputs: [], spec, template };
     const iso = (t) => new Date(t).toISOString();
 
@@ -84,12 +87,15 @@ const SETUP = (driven) => {
       frame.style.cssText = `position:fixed;left:0;top:0;width:${template.resolution.width}px;height:${template.resolution.height}px;border:0;`;
       await new Promise((resolve) => { frame.onload = resolve; frame.srcdoc = srcdoc; document.body.appendChild(frame); });
       out.w = frame.contentWindow;
+      out.stands = machine ? F.atRest(machine) : undefined;
     };
 
     /** output/main.ts `applyCommand`, the clock's half of it, in its order. */
     const deliver = (out, row) => {
       const { w } = out;
       let msg = row.msg;
+      const told = F.followCommand(machine, out.stands, msg, { spec, value: out.held[field] }, w.Date.now());
+      const counts = told.msg && { ...row, msg: told.msg };
       if (msg.t === 'update') {
         const prior = out.held;
         const merged = { ...prior, ...msg.data };
@@ -98,10 +104,10 @@ const SETUP = (driven) => {
           msg = { ...msg, data: { ...msg.data, [field]: merged[field] } };
         }
         out.held = merged;
-      } else if (msg.t === 'event' && msg.payload) {
-        out.held = { ...out.held, ...msg.payload };
+      } else if (counts?.msg.t === 'event' && counts.msg.payload) {
+        out.held = { ...out.held, ...counts.msg.payload };
       }
-      const effect = W.clockRowEffect(row, spec, out.held[field], w.Date.now());
+      const effect = counts && W.clockRowEffect(counts, spec, out.held[field], w.Date.now());
       const write = (value) => {
         out.held = { ...out.held, [field]: value };
         w.update(JSON.stringify({ [field]: value }));
@@ -114,8 +120,10 @@ const SETUP = (driven) => {
         w.noacgEventAt = W.rowInstant(row.created_at, w.Date.now());
         w.noacgDispatch(msg.event, msg.payload);
       }
-      if (effect?.press) w.noacgDispatch(effect.press);
+      const press = told.press ?? effect?.press;
+      if (press) w.noacgDispatch(press);
       if (effect?.when === 'after') write(effect.value);
+      out.stands = told.after(press, out.held[field]);
       out.seen = row.seq;
     };
 
@@ -150,6 +158,7 @@ const SETUP = (driven) => {
       out.held = { ...report.data };
       out.w.update(JSON.stringify(report.data));
       out.w.noacgSnap(report.groups, { timers: true });
+      out.stands = F.followCommand(machine, out.stands, { t: 'snap', snap: report.groups }, { spec, value: report.data[field] }, out.w.Date.now()).after();
       out.w.update(JSON.stringify(report.data));
       for (const row of prod.log.filter((r) => r.seq > report.seq)) deliver(out, row);
     };

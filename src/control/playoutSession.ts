@@ -27,6 +27,7 @@ import type { LogEntry } from './eventLog';
 import type { LiveReportMap } from './hostedControl';
 import type { LiveCueMap } from './liveCue';
 import type { AiredMap, ReplayItem } from './outputRecovery';
+import type { StandsIn } from './machineFollow';
 import type { JsonObject } from '../model/productionData';
 import type { PlayoutResult } from './playoutLink';
 import type { SlotReading, StatusCheck } from './playoutStatus';
@@ -115,6 +116,9 @@ export interface AirPart {
   clocks: Readonly<Record<string, string>>;
   /** The same per field for a debate board's two clocks. */
   speaking: Readonly<Record<string, Record<string, string>>>;
+  /** Per graphic with a clock, the states its machine could stand in (./machineFollow.ts): which
+   *  presses it refuses. ADDITIVE OPTIONAL: absent is any state. */
+  stands?: Readonly<Record<string, StandsIn>>;
   /** Commands applied to PROGRAM here, in all. A boot read reads `commandsBy`. */
   commands: number;
   /** The same per graphic: a boot read is older than the screen only for the graphics a command
