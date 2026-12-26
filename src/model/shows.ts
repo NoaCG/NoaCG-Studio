@@ -3389,6 +3389,17 @@ export function connectMoreGraphics(showId: string, sourceId: string, entries: B
   }, true);
 }
 
+/** Connect every graphic of a list to a new source, or none ("Make my sheet"). `agrees` makes the list
+ *  again from the production as it is stored at the write, and refuses another one. */
+export function connectNewSheet(showId: string, source: FileShowSource, entries: BindingEntry[], agrees: (show: Show) => boolean): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if (!agrees(show)) return 'The production has changed.';
+    show.sources = [...(show.sources ?? []), source];
+    const { changed, refused } = applyBindings(show, entries);
+    return refused.length > 0 ? 'Some fields cannot follow a file.' : changed;
+  }, true);
+}
+
 /**
  * CONNECT DATA's one confirmation for a CONNECTOR, or for a JSON file, which holds the same
  * settings (docs/work-specs/playout-api-mapping/spec.md,
