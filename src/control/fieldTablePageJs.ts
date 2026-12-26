@@ -6,6 +6,7 @@
 // Written in the page's own language: no backticks and no template syntax inside.
 
 import { LIST_EDITS_PAGE_JS } from './listTable';
+import { LIST_ORDER_PAGE_JS } from './listOrder';
 
 export const FIELD_TABLE_CLEAR = 'Clear all';
 export const FIELD_TABLE_CLEAR_HINT = 'Empties this table. Nothing changes on air until you press Update or Play';
@@ -33,12 +34,21 @@ export const FIELD_TABLE_PAGE_CSS = `
   .ftable td .step { width:30px; padding:6px 0; }
   .flist { padding:0; }
   .field:has(> .flist) { grid-column:1 / -1; }
-  .flist td:last-child { width:26px; }
-  .flist td button { font:inherit; color:var(--dim); background:none; border:0; padding:4px 6px; cursor:pointer; }
+  .flist td:last-child { width:26px; white-space:nowrap; }
+  .flist td button, .flist th button { font:inherit; color:var(--dim); background:none; border:0; padding:4px 6px; cursor:pointer; }
+  .flist th button { padding:0; }
+  .flist td button:disabled { opacity:.35; cursor:default; }
+  .flist th button:hover, .flist td button:hover:not(:disabled) { color:var(--text); }
+  .flist th[aria-sort] button { color:var(--text); }
+  .flist-order { display:flex; align-items:center; gap:14px; margin-top:6px; font-size:12px; color:var(--dim); }
+  .flist-order label { display:inline-flex; align-items:center; gap:6px; margin:0; cursor:pointer; text-transform:none; letter-spacing:0; }
+  .flist-order input { width:auto; flex:0 0 auto; margin:0; }
 `;
 
 export const FIELD_TABLE_PAGE_JS = `
 ${LIST_EDITS_PAGE_JS}
+${LIST_ORDER_PAGE_JS}
+var ordering = listOrdering();
 function tableElement(tag, text, attrs) {
   var e = document.createElement(tag);
   if (text) e.textContent = text;
@@ -59,51 +69,252 @@ function emptiedList(c, text) {
 }
 function takenList(c, was, now) { return listEdits(c.list.columns.length).taken(was, String(now == null ? '' : now)); }
 function restoredList(c, was, now) { return listEdits(c.list.columns.length).restored(was, String(now == null ? '' : now)); }
-// A list box as rows and columns (listTable.ts). changed(text) takes each edit; the answer is its
-// element and paint(text), which shows a text the page moved itself. A box being typed in is never
-// replaced, so it keeps its focus. clear is null where a button sends the list as it stands.
-function listTable(columns, text, changed, clear, undo) {
+// The lists whose order someone fixed by hand, kept in this browser and followed by its other tabs. Where
+// the browser stores nothing, for as long as this page.
+var FIXED_ORDER = 'noacg-fixed-order:';
+var unstoredOrder = {};
+function isFixedOrder(key) {
+  if (unstoredOrder[key]) return true;
+  try { return localStorage.getItem(FIXED_ORDER + key) !== null; } catch (e) { return false; }
+}
+function redrawLists() {
+  var all = document.querySelectorAll('.flist');
+  for (var i = 0; i < all.length; i++) if (all[i].redraw) all[i].redraw();
+}
+function setFixedOrder(key, fixed) {
+  delete unstoredOrder[key];
+  try {
+    if (fixed) localStorage.setItem(FIXED_ORDER + key, '1');
+    else localStorage.removeItem(FIXED_ORDER + key);
+  } catch (e) { if (fixed) unstoredOrder[key] = true; }
+  redrawLists();
+}
+window.addEventListener('storage', redrawLists);
+// The text of a list edited while it stood in another order: it does not begin to order itself when a value
+// happens to bring it in line. Another text than this came from elsewhere.
+var outOfOrder = {};
+// The box takes no more letters until it is entered again, and keeps the focus: without one, letters are verbs.
+function hushBox(box) {
+  if (box.tagName !== 'INPUT') { box.blur(); return; }
+  function free(e) {
+    if (e.type === 'blur' && !document.hasFocus()) return;
+    box.readOnly = false;
+    box.removeEventListener('blur', free);
+    box.removeEventListener('pointerdown', free);
+  }
+  box.readOnly = true;
+  box.addEventListener('blur', free);
+  box.addEventListener('pointerdown', free);
+}
+// A list box as rows and columns (listTable.ts), ordered by the rule its graphic declares (listOrder.ts), as
+// the studio draws it (components/fields/useListRows.ts and ListTable.tsx). of holds:
+//   columns, text; order and orderKey: the rule, and the name the choice to order by hand is kept under;
+//   changed(text, waits): takes each edit. waits says a row of a ranking is still being filled in;
+//   left(): such a row was left, or another window came in front;
+//   clear, undo: the two buttons' presses. clear is null where a button sends the list as it stands.
+// The answer is its element and paint(text), which shows a text the page moved itself. The rows hold still
+// while one is filled in, and a box being typed in is never replaced, so it keeps its focus.
+function listTable(of) {
+  var columns = of.columns, order = of.order || null, key = of.orderKey, text = of.text;
   var edits = listEdits(columns.length);
+  // While a row is filled in: the list as typed, what it held before, and the cells typed in.
+  var held = null;
+  var sorted = null;
+  var keyed = false;
   var wrap = tableElement('div', '', { 'class': 'ftable flist' });
-  if (clear) wrap.appendChild(clearBar(clear, undo));
+  if (of.clear) wrap.appendChild(clearBar(of.clear, of.undo));
   var grid = wrap.appendChild(tableElement('table'));
   var head = grid.appendChild(tableElement('thead')).appendChild(tableElement('tr'));
-  columns.forEach(function (c) { head.appendChild(tableElement('th', c, { scope: 'col' })); });
+  columns.forEach(function (c, col) {
+    var th = head.appendChild(tableElement('th', '', { scope: 'col' }));
+    th.appendChild(tableElement('button', c, { type: 'button', title: 'Sort by this column' })).onclick = function (e) { sort(col, e.detail === 0); };
+  });
   head.appendChild(tableElement('td'));
   var body = grid.appendChild(tableElement('tbody'));
-  function put(next) { paint(next); changed(next); }
+  var tick = null, going = null;
+  if (order) {
+    var foot = wrap.appendChild(tableElement('div', '', { 'class': 'flist-order' }));
+    var label = foot.appendChild(tableElement('label'));
+    tick = label.appendChild(tableElement('input', '', { type: 'checkbox', 'data-testid': 'list-order' }));
+    label.appendChild(document.createTextNode('Order by itself'));
+    going = foot.appendChild(tableElement('span', '', { role: 'status' }));
+    tick.onclick = function (e) { orderItself(tick.checked, e.detail === 0); };
+  }
+
+  function auto() { return !!order && !isFixedOrder(key) && outOfOrder[key] !== text && ordering.ordered(text, columns, order) === text; }
+  function shown(now) { return ordering.countedRows(now.was, now.typed, columns, order, function (row, col) { return now.cells[row + '-' + col] === true; }); }
+  function drawnText() { return held ? shown(held) : text; }
+  function trimmed(value) { return value.replace(/\\n[|\\s]*$/, ''); }
+  function hand(next, waits) { text = next; of.changed(next, waits); }
+  // edit gives the new text of the list as typed so far, into the cells it writes.
+  function type(row, into, edit) {
+    if (!order) { hand(edit(text), false); draw(); return; }
+    var orders = auto();
+    var now = held && held.row === row ? held : { was: drawnText(), typed: drawnText(), cells: {} };
+    var cells = Object.assign({}, now.cells);
+    into.forEach(function (cell) { cells[cell] = true; });
+    held = { row: row, was: now.was, typed: edit(now.typed), cells: cells };
+    var next = shown(held);
+    if (orders) next = trimmed(ordering.ordered(next, columns, order));
+    else outOfOrder[key] = next;
+    hand(next, orders);
+    draw();
+  }
+  // An edit of the whole list; one that sets an order by hand fixes it.
+  function change(next, byHand) {
+    var orders = !byHand && auto();
+    held = null;
+    next = trimmed(orders ? ordering.ordered(next, columns, order) : next);
+    if (order && byHand) setFixedOrder(key, true);
+    else if (order && !orders) outOfOrder[key] = next;
+    hand(next, false);
+    draw();
+  }
+  function orderItself(on, byKey) {
+    var next = drawnText();
+    held = null;
+    delete outOfOrder[key];
+    if (on) hand(trimmed(ordering.ordered(next, columns, order)), false);
+    setFixedOrder(key, !on);
+    draw();
+    if (!byKey) drop();
+  }
+  // What a press on a button does with the focus: a mouse leaves it nowhere, so that no letter lands on the
+  // row that took this one's place, and a key goes with the row.
+  function active() { return wrap.contains(document.activeElement) ? document.activeElement.closest('[data-cell]') : null; }
+  function drop() { if (active()) active().blur(); }
+  function goTo(row, cell) {
+    var to = wrap.querySelector('[data-cell="' + row + '-' + cell + '"]');
+    if (to) to.focus();
+  }
+  function move(row, step, byKey) {
+    var last = edits.rows(drawnText()).length - 1, to = row + step;
+    change(ordering.movedRow(drawnText(), row, step, columns, order), true);
+    if (byKey) goTo(to, to === 0 ? 'down' : to === last ? 'up' : step < 0 ? 'up' : 'down');
+    else drop();
+  }
+  function remove(row, byKey) {
+    var last = edits.rows(drawnText()).length - 1;
+    change(edits.remove(drawnText(), row), false);
+    if (byKey) goTo(Math.max(0, Math.min(row, last - 1)), 'remove');
+    else drop();
+  }
+  function sort(col, byKey) {
+    var now = drawnText();
+    var again = sorted && sorted.column === col && sorted.after === now ? sorted : null;
+    if (again && again.top === 'low') {
+      // As it was: an order that was not fixed before the first press is not fixed by the last.
+      sorted = null;
+      change(again.before, true);
+      if (order) setFixedOrder(key, again.fixed);
+    } else {
+      var before = again ? again.before : now, top = again ? 'low' : 'high';
+      var after = ordering.sortedBy(before, columns, col, top, order);
+      sorted = { column: col, top: top, before: before, after: after, fixed: again ? again.fixed : !!order && isFixedOrder(key) };
+      change(after, true);
+    }
+    if (!byKey) drop();
+  }
   function addRow(row) {
     var tr = body.appendChild(tableElement('tr'));
     columns.forEach(function (name, col) {
-      var box = tr.appendChild(tableElement('td')).appendChild(tableElement('input', '', { type: 'text', 'aria-label': name + ', row ' + (row + 1) }));
-      box.oninput = function () { put(edits.set(text, row, col, box.value)); };
+      var box = tr.appendChild(tableElement('td')).appendChild(tableElement('input', '', { type: 'text', 'aria-label': name + ', row ' + (row + 1), 'data-cell': row + '-' + col }));
+      box.oninput = function () { type(row, [row + '-' + col], function (typed) { return edits.set(typed, row, col, box.value); }); };
       box.onpaste = function (e) {
-        var next = edits.paste(text, row, col, e.clipboardData.getData('text'));
-        if (next === null) return;
+        var pasted = e.clipboardData.getData('text');
+        if (box.readOnly || edits.paste(drawnText(), row, col, pasted) === null) return;
         e.preventDefault();
-        put(next);
+        var into = [];
+        pasted.trimEnd().split(/\\r\\n?|\\n/).forEach(function (line, i) { line.split(/[\\t|]/).forEach(function (_, j) { into.push((row + i) + '-' + (col + j)); }); });
+        type(row, into, function (typed) { return edits.paste(typed, row, col, pasted); });
       };
     });
-    var gone = tr.appendChild(tableElement('td')).appendChild(tableElement('button', '\u2715', { type: 'button', title: 'Remove this row', 'aria-label': 'Remove row ' + (row + 1) }));
-    gone.onclick = function () { put(edits.remove(text, row)); };
+    var end = tr.appendChild(tableElement('td', '', { 'class': 'flist-end' }));
+    function button(sign, title, name, cell, press) {
+      end.appendChild(tableElement('button', sign, { type: 'button', title: title, 'aria-label': name, 'data-cell': row + '-' + cell })).onclick = function (e) { press(e.detail === 0); };
+    }
+    button('\u2191', 'Move up', 'Move row ' + (row + 1) + ' up', 'up', function (byKey) { move(row, -1, byKey); });
+    button('\u2193', 'Move down', 'Move row ' + (row + 1) + ' down', 'down', function (byKey) { move(row, 1, byKey); });
+    button('\u2715', 'Remove this row', 'Remove row ' + (row + 1), 'remove', function (byKey) { remove(row, byKey); });
   }
-  function paint(next) {
-    text = next;
+  function draw() {
+    var now = drawnText();
     // The last row is empty: typing in it adds one.
-    var rows = edits.rows(text).concat([columns.map(function () { return ''; })]);
+    var rows = edits.rows(now), filled = rows.length;
+    rows.push(columns.map(function () { return ''; }));
     // Nor is the row being typed in taken away, when it and those above it are empty for a moment.
     var typedIn = 0;
     for (var at = 0; at < body.children.length; at++) if (body.children[at].contains(document.activeElement)) typedIn = at + 1;
     while (body.children.length > Math.max(rows.length, typedIn)) body.removeChild(body.lastChild);
-    while (rows.length < body.children.length) rows.push(rows[rows.length - 1]);
+    while (rows.length < body.children.length) rows.push(rows[filled]);
     while (body.children.length < rows.length) addRow(body.children.length);
     rows.forEach(function (cells, row) {
       var boxes = body.children[row].querySelectorAll('input');
       cells.forEach(function (cell, col) { if (boxes[col].value !== cell) boxes[col].value = cell; });
-      body.children[row].querySelector('button').style.visibility = row < edits.rows(text).length ? '' : 'hidden';
+      var end = body.children[row].lastChild;
+      end.style.visibility = row < filled ? '' : 'hidden';
+      end.children[0].disabled = row === 0;
+      end.children[1].disabled = row >= filled - 1;
     });
+    columns.forEach(function (_, col) {
+      var th = head.children[col];
+      if (sorted && sorted.column === col && sorted.after === now) th.setAttribute('aria-sort', sorted.top === 'high' ? 'descending' : 'ascending');
+      else th.removeAttribute('aria-sort');
+    });
+    if (!order) return;
+    var orders = auto();
+    tick.checked = orders;
+    // Where the row being filled in will go, when that is elsewhere.
+    var to = held && orders ? ordering.orderOf(now, columns, order).indexOf(held.row) : -1;
+    going.textContent = to >= 0 && to !== held.row ? (rows[held.row][0] || 'This row') + ' goes to row ' + (to + 1) : '';
   }
-  paint(text);
+  wrap.redraw = draw;
+  function left() { if (of.left) of.left(); }
+  wrap.addEventListener('keydown', function () { keyed = true; }, true);
+  wrap.addEventListener('mousedown', function (e) {
+    keyed = false;
+    // A press on these takes no focus from the box being typed in, so the rows stand still under it.
+    if (e.target.closest('.flist th, .flist-end, .flist-order')) e.preventDefault();
+  }, true);
+  // Leaving the row that was filled in: the rows take their order, and the box just entered goes with its own
+  // row, so no letter lands on another team.
+  wrap.addEventListener('focusin', function (e) {
+    if (!held) return;
+    var cell = e.target.closest('[data-cell]');
+    var into = cell ? cell.getAttribute('data-cell').split('-') : null;
+    if (into && Number(into[0]) === held.row) return;
+    var to = into && auto() ? ordering.orderOf(drawnText(), columns, order).indexOf(Number(into[0])) : -1;
+    held = null;
+    draw();
+    if (to >= 0 && to !== Number(into[0])) {
+      goTo(to, into[1]);
+      if (keyed && document.activeElement.tagName === 'INPUT') document.activeElement.select();
+    }
+    left();
+  });
+  wrap.addEventListener('focusout', function (e) {
+    if (wrap.contains(e.relatedTarget)) return;
+    // Another window in front: the same box has the focus again on the way back, so its row stands still.
+    if (document.hasFocus()) { held = null; draw(); }
+    left();
+  });
+  // A list that changed from outside: the box being typed in goes with its row, or takes no more letters, so
+  // none lands on the row that took its place.
+  function paint(next) {
+    if (next === text) return;
+    var before = drawnText();
+    var typing = active();
+    var stopped = !!typing && typing.readOnly === true;
+    text = next;
+    held = null;
+    draw();
+    if (!typing || stopped) return;
+    var from = typing.getAttribute('data-cell').split('-');
+    var to = ordering.rowIn(before, next, Number(from[0]), columns, order);
+    if (to < 0) hushBox(typing);
+    else if (to !== Number(from[0])) { goTo(to, from[1]); draw(); }
+  }
+  draw();
   return { element: wrap, paint: paint };
 }
 // Moves the boxes of a table's cells out of host into rows and columns, where the first of them

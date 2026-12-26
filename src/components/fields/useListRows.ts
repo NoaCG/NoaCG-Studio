@@ -11,7 +11,7 @@ import { type FocusEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExt
 import { listEdits } from '../../control/listTable';
 import { pageLocal } from '../../model/practicePage';
 import { hush } from './typingFocus';
-import { counted, ordered, orderOf, type OrderRule } from '../../control/listOrder';
+import { countedRows, ordered, orderOf, rowIn, type OrderRule } from '../../control/listOrder';
 
 /** While a row is filled in: the list as typed, and what it held before. */
 interface Held {
@@ -81,11 +81,8 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
   const [typedIn, setTypedIn] = useState(-1);
 
   /** The list as typed, with the counted columns worked out. */
-  const shown = (now: Pick<Held, 'was' | 'typed' | 'cells'>) => {
-    if (!order) return now.typed;
-    const was = now.was.split('\n');
-    return now.typed.split('\n').map((line, row) => counted(was[row] ?? '', line, columns, order, (col) => now.cells.has(`${row}-${col}`))).join('\n');
-  };
+  const shown = (now: Pick<Held, 'was' | 'typed' | 'cells'>) =>
+    order ? countedRows(now.was, now.typed, columns, order, (row, col) => now.cells.has(`${row}-${col}`)) : now.typed;
   const drawnValue = held ? shown(held) : value;
   const rows = edits.rows(drawnValue);
   const drawn = [...rows];
@@ -150,14 +147,7 @@ export function useListRows({ columns, value, onChange, order, orderKey = '' }: 
       const stopped = typing instanceof HTMLInputElement && typing.readOnly;
       const [row, cell] = typing?.dataset.cell?.split('-') ?? [];
       if (typing && !stopped) {
-        // Whose row it is: its first cell that no rule writes. Two of one name cannot be told apart.
-        const own = columns.findIndex((column) => ![order?.place ?? '', ...Object.keys(order?.count ?? {})].some((other) => other.trim().toLowerCase() === column.toLowerCase()));
-        const name = (cells: string[] | undefined) => (cells?.[Math.max(0, own)] ?? '').trim();
-        const old = edits.rows(before.current).map(name);
-        const names = edits.rows(value).map(name);
-        const was = old[Number(row)] ?? '';
-        const one = [old, names].every((list) => list.indexOf(was) === list.lastIndexOf(was));
-        const to = was === '' && !before.current.split('\n')[Number(row)] ? names.length : was !== '' && one ? names.indexOf(was) : -1;
+        const to = rowIn(before.current, value, Number(row), columns, order);
         if (to < 0) hush(typing);
         else if (to !== Number(row)) setGoTo({ row: to, cell });
       }

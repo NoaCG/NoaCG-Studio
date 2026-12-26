@@ -44,14 +44,15 @@ import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { isImageAsset } from '../assets/assetUtils';
 import { listColumns } from './listTable';
+import { orderRuleOf, type OrderRule } from './listOrder';
 import { clearedCells, fieldTable, tableCells, type FieldTable } from './fieldTable';
 import { FIELD_TABLE_PAGE_CSS, FIELD_TABLE_PAGE_JS } from './fieldTablePageJs';
 
 interface EmittedControl extends FieldDescriptor {
   value: string;
   /** A list box drawn as a table (`listTable.ts`): its columns, and whether it has a Clear all: not where
-   *  a button sends the list as it stands. */
-  list?: { columns: string[]; clears: boolean };
+   *  a button sends the list as it stands. `order` is the rule its graphic declares for it (`listOrder.ts`). */
+  list?: { columns: string[]; clears: boolean; order?: OrderRule };
 }
 
 interface EmittedImage {
@@ -157,14 +158,15 @@ function emitArrangement(
 }
 
 /** The descriptors + their current values, serialized into the page's generic renderer. */
-function emitControls(fields: SpxField[], events: ControlButton[]): EmittedControl[] {
+function emitControls(fields: SpxField[], events: ControlButton[], html: string): EmittedControl[] {
   const byId = new Map(fields.map((f) => [f.field, f]));
   return withPressMins(fieldDescriptors(fields), events).map((d) => {
     const columns = listColumns(d);
+    const order = columns && orderRuleOf(html, d.key, columns);
     return {
       ...d,
       value: byId.get(d.key)?.value ?? '',
-      ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events) } } : {}),
+      ...(columns ? { list: { columns, clears: d.key in clearedCells([d], [d.key], events), ...(order ? { order } : {}) } } : {}),
     };
   });
 }
@@ -205,7 +207,7 @@ export function emitGraphic(
       };
     });
   const moreClocks = declaredClocksFromHtml(template.html ?? '');
-  const controls = emitControls(template.fields, events);
+  const controls = emitControls(template.fields, events, template.html ?? '');
   const table = fieldTable(controls);
   const clock = clockSpecFromHtml(template.html ?? '', template.js);
   const clocks = clockFieldsOf(clock, speakingClocksFromHtml(template.html ?? ''), moreClocks);
@@ -535,7 +537,7 @@ GRAPHICS.forEach(function (g) {
     if (!stagedChip) return;
     var dirty = false;
     for (var dk in state) { if (state[dk] !== lastSent[dk]) { dirty = true; break; } }
-    stagedChip.style.display = dirty && !sendsAsTyped() ? 'inline' : 'none';
+    stagedChip.style.display = dirty && (!sendsAsTyped() || Object.keys(waiting).length > 0) ? 'inline' : 'none';
   }
   // CLEAR ALL EMPTIES THE TABLE HERE AND NEVER ON AIR. An Update carries every value, so with Live
   // on the next letter typed would send the emptied table with it: until the operator presses
@@ -547,9 +549,24 @@ GRAPHICS.forEach(function (g) {
   // Lists whose box holds rows that a button's press left staged: until they are sent, a button works from air.
   var unsent = {};
   function sendsAsTyped() { return live() && !held; }
+  // A ROW OF A RANKING GOES OUT WHEN IT IS LEFT, not letter by letter: a 12 typed as 1 and 2 would throw a
+  // team to the bottom and back on air. waiting names the lists with such a row. The log keeps them apart
+  // from the data it replays to a graphic, so a reload brings them back staged (below).
+  var waiting = {};
+  function keepWaiting() {
+    var any = Object.keys(waiting).length > 0;
+    if (!any && !log.typed) return;
+    log.typed = {};
+    for (var k in waiting) log.typed[k] = state[k];
+    if (!any) delete log.typed;
+    persistLog();
+  }
+  function rowLeft(field) { if (waiting[field] && sendsAsTyped()) press(sendUpdate); }
   // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
   var lists = {};
   g.controls.forEach(function (c) { if (c.list) lists[c.key] = c; });
+  // As after Clear all, nothing goes out as it is typed until the operator has seen it and pressed Update.
+  for (var tk in log.typed || {}) if (lists[tk] && log.typed[tk] !== state[tk]) { state[tk] = log.typed[tk]; waiting[tk] = true; held = true; }
   function clearTable(empty) {
     var any = false;
     for (var k in empty) {
@@ -560,6 +577,8 @@ GRAPHICS.forEach(function (g) {
     }
     if (!any) return;
     held = true;
+    for (var w in empty) delete waiting[w];
+    keepWaiting();
     rebuildFields();
     paintStaged();
   }
@@ -572,6 +591,7 @@ GRAPHICS.forEach(function (g) {
     for (var k in empty) if (cleared[k] !== undefined) { state[k] = lists[k] ? restoredList(lists[k], cleared[k], state[k]) : cleared[k]; delete cleared[k]; }
     held = false;
     for (var h in state) if (state[h] !== lastSent[h]) held = true;
+    keepWaiting();
     rebuildFields();
     paintStaged();
   }
@@ -582,13 +602,22 @@ GRAPHICS.forEach(function (g) {
     // what the log said had already been sent, and persistLog wrote the rewrite to disk.
     var snapshot = {};
     for (var k in state) snapshot[k] = state[k];
+    waiting = {};
+    keepWaiting();
     sendClocked({ t: 'update', data: snapshot });
     for (var uk in state) lastSent[uk] = state[uk];
     unsent = {};
     held = false;
     paintStaged();
   }
-  function onChange(field, value) { state[field] = value; if (!lists[field]) delete cleared[field]; if (sendsAsTyped()) press(sendUpdate); else paintStaged(); }
+  function onChange(field, value, waits) {
+    state[field] = value;
+    if (!lists[field]) delete cleared[field];
+    if (sendsAsTyped() && !waits) { press(sendUpdate); return; }
+    if (waits && live()) waiting[field] = true;
+    if (waiting[field]) keepWaiting();
+    paintStaged();
+  }
   // Per-field repainters for a value the PANEL moved itself (an event's adjust) - registered by
   // the controls that can show one; a field with none simply keeps its box.
   var repaint = {};
@@ -783,7 +812,12 @@ GRAPHICS.forEach(function (g) {
       if (c.step == null) kids.push(stepWrap);
       wrap.appendChild(el('div', { class: 'row' }, kids));
     } else if (c.list) {
-      var list = listTable(c.list.columns, v || '', function (text) { onChange(c.key, text); }, c.list.clears && function () { clearTable(emptiedList(c, state[c.key])); }, undoOf(emptiedList(c, v)));
+      var list = listTable({
+        columns: c.list.columns, text: v || '', order: c.list.order, orderKey: g.channel + ':' + c.key,
+        changed: function (text, waits) { onChange(c.key, text, waits); },
+        left: function () { rowLeft(c.key); },
+        clear: c.list.clears && function () { clearTable(emptiedList(c, state[c.key])); }, undo: undoOf(emptiedList(c, v))
+      });
       repaint[c.key] = function () { list.paint(state[c.key] || ''); };
       wrap.appendChild(list.element);
     } else if (c.kind === 'lines') {
@@ -985,7 +1019,11 @@ GRAPHICS.forEach(function (g) {
       // Rows typed in an emptied list and not sent yet stay in its box, staged.
       if (unsent[key] || (lists[key] && cleared[key] !== undefined && takenList(lists[key], cleared[key], state[key]) === state[key])) {
         var aired = String(lastSent[key]).split('\\n');
-        var typed = String(state[key]).split('\\n').filter(function (line) { return aired.indexOf(line) === -1; });
+        // The rule writes the places, so a row air has under another place is not a typed one.
+        var rule = lists[key].list.order;
+        var bare = function (line) { return rule ? ordering.unplaced(line, lists[key].list.columns, rule) : line; };
+        aired = aired.map(bare);
+        var typed = String(state[key]).split('\\n').filter(function (line) { return aired.indexOf(bare(line)) === -1; });
         state[key] = typed.length > 0 ? restoredList(lists[key], value, typed.join('\\n')) : value;
         unsent[key] = state[key] !== value;
       } else state[key] = value;
@@ -1030,7 +1068,11 @@ GRAPHICS.forEach(function (g) {
     // A clock verb writes the clock's own value around the event (sendClocked).
     press(function () { sendClocked(payload ? { t: 'event', event: e.event, payload: payload } : { t: 'event', event: e.event }); });
     // The payload just aired those fields — they are no longer merely staged.
-    if (payload) { for (var pk in payload) lastSent[pk] = payload[pk]; paintStaged(); }
+    if (payload) {
+      for (var pk in payload) { lastSent[pk] = payload[pk]; if (!unsent[pk]) delete waiting[pk]; }
+      keepWaiting();
+      paintStaged();
+    }
   }
   if (g.events.length > 0) {
     // ORDER, SECTION AND WORD come from the baked arrangement (controlModel arrangeControls, run
@@ -1099,7 +1141,8 @@ GRAPHICS.forEach(function (g) {
     function applyEntry(send) {
       var en = g.entries[parseInt(entrySel.value, 10)];
       if (!en) return;
-      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; } }
+      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; } }
+      keepWaiting();
       rebuildFields();
       if (send || sendsAsTyped()) sendUpdate(); else paintStaged();
     }

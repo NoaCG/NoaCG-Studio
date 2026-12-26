@@ -73,13 +73,15 @@ High risk: what the table hands on is what Update, Take or the panel's Live puts
    what will stand there. The drawn rows stand still until the row is left.
 4. **With Live on, a row of a ranking goes out when it is left**, typed or pasted, not letter by letter: a 12 typed as
    1 and 2 would throw a team to the bottom and back on air. Until then the card says "staged", and the panel's own log
-   holds the list as unsent, so a reload brings it back staged and airs nothing. A window or tab that comes in
+   holds the list as unsent, apart from the values it replays to a restarted graphic. A reload brings it back staged,
+   and like after Clear all nothing goes out before Update or Play. Any send, and loading an entry, drops that copy. A window or tab that comes in
    front sends it too, and the rows stand still. Leaving a row sends what the panel holds at that moment, once, and only
    where Live would send a letter; the table never writes a list of its own back. Update, Play and the graphic's
    buttons do not wait: a press on one leaves the row first, so the same list can go out twice, which changes nothing.
    A list without a rule, or one that is ordered by hand, goes out at each letter as before.
 5. **With Live on, a move, a sort, a removed row and the checkbox go out at once**, as a removed row does today: one
-   Update for each press, with a row that was being filled in inside it. Unticking changes no list, so it only
+   Update for each press, with a row that was being filled in inside it. They too send only where Live would send a
+   letter, so nothing after Clear all. Unticking changes no list, so it only
    sends such a row.
 6. **A press, a key or a letter belongs to the row it was meant for**, also when another page, a button of the graphic or
    the relay changes the list meanwhile: the focus goes with its row, or the box keeps the focus and takes no letters.
@@ -102,7 +104,9 @@ Failure cases, tested in `e2e/field-table.spec.ts`, or in `scripts/list-order.te
 
 - Live on: a win typed in two digits sends one Update, in order and counted, when the row is left. Update pressed with
   the box still in focus sends no other list. Typing after Clear all and leaving the row sends nothing.
-- Live on: the panel is reloaded in the middle of a row: the row is back, staged, and nothing went out.
+- Live on: the panel is reloaded in the middle of a row: the row is back, staged, and nothing goes out, also when
+  another field is typed in, until Update.
+- Live on: Clear all, a row typed and then moved: nothing goes out.
 - Live on: a row half filled in and then a move, a heading or Remove: one Update with both.
 - Clear all, a row typed, a button that adds a line, the checkbox, the button again, with a column of places.
 - A list edited out of order, then Clear all of another table: an edit still orders nothing.

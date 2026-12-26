@@ -409,3 +409,174 @@ test('the exported controller: Clear all stages, another page’s send does not 
   await expect(list.getByLabel('Home, row 3')).toHaveValue('F');
   expect(last()).toMatchObject({ f99: 'Ann | 3\nBo Ek | 2' });
 });
+
+/** The league table of the tests below: three points for a win, most points first. */
+const LEAGUE_RULE = JSON.stringify({ by: [{ column: 'Points', top: 'high' }], count: { Points: { Won: 3 } } });
+
+test('the exported panel: a ranking orders itself, and with Live on goes out when a row is left', async ({ page, context }) => {
+  await bootstrapGraphic(page, { name: 'House Forecast' });
+  const html = await page.evaluate(async (rule) => {
+    const { renderControlPanelHtml } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const placed = JSON.stringify({ by: [{ column: 'Pts', top: 'high' }], place: 'Pos' });
+    return renderControlPanelHtml({
+      name: 'League', js: '', assets: [],
+      html: `<div id="f1" data-order='${rule}'></div><div id="f2" data-order='${placed}'></div>`,
+      fields: [
+        { field: 'f0', ftype: 'textfield', title: 'Heading', value: 'Tonight' },
+        { field: 'f1', ftype: 'textarea', title: 'Table (team | won | points)', value: 'Ann | 3 | 9\nBo | 2 | 6\nCy | 1 | 3' },
+        { field: 'f2', ftype: 'textarea', title: 'Race (pos | name | pts)', value: '1 | Eve | 5' },
+        { field: 'f3', ftype: 'textarea', title: 'Songs (title | singer)', value: 'Zulu | Di\nAlfa | Flo' },
+      ],
+    } as never, null, {});
+  }, LEAGUE_RULE);
+  const line = { event: 'line', label: 'Add line', payload: [], add: { f2: 'f0' } };
+  const withLine = html.replace('"events":[]', `"events":${JSON.stringify([line])}`).replace('"sections":[]', '"sections":[["Actions",[{"event":"line","label":"Add line"}]]]');
+  expect(withLine).not.toBe(html);
+  const panel = await context.newPage();
+  await panel.addInitScript(() => {
+    const sent: unknown[] = ((window as unknown as Record<string, unknown>).__sent = []);
+    const post = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (m) {
+      if ((m as { t: string }).t !== 'hello') sent.push(structuredClone(m));
+      return post.call(this, m);
+    };
+  });
+  const origin = 'http://league.local';
+  await panel.route(`${origin}/**`, (r) => r.fulfill(r.request().url() === `${origin}/` ? { contentType: 'text/html', body: withLine } : { status: 404, body: '' }));
+  await panel.goto(`${origin}/`);
+  type Sent = { t: string; data?: Record<string, string>; payload?: Record<string, string> };
+  const sent = () => panel.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent);
+  const list = panel.locator('.field[data-key="f1"]');
+  const box = (cell: string) => list.getByLabel(cell, { exact: true });
+  const auto = list.getByTestId('list-order');
+  const staged = panel.locator('.staged-chip');
+
+  // Typed in two digits, sent once, in order and counted, when the row is left; the next box pressed was
+  // Ann's and still is.
+  await expect(auto).toBeChecked();
+  await box('Won, row 3').press('Control+a');
+  await panel.keyboard.type('12');
+  await expect(box('Points, row 3')).toHaveValue('36');
+  await expect(list.getByRole('status')).toHaveText('Cy goes to row 1');
+  await expect(staged).toBeVisible();
+  expect(await sent()).toEqual([]);
+  await box('Won, row 1').click();
+  await expect(box('Won, row 2')).toBeFocused();
+  await expect(box('Team, row 2')).toHaveValue('Ann');
+  expect((await sent()).map((m) => m.data!.f1)).toEqual(['Cy | 12 | 36\nAnn | 3 | 9\nBo | 2 | 6']);
+  await expect(staged).toBeHidden();
+
+  // Update from the box itself sends that list and no other; a row half filled in goes with a move.
+  await box('Won, row 2').fill('4');
+  await panel.getByRole('button', { name: '✎ Update' }).click();
+  expect(new Set((await sent()).slice(1).map((m) => m.data!.f1))).toEqual(new Set(['Cy | 12 | 36\nAnn | 4 | 12\nBo | 2 | 6']));
+  let before = (await sent()).length;
+  await box('Won, row 3').fill('3');
+  await list.getByLabel('Move row 3 up').click();
+  expect((await sent()).slice(before).map((m) => m.data!.f1)).toEqual(['Cy | 12 | 36\nBo | 3 | 9\nAnn | 4 | 12']);
+  await expect(auto).not.toBeChecked();
+
+  // Fixed by hand, an edit orders nothing and goes out as it is typed, after a reload too.
+  await panel.reload();
+  await expect(auto).not.toBeChecked();
+  await box('Won, row 2').fill('30');
+  expect((await sent()).at(-1)!.data).toMatchObject({ f1: 'Cy | 12 | 36\nBo | 30 | 90\nAnn | 4 | 12' });
+  await auto.click();
+  expect((await sent()).at(-1)!.data).toMatchObject({ f1: 'Bo | 30 | 90\nCy | 12 | 36\nAnn | 4 | 12' });
+  await list.getByRole('button', { name: 'Team', exact: true }).click();
+  expect((await sent()).at(-1)!.data).toMatchObject({ f1: 'Ann | 4 | 12\nBo | 30 | 90\nCy | 12 | 36' });
+  await expect(auto).not.toBeChecked();
+  await auto.click();
+
+  // A reload in the middle of a row: it is back, staged, and nothing goes out before Update.
+  await box('Won, row 3').fill('20');
+  await panel.reload();
+  await expect(box('Team, row 2')).toHaveValue('Ann');
+  await expect(box('Won, row 2')).toHaveValue('20');
+  await expect(staged).toBeVisible();
+  await panel.locator('.field[data-key="f0"] input').fill('Late');
+  expect(await sent()).toEqual([]);
+  await panel.getByRole('button', { name: '✎ Update' }).click();
+  expect((await sent()).map((m) => m.data)).toEqual([expect.objectContaining({ f0: 'Late', f1: 'Bo | 30 | 90\nAnn | 20 | 60\nCy | 12 | 36' })]);
+
+  // After Clear all neither a row left nor a row moved goes out.
+  before = (await sent()).length;
+  await list.getByTestId('field-table-clear').click();
+  await box('Team, row 1').fill('Di');
+  await box('Team, row 2').fill('Flo');
+  await list.getByLabel('Move row 2 up').click();
+  await panel.locator('.field[data-key="f0"] input').click();
+  expect(await sent()).toHaveLength(before);
+  await list.getByTestId('field-table-undo').click();
+  await expect(box('Team, row 1')).toHaveValue('Bo');
+  await panel.getByRole('button', { name: '✎ Update' }).click();
+
+  // Clear all, a row, a button that adds a line, the rule's new places, the button again: no row twice.
+  const race = panel.locator('.field[data-key="f2"]');
+  await race.getByTestId('field-table-clear').click();
+  await race.getByLabel('Name, row 1').fill('Gus');
+  await race.getByLabel('Pts, row 1').fill('8');
+  await panel.locator('.field[data-key="f0"] input').fill('x | Hal | 2');
+  await panel.getByRole('button', { name: '⚡ Add line' }).click();
+  await race.getByTestId('list-order').click();
+  await panel.locator('.field[data-key="f0"] input').fill('x | Ida | 1');
+  await panel.getByRole('button', { name: '⚡ Add line' }).click();
+  const names = await race.locator('tbody tr td:nth-child(2) input').evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value));
+  expect([...names].sort()).toEqual(['', 'Eve', 'Gus', 'Hal', 'Ida']);
+
+  // A list without a rule sorts and moves too, and has no checkbox.
+  const songs = panel.locator('.field[data-key="f3"]');
+  await expect(songs.getByTestId('list-order')).toHaveCount(0);
+  await songs.getByRole('button', { name: 'Title', exact: true }).click();
+  await expect(songs.getByLabel('Title, row 1')).toHaveValue('Alfa');
+  await songs.getByLabel('Move row 1 down').click();
+  await expect(songs.getByLabel('Title, row 1')).toHaveValue('Zulu');
+});
+
+test('the exported controller: a ranking orders itself, airs on Update, and a box keeps its team when the list changes', async ({ page, context }) => {
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const files = await page.evaluate(async (rule) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const show = shows.createShowNamed('League');
+    const forecast = variantById('ig37')!.create({});
+    const fields = [...forecast.fields, { field: 'f99', ftype: 'textarea' as const, title: 'Table (team | won | points)', value: 'Ann | 3 | 9\nBo | 2 | 6\nCy | 1 | 3' }];
+    const html = forecast.html.replace('</body>', `<div id="f99" data-order='${rule}'></div></body>`);
+    shows.addGraphicToShow(show.id, { ...forecast, fields, html, name: 'Table' });
+    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+    const out: Record<string, string> = {};
+    for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) out[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+    return out;
+  }, LEAGUE_RULE);
+  const { serve, rows } = relayServe(new Map(Object.entries(files)));
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, 'http://league-host.local', serve);
+  await ctl.goto('http://league-host.local/controller.html', { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#editor')).toHaveClass(/live/);
+  const aired = () => rows.filter((r) => r.stream === 'program').map((r) => (r.msg as { data?: Record<string, string> }).data?.f99).filter((v) => v !== undefined);
+  const list = ctl.locator('.flist');
+  const box = (cell: string) => list.getByLabel(cell, { exact: true });
+
+  const before = aired().length;
+  await box('Won, row 3').fill('4');
+  await box('Won, row 1').click();
+  await expect(box('Won, row 2')).toBeFocused();
+  await expect(box('Team, row 1')).toHaveValue('Cy');
+  await ctl.waitForTimeout(1000); // a poll or two of the log
+  expect(aired()).toHaveLength(before);
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => aired().at(-1)).toBe('Cy | 4 | 12\nAnn | 3 | 9\nBo | 2 | 6');
+
+  // The list changes under a box being typed in: the letters go with the team, or stop where it is gone.
+  const arrives = (value: string) => ctl.evaluate((v) => (window as unknown as { repaint: Record<string, (value: string) => void> }).repaint.f99(v), value);
+  await box('Won, row 2').click();
+  await arrives('Ann | 9 | 27\nCy | 4 | 12\nBo | 2 | 6');
+  await expect(box('Won, row 1')).toBeFocused();
+  await arrives('Cy | 4 | 12\nBo | 2 | 6');
+  await ctl.keyboard.type('7 ');
+  await expect(box('Won, row 1')).toHaveValue('4');
+  await expect(ctl.locator('#editor')).toHaveClass(/live/); // the space was no verb
+});
