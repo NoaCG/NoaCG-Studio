@@ -431,10 +431,13 @@ test('the order of the cues follows a graphic that is renamed or removed, in the
   const cues = () => JSON.parse(fs.readFileSync(file, 'utf8')).cues.map(({ graphic }) => graphic);
   const was = JSON.stringify({ cues: [{ graphic: strap, label: strap }, { graphic: reporter, label: reporter }] });
   fs.writeFileSync(file, was);
+  await bench.renameGraphic('strap', ' The  host ');
+  assert.deepEqual([cues(), bench.graphics.at(-1).title], [['The host', reporter], 'The host']);
   await bench.renameGraphic('strap', 'Host');
   assert.deepEqual(cues(), ['Host', reporter]);
   await bench.removeGraphic('strap');
   assert.deepEqual(cues(), [reporter]);
+  await bench.undo();
   await bench.undo();
   await bench.undo();
   assert.equal(fs.readFileSync(file, 'utf8'), was);

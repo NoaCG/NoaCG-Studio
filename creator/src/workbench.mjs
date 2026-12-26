@@ -607,14 +607,16 @@ export class Workbench {
     return this.#edit(graphic, `Color: ${color}`, (folder) => setColor(folder, selector, color));
   }
 
-  renameGraphic(graphic, name) {
-    if (!name.trim()) return;
-    return this.#edit(graphic, `Name: ${name.trim()}`, async (folder, { project }) => {
+  renameGraphic(graphic, wanted) {
+    // As a page reads it, and so everything that reads the page: with one space where there are more.
+    const name = wanted.trim().replace(/\s+/g, ' ');
+    if (!name) return;
+    return this.#edit(graphic, `Name: ${name}`, async (folder, { project }) => {
       const [title] = this.#titlesOnlyOf([graphic]);
       // While two graphics have one name nobody can tell whose cues are whose.
-      const taken = this.graphics.some((one) => one.name !== graphic && one.title === name.trim());
-      await setName(folder, this.#entry(graphic), name.trim());
-      if (title && !taken) await follow(project.folder, (rundown) => renamed(rundown, title, name.trim()));
+      const taken = this.graphics.some((one) => one.name !== graphic && one.title === name);
+      await setName(folder, this.#entry(graphic), name);
+      if (title && !taken) await follow(project.folder, (rundown) => renamed(rundown, title, name));
     });
   }
 
