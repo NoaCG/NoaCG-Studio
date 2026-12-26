@@ -113,6 +113,48 @@ export function readRootVars(css: string): RootVar[] {
   return out;
 }
 
+// ── What a value is called on the Tune tab ──────────────────────────────────
+
+/** The style contract's own variables: the comment a scaffold writes beside each (without what it
+ *  has in brackets), and the name somebody who has never read a stylesheet knows it by.
+ *  scripts/preview-tune-parity.test.mjs holds the comments to the studio's. */
+export const PLAIN_NAMES: Record<string, { comment: string; name: string }> = {
+  accent: { comment: 'the one accent color', name: 'Accent colour' },
+  'text-color': { comment: 'primary text', name: 'Main text colour' },
+  'text-dim': { comment: 'secondary text', name: 'Second text colour' },
+  'panel-bg': { comment: 'the panel behind the text', name: 'Panel background' },
+  'font-heading': { comment: "the graphic's typeface", name: 'Font' },
+  scale: { comment: 'whole-graphic size multiplier', name: 'Size' },
+  'type-scale': { comment: 'text-only size multiplier', name: 'Text size' },
+  'panel-radius': { comment: 'panel corner radius', name: 'Rounded corners' },
+  'panel-keyline': { comment: "the panel's inner edge", name: 'Panel edge' },
+  'panel-shadow': { comment: "the panel's lift", name: 'Panel shadow' },
+  'panel-blur': { comment: 'panel backdrop treatment', name: 'Blur behind the panel' },
+  'font-label': { comment: 'the label/kicker typeface', name: 'Label font' },
+  'font-numeric': { comment: 'the typeface live numbers are set in', name: 'Number font' },
+  'label-tracking': { comment: 'label letter-spacing', name: 'Label letter spacing' },
+  'display-tracking': { comment: 'heading letter-spacing', name: 'Heading letter spacing' },
+  'display-weight': { comment: 'heading weight', name: 'Heading boldness' },
+  'label-color': { comment: 'label colour', name: 'Label colour' },
+  'accent-weight': { comment: 'thickness of the accent bar', name: 'Accent bar thickness' },
+  'accent-glow': { comment: 'glow on accent elements only', name: 'Accent glow' },
+  'accent-ink': { comment: 'text colour on an accent-filled chip', name: 'Text on the accent colour' },
+};
+const SHORT_WORDS: Record<string, string> = { bg: 'background', color: 'colour', txt: 'text', img: 'image', btn: 'button', num: 'number' };
+
+/** The name a row shows. A comment somebody wrote for this graphic is theirs, less what it has in
+ *  brackets; the scaffold's own comment, or none, gives the plain name. */
+export function plainName({ name, value, label }: Pick<RootVar, 'name' | 'value' | 'label'>): string {
+  const said = label.replace(/\s*\([^()]*\)/g, '').trim() || label;
+  const known = Object.hasOwn(PLAIN_NAMES, name) ? PLAIN_NAMES[name] : undefined;
+  if (known && (!said || said === known.comment)) return known.name;
+  const words = name.split(/[-_]+/).filter(Boolean).map((w) => (Object.hasOwn(SHORT_WORDS, w) ? SHORT_WORDS[w] : w));
+  // "Wire dim" says little; that it is a colour says what the picker beside it changes.
+  if (parseColor(value) && !/^(colour|background)$/.test(words.at(-1) ?? '')) words.push('colour');
+  const text = said || words.join(' ') || name;
+  return text[0].toUpperCase() + text.slice(1);
+}
+
 // ── What control a value calls for ──────────────────────────────────────────
 
 export interface ColorValue {

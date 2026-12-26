@@ -17,6 +17,8 @@ internal names.
   whatever the operator selects. It works for `noacg save --production` and `noacg pack`.
 - **Your agent says where the preview is when another pane covers it.** In the Claude app the preview can open
   behind another pane. The agent now checks, and tells you the keys that bring it to the front.
+- **Tune calls things by plain names.** "Size" instead of "Whole-graphic size multiplier", "Card background" instead
+  of `--card-bg`. Point at a name for the full comment, and long names take two lines instead of being cut off.
 - **A blocked first check no longer reads as something missing.** When your agent's own sandbox stops
   `noacg doctor`, the skill has it ask for permission and check again before it tells you to install anything.
 
