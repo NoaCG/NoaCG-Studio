@@ -8,7 +8,7 @@
 // vanilla JS (control/controlPanelHtml.ts) because it ships without React; keep the two in
 // step — same kinds, same semantics.
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type InputHTMLAttributes } from 'react';
 import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
 import { adjustedValue } from '../../control/adjustedValue';
 import { listColumns, listName } from '../../control/listTable';
@@ -45,12 +45,15 @@ export interface FieldControlProps {
    *  choice for it under (./ListTable.tsx). */
   order?: OrderRule | null;
   orderKey?: string;
+  /** `text` and `number`: the box alone, with these on it, for a surface that puts it over the value
+   *  itself (home/PictureEditor.tsx). */
+  box?: InputHTMLAttributes<HTMLInputElement> & { 'data-on'?: string };
 }
 
 /** Numbers: −/+ steppers around the value, clamped to the descriptor's bounds. The three are ONE
  *  framed box at a text input's height (#3428): on the playout dashboard a stepper drawn as two
  *  square buttons beside its own box stood taller than the text fields around it. */
-function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: FieldControlProps) {
+function NumberControl({ descriptor: d, value, onChange, testId, onEmpty, box }: FieldControlProps) {
   // Hold the raw text while typing so the box can be empty or mid-edit ("-", "1."); the value
   // only commits once the text parses as a number.
   const [draft, setDraft] = useState<string | null>(null);
@@ -64,27 +67,32 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: Fiel
     setDraft(null);
   };
 
+  const input = (
+    <input
+      className={box ? undefined : 'ctl-num'}
+      type="number"
+      aria-label={d.label}
+      min={d.min}
+      max={d.max}
+      step={d.step}
+      value={draft ?? String(value)}
+      data-testid={testId}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = Number(e.target.value);
+        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(clampToField(d, n));
+        else onEmpty?.();
+      }}
+      onBlur={() => setDraft(null)} // an unparsable draft falls back to the committed value
+      {...box}
+    />
+  );
+  if (box) return input;
   return (
     <div className="row">
       <div className="ctl-stepper">
         <button className="ctl-step" title="Down" onClick={() => bump(-1)}>−</button>
-        <input
-          className="ctl-num"
-          type="number"
-          aria-label={d.label}
-          min={d.min}
-          max={d.max}
-          step={d.step}
-          value={draft ?? String(value)}
-          data-testid={testId}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            const n = Number(e.target.value);
-            if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(clampToField(d, n));
-            else onEmpty?.();
-          }}
-          onBlur={() => setDraft(null)} // an unparsable draft falls back to the committed value
-        />
+        {input}
         <button className="ctl-step" title="Up" onClick={() => bump(1)}>+</button>
       </div>
       {d.step == null && (
@@ -256,7 +264,7 @@ export function FieldControl(props: FieldControlProps) {
     }
 
     default:
-      return <input type="text" aria-label={d.label} value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)} />;
+      return <input type="text" aria-label={d.label} value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)} {...props.box} />;
   }
 }
 

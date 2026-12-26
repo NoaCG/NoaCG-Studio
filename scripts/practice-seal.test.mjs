@@ -320,6 +320,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/model/generationSpec.ts': ACCOUNT,
     'src/model/owedCueEdit.ts': 'typed text not saved yet, which is an edit of the show',
     'src/model/ownReaderHolds.ts': PUBLISHED,
+    'src/model/pictureTrial.ts': LOOKS,
     'src/model/practicePage.ts': 'the module that chooses',
     'src/model/prefs.ts': LOOKS,
     'src/model/project.ts': ACCOUNT,

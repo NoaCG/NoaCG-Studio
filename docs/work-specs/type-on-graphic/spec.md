@@ -67,6 +67,68 @@ the real values return before the next paint. No marks in the graphic are needed
 different words). It measures finding a value after Take, not typing in it. Not measured: later
 steps, designs users bring, and a catalogue ticker standing still (the trial's ticker is its own).
 
+The page (`src/components/home/PictureEditor.tsx`) asks a copy of the graphic made for editing
+(`src/preview/valuePlaces.ts`), first with every value as a word, then field by field for those it
+missed. A value it does not find is changed in the boxes below the picture, which stay. A clock's
+value, a connected field and a design from elsewhere are not typed on the picture yet.
+
+While it is on trial it shows only in a tab opened at `/app?picture`. The tab remembers it.
+
+## Typing on the picture: the rules
+
+High risk: what is typed is what the operator's Update puts on air.
+
+1. **Typing itself sends nothing.** The draft is saved and aired exactly as from the boxes below. The
+   picture is a copy of its own, never an output or a monitor; its answers are places, not values.
+2. **The words used to find places stay in the copy.** NoaCG never puts them in the draft, in saved data
+   or in any message but the one to the copy. The copy is not shown while a word stands in it. A
+   graphic that draws its values a while after they arrive can show one for a moment, in the editor only.
+3. **A box is over its own value, or it is not there.** It is shown only at a place measured for the
+   present draft, where the text holds the value; places are measured again while the picture is shown,
+   as a graphic may page or order itself. An emptied value keeps the place it had. Rows that cannot be
+   told apart, and empty ones, get no box. The box in focus is the exception: rule 4 wins, and it shows its own value on a
+   ground of its own.
+4. **The box being typed in keeps the focus until its operator leaves it.** Without a box in focus letters
+   are the operator's keys, and Space takes a graphic on or off air. A box whose row can no longer be
+   told takes no more letters, says so by its look, and keeps the focus. If the cue, the field or the
+   picture goes away, the focus moves to a place that takes no letters and fires no verb, until the
+   operator presses elsewhere. Enter goes to the next row or nowhere; Escape leaves.
+5. **One draft, one set of rules.** A field passes the same handler as its box: limits of a number, Undo
+   after Clear all, counting, ordering, the order fixed by hand. A number without a digit is sent as
+   empty, otherwise as the number typed so far.
+6. **What sets a clock, comes from a source or belongs to a design from elsewhere is not on the picture.**
+7. **A fault costs only the picture.** A graphic that fails or answers late, or picture code that does not
+   load or draw, leaves the boxes below as they are. A graphic that blocks the browser is no worse than
+   on the preview monitor. A long list is drawn again when its typist pauses.
+8. **Ctrl+Enter in a picture box is the Update press**, with the same refusals and corrections kept. It does
+   nothing while the cue is not on air.
+
+**Unchanged without `?picture`**: every pixel, key and sent value of the cue editor and its tables, except
+that a table box whose row can no longer be told keeps the focus and takes no letters, where it was left
+before. The graphic's own code, outputs, exports, hosted pages and stored data are unchanged, with it too,
+and so are the verbs and their keys, the quick buttons and the protection of another page's corrections.
+
+**A show on air when it deploys**: nothing on air changes. An open page keeps its version until it reloads;
+it may reload itself after a deploy once nothing is on air. Outputs do not load the picture code. The
+picture shows in a tab opened at the trial address, and in that tab until it is closed.
+
+Failure cases, each with a browser test in `e2e/type-on-picture.spec.ts` unless another proof is named:
+
+- A value is emptied and the graphic hides it or drops its row; a number counts up: the box keeps the focus
+  and takes the next letter, and a space typed there is a space.
+- Two equal values in one element ("2 - 2"): each box changes its own.
+- The graphic orders its rows itself: no box over another row's value.
+- Rows are reordered, or changed by another page, while a row is typed; a box stopped by that takes no
+  letters and no pasted block, whatever changes next, until it is pressed.
+- Another window or tab comes in front of a stopped box, or of the place that holds a gone one.
+- A row of the list is empty: no box over the row drawn in its place.
+- "-" and Ctrl+Enter: an empty value, never the sign alone.
+- Clear all, a letter on the picture, Undo: the cleared rows come back.
+- The cue leaves the air, or the editor turns to another cue, while a box is typed in.
+- `update()` throws; the picture's file is gone after a deploy: the boxes below work.
+- The graphic keeps a search word: it is never shown.
+- Lists of hundreds of rows: measured by hand.
+
 ## Still to prove
 
 Graphics with steps, uploaded designs, two people on one table, hosted outputs, the cost of one more

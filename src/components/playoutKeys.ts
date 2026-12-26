@@ -220,6 +220,12 @@ export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) 
   }, [onKey, enabled, shortcuts]);
 }
 
+/** The one verb of a box being typed in: Ctrl+Enter (Cmd on a Mac) is the Update press, where the box's
+ *  surface asks for it (home/PictureEditor.tsx). It stands down as the verb keys above do. */
+export const updatesFromBox = (e: KeyboardEvent): boolean =>
+  e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.repeat
+  && !e.defaultPrevented && !e.isComposing && !e.getModifierState('AltGraph') && !document.querySelector('[aria-modal="true"]');
+
 export type RundownEditKey = 'delete' | 'undo' | 'redo';
 /** Local authoring keys, separate from live verbs and hardware/exported controllers. */
 export function useRundownEditKeys(onKey: (key: RundownEditKey) => boolean, enabled: boolean): void {
