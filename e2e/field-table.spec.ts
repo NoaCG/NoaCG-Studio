@@ -322,7 +322,7 @@ test('the cue editor: an emptied number stays empty, and airs empty with Update'
       return template.fields.find((f) => f.field === countdownField(template.js))?.title;
     });
   });
-  expect(lengths).toEqual(['Minutes', 'Minutes']);
+  expect(lengths).toEqual(['Countdown (minutes)', 'Countdown (minutes)']);
 });
 
 test('the exported controller: Clear all stages, another page’s send does not refill it, and Update airs it', async ({ page, context }) => {
