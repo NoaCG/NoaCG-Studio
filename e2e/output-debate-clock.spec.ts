@@ -1044,4 +1044,28 @@ test('a Second half refused before kick-off does not start the match at 45:00, i
   bug.write({ t: 'event', event: 'clockStart' }, 60_000);
   await expect(digits(page)).toHaveText(/^1:0\d$/, { timeout: 20_000 });
   await holds(bug, 'f4', 'f5').toEqual(['1', '0:00']);
+
+  // Off air, a Reset that the graphic, still running, refuses counts in doubt. What it takes after the
+  // next Take counts too: the second half starts from 45:00 and not from 0:00.
+  const clear = async () => {
+    bug.write({ t: 'stop' });
+    await expect.poll(() => board(page).locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main), { timeout: 20_000 }).toBe('off');
+  };
+  await clear();
+  await page.reload();
+  await expect(page.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
+  await page.waitForTimeout(1_500);
+  bug.write({ t: 'event', event: 'clockStart' });
+  await clear();
+  bug.write({ t: 'event', event: 'clockReset', payload: { f4: '1', f5: '0:00', f8: '0' } });
+  bug.write({ t: 'update', data: bug.cue });
+  bug.write({ t: 'play' });
+  await page.waitForTimeout(1_500);
+  bug.write({ t: 'event', event: 'clockStop' });
+  await page.waitForTimeout(500);
+  bug.write(SECOND_HALF);
+  await expect(digits(page)).toHaveText('45:00', { timeout: 20_000 });
+  bug.write({ t: 'event', event: 'clockStart' });
+  await expect(digits(page)).toHaveText(/^45:0[1-9]$/, { timeout: 20_000 });
+  await holds(bug, 'f5').toEqual(['45:00']);
 });

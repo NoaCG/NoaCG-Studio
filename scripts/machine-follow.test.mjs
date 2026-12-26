@@ -56,7 +56,7 @@ const WALK = async ({ graphic, catalog, walks, steps, waits }) => {
   const specs = A.clockSpecsFrom([{ key: 'g', html: template.html, js: template.js }]);
   const machine = specs.machines.get('g');
   const clock = specs.clocks.get('g');
-  const tally = { judged: !!machine, presses: 0, refused: 0, missed: 0, steps: 0, parted: 0, wrong: [] };
+  const tally = { judged: !!machine, presses: 0, refused: 0, missed: 0, steps: 0, wrong: [] };
   if (!machine) return tally;
   const events = [...new Set(machine.groups.flatMap((g) => g.transitions.filter((t) => t.trigger === 'operator').map((t) => t.event)))];
   // What each button of the graphic carries, as its controls say it.
@@ -72,6 +72,7 @@ const WALK = async ({ graphic, catalog, walks, steps, waits }) => {
     const send = (msg) => {
       const { out, counted, air: next } = A.programItems(air, [{ graphic: 'g', msg }], specs, w.Date.now());
       const before = JSON.stringify(actual());
+      const doubt = air.stands?.g?.doubt;
       const takes = msg.t === 'event' && machine.groups.some((g) => g.transitions.some((t) => t.trigger === 'operator' && t.event === msg.event && t.from === actual()[g.id]));
       for (const item of out) {
         const m = item.msg;
@@ -84,7 +85,7 @@ const WALK = async ({ graphic, catalog, walks, steps, waits }) => {
         const refused = counted[0].msg !== msg;
         tally.presses += 1;
         if (refused) tally.refused += 1;
-        else if (!takes) tally.missed += 1;
+        else if (!takes && !doubt && JSON.parse(before)[machine.groups[0].id] !== machine.groups[0].initial) tally.missed += 1;
         if (refused && takes) say(`a press the graphic took was judged refused (${msg.event} at ${before})`);
       }
       air = { ...next, liveCue: { g: msg.t === 'stop' ? null : msg.t === 'play' ? 'c' : (air.liveCue.g ?? null) } };
@@ -106,13 +107,9 @@ const WALK = async ({ graphic, catalog, walks, steps, waits }) => {
         const event = events[rnd(events.length)];
         msg = { t: 'event', event, ...(carries[event] ? { payload: carries[event] } : {}) };
       }
-      // A press in doubt counts as it always did, and two rows inside one frame reach the clock out of
-      // order: the record can then hold another time than the graphic. A Take would be judged by it.
-      if (msg.t === 'play' && clock && step > 0) {
-        const held = window.NOACG_WIRE.clockSeconds(window.NOACG_WIRE.clockValueAt(air.clocks.g ?? clock.seed, clock.countsDown, w.Date.now()));
-        if (held !== w.matchClockValue() || (window.NOACG_WIRE.clockOriginOf(air.clocks.g) === null) !== (w.matchClockAt === null)) { tally.parted += 1; break; }
-      }
       tally.steps += 1;
+      // A Take sends the cue's values first.
+      if (msg.t === 'play' && clock) send({ t: 'update', data: { [clock.field]: clock.seed } });
       trail.push((msg.event ?? msg.t) + (msg.payload || msg.data || msg.snap ? JSON.stringify(msg.payload ?? msg.data ?? msg.snap) : ''));
       send(msg);
       const wait = waits[rnd(waits.length)];
@@ -123,7 +120,7 @@ const WALK = async ({ graphic, catalog, walks, steps, waits }) => {
       // What has happened with no command since is added when the next one is judged.
       const reach = window.NOACG_FOLLOW.followCommand(machine, stands, { t: 'update', data: {} }, clock ? { spec: clock, value: air.clocks.g } : null, now).after();
       const real = actual();
-      machine.groups.forEach((g, i) => { if (!reach[i].includes(real[g.id])) say(`${g.id} is ${real[g.id]}, thought ${reach[i]}; held ${air.clocks.g}, shows ${w.formatMatchClock?.(w.matchClockValue())} ${w.matchClockAt}`); });
+      machine.groups.forEach((g, i) => { if (!reach.states[i].includes(real[g.id])) say(`${g.id} is ${real[g.id]}, thought ${reach.states[i]}; held ${air.clocks.g}, shows ${w.formatMatchClock?.(w.matchClockValue())} ${w.matchClockAt}`); });
     }
   }
   return tally;
@@ -139,7 +136,7 @@ const UNJUDGED = () => {
 
 const { unjudged, ...results } = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
-  const walk = (args) => page.evaluate(WALK, { walks: 12, steps: 120, waits: [0, 40, 200, 1500, 4000], ...args });
+  const walk = (args) => page.evaluate(WALK, { walks: 40, steps: 120, waits: [0, 40, 200, 1500, 4000], ...args });
   return {
     unjudged: await page.evaluate(UNJUDGED),
     'Home Ground': await walk({ graphic: HOME_GROUND }),
@@ -158,7 +155,7 @@ for (const [name, tally] of Object.entries(results)) {
   });
 }
 
-test('every press the soccer scorebug refuses is judged refused', () => {
+test('every press the soccer scorebug refuses on air is judged refused, unless its clock is in doubt', () => {
   assert.equal(results['Home Ground'].missed, 0);
 });
 
@@ -237,7 +234,8 @@ test('where nothing is known, and for code that moves its own machine, a press c
   const code = (own) => machineToFollow(changed(HOME_GROUND, '/* == ANIMATION', `${own}\n/* == ANIMATION`).js);
   assert.ok(code('// noacgDispatch(\'x\') in a comment, and tl.stop() on a timeline\nvar x = tl.stop();'));
   assert.equal(code("setTimeout(function () { noacgDispatch('clockStop'); }, 9);"), null);
-  assert.equal(code('function late() { window.stop(); }'), null);
+  for (const own of ['function late() { window.stop(); }', 'gsap.delayedCall(9, stop);', 'setTimeout(window.stop, 9);', "window['stop']();",
+    'setTimeout(function () { buildOutTimeline(); }, 9);', "globalThis.noacgDispatch('clockStop');"]) assert.equal(code(own), null, own);
   assert.equal(machineToFollow('function play() {}'), null);
   assert.deepEqual(followCommand(null, undefined, { t: 'event', event: 'x' }, null, T).msg, { t: 'event', event: 'x' });
 });
@@ -246,6 +244,24 @@ test('a graphic edited while the page is open starts from nothing known', () => 
   const press = { t: 'event', event: 'secondHalf', payload: SECOND_HALF };
   const told = (stands) => followCommand(MACHINE, stands, press, { spec: CLOCK, value: '0:00' }, T).msg;
   assert.equal(told(atRest(MACHINE)), null);
-  assert.equal(told([['onair']]), press, 'fewer groups');
-  assert.equal(told([['onair'], ['gone'], ['off'], ['off'], ['off']]), press, 'a state it no longer has');
+  assert.equal(told({ states: [['onair']], doubt: false }), press, 'fewer groups');
+  assert.equal(told({ states: [['onair'], ['gone'], ['off'], ['off'], ['off']], doubt: false }), press, 'a state it no longer has');
+});
+
+test('a clock in doubt is not concluded from: a press the graphic takes after the next Take counts', () => {
+  // Off air the state is not known, so the Reset counts though the graphic, still running, refused it.
+  const reset = (s) => event(s, 'clockReset', { f4: '1', f5: '0:00', f8: '0' });
+  const doubted = run(NO_AIR, ...take(0), event(1, 'clockStart'), row(5, { t: 'stop' }),
+    row(6, { t: 'snap', snap: { main: 'off', clock: 'armed' } }), event(7, 'clockStart'), row(8, { t: 'stop' }), reset(9));
+  assert.equal(doubted.stands[G].doubt, true);
+  const second = run(doubted, ...take(10), event(13, 'clockStop'), event(14, 'secondHalf', SECOND_HALF), event(15, 'clockStart'));
+  assert.equal(time(run(second, event(17, 'clockStop'))), '45:02');
+  // A Reset it surely takes ends the doubt.
+  assert.equal(run(second, event(17, 'clockStop'), reset(18)).stands[G].doubt, false);
+});
+
+test('a version with another start time is followed by its own clock', () => {
+  const held = (resetTo) => ({ spec: { ...CLOCK, countsDown: true, resetTo }, value: '20:00' });
+  const state = (resetTo) => followCommand(MACHINE, atRest(MACHINE), { t: 'play' }, held(resetTo), T).after(undefined, '20:00').states[1];
+  assert.deepEqual([state('20:00'), state('15:00')], [['armed'], ['stopped']]);
 });

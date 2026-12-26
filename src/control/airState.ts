@@ -46,7 +46,7 @@ import {
   type SpeakingClockPair,
 } from './matchClockWire.ts';
 import { airedAfter, heldFirst, holdAfter, reportedSnap, reportedSteps, reportedTypedAir, rowsPastHold, stepsAfter, stepsBack, type AiredMap, type ReplayItem } from './outputRecovery.ts';
-import { followCommand, machineToFollow, type FollowedMachine } from './machineFollow.ts';
+import { asReported, followCommand, machineToFollow, type FollowedMachine } from './machineFollow.ts';
 import { appearanceEquals, lookAfter, reportedLook, type AppliedAppearance, type AppliedLooks } from './cueAdjust.ts';
 import { oidOf } from './commandRoads.ts';
 import { judgeSelfClear, markerKnown } from './selfClear.ts';
@@ -400,12 +400,13 @@ function afterReport(air: AirPart, graphic: string, report: LiveReportMap[string
   const data = report?.data ?? {};
   const clock = specs.clocks.get(graphic);
   const declared = (specs.declared?.get(graphic) ?? []).filter((c) => data[c.field] !== undefined);
+  const machine = specs.machines?.get(graphic);
   const from: AirPart = {
     ...air,
     clocks: clock && data[clock.field] !== undefined ? { [graphic]: data[clock.field] } : {},
     speaking: { [graphic]: Object.fromEntries(declared.map((c) => [c.field, data[c.field]])) },
     // Where the report says it stood, never where this page had it.
-    stands: {},
+    stands: machine ? { [graphic]: asReported(machine) } : {},
   };
   const pose = reportedSnap(report);
   return programItems(from, [...(pose ? [{ graphic, msg: pose }] : []), ...rows.filter((item) => item.graphic === graphic)], specs, now);
@@ -822,7 +823,7 @@ export function restoreProgram(
   steps?: ReadonlyMap<string, readonly ReplayItem[]>,
 ): { air: AirPart; out: ControlSendItem[] } {
   const restore = restoreItems(air, machineStates, specs, only, steps);
-  const run = programItems(restore.air, restore.items, specs, now);
+  const run = programItems({ ...restore.air, stands: {} }, restore.items, specs, now);
   return { air: air.stands ? { ...run.air, stands: { ...run.air.stands, ...air.stands } } : run.air, out: run.out };
 }
 

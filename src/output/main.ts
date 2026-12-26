@@ -1116,8 +1116,9 @@ async function boot(): Promise<void> {
     if (stands) standsIn.set(graphic, stands);
     else standsIn.delete(graphic);
   };
-  /** The same for what the boot recovery puts on the stage itself, once the graphic holds its data. */
-  const followBoot = (graphic: string, msg: ControlMessage) => {
+  /** The same for a Take, and for what the boot recovery puts on the stage itself, once the graphic
+   *  holds its data. */
+  const followHeld = (graphic: string, msg: ControlMessage) => {
     const clock = clockSpecs.get(graphic);
     const held = clock ? { spec: clock, value: mergedData.get(graphic)?.[clock.field] } : null;
     nowStands(graphic, followCommand(machines.get(graphic), standsIn.get(graphic), msg, held, Date.now()).after(undefined, held?.value));
@@ -1334,8 +1335,10 @@ async function boot(): Promise<void> {
     if (pairEffect?.when === 'after') applyClock(row.graphic, pairEffect.values);
     if (declaredEffect && Object.keys(declaredEffect.after).length > 0) applyClock(row.graphic, declaredEffect.after);
     // Last, since a Take leaves the clock's group where the clock now stands, and may have put up a
-    // newer body (`beforePlay`). A row applied with no stage counts too: it is what air did.
-    nowStands(graphic, told.after(press, clock ? mergedData.get(graphic)?.[clock.field] : undefined));
+    // newer body (`beforePlay`), which is followed by its own machine and clock. A row applied with no
+    // stage counts too: it is what air did.
+    if (msg.t === 'play') followHeld(graphic, msg);
+    else nowStands(graphic, told.after(press, clock ? mergedData.get(graphic)?.[clock.field] : undefined));
   };
 
 
@@ -2140,7 +2143,7 @@ async function boot(): Promise<void> {
     const pose = reportedSnap(mine);
     if (pose && !typedRefused.has(key)) {
       stage.apply(key, pose);
-      followBoot(key, pose);
+      followHeld(key, pose);
       liveGraphics.add(key);
       // …and the data half AGAIN. Snap resets the graphic before composing the pose, which
       // clears every inline style — including ones the DATA layer owns, like the display:none
@@ -2154,7 +2157,7 @@ async function boot(): Promise<void> {
     // A held graphic is not played again: its entrance would air the previous cue's values.
     if (typedRefused.has(key)) continue;
     stage.apply(key, { t: 'play' });
-    followBoot(key, { t: 'play' });
+    followHeld(key, { t: 'play' });
     // Played with a held credits list, the newest follows the entrance and waits (#2075).
     const newest = heldRestates.get(key);
     if (newest) stage.apply(key, newest);
@@ -2162,7 +2165,7 @@ async function boot(): Promise<void> {
     const steps = stepsSince.get(key) ?? 0;
     for (const step of stepsBack(steps)) {
       stage.apply(key, step);
-      followBoot(key, step);
+      followHeld(key, step);
     }
     stepsSince.set(key, steps);
     liveGraphics.add(key);

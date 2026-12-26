@@ -13,7 +13,7 @@
 
 import { locateAnimData } from '../assets/animationLiteral.ts';
 import type { ControlEventRow } from './hostedControl';
-import { clockOriginOf, clockPartOf, clockSeconds, clockValueAt, type ClockSpec } from './matchClockWire.ts';
+import { clockOriginOf, clockRowEffect, clockPartOf, clockSeconds, clockValueAt, type ClockSpec } from './matchClockWire.ts';
 
 interface Arrow {
   from: string;
@@ -41,7 +41,18 @@ export interface FollowedMachine {
 }
 
 /** Per group, the states it could stand in. */
-export type StandsIn = readonly (readonly string[])[];
+type States = readonly (readonly string[])[];
+
+/** Where a graphic could stand, and whether the record of its match clock is in doubt: a press that
+ *  moves the clock counted though the graphic may have refused it, or another press came in the same frame
+ *  after one, which the graphic's clock can take in the other order. The record can then hold a time that stands while
+ *  the graphic's runs, so nothing is concluded from it until a Reset it surely took. */
+export interface StandsIn {
+  readonly states: States;
+  readonly doubt: boolean;
+  /** When the last press that moves the clock counted. */
+  readonly movedAt?: number;
+}
 
 /** The match clock beside the machine: what decides where a Take and a countdown's zero leave it. */
 export interface HeldClock {
@@ -53,8 +64,9 @@ export interface HeldClock {
 
 /** The match clock's own functions (templates/shared/matchClock.ts) that read or move the machine. */
 const CLOCK_FUNCTIONS = ['matchClockAfterTake', 'matchClockShowState', 'matchClockSettlePress'];
-/** What a design may name and still never move its machine: reading the state, wrapping the reset. */
-const HARMLESS = new Set(['noacgMachineState', 'noacgResetGraphic']);
+/** What a design may name and still never move its machine: reading the state, wrapping the reset, the
+ *  marks the text fitting leaves on an element. */
+const HARMLESS = /^noacg(?:MachineState|ResetGraphic|Stage(?:Late|Rows)|KeptSize)$/;
 
 /** The `{ … }` that opens at or after `from`, as its end index, or -1. Quoted braces do not count. */
 function blockEnd(js: string, from: number): number {
@@ -82,7 +94,7 @@ function movesItself(js: string): boolean {
   const open = js.indexOf('/* == ANIMATION');
   const close = js.indexOf('/* == END ANIMATION');
   if (open < 0 || close < open) return true;
-  let own = (js.slice(0, open) + js.slice(close)).replace(/(^|\s)\/\/[^\n]*/g, '$1');
+  let own = (js.slice(0, open) + js.slice(close)).replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|\s)\/\/[^\n]*/g, '$1');
   const cut = (at: number) => {
     const end = at < 0 ? -1 : blockEnd(own, at);
     if (end > 0) own = own.slice(0, at) + own.slice(end);
@@ -91,9 +103,14 @@ function movesItself(js: string): boolean {
   // …and where it wraps the runtime's play and stop.
   const wrap = /if \(typeof noacgMachinePlay === 'function'\) \{\s*var matchClockMachine/.exec(own);
   if (wrap) cut(wrap.index);
-  const words = own.match(/(?<![\w$.])(?:window\.)?noacg\w+/g) ?? [];
-  if (words.some((word) => !HARMLESS.has(word.replace('window.', '')))) return true;
-  return /(?<![\w$.]|function )(?:window\.)?(?:play|stop|next)\s*\(/.test(own);
+  if ((own.match(/(?<![\w$])noacg\w+/g) ?? []).some((word) => !HARMLESS.test(word))) return true;
+  // The graphic's own verbs, called, handed on as a value or named on the window. A local variable
+  // of the same name (the text fitting has a `next`) is not one.
+  const verbs = ['play', 'stop', 'next'];
+  for (const name of verbs) for (const its of [`function ${name}(`, `window.${name} = function (`]) cut(own.indexOf(its));
+  return /(?<![\w$])(?:buildInTimeline|buildOutTimeline|revealNextStep)(?![\w$])/.test(own)
+    || /(?<![\w$])(?:window|globalThis|self|this)\s*(?:\.\s*(?:play|stop|next)(?![\w$])|\[)/.test(own)
+    || verbs.some((name) => !new RegExp(`\\bvar ${name}\\b`).test(own) && new RegExp(`(?<![\\w$.-])${name}(?![\\w$-]|\\s*:)`).test(own));
 }
 
 const isGroup = (g: Partial<Group> | null | undefined): g is Group =>
@@ -126,16 +143,20 @@ export function machineToFollow(js: string): FollowedMachine | null {
 
 const only = (...states: string[]): string[] => [...new Set(states)];
 
-/** A graphic that has just loaded, or been taken out: every group at its start. */
-export const atRest = (machine: FollowedMachine): StandsIn => machine.groups.map((g) => [g.initial]);
-/** Nothing is known of it: every state is possible. */
-const anywhere = (machine: FollowedMachine): StandsIn => machine.groups.map((g) => g.states.map((s) => s.id));
+const starts = (machine: FollowedMachine): States => machine.groups.map((g) => [g.initial]);
+const anywhere = (machine: FollowedMachine): States => machine.groups.map((g) => g.states.map((s) => s.id));
 
-/** What a page followed, unless the graphic was edited since: other groups or states say nothing. */
-const stillOf = (machine: FollowedMachine, stands: StandsIn | undefined): StandsIn =>
-  stands?.length === machine.groups.length && stands.every((states, i) => states.every((id) => machine.groups[i].states.some((s) => s.id === id)))
+/** A graphic that has just loaded: every group at its start. */
+export const atRest = (machine: FollowedMachine): StandsIn => ({ states: starts(machine), doubt: false });
+/** A graphic known by its report alone: its values are the report's, its states any until a pose. */
+export const asReported = (machine: FollowedMachine): StandsIn => ({ states: anywhere(machine), doubt: false });
+
+/** What a page followed, unless the graphic was edited since: other groups or states say nothing. A
+ *  page that holds no time for the clock has nothing in doubt: what it sends first is the time. */
+const stillOf = (machine: FollowedMachine, stands: StandsIn | undefined, clock: HeldClock | null): StandsIn =>
+  stands?.states.length === machine.groups.length && stands.states.every((states, i) => states.every((id) => machine.groups[i].states.some((s) => s.id === id)))
     ? stands
-    : anywhere(machine);
+    : { states: anywhere(machine), doubt: clock?.value !== undefined };
 
 /** The first arrow for this event from this state, as `noacgOperatorEdge` finds it. */
 const arrowFor = (group: Group, from: string, event: string): Arrow | undefined =>
@@ -148,14 +169,16 @@ const isOut = (machine: FollowedMachine, group: Group, state: string): boolean =
 const callers = (machine: FollowedMachine, call: string): (string | undefined)[] =>
   machine.groups.map((g, i) => (i === 0 ? undefined : g.states.find((s) => s.timeline?.calls?.some((c) => c.call === call))?.id));
 
+/** Two presses closer than this may reach the graphic inside one frame. */
+const ONE_FRAME_MS = 100;
 /** How long before and after a countdown's zero its own Stop may land. */
 const NEAR_ZERO_MS = 2_000;
 const mayHaveRunOut = ({ spec, value }: HeldClock, now: number): boolean =>
   spec.countsDown && clockOriginOf(value) !== null && clockSeconds(clockValueAt(value, true, now + NEAR_ZERO_MS)) === 0;
 
 /** The set with what may have happened with no command: timers, and a countdown that ran out. */
-function meanwhile(machine: FollowedMachine, stands: StandsIn, clock: HeldClock | null, now: number): StandsIn {
-  const zero = clock && mayHaveRunOut(clock, now) ? callers(machine, 'stopMatchClock') : [];
+function meanwhile(machine: FollowedMachine, { states: stands, doubt }: StandsIn, clock: HeldClock | null, now: number): States {
+  const zero = clock && (doubt ? clock.spec.countsDown : mayHaveRunOut(clock, now)) ? callers(machine, 'stopMatchClock') : [];
   const next = stands.map((states, i) => only(...states, ...(zero[i] !== undefined ? [zero[i]!] : [])));
   let out = false;
   machine.groups.forEach((group, i) => {
@@ -171,7 +194,7 @@ function meanwhile(machine: FollowedMachine, stands: StandsIn, clock: HeldClock 
 }
 
 /** Every group once the arrows `take` finds have fired, a group with none staying where it is. */
-function fired(machine: FollowedMachine, stands: StandsIn, take: (group: Group, state: string) => string | undefined): StandsIn {
+function fired(machine: FollowedMachine, stands: States, take: (group: Group, state: string) => string | undefined): States {
   const main = machine.groups[0];
   const leaving = stands[0].filter((state) => isOut(machine, main, take(main, state) ?? ''));
   const surely = leaving.length === stands[0].length;
@@ -198,16 +221,16 @@ function nextState(machine: FollowedMachine, group: Group, state: string): strin
 }
 
 /** A Take: every group at its start, the main one entered, the clock's where the clock stands. */
-function taken(machine: FollowedMachine, clock: HeldClock | null, now: number): StandsIn {
+function taken(machine: FollowedMachine, clock: HeldClock | null, doubt: boolean, now: number): States {
   const rest = machine.groups.map((g, i) => [i === 0 ? machine.path[0] : g.initial]);
   if (!clock || machine.afterTake === 'no' || rest[0][0] === machine.groups[0].initial) return rest;
   const value = clock.value ?? clock.spec.seed;
   const runs = clockOriginOf(value) !== null;
   const atStart = !runs && clockPartOf(value) === 0 && clockSeconds(value) === clockSeconds(clock.spec.resetTo);
-  const near = mayHaveRunOut({ ...clock, value }, now);
-  const running = runs ? callers(machine, 'startMatchClock') : [];
-  const stopped = near || (!runs && !atStart) ? callers(machine, 'stopMatchClock') : [];
-  const certain = machine.afterTake === 'yes' && !near;
+  const unsure = doubt || mayHaveRunOut({ ...clock, value }, now);
+  const running = runs || doubt ? callers(machine, 'startMatchClock') : [];
+  const stopped = unsure || (!runs && !atStart) ? callers(machine, 'stopMatchClock') : [];
+  const certain = machine.afterTake === 'yes' && !unsure;
   return rest.map((states, i) => {
     const shown = [running[i], stopped[i]].filter((s): s is string => s !== undefined);
     return shown.length === 0 ? states : certain ? shown : only(...states, ...shown);
@@ -224,8 +247,8 @@ function reachable(machine: FollowedMachine, group: Group, state: string): boole
   return seen.includes(state);
 }
 
-function snapped(machine: FollowedMachine, stands: StandsIn, snap: Record<string, string> | null): StandsIn {
-  if (!snap) return atRest(machine);
+function snapped(machine: FollowedMachine, stands: States, snap: Record<string, string> | null): States {
+  if (!snap) return starts(machine);
   return machine.groups.map((group, i) => {
     const want = snap[group.id];
     if (want === undefined) return stands[i];
@@ -258,35 +281,43 @@ export function followCommand(
 ): Followed {
   if (!machine) return { msg, after: () => undefined };
   const held = clock && { ...clock, value: clock.value ?? clock.spec.seed };
-  const from = meanwhile(machine, stillOf(machine, stands), held, now);
-  const press = (states: StandsIn, event: string | undefined): StandsIn =>
+  const known = stillOf(machine, stands, clock);
+  const from = meanwhile(machine, known, held, now);
+  const then = (states: States, doubt = known.doubt, movedAt = known.movedAt): StandsIn => ({ states, doubt, movedAt });
+  const press = (states: States, event: string | undefined): States =>
     event === undefined ? states : fired(machine, states, (group, state) => arrowFor(group, state, event)?.to);
-  const has = (event: string, groups: readonly Group[], states: StandsIn): boolean =>
+  const has = (event: string, groups: readonly Group[], states: States): boolean =>
     groups.some((group) => states[machine.groups.indexOf(group)].some((state) => arrowFor(group, state, event)));
   switch (msg.t) {
     case 'event': {
-      const after = (beside: string | undefined) => press(press(from, msg.event), beside);
+      const surely = machine.groups.some((group, i) => from[i].every((state) => arrowFor(group, state, msg.event)));
+      const moves = !!clock && (msg.payload?.[clock.spec.field] !== undefined || clockRowEffect({ msg, created_at: undefined }, clock.spec, held?.value, now) !== null);
+      const together = known.movedAt !== undefined && now - known.movedAt < ONE_FRAME_MS;
+      const reset = surely && msg.event === (clock?.spec.events?.reset ?? 'clockReset');
+      const doubt = together || (known.doubt && !reset) || (moves && !surely);
+      const after = (beside: string | undefined) => then(press(press(from, msg.event), beside), doubt, moves ? now : known.movedAt);
       if (has(msg.event, machine.groups, from)) return { msg, after };
       const stop = clock?.spec.events?.stop ?? 'clockStop';
       const clocks = machine.groups.filter((group) => group.transitions.some((t) => t.trigger === 'operator' && t.event === stop));
       const stops = clock?.spec.holds?.includes(msg.event) && clockOriginOf(held?.value) !== null && !has(msg.event, clocks, anywhere(machine));
-      return stops ? { msg: { t: 'event', event: stop }, press: stop, after } : { msg: null, after };
+      const refused = (beside: string | undefined) => then(press(from, beside));
+      return stops ? { msg: { t: 'event', event: stop }, press: stop, after: refused } : { msg: null, after: refused };
     }
     case 'play':
-      return { msg, after: (_press, value) => taken(machine, clock && { ...clock, value }, now) };
+      return { msg, after: (_press, value) => then(taken(machine, clock && { ...clock, value }, known.doubt, now)) };
     // An Out of a graphic already out does nothing (`buildOutTimeline`), so what was pressed since stays.
     case 'stop': {
       const mayBeOut = from[0].some((state) => state === machine.groups[0].initial || isOut(machine, machine.groups[0], state));
-      return { msg, after: () => atRest(machine).map((rest, i) => (mayBeOut ? only(...rest, ...from[i]) : rest)) };
+      return { msg, after: () => then(starts(machine).map((rest, i) => (mayBeOut ? only(...rest, ...from[i]) : rest))) };
     }
     case 'next':
-      return { msg, after: () => fired(machine, from, (group, state) => nextState(machine, group, state)) };
+      return { msg, after: () => then(fired(machine, from, (group, state) => nextState(machine, group, state))) };
     case 'snap':
-      return { msg, after: () => snapped(machine, from, msg.snap) };
+      return { msg, after: () => then(snapped(machine, from, msg.snap)) };
     // A step names its target only to an imported OGraf package, which has no machine here.
     case 'step':
       return { msg, after: () => undefined };
     default:
-      return { msg, after: (beside) => press(from, beside) };
+      return { msg, after: (beside) => then(press(from, beside)) };
   }
 }
