@@ -39,7 +39,7 @@ function rig(over = {}) {
     offer: { list: () => ({ graphics: page.liveCue.Name ? [{ graphic: 'Name', pinned: false, live: page.liveCue.Name, cue: 'x', caps: [goal, pick, barred] }] : [] }), act: ok('act') },
     allOutKeeps: new Set(),
     aired: {},
-    typedAired: () => false,
+    typedAired: () => false, boundNow: () => ({}), unread: () => [],
     fieldsOf: (name) => (name === 'Name' ? [{ key: 'f0', label: 'Full name' }] : null),
     verbs: { takeGraphic: ok('take'), outGraphic: ok('out'), update: ok('update'), next: ok('next'), under: (limit, run) => { page.limited = limit; return run(); } },
     ...over,
@@ -166,6 +166,21 @@ test('it reads a cue\'s texts as they are now, and what is up as it was last sen
   // A typed Take leaves the plain texts of the cue before it in `aired`.
   page.typedAired = () => true;
   assert.deepEqual(agentState(page).onAir, [{ graphic: 'Name', cue: 'c1', untold: 'typed' }]);
+});
+
+test('a cue connected to a sheet reads as what a Take would show, not as the text saved in it', () => {
+  const { page } = rig();
+  page.cues = [{ ...anna, values: { f0: 'Sample', f1: 'Own' } }];
+  const rev = agentState(page).cues[0].rev;
+  page.boundNow = (graphic) => (graphic === 'Name' ? { f0: 'From the sheet' } : {});
+  const [cue] = agentState(page).cues;
+  assert.deepEqual(cue.texts, { 'f0 Full name': 'From the sheet', f1: 'Own' });
+  // A sheet that moves does not refuse the agent's next Take.
+  assert.equal(cue.rev, rev);
+  // Nothing from the sheet yet: a Take is refused, so the saved text is not what would go up.
+  page.boundNow = () => ({});
+  page.unread = () => ['f0'];
+  assert.deepEqual(agentState(page).cues[0].texts, { 'f0 Full name': '(nothing from its source yet)', f1: 'Own' });
 });
 
 test('a text cut inside an emoji leaves nothing the database refuses', () => {

@@ -47,7 +47,7 @@ function rig(over = {}) {
     ...over,
   };
   const page = {
-    published: false, movedBy: () => '', cues: [anna, clip, board, http], liveCue: {}, aired: {}, typedAired: () => false, fieldsOf: () => null,
+    published: false, movedBy: () => '', cues: [anna, clip, board, http], liveCue: {}, aired: {}, typedAired: () => false, boundNow: () => ({}), unread: () => [], fieldsOf: () => null,
     graphicOf: (c) => (c.sourceId === 'g1' ? 'Name' : null), typing: () => false,
     offer: { list: () => ({ graphics: [] }), act: async () => ({ outcome: 'accepted' }) },
     allOutKeeps: new Set(),
