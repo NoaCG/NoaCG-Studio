@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { besides, ADDED, CHANGED, moved, readRundown, renamed, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
+import { besides, ADDED, CHANGED, moved, readRundown, renamed, replaced, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
 
 let root; let project; let asked; let answers;
 const page = (...fields) => `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: 'x', DataFields: fields.map((field) => ({ field, ftype: 'textfield', title: field })) })};</script>`;
@@ -213,6 +213,16 @@ test('the arrangement follows a graphic that gets another name', () => {
   const run = { cues: [{ graphic: 'Strap', label: 'Strap' }, { graphic: 'Strap', label: 'Guest' }, { graphic: 'Clock', label: 'Clock' }], folders: [{ name: 'Guests', cues: ['Strap', 'Guest'] }], pins: [{ cue: 'Strap' }, { folder: 'Guests' }], bindings: { Strap: { f0: 'a' } } };
   assert.deepEqual(renamed(run, 'Strap', 'Host'), { cues: [{ graphic: 'Host', label: 'Host' }, { graphic: 'Host', label: 'Guest' }, run.cues[2]], folders: [{ name: 'Guests', cues: ['Host', 'Guest'] }], pins: [{ cue: 'Host' }, { folder: 'Guests' }], bindings: { Host: { f0: 'a' } } });
   assert.deepEqual(renamed(run, 'Strap', 'Guest').cues.map(({ graphic, label }) => [graphic, label]), [['Guest', 'Strap'], ['Guest', 'Guest'], ['Clock', 'Clock']], 'two cues never get one name');
+});
+
+test('the version that is kept gets the cues of the original, and none of them twice', () => {
+  const plain = (title) => ({ graphic: title, label: title });
+  const guest = { graphic: 'Strap', label: 'Guest', values: { f0: 'Anna' } };
+  const more = { folders: [{ name: 'Guests', cues: ['Guest'] }], pins: [{ cue: 'Guest' }] };
+  assert.deepEqual(replaced({ cues: [plain('Clock'), guest], ...more }, 'Strap', 'Calm'), { cues: [plain('Clock'), { ...guest, graphic: 'Calm' }], ...more });
+  assert.deepEqual(replaced({ cues: [plain('Strap'), plain('Clock'), plain('Calm')] }, 'Strap', 'Calm').cues, [plain('Calm'), plain('Clock')]);
+  assert.deepEqual(replaced({ cues: [plain('Strap'), { ...guest, graphic: 'Calm' }] }, 'Strap', 'Calm').cues, [{ ...guest, graphic: 'Calm' }]);
+  assert.deepEqual(replaced({ cues: [guest, { ...guest, graphic: 'Calm', label: 'Host' }] }, 'Strap', 'Calm').cues.map(({ graphic, label }) => [graphic, label]), [['Calm', 'Guest'], ['Calm', 'Host']]);
 });
 
 test('the arrangement: none, a plain list, a broken file, and a cue moved', async () => {

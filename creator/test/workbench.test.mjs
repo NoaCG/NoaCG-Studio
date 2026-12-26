@@ -438,9 +438,37 @@ test('the order of the cues follows a graphic that is renamed or removed, in the
   await bench.undo();
   await bench.undo();
   assert.equal(fs.readFileSync(file, 'utf8'), was);
-  fs.writeFileSync(file, 'not a list');
-  await bench.removeGraphic('strap');
-  assert.equal(fs.readFileSync(file, 'utf8'), 'not a list');
+  // Two of one name: the cues stay with the name they had.
+  await bench.renameGraphic('strap', reporter);
+  await bench.renameGraphic('strap', 'Host');
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+  await bench.undo();
+  await bench.undo();
+  for (const odd of ['not a list', '{"cues":[null]}', `{"cues":[{"graphic":"${strap}"}],"folders":{}}`]) {
+    fs.writeFileSync(file, odd);
+    await bench.renameGraphic('strap', 'Host');
+    assert.match(read('strap', 'index.html'), /<title>Host</);
+    await bench.removeGraphic('strap');
+    assert.deepEqual([fs.readFileSync(file, 'utf8'), bench.graphics.length], [odd, 1]);
+    await bench.undo();
+    await bench.undo();
+  }
+});
+
+test('a version that takes the place of the original takes its cues along', async () => {
+  await open();
+  for (const [folder, title] of [['strap', 'Strap'], ['strap-version-1', 'Strap bold'], ['strap-version-2', 'Strap calm']]) {
+    fs.mkdirSync(path.join(project, folder), { recursive: true });
+    fs.writeFileSync(path.join(project, folder, 'index.html'), PAGE.replace('<head>', `<head><title>${title}</title>`));
+  }
+  const file = path.join(project, 'rundown.json');
+  const was = { cues: [{ graphic: 'Strap', label: 'Guest', values: { f0: 'Anna' } }, { graphic: 'Strap bold', label: 'Strap bold' }], folders: [{ name: 'Guests', cues: ['Guest'] }], pins: [{ cue: 'Guest' }] };
+  fs.writeFileSync(file, JSON.stringify(was));
+  await bench.setColor({ graphic: 'reporter', selector: '#f0', color: '#FF8800' });
+  await bench.keepVersion('strap-version-2');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...was, cues: [{ ...was.cues[0], graphic: 'Strap calm' }] });
+  await bench.undo();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), was);
 });
 
 test('one of three versions is kept under the name they share, as one step of undo', async () => {

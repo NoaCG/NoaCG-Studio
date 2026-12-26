@@ -73,12 +73,26 @@ export function renamed(rundown, from, to) {
   };
 }
 
+/** The rundown after a version of a graphic took the place of the original, and with it the original's cues.
+ *  Cues that say nothing but the name are there for each version, and one of them is enough. */
+export function replaced(rundown, original, kept) {
+  const of = (title) => rundown.cues.filter((cue) => cue.graphic === title);
+  const plain = (title) => of(title).every((cue) => cue.label === title && Object.keys(cue).length === 2);
+  if (original === kept || !of(original).length) return rundown;
+  if (plain(kept)) return renamed(besides(rundown, [kept]), original, kept);
+  return plain(original) ? besides(rundown, [original]) : renamed(rundown, original, kept);
+}
+
 /** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
- *  name. One that nobody can read stays as it is, and "Add to Studio" says so. */
+ *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */
 export async function follow(project, change) {
-  const rundown = await readRundown(project).catch(() => null);
-  const next = rundown && change(rundown);
-  if (next && !isDeepStrictEqual(next, rundown)) await writeRundown(project, next);
+  let next;
+  try {
+    const rundown = await readRundown(project);
+    next = rundown && change(rundown);
+    if (isDeepStrictEqual(next, rundown)) return;
+  } catch { return; }
+  await writeRundown(project, next);
 }
 
 /** The rundown for a part of the graphics: without the cues of the others, which go to another production.
