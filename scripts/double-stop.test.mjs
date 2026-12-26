@@ -529,7 +529,11 @@ const MOVES_BACK_PROBE = async () => {
   const w = await mount({}, { version: 2, root: '.probe', speed: 1, steps: [step('In', { '#p': grow }), { ...step('Out', { '#p': slide }), duration: 0.8 }] });
   w.play(); w.__advance(1000);
   const out = w.stop().pause(), seek = [];
-  for (const time of [0.6, 0.8, 0.6, 0.8]) { out.time(time); seek.push(box(w).split(' ')[1]); }
+  const at = (time, silent) => { out.time(time, silent); seek.push(box(w).split(' ')[1]); };
+  for (const time of [0.6, 0.8, 0.6, 0.8]) at(time);
+  // A silent seek runs no call: the last frame is the one Out drew, and the next Take still rests.
+  at(0.6, true); at(0.8, true); at(0.6, true); at(0.8, true);
+  w.play(); w.__advance(1000); seek.push(box(w).split(' ')[1]);
   document.getElementById('fx')?.remove();
   return { results, seek };
 };
@@ -657,7 +661,7 @@ for (const [name, { seen, expect }] of Object.entries(runs.movesBack.results)) {
 }
 
 test('a seek back over the end of Out shows the exit, not the rest it left behind (#4526)', () => {
-  assert.deepEqual(runs.movesBack.seek, ['118', '100', '118', '100']);
+  assert.deepEqual(runs.movesBack.seek, ['118', '100', '118', '100', '118', '118', '118', '118', '100']);
 });
 
 test('every In and Out pair the wizard offers rests where its first Take did (#4526)', () => {

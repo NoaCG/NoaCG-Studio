@@ -185,23 +185,25 @@ function noacgPutMovesBack(root) {
     return { element: element, back: back };
   }).filter(Boolean);
 }
-// The end of the exit, as a value its timeline sets: within the root the moves go back as soon as it
-// is hidden, so what is written off air wins, and a seek back over the end takes them out again.
+// The end of the exit. Its timeline sets value to 1 there and then calls land(): within the root the
+// moves go back once the exit has played out, so what is written off air wins. A seek with events
+// suppressed shows the exit's own last frame, and one back over the end takes the moves out again.
 function noacgLanding(root) {
-  var landed = 0, pieces = [];
-  return Object.defineProperty({}, 'value', {
-    get: function () { return landed; },
+  var ended = 0, pieces = null;
+  return Object.defineProperty({ land: function () { if (ended && !pieces) pieces = noacgPutMovesBack(root); } }, 'value', {
+    get: function () { return ended; },
     set: function (next) {
-      if (next === landed) return;
-      landed = next;
-      noacgMovesNoted = !landed;
-      if (landed) { pieces = noacgPutMovesBack(root); return; }
+      if (next === ended) return;
+      ended = next;
+      noacgMovesNoted = !ended;
+      if (ended || !pieces) return;
       pieces.forEach(function (piece) {
         piece.element.__noacgMovesBack = piece.back;
         noacgMovesBack.push(piece.element);
         gsap.set(piece.element, piece.back.left);
         piece.back.text = noacgMoveText(piece.element);
       });
+      pieces = null;
     }
   });
 }
@@ -627,7 +629,10 @@ function noacgExitTimeline(interrupted, silent) {
     });
   }
   if (root) tl.set(noacgExitProxy(root, 'opacity', gsap.getProperty(root, 'opacity')), { value: 0 }); // fully hidden; ready to play again
-  if (root && !silent) tl.set(noacgLanding(root), { value: 1 });
+  if (root && !silent) {
+    var landing = noacgLanding(root);
+    tl.set(landing, { value: 1 }).call(landing.land);
+  }
   if (!silent) noacgOutTimeline = tl;
   return noacgPaintFirstFrame(tl);
 }
