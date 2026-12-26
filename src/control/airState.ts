@@ -61,6 +61,24 @@ export interface ClockSpecs {
   declared?: ReadonlyMap<string, readonly ClockSpec[]>;
 }
 
+/** What one graphic's markup and code say about its clocks. Shared by every reader: never written to. */
+export interface GraphicClocks {
+  readonly clock: Readonly<ClockSpec> | null;
+  readonly pair: Readonly<SpeakingClockPair> | null;
+  readonly declared: readonly ClockSpec[];
+}
+const readClocks = new Map<string, GraphicClocks & { js: string }>();
+/** The clocks of a graphic, read once for as long as its markup and code stand: the page asks at every
+ *  letter typed in a cue, and a reading parses the whole graphic. */
+export function graphicClocks(html: string, js: string): GraphicClocks {
+  const known = readClocks.get(html);
+  if (known?.js === js) return known;
+  const read = { js, clock: clockSpecFromHtml(html, js), pair: speakingClocksFromHtml(html), declared: declaredClocksFromHtml(html) };
+  if (readClocks.size >= 200) readClocks.clear();
+  readClocks.set(html, read);
+  return read;
+}
+
 /** Read the clocks off each graphic's markup, keyed by the name the wire uses. Both PROGRAM
  *  monitors build their specs here, so they read the same clocks off the same markup. */
 export function clockSpecsFrom(graphics: Iterable<{ key: string; html: string; js: string }>): ClockSpecs {
@@ -68,12 +86,10 @@ export function clockSpecsFrom(graphics: Iterable<{ key: string; html: string; j
   const pairs = new Map<string, SpeakingClockPair>();
   const declared = new Map<string, readonly ClockSpec[]>();
   for (const g of graphics) {
-    const clock = clockSpecFromHtml(g.html, g.js);
-    if (clock) clocks.set(g.key, clock);
-    const pair = speakingClocksFromHtml(g.html);
-    if (pair) pairs.set(g.key, pair);
-    const more = declaredClocksFromHtml(g.html);
-    if (more.length > 0) declared.set(g.key, more);
+    const own = graphicClocks(g.html, g.js);
+    if (own.clock) clocks.set(g.key, own.clock);
+    if (own.pair) pairs.set(g.key, own.pair);
+    if (own.declared.length > 0) declared.set(g.key, own.declared);
   }
   return { clocks, pairs, declared };
 }
