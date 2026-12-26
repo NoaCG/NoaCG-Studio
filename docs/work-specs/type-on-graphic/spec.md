@@ -133,6 +133,59 @@ Failure cases, each with a browser test in `e2e/type-on-picture.spec.ts` unless 
 - The graphic keeps a search word: it is never shown.
 - Lists of hundreds of rows: measured by hand.
 
+## The workbook that looks like its graphics
+
+Step 3, Home Ice first. The kit's workbook of today asks for the facts of a game in plain lists. The new one
+has a tab for each graphic, drawn like it, and the facts are typed there. It comes in two parts: the workbook
+alone, connected with "Connect data…" and "Fill more graphics…" as today, then "Make my sheet".
+
+### Part 1: the workbook
+
+High risk: what its NoaCG tab says goes on air without Update.
+
+1. **The NoaCG tab keeps its name and its rows' names**, and gets no row for the score, period, clock or running
+   penalties, which are buttons. A production on today's workbook can move: a Google Sheet with "Another
+   sheet…", an Excel file by saving the new workbook under the old one's name and place.
+2. **The same complete facts give the same values** as today's workbook, row for row. Only rule 5 differs.
+3. **A fact is typed in one place**, and other tabs show it by formula. Where a graphic orders, picks or shortens
+   a list, its rows are typed in a fixed list on one tab and the picture shows the result. The league has an
+   optional column that fixes a team's place by hand; empty follows the points.
+4. **What can be typed in is told by its look**: a dashed edge, on every tab the same. In Excel all other cells
+   are locked, without a password. Google Sheets drops the locks, so nothing may depend on them.
+5. **An unfinished or wrong entry does not reach the graphics.** A goal or penalty counts once its period, time,
+   team and player are there and the player is found (a penalty on the bench needs no player, a shoot-out goal
+   only its team); until then the graphics show the row before it. A chosen goal that is not there shows the
+   newest. A list or player with a wrong entry gives an error, not an empty text, so NoaCG keeps what it had.
+   Only "nothing typed yet" gives an empty text.
+6. **Renaming a team changes its name and nothing else**: rows hold team 1 or 2.
+7. **A wrong entry is said beside it, in words**, never by colour alone.
+8. **It opens anywhere**: no macros, pictures, links to other files or functions that Excel, Google Sheets and
+   LibreOffice do not share; no formula over 8,192 characters; under 1 MB; fonts that come with Excel.
+9. **The filled example shows what the kit's own sample shows**, cell by cell. The sample texts of the line-ups and
+   the stars are changed to it.
+10. **The next game is cleared in a few steps**, with ranges that hold no locked cell.
+
+Unchanged: the graphics' code and fields, the buttons, and workbooks and productions people already have.
+
+**A show on air when it deploys**: nothing changes; a connected file is the operator's own copy.
+
+Failure cases, proved by `packs/home-ice/parts/sheet.py` as it builds:
+
+- A goal row with only its team, or with a number ("?" too, an assist too) that is not in Players: score, periods and Goal stay as they were.
+- Team 1 is renamed: only its name changes. The newest row is emptied: the one before it shows.
+- "Goal to show" is 9 of 5. A formula is broken: its fields hold an error, never an empty text.
+- A name with `|`, `*`, `?`, `<` or a comma; a team named with a number; a time taken for a time of day.
+- The next game after the clearing: nothing of the last one comes back with the first new number.
+- Two teams of one name or colour; a shirt number twice; ties in the league; one place given to two teams.
+
+### Part 2: "Make my sheet"
+
+Its rules are reviewed again before it is built. What they must hold: the filled example is written, read back
+and checked before anything is connected; the page says first how many values would change, in every cue, and
+what is on air; one write connects every listed field or none, checked again inside it; a field that follows
+something else and the buttons' values are left alone; a file that cannot be found can be replaced; a picked
+file that already existed is lost, and the page says so.
+
 ## Still to prove
 
 Graphics with steps, uploaded designs, two people on one table, hosted outputs, the cost of one more
