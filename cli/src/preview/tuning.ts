@@ -5,7 +5,7 @@
 // are ./tune-rows.ts.
 
 import { isMotionParts, motionName, motionText, pickMotion, putMotionText, readMotion, type MotionPart, type MotionState, type Phase } from './motion.js';
-import { controlOf, placementRange, placementValue, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed, type TuneControl } from './tune.js';
+import { controlOf, placementRange, placementValue, plainName, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed, type TuneControl } from './tune.js';
 
 /** A graphic as its two sources and its frame. A source that is missing, or that must not be
  *  rewritten, is null: what it holds then has no control. */
@@ -20,7 +20,7 @@ export interface TuneFiles {
 
 export interface TuneState {
   /** `note` says why a value has no control, when the reason is not its kind. */
-  vars: Array<{ name: string; value: string; label: string; control: TuneControl; note?: string }>;
+  vars: Array<{ name: string; value: string; label: string; comment: string; control: TuneControl; note?: string }>;
   speed: { value: number; min: number; max: number; step: number } | null;
   /** Where the graphic sits: one entry per axis its root rule places it on (./tune.ts readPlacement).
    *  The declaration is `${prop}: ${prefix}${value}${suffix}` in the rule for `selector`. */
@@ -64,7 +64,7 @@ export function readTune(files: TuneFiles): TuneState {
   const selector = js === null ? null : readRootSelector(js);
   const places = css !== null && selector ? readPlacement(css, selector, files) : [];
   return {
-    vars: css === null ? [] : readRootVars(css).map((v) => ({ name: v.name, value: v.value, label: v.label, control: controlOf(v), ...(v.again ? { note: 'Set more than once in the stylesheet, so it has no control here.' } : {}) })),
+    vars: css === null ? [] : readRootVars(css).map((v) => ({ name: v.name, value: v.value, label: plainName(v), comment: v.label, control: controlOf(v), ...(v.again ? { note: 'Set more than once in the stylesheet, so it has no control here.' } : {}) })),
     speed: speed === null ? null : { value: speed, ...SPEED_RANGE },
     place: places.map((p) => ({ axis: p.axis, prop: p.prop, from: p.from, selector: selector as string, value: p.value, prefix: p.prefix, suffix: p.suffix, ...placementRange(p, files) })),
     motion: js === null ? { in: null, out: null } : readMotion(js),
