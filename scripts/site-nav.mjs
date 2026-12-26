@@ -13,19 +13,19 @@
 // FOUR LINKS, NO SECTION LINKS (owner, 2026-12-03 and 2026-12-23). The bar used to carry the
 // landing's sections (Create, Play or export, OGraf) too; the landing is short enough to scroll,
 // and what visitors come back for is What's new, the Docs, the status page (so anyone can check
-// whether NoaCG is working; docs/STATUS_PAGE.md) and the Tools page. Those four are the whole bar.
-// Status is on another host, so it opens in a new tab as the footer's Source does. Tools, the page
-// with the things you install (NoaCG Bridge, the Companion module, the CLI, the Template Library),
+// whether NoaCG is working; docs/STATUS_PAGE.md) and the Products page. Those four are the whole bar.
+// Status is on another host, so it opens in a new tab as the footer's Source does. Products, the
+// page with what NoaCG makes (NoaCG Studio, NoaCG Bridge, the Companion module, the CLI),
 // is `prominent`: drawn as an outlined button. All four stay on a phone, on a row of their own
 // under the logo (src/site-chrome.css). The page was called Downloads until
-// then; /downloads redirects to /tools (vercel.json).
+// 2026-12-03 and Tools until 2026-12-26; its address is still /tools (vercel.json).
 
 /** The top bar's links, left to right. The Start creating button follows them. */
 export const SITE_NAV = [
   { label: "What's new", href: '/whats-new' },
   { label: 'Docs', href: '/docs' },
   { label: 'Status', href: 'https://status.noacg.studio', external: true },
-  { label: 'Tools', href: '/tools', prominent: true },
+  { label: 'Products', href: '/tools', prominent: true },
 ];
 
 /** The footer's links in four short lists, so that every public page is one press from every other
@@ -34,13 +34,13 @@ export const SITE_NAV = [
  *  /compare/<product> does under Compare. */
 export const SITE_FOOTER = [
   { name: 'Create', links: [
+    { label: 'Products', href: '/tools' },
     { label: 'Templates', href: '/templates' },
     { label: 'SVG templates', href: '/svg-templates' },
     { label: 'With your agent', href: '/agents' },
     { label: 'OGraf', href: '/ograf' },
   ] },
   { name: 'Play out', links: [
-    { label: 'Tools', href: '/tools' },
     { label: 'CasparCG', href: '/casparcg' },
     { label: 'OBS scoreboard', href: '/obs-scoreboard' },
     { label: 'Compare', href: '/compare' },
@@ -75,7 +75,7 @@ export const SITE_PAGES = {
   '/privacy': { file: 'privacy.html', name: 'Privacy' },
   '/terms': { file: 'terms.html', name: 'Terms' },
   '/docs': { file: 'docs.html', name: 'Documentation' },
-  '/tools': { file: 'tools.html', name: 'Tools' },
+  '/tools': { file: 'tools.html', name: 'Products' },
   '/agents': { file: 'agents.html', name: 'Agents' },
   '/templates': { file: 'templates.html', name: 'Templates' },
   '/svg-templates': { file: 'svg-templates.html', name: 'SVG templates' },
