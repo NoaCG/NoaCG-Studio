@@ -197,7 +197,7 @@ export function withPeersOff(peers: readonly string[], take: ControlSendItem[]):
 }
 
 /** A Take that landed while an Out of another graphic on its layer did not (#4554). */
-export const stillUpNote = (label: string, names: readonly string[]) => `${label} is on air, but ${names.join(' and ')} may still be up on its layer. Take ${names.length > 1 ? 'them' : 'it'} off.`;
+export const stillUpNote = (label: string, names: readonly string[]) => `${label} was taken, but ${names.join(' and ')} may still be up on its layer. Take ${names.length > 1 ? 'them' : 'it'} off.`;
 
 /** What a published package's `load()` starts from: the defaults its schema declares (model/
  *  ografTyped.ts `typedWithDefaults`), so a Graphic that builds itself from its data in `load()` has

@@ -443,7 +443,7 @@ test('more graphics up on the layer than one call takes: the Take counts once it
   r.sends[0].answer.reject(Object.assign(new Error('boom'), { landed: 1 }));
   const came = await taking;
   assert.equal(came.ok, true);
-  assert.equal(came.note, 'K is on air, but C may still be up on its layer. Take it off.');
+  assert.equal(came.note, 'K was taken, but C may still be up on its layer. Take it off.');
   assert.deepEqual(r.liveCue(), { C: 'c', K: 'k' });
   assert.ok(r.log.some(([k, id]) => k === 'noteStep' && id === 'k'));
 });

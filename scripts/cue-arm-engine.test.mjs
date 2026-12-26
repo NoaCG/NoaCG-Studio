@@ -371,7 +371,7 @@ test('a timed end\'s next Take counts what this page has on its way up on the la
   await r.advance(2000);
   assert.deepEqual(r.sent[0].batches.map((b) => b.map((i) => `${i.graphic}:${i.msg.t}`).join('+')), ['A:stop+A:cue', 'P:stop+P:cue+Q:stop+Q:cue+B:update+B:play+B:cue', 'R:stop+R:cue']);
   assert.deepEqual(r.took, ['b']);
-  assert.ok(r.notes.includes('b is on air, but R may still be up on its layer. Take it off.'), JSON.stringify(r.notes));
+  assert.ok(r.notes.includes('b was taken, but R may still be up on its layer. Take it off.'), JSON.stringify(r.notes));
   r.engine.stop();
 });
 
