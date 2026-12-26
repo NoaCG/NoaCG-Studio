@@ -291,7 +291,7 @@ ${
   <footer>
     <p><strong>NoaCG Studio</strong> - premium broadcast graphics, built by choosing.
     Free, open source (AGPL-3.0), no account needed to create, preview or export.</p>
-    <p><a href="/">Home</a> &middot; <a href="/templates">All templates</a> &middot; <a href="${escape(cta)}">Open the editor</a> &middot;
+    <p><a href="/">Home</a> &middot; <a href="/templates">All templates</a> &middot; <a href="${escape(cta)}">Open in NoaCG Studio</a> &middot;
        <a href="https://github.com/NoaCG/NoaCG-Studio">Source</a></p>
   </footer>
 </main>

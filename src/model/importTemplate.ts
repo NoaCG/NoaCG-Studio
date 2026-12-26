@@ -270,7 +270,14 @@ export async function importZipTemplate(fileName: string, data: ArrayBuffer): Pr
     .filter((n) => !/(^|\/)(show_)?controlpanel\.html$/i.test(n))
     .sort((a, b) => a.split('/').length - b.split('/').length);
   const entry = htmls.find((n) => n.toLowerCase().endsWith('index.html')) ?? htmls[0];
-  if (!entry) throw new Error('No .html file found in the zip.');
+  if (!entry) {
+    // The SVG templates' own zip, or any folder of artwork: the files inside are what to drop.
+    throw new Error(
+      files.some((n) => /\.svg$/i.test(n))
+        ? `${fileName} holds SVG files. Unzip it and drop one of them under Import graphics.`
+        : 'No .html file found in the zip.',
+    );
+  }
   const base = entry.includes('/') ? entry.slice(0, entry.lastIndexOf('/') + 1) : '';
   const inBase = (n: string) => n.startsWith(base) && n !== entry;
   const rel = (n: string) => n.slice(base.length);

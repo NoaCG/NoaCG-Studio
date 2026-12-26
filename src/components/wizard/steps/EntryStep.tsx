@@ -120,17 +120,13 @@ export default function EntryStep({
           Open editor <span className="wz-beta-tag">Alpha</span>
         </a></div>
         {blankError && <p role="alert">{blankError}</p>}
-        {/* THE INTRO IS THE OWNER'S, VERBATIM (2026-09-28): the product flow in reading order -
-            make graphics first (the three ways the cards below offer), then use them however
-            the production works. It names EVERY route to air - the browser source NoaCG plays
-            itself, NoaCG Playout driving CasparCG through NoaCG Bridge, and the downloaded
-            templates - and every export target rather than a sample of three. It says BROWSER
-            SOURCE, never "HTML overlay", which is the name of an export TARGET. */}
+        {/* TWO SHORT SENTENCES (owner, 2026-12-26): the three ways to make graphics, then live or
+            downloaded. It named every export target until then, and on a phone that pushed the
+            first card down. "and more" keeps the list from reading as the whole one; the export
+            window names them all. */}
         <p className="wz-hero-sub">
-          Start from a template, create graphics with AI, or import your own SVGs. Then use them
-          however your production works: play them directly from NoaCG through a browser source,
-          connect NoaCG Playout to CasparCG with NoaCG Bridge, or download the graphics as HTML
-          templates for OGraf, CasparCG, SPX Graphics, H2R Graphics, LiveOS, OBS and vMix.
+          Start from a template, import your own design, or create with AI. Play your graphics
+          live in OBS, vMix or CasparCG, or download them for SPX, OGraf and more.
         </p>
       </div>
 
@@ -163,8 +159,7 @@ export default function EntryStep({
 
       {/* FOUR EQUAL CARDS, in the owner's order (2026-09-28): the three ways to make graphics -
           a template, your own artwork, AI - then the video door as a fourth card of the same
-          size, greyed. The intro above names the same three ways; its sentence order is the
-          owner's copy and is not meant to match the row.
+          size, greyed. The intro above names the same three ways in the same order.
 
           SAME SIZE AND SAME TREATMENT means no card is tinted as the primary: the order says
           which one leads, and a tinted border on one card read as "this one is different",

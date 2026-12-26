@@ -5,12 +5,12 @@
 //
 // A GLASS PANEL DOES NOT COVER ANYTHING, which is the one real design problem here: the
 // family's whole recipe is translucency, and a translucent transition would show the cut
-// straight through itself. So these columns keep the family's blur and keyline but sit on an
-// OPAQUE base — the glass reading is carried by the backdrop blur and the edge highlights, not
-// by letting the picture through. That is the honest way to have this family in this category.
+// straight through itself. So these columns keep the family's white wash and keyline but sit on
+// an OPAQUE base — the glass reading is carried by the wash and the edge highlights, not by
+// letting the picture through. That is the honest way to have this family in this category.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineTransitionVariant } from './shared';
+import { cover, defineTransitionVariant } from './shared';
 
 /** Four columns read as a sweep without any one of them being wide enough to look like a slab. */
 const COLUMNS = 4;
@@ -53,36 +53,38 @@ ${Array.from(
     </div>`,
 
     css: `/* The columns — each a quarter of the frame, over-height so the sweep leaves no band of
-   picture at the top or bottom. Opaque base + the family's blur and keyline: see this file's
+   picture at the top or bottom. Opaque base + the family's wash and keyline: see this file's
    header for why a translucent transition would defeat itself.
    MEASURED IN PERCENT OF THE STAGE, not in scaled pixels, and that is load-bearing: a
    transition's whole job is to leave no picture showing, and a size knob below 1 would shrink
-   scaled-px columns away from the frame edges and expose the cut they exist to hide. */
+   scaled-px columns away from the frame edges and expose the cut they exist to hide.
+   Each panel is as wide as the whole frame and draws its column inside itself: the motion moves
+   a panel by its own size, so a column-sized panel would not travel clear of the picture. */
 .transition-panel {
   top: -4%;                            /* over-height at the top… */
   height: 108%;                        /* …and the bottom */
-  width: 26%;                          /* a quarter of the frame, plus an overlap */
-  background: #0d1117;                 /* the opaque base the frost sits on — it must cover */
-  backdrop-filter: var(--panel-blur);  /* the family's backdrop treatment, kept */
-  -webkit-backdrop-filter: var(--panel-blur);  /* Safari spelling of the same effect */
-  box-shadow: var(--panel-keyline);    /* the family's 1px inner edge, on every column */
+  left: 0;                             /* the frame's full width, left… */
+  right: 0;                            /* …to right */
 }
 
-/* The frosted wash — the family's translucent white, laid ON the opaque base rather than
-   instead of it. This is what keeps the columns reading as glass while still covering. */
-.transition-panel::after {
-  content: '';                         /* a pure decoration, no text */
-  position: absolute;                  /* over the whole column */
-  inset: 0;                            /* edge to edge */
-  background: var(--panel-bg);         /* the translucent white wash */
+/* The column — the family's translucent white laid ON an opaque base rather than instead of
+   it. This is what keeps the columns reading as glass while still covering. */
+.transition-panel::before {
+  content: '';                         /* the column itself, no text */
+  position: absolute;                  /* placed inside its frame-sized panel */
+  top: 0;                              /* the panel's full height, top… */
+  bottom: 0;                           /* …to bottom */
+  width: 26%;                          /* a quarter of the frame, plus an overlap */
+  ${cover('var(--panel-bg)')}  /* the frosted wash on its opaque base */
+  box-shadow: var(--panel-keyline);    /* the family's 1px inner edge, on every column */
 }
 
 /* Each column's own quarter of the frame — the 1 % overlaps are what stop a hairline of
    picture surviving between two neighbours. */
-.transition-panel-1 { left: -1%; }
-.transition-panel-2 { left: 24.5%; }
-.transition-panel-3 { left: 50%; }
-.transition-panel-4 { left: 75.5%; }
+.transition-panel-1::before { left: -1%; }
+.transition-panel-2::before { left: 24.5%; }
+.transition-panel-3::before { left: 50%; }
+.transition-panel-4::before { left: 75.5%; }
 
 /* The label — set large and calm, the glass family's voice at scale. */
 .transition-label {

@@ -37,6 +37,22 @@
 .up-topic li { margin: 6px 0; }
 .up-topic li::marker { color: var(--faint); }
 
+/* ── A post above the list: headline, picture, a few sentences, one link, and the list folded under it ── */
+.up-post { max-width: 720px; }
+.up-post h2, .up-post h4 {
+  font-family: "Space Grotesk", Arial, sans-serif; font-size: 26px; font-weight: 700;
+  line-height: 1.2; letter-spacing: -0.01em; color: var(--paper); margin: 0 0 16px;
+}
+.up-picture { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+.up-text { margin: 16px 0 0; font-size: 17px; line-height: 1.6; color: var(--text, var(--dim)); }
+.up-link { margin: 10px 0 0; font-size: 16px; }
+.up-link a { color: var(--amber); }
+.up-link a:hover { color: var(--glow); }
+.up-all { margin: 18px 0 14px; }
+.up-all summary { width: fit-content; padding: 6px 0; font-size: 15px; color: var(--faint); cursor: pointer; }
+.up-all summary:hover { color: var(--paper); }
+.up-all[open] summary { margin-bottom: 10px; }
+
 /* The landing's two links on to the pages, under its list. */
 .up-more { display: flex; flex-wrap: wrap; gap: 10px 24px; }
 

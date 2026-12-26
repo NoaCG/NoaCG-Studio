@@ -17,6 +17,9 @@
 // version. Nothing here schedules anything itself — a setTimeout in a preset would be motion
 // the timeline cannot see and the render clock cannot drive.
 //
+// Panels are moved by a share of their OWN size, so a panel must be about as large as the frame
+// for "fully off" to be true. shared.ts says how a design draws something smaller.
+//
 // The transition structure contract (see shared.ts):
 //   .transition (root, opacity:0) → .transition-box (the full-frame stage)
 //     → .transition-panel (one or more covering surfaces)
@@ -223,7 +226,7 @@ function buildInTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeIn } });
   tl.set('.transition', { opacity: 1 });               // reveal the (CSS-hidden) graphic
   tl.fromTo('.transition-panel',
-    { rotation: -120, scale: 0.2 },                    // wound back and gathered small…
+    { rotation: -120, scale: 0 },                      // wound back and gathered to nothing…
     { rotation: 0, scale: 1, duration: 0.6 / animSpeed, stagger: 0.05 / animSpeed }
   );
   tl.fromTo('.transition-mark',
