@@ -1931,7 +1931,7 @@ test('a Sheet that needs a look stays open on its review, and Another system sta
 
   // Change… to a copy of the sheet: the fields keep the first one until one press moves them all,
   // and Connect waits for that rather than closing with nothing changed.
-  tab.csv = 'Name,Value\nName,Bo Ek\nTitle,Host\n';
+  tab.csv = 'Name,Value\nName,Bo Ek\n';
   await review.getByTestId('cue-connect-link').fill(SHEET_LINK.replace('gid=0', 'gid=9'));
   await review.getByTestId('cue-connect-read').click();
   await expect(review.getByTestId('cue-connect-elsewhere')).toBeVisible();
