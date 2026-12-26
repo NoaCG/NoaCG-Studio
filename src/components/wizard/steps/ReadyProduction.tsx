@@ -6,12 +6,13 @@ import WizardConfirm from '../WizardConfirm';
 
 // Duel Cup and Toon Cup are two looks of one set (packs/duel-cup), filled from the same sheet.
 const cupKeywords = 'starcraft sc2 esports e-sports gaming tournament cup playoffs knockout versus players races terran zerg protoss maps google sheet excel';
-const cupDetails = <>
-  <p>One Google Sheet or Excel file fills all six graphics. Open the <a href="/packs/duel-cup/cup-sheet-empty.xlsx" download>empty
-    sheet</a> or a <a href="/packs/duel-cup/cup-sheet-example.xlsx" download>filled example</a>: its first tab says how to
-    connect it. For an agent: <a href="/packs/duel-cup/HOW-TO.md" download>instructions</a>.</p>
-  <p>Drawn by NoaCG. Not connected to or endorsed by Blizzard Entertainment.</p>
+const sheetDetails = (folder: string, sheet: string, count: string, publisher: string) => <>
+  <p>One Google Sheet or Excel file fills all {count} graphics. Open the <a href={`/packs/${folder}/${sheet}-empty.xlsx`} download>empty
+    sheet</a> or a <a href={`/packs/${folder}/${sheet}-example.xlsx`} download>filled example</a>: its first tab says how to
+    connect it. For an agent: <a href={`/packs/${folder}/HOW-TO.md`} download>instructions</a>.</p>
+  <p>Drawn by NoaCG. Not connected to or endorsed by {publisher}.</p>
 </>;
+const cupDetails = sheetDetails('duel-cup', 'cup-sheet', 'six', 'Blizzard Entertainment');
 
 // These kits reuse graphics across cues. The regular one-cue-per-design builder
 // would lose the running order, pins and shared data bindings.
@@ -58,6 +59,15 @@ export const readyProductions = [
     keywords: cupKeywords,
     cues: 6,
     details: cupDetails,
+  },
+  {
+    id: 'squad-cup',
+    file: 'squad-cup',
+    name: 'Squad Cup',
+    description: 'Counter-Strike events: schedule, line-ups, map picks, bracket and champion.',
+    keywords: 'cs2 csgo cs:go esports e-sports gaming tournament cup playoffs knockout versus teams players maps veto bans schedule lan google sheet excel',
+    cues: 8,
+    details: sheetDetails('squad-cup', 'squad-sheet', 'eight', 'Valve'),
   },
 ];
 

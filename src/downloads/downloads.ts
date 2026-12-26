@@ -1,4 +1,4 @@
-// The Tools page's enhancement: say WHICH version each download is, and point each download
+// The Products page's enhancement: say WHICH version each download is, and point each download
 // button at the exact file (and open the prompt for the address that asks for it, below).
 //
 // Each product has its own version and channel (tools.html says why), so each card asks ITS
@@ -120,7 +120,21 @@ function openPromptFromAddress(): void {
   if (other instanceof HTMLInputElement) other.checked = true;
 }
 
+/** An address inside a fold, or of one, opens it: not every browser does. */
+function openFoldFromAddress(): void {
+  const target = document.getElementById(location.hash.slice(1));
+  const fold = target?.closest('details');
+  if (!target || !fold || fold.open) return;
+  fold.open = true;
+  target.scrollIntoView();
+}
+
+function followAddress(): void {
+  openPromptFromAddress();
+  openFoldFromAddress();
+}
+
 void resolveReleases();
 void resolveCli();
-openPromptFromAddress();
-window.addEventListener('hashchange', openPromptFromAddress);
+followAddress();
+window.addEventListener('hashchange', followAddress);
