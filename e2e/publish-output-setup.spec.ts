@@ -322,7 +322,9 @@ test('Setup and All out keep their place while the status and its action change'
     await allOutOnScreen(width,'with Publish changes due');
     await page.getByTestId('production-publish-changes').click();
     await expect(page.getByTestId('production-publish-changes')).toHaveCount(0,{timeout:30_000});
-    // Back to a never-published copy for the next width.
+    // Back to a never-published production for the next width: on the server too, which the page asks
+    // when the record carries no links.
+    b.published={};
     await page.evaluate(async key=>{const S=await __noacgImport('/src/model/shows.ts');S.setShowHostedSlug(key,undefined);S.setShowOutputSlug(key,undefined);await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();},id);
     await page.reload();await expect(page.getByTestId('production-page')).toBeVisible();
   }

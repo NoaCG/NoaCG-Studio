@@ -659,7 +659,9 @@ Mobile: a phone opens the same production page, in its phone layout (`docs/PLAYO
 (`PlayoutStatusControl.tsx`, `data-testid="production-status"`, `data-started`;
 `docs/work-specs/playout-workflow-simplification`). Before the first publish it is grey and
 reads "Not published" (or "CasparCG ready" when the CasparCG switch is on and the Bridge
-answers), with **Publish** beside it. A publication is not taken down from the page: its links
+answers), with **Publish** beside it. The record's own slugs say so, and they reach the account's
+other devices with the save after the publish; a page that opens a record without them asks the
+server once and takes up the publication it finds (`home/useHeldPublication.ts`). A publication is not taken down from the page: its links
 stay valid, and there is no Go offline. Once published, the colour and short text come from
 `describePlayoutStatus` (`src/control/playoutStatus.ts`), always with words: grey "Not connected"
 while no renderer reports (never an alarm before one has), green "Connected" once a graphics

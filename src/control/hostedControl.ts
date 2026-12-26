@@ -1350,6 +1350,20 @@ export async function myControlShows(): Promise<ControlShowRow[]> {
   return (data ?? []) as ControlShowRow[];
 }
 
+/** What the server holds of this production's publication: its addresses and the saved revision it was
+ *  published from. Null: not published, signed out, or it could not be read (an instance behind 0118
+ *  included), and the page then goes by its own record. */
+export async function heldPublication(showId: string): Promise<{ slug: string; outputSlug: string | null; joinSlug: string | null; presenterSlug: string | null; rev: number | null } | null> {
+  const sb = await getSignedInSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb
+    .from('control_shows')
+    .select('slug, outputSlug:output_slug, joinSlug:join_slug, presenterSlug:presenter_slug, rev:published_rev')
+    .eq('id', showId)
+    .maybeSingle();
+  return error ? null : (data as Awaited<ReturnType<typeof heldPublication>>);
+}
+
 /** The renderer's last heartbeat, read as ONE column (the owner's cheap 30 s poll — resolving
  *  the whole row would re-download the multi-MB pinned payload to read a timestamp). */
 export async function controlOutputSeenAt(showId: string): Promise<string | null> {
