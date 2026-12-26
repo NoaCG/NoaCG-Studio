@@ -1,4 +1,4 @@
-// covers: src/control/{fieldTable,fieldTablePageJs,listTable,controlPanelHtml,productionControllerHtml}.ts
+// covers: src/control/{fieldTable,fieldTablePageJs,listTable,listOrder,controlPanelHtml,productionControllerHtml}.ts
 // covers: src/components/fields/{FieldTable,ListTable}.tsx, src/components/home/CueEditor.tsx
 // focus
 //
@@ -209,6 +209,54 @@ test('the cue editor: a list box as a table, pasted into from a spreadsheet', as
   await page.keyboard.press('Tab');
   await page.keyboard.type('9');
   await expect(list.getByLabel('Score, row 3')).toHaveValue('9');
+});
+
+test('the cue editor: a ranking orders itself, holds still while a row is typed, and can be fixed by hand', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Forecast' });
+  await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { template } = useTemplateStore.getState();
+    const value = 'Ann | 3 | 9\nBo | 2 | 6\nCy | 1 | 3';
+    const fields = template.fields.map((f) => (f.field === 'f0' ? { ...f, ftype: 'textarea' as const, title: 'Table (team | won | points)', value } : f));
+    const rule = JSON.stringify({ by: [{ column: 'Points', top: 'high' }], count: { Points: { Won: 3 } } });
+    const html = template.html.replace('id="f0"', `id="f0" data-order='${rule}'`);
+    if (html === template.html) throw new Error('no f0 to declare the order on');
+    useTemplateStore.setState({ template: { ...template, fields, html } });
+  });
+  await openProductionWithCurrent(page, 'League Night');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="House Forecast"]').locator('body');
+  await expect(air).toContainText('Ann | 3 | 9');
+
+  const list = page.getByTestId('cue-field-f0');
+  const box = (cell: string) => list.getByLabel(cell, { exact: true });
+  const auto = page.getByTestId('cue-field-f0-order');
+  await expect(auto).toBeChecked();
+  await box('Won, row 3').fill('4');
+  await expect(box('Points, row 3')).toHaveValue('12');
+  await expect(box('Team, row 3')).toHaveValue('Cy');
+  // The next box pressed was Ann's: it is still Ann's once Cy has gone to the top.
+  await box('Won, row 1').click();
+  await expect(box('Team, row 1')).toHaveValue('Cy');
+  await expect(box('Won, row 2')).toBeFocused();
+  await page.waitForTimeout(1000); // the draft is saved by now, and air has not moved
+  await expect(air).toContainText('Ann | 3 | 9');
+  await expect(air).not.toContainText('Cy | 4 | 12');
+  await page.getByTestId('verb-update').click();
+  await expect(air).toContainText(/Cy \| 4 \| 12\s*Ann \| 3 \| 9\s*Bo \| 2 \| 6/);
+
+  await list.getByLabel('Move row 3 up').click();
+  await expect(auto).not.toBeChecked();
+  await box('Won, row 2').fill('5');
+  await box('Won, row 1').click();
+  await expect(box('Team, row 2')).toHaveValue('Bo');
+  await expect(box('Points, row 2')).toHaveValue('15');
+  await auto.check();
+  await expect(box('Team, row 1')).toHaveValue('Bo');
+  await list.getByRole('button', { name: 'Team', exact: true }).click();
+  await expect(box('Team, row 1')).toHaveValue('Ann');
+  await expect(auto).not.toBeChecked();
 });
 
 test('the exported controller: Clear all stages, another page’s send does not refill it, and Update airs it', async ({ page, context }) => {

@@ -19,6 +19,7 @@ import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../c
 import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml } from '../../control/matchClockWire';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
+import { orderRuleOf } from '../../control/listOrder';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
 import { fillList, graphicListFormat, listFormatFor, numberCells, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
@@ -1937,16 +1938,20 @@ export default function CueEditor({
       );
     }
     if (path) return boundRow(d, `${d.key.toUpperCase()} · ${d.label}`, path);
+    const columns = listColumns(d);
     const row = (
       <FieldRow
-        key={d.key}
+        key={columns ? `${editingCue.id}:${d.key}` : d.key}
         descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
         value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
         onChange={(v) => {
           const was = clearedCues.of(editingCue.id)[d.key];
           editDraft({ values: { [d.key]: String(v) } });
-          if (was !== undefined && listColumns(d)) clearedCues.cleared(editingCue.id, { [d.key]: was });
+          if (was !== undefined && columns) clearedCues.cleared(editingCue.id, { [d.key]: was });
         }}
+        onEmpty={() => editDraft({ values: { [d.key]: '' } })}
+        order={columns && orderRuleOf(poolGraphic.template.html, d.key, columns)}
+        orderKey={`${editingCue.id}:${d.key}`}
         overflow={overflowSet.has(d.key)}
         testIdPrefix="cue-field"
         images={cueImages}
@@ -1957,8 +1962,8 @@ export default function CueEditor({
         }
       />
     );
-    const { none, ...presses } = clearing(listColumns(d) ? [d.key] : []);
-    const field = listColumns(d) ? <div key={d.key} className="ctl-list-field">{!none && <ClearBar {...presses} />}{row}</div> : row;
+    const { none, ...presses } = clearing(columns ? [d.key] : []);
+    const field = columns ? <div key={d.key} className="ctl-list-field">{!none && <ClearBar {...presses} />}{row}</div> : row;
     // A LIST FIELD offers "Fill from… Paste rows" (data-sources C1a). A standings
     // board's two fields fill together, from its rows field.
     if (editingCue && format?.main === d.key) {
