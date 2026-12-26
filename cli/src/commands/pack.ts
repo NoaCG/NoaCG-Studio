@@ -10,6 +10,7 @@
 //   --out    a FOLDER instead: the package the website exports for OBS and vMix, with its operator
 //            page and launcher (src/export/localControl.ts). It plays on this computer with no
 //            account and no internet. A `.noacgpack.json` written earlier can be the input.
+//   --out    a `.zip` with --for spx: the website's SPX export, with an SPX project and its rundown.
 //   --share  ALSO send it for review to Community packs (docs/AGENT_SAVE.md §8), only when the
 //            user asked to share it. It needs --save, the licence written out (--license
 //            cc-by-4.0), the name it is shown under (--shown-as) and --description. The shared
@@ -32,7 +33,7 @@ import { BridgeClient, type BridgeValidation, type SpxTemplate } from '../bridge
 import { durationProblem } from '../cueDuration.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { isEmptyDir, isPackFile, packageEntries, readPackageInput, unzipTo } from '../workspace.js';
+import { addToZip, isEmptyDir, isPackFile, packageEntries, readPackageInput, unzipTo } from '../workspace.js';
 import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
@@ -54,6 +55,8 @@ export interface PackOptions {
   save?: boolean;
   /** Also (or only) write the pack here: a `.json` file, or a folder that runs on this computer. */
   outFile?: string;
+  /** `outFile` is a `.zip` for SPX instead. */
+  forSpx?: boolean;
   bench?: boolean;
   houseContract?: boolean;
   /** Also send it for review to Community packs. Needs `save`; set only on the user's request. */
@@ -99,6 +102,8 @@ export interface PackOutcome {
   name: string;
   graphics: number;
   file?: string;
+  /** The zip for SPX. */
+  spx?: string;
   /** The folder that puts it on air from this computer, and what OBS or vMix loads from it. */
   folder?: string;
   sources?: LiveSource[];
@@ -196,16 +201,19 @@ async function writeLiveFolder(pack: PackFile, folder: string, bridge: BridgeCli
   return { folder, sources, ...(said.length ? { notices: said } : {}) };
 }
 
-/** The CSV files a graphic follows (src/export/dataFile.ts) belong beside its html in the folder.
+/** The names of the CSV files a page follows (src/export/dataFile.ts). */
+function followedFiles(page: string): string[] {
+  return [...page.matchAll(/<meta\b[^>]*\bname\s*=\s*["']noacg-data-file["'][^>]*>/gi)]
+    .filter(({ index }) => page.lastIndexOf('<!--', index) <= page.lastIndexOf('-->', index)) // not in a comment
+    .flatMap(({ 0: tag }) => /\bcontent\s*=\s*["']([\w-][\w.-]*\.csv)["']/i.exec(tag)?.[1] ?? []);
+}
+
+/** The CSV files a graphic follows belong beside its html in the folder.
  *  One is copied from the package it came from, never over one that is there: that is the copy
  *  somebody keeps up to date. Returns a line for each. */
 async function placeDataFiles(folder: string, html: string, input?: string): Promise<string[]> {
-  const page = await fs.readFile(path.join(folder, html), 'utf8');
   const lines: string[] = [];
-  for (const { 0: tag, index } of page.matchAll(/<meta\b[^>]*\bname\s*=\s*["']noacg-data-file["'][^>]*>/gi)) {
-    if (page.lastIndexOf('<!--', index) > page.lastIndexOf('-->', index)) continue; // in a comment
-    const name = /\bcontent\s*=\s*["']([\w-][\w.-]*\.csv)["']/i.exec(tag)?.[1];
-    if (!name) continue;
+  for (const name of followedFiles(await fs.readFile(path.join(folder, html), 'utf8'))) {
     const target = path.join(folder, path.dirname(html), name);
     const there = () => fs.access(target).then(() => true, () => false);
     if (input && !(await there())) {
@@ -219,16 +227,44 @@ async function placeDataFiles(folder: string, html: string, input?: string): Pro
   return lines;
 }
 
+/** The pack as the website's SPX export. A zip, because the rundown finds the graphics by the name of
+ *  the folder in it. The CSV files the graphics follow go in beside their html. */
+async function writeSpxZip(pack: PackFile, file: string, bridge: BridgeClient, inputs: readonly string[] = []): Promise<Pick<PackOutcome, 'spx' | 'notices'>> {
+  const { zip, notices } = await bridge.spxPackage(pack);
+  const entries = await packageEntries(zip);
+  const profile = [...entries.keys()].find((name) => /^DATAROOT\/[^/]+\/profile\.json$/.test(name));
+  if (!profile) throw new Error('The export for SPX has no project in it.');
+  // In the order of the pack's graphics; `/<show>/<graphic>/<graphic>.html`.
+  const { templates } = JSON.parse(Buffer.from(entries.get(profile)!).toString()) as { templates: Array<{ relpath: string }> };
+  const added = new Map<string, Uint8Array>();
+  const said = [...notices];
+  for (const [i, { relpath }] of templates.entries()) {
+    const html = relpath.slice(1);
+    for (const name of followedFiles(Buffer.from(entries.get(html.slice(html.indexOf('/') + 1)) ?? []).toString())) {
+      const target = path.posix.join(path.posix.dirname(html), name);
+      const own = inputs[i] && (await packageEntries((await readPackageInput(inputs[i])).bytes)).get(name);
+      if (own) added.set(target, own);
+      said.push(own
+        ? `The graphic follows ${target}: save it in SPX's templates folder, then press Update.`
+        : `The graphic follows ${target}, which is not in the zip: until you put it there, it shows its own text.`);
+    }
+  }
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, added.size ? await addToZip(zip, added) : zip);
+  return { spx: file, ...(said.length ? { notices: said } : {}) };
+}
+
 /** The folder of a pack file written earlier: its rundown and layers are already in it. */
-async function folderFromPackFile(input: string, folder: string, base: PackOutcome, bridge: BridgeClient): Promise<PackOutcome> {
+async function fromPackFile(input: string, to: { folder: string } | { spx: string }, base: PackOutcome, bridge: BridgeClient): Promise<PackOutcome> {
   const file = path.resolve(input);
   await mustBeInside(file);
   const read = JSON.parse(await fs.readFile(file, 'utf8')) as PackFile;
   const pack = { ...read, name: base.name || read.name };
-  const problem = await liveFolderProblem(folder, pack.name);
+  const done = { ...base, ok: true, name: pack.name, graphics: pack.graphics.length };
+  if ('spx' in to) return { ...done, ...(await writeSpxZip(pack, to.spx, bridge)) };
+  const problem = await liveFolderProblem(to.folder, pack.name);
   if (problem) throw new UsageError(problem);
-  const written = await writeLiveFolder(pack, folder, bridge);
-  return { ...base, ok: true, name: pack.name, graphics: written.sources?.length ?? 0, ...written };
+  return { ...done, ...(await writeLiveFolder(pack, to.folder, bridge)) };
 }
 
 /** Build the package from package folders / zips, then send and/or write it. Shared by the
@@ -239,17 +275,20 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   const key = opts.save ? await resolveKey(origin) : null;
   if (opts.save && !key) return { ...base, reason: 'not-logged-in', error: notLoggedIn(origin) };
 
-  const folder = opts.outFile && !isPackFile(opts.outFile) ? path.resolve(opts.outFile) : undefined;
+  if (opts.forSpx && !/\.zip$/i.test(opts.outFile ?? '')) throw new UsageError('--for spx needs --out <file.zip>.');
+  const spx = opts.forSpx && opts.outFile ? path.resolve(opts.outFile) : undefined;
+  if (spx) await mustBeInside(spx);
+  const folder = opts.outFile && !spx && !isPackFile(opts.outFile) ? path.resolve(opts.outFile) : undefined;
   if (folder) {
     await mustBeInside(folder);
     const problem = opts.name && (await liveFolderProblem(folder, opts.name));
     if (problem) throw new UsageError(problem);
   }
   if (inputs.some(isPackFile)) {
-    if (inputs.length > 1 || !folder || opts.save || opts.rundown || opts.sheet || opts.layers?.length) {
-      throw new UsageError('A .noacgpack.json goes alone, with --out <folder>: its rundown and layers are already in it.');
+    if (inputs.length > 1 || !(folder || spx) || opts.save || opts.rundown || opts.sheet || opts.layers?.length) {
+      throw new UsageError('A .noacgpack.json goes alone, with --out <folder>, or --for spx --out <file.zip>: its rundown and layers are already in it.');
     }
-    return folderFromPackFile(inputs[0], folder, base, bridge);
+    return fromPackFile(inputs[0], spx ? { spx } : { folder: folder as string }, base, bridge);
   }
 
   const layers = opts.layers ?? [];
@@ -313,7 +352,9 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   // The local file first: it sends nothing, and a write that fails then stops the run before
   // anything leaves the machine.
   const outcome: PackOutcome = { ...base, ok: true };
-  if (folder) {
+  if (spx) {
+    Object.assign(outcome, await writeSpxZip(pack as PackFile, spx, bridge, inputs));
+  } else if (folder) {
     Object.assign(outcome, await writeLiveFolder(pack as PackFile, folder, bridge, inputs));
   } else if (opts.outFile) {
     const file = path.resolve(opts.outFile);
@@ -424,6 +465,7 @@ export function describePack(outcome: PackOutcome): string {
     return lines.join('\n\n');
   }
   if (outcome.file) lines.push(`Wrote ${outcome.file} with ${outcome.graphics} graphic(s) - import it on the studio's Home → Productions → Import a package.`);
+  if (outcome.spx) lines.push(`Wrote ${outcome.spx} for SPX. Unzip it: its README.md says where the two folders go, the graphics and the project with the rundown.`, ...(outcome.notices ?? []));
   if (outcome.folder) lines.push(describeLiveFolder(outcome.folder, outcome.sources ?? []), ...(outcome.notices ?? []));
   if (outcome.url && outcome.receipt) {
     lines.push(`Sent "${outcome.name}" (${outcome.graphics} graphic(s)) to your NoaCG Home.`);
@@ -460,10 +502,13 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
   const outFile = flagString(args, 'out');
   if (!inputs.length) throw new UsageError('pack needs one or more package directories or .zip files.');
   if (!outFile && !save) throw new UsageError('pack needs --save (send it to your NoaCG Home) and/or --out: a new folder to go on air from this computer, or a file.noacgpack.json.');
+  const target = flagString(args, 'for');
+  if (args.flags.for !== undefined && target !== 'spx') throw new UsageError('pack --for knows one program: --for spx --out <file.zip>.');
+  const forSpx = target === 'spx';
   const named = flagString(args, 'name');
   // A pack file carries its own name: '' keeps it.
   const fromFile = inputs.length === 1 && isPackFile(inputs[0]);
-  const name = named ?? (outFile && !fromFile ? path.basename(outFile).replace(/\.noacgpack\.json$/i, '').replace(/\.json$/i, '') : '');
+  const name = named ?? (outFile && !fromFile ? path.basename(outFile).replace(/\.noacgpack\.json$/i, '').replace(forSpx ? /\.zip$/i : /\.json$/i, '') : '');
   if (!name && !fromFile) throw new UsageError('pack --save needs --name "<the production\'s name>".');
   const rundownFile = flagString(args, 'rundown');
   const given = rundownFile ? await readDeliveryRundown(rundownFile, inputs.length) : undefined;
@@ -506,6 +551,7 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
         ...(given && 'sheet' in given ? { sheet: given.sheet } : {}),
         save,
         outFile,
+        forSpx,
         bench: flagBool(args, 'bench', true),
         houseContract: flagBool(args, 'house-contract', true),
         share,
