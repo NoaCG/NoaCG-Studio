@@ -231,6 +231,10 @@ stack's container with `NOACG_STACK_PROJECT`, because the runner may hold anothe
 The five-person test is heavy enough to slow a neighbour's pages, so it runs after the two halves with
 nothing beside it (`ALONE` in `scripts/configured-shards.mjs`).
 
+**Up to six runners for a pull request (2026-12-26).** A pull request waits for its selected configured
+jobs, so its selection may use six runners (`SELECTED_SHARDS`), still one per ten measured minutes. The
+full run on main keeps four, because nothing waits for it.
+
 Each landing gets its own concurrency group, so the runs do not queue behind one another and a
 verdict is about exactly one commit. A shared group would have made GitHub hold one pending run and
 cancel the rest, which on a twenty-landing day is the attribution thrown away again.

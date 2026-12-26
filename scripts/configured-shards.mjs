@@ -66,6 +66,11 @@ export function configuredMinutes(reports) {
   return { ...finished, ...nightlyMinutes(reports) };
 }
 
+/** The most runners a pull request's selection gets (ci.yml). More than a full run's four, because a
+ *  pull request waits for these jobs and nothing waits for the full run on main. Six and not eight:
+ *  the longest file takes 9 minutes by itself, and six runners already come down to that. */
+export const SELECTED_SHARDS = 6;
+
 /** Test-minutes one runner is aimed at when a pull request runs a selection (ci.yml, ci06). */
 export const SELECTED_SHARD_MINUTES = 10;
 
@@ -80,12 +85,11 @@ function weightTable(suite, reports) {
 
 /**
  * How many runners a SELECTION gets: one per `SELECTED_SHARD_MINUTES` of its weight, at least one
- * and at most `CONFIGURED_SHARDS`, so the whole set still gets the four a landing gets and a
- * two-spec selection pays for one stack, not four.
+ * and at most `SELECTED_SHARDS`, so a two-spec selection pays for one runner, not six.
  */
 export function selectedShardCount(suite, reports = []) {
   const { table } = weightTable(suite, reports);
-  return Math.min(CONFIGURED_SHARDS, Math.max(1, Math.ceil(minutesFor(suite, table) / SELECTED_SHARD_MINUTES)));
+  return Math.min(SELECTED_SHARDS, Math.max(1, Math.ceil(minutesFor(suite, table) / SELECTED_SHARD_MINUTES)));
 }
 
 /** What a second stack on a runner costs: about 60 s to start and take down, and tests that run
