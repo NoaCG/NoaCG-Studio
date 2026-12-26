@@ -15,7 +15,8 @@
 // Structure contract (the transition presets rely on it):
 //   <div class="transition">                 root — covers the canvas; opacity:0 until play()
 //     <div class="transition-box">           the full-frame stage; presets animate this
-//       <div class="transition-panel">…</div>  one or more COVERING surfaces
+//       <div class="transition-panel">…</div>  one or more COVERING surfaces, each about the
+//                                               size of the FRAME (see below)
 //       <div class="transition-mark">          the centred lockup
 //         <div class="transition-mask"><span id="f0" class="transition-label">…</span></div>
 //       </div>
@@ -24,6 +25,12 @@
 //
 // The panels are authored AT their covering position in CSS, so the still a thumbnail or a
 // baseline captures is the cover moment — which is what the graphic is for.
+//
+// Two rules keep the cut hidden, and e2e/full-frame-offering.spec.ts reads the pixels for both:
+//   - Cover with `cover()` below, never with a palette colour on its own: most are see-through.
+//   - The presets move a panel by a share of ITS OWN size, so a panel smaller than the frame does
+//     not leave it. A band, column or chevron is therefore drawn on the ::before of a frame-sized
+//     panel, and anything else on the cover sits inside a panel so that it travels too.
 
 import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
@@ -50,6 +57,25 @@ import { convertToDataRegion } from '../shared/standard';
 import type { PresetConfig } from '../lowerThirds/animPresets';
 import { transitionPresetById } from './transitionPresets';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
+
+/** The opaque colour under every covering surface. Near-black, because the see-through panels
+ *  the palettes carry are drawn to sit on a picture with light text over them. */
+const COVER_BASE = '#0d1117';
+
+/**
+ * The background of a covering surface: `layer` painted ON an opaque base. The palettes' panel
+ * colours are see-through by design (10% to 96%), and any palette or custom colour can be chosen
+ * for any design, so a surface that must hide a cut never paints one of them bare.
+ *
+ * Two declarations, not the shorthand: the colour field takes any text, and a value the browser
+ * cannot draw would take the base down with it. `layer` is a colour or a gradient; a colour is
+ * wrapped, since only an image can sit on top of a background colour in one element.
+ */
+export function cover(layer: string): string {
+  const image = /-gradient\(/.test(layer) ? layer : `linear-gradient(${layer}, ${layer})`;
+  return `background-color: ${COVER_BASE};  /* opaque: nothing of the picture shows through */
+  background-image: ${image};`;
+}
 
 export interface TransitionDesign {
   /** Inner HTML of .transition — must contain .transition-box holding at least one
