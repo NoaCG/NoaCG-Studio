@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import JSZip from 'jszip';
 import { readTable, toCsv, xlsxFile } from '../src/tables.mjs';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -302,6 +303,20 @@ test('a graphic with many values is filled from one spreadsheet', async () => {
 
   await bench.send('Hello');
   assert.match(heard(), /the person fills "bracket" from a spreadsheet of their own/);
+});
+
+test('the scores of a spreadsheet are numbers in Excel, and names stay text', async () => {
+  const one = await bracket();
+  const { folder, entry } = bench.graphic(one);
+  const page = path.join(folder, entry);
+  fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace(/"ftype":"textfield","title":"([^"]*: score)"/g, '"ftype":"number","title":"$1"'));
+  const { file: at } = await bench.own.sheetFor(one);
+  const sheet = await (await JSZip.loadAsync(fs.readFileSync(at))).file('xl/worksheets/sheet1.xml').async('string');
+  const style = (cell) => sheet.match(new RegExp(`<c r="${cell}"[^>]*?(?: s="(\\d+)")`))?.[1];
+  const row = (await readTable({ file: at })).rows.findIndex(([first]) => first === 'Semi-final 1, Upper') + 1;
+  // An empty name has no cell of its own.
+  assert.ok(style(`C${row}`), 'the empty score is a cell for a number');
+  assert.notEqual(style(`C${row}`), style(`A${row}`));
 });
 
 test('such a spreadsheet finds its graphic when it is brought, also as a Google Sheet', async () => {

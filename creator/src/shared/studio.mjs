@@ -592,6 +592,11 @@ function scalarTemplateRows(fields, values) {
 function dataSheetRows(fields, values) {
   return tableSheet(fields, values)?.rows ?? scalarTemplateRows(fields, values);
 }
+var countsWhole = (d) => d.kind === "number" && Number.isInteger(d.step ?? 1) && Number.isInteger(Number(d.defaultValue || 0));
+function numberCells(fields) {
+  const marks = Object.fromEntries(fields.map((d) => [d.key, countsWhole(d) ? "\0" : ""]));
+  return new Set(dataSheetRows(fields, marks).flatMap((cells, row) => cells.flatMap((c, col) => c === "\0" ? [`${row}:${col}`] : [])));
+}
 var NUMBER_FORMS = [
   [/^\d+(?:\.\d+)?$/, null],
   // 39.4
@@ -1599,7 +1604,8 @@ var TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml";
 var XLSX_MIME = `${TYPE}.sheet`;
 var xml = (text) => text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/_(?=x[0-9a-f]{4}_)/gi, "_x005F_").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 var columnName = (at) => (at >= 26 ? columnName(Math.floor(at / 26) - 1) : "") + String.fromCharCode(65 + at % 26);
-async function xlsxFile(rows) {
+var isWholeNumber = (text) => /^-?\d{1,15}$/.test(text) && String(Number(text)) === text;
+async function xlsxFile(rows, numbers = /* @__PURE__ */ new Set()) {
   const JSZip = (await import("jszip")).default;
   const zip = new JSZip();
   const width = Math.max(1, ...rows.map((r) => r.length));
@@ -1608,7 +1614,11 @@ async function xlsxFile(rows) {
     return `<col min="${at + 1}" max="${at + 1}" width="${Math.min(60, Math.max(12, longest + 2))}" style="1" customWidth="1"/>`;
   });
   const data = rows.map(
-    (cells, r) => `<row r="${r + 1}">${cells.map((c, at) => c === "" ? "" : `<c r="${columnName(at)}${r + 1}" s="1" t="inlineStr"><is><t xml:space="preserve">${xml(c)}</t></is></c>`).join("")}</row>`
+    (cells, r) => `<row r="${r + 1}">${cells.map((c, at) => {
+      const name = `${columnName(at)}${r + 1}`;
+      if (numbers.has(`${r}:${at}`) && (c === "" || isWholeNumber(c))) return c === "" ? `<c r="${name}" s="2"/>` : `<c r="${name}" s="2"><v>${c}</v></c>`;
+      return c === "" ? "" : `<c r="${name}" s="1" t="inlineStr"><is><t xml:space="preserve">${xml(c)}</t></is></c>`;
+    }).join("")}</row>`
   );
   zip.file(
     "[Content_Types].xml",
@@ -1628,7 +1638,7 @@ async function xlsxFile(rows) {
   );
   zip.file(
     "xl/styles.xml",
-    `${HEAD}<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
+    `${HEAD}<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
   );
   zip.file(
     "xl/worksheets/sheet1.xml",
@@ -1653,12 +1663,16 @@ function graphicDataSheet(template) {
   const values = Object.fromEntries(template.fields.map((f) => [f.field, f.value ?? ""]));
   const format = graphicListFormat(graphic);
   const rows = format ? starterRows(format, values) : dataSheetRows(scalarFields(graphic, fields), values);
+  const numbers = format ? /* @__PURE__ */ new Set() : numberCells(scalarFields(graphic, fields));
   const shape = sheetShapeFor(graphic, rows, fields);
   const label = (key) => fields.find((d) => d.key === key)?.label ?? key;
   const follows = shape === "values" ? match(template, rows).mapping.flatMap((m) => m.path ? [{ field: m.fieldId, label: m.label, leaf: m.path.slice(PREFIX.length) }] : []) : listLeaves(shape, graphic).flatMap((l) => l.field && fields.some((d) => d.key === l.field) ? [{ field: l.field, label: label(l.field), leaf: l.leaf }] : []);
-  return { shape, rows, follows, left: fields.filter((d) => !follows.some((f) => f.field === d.key)).map((d) => d.label) };
+  return { shape, rows, numbers, follows, left: fields.filter((d) => !follows.some((f) => f.field === d.key)).map((d) => d.label) };
 }
-var graphicDataSheetFile = (template) => xlsxFile(graphicDataSheet(template).rows);
+var graphicDataSheetFile = (template) => {
+  const { rows, numbers } = graphicDataSheet(template);
+  return xlsxFile(rows, numbers);
+};
 var isLink = (from) => typeof from === "string";
 async function checkGraphicSheet(template, from, tab) {
   let rows;
