@@ -625,6 +625,10 @@ Three versions and upright video worked. The repairs after it:
   attention" when the check found a problem, "Still to check" after an edit by hand, and "Not checked yet" with the reason
   when the check could not run: no internet, no Chrome or Edge, or too slow. The result is kept with the files, so undo and
   a restart bring back the right one.
+  A project without any message says "Checked, no problem found" when the check passed.
+- **Whether an agent looked at its work** is known only from what its program reports. Codex opens pictures with a tool of
+  its own and names only the file, and it puts its commands inside a shell. Both count now. When nothing was reported, the
+  chat says "No sign that it looked at the result", and no longer that it did not look.
 - **Add to Studio** names the graphics whose picture shows words that were only typed below it, because the files go
   along and those words do not. Creator has a sign-in to NoaCG Studio of its own. It keeps what Studio calls each graphic,
   to find it again later.
