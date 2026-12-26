@@ -75,7 +75,8 @@ const steps = {
       'window.update = function () {};',
       "window.play = function () { gsap.to('#s0', { opacity: 1, duration: 1.4 }); };",
       "window.next = function () { gsap.to('#s' + at, { opacity: 0, duration: 0.3 }); at += 1; gsap.to('#s' + at, { opacity: 1, duration: 0.3 }); };",
-      'window.stop = function () {};',
+      // Played backwards, as a hand-written exit often is.
+      "window.stop = function () { gsap.timeline().from('#s0', { x: 99, duration: 5 }).progress(1).reverse(); };",
     ].join(' '),
   }),
 };
@@ -161,11 +162,13 @@ async function painted(page: Page, shot: Buffer): Promise<{ covered: number; max
   }, shot.toString('base64'));
 }
 
-/** A graphic's animation playhead as the stage last heard it (stage.motion). */
+/** What a graphic answers about its motion (stage.motion): the same twice means it stood still. */
 async function motionOf(page: Page, graphic: string): Promise<number> {
-  return page.evaluate((key) => {
-    const stage = (window as unknown as { __stage: { requestState(g: string): void; motion: Map<string, number> } }).__stage;
+  return page.evaluate(async (key) => {
+    const stage = (window as unknown as { __stage: { requestState(g: string): void; motion: Map<string, number>; replies: Map<string, number> } }).__stage;
+    const before = stage.replies.get(key) ?? 0;
     stage.requestState(key);
+    while ((stage.replies.get(key) ?? 0) === before) await new Promise((r) => setTimeout(r, 5));
     return stage.motion.get(key) ?? -1;
   }, graphic);
 }
@@ -219,10 +222,17 @@ test.describe('the /output shell on load', () => {
     // playhead is not monotonic - GSAP drops a timeline from its global one the moment it
     // finishes - so the question is whether ANY reading beat the first, not whether the last
     // one did; a shorter entrance than this design's must not read as a frozen document.
-    const readings = [await motionOf(page, 'lt0')];
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    const playhead = () => frame.evaluate(() => {
+      type Tween = { totalTime(): number };
+      const all = (window as unknown as { gsap?: { globalTimeline: { getChildren(nested: boolean, tweens: boolean, timelines: boolean): Tween[] } } }).gsap?.globalTimeline.getChildren(true, true, true) ?? [];
+      return all.reduce((sum, t) => sum + Math.round(t.totalTime() * 1000), 0);
+    });
+    await page.evaluate(() => (window as unknown as { __stage: { whenLoaded(): Promise<void> } }).__stage.whenLoaded());
+    const readings = [await playhead()];
     for (let i = 0; i < 4; i++) {
       await page.waitForTimeout(150);
-      readings.push(await motionOf(page, 'lt0'));
+      readings.push(await playhead());
     }
     expect(Math.max(...readings), `playhead readings off air: ${readings.join(', ')}`).toBeGreaterThan(readings[0]);
 
@@ -316,6 +326,59 @@ test.describe('the /output shell on load', () => {
     const frame = page.frames().find((f) => f !== page.mainFrame())!;
     const shown = await frame.evaluate(() => ['s0', 's1', 's2', 's3'].map((id) => Number(getComputedStyle(document.getElementById(id)!).opacity)));
     expect(shown).toEqual([0, 0, 0, 1]);
+  });
+
+  test('a computer too busy to draw does not bring the output back halfway through a fade', async ({ page }) => {
+    // Messages and timers go on while no frame is drawn, so the playhead reads the same again and again.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __holdFrames: boolean };
+      const real = window.requestAnimationFrame.bind(window);
+      w.__holdFrames = false;
+      window.requestAnimationFrame = (cb) => {
+        const wait = (t: number): void => { if (w.__holdFrames) setTimeout(() => wait(performance.now()), 20); else cb(t); };
+        return real(wait);
+      };
+    });
+    await page.goto('/first-paint/output?designs=steps');
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    await page.evaluate(() => (window as unknown as { __stage: { whenLoaded(): Promise<void> } }).__stage.whenLoaded());
+    const ending = page.evaluate(() => {
+      const w = window as unknown as { __stage: { setVisible(v: boolean): void; apply(g: string, m: unknown): void }; __airWhenSettled: (s: unknown) => Promise<string> };
+      w.__stage.setVisible(false);
+      w.__stage.apply('steps', { t: 'play' });
+      return w.__airWhenSettled(w.__stage);
+    });
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    const held = await frame.evaluate(async () => {
+      const w = window as unknown as { __holdFrames: boolean };
+      const opacity = () => Number(getComputedStyle(document.getElementById('s0')!).opacity);
+      while (opacity() === 0) await new Promise((r) => setTimeout(r, 10));
+      w.__holdFrames = true;
+      // Past the walk's floor (1.2 s) and its two still readings, inside its cap (6 s).
+      setTimeout(() => { w.__holdFrames = false; }, 2_000);
+      return opacity();
+    });
+    expect(held, 'held inside the entrance').toBeLessThan(1);
+    const back = { ending: await ending, opacity: await frame.evaluate(() => Number(getComputedStyle(document.getElementById('s0')!).opacity)) };
+    expect(back).toEqual({ ending: 'settled', opacity: 1 });
+  });
+
+  test('a motion played backwards never answers the same twice while it runs', async ({ page }) => {
+    await page.goto('/first-paint/output?designs=steps');
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady);
+    await page.evaluate(async () => {
+      const stage = (window as unknown as { __stage: { whenLoaded(): Promise<void>; apply(g: string, m: unknown): void } }).__stage;
+      await stage.whenLoaded();
+      stage.apply('steps', { t: 'stop' });
+    });
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    await expect.poll(() => frame.evaluate(() => getComputedStyle(document.getElementById('s0')!).transform)).toMatch(/matrix/);
+    const readings: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      readings.push(await motionOf(page, 'steps'));
+      await page.waitForTimeout(100);
+    }
+    expect(new Set(readings).size, readings.join(', ')).toBe(9);
   });
 
   test('a frame hidden by its own flag runs what it holds out of sight, whatever the stage does, and shows when it clears', async ({ page }) => {
