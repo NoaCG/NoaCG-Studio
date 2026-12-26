@@ -11,3 +11,4 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 ## Graphics
 
 - What went to air: Save the last days of a published show, press by press, as a CSV file from Activity.
+- Export for OBS first: The export window now opens on OBS and vMix, with SPX right under it, and remembers the one you use.
