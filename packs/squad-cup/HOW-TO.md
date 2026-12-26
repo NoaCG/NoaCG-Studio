@@ -28,36 +28,44 @@ The set and its map marks are drawn by NoaCG. They are not connected to or endor
 
 ## What goes where
 
-Type only in the yellow cells.
+Each tab looks like one graphic. Type in the cells with a dashed edge; the rest is worked out for you, and red words say what to correct.
 
-| Tab | You type | It fills |
-| --- | --- | --- |
-| Event | Event name, message, casters, the match that is on, the player of the match | Opening, Casters, Player of the match, titles |
-| Teams | Team, five players, a colour if you want a certain one | Names, players and colours everywhere |
-| Matches | Start times, teams of the first round, "yes" when a match is finished | Schedule and Bracket. Winners move on by themselves |
-| Maps | One row for each ban and each map, with the rounds of both teams | Match, and the score in maps everywhere |
+| Tab | You type |
+| --- | --- |
+| Opening | The event and the message |
+| Teams | Eight cards: a team, five players, and a colour if you want a certain one |
+| Schedule | The title, the start times and the teams of the quarter-finals |
+| Match | The match that is on, the bans and maps of every match, and yes when a match is finished |
+| Player | The player of the match and the numbers from the scoreboard |
+| Bracket, Champion, Casters | The titles and the casters. Winners and scores follow |
+| Line-ups | Nothing. It follows the match that is on |
 
-Q1 to Q4 are the quarter-finals, S1 and S2 the semi-finals, F the final. With four teams start at S1 and S2, with two at F.
+Q1 to Q4 are the quarter-finals, S1 and S2 the semi-finals, F the final. With fewer than eight teams, type a team in the round it starts in: the cells for that are on the right in Schedule. A team without an opponent goes there too.
 
 ## During the event
 
-1. Set **Match on now** in Event.
-2. List the bans and picks in Maps as they happen. When a map ends, type the rounds of both teams.
-3. When the match is over, put **yes** under Finished in Matches.
-4. Type the player of the match and the numbers from the scoreboard in Event.
+1. Choose **Match on now** at the top of Match.
+2. In that match's rows, fill a column for each ban and each map, from the left. Type the rounds of both teams when a map ends. The score follows.
+3. When the match is over, choose **yes** under Finished. The winner then moves on.
+4. In Player, type the player of the match and the numbers.
+
+Until a map or a name with red words is corrected, the graphics that use it keep what they had. The top of Match and of the waiting tabs says which match to look at.
 
 In NoaCG, press **Take** to show a graphic and **Out** to remove it. On Match, **Next** shows the maps. The full-screen graphics share a layer, so taking one replaces the one that is up. Graphics on other layers stay until you press Out.
 
-A map counts as won with 13 rounds and a lead of two, or in overtime with 16, 19, 22 and so on. If you play by other rules, or a team gives up, choose Team 1 or Team 2 as the winner in the last yellow column of Maps.
+A map counts as won with 13 rounds and a lead of two, or in overtime with 16, 19, 22 and so on. If you play by other rules, or a team gives up, choose 1 or 2 as its winner. 1 is the upper team, 2 the lower one. For a map you do not know yet, type **Map 4** as its name.
+
+If you change the name of a team, choose it again in Schedule. For a stand-in who is not in Teams, or a name that two teams have, also choose the team in Player.
 
 ## Clear everything
 
-For the next event, empty the same file, so the graphics stay connected to it. Select these cells and press Delete:
+For the next event, empty the same file, so the graphics stay connected to it. Select these cells and press Delete, and save before you type the new event:
 
-- **Teams**: A2 to G9.
-- **Matches**: B2 to B8, then D2 to F8.
-- **Maps**: A2 to D81, then F2 to G81, then I2 to I81.
-- **Event**: type over the event name, the casters, the match and the player. The titles can stay.
+- **Match**: D3, D6 to L47, and M6 to M47.
+- **Schedule**: C5 to C11, E5 to E8, H5 to H8, and J9 to K11.
+- **Player**: the name, H4, and E8 to F10.
+- **Opening**, **Casters**: type over the event name and the casters. The titles can stay.
+- For new teams also **Teams**, a card at a time: B4 to B10, D4 to D10, F4 to F10 and H4 to H10, then B14 to B20, D14 to D20, F14 to F20 and H14 to H20.
 
 ## Valve's rules for your event
 
@@ -72,15 +80,17 @@ Anyone who runs a Counter-Strike tournament needs a license from Valve. Small ev
 
 Give the agent this file and the sheet. The rules for it:
 
-- Write only in the yellow cells: `Event!B2:B16`, `Teams!A2:G9`, `Matches!B2:F8`, `Maps!A2:D81`, `Maps!F2:G81`, `Maps!I2:I81`. Every other cell holds a formula or a label.
+- Write only in the cells with a dashed edge, which are the ones that are not locked:
+  - `Opening!B2` event, `D5` message. `Bracket!E2` and `Champion!C3` titles. `Casters!B2:B3`, `D2:D3`.
+  - `Teams`: a team is one column of seven cells, name, five players and colour. Teams 1 to 4 in `B4:B10`, `D4:D10`, `F4:F10`, `H4:H10`, teams 5 to 8 in `B14:B20`, `D14:D20`, `F14:F20`, `H14:H20`.
+  - `Schedule!B2` title, `C5:C11` times, `D5:D11` round names, `E5:E8` and `H5:H8` the quarter-finals. `J9:K11` teams that start in a semi-final or the final.
+  - `Match!D3` the match that is on. Each match has six rows from 6 (Q1), 12 (Q2), 18 (Q3), 24 (Q4), 30 (S1), 36 (S2) and 42 (F), a map in each column `D` to `L`: map, `pick`, `ban` or `decider`, whose (1 or 2), rounds of team 1, rounds of team 2, winner (1 or 2, only when the rounds do not tell). `M` in the first of the six rows: `yes` when finished.
+  - `Player!B4` name, `H4` team when it is needed, `E8`, `E9`, `E10` numbers, `B2` heading.
 - Colours are `Orange`, `Blue`, `Yellow`, `Green`, `Red`, `Violet`, `Teal` or `Pink`. Empty gives each team its own.
-- Write start times as text, such as `18:00`.
-- `Matches!D2:E8` takes names for the first round only. Leave later rounds empty.
-- `Maps!C` is `pick`, `ban` or `decider`. `Maps!D` is the team that chose. Team 1 and Team 2 of a match are in `Maps!E` and `Maps!H`: write the rounds in that order, as numbers.
-- `Maps!I` stays empty, or takes `Team 1` or `Team 2` when the rounds do not tell the winner.
+- Write start times as text, such as `18:00`, and rounds as numbers.
 - Write team and player names exactly as in Teams.
 - Do not type scores in maps or "best of". They follow from the rounds.
-- After writing, read `Teams!I2:I9`, `Matches!L2:L8`, `Maps!J2:J81` and `Event!C13`. Red text, or "is not in Teams", is a mistake to fix. Then read the NoaCG tab to check the result.
+- After writing, read `Match!B4`, `Schedule!M5:M11`, `Teams!B11:H11`, `B21:H21` and `Player!B12`. Any text there is a mistake to fix, or says which match a match waits for. Then read the NoaCG tab: an error there keeps what the graphic had.
 - An .xlsx written by a program must be recalculated and saved before NoaCG can read it.
 
 ## Limits
