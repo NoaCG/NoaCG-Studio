@@ -50,9 +50,14 @@ export function startTune(ask, show, hide, changed) {
     parts: (at) => pieces.get(names[at]) ?? [],
     replay: (half, at) => void replay(half, names[at], hide),
   });
+  for (const type of ['focusin', 'change']) by('rows').addEventListener(type, ({ target }) => { settled = target.value; });
   for (const [id, on] of [['tocontrols', false], ['totune', true]]) by(id).addEventListener('click', () => { open = on; changed(); });
   for (const button of by('tune').querySelectorAll('[data-press]')) button.addEventListener('click', () => { playing += 1; if (now) void act('press', now, button.dataset.press); });
 }
+
+let settled = null; // the number that somebody is in, as it was last kept
+/** Whether an undo in this control is about the graphic. A number that is being typed has an undo of its own. */
+export const tuneKept = (control) => by('rows').contains(control) && (control.type !== 'number' || control.value === settled);
 
 /** What a graphic told of itself. */
 export function heard(name, { ready: loaded, parts }) {

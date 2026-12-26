@@ -106,6 +106,31 @@ async function tune(strap) {
   await back();
   await until(left, was);
   await until(() => window.locator('#rows input[type=number]').first().inputValue(), String(at));
+  // The keys undo it too, with the slider or the number still chosen. A half typed number has its own undo.
+  const keys = async (control, change) => {
+    await control.focus();
+    await change(control);
+    await until(async () => (await view()).undo?.startsWith('Position: '), true);
+    await window.waitForTimeout(1500);
+    await window.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await view()).undo, undo);
+    await until(() => window.locator('#rows input[type=number]').first().inputValue(), String(at));
+  };
+  await keys(window.locator('#rows input[type=range]').first(), (slider) => slider.press('ArrowRight'));
+  await keys(place, async () => { await place.fill(String(at + 50)); await place.press('Enter'); });
+  await place.fill(String(at + 60));
+  await place.press('Enter');
+  await until(async () => (await view()).undo?.startsWith('Position: '), true);
+  await window.waitForTimeout(1500);
+  const { undo: kept } = await view();
+  await place.press('End');
+  await place.pressSequentially('7');
+  await window.keyboard.press('ControlOrMeta+z');
+  await window.waitForTimeout(500);
+  assert.equal((await view()).undo, kept);
+  await until(() => place.inputValue(), String(at + 60));
+  await back();
+  await until(() => place.inputValue(), String(at));
   // Another way in is played at once.
   const list = window.locator('#rows select').first();
   const now = await list.inputValue();

@@ -4,7 +4,7 @@ import { above, by, fresh, icon, make } from './dom.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
 import { drawStudio, startStudio } from './studio.mjs';
-import { drawTune, heard, startTune } from './tune.mjs';
+import { drawTune, heard, startTune, tuneKept } from './tune.mjs';
 
 const { creator } = window;
 const EYE = 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z';
@@ -923,10 +923,12 @@ window.addEventListener('keydown', (event) => {
     return void act('press', shown, event.key === ' ' && frames.get(shown)?.onAir ? 'Stop' : name);
   }
   // In a field these keys belong to its text. An empty message has none.
-  if (!(event.ctrlKey || event.metaKey) || (/^(INPUT|TEXTAREA)$/.test(event.target.tagName) && !(event.target.id === 'message' && !event.target.value))) return;
+  if (!(event.ctrlKey || event.metaKey) || (/^(INPUT|TEXTAREA)$/.test(event.target.tagName) && !(event.target.id === 'message' && !event.target.value) && !tuneKept(event.target))) return;
   const key = event.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;
   event.preventDefault();
+  // The rows leave a number alone that somebody is in. It has to show what comes back.
+  if (event.target.type === 'number') event.target.blur();
   void act(key === 'y' || event.shiftKey ? 'redo' : 'undo');
 });
 
