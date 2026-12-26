@@ -59,6 +59,46 @@ reads it:
 - The list is one value, so of two people changing one table the last Update stands, as today.
 - On air the new order replaces the old at once. Rows that glide to their places are the graphic's own.
 
+## A ranking on the two exported pages
+
+The exported control panel (`src/control/controlPanelHtml.ts`) and the exported production controller
+(`src/control/productionControllerHtml.ts`) draw a list as the cue editor does, by the same rules (#4524).
+High risk: what the table hands on is what Update, Take or the panel's Live puts on air.
+
+1. **One rule, one code.** Both pages carry the source of `src/control/listOrder.ts`; the graphic's rule is read once,
+   when the page is written. Everything under "A ranking that orders itself" holds here.
+2. **Every list table** can move a row and sort by a pressed heading, with or without a rule. Only a list with a
+   rule shows "Order by itself", and only there does anything order or count.
+3. **What is handed on is in order at every letter**, counted columns included, so any press that sends the list sends
+   what will stand there. The drawn rows stand still until the row is left.
+4. **With Live on, a row being filled in goes out once, when it is left**, not letter by letter: a 12 typed as 1 and
+   2 would throw a team to the bottom and back on air. The card says "staged" until then. A window or tab that comes in
+   front sends it too, and the rows stand still. Update, Play and the graphic's buttons do not wait for it. A list
+   without a rule, or one that is ordered by hand, goes out at each letter as before.
+5. **A press, a key or a letter belongs to the row it was meant for**, also when another page, a button of the graphic or
+   the relay changes the list meanwhile: the focus goes with its row, or the box keeps the focus and takes no letters.
+   On the controller letters without a box in focus are verbs.
+6. **Clear all sends nothing**, and nothing typed after it goes out before Update or Play, leaving a row included.
+   Undo brings back what it did before.
+7. **The choice to order by hand** is kept in the browser: on the controller for each cue's list, on the panel for each
+   graphic's list, whichever entry is loaded. Where the browser stores nothing it lasts as long as the page.
+
+Unchanged: the text of a list and every message's form; a list nobody edits; lists without a rule, but for the new
+buttons; outputs and the graphics' code. A package exported before keeps its pages until it is exported again, and a
+show on air changes nothing.
+
+Failure cases, tested in `e2e/field-table.spec.ts`, or in `scripts/list-order.test.mjs` for the ones on text alone:
+
+- Live on: a win typed in two digits sends one Update, in order and counted, when the row is left. Update pressed with
+  the box still in focus sends the same list. Typing after Clear all and leaving the row sends nothing.
+- The next box pressed is another team's: once the rows have moved, the focus is still on that team.
+- A row moved by hand, or a heading pressed, empties the checkbox, and an edit then orders nothing, after a reload too.
+- A list that arrives in another order is not ordered by an edit until the checkbox is pressed.
+- The list changes from outside while a box is typed in: the letters stay with the team, or stop.
+- A name with a space at its end, points typed by hand, wins emptied and typed again, wins pasted down a column.
+- A ± press or a button of the graphic between two letters.
+- The rule's code as the production build emits it gives the same answers as the module.
+
 ## How a value finds its place
 
 Every value gets a unique word, the graphic draws them, the page notes where each word stands, and
