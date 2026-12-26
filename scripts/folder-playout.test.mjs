@@ -358,6 +358,8 @@ test('one function lights every folder, from what is up and never from the clock
   const oneAirs = folderAirWords({ ...air.M, onAir: ['x', 'y'], offProgram: ['x'] }, 0);
   assert.equal(oneAirs.tag, '1 ON AIR');
   assert.match(oneAirs.title, /1 cue up in an OBS scene that is not on program\.$/);
+  // Nor is a folder with one of each in PROGRAM as a whole: no red dashes (#4552).
+  assert.equal(folderAirWords({ ...air.M, onAir: ['x', 'y'], offProgram: ['x'], upHere: 1 }, 0).tone, 'off');
   // Before the first publish a graphic plays on this page only: UP, and ON AIR only for what airs.
   const rehearsal = folderAir({ folders, cues, items, ownership, liveCue: { 'g-bug': 'bug', 'g-strap': 'strap' }, graphicName: (c) => c.sourceId, graphicsAir: false });
   assert.equal(rehearsal.M.upHere, 1);

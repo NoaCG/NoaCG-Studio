@@ -3375,8 +3375,9 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-cue-mark:not(.status-warn),
 .pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-cue-layer:not(.meets) { color: #fbd5d5; }
 .pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-tag:is(.air, .part) { color: #991b1b; background: #fff; box-shadow: none; }
-/* The dashes of a cue's row: red in PROGRAM on this page only, grey where the output does not show it. */
-.pd-rundown .pd-folder.up-here { border: 1px dashed #ef4444; }
+/* Red dashes: in PROGRAM on this page only, thick enough to find at a glance, with the row's contents
+   where they were. Grey ones where the output does not show it. */
+.pd-rundown :is(.pd-cue, .pd-folder).up-here { border: 2px dashed #ef4444; padding: 0 5px 0 6px; }
 .pd-rundown .pd-folder.up-off { border: 1px dashed var(--text-dim); }
 /* ONE CURSOR: the ring is the selected row's, outside its border so it hides no tally. Keyboard focus
    on that row is the same ring, whiter, never a second frame inside it. */
