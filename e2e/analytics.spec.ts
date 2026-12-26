@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network so the consent notice renders
 // covers: src/backend/events.ts, api/{events.ts,_lib/funnelEvents*}
 // covers: src/components/{AnalyticsConsentBanner,SettingsDialog}.tsx
 // covers: src/styles/{base,template-gallery,wizard-and-dialogs,app-shell,mobile}.css
@@ -6,6 +5,7 @@
 // focus
 
 import { expect, test, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { pickDesign } from './_browse';
 
 test('offline builds have no analytics prompt, storage, or Settings surface', async ({ page }) => {
@@ -29,7 +29,7 @@ test('offline builds have no analytics prompt, storage, or Settings surface', as
 
 /** A configured build with nobody signed in, so the consent notice shows as on a first visit. */
 async function configured(page: Page) {
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
+  await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.route('https://cloudmock.invalid/**', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{}' }));
   await page.route('**/api/**', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
 }

@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // covers: src/components/{home,save}/**
 // focus
 //
@@ -16,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { test, expect, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { BRIDGE, seedSettings } from './_fakeBridge';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { openDataPanel, openWorkspace } from './_workspace';
@@ -2649,10 +2649,7 @@ interface LegacyWire {
 
 async function standInBackend(page: Page, wire: LegacyWire): Promise<void> {
   const backend = 'https://legacy.supabase.test';
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: `
-    export function loadBackendConfig() { return { url: '${backend}', anonKey: 'anon-test-key' }; }
-    export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-  ` }));
+  await standInBackendConfig(page, backend);
   await page.route(`${backend}/**`, (route) => {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS', 'content-type': 'application/json' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });

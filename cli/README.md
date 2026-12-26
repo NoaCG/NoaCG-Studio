@@ -89,6 +89,13 @@ On a Codex without `codex plugin`, do it the long way instead: copy `skill/noacg
 this package to `~/.codex/skills/noacg-graphic/`,
 then `codex mcp add noacg -- npx -y @noacg/cli mcp`.
 
+**Antigravity**: one command puts the skill in `~/.gemini/config/skills/`, where the app, `agy` and the
+IDE all read it. Start a new chat afterwards, and run it again after an update.
+
+```bash
+npx -y @noacg/cli@latest skill install antigravity
+```
+
 **Any MCP client**: run `npx -y @noacg/cli mcp` as a stdio server - command `npx`, args
 `-y @noacg/cli mcp`.
 
@@ -107,6 +114,7 @@ npx @noacg/cli save ./football-scoreboard
 
 | Command | What it does |
 |---|---|
+| `skill install antigravity` | Puts the skill where every Antigravity session finds it, or replaces an older copy there. |
 | `doctor` | Which browser and which NoaCG deployment (`NOACG_URL`) this tool will use, the bridge version it found, and whether a key is held - plus a line for each folder copy of the skill a session started here loads, one for an installed plugin whose skill is behind this CLI, and one for a CLI behind npm's `latest`. Both silent when there is nothing to update. |
 | `types` | The graphic types the deployment knows: fields, operator events, designs, neutral scaffold. `types <id> --sheet designs.jpg` draws one type's designs side by side. |
 | `fonts` | The faces NoaCG ships with every graphic: the id `--font` takes, weights, and whether the digits hold one width. |

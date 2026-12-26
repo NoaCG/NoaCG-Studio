@@ -37,6 +37,46 @@ var easeIn = '${cfg.easeIn}';   // entrance ease — arrives fast, settles smoot
 var easeOut = '${cfg.easeOut}';   // exit ease — starts naturally, leaves quickly`;
 }
 
+/** The class of the BACKING: a still, frame-sized cover behind the design's own panels, for an
+ *  easing that swings past its resting place or bounces back from it. That carries the panels off
+ *  an edge just after the frame was first covered, and the picture would show there. */
+export const BACKING = 'transition-backing';
+
+/** When an entrance easing first arrives, as a share of its duration. From there on it swings. */
+function lands(ease: string): number {
+  const back = /^back\.out\(([\d.]+)\)/.exec(ease);
+  if (back) return 1 / (1 + Number(back[1]));
+  const elastic = /^elastic\.out\(1, ?([\d.]+)\)/.exec(ease);
+  if (elastic) return Number(elastic[1]) / 4;
+  return ease.startsWith('bounce.out') ? 4 / 11 : 1;
+}
+
+/** When an exit easing has finished pulling back the wrong way, as a share of its duration. */
+function leaves(ease: string): number {
+  const back = /^back\.in\(([\d.]+)\)/.exec(ease);
+  return back ? Number(back[1]) / (1 + Number(back[1])) : 0;
+}
+
+/**
+ * The backing's own beat, or nothing when the graphic carries none: it appears the moment the
+ * panels hide the frame, and goes the moment they set off, so it is never seen moving and the
+ * design leads every edge. Read off the markup, so that a preset applied later, or an exit chosen
+ * apart from the entrance, agrees. `start` and `duration` are those of the panels' own tween.
+ */
+function backing(cfg: PresetConfig, phase: 'in' | 'out', start: number, duration: number): string {
+  if (!cfg.parts?.includes(BACKING)) return '';
+  const share = phase === 'in' ? lands(cfg.easeIn) : leaves(cfg.easeOut);
+  // Keyframes less than a millisecond apart are stored as one, so the switch itself takes two.
+  const at = Math.floor((start + duration * share) * 1000) / 1000;
+  return phase === 'in'
+    ? `
+  tl.fromTo('.${BACKING}',                    // the still cover, once the panels hide the frame
+    { opacity: 0 }, { opacity: 1, duration: 0.002 / animSpeed }, ${at} / animSpeed
+  );`
+    : `
+  tl.to('.${BACKING}', { opacity: 0, duration: 0.002 / animSpeed }, ${at} / animSpeed);  // the panels clear the frame alone`;
+}
+
 export const TRANSITION_PRESETS: AnimPreset[] = [
   {
     id: 'transition-slam' as AnimPresetId,
@@ -56,7 +96,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { xPercent: -128 },                                // fully off the left of the frame…
     { xPercent: 0, duration: 0.42 / animSpeed, stagger: 0.055 / animSpeed }  // …to covering it
-  );
+  );${backing(cfg, 'in', 0, 0.42)}
   tl.fromTo('.transition-mark',
     { scale: 1.12, opacity: 0 },
     { scale: 1, opacity: 1, duration: 0.3 / animSpeed },
@@ -72,7 +112,7 @@ function buildOutTimeline() {
   tl.to('.transition-panel',
     { xPercent: 128, duration: 0.4 / animSpeed, stagger: 0.05 / animSpeed },
     '-=0.1'
-  );
+  );${backing(cfg, 'out', 0.08, 0.4)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;
@@ -98,7 +138,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { xPercent: -112 },                                // fully off the left of the frame…
     { xPercent: 0, duration: 0.5 / animSpeed }         // …to covering it
-  );
+  );${backing(cfg, 'in', 0, 0.5)}
   tl.fromTo('.transition-mark',
     { opacity: 0, y: 14 },
     { opacity: 1, y: 0, duration: 0.28 / animSpeed },
@@ -111,7 +151,7 @@ function buildInTimeline() {
 function buildOutTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeOut } });
   tl.to('.transition-mark', { opacity: 0, duration: 0.16 / animSpeed });
-  tl.to('.transition-panel', { xPercent: 112, duration: 0.46 / animSpeed }, '-=0.12');
+  tl.to('.transition-panel', { xPercent: 112, duration: 0.46 / animSpeed }, '-=0.12');${backing(cfg, 'out', 0.04, 0.46)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;
@@ -137,7 +177,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { yPercent: 108, filter: 'blur(18px)' },           // fully below the frame, soft…
     { yPercent: 0, filter: 'blur(0px)', duration: 0.56 / animSpeed, stagger: 0.05 / animSpeed }
-  );
+  );${backing(cfg, 'in', 0, 0.56)}
   tl.fromTo('.transition-mark',
     { opacity: 0, scale: 0.94 },
     { opacity: 1, scale: 1, duration: 0.34 / animSpeed },
@@ -153,7 +193,7 @@ function buildOutTimeline() {
   tl.to('.transition-panel',
     { yPercent: -108, duration: 0.44 / animSpeed, stagger: 0.045 / animSpeed },
     '-=0.14'
-  );
+  );${backing(cfg, 'out', 0.06, 0.44)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;
@@ -183,7 +223,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { scale: 0 },                                      // gathered at the centre point…
     { scale: 1, duration: 0.55 / animSpeed, stagger: 0.07 / animSpeed }  // …bloomed to cover
-  );
+  );${backing(cfg, 'in', 0, 0.55)}
   tl.fromTo('.transition-mark',
     { scale: 0.9, opacity: 0 },
     { scale: 1, opacity: 1, duration: 0.3 / animSpeed },
@@ -199,7 +239,7 @@ function buildOutTimeline() {
   tl.to('.transition-panel',
     { scale: 0, duration: 0.42 / animSpeed, stagger: 0.06 / animSpeed },
     '-=0.08'
-  );
+  );${backing(cfg, 'out', 0.08, 0.42)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;
@@ -228,7 +268,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { rotation: -120, scale: 0 },                      // wound back and gathered to nothing…
     { rotation: 0, scale: 1, duration: 0.6 / animSpeed, stagger: 0.05 / animSpeed }
-  );
+  );${backing(cfg, 'in', 0, 0.6)}
   tl.fromTo('.transition-mark',
     { scale: 1.1, opacity: 0 },
     { scale: 1, opacity: 1, duration: 0.28 / animSpeed },
@@ -244,7 +284,7 @@ function buildOutTimeline() {
   tl.to('.transition-panel',
     { rotation: 120, scale: 0, duration: 0.46 / animSpeed, stagger: 0.05 / animSpeed },
     '-=0.08'
-  );
+  );${backing(cfg, 'out', 0.08, 0.46)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;

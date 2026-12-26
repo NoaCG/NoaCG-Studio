@@ -21,8 +21,17 @@ export interface BackendConfig {
   anonKey: string;
 }
 
+/** THE BROWSER SUITE'S STAND-IN: the backend a spec names before the page boots (e2e/_backend.ts).
+ *  Read on the dev server and the e2e build only; a production build drops it
+ *  (scripts/check-no-e2e-in-dist.mjs). */
+const TEST_SEAM = import.meta.env?.DEV || (typeof __NOACG_E2E__ === 'boolean' && __NOACG_E2E__);
+
 /** Read the (optional) Supabase configuration from the build env. */
 export function loadBackendConfig(): BackendConfig {
+  if (TEST_SEAM) {
+    const standIn = (globalThis as { __noacgBackend?: BackendConfig }).__noacgBackend;
+    if (standIn) return standIn;
+  }
   return {
     url: env('VITE_SUPABASE_URL'),
     anonKey: env('VITE_SUPABASE_ANON_KEY'),

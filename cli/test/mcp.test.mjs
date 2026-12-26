@@ -153,6 +153,7 @@ test('caspar is not a verb: it drives live playout hardware, which is not an aut
 const TERMINAL_ONLY = {
   doctor: 'checks the machine the terminal runs on',
   mcp: 'is the server itself',
+  skill: 'writes into the settings of another program on this computer',
   login: 'stores a key: a person does that once, in a terminal',
   logout: 'removes that key',
   whoami: 'reports that key',

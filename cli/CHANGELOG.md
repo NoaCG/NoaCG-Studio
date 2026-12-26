@@ -25,13 +25,20 @@ internal names.
 - An MCP server started with `--root` now has `fonts`: it lists the faces NoaCG ships, and adds a
   Google Fonts family with its licence to a graphic in that folder, as `noacg fonts add` does in a
   terminal.
-
+- **The live preview is easier to find your way in.** Tune has its own Play and Stop, so a changed value is seen in
+  motion without switching tabs. Controls and Tune are two large tabs, the four backgrounds have names and sit
+  under the graphic, and a line there says that a click on a part picks it for the chat. Update is dimmed while
+  Live is on, and Next on a graphic with one step, because they have nothing to do there. Exported control pages
+  are unchanged.
 - **`noacg sheet --check` and `noacg inspect` take a whole set.** Give them a `.noacgpack.json` and every graphic of
   it is checked against the sheet, or described; `--graphic "<name>"` picks one, and `noacg sheet --out` makes the
   sheet of that one.
 - **A workbook with several sheets is read from the right one.** `noacg sheet --check` took the first sheet, often
   the instructions. It now takes the one that gives the graphic the most values and says which, and `--tab <name>`
   reads another. A Google link that names no tab and gives nothing says to open the right tab.
+- **Antigravity gets the skill with one command.** `npx -y @noacg/cli@latest skill install antigravity` puts it where
+  every Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
+  `noacg doctor` says when that copy is older than the tool.
 - **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
 
 ## 0.20.0 - 2026-12-26

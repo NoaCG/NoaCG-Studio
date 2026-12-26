@@ -1,10 +1,11 @@
-// runs on: dev server - swaps src/backend/config.ts and useTeamsAvailable.ts over the network
+// runs on: dev server - swaps useTeamsAvailable.ts over the network
 // covers: src/components/{SyncStatus,AccountSaveNotice}.tsx, src/components/syncReading.ts, src/components/home/ProductionShell.tsx, src/components/editorFoundation/EditorFoundation.tsx
 // covers: src/backend/{supabase,syncController,teamProductions}.ts
 // covers: src/components/editorFoundation/foundation.css, src/styles/inspector.css
 // The cloud chip on the production page (#2090): it settles within seconds of the last change, and
 // an amber dot says why and has a retry that works. Never a false Synced, signed out or offline.
 import { test, expect, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { settleDurableWrites } from './_durable';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 import { conditionalUpdate } from './_cloudDocuments';
@@ -25,7 +26,7 @@ test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreEr
 async function cloud(page: Page, teammate?: { id: string; joinName: string }) {
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
-  await page.route('**/src/backend/config.ts*', route => route.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
+  await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.addInitScript(({ owner, user, token, expires }) => {
     if (window.top !== window) return;
     localStorage.setItem('spx-gfx-account', owner);
