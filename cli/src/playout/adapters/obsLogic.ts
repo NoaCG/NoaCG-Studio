@@ -125,6 +125,11 @@ class Run {
     this.deadline = now() + budgetMs;
   }
 
+  /** Out of time: the next request would not be sent. */
+  get spent(): boolean {
+    return this.deadline <= this.now();
+  }
+
   async send(type: string, data?: Record<string, unknown>, mutates = false): Promise<ObsReply> {
     const left = this.deadline - this.now();
     if (left <= 0) {
@@ -315,7 +320,8 @@ export function obsAdapterOver({ line, readPage, now = Date.now, timings }: ObsP
     const read = (type: string, data?: Record<string, unknown>) => run.must(type, data, false);
     // One after another: OBS holds back some of several answers for 40 ms, and a stinger is pressed on the beat.
     const list = await requireScene(run, scene);
-    if (transition && !asArray((await read('GetSceneTransitionList')).transitions).some((x) => x.transitionName === transition)) {
+    const known = transition ? asArray((await read('GetSceneTransitionList')).transitions).map((x) => x.transitionName) : [];
+    if (transition && !known.includes(transition)) {
       throw new ObsFailure({ hop: 'target', code: 'not-found', detail: `OBS has no transition "${transition}".` });
     }
     if (list.currentProgramSceneName === scene) return { ok: true, value: { already: true }, raw: 'already on program' };
@@ -335,24 +341,26 @@ export function obsAdapterOver({ line, readPage, now = Date.now, timings }: ObsP
       return { ok: true, value: {}, raw: 'changed' };
     }
 
-    // The scene's own transition is the cue's for this one change, then what it was.
+    // The scene's own transition is the cue's for this one change, then what it was. OBS keeps the name
+    // of a transition somebody removed, plays its selected one, and does not take the old name back.
+    const before = known.includes(own.transitionName) ? own.transitionName : null;
     const wear = (on: Run, transitionName: unknown, transitionDuration: unknown) =>
       on.must('SetSceneSceneTransitionOverride', { sceneName: scene, transitionName: transitionName ?? null, transitionDuration: transitionDuration ?? null }, true);
     let failure: AgentError | null = null;
     let reached = false;
     try {
       await wear(run, transition, selected.transitionDuration);
-      reached = true;
+      reached = !run.spent;
       await change();
     } catch (e) {
       if (!(e instanceof ObsFailure)) throw e;
       failure = reached ? e.error : { ...e.error, code: 'refused', detail: 'OBS did not take the transition. The scene was not changed.' };
     }
     try {
-      await wear(new Run(connection, now, PUT_BACK_BUDGET_MS), own.transitionName, own.transitionDuration);
+      await wear(new Run(connection, now, PUT_BACK_BUDGET_MS), before, own.transitionDuration);
     } catch (e) {
       if (!(e instanceof ObsFailure)) throw e;
-      const stayed = `"${scene}" may still have "${transition}" as its own transition in OBS. Before, it had ${own.transitionName ? `"${asString(own.transitionName)}"` : 'none'}.`;
+      const stayed = `"${scene}" may still have "${transition}" as its own transition in OBS. Before, it had ${before ? `"${asString(before)}"` : 'none'}.`;
       failure = failure ? { ...failure, detail: `${failure.detail} ${stayed}` } : { hop: 'target', code: 'uncertain', detail: `The scene was changed. ${stayed}` };
     }
     return failure ? fail(failure) : { ok: true, value: {}, raw: `changed with ${transition}` };

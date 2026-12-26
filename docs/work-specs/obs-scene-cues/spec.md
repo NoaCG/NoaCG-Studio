@@ -33,6 +33,8 @@ transition OBS itself has selected.
 - In normal mode a change to the scene that is already on program can give a start with no end.
 - A transition that is not a stinger takes 300 ms as a scene's own unless a duration is set with it. OBS
   tells its own duration only while the selected transition has one.
+- In Studio Mode with OBS's "Swap Preview/Program Scenes After Transitioning" on, the scene that leaves
+  program becomes the preview, as after OBS's own Transition button.
 
 ## Derived decisions (this spec's, revertible)
 
@@ -49,7 +51,8 @@ transition OBS itself has selected.
   already on program: nothing sent, and the answer says so. A transition still running, or a hand on the
   transition bar: refused. Presses are carried out one at a time.
 - **D4. What it changes is put back**, also after a refusal or a lost answer. If that fails, the answer
-  says which transition stayed on the scene, so that a person can set it back.
+  says which transition stayed on the scene, so that a person can set it back. A scene whose own
+  transition is no longer in OBS ends with none: OBS plays its selected one either way.
 - **D5. A running transition** is one whose start was heard and whose end was not. It stops counting
   when OBS's own cursor says the selected transition has finished, and after 20 seconds in any case, so
   that a start without an end cannot hold a cue up for long.
@@ -103,3 +106,5 @@ stream, OBS on another computer, setting such a cue up by command.
 - A person who clicks in OBS in the few milliseconds of a press can still change scenes at the same time.
 - If the Bridge or OBS stops between the change and the putting back, the scene keeps the cue's
   transition as its own.
+- A Bridge that connects while a scene's own transition is running did not hear it start, so a press
+  within that one transition is not refused.

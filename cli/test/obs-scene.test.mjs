@@ -144,6 +144,27 @@ test('a transition that could not be put back is named, for a person to set', as
   assert.equal(r.error.detail, 'The scene was changed. "Camera 2" may still have "Goal" as its own transition in OBS. Before, it had "Fade".');
 });
 
+test('a scene whose own transition was removed from OBS ends with none, not with the cue\'s', async (t) => {
+  const { obs, change } = await bridge(t, { own: { 'Camera 2': { transitionName: 'Removed', transitionDuration: 700 } } });
+  const r = await change('Camera 2', 'Goal');
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(obs.changes[0].transition, 'Goal');
+  assert.equal(obs.own.get('Camera 2')?.transitionName ?? null, null);
+});
+
+test('out of time before the scene change is sent: not changed, and said so', async (t) => {
+  let now = 1_000_000;
+  const { obs, change, sent } = await bridge(t, {}, { now: () => now });
+  obs.setHook((r) => {
+    if (r.type === 'SetSceneSceneTransitionOverride' && r.data.transitionName) now += 4_000;
+    return null;
+  });
+  const r = await change('Camera 2', 'Goal');
+  assert.equal(r.error.code, 'refused', JSON.stringify(r));
+  assert.deepEqual(sent(), ['SetSceneSceneTransitionOverride', 'SetSceneSceneTransitionOverride']);
+  assert.equal(obs.changes.length, 0);
+});
+
 test('OBS away, a request without its names, and a Bridge without OBS', async (t) => {
   const { obs, ask, change, at } = await bridge(t);
   assert.equal((await ask('/obs/scene', { scene: 'Camera 2' })).status, 400);
