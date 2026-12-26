@@ -12,6 +12,10 @@ internal names.
 
 ## Unreleased
 
+## 0.21.0 - 2026-12-26
+
+This version checks one spreadsheet against a whole set of graphics. Nothing to do besides updating.
+
 - **`noacg sheet --check` and `noacg inspect` take a whole set.** Give them a `.noacgpack.json` and every graphic of
   it is checked against the sheet, or described; `--graphic "<name>"` picks one, and `noacg sheet --out` makes the
   sheet of that one.
