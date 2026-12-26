@@ -50,7 +50,7 @@ export interface Seen {
 /** Runs in the graphic's frame. Sent as its own source text, so it uses nothing from outside. */
 function frameClient(pageOrigin: string): void {
   interface Runtime {
-    NOACG_ANIM?: { speed?: number; root?: string; steps?: Array<{ layers?: Record<string, unknown> }> };
+    NOACG_ANIM?: { speed?: number; root?: string; steps?: Array<{ layers?: Record<string, unknown>; dynamics?: Array<{ target?: string }> }> };
     next?: unknown;
     SPXGCTemplateDefinition?: { steps?: string | number; DataFields?: Array<{ field?: string; title?: string }> };
     noacgMachineState?: () => { groups?: Record<string, string> };
@@ -168,7 +168,7 @@ function frameClient(pageOrigin: string): void {
   };
 
   // ── The pieces an In or Out animation moves (./motion.ts MotionPart) ──
-  interface Part { selector: string; unit: boolean; text: number; opacity: number; move: boolean; clip: boolean; blur: boolean }
+  interface Part { selector: string; unit: boolean; text: number; opacity: number; move: boolean; clip: boolean; blur: boolean; also?: string[]; shared?: boolean }
   const pieces = new Map<string, Part>();
   const findPieces = () => {
     const all = (selector: string): Element[] => {
@@ -183,28 +183,63 @@ function frameClient(pageOrigin: string): void {
     const steps = runtime.NOACG_ANIM?.steps ?? [];
     if (!top || !steps.length) return;
     const drawn = (el: Element) => !/^(script|style|template|link|meta|noscript|textarea|input|select)$/i.test(el.tagName) && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-    const covered = new Set<Element>();
+    const covered = new Map<Element, Part>();
+    // What a builder of the graphic's own measures and moves is the builder's.
+    const built = new Set(steps.flatMap((s) => (s.dynamics ?? []).flatMap((d) => (d.target ? all(d.target) : []))));
+    /** Does anything in it stick out further than a wipe leaves open (./motion.ts SHOWN)? */
+    const sticksOut = (el: Element): boolean => {
+      const box = el.getBoundingClientRect();
+      const out = (node: Element): boolean =>
+        Array.from(node.children).some((child) => {
+          const r = child.getBoundingClientRect();
+          if (drawn(child) && r.width && r.height && (r.left < box.left - box.width * 0.15 || r.right > box.right + box.width * 0.15 || r.top < box.top - box.height * 0.5 || r.bottom > box.bottom + box.height * 0.5)) return true;
+          const s = getComputedStyle(child);
+          return s.overflowX === 'visible' && s.clipPath === 'none' && out(child);
+        });
+      return getComputedStyle(el).overflowX === 'visible' && out(el);
+    };
+    const paints = (el: Element): boolean =>
+      ['', '::before', '::after'].some((pseudo) => {
+        const s = getComputedStyle(el, pseudo || null);
+        if (pseudo) return s.content !== 'none' && s.content !== 'normal';
+        const seen = (color: string) => color !== 'transparent' && !/^rgba\(.*, 0\)$|\/ 0\)$/.test(color);
+        return seen(s.backgroundColor) || s.backgroundImage !== 'none' || s.boxShadow !== 'none' || (parseFloat(s.borderTopWidth) + parseFloat(s.borderRightWidth) + parseFloat(s.borderBottomWidth) + parseFloat(s.borderLeftWidth) > 0);
+      }) || Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '');
     /** `named`: the data moves it, so it is told of even while it is not drawn (a part shown only
      *  in overtime). Then it is known by its opacity alone: it can fade, and holds nothing else back. */
     const add = (selector: string, elements: Element[], named = false) => {
       const seen = elements.every(drawn);
-      if (!elements.length || (!seen && !named) || !elements.every((el) => el !== top && top.contains(el)) || elements.some((el) => covered.has(el))) return;
-      elements.forEach((el) => covered.add(el));
+      if (!elements.length || (!seen && !named) || !elements.every((el) => el !== top && top.contains(el))) return;
+      const others = new Set(elements.flatMap((el) => covered.get(el) ?? []));
+      if (others.size) {
+        // A second name for the same element, or for some of several: only the data's names count.
+        const [first] = others;
+        if (named && others.size === 1 && elements.length === all(first.selector).length && elements.every((el) => covered.has(el))) (first.also ??= []).push(selector);
+        else if (named) others.forEach((part) => (part.shared = true));
+        return;
+      }
       const free = (test: (style: CSSStyleDeclaration, el: Element) => boolean) => elements.every((el) => test(getComputedStyle(el), el));
       const none = (value: string | undefined) => !value || value === 'none';
-      pieces.set(selector, {
+      const part: Part = {
         selector,
         unit: seen && elements.every((el) => el.parentElement === top),
         text: 0,
         opacity: Math.min(...elements.map((el) => Number(getComputedStyle(el).opacity))),
         // A transform of the stylesheet's own would be lost under a move, and an inline box has none.
-        move: seen && free((s) => none(s.transform) && none(s.translate) && none(s.scale) && none(s.rotate) && s.display !== 'inline'),
-        clip: seen && free((s, el) => none(s.clipPath) && s.display !== 'inline' && !(el instanceof SVGElement && el.ownerSVGElement)),
-        blur: seen && free((s) => none(s.filter)),
-      });
+        move: seen && free((s, el) => !built.has(el) && none(s.transform) && none(s.translate) && none(s.scale) && none(s.rotate) && s.display !== 'inline'),
+        clip: seen && free((s, el) => !built.has(el) && !sticksOut(el) && none(s.clipPath) && s.display !== 'inline' && !(el instanceof SVGElement && el.ownerSVGElement)),
+        blur: seen && free((s, el) => !built.has(el) && none(s.filter)),
+      };
+      pieces.set(selector, part);
+      elements.forEach((el) => covered.set(el, part));
     };
+    if (paints(top)) pieces.set(rootSelector, { selector: rootSelector, unit: false, text: 0, opacity: 1, move: false, clip: false, blur: false });
+    const told = new Set<string>([rootSelector]);
     // Named as the graphic's own data names them, then the pieces and texts it does not name.
-    for (const step of [steps[0], steps[steps.length - 1]]) for (const selector of Object.keys(step.layers ?? {})) if (!pieces.has(selector)) add(selector, all(selector), true);
+    for (const step of [steps[0], steps[steps.length - 1]]) for (const selector of Object.keys(step.layers ?? {})) if (!pieces.has(selector) && !told.has(selector)) {
+      told.add(selector);
+      add(selector, all(selector), true);
+    }
     Array.from(top.children).forEach((el, i) => {
       const only = [...(el.id ? [`#${CSS.escape(el.id)}`] : []), ...Array.from(el.classList).map((c) => `.${CSS.escape(c)}`)].find((s) => all(s).length === 1);
       add(only ?? `${rootSelector} > :nth-child(${i + 1})`, [el]);
