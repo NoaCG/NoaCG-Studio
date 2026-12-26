@@ -8,8 +8,8 @@ const t1 = ['Team 1', 'textfield', 'North Pier'];
 const t2 = ['Team 2', 'textfield', 'Timber Falls'];
 const s1 = ['Short name 1', 'textfield', 'NPI'];
 const s2 = ['Short name 2', 'textfield', 'TIM'];
-const six1 = 'G | 31 | Elias Roth\nD | 4 | Mika Saarni\nD | 22 | Owen Hartley\nLW | 9 | Leo Marchetti\nC | 17 | Viktor Lundell\nRW | 11 | Jonas \u00c5ker\u00f6';
-const six2 = 'G | 1 | Pavel Dvorsky\nD | 6 | Tom Baird\nD | 27 | Henrik Moe\nLW | 19 | Luc Perrin\nC | 88 | Sami Ketola\nRW | 14 | Adam Novotny';
+const six1 = 'G | 31 | Elias Roth\nLD | 4 | Mika Saarni\nRD | 22 | Owen Hartley\nLW | 9 | Leo Marchetti\nC | 17 | Viktor Lundell\nRW | 11 | Jonas \u00c5ker\u00f6';
+const six2 = 'G | 1 | Pavel Dvorsky\nLD | 6 | Tom Baird\nRD | 27 | Henrik Moe\nLW | 19 | Luc Perrin\nC | 88 | Sami Ketola\nRW | 14 | Adam Novotny';
 const goals = '07:41 | 1 | 17 | Viktor Lundell | Marchetti, Saarni | PP\n12:05 | 2 | 88 | Sami Ketola | Perrin |\n24:18 | 1 | 9 | Leo Marchetti | |\n31:52 | 2 | 14 | Adam Novotny | Ketola, Moe |\n38:27 | 1 | 17 | Viktor Lundell | \u00c5ker\u00f6 |';
 const table = 'Timber Falls | 18 | 11 | 2 | 1 | 4 | 66 | 41 | 38 | 1\nCopper Bay | 18 | 10 | 2 | 2 | 4 | 61 | 44 | 36 |\nNorth Pier | 18 | 10 | 1 | 2 | 5 | 58 | 43 | 34 | 1\nStonebridge | 18 | 8 | 2 | 1 | 7 | 52 | 50 | 29 |\nEast Harbour | 18 | 7 | 1 | 2 | 8 | 47 | 52 | 25 |\nLake Orrin | 18 | 5 | 2 | 2 | 9 | 43 | 57 | 21 |\nSilver Creek | 18 | 4 | 1 | 1 | 12 | 38 | 63 | 15 |\nOld Mill | 18 | 3 | 1 | 1 | 13 | 34 | 49 | 12 |';
 // What decides a team's place, so that NoaCG keeps the table in order: docs/work-specs/type-on-graphic/spec.md.
@@ -51,7 +51,7 @@ export const graphics = [
   },
   {
     slug: 'stars', name: 'Three stars', layer: 5, description: 'The three best players of the game',
-    fields: [['Stars title', 'textfield', 'Three stars'], ['Stars: number | name | colour | line', 'textarea', '17 | Viktor Lundell | Blue | 2 goals, 1 assist\n31 | Elias Roth | Blue | 38 saves\n88 | Sami Ketola | Orange | 1 goal, 1 assist']],
+    fields: [['Stars title', 'textfield', 'Three stars'], ['Stars: number | name | colour | line', 'textarea', '17 | Viktor Lundell | Blue | 2 goals\n31 | Elias Roth | Blue | 24 saves\n88 | Sami Ketola | Orange | 1 goal, 1 assist']],
   },
   {
     slug: 'table', name: 'League table', layer: 5, description: 'The league table for up to 16 teams',

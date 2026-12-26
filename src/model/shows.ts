@@ -1124,8 +1124,7 @@ export function addGraphicToShow(
       // The playout layer (docs/PLAYOUT_DASHBOARD.md §5). A REPLACEMENT keeps whatever the
       // operator chose — re-adding an edited graphic must not silently move it off its layer
       // mid-show. A NEW graphic takes the next free number from 20 up, so no two graphics of a
-      // production ever start on one layer: two on the same layer replace each other on air, and
-      // there is no reason to begin from a state the operator then has to repair.
+      // production ever start on one layer: sharing one is the operator's own choice.
       layer: existing >= 0 ? graphicLayer(show.graphics[existing]) : nextFreeLayer(show.graphics),
     };
     if (!seeds.length) show.graphics[existing] = graphic;
@@ -4165,9 +4164,8 @@ export function nextFreeLayer(graphics: Pick<SavedGraphic, 'layer'>[]): number {
 }
 
 /**
- * Which pool graphics SHARE a layer, keyed by that layer. Two graphics on one layer evict each
- * other the moment both are taken - in CasparCG, in SPX, and in the browser output alike - so
- * the surface says so rather than letting it be found live (docs/PLAYOUT_DASHBOARD.md §5).
+ * Which pool graphics SHARE a layer, keyed by that layer. The surface says so rather than letting
+ * it be found live; what a Take does there is `layerPeers` (docs/PLAYOUT_DASHBOARD.md §5).
  * Defaulting everything to one number is the deliberate choice; this is what keeps it honest.
  */
 export function duplicateLayers(graphics: SavedGraphic[]): Map<number, SavedGraphic[]> {

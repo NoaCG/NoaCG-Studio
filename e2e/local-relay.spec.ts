@@ -228,9 +228,9 @@ test('the production controller: preview shows the cue without airing it, Take a
   // rundown is the only list — there is no separate layer panel on any of the three surfaces.
   await expect(ctl.locator('.cue').first().locator('.sub')).toContainText(/^L\d+ · /);
   await expect(ctl.locator('.cue').first().locator('.lay')).toHaveText(/^L\d+$/);
-  // Distinct layers here, so no row wears the clash colour — and the rail's foot, which used to
+  // Distinct layers here, so no row wears the shared mark — and the rail's foot, which used to
   // hold the layer panel, is gone entirely.
-  await expect(ctl.locator('.cue .lay.clash')).toHaveCount(0);
+  await expect(ctl.locator('.cue .lay.shared')).toHaveCount(0);
   await expect(ctl.locator('.rail-foot')).toHaveCount(0);
 
   // SPACE is Take here as well — and never while a field has focus, which is the guard that
@@ -262,6 +262,72 @@ test('the production controller: preview shows the cue without airing it, Take a
 
   await ctl.close();
   await air.close();
+});
+
+test('the production controller: a layer holds one graphic, so a Take replaces the one that is up there (#4554)', async ({ page, context }) => {
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const downloading = page.waitForEvent('download');
+  await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { downloadShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const show = shows.createShowNamed('Layer Show');
+    for (const [name, layer] of [['Goal', 14], ['Penalty', 14], ['Clock', 12]] as const) {
+      const tpl = variantsFor('lower-third')[0].create({});
+      shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name }).doc!.id });
+      const pool = shows.loadShows().find((s) => s.id === show.id)!;
+      const g = pool.graphics.at(-1)!;
+      shows.setShowGraphicLayer(show.id, g.id, layer);
+      shows.updateShowCue(show.id, pool.cues!.find((c) => c.sourceId === g.id)!.id, { label: name, values: { f0: name } });
+    }
+    await downloadShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+  });
+  const zip = await JSZip.loadAsync(readFileSync(await (await downloading).path()));
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  const { serve } = relayServe(files);
+  const origin = 'http://ctl-layer.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  const row = (label: string) => ctl.locator('.cue', { hasText: label });
+  await expect(row('Goal').locator('.lay')).toHaveClass(/shared/);
+  await expect(row('Goal').locator('.lay')).toHaveAttribute('title', /A Take of it takes House Strap 2 off air/);
+  const take = async (label: string) => {
+    await row(label).click();
+    await ctl.locator('#v-take').click();
+    await expect(row(label)).toHaveClass(/on-air/);
+  };
+  await take('Clock');
+  await take('Goal');
+  await take('Penalty');
+  await expect(row('Goal')).not.toHaveClass(/on-air/);
+  await expect(row('Clock')).toHaveClass(/on-air/);
+  // PREVIEW is the picture the Take leaves: the staged graphic replaces its layer mate there too.
+  await row('Goal').click();
+  await ctl.locator('#v-preview').click();
+  await expect(ctl.locator('#pvw-label')).toHaveText('Clock · Goal');
+  await row('Penalty').click();
+  await ctl.locator('#v-preview').click();
+  await expect(ctl.locator('#pvw-label')).toHaveText('Clock · Penalty');
+  // Two Takes before the relay has shown the first back: the later one stands alone.
+  await row('Goal').click();
+  await ctl.evaluate(() => {
+    document.getElementById('v-take')!.click();
+    ([...document.querySelectorAll('.cue')].find((el) => el.textContent!.includes('Penalty')) as HTMLElement).click();
+    document.getElementById('v-take')!.click();
+  });
+  await expect(row('Goal')).not.toHaveClass(/on-air/);
+  await expect(row('Penalty')).toHaveClass(/on-air/);
+  // Taken before the reloaded page has read what is on air: what the log says is up goes off too.
+  await ctl.reload({ waitUntil: 'commit' });
+  await ctl.waitForFunction(() => document.querySelectorAll('.cue').length === 3);
+  await take('Goal');
+  await expect(row('Penalty')).not.toHaveClass(/on-air/);
+  await expect(row('Clock')).toHaveClass(/on-air/);
+  await ctl.close();
 });
 
 // ── PLACE AND SIZE over the relay (docs/work-specs/playout-adjustments/spec.md, phase 1b) ──

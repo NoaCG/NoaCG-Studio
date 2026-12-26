@@ -789,6 +789,8 @@ one that is not published, or a published one on air. The rules and why: `docs/w
   (`--on-air`, `air` in the body), and it has functions of its own (`agent_air_*`), so a command, a page or a server
   from before it can neither ask, press nor allow one. It holds for one publication. Only the tab where Allow was
   pressed answers, and a press that has not arrived within 8 seconds, or at Stop, is given up.
+- **An ask names its agent** (R25, migration 0204): `agent` in the body, one of the route's own list, shown before the name of
+  the sign-in. It decides nothing. A database without `agent_ask_named` asks as before.
 - **In a practice every cue** (`docs/work-specs/practice-run/spec.md` Q16 to Q18). A page that practises lets nothing
   out, so there the agent also takes clips, device cues and folders (`src/control/agentPractice.ts`), and reads what
   each press would have sent. Such a page names itself with its own kind of page id, so an ordinary page never

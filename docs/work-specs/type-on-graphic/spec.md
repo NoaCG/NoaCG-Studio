@@ -133,6 +133,103 @@ Failure cases, each with a browser test in `e2e/type-on-picture.spec.ts` unless 
 - The graphic keeps a search word: it is never shown.
 - Lists of hundreds of rows: measured by hand.
 
+## The workbook that looks like its graphics
+
+Step 3, Home Ice first. The kit's workbook of today asks for the facts of a game in plain lists. The new one
+has a tab for each graphic, drawn like it, and the facts are typed there. It comes in two parts: the workbook
+alone, connected with "Connect data…" and "Fill more graphics…" as today, then "Make my sheet".
+
+### Part 1: the workbook
+
+High risk: what its NoaCG tab says goes on air without Update.
+
+1. **The NoaCG tab keeps its name and its rows' names**, and gets no row for the score, period, clock or running
+   penalties, which are buttons. A production on today's workbook can move: a Google Sheet with "Another
+   sheet…", an Excel file by saving the new workbook under the old one's name and place.
+2. **The same complete facts give the same values** as today's workbook, row for row. Only rule 5 differs.
+3. **A fact is typed in one place**, and other tabs show it by formula. Where a graphic orders, picks or shortens
+   a list, its rows are typed in a fixed list on one tab and the picture shows the result. The league has an
+   optional column that fixes a team's place by hand; empty follows the points.
+4. **What can be typed in is told by its look**: a dashed edge, on every tab the same. In Excel all other cells
+   are locked, without a password. Google Sheets drops the locks, so nothing may depend on them.
+5. **An unfinished or wrong entry does not reach the graphics.** A goal or penalty counts once its period, time,
+   team and player are there and the player is found (a penalty on the bench needs no player, a shoot-out goal
+   only its team); until then what would use it holds. A chosen goal that is not there shows the newest. A list or player with a wrong entry gives an error, not an empty text, so NoaCG keeps what it had.
+   Only "nothing typed yet" gives an empty text.
+6. **Renaming a team changes its name and nothing else**: rows hold team 1 or 2.
+7. **A wrong entry is said beside it, in words**, never by colour alone.
+8. **It opens anywhere**: no macros, pictures, links to other files or functions that Excel, Google Sheets and
+   LibreOffice do not share; no formula over 8,192 characters; under 1 MB; fonts that come with Excel.
+9. **The filled example shows what the kit's own sample shows**, cell by cell. The sample texts of the line-ups and
+   the stars are changed to it.
+10. **The next game is cleared in a few steps**, with ranges that hold no locked cell.
+
+Unchanged: the graphics' code and fields, the buttons, and workbooks and productions people already have.
+
+**A show on air when it deploys**: nothing changes; a connected file is the operator's own copy.
+
+Failure cases, proved by `packs/home-ice/parts/sheet.py` as it builds:
+
+- A goal row with only its team, or with a number ("?" too, an assist too) that is not in Players: score, periods and Goal are held.
+- Team 1 is renamed: only its name changes. The newest row is emptied: the one before it shows.
+- "Goal to show" is 9 of 5. A formula is broken: its fields hold an error, never an empty text.
+- A name with `|`, `*`, `?`, `<` or a comma; a team named with a number; a time taken for a time of day.
+- The next game after the clearing: nothing of the last one comes back with the first new number.
+- Two teams of one name or colour; a shirt number twice; ties in the league; one place given to two teams.
+
+### The other kits
+
+The ten rules hold for every kit's workbook, with the NoaCG tab's rows of that kit. Each kit adds its own
+exceptions and failure cases below, reviewed before it is built. What the kits share (the drawn tab, names compared
+as text, the trial of failure cases) is one file, `packs/workbook.py`, and moving Home Ice onto it changes no cell, apart from the rule on started rows below.
+
+**Home Ground (soccer).** High risk, for the same reason.
+
+- **The line-up is typed on the pitch**: a goalkeeper and up to five lines of five places. A shirt number stands
+  where its player stands; lines and places left empty are left out. The formation is counted from the pitch, so
+  it cannot disagree with the eleven. Each line is listed from the team's right to its left, as today. Everybody
+  else in Players is a substitute, in that order. An empty pitch sends an empty text in all three.
+- **A team's formation, eleven and substitutes hold together.** An unknown number, one number twice, no
+  goalkeeper, or a line of Players with its name or number missing or a number twice puts an error in all three. So
+  does any count from one but eleven, unless the team's "Fewer than eleven" says yes, which is emptied with the pitch
+  for the next match; more than eleven is always an error.
+- **A row that is started and not right holds what would use it** (Home Ice too, instead of showing the row before):
+  the same for a new row, and a correction in the newest row no longer puts the one before it on air. A goal holds the
+  score and the scorers from its row on; a card or a substitution only itself. An emptied row is no row. A finished one
+  chosen by hand still shows.
+- A goal needs its minute, team and scorer. Penalty or Own goal stands before the scorer, and no other word is taken.
+  For an own goal the team is the one that gets the goal, and the scorer is looked for in the other team. A scorer nobody
+  knows yet is the word Unknown: the goal counts without a name, and two of them are never one player's.
+- A card needs its minute, team, card and player. A coach's card has the word Coach for a number, which the
+  graphic does not get: today an empty number means the coach, and a row on its way to a player's number would show the wrong person.
+  Without the coach's name it is held.
+- A substitution needs its minute, team and two different players.
+- A number that stands twice in Players is found by nobody, on every tab.
+- A minute is digits, or 45+2. A minute mark after it is dropped, since the graphics write their own.
+- The player to show has a cell for each team, and exactly one is filled, so a change of team never passes through
+  somebody else. While both are filled the heading and the numbers beside the player hold too, so all change together.
+- Also held: a colour or kit that is not in the list; added minutes that are not a whole number; a kick that is neither
+  goal nor miss or comes after an empty one; a match number with one side or without a name.
+- A second plain yellow for one player is asked about in words, and goes out as typed.
+
+Its values differ from today's workbook only where these rules say so.
+
+Failure cases, besides Home Ice's that apply here: a goal with only its minute and team, and with a scorer of "?";
+"Own goal" picked late; two unknown scorers; two goals of one scorer around somebody else's; the newest goal, card and
+substitution corrected to a wrong number and then emptied; a card without a number, and the coach's with no coach
+named; a line-up with twelve, ten, no goalkeeper, one number twice, an unknown number; a player moved from the bench;
+an empty pitch with Players filled; the player to show changed to the other team;
+a gap in the kicks; two teams of one colour, and of white; minutes 45+2, 67' and x; a broken formula in each list;
+the next game after the clearing.
+
+### Part 2: "Make my sheet"
+
+Its rules are reviewed again before it is built. What they must hold: the filled example is written, read back
+and checked before anything is connected; the page says first how many values would change, in every cue, and
+what is on air; one write connects every listed field or none, checked again inside it; a field that follows
+something else and the buttons' values are left alone; a file that cannot be found can be replaced; a picked
+file that already existed is lost, and the page says so.
+
 ## Still to prove
 
 Graphics with steps, uploaded designs, two people on one table, hosted outputs, the cost of one more

@@ -23,6 +23,7 @@ import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
 import { countdownField, zoneField } from '../../templates/shared/clock';
 import { isForeignGraphic } from '../../model/foreignPackage';
+import { sharedLayerSays } from '../../control/ografOutcome';
 import { hidePicture, pictureHidden, pictureTrial } from '../../model/pictureTrial';
 import type { PictureField } from './PictureEditor';
 import { PictureSlot } from './PictureSlot';
@@ -1654,6 +1655,8 @@ export default function CueEditor({
   advancedOpen,
   setAdvancedFor,
   clashFix,
+  meeting,
+  layerPeers,
   endsRow,
   sounds,
   sourceStatus,
@@ -1733,6 +1736,10 @@ export default function CueEditor({
   advancedOpen: boolean;
   setAdvancedFor: (graphicId: string | null) => void;
   clashFix: Ref<HTMLButtonElement>;
+  /** What a Take of this cue meets on its layer now (control/layerMeeting.ts), whole. */
+  meeting: string | undefined;
+  /** What a Take of a graphic replaces on its layer (control/ografOutcome.ts `layerPeers`). */
+  layerPeers: (graphic: string) => readonly string[];
   /** How the cue ends (home/CueTiming's CueEndsRow), built by the page when the setup fields
    *  are open. */
   endsRow: () => ReactNode;
@@ -2120,9 +2127,8 @@ export default function CueEditor({
           quiz's words are set before the cue airs, and once they are the operator works
           from the ⚡ block above. Folded, the bar reads back what is set, so nothing is out
           of sight that the operator cannot check at a glance; the unsent line and the
-          too-long warning stay in the head above it. A layer clash keeps it open: that
-          repair must never sit behind a closed fold. */}
-      {liveFirst && !layerClash && (
+          too-long warning stay in the head above it. */}
+      {liveFirst && (
         <button
           type="button"
           className="pd-fields-fold"
@@ -2299,22 +2305,19 @@ export default function CueEditor({
 
       {/* ADVANCED: the graphic's PLAYOUT LAYER (docs/CLIP_PLAYBACK_PLAN.md §6.5). Closed by
           default with the number in its summary, because most productions never change it
-          (§5 counts from 20, distinct by construction). WHEN IT CLASHES it is open and
-          cannot be closed: two graphics on one layer cover or replace each other on air, so the
-          repair must never be one click away behind a closed disclosure. The rundown's
-          clash badge lands here too (`openLayerRepair`). */}
+          (§5 counts from 20, distinct by construction). A SHARED LAYER is ordinary, so it only
+          reads in the summary (#4552). The rundown's shared-layer badge opens it here
+          (`openLayerRepair`). */}
       {designUpdate && (
         <DesignUpdate key={poolGraphic.id} update={designUpdate} disabled={!authoringAllowed} />
       )}
-      <div className={`pd-advanced${layerClash ? ' clash' : ''}`} data-testid="cue-advanced">
+      <div className="pd-advanced" data-testid="cue-advanced">
         <button
           type="button"
           className="pd-advanced-toggle"
           aria-expanded={advancedOpen}
           aria-controls="pd-advanced-graphic"
-          disabled={layerClash}
           onClick={() => setAdvancedFor(advancedOpen ? null : poolGraphic.id)}
-          title={layerClash ? 'Two graphics share this layer' : undefined}
           data-testid="cue-advanced-toggle"
         >
           <span className="pd-advanced-caret" aria-hidden="true">{advancedOpen ? '▾' : '▸'}</span>
@@ -2374,9 +2377,9 @@ export default function CueEditor({
               <span className="muted">In Google Sheets, import it with “Convert text to numbers, dates and formulas” off.</span>
             </div>
             {sharingLayer && (
-              <p className="status-warn pd-layer-clash" data-testid="layer-clash">
+              <p className="muted pd-layer-clash" data-testid="layer-clash">
                 {nameList(sharingLayer.map((g) => g.name))} share layer {editedLayer}.{' '}
-                {sharingLayer.some((g) => isForeignGraphic(g.template)) ? 'On air an imported package and the others replace each other.' : 'They stay on air together, one over the other.'}
+                {meeting ?? sharedLayerSays(sharingLayer.map((g) => g.name).filter((name) => name !== poolGraphic.name), layerPeers(poolGraphic.name), nameList)}{' '}
                 <button
                   ref={clashFix}
                   onClick={() => setShows(setShowGraphicLayer(show.id, poolGraphic.id, nextFreeLayer(show.graphics)))}

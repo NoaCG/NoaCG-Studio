@@ -48,8 +48,11 @@ Show the page to the user:
 
 - **Your host can show a web page beside the conversation** (the Claude desktop app's browser
   pane, the Codex app's in-app browser, an editor's built-in browser): open the printed address
-  there, and say it is open. In the Codex app, treat a comment the user leaves on the page as
-  pointing at that part, as you would a click in the page.
+  there, and say it is open. In the Claude app another pane can be in front of it: check with
+  `tabs_context`, whose answer ends with whether the Browser pane is displayed, hidden or not
+  open. When it is hidden, do not say it is open: tell the user to bring it to the front with
+  Ctrl+Shift+B (Cmd+Shift+B on a Mac). In the Codex app, treat a comment the user leaves on the
+  page as pointing at that part, as you would a click in the page.
 - **Otherwise** (a plain terminal, a host with no page view): run `noacg preview ./my-graphic
   --open`, which opens the user's own browser, and give them the address too. Once is enough:
   while a page is showing the preview, `--open` opens no second one.
@@ -116,7 +119,8 @@ The Tune tab offers one control for each custom property in the first `:root` bl
 `css/template.css`: a colour picker for a colour written as hex or `rgb()`/`rgba()` (it keeps
 transparency), a slider with a number box for a plain number or one length, angle or time
 (`12px`, `1.4`, `0.3s`, `8deg`), and a read-only row for anything else, `hsl()` and named
-colours included. The label is the comment after the declaration on the same line. Motion speed
+colours included. The row is named by the comment after the declaration on the same line, less what
+it has in brackets; a value without one is named after its variable. Motion speed
 has its own slider when `js/template.js` holds the `NOACG_ANIM` data with a `speed`, as every
 scaffold does. A change is written to the file when the user lets go; they need no turn from you
 for it.
@@ -149,8 +153,9 @@ yours to build when the user asks for it.
 A slider can only change a value that is already there. So:
 
 - Besides the contract's own variables (colours, font, `--scale`, `--type-scale`), put the
-  handful of values a person would want to nudge into `:root`, each with a short plain comment:
-  the gap between lines, the corner radius, the bar's thickness.
+  handful of values a person would want to nudge into `:root`, each with a comment
+  of two to four words that somebody who has never seen CSS understands, since it is the row's name:
+  "space between the lines", "card background", "how round the corners are".
   Five to ten suit a simple graphic and a rich one may want twenty. Do not expose every number.
 - Write each as one value with its unit, so it gets a slider: `--line-gap: 12px;  /* space
   between the lines */`. A `calc()` or a list gets no control.

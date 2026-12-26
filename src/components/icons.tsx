@@ -267,6 +267,16 @@ export function IconControl(props: IconProps) {
 }
 
 /** A team - two people. Teams are the only surface that uses it (docs/TEAMS_PLAN.md §6). */
+/** Graphics that share a playout layer: sheets on top of each other (home/CueRundown). */
+export function IconLayers(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 4l8.5 4.7L12 13.4 3.5 8.7z" />
+      <path d="M3.5 13.4L12 18.1l8.5-4.7" />
+    </Svg>
+  );
+}
+
 /** An explanation behind a press (home/InfoTip). */
 export function IconInfo(props: IconProps) {
   return (

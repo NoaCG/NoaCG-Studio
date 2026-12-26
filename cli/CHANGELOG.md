@@ -29,6 +29,15 @@ internal names.
 - **A show you hand over can keep a scoreboard's buttons on screen.** `"pins"` in a rundown takes
   `{ "graphic": "Scorebug" }` beside cues and folders: that graphic's live controls stay under the monitors
   whatever the operator selects. It works for `noacg save --production` and `noacg pack`.
+- **The production page shows which agent asks to operate it.** Agents on one computer share a sign-in, so Claude, Codex and
+  Antigravity all showed the same name. The line now reads, for example, "Codex (signed in as noacg CLI on PC)", in the
+  list of presses too. When an agent was started by another one, only the sign-in shows, as before.
+- **Your agent says where the preview is when another pane covers it.** In the Claude app the preview can open
+  behind another pane. The agent now checks, and tells you the keys that bring it to the front.
+- **Tune calls things by plain names.** "Size" instead of "Whole-graphic size multiplier", "Card background" instead
+  of `--card-bg`. Point at a name for the full comment, and long names take two lines instead of being cut off.
+- **A blocked first check no longer reads as something missing.** When your agent's own sandbox stops
+  `noacg doctor`, the skill has it ask for permission and check again before it tells you to install anything.
 
 ## 0.21.0 - 2026-12-26
 

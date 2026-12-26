@@ -5,8 +5,8 @@
 //   graphic up on the output the previewed cue airs on, drawn as aired. For a scene graphic that is
 //   its OBS scene's link, which draws only the scene's graphics; for any other cue the ordinary
 //   output, which draws every graphic up, scene graphics included, as PROGRAM does. Membership goes
-//   by pool graphic, as the scene link's own scope does (model/obsScenes.ts). Nothing moves or
-//   replaces on a Take, so a graphic on the cue's own layer is drawn too, as PROGRAM will show it.
+//   by pool graphic, as the scene link's own scope does (model/obsScenes.ts). A graphic
+//   the Take replaces on its layer (#4554, `replaces`) is not drawn: it goes off with the press.
 //   The cue's own graphic is never drawn twice, whichever cue put it up, and a One-by-one step's
 //   `off` list is not drawn. With no cue PREVIEW can draw, nothing is drawn behind.
 // - An ALL-TOGETHER FOLDER, held or staged. Its Take puts every member up at once. A folder Take
@@ -47,6 +47,8 @@ export interface PreviewSceneInput<C extends CueLike> {
   /** The cue each graphic up on air came from. */
   liveCue: Readonly<Record<string, string | undefined>>;
   cueById: (id: string) => C | undefined;
+  /** The graphics a Take of this one takes off its layer (./ografOutcome.ts `layerPeers`). */
+  replaces: (graphic: string) => readonly string[];
 }
 
 export function previewCompanions<C extends CueLike>(input: PreviewSceneInput<C>): PreviewCompanion<C>[] {
@@ -69,13 +71,15 @@ export function previewCompanions<C extends CueLike>(input: PreviewSceneInput<C>
   }
   // A One-by-one step takes these off before its cue goes up.
   const off = new Set(folder?.step?.kind === 'take' ? folder.step.off : []);
+  // Nor what the Take, or each member's, replaces on its layer.
+  const replaced = new Set([...has].flatMap((g) => input.replaces(g)));
   // One picture is one output: the previewed cue's scene, else the ordinary output. A folder spread
   // over several scenes airs on several links, which no single picture shows.
   if (!main) return out;
   const scene = input.sceneOf(main);
   for (const g of scene ? input.sceneGraphics(scene) : Object.keys(input.liveCue)) {
     const id = input.liveCue[g];
-    const c = id && !off.has(id) ? input.cueById(id) : undefined;
+    const c = id && !off.has(id) && !replaced.has(g) ? input.cueById(id) : undefined;
     if (c && graphicOf(c) === g) add(g, c, true);
   }
   return out;

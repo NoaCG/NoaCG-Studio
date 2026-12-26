@@ -149,6 +149,7 @@ import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount,
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
+import { layerMeeting, layerMeetingSays } from '../../control/layerMeeting';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
@@ -195,7 +196,7 @@ import {
 import { useRundownHistory } from './useRundownHistory';
 import { liveRundownRefusal, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 import { foreignTakeRefusal, isForeignGraphic, productionStage } from '../../model/foreignPackage';
-import { acceptOutcome, confirmedLines, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
+import { acceptOutcome, confirmedLines, layerPeers, layerScenes, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
 import { SpaceModeToggle } from '../SpaceModeToggle';
 import { UnorderedSends } from '../UnorderedSends';
 import { PREVIEW_EMPTY_LABEL } from '../../control/spaceMode';
@@ -1571,6 +1572,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  obs-overlay-default AC-6): a Take of one never takes off a graphic of another scene
    *  (obs-scene-operations AC-2, control/sceneLayers.ts). Empty with the switch off. */
   const scenesOfGraphic = useMemo(() => scenesOfGraphics(obsSceneList), [obsSceneList]);
+  /** The same from the scenes the outputs carry, null while unpublished or not known yet. */
+  const publishedScenesOfGraphic = useMemo(() => (hostedSlug && publishedScenes ? scenesOfGraphics(publishedScenes) : null), [hostedSlug, publishedScenes]);
   /** The Live dock's presses, each bound to its cue and its action (control/dockPress.ts): what each
    *  came to, per cue, for this production. The air part still says what is on air. */
   const dockPresses = useMemo(
@@ -3816,7 +3819,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     else selectFolder(row.folder.id, row.id);
   };
   /** The graphic whose editor has its Advanced part (the playout layer) open by the operator's
-   *  hand, if any: every other graphic's editor shows it closed unless its layer clashes. */
+   *  hand, if any: every other graphic's editor shows it closed. */
   const [advancedFor, setAdvancedFor] = useState<string | null>(null);
   /** The graphics (pool ids) whose SETUP FIELDS the operator folded away under the live actions.
    *  Per graphic rather than per cue, because a scorebug's team names are set once for the game
@@ -3828,17 +3831,22 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  chips that pin, hide and rename, and nothing fires until Done. Keyed on the graphic, so
    *  selecting another graphic's cue never lands on a block whose buttons do not fire. */
   const [arrangingFor, setArrangingFor] = useState<string | null>(null);
-  /** Bumped by a rundown row's clash badge, so the repair is brought into view once it renders. */
+  /** Bumped by a rundown row's shared-layer badge, so its fix is brought into view once it renders. */
   const [repairAsk, setRepairAsk] = useState(0);
   const clashFix = useRef<HTMLButtonElement>(null);
-  /** THE CLASH BADGE'S DOOR (docs/CLIP_PLAYBACK_PLAN.md §6.5): select the cue, and its editor opens
-   *  Advanced by itself because the layer clashes; then the repair is scrolled to and focused. */
+  /** THE SHARED-LAYER BADGE'S DOOR (docs/CLIP_PLAYBACK_PLAN.md §6.5): select the cue, unfold its
+   *  setup fields and open Advanced; then the move to a free layer is scrolled to and focused. */
   const openLayerRepair = useCallback(
     (cueId: string) => {
       selectCue(cueId);
+      const graphicId = cues.find((c) => c.id === cueId)?.sourceId;
+      if (graphicId) {
+        setAdvancedFor(graphicId);
+        setFoldedFields((s) => (s.has(graphicId) ? new Set([...s].filter((id) => id !== graphicId)) : s));
+      }
       setRepairAsk((n) => n + 1);
     },
-    [selectCue],
+    [selectCue, cues],
   );
   useEffect(() => {
     if (!repairAsk) return;
@@ -4289,7 +4297,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         // The Take a press sends, answering why it did not go, so one note names every join
         // that failed; its folder step moves as a press's does.
         take: async (cue) => {
-          const taken = await verbs.takeGraphic(cue, 'Take');
+          const taken = await verbs.joinGraphic(cue);
           if (!taken) return 'its graphic is gone';
           // One a later press of this page already replaced did not fail: that press stands.
           if (!taken.ok) return taken.replaced ? null : taken.note;
@@ -4297,7 +4305,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           return null;
         },
         airOf: (graphic) => airMark(session.air.get(), graphic),
-        hold: (held) => session.held.set((prev) => holdJoin(prev, held, (graphic) => airMark(session.air.get(), graphic))),
+        hold: (held) => {
+          const markOf = (graphic: string) => airMark(session.air.get(), graphic);
+          const layer = layerOfGraphic(held.graphic);
+          const mates = layered.filter((g) => g.name !== held.graphic && g.layer === layer).map((g) => ({ graphic: g.name, mark: markOf(g.name) }));
+          session.held.set((prev) => holdJoin(prev, { ...held, mates }, markOf));
+        },
         failed: (failures) => {
           const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
           setNote(`Not on air in their OBS scenes: ${failures.map((f) => `${f.join.graphic} (${why(f.error)})`).join(', ')}`);
@@ -4441,6 +4454,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const previewedGraphic = previewCue ? previewGraphicName(previewCue) : null;
   const previewedSnap = previewedGraphic && liveCue[previewedGraphic] === previewCue?.id ? snapOf(previewedGraphic) : null;
   const previewUp = previewedSnap?.count ? previewedSnap : null;
+  const layered = show.graphics.map((g) => ({ name: g.name, layer: graphicLayer(g), foreign: isForeignGraphic(g.template) }));
+  const layerOfGraphic = (graphic: string) => layered.find((g) => g.name === graphic)?.layer ?? null;
+  const scenesThatAgree = layerScenes(scenesOfGraphic, publishedScenesOfGraphic, !!hostedSlug);
+  /** The graphics a Take of this one replaces on its layer (control/ografOutcome.ts `layerPeers`).
+   *  `joined`: put up by a publish, which nobody pressed. */
+  const layerPeersOf = (graphic: string, joined = false) => (joined ? packageLayerPeers(layered, graphic) : layerPeers(layered, graphic, scenesThatAgree));
   const previewCompanionList = previewCompanions({
     cue: previewCue,
     folder: previewFolder
@@ -4453,6 +4472,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     sceneGraphics: (scene) => obsSceneList.find((x) => x.id === scene)?.graphics ?? [],
     liveCue,
     cueById: (cueId) => cues.find((c) => c.id === cueId),
+    replaces: layerPeersOf,
   }).map(({ graphic, cue, live }): PreviewCompanionFrame => {
     const g = graphicByPoolId.get(cue.sourceId)!;
     // Up already: the place, size and style air holds (the `air` part's looks), never adjustments
@@ -4871,8 +4891,6 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // §2.0, phase 1) reads this page through `armPage`: what it sends with, the rundown, the cue as the
   // operator sees it, and the lines it writes. ──────────────────────────────────────────────────
   const logAuto = (graphic: string, text: string) => logHere([(id) => autoEntry(id, graphic, text)]);
-  /** The graphics a Take of this one replaces on its layer (control/ografOutcome.ts). */
-  const layerPeersOf = (graphic: string) => packageLayerPeers(show.graphics.map((g) => ({ name: g.name, layer: graphicLayer(g), foreign: isForeignGraphic(g.template) })), graphic);
   armPage.current = {
     published: !!hostedSlug,
     timedOff: !!hostedSlug && armsServer === 'missing',
@@ -4888,6 +4906,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     lookStands: verbs.lookStands,
     graphicOf: cueGraphicName,
     layerPeers: (graphic) => layerPeersOf(graphic),
+    isUp: verbs.isUp,
     liveCueOf: () => liveCueRef.current,
     setLiveCue,
     took: (cue) => {
@@ -5043,10 +5062,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // OBS scenes OS1b C9: All out leaves the scene graphics of the record this page holds as they are.
     sceneGraphics: () => sceneGraphicNames(show),
     sceneOf: (graphic) => scenesOfGraphic.get(graphic) ?? null,
-    layerOf: (graphic) => {
-      const g = show.graphics.find((x) => x.name === graphic);
-      return g ? graphicLayer(g) : null;
-    },
+    layerOf: layerOfGraphic,
     answersOnOutput: (graphic) => isForeignGraphic(show.graphics.find((g) => g.name === graphic)?.template),
     liveLayers,
     livePlayoutLayers: allOutLayers,
@@ -5214,7 +5230,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   })() : null;
   const sharingLayer = poolGraphic ? clashes.get(editedLayer) : undefined;
   const layerClash = !!sharingLayer;
-  const advancedOpen = layerClash || (!!poolGraphic && advancedFor === poolGraphic.id);
+  const advancedOpen = !!poolGraphic && advancedFor === poolGraphic.id;
   // The graphic's own picture assets, so an IMAGE field is actually pickable here. Without
   // them the control renders a select whose only option is "None" — which is how a match
   // board's two crest slots came to be unreachable from the cockpit while the hosted page
@@ -5260,6 +5276,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     ...view.take,
     face: view.take.step ? { ...view.take.step, className: takeFace(view.take.space).className } : takeFace(view.take.space),
   };
+
+  /** What a Take of the selected cue meets on its layer now, in words (control/layerMeeting.ts). */
+  const meeting = !selectedFolder && selectedGraphic && !takeButton.disabled && takeButton.space !== 'take-off' ? layerMeeting(layered, selectedGraphic, layerPeersOf(selectedGraphic), (g) => !!liveCue[g], (g) => scenesOfGraphic.get(g) ?? []) : null;
+  const meetingSays = meeting && layerMeetingSays(meeting);
 
   /** WHERE TAKE SENDS THE SELECTION (C6): a server cue to its slot, a graphic to the outputs and
    *  the CasparCG slot this production's output is set to, or this page only before Publish. */
@@ -5885,7 +5905,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const { blocks: liveOrder } = liveBlocks(pinned, poolNames, selectedGraphic);
   const stacked = liveOrder.some((b) => b.pinned);
   const liveFirst = ((events.length > 0 || !!selectedSteps) && !!selectedGraphic) || stacked;
-  const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id) && !layerClash;
+  const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id);
   const arranging = !!selectedGraphic && arrangingFor === selectedGraphic;
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
   const pinnedBlock = (graphic: string): LiveBlockView['actions'] | null => {
@@ -6172,6 +6192,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       positions: new Map((scenePanel?.rows ?? []).map((r) => [r.id, r.obs] as const)),
       air,
       held,
+      layerOf: layerOfGraphic,
     });
   const readyViews = show.obsScenes && (dock || gridShown) ? readyOf({ liveCue, tookAt, ...(selfCleared ? { selfClear: { cleared: selfCleared } } : {}) }, heldJoins) : null;
   /** Send a scene's Ready as the dock drew it: judged again against the air part as it is now. */
@@ -6944,6 +6965,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
               {takeTarget}
             </span>
             <SpaceModeToggle mode={spaceMode} onChange={changeSpaceMode} testId="space-mode" />
+            {/* Where graphics share a layer its room is always there, so nothing moves when it comes
+                and goes (#4552). */}
+            {clashes.size > 0 && (
+              <span className="pd-onair-line pd-layer-meets" title={meetingSays?.title} data-testid="layer-meets">
+                {meetingSays?.text}
+              </span>
+            )}
           </span>
         </div>
         <ClipClock store={serverPlayout} items={playoutItems} cues={cues} />
@@ -7110,6 +7138,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             advancedOpen={advancedOpen}
             setAdvancedFor={setAdvancedFor}
             clashFix={clashFix}
+            meeting={meetingSays?.title}
+            layerPeers={layerPeersOf}
             sourceStatus={sourceStatus}
             fieldsOf={fieldsOf}
             onConnectPreview={(values) => setConnectPreview(values ? { graphic: poolGraphic.name, values } : null)}
@@ -7480,6 +7510,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         rundownNote={rundownNote}
         feedbackTarget={rundownFeedback}
         clashes={clashes}
+        meeting={meetingSays}
+        layerPeers={layerPeersOf}
         sceneClash={scenesOfGraphic.size > 0 ? (graphic) => (scenesOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => scenesOfGraphic.get(g) ?? null) : []) : undefined}
         offstage={!!sub}
         draft={cueDraft}

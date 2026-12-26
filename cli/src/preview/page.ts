@@ -558,7 +558,7 @@ export function previewPage(config: PreviewPageConfig): string {
   #tune-rows { padding: 6px 14px 16px; }
   .row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 12px; align-items: center; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--raised); }
   .what { min-width: 0; display: flex; flex-direction: column; }
-  .what span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .what span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .what code { font-size: 11px; color: var(--dim); }
   .ctl { min-width: 0; display: flex; align-items: center; gap: 8px; }
   .ctl input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--accent); }

@@ -63,7 +63,9 @@ export interface EmittedCue {
 export interface ControllerPayload {
   show: string;
   /** Each with the PLAYOUT LAYER its production assigned (docs/PLAYOUT_DASHBOARD.md §5). */
-  graphics: (EmittedGraphic & { file: string; layer: number })[];
+  /** `replaces`: the graphics a Take of this one takes off its layer (./ografOutcome.ts
+   *  `layerPeers`), absent for none. */
+  graphics: (EmittedGraphic & { file: string; layer: number; replaces?: string[] })[];
   cues: EmittedCue[];
   /** The production's PINNED graphics (docs/work-specs/pinned-live-controls/spec.md), in pin
    *  order, by the names in graphics: their live blocks stay above the editor whatever cue is
@@ -396,9 +398,9 @@ ${FIELD_TABLE_PAGE_CSS}  /* What the pair DOES, said where the pair is (§7c's "
   .tag.air { color:#fff; background:var(--air); }
   .tag.pv { color:#1a1205; background:var(--amber); }
 
-  /* A shared layer means two graphics cover each other on air, and the rundown row is the one
-     place that is said — there is no layer list any more (docs/PLAYOUT_DASHBOARD.md §5). */
-  .cue .lay.clash { color:var(--amber); font-weight:600; }
+  /* A shared layer is ordinary, so its number is only underlined; the tooltip names who shares it
+     (docs/PLAYOUT_DASHBOARD.md §5). */
+  .cue .lay.shared { text-decoration:underline dotted; text-underline-offset:2px; }
 
   .nolisten { display:none; margin:10px 14px 0; padding:10px 14px; border:1px solid #8a4a2a;
     border-radius:8px; background:#2d1c12; color:#f0c9a8; font-size:12px; }
@@ -545,8 +547,9 @@ function cueRow(cue, stream) {
 // is not cut off by the send's window: a late success still keeps a press's figures in the cue.
 // press.unheard(): the window ended with no answer. A send with a press is at its turn (inTurn), past
 // the boot read's hold, so it goes at once.
+// more(): rows known only once the boot read is over, for a send held until then; they go ahead of it.
 // said: what the press did, for the Activity line, and once more if it did not reach the relay.
-function send(items, said, at, press) {
+function send(items, said, at, press, more) {
   if (!relayOk) {
     if (said) feed('Nothing sent, no relay: ' + said);
     return Promise.resolve();
@@ -558,6 +561,12 @@ function send(items, said, at, press) {
   items.forEach(function (it) { if (it.stream !== 'preview' && graphics.indexOf(it.graphic) === -1) graphics.push(it.graphic); });
   // Out for the presses after it from here on: one still held is behind the presses held before it.
   var go = function () {
+    if (more) {
+      var ahead = more();
+      // One a later press of this page already names stays named by that press.
+      cues = cues.concat(noteCues(ahead.filter(function (it) { return rule.cueDue(it.graphic) === undefined; })));
+      items = ahead.concat(items);
+    }
     return rule.behind(graphics, new Promise(function (done) { post(items, said, at, cues, press, done); }));
   };
   if (bootRead || press) return go();
@@ -1706,6 +1715,13 @@ function paintPins() {
 // tally to every follower (receivers ignore it — same shape as the hosted log). ──
 // A pin chip passes its own cue (program only) and its feed word; every other caller takes the
 // selection.
+function outRows(names, stream) {
+  var rows = [];
+  names.forEach(function (g) {
+    rows.push({ graphic: g, stream: stream, msg: { t: 'stop' } }, { graphic: g, stream: stream, msg: { t: 'cue', cue: null } });
+  });
+  return rows;
+}
 function takeTo(stream, pinned, word) {
   var cue = pinned || cueById(selectedId);
   if (!cue) return;
@@ -1723,12 +1739,21 @@ function takeTo(stream, pinned, word) {
       }
     }
   }
+  // A layer holds one graphic: what else is up on this one goes off with the Take, by its own Out.
+  // Before the boot read says what is up, only this page's own presses are known here; the rest go
+  // as the send is released.
+  var mates = stream === 'preview' && spaceMode === 'preview-then-take' ? [] : replacedBy(graphicByName(cue.graphic));
+  var off = mates.filter(function (g) { return stream === 'preview' ? pvwLive[g] : layerCue(g); });
+  items = items.concat(outRows(off, stream));
+  var more = bootRead || !mates.length ? undefined : function () {
+    return outRows(mates.filter(function (g) { return off.indexOf(g) === -1 && (stream === 'preview' ? pvwLive : pgmLive)[g]; }), stream);
+  };
   items.push(
     cueRow(cue, stream),
     { graphic: cue.graphic, stream: stream, msg: { t: 'play' } },
     { graphic: cue.graphic, stream: stream, msg: { t: 'cue', cue: cue.id } },
   );
-  send(items, (word || (stream === 'preview' ? '→ Preview: ' : '⟳ Take: ')) + cue.label + ' · ' + cue.graphic);
+  send(items, (word || (stream === 'preview' ? '→ Preview: ' : '⟳ Take: ')) + cue.label + ' · ' + cue.graphic, undefined, undefined, more);
 }
 function updateLive() {
   var cue = cueById(selectedId);
@@ -2014,8 +2039,10 @@ function poll() {
 
 // ── Painting: rundown, tallies, the editor for the selected cue. ──
 
-// Which OTHER graphics sit on one graphic's layer. Two on the same number stay up together, one
-// over the other, so the row wears the warning where the operator is already looking.
+// The graphics a Take of one takes off its layer: worked out by the export, since two graphics of
+// different OBS scenes share a number and stay up together.
+function replacedBy(g) { return (g && g.replaces) || []; }
+// Which OTHER graphics sit on one graphic's layer: the row's number says so quietly.
 function layerSharedWith(g) {
   if (!g) return [];
   return PAYLOAD.graphics.filter(function (o) { return o.name !== g.name && o.layer === g.layer; })
@@ -2031,9 +2058,9 @@ function paint() {
     var onPvw = pvwLive[cue.graphic] === cue.id;
     var sharing = layerSharedWith(g);
     var lay = g
-      ? '<span class="lay' + (sharing.length ? ' clash' : '') + '" title="' +
+      ? '<span class="lay' + (sharing.length ? ' shared' : '') + '" title="' +
         (sharing.length
-          ? 'Shares layer ' + g.layer + ' with ' + escAttr(sharing.join(', ')) + '. They stay on air together, one over the other.'
+          ? 'Shares layer ' + g.layer + ' with ' + escAttr(sharing.join(', ')) + '. ' + (replacedBy(g).length ? 'A Take of it takes ' + escAttr(replacedBy(g).join(', ')) + ' off air.' : 'They stay on air together, one over the other.')
           : escAttr(g.name) + ' airs on layer ' + g.layer) +
         '">L' + g.layer + '</span> · '
       : '';
