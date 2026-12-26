@@ -35,6 +35,7 @@ export const FIELD_TABLE_PAGE_CSS = `
   .flist { padding:0; }
   .field:has(> .flist) { grid-column:1 / -1; }
   .flist td:last-child { width:26px; white-space:nowrap; }
+  .flist td input[type="text"] { min-width:0; }
   .flist td button, .flist th button { font:inherit; color:var(--dim); background:none; border:0; padding:4px 6px; cursor:pointer; }
   .flist th button { padding:0; }
   .flist td button:disabled { opacity:.35; cursor:default; }
@@ -248,9 +249,16 @@ function listTable(of) {
     while (body.children.length > Math.max(rows.length, typedIn)) body.removeChild(body.lastChild);
     while (rows.length < body.children.length) rows.push(rows[filled]);
     while (body.children.length < rows.length) addRow(body.children.length);
+    // A box is as wide as its column's longest value, so a league table of ten columns can be seen.
+    var wide = columns.map(function (_, col) {
+      return rows.reduce(function (most, cells) { return Math.min(28, Math.max(most, cells[col].length)); }, 3);
+    });
     rows.forEach(function (cells, row) {
       var boxes = body.children[row].querySelectorAll('input');
-      cells.forEach(function (cell, col) { if (boxes[col].value !== cell) boxes[col].value = cell; });
+      cells.forEach(function (cell, col) {
+        if (boxes[col].value !== cell) boxes[col].value = cell;
+        boxes[col].style.width = 'calc(' + wide[col] + 'ch + 22px)';
+      });
       var end = body.children[row].lastChild;
       end.style.visibility = row < filled ? '' : 'hidden';
       end.children[0].disabled = row === 0;

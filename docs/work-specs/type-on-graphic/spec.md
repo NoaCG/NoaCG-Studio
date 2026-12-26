@@ -53,7 +53,7 @@ reads it:
 - A list that arrives in another order (a fill, a sample, another device) is taken as set by hand: the
   checkbox stands empty and one press orders it.
 - The checkbox is kept in this browser, for all its tabs. An operator on another device sees it only by
-  the order: while the rows still stand in the rule's order, an edit there orders them (#4524).
+  the order: while the rows still stand in the rule's order, an edit there orders them (#4568).
 - A list filled from a sheet or another system comes in the order the source gives; the checkbox is not
   shown there. A row past what the graphic draws leaves the picture and stays in the boxes below it.
 - The list is one value, so of two people changing one table the last Update stands, as today.

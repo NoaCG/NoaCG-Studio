@@ -524,6 +524,22 @@ test('the exported panel: a ranking orders itself, and with Live on goes out whe
   const names = await race.locator('tbody tr td:nth-child(2) input').evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value));
   expect([...names].sort()).toEqual(['', 'Eve', 'Gus', 'Hal', 'Ida']);
 
+  // Edited while it stands in another order, a list is not ordered by an edit that brings it in line, nor
+  // when Clear all of another table draws it anew: only the checkbox does.
+  await panel.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('noacg-log-' + (window as unknown as { GRAPHICS: { channel: string }[] }).GRAPHICS[0].channel, JSON.stringify({ v: 1, seq: 0, sent: [], state: null, data: { f1: 'Ann | 1 | 3\nBo | 2 | 6' } }));
+  });
+  await panel.reload();
+  await expect(auto).not.toBeChecked();
+  await box('Won, row 1').fill('5');
+  await race.getByTestId('field-table-clear').click();
+  await expect(auto).not.toBeChecked();
+  await box('Won, row 2').fill('9');
+  await expect(box('Team, row 1')).toHaveValue('Ann');
+  await auto.click();
+  await expect(box('Team, row 1')).toHaveValue('Bo');
+
   // A list without a rule sorts and moves too, and has no checkbox.
   const songs = panel.locator('.field[data-key="f3"]');
   await expect(songs.getByTestId('list-order')).toHaveCount(0);
