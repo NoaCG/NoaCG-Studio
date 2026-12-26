@@ -127,15 +127,21 @@ test('a word typed as the page closes is kept while another tab is still reading
   await letGo();
   await expect(cell).toHaveValue('Halftime');
 
-  // A closed tab: the tab that stays open takes it in, and a page opened later finds it stored.
+  // A closed tab, in a library stored one record at a time: each tab that stays open takes it in,
+  // and a page opened later finds it stored.
   await settleDurableWrites(data);
+  const third = await page.context().newPage();
+  await third.goto('/app#/home');
+  await awaitDurableReady(third);
+  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())).toBe(true);
+  await expect.poll(() => data.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).libraryStoredByRecord())).toBe(true);
   await hold();
   await cell.fill('Full time');
   await data.close();
   await letGo();
   await expect.poll(() => stored(page)).toContain('Full time');
-  await settleDurableWrites(page);
-  expect(await page.evaluate(() => localStorage.getItem('spx-gfx-closing-saves')), 'the note goes once its word is stored').toBeNull();
+  await expect.poll(() => stored(third)).toContain('Full time');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('spx-gfx-closing-saves')), 'the note goes once its word is stored').toBeNull();
   await page.reload();
   expect(await stored(page)).toContain('Full time');
 });

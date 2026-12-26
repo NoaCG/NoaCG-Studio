@@ -40,6 +40,23 @@ test('a member that was removed is removed, and what did not change is not copie
   assert.ok(!kept.get(N).includes('PICTURE'));
 });
 
+test('a member changed and changed back is put right on the state in between', () => {
+  const back = show('', 3);
+  keepClosing(N, K, [[v1], [v2]], [back]);
+  assert.deepEqual(withClosing(N, K, [v2]), [back]);
+  assert.deepEqual(withClosing(N, K, [v1]), [back]);
+});
+
+test('a record made and then edited before either landed is noted from where it was made', () => {
+  keepClosing(N, K, [[], [v1]], [v3]);
+  assert.deepEqual(withClosing(N, K, [v1]), [v3]);
+});
+
+test('a note too large to leave room for the others is not made', () => {
+  keepClosing(N, K, [[v1]], [show('x'.repeat(600_000), 2)]);
+  assert.equal(kept.size, 0);
+});
+
 test('nothing changed, nothing stored; a new record is not noted', () => {
   keepClosing(N, K, [[v1]], [v1]);
   keepClosing(N, K, [[]], [v1]);

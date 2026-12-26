@@ -4,12 +4,12 @@
 // A write cannot start while an earlier transaction is unfinished, in this tab or in another one
 // that is reading the save before, and the browser drops a write that has not started when its page
 // goes. localStorage is written at once. The next page to start takes the note in, or another tab
-// that is open (model/durableStore.ts `takeClosing`).
+// that is open, inside the transaction that stores it (model/durableStore.ts `takeClosing`).
 //
 // A NOTE CHANGES ONLY A RECORD THAT STILL SAYS WHAT THE EDIT WAS MADE ON. `was` holds the digest of
 // each text the record may have had under the edit. A record that says anything else already has the
 // edit, or somebody has changed it since: it is left alone. Only the members that changed are
-// kept, so a production's pictures are not copied into the few megabytes localStorage has.
+// kept, and a note too large for the few megabytes localStorage has is not made.
 
 import { sameStored } from './heldRecords.ts';
 import { digest } from './recordStore.ts';
@@ -17,6 +17,8 @@ import { digest } from './recordStore.ts';
 export const CLOSING_SAVES_KEY = 'spx-gfx-closing-saves';
 /** The stored format. A note of another version is never read or written over here. */
 const VERSION = 1;
+/** Other notes of a closing page, a typed cue's (./owedCueEdit.ts) among them, need room too. */
+const MOST_CHARACTERS = 500_000;
 
 type Rec = { id?: unknown } & Record<string, unknown>;
 /** `set`: the members that changed. `order`: every member's name, as the edited record has them. */
@@ -50,14 +52,15 @@ export function keepClosing(name: string, key: string, bases: readonly (readonly
     const byId = bases.map((base) => new Map((base as Rec[]).map((record) => [record.id, record])));
     const changes: Record<string, Change> = { ...lists[key] };
     for (const record of now as Rec[]) {
-      const from = byId[0].get(record.id);
-      if (typeof record.id !== 'string' || !from || sameStored(record, from)) continue;
-      const set: Record<string, unknown> = {};
-      for (const [member, value] of Object.entries(record)) if (!sameStored(value, from[member])) set[member] = value;
-      const was = byId.flatMap((base) => { const before = base.get(record.id); return before ? [digestOf(before)] : []; });
-      changes[record.id] = { was: [...new Set(was)], set, order: Object.keys(record) };
+      const from = byId.map((base) => base.get(record.id)).filter((before): before is Rec => before !== undefined && !sameStored(record, before));
+      if (typeof record.id !== 'string' || !from.length) continue;
+      // Compared with every state it may be put on: a member changed and changed back differs from one of them.
+      const set = Object.fromEntries(Object.entries(record).filter(([member, value]) => from.some((before) => !sameStored(value, before[member]))));
+      changes[record.id] = { was: [...new Set(from.map(digestOf))], set, order: Object.keys(record) };
     }
-    if (Object.keys(changes).length) localStorage.setItem(name, JSON.stringify({ v: VERSION, lists: { ...lists, [key]: changes } }));
+    if (!Object.keys(changes).length) return;
+    const note = JSON.stringify({ v: VERSION, lists: { ...lists, [key]: changes } });
+    if (note.length <= MOST_CHARACTERS) localStorage.setItem(name, note);
   } catch {
     // No storage, or full: the database's own write is all there is, as before.
   }

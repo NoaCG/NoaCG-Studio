@@ -535,8 +535,8 @@ function idbReadRecord(target: IDBDatabase, key: string): Promise<unknown> {
 /** True from `pagehide` until the page is shown again (a back-forward cache restore). Registered
  *  as the module loads, so it is set before any component's own `pagehide` save runs. */
 let pageClosing = false;
-/** What a list held before each of its writes that has not landed yet, the oldest first. */
-const unlanded = new Map<RecordKey, { before: DurableValue | null; account: string | null }[]>();
+/** A list's own writes that have not landed yet, the oldest first. */
+const unlanded = new Map<RecordKey, { before: DurableValue | null; value: DurableValue | null; account: string | null }[]>();
 /** The lists saved as text since `pagehide`. */
 const savedClosing = new Set<RecordKey>();
 if (typeof window !== 'undefined') {
@@ -659,28 +659,46 @@ export function hydrateDurableStore(): Promise<void> {
   return hydration;
 }
 
-/** Note this page's writes of `key` that have not landed, in case they never do (./closingSaves.ts). */
+/** Note this page's writes of `key` that have not landed, in case they never do (./closingSaves.ts).
+ *  Their own value, not the mirror's: that one may hold a cue save which has its own note and proof. */
 function noteClosing(key: RecordKey): void {
-  const now = mirror.get(key), writes = (unlanded.get(key) ?? []).filter((write) => write.account === namespace);
-  if (now === undefined || !writes.length) return;
+  const writes = (unlanded.get(key) ?? []).filter((write) => write.account === namespace);
+  if (!writes.length) return;
+  const records = (value: DurableValue | null) => (value === null ? null : heldRecordsOf(key, value)) ?? [];
   try {
-    const bases = writes.map(({ before }) => (before === null ? null : heldRecordsOf(key, before)) ?? []);
-    keepClosing(accountKey(CLOSING_SAVES_KEY, namespace), key, bases, heldRecordsOf(key, now) ?? []);
+    keepClosing(accountKey(CLOSING_SAVES_KEY, namespace), key, writes.map(({ before }) => records(before)), records(writes[writes.length - 1].value));
   } catch { /* A list that does not read has nothing to note. */ }
 }
 
-/** Take in what a page that went away noted of `key`, where the record still says what it was
- *  edited from. The note goes once that is stored. */
-function takeClosing(key: RecordKey): void {
-  const name = accountKey(CLOSING_SAVES_KEY, namespace), note = closingNote(name, key), held = mirror.get(key) ?? null;
-  if (note === null) return;
-  let next: unknown[] | null;
-  try { next = held === null ? null : withClosing(name, key, heldRecordsOf(key, held) ?? []); } catch { return; }
-  if (!next) { forgetClosing(name, key, note); return; }
-  const value = fitted(key, JSON.stringify(next), held);
-  mirror.set(key, value);
-  queueWrite(key, value, held);
-  void lastDurableWrite(key)?.settled.then((error) => { if (error === null) forgetClosing(name, key, note); });
+/** Take in what a page that went away noted, comparing and storing in one transaction, and forget the
+ *  note once a transaction finds nothing in it to store. A list that is one text may be put back by
+ *  this tab's own save in between, so it looks again after it has stored something. */
+async function takeClosing(): Promise<void> {
+  const target = db, account = namespace, name = accountKey(CLOSING_SAVES_KEY, account);
+  if (!target) return;
+  for (const key of closingLists(name)) {
+    if (!isRecordKey(key)) continue;
+    const storedKey = accountKey(key, account);
+    try {
+      for (let look = 0, more = true; more && look < 5; look++) {
+        const note = closingNote(name, key);
+        more = await inTransaction(target, 'readwrite', (store) => new Promise<boolean>((resolve, reject) => {
+          readList(store, key, storedKey, null, (read) => {
+            try {
+              const next = read.value === null ? null : withClosing(name, key, typeof read.value === 'string' ? JSON.parse(read.value) as unknown[] : read.value.records);
+              if (next) putList(store, key, storedKey, read, new HeldList(next));
+              resolve(next !== null);
+            } catch (e) { reject(e as Error); }
+          }, () => reject(new Error(UNREADABLE_MESSAGE)));
+        }));
+        if (!more) forgetClosing(name, key, note);
+        if (namespace !== account) return;
+        if (more) announceWrite(key);
+        // The page that closed could not say whether its save landed, so this tab reads either way.
+        if (more || look === 0) await adoptWrite(key, false, true);
+      }
+    } catch { /* The note stays, and the next start tries again. */ }
+  }
 }
 
 async function runHydration(): Promise<void> {
@@ -728,7 +746,8 @@ async function runHydration(): Promise<void> {
     // Only on the IndexedDB path: the degraded fallback is localStorage, where the browser's own
     // `storage` event already tells the other tabs, and where there is no mirror to invalidate.
     startCrossTabInvalidation();
-    for (const key of closingLists(physical(CLOSING_SAVES_KEY))) if (isRecordKey(key)) takeClosing(key);
+    // Not waited for: another tab's transaction could hold it, and the start with it.
+    void takeClosing();
   } catch {
     try {
       opened.close();
@@ -939,7 +958,7 @@ function queueWrite(key: string, value: DurableValue | null, previous: DurableVa
   const seq = writeSeq;
   const account = namespace, storedKey = accountKey(key, account);
   latestWrite.set(key, seq);
-  const landed = isRecordKey(key) ? unlandedWrite(key, previous, account) : () => {};
+  const landed = isRecordKey(key) ? unlandedWrite(key, previous, value, account) : () => {};
   if (isRecordKey(key) && value instanceof HeldList) {
     const base = asList(previous);
     const settled = writeRecords(target, key, storedKey, base, value, account)
@@ -980,9 +999,9 @@ function queueWrite(key: string, value: DurableValue | null, previous: DurableVa
   trackWrite({ sequence: seq, key, value, account, settled });
 }
 
-/** Count a write of `key` as under way, from `before`; answers what ends that. */
-function unlandedWrite(key: RecordKey, before: DurableValue | null, account: string | null): () => void {
-  const write = { before, account }, writes = unlanded.get(key) ?? [];
+/** Count a write of `key` as under way, from `before` to `value`; answers what ends that. */
+function unlandedWrite(key: RecordKey, before: DurableValue | null, value: DurableValue | null, account: string | null): () => void {
+  const write = { before, value, account }, writes = unlanded.get(key) ?? [];
   unlanded.set(key, [...writes, write]);
   if (pageClosing) noteClosing(key);
   return () => {
@@ -1548,19 +1567,9 @@ export function changeTeamOnly(event: Event): boolean {
 
 function startCrossTabInvalidation(): void {
   if (channel || typeof BroadcastChannel === 'undefined') return;
-  // Another tab closed as it saved. It cannot say whether that landed, so read, then look at its note.
+  // Another tab closed as it saved.
   window.addEventListener('storage', (event) => {
-    if (event.key !== physical(CLOSING_SAVES_KEY) || event.newValue === null) return;
-    const account = namespace;
-    for (const key of closingLists(event.key)) {
-      if (!isRecordKey(key)) continue;
-      void flushDurableStore().then(() => adoptWrite(key, false)).then(() => {
-        if (namespace !== account || pageClosing || unsettledWrites(key).length) return;
-        const before = mirror.get(key);
-        takeClosing(key);
-        if (mirror.get(key) !== before) window.dispatchEvent(new CustomEvent('spx-data-changed'));
-      });
-    }
+    if (event.key === physical(CLOSING_SAVES_KEY) && event.newValue !== null) void takeClosing();
   });
   channel = new BroadcastChannel(CHANNEL_NAME);
   channel.onmessage = (event: MessageEvent<{ key?: unknown; synced?: unknown; byRecord?: unknown; wrote?: TabWrites }>) => {
