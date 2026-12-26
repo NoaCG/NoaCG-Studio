@@ -427,18 +427,31 @@ test('a production whose publishing page was closed before its save opens as pub
       return JSON.stringify((data as { body: unknown } | null)?.body ?? null);
     }, showId);
   await expect.poll(() => saved(page), { timeout: 30_000 }).toContain('typed before Publish');
+  // No save of the production goes out from here on.
+  await page.route(/\/rest\/v1\/(documents|rpc\/documents_show_patch)/, (route) => (route.request().method() === 'GET' ? route.continue() : route.abort()));
   await publishProduction(page);
   const live = await page.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
     const { hostedSlug, outputSlug, joinSlug, presenterSlug } = loadShows().find((s) => s.id === id)!;
     return { hostedSlug, outputSlug, joinSlug, presenterSlug };
   }, showId);
-  await page.context().setOffline(true);
-  expect(await page.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).getSyncState().phase), 'closed with its save still owed').not.toBe('synced');
+  expect(await saved(page), 'closed before its save').not.toContain(live.hostedSlug);
   await page.close();
 
-  const second = await openSecondProductionPage(page, showId, { started: false });
+  // The answer is held back until a cue has been rehearsed here: what a Take put up while the page
+  // still read "Not published" leaves PROGRAM, for nothing of it is on air.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  const second = await openSecondProductionPage(page, showId, {
+    started: false,
+    prepare: (tab) => tab.route(/\/rest\/v1\/control_shows\?select=slug.*published_rev/, async (route) => { await held; await route.continue(); }),
+  });
+  await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
+  await second.getByTestId('verb-take').click();
+  await expect(second.locator('.pd-cue.up-here')).toHaveCount(1);
+  answer();
   await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  await expect(second.locator('.pd-cue.up-here, .pd-cue.on-air')).toHaveCount(0);
   const adopted = await second.evaluate(async (id) => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
     const { recordChangedSincePublish } = await __noacgImport('/src/model/publishedRecord.ts');
@@ -451,8 +464,10 @@ test('a production whose publishing page was closed before its save opens as pub
 
   // Published nowhere any more, it is not taken up again.
   await unpublishForCleanup(second);
+  const asked = second.waitForResponse(/\/rest\/v1\/control_shows\?select=slug.*published_rev/);
   await second.reload();
-  await expect(second.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+  await (await asked).finished();
+  await expect(second.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
   await expect(second.getByTestId('production-publish')).toBeVisible();
   await second.close();
 });

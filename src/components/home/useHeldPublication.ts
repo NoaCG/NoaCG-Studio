@@ -5,8 +5,8 @@
 // was a rehearsal, and nothing on that page could take the output's graphics off. So a page that
 // opens such a record asks the server once, and writes the addresses it holds, as the publish did.
 //
-// The record is brought up to its newest save first, so this never writes over one still on its way,
-// and it may bring the addresses itself. Where the record is not the revision that was published, or
+// The record is brought up to its newest save first, which may bring the addresses itself, and nothing
+// is written while a newer save is known to be on the server and could not be read. Where the record is not the revision that was published, or
 // that cannot be told, it reads as changed since: a publish is offered, never assumed done.
 
 import { useEffect, useRef, type MutableRefObject } from 'react';
@@ -30,21 +30,22 @@ export function useHeldPublication(show: Show | null, io: {
 }): void {
   const { canWrite, publishing, found } = io;
   const asked = useRef<string | null>(null);
-  const busy = useRef(publishing);
-  busy.current = publishing;
   const id = show && !show.hostedSlug && !practised ? show.id : null;
   useEffect(() => {
-    if (!id || !canWrite || asked.current === id) return;
+    if (!id || !canWrite || publishing || asked.current === id) return;
     asked.current = id;
     let alive = true;
-    let finished = false;
+    let answered = false;
     /** The record as it is now, while it still needs the answer. */
     const owed = () => {
       const now = loadShows().find((s) => s.id === id);
-      return alive && !busy.current && now && !now.hostedSlug ? now : null;
+      return alive && now && !now.hostedSlug ? now : null;
     };
     void (async () => {
-      if (!(await heldPublication(id))) return;
+      if (!(await heldPublication(id))) {
+        answered = true;
+        return;
+      }
       let record = owed();
       if (!record) return;
       let saved = await confirmedRevision(record).catch(() => null);
@@ -53,17 +54,19 @@ export function useHeldPublication(show: Show | null, io: {
         record = owed();
         if (!record) return;
         saved = await confirmedRevision(record).catch(() => null);
+        if (saved && 'wait' in saved && saved.wait === 'server') return;
       }
       // Read again, last: it may have been stopped or published again meanwhile.
       const held = await heldPublication(id);
       const now = owed();
       if (!held || !now) return;
       const same = !!saved && 'rev' in saved && saved.rev === held.rev && now.updatedAt === record.updatedAt;
+      answered = true;
       found.current(recordPublication(id, { ...held, record: same ? publishedRecordDigest(now) : NOT_THE_PUBLISHED_ONE }));
-    })().catch(() => undefined).finally(() => { finished = true; });
+    })().catch(() => undefined);
     return () => {
       alive = false;
-      if (!finished && asked.current === id) asked.current = null;
+      if (!answered && asked.current === id) asked.current = null;
     };
-  }, [id, canWrite, found]);
+  }, [id, canWrite, publishing, found]);
 }

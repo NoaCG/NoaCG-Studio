@@ -495,6 +495,10 @@ function alignNames(base: Show, ours: Show, theirs: Show, given: readonly string
   };
 }
 
+/** Fields the publish path writes as bookkeeping: both sides publishing, or one page taking up what
+ *  another published, is no edit lost. */
+const PUBLISH_BOOKKEEPING = new Set(['publishedAt', 'publishedRecord', 'outputOpenedAt', 'hostedSlug', 'outputSlug', 'joinSlug', 'presenterSlug']);
+
 /**
  * Merge a refused local document onto the one a teammate saved. `at` becomes the result's
  * `updatedAt`, so the merged record reads as the newest edit it is.
@@ -570,7 +574,7 @@ export function mergeTeamShow(
       else if (items.lost.length > 0 || items.reordered) lost.push(FIELD_LABEL[key] ?? key);
       continue;
     }
-    lost.push(FIELD_LABEL[key] ?? key); // Theirs stands; `doc` already holds it.
+    if (!PUBLISH_BOOKKEEPING.has(key)) lost.push(FIELD_LABEL[key] ?? key); // Theirs stands; `doc` already holds it.
   }
   keepCueExceptions(doc, b, o);
   // Whichever side the cues and the folders came from, and however they merged, each folder's cues
