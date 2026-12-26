@@ -46,7 +46,9 @@ reads it:
 - Counted columns move by what changed: a win adds three points to what stands there, so points taken
   from a team stay taken and points typed by hand stay typed.
 - Rows equal in every key keep the order they stand in. An empty value or a word such as DNF goes last.
-  Headings ("# Group A") and empty lines part the list, and each part has its own order.
+  Headings ("# Group A") part the list, and each part has its own order.
+- A list that arrives in another order (a fill, a sample, another device) is taken as set by hand: the
+  checkbox stands empty and one press orders it.
 - A list filled from a sheet or another system comes in the order the source gives; the checkbox is not
   shown there. A row past what the graphic draws leaves the picture and stays in the boxes below it.
 - The list is one value, so of two people changing one table the last Update stands, as today.

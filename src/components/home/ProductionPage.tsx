@@ -168,6 +168,8 @@ import { connectedSince, createTypedFollow, holdTabAlone, openTabPage, restoreSe
 import { createPublishedSchemas } from '../../control/publishedSchemas';
 import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourceIdOf, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay, type SampleField } from '../../control/unreadFields';
+import { orderRuleOf } from '../../control/listOrder';
+import { listColumns } from '../../control/listTable';
 import { pageLocal, pageName, pageSession, practised } from '../../model/practicePage';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -6457,6 +6459,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                   ? fieldGroups.flatMap((g) => g.keys).map((key) => ({
                       descriptor: descriptorByKey.get(key)!,
                       source: !!boundFields(poolGraphic.name)[key] || !!candidateOf(editingCue)?.fields.has(key),
+                      order: orderRuleOf(poolGraphic.template.html, key, listColumns(descriptorByKey.get(key)!) ?? []),
                     }))
                   : []
               }

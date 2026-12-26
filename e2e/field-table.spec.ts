@@ -1,5 +1,5 @@
 // covers: src/control/{fieldTable,fieldTablePageJs,listTable,listOrder,controlPanelHtml,productionControllerHtml}.ts
-// covers: src/components/fields/{FieldTable,ListTable}.tsx, src/components/home/CueEditor.tsx
+// covers: src/components/fields/{FieldControl,FieldTable,ListTable}.tsx, src/components/home/CueEditor.tsx
 // focus
 //
 // THE TABLE OF BOXES and its Clear all, on the three operator surfaces. The one promise that must
@@ -257,6 +257,61 @@ test('the cue editor: a ranking orders itself, holds still while a row is typed,
   await list.getByRole('button', { name: 'Team', exact: true }).click();
   await expect(box('Team, row 1')).toHaveValue('Ann');
   await expect(auto).not.toBeChecked();
+  await auto.check(); // Bo 5 15, Cy 4 12, Ann 3 9
+
+  const teams = () => list.locator('tbody tr td:first-child input').evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value));
+  // A button of another row, pressed while a row is filled in, is that row's.
+  await box('Won, row 3').fill('9');
+  await list.getByLabel('Remove row 1').click();
+  await expect.poll(teams).toEqual(['Ann', 'Cy', '']);
+  // By key too: from Ann's first box back to the row above, whose place Ann then takes.
+  await box('Won, row 2').fill('20');
+  await box('Won, row 2').press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await expect.poll(teams).toEqual(['Cy', '']);
+
+  // Points typed by hand are what was typed, also on the way there.
+  await box('Won, row 1').fill('1');
+  await box('Points, row 1').press('Control+a');
+  await page.keyboard.type('3');
+  await expect(box('Points, row 1')).toHaveValue('3');
+  await page.keyboard.press('Backspace');
+  await expect(box('Points, row 1')).toHaveValue('');
+  await page.keyboard.type('5');
+  await expect(box('Points, row 1')).toHaveValue('5');
+
+  // Wins pasted down the column count for every team they land on.
+  await box('Team, row 2').fill('Di');
+  await box('Won, row 1').evaluate((cell) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', '2\n7\n');
+    cell.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(box('Points, row 2')).toHaveValue('21');
+  await list.getByLabel('Remove row 2').click();
+  await expect.poll(teams).toEqual(['Cy', '']);
+});
+
+test('the cue editor: an emptied number stays empty, and airs empty with Update', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Forecast' });
+  await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { template } = useTemplateStore.getState();
+    const fields = template.fields.map((f) => (f.field === 'f0' ? { ...f, ftype: 'number' as const, title: 'Score', value: '71' } : f));
+    useTemplateStore.setState({ template: { ...template, fields } });
+  });
+  await openProductionWithCurrent(page, 'Score Night');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="House Forecast"]').locator('body');
+  await expect(air).toContainText('71');
+  const score = page.getByTestId('cue-field-f0');
+  await score.fill('');
+  await score.press('Tab');
+  await expect(score).toHaveValue('');
+  await page.getByTestId('verb-update').click();
+  await expect(air).not.toContainText('71');
 });
 
 test('the exported controller: Clear all stages, another page’s send does not refill it, and Update airs it', async ({ page, context }) => {

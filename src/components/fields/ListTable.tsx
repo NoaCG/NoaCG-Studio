@@ -6,15 +6,18 @@
 // same list. The table itself holds still while a row is filled in, and moves the row when its
 // operator leaves it.
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { listEdits } from '../../control/listTable';
+import { pageLocal } from '../../model/practicePage';
 import { counted, movedRow, ordered, orderOf, sortedBy, type OrderRule } from '../../control/listOrder';
 
-/** The row being filled in: the list as typed, and what the row held before. */
+/** While a row is filled in: the list as typed, and what it held before. */
 interface Held {
   row: number;
   was: string;
   typed: string;
+  /** The cells typed or pasted in, as "row-column": no counting changes them. */
+  cells: ReadonlySet<string>;
   /** What was handed on for it. Any other value coming back is someone else's, and is shown. */
   sent: string;
 }
@@ -23,19 +26,26 @@ interface Held {
 const FIXED = 'noacg-fixed-order:';
 const isFixed = (key: string) => {
   try {
-    return localStorage.getItem(FIXED + key) !== null;
+    return pageLocal().getItem(FIXED + key) !== null;
   } catch {
     return false;
   }
 };
 const setFixed = (key: string, fixed: boolean) => {
   try {
-    if (fixed) localStorage.setItem(FIXED + key, '1');
-    else localStorage.removeItem(FIXED + key);
+    if (fixed) pageLocal().setItem(FIXED + key, '1');
+    else pageLocal().removeItem(FIXED + key);
   } catch {
     // A browser that stores nothing still orders; it forgets the choice on a reload.
   }
 };
+
+/** Rows emptied at the end are gone, as `listEdits` leaves them. */
+const trimmed = (value: string) => value.replace(/\n[|\s]*$/, '');
+
+/** What a press on a button of a row does with the focus: a mouse leaves it nowhere, so that no letter
+ *  lands on the row that took this one's place, and a key goes with the row. */
+const byKey = (e: { detail: number }) => e.detail === 0;
 
 export function ListTable({ label, columns, value, onChange, testId, order, orderKey = '' }: {
   label: string;
@@ -47,41 +57,47 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
   order?: OrderRule | null;
   orderKey?: string;
 }) {
-  const edits = listEdits(columns.length);
+  const edits = useMemo(() => listEdits(columns.length), [columns.length]);
   const table = useRef<HTMLDivElement>(null);
   const [kept, setHeld] = useState<Held | null>(null);
   const held = kept?.sent === value ? kept : null;
   // A list that stands in another order was put so by hand, here or on another device.
   const [fixed, setFixedHere] = useState(() => isFixed(orderKey));
-  const auto = !!order && !fixed && ordered(value, columns, order) === value;
-  const [sorted, setSorted] = useState<{ column: number; top: 'high' | 'low'; before: string; after: string } | null>(null);
-  const [goTo, setGoTo] = useState<{ row: number; col: number } | null>(null);
+  // Edited while it stood so: it does not begin to order itself when a value happens to bring it in line.
+  const [asIs, setAsIs] = useState(false);
+  const auto = !!order && !fixed && !asIs && ordered(value, columns, order) === value;
+  const [sorted, setSorted] = useState<{ column: number; top: 'high' | 'low'; before: string; after: string; fixed: boolean } | null>(null);
+  const [goTo, setGoTo] = useState<{ row: number; cell: string } | null>(null);
   // The row being typed in stays, when it and those above it are empty for a moment.
   const [typedIn, setTypedIn] = useState(-1);
 
-  /** The list as typed, with the row's counted columns worked out. */
-  const shown = (now: Pick<Held, 'row' | 'was' | 'typed'>) => {
+  /** The list as typed, with the counted columns worked out. */
+  const shown = (now: Pick<Held, 'was' | 'typed' | 'cells'>) => {
     if (!order) return now.typed;
-    const lines = now.typed.split('\n');
-    if (lines[now.row]) lines[now.row] = counted(now.was, lines[now.row], columns, order);
-    return lines.join('\n');
+    const was = now.was.split('\n');
+    return now.typed.split('\n').map((line, row) => counted(was[row] ?? '', line, columns, order, (col) => now.cells.has(`${row}-${col}`))).join('\n');
   };
   const drawnValue = held ? shown(held) : value;
   const rows = edits.rows(drawnValue);
   const drawn = [...rows];
   while (drawn.length <= Math.max(rows.length, typedIn)) drawn.push(columns.map(() => ''));
 
-  /** `edit` gives the new text of the list as typed so far. */
-  const type = (row: number, edit: (typed: string) => string) => {
-    if (!order) return onChange(edit(value));
-    // An order set elsewhere stays fixed, also when a value typed here happens to bring it in line.
-    if (!auto && !fixed) fix(true);
-    const now = held?.row === row ? held : { row, was: drawnValue.split('\n')[row] ?? '', typed: drawnValue };
+  const mine = useRef(value);
+  const send = (next: string) => {
+    mine.current = next;
+    onChange(next);
+  };
+  /** `edit` gives the new text of the list as typed so far, `into` the cells it writes. */
+  const type = (row: number, into: string[], edit: (typed: string) => string) => {
+    if (!order) return send(edit(value));
+    if (!auto) setAsIs(true);
+    const now = held?.row === row ? held : { was: drawnValue, typed: drawnValue, cells: [] };
     const typed = edit(now.typed);
-    const next = shown({ ...now, typed });
-    const sent = auto ? ordered(next, columns, order) : next;
-    setHeld({ row, was: now.was, typed, sent });
-    onChange(sent);
+    const cells = new Set([...now.cells, ...into]);
+    const next = shown({ was: now.was, typed, cells });
+    const sent = auto ? trimmed(ordered(next, columns, order)) : next;
+    setHeld({ row, was: now.was, typed, cells, sent });
+    send(sent);
   };
   const fix = (now: boolean) => {
     setFixed(orderKey, now);
@@ -90,25 +106,41 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
   /** An edit of the whole list; one that sets an order by hand fixes it. */
   const change = (next: string, byHand = false) => {
     setHeld(null);
-    if (order && (byHand || !auto)) fix(true);
-    onChange(order && auto && !byHand ? ordered(next, columns, order) : next);
+    if (order && byHand) fix(true);
+    else if (!auto) setAsIs(true);
+    send(trimmed(order && auto && !byHand ? ordered(next, columns, order) : next));
   };
+  const move = (row: number, step: -1 | 1, key: boolean) => {
+    change(movedRow(drawnValue, row, step, columns, order), true);
+    const to = row + step;
+    if (key) setGoTo({ row: to, cell: to === 0 ? 'down' : to === rows.length - 1 ? 'up' : step < 0 ? 'up' : 'down' });
+    else drop();
+  };
+  const remove = (row: number, key: boolean) => {
+    change(edits.remove(drawnValue, row));
+    if (key) setGoTo({ row: Math.max(0, Math.min(row, rows.length - 2)), cell: 'remove' });
+    else drop();
+  };
+  const cellIn = (target: EventTarget | null) => (target instanceof HTMLElement && table.current?.contains(target) ? target.closest<HTMLElement>('[data-cell]') : null);
+  const drop = () => cellIn(document.activeElement)?.blur();
   const sort = (column: number) => {
     const again = sorted && sorted.column === column && sorted.after === drawnValue ? sorted : null;
     if (again?.top === 'low') {
+      // As it was: an order that was not fixed before the first press is not fixed by the last.
       setSorted(null);
-      return change(again.before, true);
+      change(again.before, true);
+      return fix(again.fixed);
     }
     const before = again?.before ?? drawnValue;
     const top = again ? 'low' : 'high';
     const after = sortedBy(before, columns, column, top);
-    setSorted({ column, top, before, after });
+    setSorted({ column, top, before, after, fixed: again ? again.fixed : fixed });
     change(after, true);
   };
 
   useLayoutEffect(() => {
     if (!goTo) return;
-    table.current?.querySelector<HTMLInputElement>(`[data-cell="${goTo.row}-${goTo.col}"]`)?.focus();
+    table.current?.querySelector<HTMLInputElement>(`[data-cell="${goTo.row}-${goTo.cell}"]`)?.focus();
     setGoTo(null);
   }, [goTo]);
   /** Leaves the row that was filled in: the rows take their order, and the box just entered goes with
@@ -116,11 +148,32 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
   const enter = (row: number, target: EventTarget) => {
     setTypedIn(row);
     if (!held || held.row === row) return;
-    const cell = target instanceof HTMLElement ? target.dataset.cell : undefined;
+    const cell = cellIn(target)?.dataset.cell;
     const to = order && auto ? orderOf(shown(held), columns, order).indexOf(row) : row;
     setHeld(null);
-    if (cell && to >= 0 && to !== row) setGoTo({ row: to, col: Number(cell.split('-')[1]) });
+    if (cell && to >= 0 && to !== row) setGoTo({ row: to, cell: cell.split('-')[1] });
   };
+  // A list that changed from outside (another operator, Undo, a fill): the box being typed in goes with
+  // its row, or is left, so no letter lands on the row that took its place.
+  const before = useRef(drawnValue);
+  useLayoutEffect(() => {
+    if (value !== mine.current) {
+      mine.current = value;
+      setAsIs(false);
+      const box = cellIn(document.activeElement);
+      const [row, cell] = box?.dataset.cell?.split('-') ?? [];
+      if (box) {
+        const name = (line: string | undefined) => (line ?? '').split('|')[0].trim();
+        const line = before.current.split('\n')[Number(row)] ?? '';
+        const lines = value.split('\n');
+        const same = lines.filter((other) => name(other) === name(line)).length === 1 ? lines.findIndex((other) => name(other) === name(line)) : lines.indexOf(line);
+        const to = line === '' ? edits.rows(value).length : same;
+        if (to < 0) box.blur();
+        else if (to !== Number(row)) setGoTo({ row: to, cell });
+      }
+    }
+    before.current = drawnValue;
+  }, [value, drawnValue, edits]);
   const leave = (inside: boolean) => {
     // Another window in front is not leaving: the same box has the focus again on the way back.
     if (inside || !document.hasFocus()) return;
@@ -158,23 +211,25 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
                     value={cell}
                     onChange={(e) => {
                       const text = e.target.value;
-                      type(row, (typed) => edits.set(typed, row, col, text));
+                      type(row, [`${row}-${col}`], (typed) => edits.set(typed, row, col, text));
                     }}
                     onPaste={(e) => {
                       const text = e.clipboardData.getData('text');
                       if (edits.paste(drawnValue, row, col, text) === null) return;
                       e.preventDefault();
-                      type(row, (typed) => edits.paste(typed, row, col, text) ?? typed);
+                      const into = text.trimEnd().split(/\r\n?|\n/).flatMap((line, i) => line.split(/[\t|]/).map((_, j) => `${row + i}-${col + j}`));
+                      type(row, into, (typed) => edits.paste(typed, row, col, text) ?? typed);
                     }}
                   />
                 </td>
               ))}
-              <td className="ctl-list-end">
+              {/* A press takes no focus from the box being typed in, so the rows stand still under it. */}
+              <td className="ctl-list-end" onMouseDown={(e) => e.preventDefault()}>
                 {row < rows.length && (
                   <>
-                    <button type="button" title="Move up" aria-label={`Move row ${row + 1} up`} disabled={row === 0} onClick={() => change(movedRow(drawnValue, row, -1), true)}>↑</button>
-                    <button type="button" title="Move down" aria-label={`Move row ${row + 1} down`} disabled={row === rows.length - 1} onClick={() => change(movedRow(drawnValue, row, 1), true)}>↓</button>
-                    <button type="button" title="Remove this row" aria-label={`Remove row ${row + 1}`} onClick={() => change(edits.remove(drawnValue, row))}>✕</button>
+                    <button type="button" title="Move up" aria-label={`Move row ${row + 1} up`} data-cell={`${row}-up`} disabled={row === 0} onClick={(e) => move(row, -1, byKey(e))}>↑</button>
+                    <button type="button" title="Move down" aria-label={`Move row ${row + 1} down`} data-cell={`${row}-down`} disabled={row === rows.length - 1} onClick={(e) => move(row, 1, byKey(e))}>↓</button>
+                    <button type="button" title="Remove this row" aria-label={`Remove row ${row + 1}`} data-cell={`${row}-remove`} onClick={(e) => remove(row, byKey(e))}>✕</button>
                   </>
                 )}
               </td>
@@ -191,8 +246,9 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
               data-testid={testId && `${testId}-order`}
               onChange={(e) => {
                 fix(!e.target.checked);
+                setAsIs(false);
                 setHeld(null);
-                if (e.target.checked) onChange(ordered(drawnValue, columns, order));
+                if (e.target.checked) send(trimmed(ordered(drawnValue, columns, order)));
               }}
             />
             Order by itself

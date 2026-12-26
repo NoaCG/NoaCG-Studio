@@ -1949,7 +1949,8 @@ export default function CueEditor({
           editDraft({ values: { [d.key]: String(v) } });
           if (was !== undefined && columns) clearedCues.cleared(editingCue.id, { [d.key]: was });
         }}
-        onEmpty={() => editDraft({ values: { [d.key]: '' } })}
+        // An empty clock field would set the clock on air, so it takes its old number back.
+        onEmpty={clocks.includes(d.key) ? undefined : () => editDraft({ values: { [d.key]: '' } })}
         order={columns && orderRuleOf(poolGraphic.template.html, d.key, columns)}
         orderKey={`${editingCue.id}:${d.key}`}
         overflow={overflowSet.has(d.key)}

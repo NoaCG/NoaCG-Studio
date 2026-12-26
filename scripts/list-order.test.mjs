@@ -83,7 +83,27 @@ test('a row moves one step and stops at the ends', () => {
 });
 
 test('values read as people write them', () => {
-  for (const [text, value] of [['1 204', 1204], ['2,5', 2.5], ['1,204', 1204], ['12,345,678', 12345678], ['1:02.3', 62.3], ['1:00:00', 3600], ['\u22123', -3], ['+5', 5], ['2-1', null], ['', null], ['12 pts', null]]) {
+  for (const [text, value] of [['1 204', 1204], ['2,5', 2.5], ['1,204', 1204], ['12,345,678', 12345678], ['1:02.3', 62.3], ['1:00:00', 3600], ['\u22123', -3], ['+5', 5], ['2-1', null], ['', null], ['12 pts', null], ['.612', 0.612], ['45 %', 45], ['1:02,345', 62.345]]) {
     assert.equal(valueOf(text), value, text);
   }
+});
+
+test('a comma among clocks is a decimal one', () => {
+  const columns = ['Name', 'Time'];
+  const laps = rule({ by: [{ column: 'Time', top: 'low' }] }, columns);
+  assert.deepEqual(names(ordered('A | 1:02,345\nB | 59,999\nC | 58,100', columns, laps)), ['C', 'B', 'A']);
+  assert.deepEqual(names(sortedBy('A | 1:02,345\nB | 59,999\nC | 58,100', columns, 1, 'low')), ['C', 'B', 'A']);
+});
+
+test('an emptied row goes last and parts nothing', () => {
+  assert.equal(ordered('A | 9\n\nC | 27', ['Name', 'Pts'], rule({ by: [{ column: 'Pts', top: 'high' }] }, ['Name', 'Pts'])), 'C | 27\nA | 9\n');
+});
+
+test('a counted cell that was typed in keeps what was typed, also what it held before', () => {
+  assert.equal(counted('Elm | 4 | 0 | 1 | 9 | 5 | 12', 'Elm | 5 | 0 | 1 | 9 | 5 | 12', LEAGUE, league, (col) => col === 6), 'Elm | 5 | 0 | 1 | 9 | 5 | 12');
+});
+
+test('places stay where they stand when a row is moved by hand', () => {
+  const columns = ['Pos', 'Name'];
+  assert.equal(movedRow('1 | A\n2 | B', 1, -1, columns, rule({ by: [{ column: 'Name', top: 'high' }], place: 'Pos' }, columns)), '1 | B\n2 | A');
 });
