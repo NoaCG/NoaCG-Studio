@@ -1,0 +1,17 @@
+.title { position: absolute; left: 100px; right: 100px; top: 44px; height: 170px; line-height: 170px; text-align: center; }
+#wires { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#wires path { fill: none; stroke-width: 14; stroke: #9db0a5; }
+.node { position: absolute; }
+.node .tag { position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: 4px; font-size: 38px; font-weight: 700; color: #4f6158; }
+.node.right .tag { text-align: right; }
+.node.final .tag { font-size: 56px; text-align: center; color: var(--ink); font-weight: 900; }
+.seat { display: flex; align-items: center; height: 82px; margin-bottom: 6px; background: var(--ink); color: var(--paper); font-size: 58px; }
+.final .seat { height: 128px; font-size: 94px; }
+.seat .chip { flex: none; width: 20px; height: 100%; margin-right: 18px; border-right: 6px solid var(--sky); box-sizing: content-box; }
+.final .seat .chip { width: 30px; }
+.seat .name { flex: 1 1 0; min-width: 0; }
+.seat .pts { flex: none; width: 74px; text-align: center; }
+.final .seat .pts { width: 104px; }
+.seat.lost { background: #aebfb5; color: #4f6158; }
+.seat.empty { background: #b9c8bf; }
+.node.now .seat { background: var(--paper); color: var(--ink); }

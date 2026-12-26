@@ -1,0 +1,9 @@
+.side { position: absolute; top: 0; width: 740px; height: 1080px; }
+.side.a { left: 100px; }
+.side.b { right: 100px; text-align: right; }
+.team { position: absolute; left: 0; right: 0; top: 200px; height: 130px; }
+.five { position: absolute; left: 0; right: 0; top: 350px; }
+.man { height: 128px; line-height: 128px; border-top: 6px solid currentColor; }
+.man b { display: block; font-weight: 900; }
+.round { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); min-width: 420px; max-width: 900px; padding: 24px 48px 20px; text-align: center; }
+.round .stage { display: block; font-size: 88px; }
