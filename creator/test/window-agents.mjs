@@ -182,10 +182,16 @@ async function stopAndUndo() {
 async function newest() {
   note('\n## A question in plain words');
   await say('asked in plain words', 'We need a graphic for our game night. Do not make anything yet. Ask me one short question about it in plain words in the chat, not with a question tool, and stop there.', { minutes: 5 });
+  note(`  the switch shows "${await window.locator('#steps [aria-checked="true"]').innerText()}", beside it: ${await window.innerText('#rules span')}`);
   note(`  above the picture or in its place: ${(await window.innerText('#state')) || 'nothing'}, the end of the chat: ${(await window.innerText('#talk')).trim().split('\n').at(-1)}`);
 
   note('\n## Many values, and a spreadsheet');
   await say('a bracket', 'A playoff bracket for our StarCraft II tournament, full screen. Eight players, best of five in the quarter-finals and semi-finals, best of seven in the final. Each player has a name and a race (Terran, Zerg, Protoss), and I want to put in the scores as the evening goes on. Quarter-finals: Serral (Zerg) against Classic (Protoss), Maru (Terran) against Reynor (Zerg), herO (Protoss) against Clem (Terran), Dark (Zerg) against ByuN (Terran). Nothing has been played yet.', { minutes: 30 });
+  // The first message had a question, so another one is one too many. What follows can still be tried.
+  if (!(await view()).graphics.length && (await last('done'))?.asks) {
+    note('- FAILED: it asked again instead of making the bracket.');
+    await say('a bracket after a second question', 'Choose yourself what you think is best, and make it now.', { minutes: 30 });
+  }
   const still = path.join(out, 'the saved picture.png');
   const drawn = (await view()).graphics[0]?.name;
   if (drawn) {
@@ -231,7 +237,11 @@ try {
     const there = async () => !(await view()).agents.find((one) => one.id === id).part;
     let gone = await there();
     for (let left = 150; left && !gone && !await window.locator('#agents button:has-text("Try again")').count(); left -= 1) { await wait(1); gone = await there(); }
-    note(`- "Get it" beside Claude Code: ${gone ? `ready after ${Math.round((Date.now() - pressed) / 1000)} s` : 'NOT READY'}. The row says: ${(await window.locator('#agents .row:has-text("Claude Code")').innerText()).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('the part for Claude Code')})`);
+    const row = async () => (await window.locator('#agents .row:has-text("Claude Code")').innerText()).replace(/\s*\n\s*/g, ' | ');
+    const atOnce = await row();
+    // Its program tells whether the person is signed in, and that takes a moment.
+    for (let left = 45; left && (await view()).agents.find((one) => one.id === id).asking; left -= 1) await wait(1);
+    note(`- "Get it" beside Claude Code: ${gone ? `ready after ${Math.round((Date.now() - pressed) / 1000)} s` : 'NOT READY'}. The row says at once: ${atOnce}, and after ${Math.round((Date.now() - pressed) / 1000)} s: ${await row()} (picture: ${await see('the part for Claude Code')})`);
   }
   if (await window.locator('#options[open]').count()) await window.keyboard.press('Escape');
   await act('agent', id);
