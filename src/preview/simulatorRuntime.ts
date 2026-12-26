@@ -66,6 +66,8 @@ export type SimWindow = Window & {
   ) => { groups: Record<string, string> };
   /** State machine: the current state pointers. */
   noacgMachineState?: () => { groups: Record<string, string> };
+  /** The emitted runtime's own clear of one element: it keeps what the design placed it with. */
+  noacgClear?: (element: Element) => void;
   /** State machine: the machine the interpreter is running (groups, for the branch lookup). */
   noacgMachine?: { groups: Array<{ id: string }> };
   /** State machine: the timeline a state plays when ENTERED. */
@@ -115,11 +117,16 @@ export function resetGraphicInline(w: SimWindow): void {
   if (!w.gsap) return;
   const root = w.document.body?.querySelector('div');
   if (!root) return;
-  // GSAP writes an SVG element's transform into its transform attribute, and clearing the element
-  // takes the attribute its markup placed it with. The emitted runtime notes that attribute while
-  // GSAP is not holding it and puts it back after its own reset (animRuntime.ts noacgClear); this
-  // is the same rule on the same note, so the two resets agree on one document.
+  // The emitted runtime's clear keeps the style attributes and SVG transforms the design placed its
+  // parts with (animRuntime.ts noacgClear), so the canvas and an output agree on one document.
+  // Code without it clears here: GSAP writes an SVG element's transform into its transform
+  // attribute, and clearing the element takes the attribute its markup placed it with, so that is
+  // noted while GSAP is not holding it and put back.
   for (const el of [root, ...root.querySelectorAll('*')]) {
+    if (typeof w.noacgClear === 'function') {
+      w.noacgClear(el);
+      continue;
+    }
     const noted = el as Element & { _gsap?: { uncache?: number }; __noacgDrawn?: string | null; style?: CSSStyleDeclaration };
     const svg = !!(el as Partial<SVGElement>).ownerSVGElement;
     const cache = noted._gsap;

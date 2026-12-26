@@ -9,7 +9,9 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { BridgeClient, SpxTemplate } from './bridgeClient.js';
 import { mustBeInside } from './folderGuard.js';
+import { UsageError } from './output.js';
 
 /** The generated half of a package - the files `noacg validate` may overwrite in a workspace. */
 const GENERATED = [/\.ograf\.json$/i, /^graphic\.mjs$/, /^FIELDS\.md$/, /^README\.md$/, /^GETTING-ON-AIR\.md$/, /^controlpanel\.html$/, /^thumbnail\.png$/];
@@ -100,6 +102,22 @@ export async function readPackageInput(input: string): Promise<{ bytes: Uint8Arr
   if (stat.isDirectory()) return { bytes: await zipDirectory(abs), fileName: `${path.basename(abs)}.zip`, isDirectory: true };
   if (!/\.zip$/i.test(abs)) throw new Error(`${input}: expected a package directory or a .zip file.`);
   return { bytes: new Uint8Array(await fs.readFile(abs)), fileName: path.basename(abs), isDirectory: false };
+}
+
+/** A pack file goes by its extension: every other package is a folder or a .zip. */
+export const isPackFile = (file: string): boolean => /\.json$/i.test(file);
+
+export const GRAPHIC_NEEDS_PACK = '--graphic picks one graphic of a .noacgpack.json; this is one graphic already.';
+
+/** The graphics of a pack file, or the one named `only`. */
+export async function packTemplates(input: string, only: string | undefined, bridge: BridgeClient): Promise<SpxTemplate[]> {
+  await mustBeInside(path.resolve(input));
+  const pack = await fs.readFile(input, 'utf8').catch(() => { throw new UsageError(`cannot read ${input}.`); });
+  const all = await bridge.packGraphics(pack);
+  if (only === undefined) return all;
+  const found = all.filter((t) => t.name === only);
+  if (found.length === 0) throw new UsageError(`${input} has no graphic "${only}". It has ${all.map((t) => `"${t.name}"`).join(', ')}.`);
+  return found;
 }
 
 /** The entries of a package zip, keyed by path with the top folder stripped. */

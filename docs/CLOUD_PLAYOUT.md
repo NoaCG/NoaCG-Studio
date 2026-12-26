@@ -390,10 +390,11 @@ The page:
   paints transparent while the frame stays visible to the compositor, so the replay runs at full
   frame rate and is over before air returns.
 - **When to come back is asked, not guessed.** Each document answers `motion` on its ordinary
-  state reply — the summed playhead of its animations — and the renderer waits for two asks in a
+  state reply — the summed playhead of its animations that have an end (endless motion, such as
+  a drifting background, is how a graphic looks at rest) — and the renderer waits for two asks in a
   row that come back ANSWERED with the same number (a document mid-replay answers nothing at
   all, and silence is not stillness). A floor of 1.2 s covers the fonts wait every entrance goes
-  through, and a 6 s ceiling covers a graphic that never stops moving (a ticker, a clock), which
+  through, and a 6 s ceiling covers a very long move with an end (a credits roll), which
   is the one case where a replay can still be seen finishing. `e2e/output-first-paint.spec.ts`
   pins all of it against the real shell.
 - **A MATCH CLOCK is the one value a snapshot cannot rebuild, so it carries its own origin.**
@@ -473,7 +474,9 @@ The page:
   srcless field image after its reset, and the renderer restates the data AFTER the snap — which
   is what repairs graphics whose code was published before the interpreter learned the rule.
   `e2e/snap-recovery.spec.ts` is the gate: it drives every image-bearing design through recovery
-  and fails if a snap changes what the fields decided to show. One thing the reset keeps is the
+  and fails if a snap changes what the fields decided to show. The reset keeps what the design
+  placed inline before its first cue, a `style="left:..."` in its markup included
+  (`noacgPutInlineBack`, #4457); a style written later is still cleared. It also keeps the
   `transform` attribute an SVG element is drawn with: GSAP moves such an element through that
   attribute and clearing it takes the attribute too, so the reset notes it while GSAP is not
   holding it and puts it back (`noacgClear`; `scripts/double-stop.test.mjs` is the gate).

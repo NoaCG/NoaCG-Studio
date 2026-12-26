@@ -68,9 +68,11 @@ import {
   MAX_CATCH_UP_PAGES,
   planOutputRecovery,
   reportedSnap,
+  reportedSteps,
   reportedTyped,
   seqBaselines,
   stepsAfter,
+  stepsBack,
   unreportedPages,
   unreportedRows,
 } from '../control/outputRecovery';
@@ -426,7 +428,7 @@ async function boot(): Promise<void> {
   /** …and the envelope that carried them, as it came: what a report banks as the graphic's typed
    *  baseline (E1.2b, control/outputRecovery.ts `reportedTyped`). */
   const typedEnvelope = new Map<string, unknown>();
-  /** Per graphic, the steps since its entrance (`stepsAfter`): what a typed graphic with no pose is
+  /** Per graphic, the steps since its entrance (`stepsAfter`): what a graphic with no pose is
    *  stepped back to on a reboot. */
   const stepsSince = new Map<string, number>();
   /** What a graphic holds now: its typed values while it airs them, else its native ones. The
@@ -996,7 +998,12 @@ async function boot(): Promise<void> {
           // The design it was sent for goes with it, for a restart on a newer one (`replaced`).
           const design = look?.from ? placedOn.get(graphic) : '';
           const withLook = look ? { ...(machine ?? {}), appearance: look, ...(design ? { design } : {}) } : machine;
-          const typedState = airingTyped ? { ...(withLook ?? {}), typed: typedEnvelope.get(graphic), steps: stepsSince.get(graphic) ?? 0, on: liveGraphics.has(graphic) } : withLook;
+          // WITH NO POSE, THE STEPS SINCE ITS ENTRANCE ARE WHERE IT STANDS: a graphic with no state
+          // machine (a hand-written template) reports them, native or typed, and a boot steps it back
+          // there (`onWithoutPose`). An imported package answers for its own step (`ograf`).
+          const steps = stepsSince.get(graphic);
+          const stepped = !machine?.groups && steps !== undefined && !packages.has(graphic) ? { ...(withLook ?? {}), steps } : withLook;
+          const typedState = airingTyped ? { ...(withLook ?? {}), typed: typedEnvelope.get(graphic), steps: stepsSince.get(graphic) ?? 0, on: liveGraphics.has(graphic) } : stepped;
           // AN IMPORTED OGRAF PACKAGE reports what its Graphic answered (E3.2a, control/ografOutcome.ts):
           // the instance, its last call and where it is. This is the output's word, the only one the
           // production page shows as confirmed.
@@ -2077,6 +2084,8 @@ async function boot(): Promise<void> {
       }
     } else {
       if (look) stage.apply(key, { t: 'update', data: {}, appearance: look });
+      const steps = reportedSteps(mine);
+      if (steps !== undefined && onWithoutPose.includes(key)) stepsSince.set(key, steps);
       if (mine.data) {
         mergedData.set(key, { ...mine.data });
         // A held credits list goes in first, so the take the pose replays takes it; the newest
@@ -2111,9 +2120,9 @@ async function boot(): Promise<void> {
     // Played with a held credits list, the newest follows the entrance and waits (#2075).
     const newest = heldRestates.get(key);
     if (newest) stage.apply(key, newest);
-    // A typed graphic with no pose steps back to where its report says it stood (E1.2b).
+    // With no pose to snap to, it steps back to where its report says it stood (`reportedSteps`).
     const steps = stepsSince.get(key) ?? 0;
-    for (let step = 0; step < steps; step += 1) stage.apply(key, { t: 'next' });
+    for (const step of stepsBack(steps)) stage.apply(key, step);
     stepsSince.set(key, steps);
     liveGraphics.add(key);
     commanded.add(key);

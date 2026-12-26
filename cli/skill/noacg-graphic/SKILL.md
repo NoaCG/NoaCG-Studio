@@ -392,6 +392,7 @@ whether that person can keep up, and `noacg inspect` shows you the result.
 - **Many values, little typing.** Ten values or more that belong together (a bracket, a line-up, a
   results board): read `references/values.md` before you name the fields. The titles make the
   operator's table, `noacg sheet` makes a spreadsheet to fill in and checks that every value arrives.
+  For a StarCraft II event, two ready sets with their sheet are named there.
 - **A button label is a word or two.** "Final", "Reset 0-0", "Start clock", never the explanation
   ("Take one back from player 1"): the section names the group and the button's hover already says
   what the press does. A label that acts on a player names the player in braces, `"+1 {f0|P1}"`,

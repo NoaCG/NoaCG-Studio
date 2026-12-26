@@ -45,7 +45,7 @@ import {
   type ClockSpec,
   type SpeakingClockPair,
 } from './matchClockWire.ts';
-import { airedAfter, heldFirst, holdAfter, reportedTypedAir, rowsPastHold, type AiredMap, type ReplayItem } from './outputRecovery.ts';
+import { airedAfter, heldFirst, holdAfter, reportedSteps, reportedTypedAir, rowsPastHold, stepsAfter, stepsBack, type AiredMap, type ReplayItem } from './outputRecovery.ts';
 import { appearanceEquals, lookAfter, reportedLook, type AppliedAppearance, type AppliedLooks } from './cueAdjust.ts';
 import { oidOf } from './commandRoads.ts';
 import { judgeSelfClear, markerKnown } from './selfClear.ts';
@@ -129,9 +129,11 @@ export function rememberAired(air: AirPart, items: readonly ControlSendItem[]): 
   const typedWas = air.typedAired ?? {};
   const stepsWas = air.typedSteps ?? {};
   const { typedAired, typedSteps } = items.reduce((next, item) => typedStepAfter(next, item.graphic, item.msg), { typedAired: typedWas, typedSteps: stepsWas });
+  const countWas = air.steps ?? {};
+  const count = items.reduce((next, item) => countStep(next, item.graphic, item.msg), countWas);
   const carriedWas = air.carried ?? {};
   const carried = items.reduce(carriedAfter, carriedWas);
-  if (aired === air.aired && looks === was && typedAired === typedWas && typedSteps === stepsWas && carried === carriedWas) return air;
+  if (aired === air.aired && looks === was && typedAired === typedWas && typedSteps === stepsWas && count === countWas && carried === carriedWas) return air;
   return {
     ...air,
     aired,
@@ -139,7 +141,19 @@ export function rememberAired(air: AirPart, items: readonly ControlSendItem[]): 
     ...(looks === was ? {} : { looks }),
     ...(typedAired === typedWas ? {} : { typedAired }),
     ...(typedSteps === stepsWas ? {} : { typedSteps }),
+    ...(count === countWas ? {} : { steps: count }),
   };
+}
+
+/** One command's mark on the steps since each entrance (a graphic on its first has no entry); the
+ *  same map when it moves none. */
+function countStep(steps: Readonly<Record<string, number>>, graphic: string, msg: ControlSendItem['msg']): Readonly<Record<string, number>> {
+  return withSteps(steps, graphic, stepsAfter(steps[graphic] ?? 0, msg) ?? 0);
+}
+
+function withSteps(steps: Readonly<Record<string, number>>, graphic: string, count: number): Readonly<Record<string, number>> {
+  if (count === (steps[graphic] ?? 0)) return steps;
+  return count === 0 ? without(steps, graphic) : { ...steps, [graphic]: count };
 }
 
 /** One command's count on the fields it carries (an update's data, an event's payload). */
@@ -515,6 +529,14 @@ export function seedFromResolve(
   const folded = replay.reduce((next, item) => typedStepAfter(next, item.graphic, item.msg), fromReports);
   const typedAired = Object.fromEntries(Object.entries(folded.typedAired).filter(([graphic]) => liveCue[graphic]));
   const typedSteps = Object.fromEntries(Object.entries(folded.typedSteps).filter(([graphic]) => graphic in typedAired));
+  // The steps since each entrance: a report with no pose counts them, one with a pose holds its step.
+  let steps = air.steps ?? {};
+  for (const [graphic, report] of reports) steps = withSteps(steps, graphic, reportedSteps(report) ?? 0);
+  // A graphic its output holds took no step pressed here meanwhile; the entrance that ends its hold starts at 0.
+  for (const [graphic, report] of Object.entries(resolved.live)) {
+    if (!taken.has(graphic) && reportedTypedAir(report)?.envelope === null) steps = withSteps(steps, graphic, 0);
+  }
+  steps = replay.reduce((next, item) => countStep(next, item.graphic, item.msg), steps);
   // The seed is a wholesale write: a late answer of an older read never lands over it.
   const moves = air.moves + 1;
   return {
@@ -528,6 +550,7 @@ export function seedFromResolve(
     speaking,
     typedAired,
     typedSteps,
+    steps,
     // A graphic this page took meanwhile, or whose hold ended, is rebuilt from what it aired, never
     // from its older report (an unreadable envelope's would hold it off PROGRAM after the command that
     // released it). A step, an event or a play leaves a held graphic held, so its report stays.
@@ -689,7 +712,11 @@ export function restoreItems(
     // Without a state the graphic plays in, unless the replayed rows carry its entrance.
     else if (!rows.some((item) => item.msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
     if (data) items.push({ graphic, msg: { t: 'update', data } });
-    all.push(...items, ...missed, ...rows);
+    // Played in, it steps to where air stands: a graphic with no state machine reports its steps and
+    // no pose. The rows after a report carry their own; otherwise this page counted every step,
+    // those no stage took among them.
+    const taken = rows.some((item) => item.msg.t === 'play') ? 0 : ((replaying ? reportedSteps(report) : Math.max(air.steps?.[graphic] ?? 0, missed.length)) ?? 0);
+    all.push(...items, ...(pose ? missed : stepsBack(taken).map((msg): ReplayItem => ({ graphic, msg }))), ...rows);
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, items: all };
 }
