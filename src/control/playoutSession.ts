@@ -18,6 +18,7 @@
 // `.ts` runtime imports, so a Node test drives it as it is.
 
 import type { SelfClearPart } from './selfClear';
+import type { ObsScenesLook } from './obsSceneSend';
 import type { TypedValues } from '../model/ografTyped.ts';
 import type { AppliedOnce } from './commandRoads';
 import type { CueArms } from './cueAuto';
@@ -200,6 +201,9 @@ export interface PlayoutSession {
   /** The joins a scene on Program held (./sceneJoin.ts `HeldJoin`), which its Ready takes again:
    *  written only by the join, outside `apply` since no other fold reads them. */
   held: StorePart<readonly HeldJoin[]>;
+  /** The scenes and transitions in OBS: written only by ./obsSceneLook.ts, outside `apply` since no
+   *  fold reads them. */
+  obsLook: StorePart<ObsScenesLook>;
   /** The commands applied here, by the id their press minted, on whichever road came first. */
   readonly applied: AppliedOnce;
   /** Move the session's parts with one fold, in a fixed order. A no-op once disposed. */
@@ -234,6 +238,7 @@ export function createPlayoutSession(productionId: string): PlayoutSession {
   const selections = storePart<SelectionAir>({});
   const geometry = storePart<GeometryPart>(NO_GEOMETRY);
   const held = storePart<readonly HeldJoin[]>([]);
+  const obsLook = storePart<ObsScenesLook>(null);
   return {
     key: productionId,
     alive: () => alive,
@@ -247,6 +252,7 @@ export function createPlayoutSession(productionId: string): PlayoutSession {
     selections,
     geometry,
     held,
+    obsLook,
     applied: createAppliedOnce(),
     apply: (fold) => {
       if (!alive) return;

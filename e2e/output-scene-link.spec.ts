@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // AN OBS SCENE'S OWN LINK (docs/work-specs/obs-scenes/spec.md OS1a, AC-1; rules R5 to R8): the real
 // /output shell, stage and graphic documents over a stood-in backend, as in output-prepare.spec.ts.
 // `&scene=<id>` builds only that scene's graphics, at boot, at a publish it takes and after a reload;
@@ -12,12 +11,9 @@
 // covers: src/output/sceneScope.ts, src/output/main.ts, src/output/stage.ts, src/output/catchUp.ts, src/model/obsScenes.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 
 const BACKEND = 'https://scenes.supabase.test';
-const CONFIG_MODULE = `
-export function loadBackendConfig() { return { url: ${JSON.stringify(BACKEND)}, anonKey: 'anon-test-key' }; }
-export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-`;
 const RESOLUTION = { width: 1920, height: 1080, label: '1080p' };
 const CORS = {
   'access-control-allow-origin': '*',
@@ -71,7 +67,7 @@ function production(n: number, scenes: Scene[] | undefined, resolution = RESOLUT
  *  report is written for is recorded. */
 async function standInBackend(page: Page, current: () => unknown, tail: unknown[] = []): Promise<{ reported: string[] }> {
   const seen = { reported: [] as string[] };
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });

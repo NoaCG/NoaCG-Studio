@@ -108,6 +108,16 @@ export async function startFakeObs(options = {}) {
   let preview = options.preview ?? scenes[0].name;
   let nextItemId = 1 + Math.max(0, ...scenes.flatMap((s) => s.items.map((i) => i.id ?? 0)));
   for (const s of scenes) for (const i of s.items) i.id ??= nextItemId++;
+  // Transitions by name, the one selected in OBS, and each scene's own. A scene change says it started
+  // and, after `transitionMs`, that it ended, as OBS 32.2.2 does.
+  const transitions = options.transitions ?? [{ name: 'Cut', kind: 'cut_transition' }, { name: 'Fade', kind: 'fade_transition' }, { name: 'Goal', kind: 'obs_stinger_transition' }];
+  const own = new Map(Object.entries(options.own ?? {}));
+  const look = { selected: options.selected ?? 'Cut', duration: options.duration ?? null, cursor: 1, transitionMs: options.transitionMs ?? 0 };
+  /** Each scene change: the scene, and the transition it was made with. */
+  const changes = [];
+  const say = (eventType, eventData) => {
+    for (const p of peers) p.send({ op: 5, d: { eventType, eventIntent: 16, eventData } });
+  };
   const requests = [];
   const identifies = [];
   const peers = new Set();
@@ -126,6 +136,29 @@ export async function startFakeObs(options = {}) {
         return ok({ ...video, outputWidth: video.baseWidth, outputHeight: video.baseHeight, fpsNumerator: 60, fpsDenominator: 1 });
       case 'GetSceneList':
         return ok({ currentProgramSceneName: program, currentPreviewSceneName: preview, scenes: scenes.map((s, i) => ({ sceneName: s.name, sceneIndex: scenes.length - 1 - i })) });
+      case 'SetCurrentProgramScene': {
+        if (!sceneOf(d.sceneName)) return err(600, 'No source.');
+        const transitionName = own.get(d.sceneName)?.transitionName ?? look.selected;
+        program = d.sceneName;
+        changes.push({ scene: d.sceneName, transition: transitionName, duration: own.get(d.sceneName)?.transitionDuration ?? look.duration });
+        say('SceneTransitionStarted', { transitionName });
+        setTimeout(() => say('SceneTransitionEnded', { transitionName }), look.transitionMs);
+        return ok(undefined);
+      }
+      case 'GetSceneTransitionList':
+        return ok({ currentSceneTransitionName: look.selected, transitions: transitions.map((t) => ({ transitionName: t.name, transitionKind: t.kind })) });
+      case 'GetCurrentSceneTransition':
+        return ok({ transitionName: look.selected, transitionDuration: look.duration });
+      case 'GetCurrentSceneTransitionCursor':
+        return ok({ transitionCursor: look.cursor });
+      case 'GetSceneSceneTransitionOverride':
+        return ok(own.get(d.sceneName) ?? { transitionName: null, transitionDuration: null });
+      case 'SetSceneSceneTransitionOverride': {
+        if (d.transitionName !== null && !transitions.some((t) => t.name === d.transitionName)) return err(600, 'No scene transition was found by that name.');
+        if (d.transitionName === null) own.delete(d.sceneName);
+        else own.set(d.sceneName, { transitionName: d.transitionName, transitionDuration: d.transitionDuration });
+        return ok(undefined);
+      }
       case 'GetInputSettings': {
         if (sceneOf(d.inputName)) return err(602, 'The specified source is not an input.');
         const input = inputs.get(d.inputName);
@@ -246,6 +279,11 @@ export async function startFakeObs(options = {}) {
     },
     scenes,
     inputs,
+    transitions,
+    own,
+    look,
+    changes,
+    say,
     get program() {
       return program;
     },

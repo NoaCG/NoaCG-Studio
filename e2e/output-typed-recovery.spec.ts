@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // TYPED OGRAF DATA THROUGH AN OUTPUT'S RELOAD (docs/work-specs/playout-ograf-contract/spec.md,
 // E1.2b: AC-2's output replay, baseline and renderer part, AC-3's mixed-version output part). The
 // real /output shell with its real boot, stage and graphic documents on the numbered log
@@ -8,13 +7,10 @@
 // covers: src/output/main.ts, src/output/stage.ts, src/control/outputRecovery.ts, src/model/ografTyped.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { OGRAF_STANDARD } from '../src/model/ografTyped';
 
 const BACKEND = 'https://typed.supabase.test';
-const CONFIG_MODULE = `
-export function loadBackendConfig() { return { url: ${JSON.stringify(BACKEND)}, anonKey: 'anon-test-key' }; }
-export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-`;
 const RESOLUTION = { width: 1920, height: 1080, label: '1080p' };
 const CORS = {
   'access-control-allow-origin': '*',
@@ -83,7 +79,7 @@ async function standInBackend(page: Page, live: Record<string, unknown>, rows: R
   const seen: Backend = { reports: [], tails: [] };
   let firstTail: number | undefined;
   const head = () => ({ seq: rows.length ? rows[rows.length - 1].seq : 0, graphics: Object.fromEntries(on.map((g) => [g, { on: true }])) });
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
@@ -270,7 +266,7 @@ test('boot keeps an unreadable held graphic off even when the head says it was o
 test('by row id (protocol 1, no log head), a typed report puts its graphic back on air at its step', async ({ page }) => {
   // A server without the numbered log, or a renderer that fell back to row ids: no head says what is
   // on air, and the Take is older than the report, so the report's own `on` is the only word.
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await standInBackendConfig(page, BACKEND);
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });

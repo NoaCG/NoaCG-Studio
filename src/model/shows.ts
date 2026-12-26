@@ -83,7 +83,7 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
 import { practised } from './practicePage.ts';
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
@@ -1770,6 +1770,16 @@ export function addCompanionCue(showId: string, after?: string, into?: string): 
   return addControlCue(showId, 'Companion cue', emptyCompanionControl(addresses[addresses.length - 1]), after, into);
 }
 
+/** Append an OBS scene cue (docs/work-specs/obs-scene-cues/spec.md D1), with the transition of the
+ *  production's last such cue. */
+export function addObsSceneCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  const transitions = (loadShows().find((s) => s.id === showId)?.cues ?? []).flatMap((c) => {
+    const control = shownControl(c.control);
+    return control?.kind === 'obs-scene' ? [control.transition] : [];
+  });
+  return addControlCue(showId, 'OBS scene change', emptyObsSceneControl(transitions[transitions.length - 1]), after, into);
+}
+
 /** Move Companion: every cue of the production that presses a button of the Companion at `from` presses
  *  the same button at `to`, in one write. A locked one stays locked. */
 export function setCompanionAddress(showId: string, from: string, to: string): { shows: Show[]; error: string | null } {
@@ -1786,7 +1796,7 @@ export function setCompanionAddress(showId: string, from: string, to: string): {
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([...moved].map(([id, control]) => [id, JSON.stringify(control)])));
 }
 
-/** Replace a control cue's message (OSC, HTTP, MIDI or Companion) with `control`, as the editor holds it. A locked
+/** Replace a control cue's message (OSC, HTTP, MIDI, Companion or OBS scene) with `control`, as the editor holds it. A locked
  *  cue stays locked, its tests forgotten. Refused for a cue this build cannot read, and for anything that is not a control record it reads. */
 export function setCueControl<C extends ControlRecord>(
   showId: string,

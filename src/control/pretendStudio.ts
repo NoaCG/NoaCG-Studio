@@ -17,6 +17,7 @@ import { CompanionError, companionText, readCompanionLook, readCompanionPage, re
 import { answerHttp, answerMidi, answerOsc } from '../../cli/src/playout/cueAnswers.ts';
 import { HttpCueError, HttpCueSending } from '../../cli/src/playout/httpCueMessage.ts';
 import { MidiSending } from '../../cli/src/playout/midiSending.ts';
+import { ObsSceneSending } from '../../cli/src/playout/obsScene.ts';
 import { isIPv4, OscSending, SendBucket, SendGate } from '../../cli/src/playout/oscMessage.ts';
 import { graphicOf, listOf, readTarget, stateElsewhere, statusOf } from '../../cli/src/playout/readings.ts';
 import { SequenceRunner } from '../../cli/src/playout/runner.ts';
@@ -54,7 +55,7 @@ export interface PretendStudioOptions {
 }
 
 /** What the page may ask of this Bridge. Setups, media folders, audio and data files are the real one's. */
-const FEATURES: BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'ending', 'image-fit', 'gain-20', 'osc', 'http', 'midi', 'companion', 'vmix-output-key', 'vmix-media', 'vmix-player-out-guard', 'vmix-player-transport-guard', 'vmix-player-timed', 'ograf-types', 'ograf-cues'];
+const FEATURES: BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'ending', 'image-fit', 'gain-20', 'osc', 'http', 'midi', 'companion', 'vmix-output-key', 'vmix-media', 'vmix-player-out-guard', 'vmix-player-transport-guard', 'vmix-player-timed', 'ograf-types', 'ograf-cues', 'obs-scenes'];
 
 /** Where the output is a page the system opens. */
 const OUTPUT_ELSEWHERE = new Set<Target['adapter']>(['vmix', 'obs']);
@@ -109,6 +110,7 @@ export function pretendStudio({ show, now = () => performance.now(), wait = vmix
   });
   const obsParts = pretendObs({
     sources: () => itemsOf('obs').flatMap(({ name, obs }) => (obs ? [{ ...obs, graphic: name }] : [])),
+    changes: () => messages().flatMap((m) => (m.kind === 'obs-scene' ? [m] : [])),
     heard: (type, data) => leaves({ kind: 'obs', type, data }),
   });
   const obs = obsAdapterOver({ line: () => obsParts.line, readPage: obsParts.readPage, now });
@@ -130,6 +132,7 @@ export function pretendStudio({ show, now = () => performance.now(), wait = vmix
       return { status: 200, statusText: 'OK' };
     },
   }, bucket);
+  const obsScene = new ObsSceneSending(obs, bucket);
   const midiPorts = async () => [...new Set(messages().flatMap((m) => (m.kind === 'midi' && m.port.trim() ? [m.port] : [])))];
   const midi = new MidiSending({
     ports: midiPorts,
@@ -212,6 +215,9 @@ export function pretendStudio({ show, now = () => performance.now(), wait = vmix
     const target = readTarget(body, adapters);
     const on = { memory, target, adapter: adapters.find((a) => a.id === target.adapter)!, at: '', log: quiet };
     const failed = (error: AgentError): BridgeWireReply => ({ ok: false, v: PLAYOUT_V, error }) as BridgeWireReply;
+    if ((route === '/obs/scenes' || route === '/obs/scene') && target.adapter === 'obs') {
+      return route === '/obs/scenes' ? obsScene.scenes(target) : obsScene.change(target, body, quiet);
+    }
     switch (route) {
       case '/status':
         return statusOf(on, false);

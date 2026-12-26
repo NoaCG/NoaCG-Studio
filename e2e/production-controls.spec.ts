@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // covers: src/control/**, src/templates/quiz/**
 // covers: src/templates/{scoreboards/**,types/{sportsBugs.ts,scoreboard.ts}}
 // covers: src/components/playoutKeys.ts, src/components/{home,save}/**
@@ -14,13 +13,14 @@
 // critical: production-playout
 
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent, openExportWindow, openWorkingGraphicInEditor } from './_create';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
-import { relayServe, routeOrigin } from './_relay';
 import { quietRpcBody } from './_quietLog';
-import { letPass } from './_clock';
+import { relayServe, routeOrigin } from './_relay';
+import { letPass, playFor } from './_clock';
 
 // The production page's GRAPHIC ACTIONS block (docs/PLAYOUT_DASHBOARD.md §8): the machine's
 // ⚡ buttons rendered from the metadata that travels inside the template, greyed by the
@@ -93,6 +93,8 @@ test('a Take pressed a moment after the page opens still airs - and stays aired'
 });
 
 test('an event card that clears itself reads off air, and one Take shows the next (#4163)', async ({ page }) => {
+  // The card's seconds pass on the page's clock, and PROGRAM's frame runs on the same one.
+  await page.clock.install();
   await bootstrapGraphic(page, { name: 'House Event Card' });
   await productionFor(page, 'Match Day');
   const onAir = page.getByTestId('live-cue-chip');
@@ -100,15 +102,16 @@ test('an event card that clears itself reads off air, and one Take shows the nex
   await page.getByTestId('verb-take').click();
   await expect(onAir).toContainText('House Event Card');
   // Its seven seconds, less a margin: still up, never off early.
-  await page.waitForTimeout(5_000);
+  await playFor(page, 6_000);
   await expect(onAir).toContainText('House Event Card');
-  await expect(onAir).toContainText('nothing on air', { timeout: 10_000 });
+  await playFor(page, 3_000);
+  await expect(onAir).toContainText('nothing on air', { timeout: 3_000 });
   await page.getByTestId('verb-take').click();
   await expect(stage).toHaveAttribute('data-plays', '2');
   await expect(onAir).toContainText('House Event Card');
   // A card held on air has no timer: it stays until it is taken off.
   await page.getByRole('button', { name: /Hold on air/ }).click();
-  await page.waitForTimeout(9_000);
+  await playFor(page, 9_000);
   await expect(onAir).toContainText('House Event Card');
   await page.getByRole('button', { name: /Clear card/ }).click();
   await expect(onAir).toContainText('nothing on air', { timeout: 10_000 });
@@ -153,10 +156,7 @@ test('before Publish, TAKE says it reaches this page only and PROGRAM stays labe
  *  project and no credentials are involved. Answers its origin; the spec routes it. */
 async function standInBackend(page: Page): Promise<string> {
   const backend = 'https://status.supabase.test';
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: `
-    export function loadBackendConfig() { return { url: '${backend}', anonKey: 'anon-test-key' }; }
-    export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-  ` }));
+  await standInBackendConfig(page, backend);
   return backend;
 }
 
@@ -1538,6 +1538,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   // controller ships without controlModel.ts, so it carries its own copy of the adjust rule.
   // Asserted on the WIRE, like the bump above - one row, the event with the moved figure as
   // its payload, and the controller's own box moved with it.
+  // One clock for every page of the context: the event card's seconds pass on it.
+  await page.clock.install();
   await page.goto('/app');
   await page.keyboard.press('Escape');
   const b64 = await page.evaluate(async () => {
@@ -1623,19 +1625,22 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await card.click();
   await ctl.locator('#v-take').click();
   await expect(card).toHaveClass(/on-air/);
-  await ctl.waitForTimeout(5_000);
+  await playFor(ctl, 6_000);
   await expect(card).toHaveClass(/on-air/);
-  await expect(card).not.toHaveClass(/on-air/, { timeout: 15_000 });
+  await playFor(ctl, 3_000);
+  await expect(card).not.toHaveClass(/on-air/, { timeout: 3_000 });
   await ctl.locator('#v-take').click();
   await expect.poll(plays).toBe(before + 2);
   await expect(card).toHaveClass(/on-air/);
 
   // A reload reads the card back from the log, which never says it left: PROGRAM does again.
-  await expect(card).not.toHaveClass(/on-air/, { timeout: 15_000 });
+  await playFor(ctl, 9_000);
+  await expect(card).not.toHaveClass(/on-air/, { timeout: 3_000 });
   await ctl.reload({ waitUntil: 'load' });
   await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
   await expect(card).toHaveClass(/on-air/);
-  await expect(card).not.toHaveClass(/on-air/, { timeout: 20_000 });
+  await playFor(ctl, 9_000);
+  await expect(card).not.toHaveClass(/on-air/, { timeout: 3_000 });
   await card.click();
   await ctl.locator('#v-take').click();
   await expect.poll(plays).toBe(before + 3);

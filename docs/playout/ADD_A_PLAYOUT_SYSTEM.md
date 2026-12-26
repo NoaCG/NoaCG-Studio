@@ -92,6 +92,7 @@ Rules every adapter keeps:
 | Media server, show controller, any web API (HTTP cue out) | not an adapter: `cli/src/playout/httpCue.ts` and the `/http` route in `cli/src/playout/server.ts` | one HTTP request per press, to the checked IPv4 address | `httpRequestProblem` and `HttpCueSender` (the OSC destination rule and rate limit). The page side is `src/control/httpSend.ts`, the editor `src/components/home/HttpCueEditor.tsx` and the cue model `src/model/controlCue.ts` (`HttpControlV1`) |
 | Mixer, camera, router, anything Bitfocus Companion controls (Companion cue out) | not an adapter: `cli/src/playout/companion.ts` and the `/companion/` routes in `cli/src/playout/server.ts` | one press of a Companion button, after a look that it is still that button | `readCompanionPress` and `Companion`; the same address, send id and rate rules |
 | Lighting desk, sound desk, any MIDI device (MIDI cue out) | not an adapter: `cli/src/playout/midi.ts`, `cli/src/playout/midiWorker.ts` and the `/midi` route in `cli/src/playout/server.ts` | one MIDI message to a MIDI output of the Bridge's computer | `encodeMidiMessage` (`cli/src/playout/midiMessage.ts`), and why the native driver runs in a process of its own. The page side is `src/control/midiSend.ts`, the editor `src/components/home/MidiCueEditor.tsx` and the cue model `src/model/controlCue.ts` (`MidiControlV1`) |
+| OBS Studio's scenes (OBS scene change cue out) | not a verb of the adapter: `cli/src/playout/obsScene.ts` and the `/obs/scene` route in `cli/src/playout/server.ts` | obs-websocket 5 | `changeScene` in `cli/src/playout/adapters/obsLogic.ts`. The page side is `src/control/obsSceneSend.ts` and the editor `src/components/home/ObsSceneCueEditor.tsx` |
 | Bitfocus Companion, Stream Deck | not an adapter: `companion-module/` | the NoaCG cloud, not the Bridge | `companion-module/src/protocol.ts` (`PANEL_VERBS`). A key press runs through the operator page exactly like a click there |
 
 The adapters are registered in `cli/src/commands/bridge.ts`, in the `adapters: [...]` list passed
@@ -102,7 +103,7 @@ to the Bridge), `obsOutput.ts` and `vmixSetup.ts` (the per-system setup), and `s
 Pick the closest existing adapter and copy its shape. A system that loads a web page into a
 layer or input (most video mixers) is closest to vMix or OBS. A system with its own template
 library and an HTTP API is closest to OGraf. A fire-and-forget cue to a device is closest to OSC,
-which is a cue kind (`CueKind` is `'control'`), not an adapter. The HTTP, MIDI and Companion cues are the other
+which is a cue kind (`CueKind` is `'control'`), not an adapter. The HTTP, MIDI, Companion and OBS scene cues are the other
 control cues: a new kind of control cue adds a record type to `ControlRecord`, a Bridge route behind a new
 `BridgeFeature` word, and a branch in `src/control/controlSend.ts` `controlBlocker` and
 `controlRowSummary` and in the page's `controlTake`.
