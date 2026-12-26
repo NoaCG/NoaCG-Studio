@@ -1,18 +1,21 @@
 """Writes the set's two workbooks: a filled example and an empty one to start from.
 
 Run: python3 packs/home-ground/parts/sheet.py [folder]   (needs openpyxl and LibreOffice)
-The cells, menus and safe comparisons are Home Ice's own (packs/home-ice/parts/sheet.py); the tabs
-and the formulas for soccer are here.
+LibreOffice works the formulas out, so a program that reads only saved values finds them.
+Only functions that Excel, Google Sheets and LibreOffice share are used.
 """
 import json, pathlib, shutil, subprocess, sys, tempfile
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.worksheet.datavalidation import DataValidation
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / 'home-ice' / 'parts'))
-from sheet import AUTO, HEAD, INPUT, T1, T2, cell, clock, menu, put, same, side, table, values, worked_out  # noqa: E402
-
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent
+HEAD = PatternFill('solid', fgColor='16222D')
+INPUT = PatternFill('solid', fgColor='FFF1C2')
+AUTO = PatternFill('solid', fgColor='E3ECF1')
+LINE = Border(*[Side(style='thin', color='B9C7D0')] * 4)
+T1, T2 = 'Teams!$B$2', 'Teams!$B$3'
 COLOURS = ['Red', 'Claret', 'Orange', 'Yellow', 'Green', 'Sky', 'Blue', 'Violet', 'Black', 'White']
 KITS = ['Plain', 'Stripes', 'Hoops', 'Halves', 'Sash', 'Checks']
 SHAPES = ['4-3-3', '4-4-2', '4-2-3-1', '4-1-4-1', '3-5-2', '3-4-3', '5-3-2', '5-4-1']
@@ -46,6 +49,67 @@ GAME = [('Event name', None, 'Opening'), ('Message', 'Kick-off', 'Opening, such 
         ('Penalty words', 'Penalty', 'Goal, for a goal from a penalty'), ('Own goal words', 'Own goal', 'Goal, for an own goal'), ('Penalty mark', 'pen.', 'After the minute in the list of scorers'), ('Own goal mark', 'OG', 'After the minute in the list of scorers')]
 AT = {what: f'Game!$B${i}' for i, (what, _, _) in enumerate(GAME, 2)}
 SHOWN = {'Show goal': ('Goals', GL), 'Show card': ('Cards', CA), 'Show substitution': ('Substitutions', SU)}
+
+
+# MATCH and COUNTIFS read * ? < > = in a name as signs, so names are only ever compared as text.
+def same(a, b):
+    return f'({a}&""={b}&"")'
+
+
+def cell(ref):
+    """A name inside a list for a graphic, where | parts the columns."""
+    return f'SUBSTITUTE({ref},"|","/")'
+
+
+def side(ref):
+    """1 or 2 for the team named in `ref`; the number itself is taken too."""
+    return f'IF({ref}&""="","",IF(OR({same(ref, T1)},{ref}&""="1"),1,IF(OR({same(ref, T2)},{ref}&""="2"),2,"")))'
+
+
+def clock(ref):
+    """A time typed as text stays; one the program took for a time of day is a part of a day."""
+    mins = f'ROUND({ref}*1440,0)'
+    return f'IF(ISNUMBER({ref}),TEXT(INT({mins}/60),"00")&":"&TEXT(MOD({mins},60),"00"),{ref}&"")'
+
+
+def table(ws, heads, widths, row=1):
+    for c, (h, w) in enumerate(zip(heads, widths), 1):
+        at = ws.cell(row, c, h)
+        at.font = Font(bold=True, color='FFFFFF')
+        at.fill = HEAD
+        at.alignment = Alignment(wrap_text=True, vertical='center')
+        ws.column_dimensions[at.column_letter].width = w
+    ws.row_dimensions[row].height = 34
+    ws.freeze_panes = f'A{row + 1}'
+
+
+def put(ws, ref, value, fill, warn=False):
+    c = ws[ref]
+    c.value = value
+    c.fill = fill
+    c.border = LINE
+    if fill is AUTO:
+        c.font = Font(bold=True, color='C00000') if warn else Font(color='51687A')
+
+
+def menu(ws, ref, source, strict=True, why=''):
+    v = DataValidation(type='list', formula1=source, allow_blank=True)
+    v.showErrorMessage = strict
+    v.error = why or 'Choose one from the list.'
+    ws.add_data_validation(v)
+    v.add(ref)
+
+
+def worked_out(wb, name, folder):
+    """The workbook saved with its formulas worked out by LibreOffice."""
+    raw, done = pathlib.Path(folder) / name, pathlib.Path(folder) / 'done'
+    wb.save(raw)
+    subprocess.run(['soffice', f'-env:UserInstallation=file://{folder}/profile', '--headless', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', str(done), str(raw)], check=True, capture_output=True)
+    return done / name
+
+
+def values(read):
+    return {row[0].value.split(':')[0]: ('' if row[1].value is None else row[1].value) for row in read['NoaCG'].iter_rows(min_row=2)}
 
 
 def one_of(ref, names):
@@ -301,7 +365,8 @@ def build(filled):
     titles = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', f"import {{graphics, COLOURS, KITS}} from '{HERE.as_uri()}/graphics.mjs';console.log(JSON.stringify([[...new Set(graphics.flatMap((g) => g.fields.map((f) => f[0])))], COLOURS, KITS]))"]))
     assert titles[1:] == [COLOURS, KITS]
     full = {t.split(':')[0]: t for t in titles[0]}
-    assert set(full) | {'Break words'} == {n for n, _ in rows}, (set(full) ^ {n for n, _ in rows})
+    # The two cues of the goal celebration each hold their own team, so no row fills it.
+    assert set(full) - {'Team that scored (1 or 2)'} | {'Break words'} == {n for n, _ in rows}, (set(full) ^ {n for n, _ in rows})
     for r, (name, value) in enumerate(rows, 2):
         no[f'A{r}'] = full.get(name, name)
         put(no, f'B{r}', value, AUTO)
