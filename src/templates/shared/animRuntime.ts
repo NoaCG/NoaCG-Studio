@@ -632,9 +632,12 @@ function noacgExitTimeline(interrupted, silent) {
   if (root && !silent) {
     var landing = noacgLanding(root);
     tl.set(landing, { value: 1 }).call(landing.land);
+    tl.__noacgLand = landing.land;
   }
   if (!silent) noacgOutTimeline = tl;
-  return noacgPaintFirstFrame(tl);
+  noacgPaintFirstFrame(tl);
+  if (tl.__noacgLand && !tl.duration()) tl.__noacgLand(); // that paint was all of it, and ran no call
+  return tl;
 }
 
 // buildInTimeline(): the entrance. Called by play(). With a machine, play() is the built-in
@@ -1554,7 +1557,7 @@ function noacgSnap(assignments, opts) {${loopCode(`
         if (NOACG_ANIM.machine) noacgGroupTl[group.id] = tl;
         else noacgLiveTimeline = tl;${loopCode(`
         noacgAdoptCueTracks(tl);`)}
-      } else if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} tl.kill(); }
+      } else if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} if (tl.__noacgLand) tl.__noacgLand(); tl.kill(); }
       noacgCurrent[group.id] = route[s];
       if (group === noacgMachine.groups[0]) {
         var idx = noacgPathIndex(route[s]);

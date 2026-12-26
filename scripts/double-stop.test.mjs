@@ -460,6 +460,7 @@ const MOVES_BACK_PROBE = async () => {
   const drawn = (transform) => `<div class="probe" style="position:absolute;left:0;top:0"><svg style="display:block" width="800" height="400"><g id="p" transform="${transform}"><rect width="40" height="40"/></g></svg></div>`;
   const fade = { opacity: to(0, 1) }, grow = { scale: to(0.8, 1) }, slide = { y: to(0, 18) };
   const svgCss = '.probe { opacity: 0; }';
+  const pushed = { js: "function update(x) { gsap.set('#p', { x: Number(x) }); }", before: '5', offAir: '30', expect: '130 100 100 40', first: '105 100 100 40' };
   const cases = {
     'scale in, y out': { in: grow, out: slide, expect: '100 100 100 40' },
     'x in, y out': { in: { x: to(-50, 0) }, out: slide, expect: '100 100 100 40' },
@@ -487,6 +488,8 @@ const MOVES_BACK_PROBE = async () => {
     'a second Take on air, after a call moved it': { in: grow, next: step('Next', {}, { calls: [{ call: 'go', time: 0 }] }), js: "function go() { gsap.to('#p', { x: 200, duration: 0.2 }); }", out: { x: to(200, 0) }, takeOnAir: true, beforeNext: true, expect: '100 100 100 40', first: '300 100 100 40' },
     'a reset on air, after a call moved a piece outside the root': { html: '<div class="probe">r</div><div id="p"></div>', in: grow, next: step('Next', {}, { calls: [{ call: 'go', time: 0 }] }), js: "function go() { gsap.to('#p', { x: 200, duration: 0.2 }); }", out: { x: to(200, 0) }, resetOnAir: true, beforeNext: true, expect: '100 100 100 40', first: '300 100 100 40' },
     'an Out no browser can select from still airs': { in: grow, out: {}, badOut: true, expect: '100 100 100 40' },
+    'an Out of no length, then an update off air': { in: grow, out: { y: [{ time: 0, value: 18 }] }, outMore: { duration: 0 }, ...pushed },
+    'a snap to Out, then an update off air': { in: grow, out: slide, snapOut: true, ...pushed },
     'a styled Take': { in: grow, out: slide, style: 'push-left', expect: '100 100 100 40' },
     // What the design's own code writes is not the exit's to undo.
     'update() moves it off air, past GSAP': { in: fade, out: slide, js: "function update(x) { document.getElementById('p').style.transform = 'translateX(' + x + 'px)'; }", before: '5', offAir: '300', expect: '400 100 100 40', first: '105 100 100 40' },
@@ -504,7 +507,7 @@ const MOVES_BACK_PROBE = async () => {
   };
   for (const [name, c] of Object.entries(cases)) {
     const data = { version: 2, root: c.root ?? '.probe', speed: 1, steps: [
-      step('In', { '#p': c.in }, c.builder ? { dynamics: [{ build: 'build', target: '#p', time: 0 }] } : {}), ...(c.next ? [c.next] : []), step('Out', { [c.badOut ? '#1bad' : '#p']: c.badOut ? slide : c.out }),
+      step('In', { '#p': c.in }, c.builder ? { dynamics: [{ build: 'build', target: '#p', time: 0 }] } : {}), ...(c.next ? [c.next] : []), step('Out', { [c.badOut ? '#1bad' : '#p']: c.badOut ? slide : c.out }, c.outMore),
     ] };
     if (c.style) data.machine = { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'], states: [{ id: 'off' }, { id: 'in' }, { id: 'out' }],
       transitions: [{ from: 'off', to: 'in', trigger: 'operator', event: 'play', style: c.style, duration: 0.4 }] }] };
@@ -521,7 +524,8 @@ const MOVES_BACK_PROBE = async () => {
       if (c.resetOnAir && take === 0) { w.noacgSnap({ main: 'in' }); w.__advance(500); }
       if (!cut && !(c.beforeNext && take)) seen.push(box(w));
       if (c.badOut) break; // its Out never worked: the Take must
-      w.stop(); w.__advance(c.againAt || 1500);
+      if (c.snapOut) w.noacgSnap({ main: 'out' }); else w.stop();
+      w.__advance(c.againAt || 1500);
     }
     results[name] = { seen, expect: seen.map((_, i) => (i === 0 && c.first) || c.expect) };
   }
