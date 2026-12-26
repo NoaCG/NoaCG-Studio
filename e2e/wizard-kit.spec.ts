@@ -589,6 +589,7 @@ test('the export door saves the whole set first, then packages it', async ({ pag
   });
   expect(savedCount).toBe(2);
 
+  await page.getByTestId('prod-target-spx').check();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByTestId('prod-export-download').click(),
@@ -636,6 +637,7 @@ test('a kit opened FOR a production joins that one, in its look', async ({ page 
   await expect(page.getByTestId('production-export-dialog')).toBeVisible();
   await settleDurableWrites(page);
 
+  await page.getByTestId('prod-target-spx').check();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByTestId('prod-export-download').click(),

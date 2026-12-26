@@ -10,7 +10,7 @@ import { isTemplateFile, type ImportedTemplateResult } from '../../../model/impo
 import { declaredFieldLabels, readForeignPackage } from '../../../model/foreignPackage';
 import ProjectFormatPicker from '../../ProjectFormatPicker';
 import SectionHead from '../SectionHead';
-import { SVG_TEMPLATES_URL } from '../../../downloads/links';
+import { SVG_TEMPLATES_URL, TEMPLATE_LIBRARY_ZIP_URL } from '../../../downloads/links';
 
 interface Props {
   art: DesignArt | null;
@@ -285,32 +285,16 @@ export default function ImportDesignStep({
       {/* ONE LINE PER THING, AND AN ⓘ FOR THE REST (GOALS goal 4): the drop zone carries one
           line; what each format buys lives behind this dot.
           THE SUMMARY IS THE WORKFLOW (owner, 2026-09-27): the SVG road should be obvious without
-          opening anything, so the one visible line walks it in order and links the layered
-          example package, which shows what "named layers" means better than any sentence. It
-          opens in a new tab so the walk underneath survives. No new block: the owner ruled
-          against adding text to this step, so the line replaced "the artwork you already made".
-          The link keeps the line's muted colour and only its underline is tinted: the amber
-          "?" on the export strip below is the step's one accent, and an amber link beside it
-          would make two.
+          opening anything, so the one visible line walks it in order.
           One line from 1280 up (e2e/import-svg.spec.ts measures it). Narrower, it WRAPS rather
-          than ellipsizing like other section heads: cut off, the link is the first thing lost,
-          and the docs shot (1040 wide) would publish a sentence with its end missing. The title
+          than ellipsizing like other section heads, so no step of the road is cut off. The title
           holds together so it does not break into "Your / design" beside the wrapped line. */}
       {!art && !templateFile && !svg && (
         <SectionHead
           title={<span style={{ whiteSpace: 'nowrap' }}>Your design</span>}
           summary={
             <span style={{ whiteSpace: 'normal' }}>
-              Name your layers, save the SVG, drop it here, then choose what it does.{' '}
-              <a
-                href={SVG_TEMPLATES_URL}
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: 'inherit' }}
-                data-testid="import-design-examples"
-              >
-                SVG templates
-              </a>
+              Name your layers, save the SVG, drop it here, then choose what it does.
             </span>
           }
           testid="import-design-why"
@@ -331,6 +315,27 @@ export default function ImportDesignStep({
             Drop that instead. It comes in as it is, with its own fields.
           </p>
         </SectionHead>
+      )}
+
+      {/* THE TEMPLATES ARE TAKEN HERE (owner, 2026-12-26): somebody importing an SVG downloads the
+          Template Library on this step and sees in a finished file how one is made. The same zip
+          the public pages offer. The links open in a new tab, so the walk underneath survives. */}
+      {!art && !templateFile && !svg && (
+        <div className="wz-svg-templates" data-testid="import-svg-templates">
+          <a className="wz-svg-templates-get" href={TEMPLATE_LIBRARY_ZIP_URL} download data-testid="import-svg-templates-download">
+            ⬇ SVG templates (.zip)
+          </a>
+          <span className="muted">
+            Ready-made graphics to edit in Illustrator or Inkscape and drop here.{' '}
+            <a href={SVG_TEMPLATES_URL} target="_blank" rel="noreferrer" data-testid="import-design-examples">
+              See them all
+            </a>
+            {' · '}
+            <a href="/docs#svg" target="_blank" rel="noreferrer" data-testid="import-svg-guide">
+              Guide
+            </a>
+          </span>
+        </div>
       )}
 
       {/*
@@ -459,7 +464,7 @@ export default function ImportDesignStep({
       {/* `fileError` silences this notice ONLY when the file it names is the template that failed
           to parse - otherwise "Used card.zip" would sit above the line saying card.zip could not
           be read. It must not silence the notice in any other case: that error belongs to the
-          PARENT and is cleared only by a template drop or the template card's ✕, so a rejected
+          PARENT and is cleared only once a file is read or by the template card's ✕, so a rejected
           .zip leaves it on screen with no card and no button to clear it. Gating on it blindly
           would then hide the notice from the next five-picture drop - the exact silence this
           whole notice exists to end, two gestures in. `error` is this component's own and is

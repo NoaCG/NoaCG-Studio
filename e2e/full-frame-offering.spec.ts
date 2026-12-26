@@ -288,6 +288,84 @@ test('Round Cam keeps the square source covered through its entrance and exit', 
   expect(exposed).toEqual([]);
 });
 
+// A transition exists to hide a cut, so it starts on an empty picture, covers every pixel, and
+// ends on an empty picture - with every motion a design offers, and whatever colours it is given:
+// most palettes' panel colours are see-through. Read from the alpha of each pixel, because a
+// box that measures as full-frame can still be 6% see-through. 720p frames keep it quick;
+// every cover is sized in proportion to the frame, so the geometry is the same.
+test('every transition starts empty, covers every pixel, and ends empty', async ({ page, context }) => {
+  const docs = await page.evaluate(async () => {
+    const [{ CATALOG }, { composeDocument }] = await Promise.all([
+      __noacgImport('/src/templates/catalog.ts'),
+      __noacgImport('/src/preview/composeDocument.ts'),
+    ]);
+    return (CATALOG.transition ?? []).flatMap((variant) => variant.animationPresets.map((presetId) => ({
+      name: `${variant.id} ${presetId}`,
+      html: composeDocument(variant.create({
+        resolution: { width: 1280, height: 720, label: '720p' },
+        animation: { presetId },
+      })),
+    })));
+  });
+  expect(docs.length).toBeGreaterThan(18);
+
+  const probe = await context.newPage();
+  await probe.setViewportSize({ width: 1280, height: 720 });
+  const faults: string[] = [];
+  for (const { name, html } of docs) {
+    await probe.setContent(html, { waitUntil: 'load' });
+    // See-through colours, and a root that is always shown: a first frame hidden by the root's
+    // own opacity would pass here and still pop on at the Take.
+    // Without will-change the panels paint with the page: as layers of their own, a jump from off
+    // the frame to covering it was now and then captured before the browser had drawn them.
+    await probe.addStyleTag({ content: `
+      :root { --panel-bg: rgba(255, 255, 255, 0.1) !important; --accent: rgba(255, 0, 0, 0.3) !important; }
+      .transition { opacity: 1 !important; }
+      .transition * { will-change: auto !important; }` });
+    for (const phase of ['first', 'cover', 'cover with a gradient typed as the colour', 'last'] as const) {
+      await probe.evaluate((phase) => {
+        const colours = document.documentElement.style;
+        if (phase === 'last') colours.removeProperty('--panel-bg');
+        else if (phase.includes('typed')) colours.setProperty('--panel-bg', 'linear-gradient(#111, #333)', 'important');
+        type Timeline = { pause: () => void; time: (t: number) => void; duration: () => number };
+        const w = window as unknown as Record<string, () => Timeline>;
+        const entrance = w.buildInTimeline();
+        entrance.pause();
+        entrance.time(phase === 'first' ? 0 : entrance.duration());
+        if (phase !== 'last') return;
+        const exit = w.buildOutTimeline();
+        exit.pause();
+        exit.time(exit.duration() - 0.00001); // the last moment before the graphic is put away
+      }, phase);
+      const png = await probe.screenshot({ omitBackground: true });
+      const { shown, solid } = await probe.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        const { data } = ctx.getImageData(0, 0, img.width, img.height);
+        let shown = 0;
+        let solid = 0;
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] > 1) shown++;
+          if (data[i] >= 254) solid++;
+        }
+        return { shown: shown / (data.length / 4), solid: solid / (data.length / 4) };
+      }, png.toString('base64'));
+      // An iris is still a speck of a pixel or two just before it closes, so empty allows 0.01%.
+      if (phase.startsWith('cover') ? solid < 1 : shown > 0.0001) {
+        faults.push(`${name}, ${phase}: ${(shown * 100).toFixed(2)}% drawn, ${(solid * 100).toFixed(2)}% solid`);
+      }
+    }
+  }
+  await probe.close();
+  expect(faults).toEqual([]);
+});
+
 test('premium transitions cover every edge, self-clear, replay, and recover by snap', async ({ page }) => {
   const report = await page.evaluate(async (ids) => {
     const [{ variantById }, { composeDocument }, { parseAnimData }, { validateMachine }] = await Promise.all([
