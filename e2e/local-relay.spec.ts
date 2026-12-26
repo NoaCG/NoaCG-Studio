@@ -294,7 +294,7 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
   const row = (label: string) => ctl.locator('.cue', { hasText: label });
   await expect(row('Goal').locator('.lay')).toHaveClass(/shared/);
-  await expect(row('Goal').locator('.lay')).toHaveAttribute('title', /A Take of it takes Penalty off air/);
+  await expect(row('Goal').locator('.lay')).toHaveAttribute('title', /A Take of it takes House Strap 2 off air/);
   const take = async (label: string) => {
     await row(label).click();
     await ctl.locator('#v-take').click();
