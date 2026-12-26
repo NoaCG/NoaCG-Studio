@@ -20,7 +20,7 @@ import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClock
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
-import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
+import { fillList, graphicListFormat, listFormatFor, numberCells, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
 import { serializeCsv } from '../../model/csv';
 import type { OwnReaderGate } from '../../control/liveData';
@@ -84,7 +84,7 @@ function rowsFileName(graphic: string, what: string, ext = 'csv'): string {
 }
 
 const downloadCsv = (text: string, name: string) => saveAs(new Blob([text], { type: 'text/csv;charset=utf-8' }), name);
-const downloadXlsx = async (rows: string[][], name: string) => saveAs(new Blob([await xlsxFile(rows) as BlobPart], { type: XLSX_MIME }), name);
+const downloadXlsx = async (rows: string[][], numbers: ReadonlySet<string>, name: string) => saveAs(new Blob([await xlsxFile(rows, numbers) as BlobPart], { type: XLSX_MIME }), name);
 
 /**
  * "Fill from… Paste rows" on a list field (data-sources C1a, AC-4): cells pasted from a
@@ -1249,7 +1249,7 @@ function CueConnectReview({
       )}
       {!reviewing && (
         <div className="row">
-          <button type="button" onClick={() => void downloadXlsx(templateRows(), rowsFileName(poolGraphic.name, templateFile, 'xlsx'))} data-testid="cue-connect-template-xlsx">
+          <button type="button" onClick={() => void downloadXlsx(templateRows(), listFormat ? new Set() : numberCells(scalarFields(poolGraphic, descriptors)), rowsFileName(poolGraphic.name, templateFile, 'xlsx'))} data-testid="cue-connect-template-xlsx">
             ⬇ {templateWord} (Excel)
           </button>
           <button
