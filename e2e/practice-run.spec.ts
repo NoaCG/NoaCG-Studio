@@ -113,6 +113,9 @@ test('a whole practice asks nothing of the Bridge and leaves the ordinary page a
   // The score goes up in the page's own monitor and takes a goal; then a name is corrected.
   await take('House Score');
   await expect(cue('House Score')).toHaveClass(/up-here/);
+  // Its dashes and its UP are the practice's blue, not the red of PROGRAM (#4552).
+  await expect(cue('House Score')).toHaveCSS('border-top-color', 'rgb(124, 196, 255)');
+  await expect(cue('House Score').locator('.pd-tag.up')).toHaveCSS('color', 'rgb(124, 196, 255)');
   await page.getByTestId('cue-action-goalA').click();
   await expect(page.getByTestId('cue-field-f1')).toHaveValue('1');
   await page.getByTestId('cue-field-f0').fill('HOM');

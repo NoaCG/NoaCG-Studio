@@ -228,9 +228,9 @@ test('the production controller: preview shows the cue without airing it, Take a
   // rundown is the only list — there is no separate layer panel on any of the three surfaces.
   await expect(ctl.locator('.cue').first().locator('.sub')).toContainText(/^L\d+ · /);
   await expect(ctl.locator('.cue').first().locator('.lay')).toHaveText(/^L\d+$/);
-  // Distinct layers here, so no row wears the clash colour — and the rail's foot, which used to
+  // Distinct layers here, so no row wears the shared mark — and the rail's foot, which used to
   // hold the layer panel, is gone entirely.
-  await expect(ctl.locator('.cue .lay.clash')).toHaveCount(0);
+  await expect(ctl.locator('.cue .lay.shared')).toHaveCount(0);
   await expect(ctl.locator('.rail-foot')).toHaveCount(0);
 
   // SPACE is Take here as well — and never while a field has focus, which is the guard that

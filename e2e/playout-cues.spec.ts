@@ -1375,6 +1375,10 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   // Another scene on program: the row says so instead, and Out still reaches the cue.
   obs.offProgram = true;
   await expect(cue.getByTestId('cue-off-program')).toHaveText('Scene not on program');
+  // Grey dashes: red ones would say it is in PROGRAM (#4552).
+  await expect(cue).toHaveClass(/up-off/);
+  await expect(cue).toHaveCSS('border-top-style', 'dashed');
+  await expect(cue).not.toHaveCSS('border-top-color', 'rgb(239, 68, 68)');
   await expect(cue).not.toContainText('ON AIR');
   await expect(editor).not.toContainText('ON AIR');
   await expect(page.getByTestId('playout-on-air')).toHaveCount(0);

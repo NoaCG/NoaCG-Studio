@@ -2122,9 +2122,8 @@ export default function CueEditor({
           quiz's words are set before the cue airs, and once they are the operator works
           from the ⚡ block above. Folded, the bar reads back what is set, so nothing is out
           of sight that the operator cannot check at a glance; the unsent line and the
-          too-long warning stay in the head above it. A layer clash keeps it open: that
-          repair must never sit behind a closed fold. */}
-      {liveFirst && !layerClash && (
+          too-long warning stay in the head above it. */}
+      {liveFirst && (
         <button
           type="button"
           className="pd-fields-fold"
@@ -2301,22 +2300,19 @@ export default function CueEditor({
 
       {/* ADVANCED: the graphic's PLAYOUT LAYER (docs/CLIP_PLAYBACK_PLAN.md §6.5). Closed by
           default with the number in its summary, because most productions never change it
-          (§5 counts from 20, distinct by construction). WHEN IT CLASHES it is open and
-          cannot be closed: two graphics on one layer cover or replace each other on air, so the
-          repair must never be one click away behind a closed disclosure. The rundown's
-          clash badge lands here too (`openLayerRepair`). */}
+          (§5 counts from 20, distinct by construction). A SHARED LAYER is ordinary, so it only
+          reads in the summary (#4552). The rundown's shared-layer badge opens it here
+          (`openLayerRepair`). */}
       {designUpdate && (
         <DesignUpdate key={poolGraphic.id} update={designUpdate} disabled={!authoringAllowed} />
       )}
-      <div className={`pd-advanced${layerClash ? ' clash' : ''}`} data-testid="cue-advanced">
+      <div className="pd-advanced" data-testid="cue-advanced">
         <button
           type="button"
           className="pd-advanced-toggle"
           aria-expanded={advancedOpen}
           aria-controls="pd-advanced-graphic"
-          disabled={layerClash}
           onClick={() => setAdvancedFor(advancedOpen ? null : poolGraphic.id)}
-          title={layerClash ? 'Two graphics share this layer' : undefined}
           data-testid="cue-advanced-toggle"
         >
           <span className="pd-advanced-caret" aria-hidden="true">{advancedOpen ? '▾' : '▸'}</span>
@@ -2376,7 +2372,7 @@ export default function CueEditor({
               <span className="muted">In Google Sheets, import it with “Convert text to numbers, dates and formulas” off.</span>
             </div>
             {sharingLayer && (
-              <p className="status-warn pd-layer-clash" data-testid="layer-clash">
+              <p className="muted pd-layer-clash" data-testid="layer-clash">
                 {nameList(sharingLayer.map((g) => g.name))} share layer {editedLayer}.{' '}
                 {sharingLayer.some((g) => isForeignGraphic(g.template)) ? 'On air an imported package and the others replace each other.' : 'They stay on air together, one over the other.'}
                 <button

@@ -3480,6 +3480,107 @@ async function previewStack(page: Page): Promise<string[]> {
   return all.sort((a, b) => a.z - b.z).map((f) => f.graphic);
 }
 
+test('a shared layer stays quiet until the selected cue would meet a graphic that is up on it (#4552)', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await production(page, [], { graphics: [{ name: 'Score', layer: 10 }, { name: 'Strap', layer: 30 }, { name: 'Bug', layer: 10 }, { name: 'Crest', layer: 10 }] });
+  const line = page.getByTestId('layer-meets');
+  const mark = (label: string) => cue(page, label).getByTestId('cue-layer');
+  const verbs = () => page.locator('.pd-verbs .pd-verb').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }));
+  const take = async (label: string) => {
+    await selectCue(page, label);
+    await page.getByTestId('verb-take').click();
+    await expect(cue(page, label).getByTestId('cue-up-here')).toBeVisible();
+  };
+
+  // Nothing up: the marks are quiet, the selected one too.
+  await selectCue(page, 'Bug');
+  await expect(list(page).locator('.pd-cue-layer.shared')).toHaveCount(3);
+  await expect(list(page).locator('.meets')).toHaveCount(0);
+  await expect(line).toHaveText('');
+  // A graphic up on another layer changes nothing.
+  await take('Strap');
+  await selectCue(page, 'Bug');
+  const quiet = await mark('Bug').evaluate((el) => getComputedStyle(el).color);
+  await expect(line).toHaveText('');
+  const before = await verbs();
+
+  // Up in PROGRAM on this page only: red dashes and no red fill.
+  await take('Score');
+  await expect(cue(page, 'Score')).toHaveCSS('border-top-style', 'dashed');
+  await expect(cue(page, 'Score')).toHaveCSS('border-top-color', 'rgb(239, 68, 68)');
+  await expect(line, 'a graphic that is up meets nothing by itself').toHaveText('');
+
+  // The selected cue would meet it: its own number turns amber and one line names what is up. Both
+  // stay up, so nothing claims a replacement, and no button moves.
+  await selectCue(page, 'Bug');
+  await expect(line).toHaveText('Score is up on the same layer');
+  await expect(line).toHaveAttribute('title', 'Score is up on the same layer and stays up.');
+  await expect(list(page).locator('.meets')).toHaveCount(1);
+  await expect(mark('Bug')).toHaveClass(/meets/);
+  await expect(mark('Bug')).toHaveAccessibleName(/Score is up on the same layer/);
+  expect(await mark('Bug').evaluate((el) => getComputedStyle(el).color)).not.toBe(quiet);
+  expect(await verbs()).toEqual(before);
+  await page.screenshot({ path: info.outputPath('meets-1366.png') });
+
+  // Two up: every one is counted, and named in the tooltip.
+  await take('Crest');
+  await selectCue(page, 'Bug');
+  await expect(line).toHaveText('Score and 1 more are up on the same layer');
+  await expect(line).toHaveAttribute('title', 'Score and Crest are up on the same layer and stay up.');
+  expect(await verbs()).toEqual(before);
+
+  // Preview first: the same line before and after the cue is on PREVIEW.
+  await page.getByTestId('space-mode').check();
+  await selectCue(page, 'Strap');
+  await selectCue(page, 'Bug');
+  await expect(line).toHaveText('Score and 1 more are up on the same layer');
+  await page.getByTestId('space-mode').uncheck();
+
+  // A phone has no small print: the number says it alone, and the buttons stand still.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(line).toBeHidden();
+  await expect(mark('Bug')).toHaveClass(/meets/);
+  await page.screenshot({ path: info.outputPath('meets-390.png') });
+  const phone = await verbs();
+  for (const label of ['Score', 'Crest']) {
+    await selectCue(page, label);
+    await page.getByTestId('verb-out').click();
+    await expect(cue(page, label).getByTestId('cue-up-here')).toHaveCount(0);
+  }
+  await selectCue(page, 'Bug');
+  await expect(list(page).locator('.meets')).toHaveCount(0);
+  expect(await verbs()).toEqual(phone);
+
+  // The number is the door to the layer's setting, also when nothing is up.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await mark('Score').click();
+  await expect(cue(page, 'Score')).toHaveClass(/selected/);
+  await expect(page.getByTestId('layer-clash-fix')).toBeFocused();
+  // Closed again, it stays closed: a shared layer forces nothing open.
+  await page.getByTestId('cue-advanced-toggle').click();
+  await expect(page.getByTestId('graphic-layer')).toHaveCount(0);
+});
+
+test('graphics that share a layer but no OBS scene never meet, and a collapsed folder carries the amber of its selected cue (#4552)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 10 }, { name: 'Score', layer: 10 }, { name: 'Bug', layer: 10 }],
+    folders: [{ labels: ['Strap', 'Score'], name: 'Studio', scene: true }],
+    obsScenes: true,
+  });
+  await selectCue(page, 'Score');
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
+  await selectCue(page, 'Bug');
+  await expect(page.getByTestId('layer-meets')).toHaveText('');
+  await expect(list(page).locator('.meets')).toHaveCount(0);
+  await selectCue(page, 'Strap');
+  await expect(page.getByTestId('layer-meets')).toHaveText('Score is up on the same layer');
+  await folder(page, 'Studio').getByTestId('folder-toggle').click();
+  await expect(cue(page, 'Strap')).toHaveCount(0);
+  await expect(folder(page, 'Studio')).toHaveClass(/up-here/);
+  await expect(folder(page, 'Studio').getByTestId('folder-clash')).toHaveClass(/meets/);
+});
+
 test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by layer; a cue outside it draws every graphic up (#3381, #3626)', async ({ page }) => {
   await production(page, [], {
     graphics: [{ name: 'Strap', layer: 30 }, { name: 'Score', layer: 10 }, { name: 'Ticker', layer: 50 }, { name: 'Bug', layer: 40 }],

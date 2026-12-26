@@ -318,11 +318,12 @@ test('a one-line row keeps its number, its kind in words, its note, its slot, th
   // the clash: BOTH rows on the shared layer wear it, with the sentence, and neither other row.
   for (const i of [0, 1]) {
     const badge = row(i).getByTestId('cue-layer');
-    await expect(badge).toHaveClass(/clash/);
+    await expect(badge).toHaveClass(/shared/);
+    await expect(badge, 'nothing on that layer is up').not.toHaveClass(/meets/);
     await expect(badge).toHaveText('1-20 · G20');
     await expect(badge).toHaveAttribute('title', new RegExp(`Shares layer 20 with ${i === 0 ? names[1].name : names[0].name}\\. They stay on air together, one over the other`));
   }
-  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].clash')).toHaveCount(2);
+  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(2);
 
   // the state tags: PVW on the cue on preview, UP on the one taken, as words beside the tint. The
   // production is not started, so the taken graphic plays on this page only and is not ON AIR.
@@ -417,29 +418,28 @@ test('the clash badge opens the layer repair, and a graphic keeps its layer unde
   await page.getByTestId('cue-advanced-toggle').click();
   await expect(page.getByTestId('cue-advanced-toggle')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('graphic-layer')).toHaveValue('22');
-  // It is remembered for the graphic it was opened on: another graphic's editor has its own (a
-  // clashing one, held open), and back on the quiz it is still open.
+  // It is remembered for the graphic it was opened on: another graphic's editor has its own (closed,
+  // though its layer is shared), and back on the quiz it is still open.
   await rows.nth(1).getByTestId('select-cue').click();
-  await expect(page.getByTestId('cue-advanced-summary')).toContainText('Layer 20');
+  await expect(page.getByTestId('cue-advanced-summary')).toContainText('Layer 20 · shared');
+  await expect(page.getByTestId('cue-advanced-toggle')).toHaveAttribute('aria-expanded', 'false');
   await rows.nth(2).getByTestId('select-cue').click();
   await expect(page.getByTestId('cue-advanced-toggle')).toHaveAttribute('aria-expanded', 'true');
   // It closes again the same way, since nothing about this layer needs the operator.
   await page.getByTestId('cue-advanced-toggle').click();
   await expect(page.getByTestId('graphic-layer')).toHaveCount(0);
 
-  // THE BADGE IS THE DOOR: pressed on the second row, it selects that cue, Advanced is open by
-  // itself because the layer clashes, and the repair is in front with its button focused.
+  // THE BADGE IS THE DOOR: pressed on the second row, it selects that cue, Advanced
+  // opens, and the repair is in front with its button focused.
   await rows.nth(1).getByTestId('cue-layer').click();
   await expect(rows.nth(1)).toHaveClass(/selected/);
   await expect(page.getByTestId('cue-advanced-toggle')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('cue-advanced-summary')).toContainText('Layer 20 · shared');
   await expect(page.getByTestId('layer-clash')).toBeInViewport();
   await expect(page.getByTestId('layer-clash-fix')).toBeFocused();
-  // While the layer is shared the part cannot be closed: the repair must never hide.
-  await expect(page.getByTestId('cue-advanced-toggle')).toBeDisabled();
   await page.getByTestId('layer-clash-fix').click();
   await expect(page.getByTestId('layer-clash')).toHaveCount(0);
-  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].clash')).toHaveCount(0);
+  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(0);
 });
 
 // THE LIST FOLLOWS THE AIR (§6.2), and holds still while the operator is working in it.

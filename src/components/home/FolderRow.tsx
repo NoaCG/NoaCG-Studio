@@ -1,3 +1,4 @@
+import { IconLayers } from '../icons';
 import type { CSSProperties, DragEvent } from 'react';
 import type { FolderAir } from '../../control/folderAir';
 import { folderAirWords } from '../../control/folderAir';
@@ -57,9 +58,9 @@ export default function FolderRow({
   slot: string | null;
   /** Its channel's tone, when the rundown plays on two channels or more (docs/CLIP_PLAYBACK_PLAN.md §20.3). */
   slotTone: string | null;
-  /** A cue hidden in this collapsed run shares its layer with another graphic: the badge opens the
-   *  repair, as the cue's own row would. */
-  clash: { title: string; onRepair: () => void } | null;
+  /** A cue hidden in this collapsed run shares its layer with another graphic: the badge opens its
+   *  layer, as the cue's own row would. */
+  clash: { title: string; meets: boolean; onRepair: () => void } | null;
   /** A cue hidden in this collapsed run was replaced on the server. */
   replaced: string | null;
   drop: DropMark | { refused: true } | null;
@@ -90,7 +91,7 @@ export default function FolderRow({
   const kind = `Folder · ${MODE_KIND[mode]} · ${cues(total)}`;
   const words = folderAirWords(air, missed);
   // Red only for what is on air: up on this page only, or in an OBS scene that is not on program, is not.
-  const tally = words?.tone === 'air' || words?.tone === 'part' ? ' on-air' : words?.tone === 'up' ? ' up-here' : '';
+  const tally = words?.tone === 'air' || words?.tone === 'part' ? ' on-air' : words?.tone === 'up' ? ' up-here' : words?.tone === 'off' ? ' up-off' : '';
   const loops = mode === 'through' && folder.end === 'loop';
   const dropAttr = drop ? ('refused' in drop ? 'refused' : drop.edge) : undefined;
   return (
@@ -171,8 +172,8 @@ export default function FolderRow({
       )}
       {timed && <span className="pd-cue-len" />}
       {clash ? (
-        <button className="pd-cue-layer clash" tabIndex={tabIndex} onClick={clash.onRepair} title={clash.title} data-testid="folder-clash">
-          Layer
+        <button className={`pd-cue-layer shared${clash.meets ? ' meets' : ''}`} tabIndex={tabIndex} onClick={clash.onRepair} title={clash.title} data-testid="folder-clash">
+          <IconLayers size={11} /> Layer
         </button>
       ) : slot ? (
         <span
