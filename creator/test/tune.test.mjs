@@ -24,9 +24,9 @@ function graphic(t) {
 
 test('a value changes in its one place, and Undo says it in words', async (t) => {
   const { folder, css, js } = graphic(t);
-  assert.deepEqual((await tuned(folder, SIZE)).vars.map(({ name }) => name), ['accent', 'edge-width']);
+  assert.deepEqual((await tuned(folder, SIZE)).vars.map(({ name, label }) => [name, label]), [['accent', 'the accent color'], ['edge-width', 'edge width']]);
   for (const [change, name] of [
-    [{ name: 'accent', value: '#00ff00' }, 'The accent color: #00ff00'], [{ name: 'edge-width', value: '6px' }, 'edge width: 6px'],
+    [{ name: 'accent', value: '#00ff00' }, 'The accent color: #00ff00'], [{ name: 'edge-width', value: '6px' }, 'Edge width: 6px'],
     [{ speed: 1.5 }, 'Motion speed: 1.5'], [{ axis: 'x', value: 200 }, 'Position: 200px'],
   ]) {
     assert.equal(await nameOf(folder, SIZE, change), name);

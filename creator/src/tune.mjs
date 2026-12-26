@@ -17,7 +17,10 @@ async function read(folder, { width, height }) {
 }
 
 /** @param {{ width: number, height: number }} size of the graphic */
-export const tuned = async (folder, size) => readTune(await read(folder, size));
+export const tuned = async (folder, size) => inWords(readTune(await read(folder, size)));
+
+/** Not every agent says what a value is for. Its name in the stylesheet is all there is to show then. */
+const inWords = (state) => ({ ...state, vars: state.vars.map((one) => ({ ...one, label: one.label || one.name.replace(/[-_]+/g, ' ').trim() })) });
 
 const KIND = { speed: () => 'Motion speed', place: () => 'Position', motion: ({ phase }) => (phase === 'in' ? 'In animation' : 'Out animation') };
 
@@ -27,8 +30,8 @@ export async function nameOf(folder, size, change) {
   const done = applyTune(files, change);
   if (!done.ok) throw new Error('This graphic cannot take that change. Ask the agent for it.');
   const { target } = done.undo;
-  const { label, name } = readTune(files).vars.find((one) => target.kind === 'var' && one.name === target.name) ?? {};
-  const what = KIND[target.kind]?.(target) ?? (label ? label[0].toUpperCase() + label.slice(1) : name.replaceAll('-', ' '));
+  const label = inWords(readTune(files)).vars.find((one) => target.kind === 'var' && one.name === target.name)?.label;
+  const what = KIND[target.kind]?.(target) ?? label[0].toUpperCase() + label.slice(1);
   return `${what}: ${done.to}`;
 }
 
