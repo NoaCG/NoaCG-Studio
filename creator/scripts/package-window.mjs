@@ -53,7 +53,7 @@ for (const name of ['app', 'src', 'package.json', 'package-lock.json', 'README.m
 const options = ['--omit=optional', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', `--os=${system}`, `--cpu=${processor}`];
 // A round with a signed-in agent, for somebody who tries this version. The program itself can run it.
 fs.mkdirSync(path.join(target, 'try'));
-fs.copyFileSync(path.join(root, 'test', 'window-agents.mjs'), path.join(target, 'try', 'window-agents.mjs'));
+for (const name of ['window-agents.mjs', 'window-quality.mjs']) fs.copyFileSync(path.join(root, 'test', name), path.join(target, 'try', name));
 npm(app, 'ci', ...options);
 // The NoaCG tools of this repository, until the ones that the window needs are released.
 npm(cli, 'pack', '--silent', '--pack-destination', scratch);
