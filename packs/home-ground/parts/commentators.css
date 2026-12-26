@@ -1,0 +1,5 @@
+.who { position: absolute; top: 800px; height: 176px; width: 780px; padding: 26px 50px 0 62px; }
+#who1 { left: 110px; }
+#who2 { right: 110px; }
+.who .name { height: 78px; line-height: 78px; }
+.who .as { font-size: 44px; font-weight: 600; margin-top: 4px; }

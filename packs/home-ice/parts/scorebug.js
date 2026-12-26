@@ -96,15 +96,11 @@ function paintClocks() {
     hang(el('tab' + (s + 1)), kind, html);
   }
 }
-// A tab drops out from under its team, and goes back up when it is over.
+// A tab drops out from under its team, and goes back up when it is over. It moves by its class
+// alone: an output that opens again ends every GSAP motion under way and would leave it half out.
 function hang(tab, kind, html) {
-  var was = tab.__kind || '';
-  if (kind) { put(tab, html); tab.className = 'tab ' + kind; }
-  if (kind === was) { return; }
-  tab.__kind = kind;
-  gsap.killTweensOf(tab);
-  if (kind && !was) { gsap.fromTo(tab, { y: -56, autoAlpha: 1 }, { y: 0, duration: 0.35, ease: 'power3.out' }); }
-  if (!kind) { gsap.to(tab, { y: -56, duration: 0.3, ease: 'power2.in', onComplete: function () { gsap.set(tab, { autoAlpha: 0 }); } }); }
+  if (kind) { put(tab, html); tab.__kind = kind; }
+  tab.className = 'tab ' + (tab.__kind || '') + (kind ? ' on' : '');
 }
 function letters(node, text, size, floor, room) {
   if (node.__shown === text) { return false; }

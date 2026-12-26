@@ -1,0 +1,8 @@
+#slip { position: absolute; left: 236px; top: 760px; width: 1240px; height: 204px; padding: 22px 40px 0 110px; }
+.who { display: flex; align-items: center; height: 104px; }
+.who #name { margin-left: 24px; }
+.under { display: flex; align-items: center; height: 60px; font-size: 46px; font-weight: 600; }
+.min { background: var(--ink); color: var(--paper); font-weight: 800; padding: 9px 16px 6px; margin-right: 20px; white-space: nowrap; }
+.why { flex: 1; min-width: 0; }
+.club { flex: none; max-width: 460px; color: var(--dim); margin-left: 20px; }
+#paper { position: absolute; left: 82px; top: 700px; width: 230px; height: 300px; overflow: visible; }

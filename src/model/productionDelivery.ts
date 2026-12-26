@@ -25,7 +25,7 @@ import type { SpxTemplate, TemplateType } from './types';
 import { gatheredOrder, handoverRows, hasHandover, resolveHandover, type HandoverMode, type HandoverFolder, type HandoverPin } from './productionHandover.js';
 // Imports nothing at runtime either: the pins go into the profile's own canonical form.
 import { outAfter } from './cueLength.js';
-import { withPinnedItem, type ShowProfile } from './profile.js';
+import { withPinnedGraphic, withPinnedItem, type ShowProfile } from './profile.js';
 import { connectSheets, hasDeliveredData, type DeliveredData, type DeliveredSource } from './deliveredData.js';
 import type { JsonObject, ProductionBindings } from './productionData.js';
 import { deliveredControl, deliveredDestinations, type DeliveredDevice, type ShowRow } from './deliveredCues.js';
@@ -255,7 +255,9 @@ function handedOver(rows: DeliveredCueRow[], graphics: DeliveredGraphic[], reque
   const folderOf = new Map(resolved.folders.flatMap((f, j) => f.rows.map((r) => [r, folders[j].id] as const)));
   const cues = gatheredOrder(rows.length, resolved).map((r) => (folderOf.has(r) ? { ...rows[r], folderId: folderOf.get(r)! } : rows[r]));
   const profile = resolved.pins.reduce<ShowProfile | undefined>(
-    (p, pin) => withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: rows[pin.row].id } : { kind: 'folder', id: folders[pin.folder].id }, true),
+    (p, pin) => pin.kind === 'graphic'
+      ? withPinnedGraphic(p, pin.graphic, true, graphics.map((g) => g.name))
+      : withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: rows[pin.row].id } : { kind: 'folder', id: folders[pin.folder].id }, true),
     undefined,
   );
   return { cues, ...(folders.length ? { folders } : {}), ...(profile ? { profile } : {}) };

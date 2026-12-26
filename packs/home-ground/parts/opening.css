@@ -1,0 +1,12 @@
+.half { position: absolute; top: 0; width: 960px; height: 1080px; overflow: hidden; }
+.half svg { display: block; width: 960px; height: 760px; }
+#right { left: 960px; }
+.band { position: absolute; left: 0; top: 730px; width: 1920px; height: 350px; background: var(--paper); border-top: 12px solid var(--ink); }
+.club { position: absolute; top: 26px; height: 300px; width: 860px; display: flex; flex-direction: column; justify-content: center; line-height: 1.04; }
+#team1 { left: 80px; }
+#team2 { right: 80px; text-align: right; }
+.spot { position: absolute; left: 710px; top: 130px; width: 500px; height: 500px; border-radius: 50%; background: var(--paper); border: 12px solid var(--ink); text-align: center; }
+.spot .msg { width: 380px; margin: 134px auto 0; font-size: 72px; }
+.spot .when { margin-top: 6px; }
+#event { position: absolute; left: 50%; transform: translateX(-50%); top: 660px; max-width: 1300px; padding: 26px 60px 22px; font-size: 64px; }
+#event .line { display: block; }

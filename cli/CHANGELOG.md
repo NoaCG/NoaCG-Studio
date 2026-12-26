@@ -12,6 +12,10 @@ internal names.
 
 ## Unreleased
 
+- **A show you hand over can keep a scoreboard's buttons on screen.** `"pins"` in a rundown takes
+  `{ "graphic": "Scorebug" }` beside cues and folders: that graphic's live controls stay under the monitors
+  whatever the operator selects. It works for `noacg save --production` and `noacg pack`.
+
 ## 0.21.0 - 2026-12-26
 
 This version changes a graphic's animation right in the preview, writes a whole show for SPX, and gives Antigravity

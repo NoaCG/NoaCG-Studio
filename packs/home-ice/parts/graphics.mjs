@@ -32,6 +32,11 @@ export const graphics = [
       s1, c1, ['Goal score 1', 'textfield', '3'], s2, c2, ['Goal score 2', 'textfield', '2']],
   },
   {
+    // Only the moment, ready to press before anyone knows who scored; its side is in no sheet.
+    slug: 'celebration', part: 'goal', ids: [0, 7, 9, 12], name: 'Goal celebration', layer: 14, description: 'The goal moment in the colours of the team that scored',
+    fields: [['Goal word', 'textfield', 'Goal!'], ['Team that scored (1 or 2)', 'textfield', '1'], c1, c2],
+  },
+  {
     slug: 'penalty', name: 'Penalty', layer: 14, description: 'Who got a penalty, how long and why',
     fields: [['Penalty number', 'textfield', '27'], ['Penalty player', 'textfield', 'Henrik Moe'], ['Penalty minutes', 'textfield', '2'], ['Penalty reason', 'textfield', 'Hooking'], ['Penalty time', 'textfield', '35:10'], ['Penalty side', 'textfield', '2'], t1, c1, t2, c2],
   },
