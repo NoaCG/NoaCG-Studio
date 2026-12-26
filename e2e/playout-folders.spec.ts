@@ -3689,6 +3689,9 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await page.getByTestId('verb-out').click();
   await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toHaveCount(0);
   await expect(cue(page, 'Score').getByTestId('cue-up-here')).toHaveCount(0);
+  await selectCue(page, 'Score');
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
 
   // Preview-first mode: with nothing in PREVIEW nothing is drawn, before SPACE; the staged cue with
   // what is up behind it after; SPACE again takes it. PREVIEW is emptied with Score and Strap up by
@@ -3696,7 +3699,7 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await selectCue(page, 'Bug');
   await page.getByTestId('space-mode').check();
   await expect(page.getByTestId('preview-what')).toHaveText('Bug');
-  await expect(companions).toHaveCount(2);
+  await expect(companions, 'Strap only: Bug would replace Score').toHaveCount(1);
   await evaluateInPage(page, async () => {
     const m = await __noacgImport('/src/model/shows.ts');
     const show = m.loadShows().find((s) => s.name === 'Evening News')!;
