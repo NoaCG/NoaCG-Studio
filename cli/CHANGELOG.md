@@ -12,6 +12,11 @@ internal names.
 
 ## Unreleased
 
+- **The live preview is easier to find your way in.** Tune has its own Play and Stop, so a changed value is seen in
+  motion without switching tabs. Controls and Tune are two large tabs, the four backgrounds have names and sit
+  under the graphic, and a line there says that a click on a part picks it for the chat. Update is dimmed while
+  Live is on, and Next on a graphic with one step, because they have nothing to do there. Exported control pages
+  are unchanged.
 - **`noacg sheet --check` and `noacg inspect` take a whole set.** Give them a `.noacgpack.json` and every graphic of
   it is checked against the sheet, or described; `--graphic "<name>"` picks one, and `noacg sheet --out` makes the
   sheet of that one.
