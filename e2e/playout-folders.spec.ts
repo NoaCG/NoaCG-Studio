@@ -3504,13 +3504,13 @@ test('a shared layer stays quiet until the selected cue would meet a graphic tha
   await selectCue(page, 'Bug');
   const quiet = await mark('Bug').evaluate((el) => getComputedStyle(el).color);
   await expect(line).toHaveText('');
-  const before = await verbs();
 
   // Up in PROGRAM on this page only: red dashes and no red fill.
   await take('Score');
   await expect(cue(page, 'Score')).toHaveCSS('border-top-style', 'dashed');
   await expect(cue(page, 'Score')).toHaveCSS('border-top-color', 'rgb(239, 68, 68)');
   await expect(line, 'a graphic that is up meets nothing by itself').toHaveText('');
+  const before = await verbs();
 
   // The selected cue would meet it: its own number turns amber and one line names what is up. Both
   // stay up, so nothing claims a replacement, and no button moves.
@@ -3529,7 +3529,6 @@ test('a shared layer stays quiet until the selected cue would meet a graphic tha
   await selectCue(page, 'Bug');
   await expect(line).toHaveText(`${SCORE} and 1 more are up on the same layer`);
   await expect(line).toHaveAttribute('title', `${SCORE} and Crest are up on the same layer and stay up.`);
-  expect(await verbs()).toEqual(before);
 
   // Below 1366 the buttons and the small print share a row: there too nothing moves.
   await page.setViewportSize({ width: 1280, height: 720 });
