@@ -5,11 +5,6 @@ name: OBS scene proof
 
 on:
   workflow_dispatch:
-  push:
-    branches: [noacg/project-thread-p3jtd2]
-    paths:
-      - 'cli/scripts/obs-scene-proof/**'
-      - '.github/workflows/obs-scene-proof.yml'
 
 permissions:
   contents: read

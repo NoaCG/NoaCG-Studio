@@ -319,7 +319,8 @@ Neither press changes the program or preview scene, a transition or anything els
 (**+ Add** menu, `docs/work-specs/obs-scene-cues/spec.md`). It names a scene, and a transition you already have in OBS:
 a stinger whose file and cut point you set there once, Cut, Fade, or **As set in OBS**. Take changes the
 scene on program, in normal and Studio Mode. The transition is used for that one change, and OBS keeps its own
-for the changes you make there. While OBS is still changing scenes the Take is refused, because a second
+for the changes you make there. In Studio Mode the preview follows as after OBS's own Transition button.
+While OBS is still changing scenes the Take is refused, because a second
 change then leaves OBS showing another scene than it says. The row warns when OBS does not answer, or no
 longer has the scene or the transition.
 

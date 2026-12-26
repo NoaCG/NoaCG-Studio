@@ -15,7 +15,7 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
-## Unreleased
+## 0.19.0 - 2026-12-26
 
 A cue in the rundown can now change the scene in OBS on this computer, with a stinger or another
 transition you already have in OBS. Add it with + Add, OBS scene change. Set a stinger's file and cut
