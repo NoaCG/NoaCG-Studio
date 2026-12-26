@@ -1,0 +1,32 @@
+.intro, .series { position: absolute; inset: 0; }
+.side { position: absolute; top: 0; width: 760px; height: 1080px; }
+.side.a { left: 100px; }
+.side.b { right: 100px; text-align: right; }
+.num { font-family: var(--font-heading); font-weight: 400; }
+.side .num { position: absolute; left: 0; right: 0; top: 270px; font-size: 640px; line-height: 0.74; }
+.side .team { position: absolute; left: 0; right: 0; bottom: 110px; height: 190px; }
+.round { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); min-width: 420px; max-width: 900px; padding: 24px 48px 18px; text-align: center; }
+.round .event { display: block; font-size: 44px; font-weight: 700; color: #b9cac1; }
+.round .stage { display: block; font-size: 88px; }
+.edge { position: absolute; top: 0; width: 260px; height: 1080px; }
+.edge.a { left: 70px; }
+.edge.b { right: 70px; text-align: right; }
+.edge .names { align-items: flex-start; }
+.edge .team { position: absolute; left: 0; right: 0; top: 70px; height: 300px; line-height: 1; overflow: hidden; }
+.edge .num { position: absolute; left: 0; right: 0; bottom: 90px; font-size: 300px; line-height: 0.8; }
+.maps { position: absolute; left: 390px; right: 390px; top: 290px; height: 690px; display: flex; justify-content: center; }
+.card { position: relative; margin: 0 7px; background: var(--ink); color: var(--paper); overflow: hidden; }
+.card.play { flex: 1 1 0; max-width: 330px; }
+.card.ban { flex: 0 0 92px; background: #aebfb5; color: #4f6158; }
+.card .top { position: absolute; left: 0; right: 0; top: 0; height: 300px; display: flex; align-items: center; justify-content: center; }
+.card .mark { width: 170px; height: 170px; display: block; }
+.card .how { position: absolute; left: 14px; right: 14px; top: 326px; text-align: center; font-size: 38px; font-weight: 700; color: #b9cac1; }
+.card .name { position: absolute; left: 14px; right: 14px; top: 374px; text-align: center; height: 80px; line-height: 80px; }
+.card .pts { position: absolute; left: 0; right: 0; bottom: 0; height: 208px; display: flex; align-items: center; justify-content: center; font-size: 122px; }
+.card .pts i { font-style: normal; width: 50%; text-align: center; height: 100%; display: flex; align-items: center; justify-content: center; }
+.card.next .pts { font-size: 62px; }
+.card.ban .turn { position: absolute; left: 0; bottom: 34px; width: 92px; height: 500px; }
+.card.ban .turn b { position: absolute; left: 46px; bottom: 0; width: 500px; transform-origin: 0 50%; transform: rotate(-90deg) translateY(0); height: 70px; margin-bottom: -35px; line-height: 70px; font-size: 62px; font-weight: 900; }
+.card.ban .who { position: absolute; left: 16px; top: 20px; width: 60px; height: 60px; }
+.card.spare { opacity: 0.45; }
+.card.spare .pts { font-size: 46px; }

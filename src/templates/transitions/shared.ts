@@ -35,7 +35,7 @@
 import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
-import { resolveEasing } from '../../model/easings';
+import { resolveEasing, type EasingId } from '../../model/easings';
 import {
   resolveOptions,
   type ResolvedOptions,
@@ -55,7 +55,7 @@ import {
 import type { AnimData } from '../../blocks/animData';
 import { convertToDataRegion } from '../shared/standard';
 import type { PresetConfig } from '../lowerThirds/animPresets';
-import { transitionPresetById } from './transitionPresets';
+import { BACKING, transitionPresetById } from './transitionPresets';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
 
 /** The opaque colour under every covering surface. Near-black, because the see-through panels
@@ -89,6 +89,25 @@ export interface TransitionDesign {
    * "reuse the exact token values, don't improvise new ones per category".
    */
   tokens?: TokenOverrides;
+  /** The colour behind the design when a playful easing carries it off an edge: the colour the
+   *  design has AT its edges. The panel colour when left out. */
+  backing?: string;
+}
+
+/** The easings that carry a panel off an edge once the frame was covered: see BACKING. */
+const SWINGING: EasingId[] = ['back', 'bounce', 'elastic'];
+
+/** The backing's CSS. */
+function backingCss(colour: string): string {
+  return `
+/* ── The backing: a still cover behind the design. The chosen easing swings past its resting
+      place, and this is what shows at the edge then, instead of the picture. ── */
+.${BACKING} {
+  position: absolute;
+  inset: 0;                        /* exactly the frame */
+  ${cover(colour)}
+}
+`;
 }
 
 export interface TransitionMeta {
@@ -128,12 +147,19 @@ export function assembleTransition(
   // A transition has one beat and no reveal sequence: cover, hold, clear.
   const settings = baseSettings(meta, o, { steps: '1' });
 
+  const backing = SWINGING.includes(o.animation.easing);
+  const stage = '<div class="transition-box">\n';
+  const body = backing
+    ? design.html.replace(stage, `${stage}      <!-- A still cover behind the design, for an easing that swings past the edges. -->
+      <div class="${BACKING}"></div>\n`)
+    : design.html;
+
   const html = documentHtml({
     title: meta.name,
     definitionBlock: definitionScriptBlock(settings, fields),
     body: `  <!-- Transition — covers the frame so a cut can happen underneath, then clears. -->
   <div class="transition">
-${design.html}
+${body}
   </div>`,
   });
 
@@ -171,7 +197,7 @@ ${zoneCssText(o.zone, o.nudge, o.resolution)}
   position: absolute;              /* each panel states its own band */
   will-change: transform, filter;  /* the panels travel, and one preset blurs them */
 }
-
+${backing ? backingCss(design.backing ?? 'var(--panel-bg)') : ''}
 /* ── The centred lockup. ── */
 .transition-mark {
   position: absolute;              /* a full-frame wrapper: scaling it pivots on the centre */
@@ -205,6 +231,7 @@ ${design.css}
     prefix: 'transition',
     lineCount: 1, // the label, and only the label
     hasAccent: false,
+    parts: backing ? [BACKING] : [],
     steps: false, // cover, hold, clear — there is nothing to reveal on Continue
     speed: o.animation.speed,
     easeIn: ease.easeIn,

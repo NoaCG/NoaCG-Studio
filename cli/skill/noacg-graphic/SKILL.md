@@ -200,7 +200,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    address per graphic for OBS or vMix. Give the user the steps and addresses it prints, as they are.
    An account is only needed to control the show from another computer or to keep it in NoaCG. For
    CasparCG, SPX or an OGraf renderer, deliver the package folder itself: it goes into their
-   templates folder as it is. Zipped, it imports through the studio's Import door later.
+   templates folder as it is. Zipped, it imports through the studio's Import door later. A whole show
+   for SPX, with its rundown ready: the same `noacg pack` with `--for spx --out show.zip`.
    A host that saves the graphic itself and asks you for a record instead
    (a container, a bench): hand in as `references/hand-in.md` says.
 

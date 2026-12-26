@@ -19,8 +19,10 @@ import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../c
 import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml } from '../../control/matchClockWire';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
+import { orderRuleOf } from '../../control/listOrder';
+import { countdownField } from '../../templates/shared/clock';
 import { ClearBar, FieldTable } from '../fields/FieldTable';
-import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
+import { fillList, graphicListFormat, listFormatFor, numberCells, pastedCells, scalarFields, dataSheetRows, starterCsv, starterRows, type ListFormat } from '../../control/contentFormats';
 import { XLSX_MIME, xlsxFile } from '../../control/xlsxFile';
 import { serializeCsv } from '../../model/csv';
 import type { OwnReaderGate } from '../../control/liveData';
@@ -84,7 +86,7 @@ function rowsFileName(graphic: string, what: string, ext = 'csv'): string {
 }
 
 const downloadCsv = (text: string, name: string) => saveAs(new Blob([text], { type: 'text/csv;charset=utf-8' }), name);
-const downloadXlsx = async (rows: string[][], name: string) => saveAs(new Blob([await xlsxFile(rows) as BlobPart], { type: XLSX_MIME }), name);
+const downloadXlsx = async (rows: string[][], numbers: ReadonlySet<string>, name: string) => saveAs(new Blob([await xlsxFile(rows, numbers) as BlobPart], { type: XLSX_MIME }), name);
 
 /**
  * "Fill from… Paste rows" on a list field (data-sources C1a, AC-4): cells pasted from a
@@ -1249,7 +1251,7 @@ function CueConnectReview({
       )}
       {!reviewing && (
         <div className="row">
-          <button type="button" onClick={() => void downloadXlsx(templateRows(), rowsFileName(poolGraphic.name, templateFile, 'xlsx'))} data-testid="cue-connect-template-xlsx">
+          <button type="button" onClick={() => void downloadXlsx(templateRows(), listFormat ? new Set() : numberCells(scalarFields(poolGraphic, descriptors)), rowsFileName(poolGraphic.name, templateFile, 'xlsx'))} data-testid="cue-connect-template-xlsx">
             ⬇ {templateWord} (Excel)
           </button>
           <button
@@ -1937,16 +1939,21 @@ export default function CueEditor({
       );
     }
     if (path) return boundRow(d, `${d.key.toUpperCase()} · ${d.label}`, path);
+    const columns = listColumns(d);
     const row = (
       <FieldRow
-        key={d.key}
+        key={columns ? `${editingCue.id}:${d.key}` : d.key}
         descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
         value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
         onChange={(v) => {
           const was = clearedCues.of(editingCue.id)[d.key];
           editDraft({ values: { [d.key]: String(v) } });
-          if (was !== undefined && listColumns(d)) clearedCues.cleared(editingCue.id, { [d.key]: was });
+          if (was !== undefined && columns) clearedCues.cleared(editingCue.id, { [d.key]: was });
         }}
+        // An empty clock field would set the clock on air, so it takes its old number back.
+        onEmpty={clocks.includes(d.key) || d.key === countdownField(poolGraphic.template.js) ? undefined : () => editDraft({ values: { [d.key]: '' } })}
+        order={columns && orderRuleOf(poolGraphic.template.html, d.key, columns)}
+        orderKey={`${editingCue.id}:${d.key}`}
         overflow={overflowSet.has(d.key)}
         testIdPrefix="cue-field"
         images={cueImages}
@@ -1957,8 +1964,8 @@ export default function CueEditor({
         }
       />
     );
-    const { none, ...presses } = clearing(listColumns(d) ? [d.key] : []);
-    const field = listColumns(d) ? <div key={d.key} className="ctl-list-field">{!none && <ClearBar {...presses} />}{row}</div> : row;
+    const { none, ...presses } = clearing(columns ? [d.key] : []);
+    const field = columns ? <div key={d.key} className="ctl-list-field">{!none && <ClearBar {...presses} />}{row}</div> : row;
     // A LIST FIELD offers "Fill from… Paste rows" (data-sources C1a). A standings
     // board's two fields fill together, from its rows field.
     if (editingCue && format?.main === d.key) {

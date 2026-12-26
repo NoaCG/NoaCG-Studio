@@ -99,6 +99,54 @@ test('a value typed into a table cell survives the page closing straight after t
   await expect(data.locator('.pd-dataset tbody tr').first().locator('td input').first()).toHaveValue('Halftime');
 });
 
+test('a word typed as the page closes is kept while another tab is still reading the save before (#4514)', async ({ page }) => {
+  const { data, cell } = await genericTable(page, 'Close Behind');
+  await settleDurableWrites(data);
+  // The Playout tab's transaction stays open until it is told, so no save can reach the database.
+  const hold = () => page.evaluate(() => new Promise<void>((started) => {
+    const open = indexedDB.open('noacg-studio');
+    open.onsuccess = () => {
+      const store = open.result.transaction('kv', 'readonly').objectStore('kv');
+      const w = window as unknown as { __letGo?: boolean };
+      w.__letGo = false;
+      const again = () => { started(); if (!w.__letGo) store.get('-').onsuccess = again; else open.result.close(); };
+      store.get('-').onsuccess = again;
+    };
+  }));
+  const letGo = () => page.evaluate(() => { (window as unknown as { __letGo?: boolean }).__letGo = true; });
+  const stored = (tab: Page) => tab.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return Object.values(loadShows().find((s) => s.name === 'Close Behind')?.datasets?.[0]?.rows[0]?.values ?? {});
+  });
+
+  // A reload: the page that starts takes the word in.
+  await hold();
+  await cell.click();
+  await cell.pressSequentially('Halftime');
+  await data.reload({ waitUntil: 'commit' });
+  await letGo();
+  await expect(cell).toHaveValue('Halftime');
+
+  // A closed tab, in a library stored one record at a time: each tab that stays open takes it in,
+  // and a page opened later finds it stored.
+  await settleDurableWrites(data);
+  const third = await page.context().newPage();
+  await third.goto('/app#/home');
+  await awaitDurableReady(third);
+  expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())).toBe(true);
+  await expect.poll(() => data.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).libraryStoredByRecord())).toBe(true);
+  await hold();
+  await cell.fill('Full time');
+  await data.close();
+  await letGo();
+  await expect.poll(() => stored(page)).toContain('Full time');
+  await expect.poll(() => stored(third)).toContain('Full time');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('spx-gfx-closing-saves')), 'the note goes once its word is stored').toBeNull();
+  await page.reload();
+  await awaitDurableReady(page);
+  expect(await stored(page)).toContain('Full time');
+});
+
 test('a cell typed and left at once for the Playout tab is part of the save the other tab reads (#3026)', async ({ page }) => {
   // The operator types the last cell and turns straight to the Playout tab, faster than the settle.
   // Nothing blurs the box: the Data tab is its own browser tab and stays visible. Whatever waits

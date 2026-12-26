@@ -221,22 +221,29 @@ export interface FolderSkill {
   path: string;
 }
 
+export const ANTIGRAVITY = 'Antigravity';
+
+/** The skills folder every Antigravity session reads (cli/src/commands/skill.ts). */
+export const antigravitySkills = (): string => path.join(homedir(), '.gemini', 'config', 'skills');
+
 /** Where each harness reads skill folders: project-relative, and personal under its own home
  *  (`HARNESSES`, so a relocated config directory is honoured the same way for both reports). */
-const SKILL_FOLDERS: { harness: Harness; project: string; personal: (home: string) => string[] }[] = [
+const SKILL_FOLDERS: { harness: Pick<Harness, 'name' | 'home'>; project?: string; personal: (home: string) => string[] }[] = [
   { harness: HARNESSES[0], project: path.join('.claude', 'skills'), personal: (home) => [path.join(home, 'skills')] },
   {
     harness: HARNESSES[1],
     project: path.join('.agents', 'skills'),
     personal: (home) => [path.join(homedir(), '.agents', 'skills'), path.join(home, 'skills')],
   },
+  // It reads the two `.agents/skills` folders above as well, which are listed once, under Codex.
+  { harness: { name: ANTIGRAVITY, home: () => path.join(homedir(), '.gemini', 'config') }, personal: () => [antigravitySkills()] },
 ];
 
 const PIN = /@noacg\/cli@(\d+\.\d+\.\d+)/;
 
 /** The pinned version when `dir` holds the NoaCG skill (its frontmatter names it `graphic` or
  *  `noacg-graphic` and its text names the CLI), `undefined` when it holds another skill. */
-function folderSkillVersion(dir: string): string | null | undefined {
+export function folderSkillVersion(dir: string): string | null | undefined {
   let text: string;
   try {
     text = readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
@@ -298,7 +305,7 @@ export function folderSkills(cwd = process.cwd()): FolderSkill[] {
   const root = ancestors.findIndex((dir) => existsSync(path.join(dir, '.git')));
   const projectDirs = ancestors.slice(0, root + 1 || 1);
   for (const f of SKILL_FOLDERS) {
-    for (const dir of projectDirs) {
+    if (f.project) for (const dir of projectDirs) {
       const skillsDir = path.join(dir, f.project);
       // A home directory's `.claude/skills` is the personal folder, reported as that below.
       if (!personal.has(skillsDir)) look(f.harness.name, 'project', skillsDir);
