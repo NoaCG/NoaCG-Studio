@@ -1,6 +1,6 @@
 // covers: src/components/home/MakeSheet.tsx, src/control/{makeSheet,kitSheets,fileHandles}.ts
 import { expect, test, type Page } from '@playwright/test';
-import { settleDurableWrites } from './_durable';
+import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 import { openWorkspace } from './_workspace';
 
@@ -10,6 +10,7 @@ import { openWorkspace } from './_workspace';
 
 async function kit(page: Page, id: string) {
   await page.goto('/app');
+  await awaitDurableReady(page);
   const show = await page.evaluate(async (id) => {
     const { parsePack, installPack } = await __noacgImport('/src/packs/graphicsPack.ts');
     const { pack } = parsePack(await (await fetch(`/packs/${id}.noacgpack.json`)).text());
