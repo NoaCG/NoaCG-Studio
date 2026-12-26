@@ -38,7 +38,6 @@ import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing, type EasingId } from '../../model/easings';
 import {
   resolveOptions,
-  type AnimPresetId,
   type ResolvedOptions,
   type TemplateVariant,
   type WizardOptions,
@@ -95,52 +94,28 @@ export interface TransitionDesign {
   backing?: string;
 }
 
-/** The backing this motion and easing need, or null: see BACKINGS. A bloom or a spin only
- *  uncovers the frame when it shrinks back, which is Bounce; growing past full size covers more. */
-function backingFor(presetId: AnimPresetId, easing: EasingId) {
-  const grows = presetId === 'transition-iris' || presetId === 'transition-spin';
-  if (easing === 'bounce') return { ...BACKINGS.far, grows };
-  if (!grows && (easing === 'back' || easing === 'elastic')) return { ...BACKINGS.near, grows };
+/** The backing this easing needs, or null: see BACKINGS. */
+function backingFor(easing: EasingId) {
+  if (easing === 'bounce') return BACKINGS.far;
+  if (easing === 'back' || easing === 'elastic') return BACKINGS.near;
   return null;
 }
 
-/** The backing's CSS. A growing one is a disc, so that no corner shows while it turns, large
- *  enough to cover the frame's diagonal (~115vmax) at the three quarters Bounce falls back to. */
+/** The backing's CSS. */
 function backingCss(backing: NonNullable<ReturnType<typeof backingFor>>, colour: string): string {
-  const shape = backing.grows
-    ? `  left: 50%;                       /* centred on the frame… */
-  top: 50%;
-  width: 160vmax;                  /* …and still covering it when the bounce shrinks it */
-  height: 160vmax;
-  margin: -80vmax 0 0 -80vmax;
-  border-radius: 50%;              /* a disc: turning it never bares a corner */`
-    : `  inset: -${backing.reach}%;                    /* past every edge, further than the easing swings */
-  width: auto;
-  height: auto;`;
   return `
 /* ── The backing: a plain cover behind the design. The chosen easing swings past its resting
       place, and this is what shows at the edge then, instead of the picture. ── */
-.transition-box > .transition-backing {
-  inset: 0;                        /* moves exactly as far as the frame is large, */
-  width: auto;                     /* …whatever size the design gives its own panels */
-  height: auto;
-  margin: 0;
-  overflow: visible;               /* the cover below reaches outside it */
-  background: none;                /* the cover below is all it draws */
+.transition-backing {
+  position: absolute;
+  inset: 0;                        /* frame-sized: it moves by a share of its own size */
+  will-change: transform, filter;  /* it travels with the panels */
 }
-.transition-box > .transition-backing::before {
+.transition-backing::before {
   content: '';                     /* the cover itself, no text */
-  position: absolute;              /* placed around its frame-sized panel */
-${shape}
-  transform: none;                 /* level, solid and plain, whatever the design does… */
-  opacity: 1;                      /* …with the ::before of its own panels */
-  clip-path: none;
-  box-shadow: none;
-  background-size: auto;
+  position: absolute;
+  inset: -${backing.reach}%;                    /* past every edge, further than the easing swings */
   ${cover(colour)}
-}
-.transition-box > .transition-backing::after {
-  display: none;                   /* and none of the design's own detail */
 }
 `;
 }
@@ -182,11 +157,11 @@ export function assembleTransition(
   // A transition has one beat and no reveal sequence: cover, hold, clear.
   const settings = baseSettings(meta, o, { steps: '1' });
 
-  const backing = backingFor(o.animation.presetId, o.animation.easing);
+  const backing = backingFor(o.animation.easing);
   const stage = '<div class="transition-box">\n';
   const body = backing
     ? design.html.replace(stage, `${stage}      <!-- A plain cover behind the design, for an easing that swings past the edges. -->
-      <div class="transition-panel transition-premium-panel transition-backing ${backing.part}"></div>\n`)
+      <div class="transition-premium-panel transition-backing ${backing.part}"></div>\n`)
     : design.html;
 
   const html = documentHtml({
@@ -283,7 +258,7 @@ function resetTransitionPanels() {
     scale: 1,
     rotation: 0,
     filter: 'blur(0px)'
-  });
+  });${backing ? "\n  gsap.set('.transition-backing', { opacity: 1 });" : ''}
 }`;
   const js = runtimeJs(meta.name, `${resetHelper}
 

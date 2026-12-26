@@ -42,21 +42,47 @@ var easeOut = '${cfg.easeOut}';   // exit ease — starts naturally, leaves quic
  * frame. An easing that swings past its resting place, or bounces back from it, carries the
  * panels off an edge just after the frame was first covered, and the picture would show there.
  *
- * `reach` is how far past each edge it is drawn, in percent of the frame, and `travel` the least
- * a panel then moves for the backing to start and end off the frame, soft edge included. Reach
- * must exceed the easing's swing times the travel, with a little over for the sweep's blur. The
- * swing is 9% for Back and 12% for Elastic (`near`), and 25% for Bounce (`far`).
+ * `reach` is how far past each edge it is drawn, in percent of the frame, and `travel` how far
+ * a travelling panel then moves, so that the backing starts and ends off the frame, soft edge
+ * included. Reach must exceed the easing's swing times the travel, with a little over for the
+ * sweep's blur. The swing is 9% for Back and 12% for Elastic (`near`), and 25% for Bounce (`far`).
  */
 export const BACKINGS = {
   near: { part: 'transition-backing-near', reach: 18, travel: 128 },
   far: { part: 'transition-backing-far', reach: 40, travel: 148 },
 } as const;
 
+/** The backing this graphic carries, if any. Read off the markup, so that a preset applied later,
+ *  or an exit chosen apart from the entrance, agrees with it. */
+function backingOf(cfg: PresetConfig) {
+  return Object.values(BACKINGS).find((b) => cfg.parts?.includes(b.part));
+}
+
 /** How far a panel moves, in percent of its own size: the preset's own distance, or more when
- *  this graphic carries a backing. Read off the markup, so a preset applied later agrees. */
+ *  the backing has to clear the frame too. */
 function travel(cfg: PresetConfig, own: number): number {
-  const backing = Object.values(BACKINGS).find((b) => cfg.parts?.includes(b.part));
-  return Math.max(own, backing?.travel ?? 0);
+  return Math.max(own, backingOf(cfg)?.travel ?? 0);
+}
+
+/** One more tween, for the backing, or nothing when the graphic carries none. */
+function backing(cfg: PresetConfig, tween: string): string {
+  return backingOf(cfg) ? `\n${tween}` : '';
+}
+
+/**
+ * A bloom has no edge to reach past: it falls back towards the centre. There the backing is a
+ * still cover, shown from the moment the first panel has bloomed to full size (4/11 of its
+ * duration, where Bounce first lands) and gone before the panels shrink away.
+ */
+function stillBacking(cfg: PresetConfig, bloom: number): string {
+  return backing(cfg, `  tl.fromTo('.transition-backing',
+    { opacity: 0 },
+    { opacity: 1, duration: 0.001 / animSpeed },       // the still cover, once the bloom has landed
+    ${Math.floor((bloom * 4000) / 11) / 1000} / animSpeed
+  );`);
+}
+function dropBacking(cfg: PresetConfig): string {
+  return backing(cfg, `  tl.to('.transition-backing', { opacity: 0, duration: 0.001 / animSpeed }, 0);  // the panels cover alone again`);
 }
 
 export const TRANSITION_PRESETS: AnimPreset[] = [
@@ -78,7 +104,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { xPercent: -${travel(cfg, 128)} },                                // fully off the left of the frame…
     { xPercent: 0, duration: 0.42 / animSpeed, stagger: 0.055 / animSpeed }  // …to covering it
-  );
+  );${backing(cfg, `  tl.fromTo('.transition-backing', { xPercent: -${travel(cfg, 128)} }, { xPercent: 0, duration: 0.42 / animSpeed }, 0);`)}
   tl.fromTo('.transition-mark',
     { scale: 1.12, opacity: 0 },
     { scale: 1, opacity: 1, duration: 0.3 / animSpeed },
@@ -94,7 +120,7 @@ function buildOutTimeline() {
   tl.to('.transition-panel',
     { xPercent: ${travel(cfg, 128)}, duration: 0.4 / animSpeed, stagger: 0.05 / animSpeed },
     '-=0.1'
-  );
+  );${backing(cfg, `  tl.to('.transition-backing', { xPercent: ${travel(cfg, 128)}, duration: 0.4 / animSpeed }, 0.08 / animSpeed);`)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;
@@ -120,7 +146,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { xPercent: -${travel(cfg, 112)} },                                // fully off the left of the frame…
     { xPercent: 0, duration: 0.5 / animSpeed }         // …to covering it
-  );
+  );${backing(cfg, `  tl.fromTo('.transition-backing', { xPercent: -${travel(cfg, 112)} }, { xPercent: 0, duration: 0.5 / animSpeed }, 0);`)}
   tl.fromTo('.transition-mark',
     { opacity: 0, y: 14 },
     { opacity: 1, y: 0, duration: 0.28 / animSpeed },
@@ -133,7 +159,7 @@ function buildInTimeline() {
 function buildOutTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeOut } });
   tl.to('.transition-mark', { opacity: 0, duration: 0.16 / animSpeed });
-  tl.to('.transition-panel', { xPercent: ${travel(cfg, 112)}, duration: 0.46 / animSpeed }, '-=0.12');
+  tl.to('.transition-panel', { xPercent: ${travel(cfg, 112)}, duration: 0.46 / animSpeed }, '-=0.12');${backing(cfg, `  tl.to('.transition-backing', { xPercent: ${travel(cfg, 112)}, duration: 0.46 / animSpeed }, 0.04 / animSpeed);`)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;
@@ -159,7 +185,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { yPercent: ${travel(cfg, 108)}, filter: 'blur(18px)' },           // fully below the frame, soft…
     { yPercent: 0, filter: 'blur(0px)', duration: 0.56 / animSpeed, stagger: 0.05 / animSpeed }
-  );
+  );${backing(cfg, `  tl.fromTo('.transition-backing', { yPercent: ${travel(cfg, 108)}, filter: 'blur(18px)' }, { yPercent: 0, filter: 'blur(0px)', duration: 0.56 / animSpeed }, 0);`)}
   tl.fromTo('.transition-mark',
     { opacity: 0, scale: 0.94 },
     { opacity: 1, scale: 1, duration: 0.34 / animSpeed },
@@ -175,7 +201,7 @@ function buildOutTimeline() {
   tl.to('.transition-panel',
     { yPercent: -${travel(cfg, 108)}, duration: 0.44 / animSpeed, stagger: 0.045 / animSpeed },
     '-=0.14'
-  );
+  );${backing(cfg, `  tl.to('.transition-backing', { yPercent: -${travel(cfg, 108)}, duration: 0.44 / animSpeed }, 0.06 / animSpeed);`)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;
@@ -205,7 +231,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { scale: 0 },                                      // gathered at the centre point…
     { scale: 1, duration: 0.55 / animSpeed, stagger: 0.07 / animSpeed }  // …bloomed to cover
-  );
+  );${stillBacking(cfg, 0.55)}
   tl.fromTo('.transition-mark',
     { scale: 0.9, opacity: 0 },
     { scale: 1, opacity: 1, duration: 0.3 / animSpeed },
@@ -221,7 +247,7 @@ function buildOutTimeline() {
   tl.to('.transition-panel',
     { scale: 0, duration: 0.42 / animSpeed, stagger: 0.06 / animSpeed },
     '-=0.08'
-  );
+  );${dropBacking(cfg)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;
@@ -250,7 +276,7 @@ function buildInTimeline() {
   tl.fromTo('.transition-panel',
     { rotation: -120, scale: 0 },                      // wound back and gathered to nothing…
     { rotation: 0, scale: 1, duration: 0.6 / animSpeed, stagger: 0.05 / animSpeed }
-  );
+  );${stillBacking(cfg, 0.6)}
   tl.fromTo('.transition-mark',
     { scale: 1.1, opacity: 0 },
     { scale: 1, opacity: 1, duration: 0.28 / animSpeed },
@@ -266,7 +292,7 @@ function buildOutTimeline() {
   tl.to('.transition-panel',
     { rotation: 120, scale: 0, duration: 0.46 / animSpeed, stagger: 0.05 / animSpeed },
     '-=0.08'
-  );
+  );${dropBacking(cfg)}
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again
   tl.call(resetTransitionPanels);                         // reset while the root is hidden
   return tl;

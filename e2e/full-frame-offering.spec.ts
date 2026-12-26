@@ -387,9 +387,12 @@ test('every transition starts empty, covers every pixel, and ends empty', async 
 for (const easings of [['bounce'], ['back', 'elastic']] as const) test(`${easings.join(' or ')} leaves the picture covered`, async ({ page, context }) => {
   test.setTimeout(120_000);
   const docs = await page.evaluate(async (easings) => {
-    const [{ CATALOG }, { composeDocument }] = await Promise.all([
+    const [{ CATALOG }, { composeDocument }, { presetDonor, applyPresetData }, { parseAnimData }, { writeAnimData }] = await Promise.all([
       __noacgImport('/src/templates/catalog.ts'),
       __noacgImport('/src/preview/composeDocument.ts'),
+      __noacgImport('/src/blocks/presetApply.ts'),
+      __noacgImport('/src/blocks/animData.ts'),
+      __noacgImport('/src/templates/shared/animRuntime.ts'),
     ]);
     const seen = new Set<string>();
     return (CATALOG.transition ?? []).flatMap((variant) => variant.animationPresets.flatMap((presetId, i) => {
@@ -397,14 +400,21 @@ for (const easings of [['bounce'], ['back', 'elastic']] as const) test(`${easing
       seen.add(presetId);
       return easings
         .filter((easing) => firstOfMotion || (i === 0 && easing === 'bounce'))
-        .map((easing) => ({
-          name: `${variant.id} ${presetId} ${easing}`,
-          movements: firstOfMotion ? ['entrance', 'exit'] : ['entrance'],
-          html: composeDocument(variant.create({
+        .flatMap((easing) => {
+          const create = () => variant.create({
             resolution: { width: 1280, height: 720, label: '720p' },
             animation: { presetId, easing },
-          })),
-        }));
+          });
+          const name = `${variant.id} ${presetId} ${easing}`;
+          const row = { name, movements: firstOfMotion ? ['entrance', 'exit'] : ['entrance'], html: composeDocument(create()) };
+          // An exit chosen apart from the entrance: a bloom in, a sweep out, which first pulls back.
+          if (presetId !== 'transition-iris' || easing !== 'back') return [row];
+          const mixed = create();
+          const data = parseAnimData(mixed.js)!;
+          const donor = presetDonor(mixed, data, 'transition-sweep', { easeOut: 'back.in(1.4)' })!;
+          mixed.js = writeAnimData(mixed.js, applyPresetData(data, donor, 'out', 'all')!)!;
+          return [row, { name: `${name}, sweep out`, movements: ['exit'], html: composeDocument(mixed) }];
+        });
     }));
   }, easings);
   expect(docs.length).toBeGreaterThan(9);
