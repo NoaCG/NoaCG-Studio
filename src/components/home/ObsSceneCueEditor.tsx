@@ -50,9 +50,11 @@ export default function ObsSceneCueEditor({ show, cue, cueNo, takeBlocked, rehea
 
   const found = look && 'found' in look ? look.found : null;
   const write = (change: Partial<Pick<ObsSceneControlV1, 'scene' | 'transition'>>) => void writeRundown(() => {
-    const written = setCueControl<ObsSceneControlV1>(show.id, cue.id, (c) => ({ ...c, ...change }), 'obs-scene');
-    // A cue nobody has named yet takes the scene's name.
-    return written.error || cue.label !== NEW_LABEL || !change.scene ? written : updateShowCueChecked(show.id, cue.id, { label: change.scene });
+    let before = '';
+    const written = setCueControl<ObsSceneControlV1>(show.id, cue.id, (c) => { before = c.scene; return { ...c, ...change }; }, 'obs-scene');
+    // A cue nobody has named takes the scene's name, and follows it when another scene is chosen.
+    const label = written.shows.find((s) => s.id === show.id)?.cues?.find((c) => c.id === cue.id)?.label;
+    return written.error || !change.scene || (label !== NEW_LABEL && label !== before) ? written : updateShowCueChecked(show.id, cue.id, { label: change.scene });
   }, 'Edit OBS scene change', 'The OBS scene change was not saved');
   const status = !paired ? 'Connect NoaCG Bridge in Playout settings to change scenes in OBS.' : look === null ? 'Reading OBS…' : 'detail' in look ? look.detail : 'OBS ready';
   /** A name the cue holds and OBS does not list stays in the list, and says so once OBS has answered. */

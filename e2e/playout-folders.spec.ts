@@ -3330,6 +3330,9 @@ test('an OBS scene change is made by choosing a scene and a transition, and chan
   const editor = page.getByTestId('obs-scene-cue-editor');
   await expect(editor.getByTestId('obs-scene-status')).toHaveText('OBS ready');
   await expect(editor.getByTestId('obs-scene-take-blocked')).toContainText('Choose one');
+  // The wrong scene first: the name follows the one the cue ends with.
+  await editor.getByTestId('obs-scene-scene').selectOption('Camera 1');
+  await expect(cue(page, 'Camera 1')).toBeVisible();
   await editor.getByTestId('obs-scene-scene').selectOption('Camera 2');
   await expect(editor.getByTestId('obs-scene-take-blocked')).toHaveCount(0);
   await editor.getByTestId('obs-scene-transition').selectOption({ label: 'Goal (stinger)' });

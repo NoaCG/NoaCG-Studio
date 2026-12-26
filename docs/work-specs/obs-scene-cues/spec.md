@@ -30,6 +30,8 @@ transition OBS itself has selected.
 - `GetCurrentSceneTransitionCursor` tells only about OBS's selected transition (1 when idle, also in a
   fresh OBS). A scene's own transition does not move it. The events `SceneTransitionStarted` and
   `SceneTransitionEnded` tell about both, with the transition's name.
+- When one transition cuts another short in normal mode, the end of the first is told before the start of
+  the second, and the end of the second is never told.
 - In normal mode a change to the scene that is already on program can give a start with no end.
 - A transition that is not a stinger takes 300 ms as a scene's own unless a duration is set with it. OBS
   tells its own duration only while the selected transition has one.
