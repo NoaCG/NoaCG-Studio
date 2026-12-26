@@ -23,16 +23,6 @@ const readBack = (handle: FileHandleLike): Promise<SourceRead> =>
 /** The names of every file a production here reads, in lower case. */
 const takenNames = () => new Set(loadShows().flatMap((s) => (s.sources ?? []).flatMap((o) => (o.kind === 'file' ? [fileNameOf(o.config).toLowerCase()] : []))));
 
-/** A file name nobody uses, after the production. */
-function freeFileName(name: string, taken: ReadonlySet<string>): string {
-  // eslint-disable-next-line no-control-regex
-  const stem = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80) || 'NoaCG';
-  for (let n = 1; ; n += 1) {
-    const file = `${stem}${n === 1 ? '' : ` ${n}`}.xlsx`;
-    if (!taken.has(file.toLowerCase())) return file;
-  }
-}
-
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** What the file would change, in words. */
@@ -106,7 +96,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
     if (!live) return refused('what is on air is not known.');
     if (shown.fills.some((g) => live.has(g))) return refused('a graphic it fills has gone on air.');
     const result = keptWrite(() => connectNewSheet(show.id, { id, kind: 'file', label: handle.name, config }, shown.entries, (stored) => samePlan(planSheet(sheetView(stored), offered), shown)));
-    const failure = result.error ?? (await result.kept);
+    const failure = result.error ?? (result.shows.some((s) => s.id === show.id) ? await result.kept : 'the production is gone.');
     if (failure) return refused(failure);
     setShows(loadShows());
     close();
@@ -121,9 +111,7 @@ export function MakeSheet({ show, setShows, store, onAir }: {
     try {
       let { handle } = book;
       if (!handle) {
-        const taken = takenNames();
-        const saved = await saveNewWorkbook(book.bytes, freeFileName(show.name, taken), taken);
-        if (!saved) return;
+        const saved = await saveNewWorkbook(book.bytes, show.name, takenNames());
         if ('error' in saved) return say(saved.error);
         handle = saved.handle;
       }

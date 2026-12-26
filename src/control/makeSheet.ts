@@ -6,6 +6,7 @@
 
 import type { FieldDescriptor } from '../model/fieldModel';
 import type { BindingEntry, OfferedValue, ProductionBindings } from '../model/productionData';
+import { ownReaderHolds } from '../model/ownReaderHolds';
 import { preparedMessageField, ownSheetGraphics, type Show } from '../model/shows';
 import { collectionFields } from '../model/productionData';
 import { eventButtons, fieldDescriptors } from './controlModel';
@@ -37,7 +38,7 @@ function pressedFields(js: string): Set<string> {
 }
 
 export function sheetView(show: Show): SheetView {
-  const own = ownSheetGraphics(show);
+  const own = new Set([...ownSheetGraphics(show), ...ownReaderHolds(show.id)]);
   const pressed = new Map(show.graphics.map((g) => [g.name, pressedFields(g.template.js ?? '')]));
   return {
     graphics: show.graphics.map((g) => {

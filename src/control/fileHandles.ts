@@ -187,15 +187,31 @@ export async function pickFile(): Promise<{ handle: FileHandleLike; format: File
   return { handle, format };
 }
 
-/** The linked files this browser may read now, with what they hold. */
-async function linkedCopies(): Promise<{ handle: FileHandleLike; bytes: ArrayBuffer }[]> {
+/** A file this browser has linked, with what it holds once that is read. */
+interface LinkedCopy {
+  handle: FileHandleLike;
+  bytes?: ArrayBuffer;
+}
+
+/** Fill `into` with every file this browser has linked, a source's or not, and then with what they hold, each as it comes. */
+async function linkedCopies(into: LinkedCopy[]): Promise<void> {
   const stored = await run('readonly', (s) => s.getAll()).catch(() => []);
-  const handles = [...memory.values(), ...stored].filter((h): h is FileHandleLike => typeof (h as FileHandleLike | undefined)?.getFile === 'function' && !isBridge(h as FileHandleLike));
-  const copies = handles.map(async (handle) => {
-    if ((await handle.queryPermission?.({ mode: 'read' })) === 'prompt') return null;
-    return { handle, bytes: await (await handle.getFile()).arrayBuffer() };
-  });
-  return (await Promise.all(copies.map((c) => c.catch(() => null)))).filter((c) => c !== null);
+  into.push(...[...memory.values(), ...stored]
+    .filter((h): h is FileHandleLike => typeof (h as FileHandleLike | undefined)?.getFile === 'function' && !isBridge(h as FileHandleLike))
+    .map((handle) => ({ handle })));
+  await Promise.all(into.map(async (copy) => {
+    if ((await copy.handle.queryPermission?.({ mode: 'read' })) !== 'prompt') copy.bytes = await (await copy.handle.getFile()).arrayBuffer();
+  }).map((read) => read.catch(() => undefined)));
+}
+
+/** A file name after a production that no file in `used` (lower case) has. */
+function freeFileName(name: string, used: ReadonlySet<string>): string {
+  // eslint-disable-next-line no-control-regex
+  const stem = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 80) || 'NoaCG';
+  for (let n = 1; ; n += 1) {
+    const file = `${stem}${n === 1 ? '' : ` ${n}`}.xlsx`;
+    if (!used.has(file.toLowerCase())) return file;
+  }
 }
 
 interface NewFileHandle extends FileHandleLike {
@@ -219,25 +235,29 @@ const COPIES_MS = 1_500;
 const MAYBE_EMPTY = 'If you picked a file that was there already, it may now be empty.';
 
 /**
- * Save a new workbook where the operator chooses. Null when they cancelled. The browser empties a file
- * that is picked again before the page sees which one it is, so a file that feeds a production here
- * (`taken`, names in lower case) is never written over: it gets back what it held, where that is known.
+ * Save a new workbook where the operator chooses, by a name after `production`. The browser empties a file
+ * that is picked again before the page sees which one it is, so a file that is linked here, or that has the
+ * name of one that feeds a production (`taken`, in lower case), is never written over: it gets back what it
+ * held, where that is known.
  */
-export async function saveNewWorkbook(bytes: Uint8Array, suggestedName: string, taken: ReadonlySet<string>): Promise<{ handle: FileHandleLike } | { error: string } | null> {
+export async function saveNewWorkbook(bytes: Uint8Array, production: string, taken: ReadonlySet<string>): Promise<{ handle: FileHandleLike } | { error: string }> {
   const picker = (window as unknown as { showSaveFilePicker: (o: unknown) => Promise<NewFileHandle> }).showSaveFilePicker;
-  const copies = await Promise.race([linkedCopies(), new Promise<[]>((resolve) => setTimeout(() => resolve([]), COPIES_MS))]);
+  const copies: LinkedCopy[] = [];
+  await Promise.race([linkedCopies(copies), new Promise<void>((resolve) => setTimeout(resolve, COPIES_MS))]);
+  const suggestedName = freeFileName(production, new Set([...taken, ...copies.map((c) => c.handle.name.toLowerCase())]));
   let handle: NewFileHandle;
   try {
     handle = await picker({ suggestedName, excludeAcceptAllOption: true, types: [{ description: 'Excel workbook', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
   } catch (error) {
-    if ((error as { name?: string })?.name === 'AbortError') return null;
+    if ((error as { name?: string })?.name === 'AbortError') return { error: 'Nothing was saved or connected.' };
     return { error: 'The save window did not open. Press again.' };
   }
   const same = await Promise.all(copies.map(async (c) => Boolean(await handle.isSameEntry?.(c.handle).catch(() => false))));
-  const copy = copies.find((_, i) => same[i]);
-  if (copy || taken.has(handle.name.toLowerCase()) || !/\.xlsx$/i.test(handle.name)) {
-    const why = copy || taken.has(handle.name.toLowerCase()) ? `${handle.name} already fills graphics. Choose another name.` : 'Give the file a name that ends in .xlsx.';
-    const back = copy ? await writeWhole(handle, copy.bytes).then(() => true, () => false) : false;
+  const found = copies.filter((_, i) => same[i]);
+  const held = found.find((c) => c.bytes)?.bytes;
+  if (found.length > 0 || taken.has(handle.name.toLowerCase()) || !/\.xlsx$/i.test(handle.name)) {
+    const why = found.length > 0 || taken.has(handle.name.toLowerCase()) ? `${handle.name} is linked to NoaCG already. Choose another name.` : 'Give the file a name that ends in .xlsx.';
+    const back = held ? await writeWhole(handle, held).then(() => true, () => false) : false;
     return { error: back ? why : `${why} ${MAYBE_EMPTY}` };
   }
   try {

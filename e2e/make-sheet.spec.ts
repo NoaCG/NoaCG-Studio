@@ -1,6 +1,7 @@
 // covers: src/components/home/MakeSheet.tsx, src/control/{makeSheet,kitSheets,fileHandles}.ts
 import { expect, test, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
+import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 import { openWorkspace } from './_workspace';
 
 // "Make my sheet": a kit's production saves the kit's workbook once and every graphic follows it. The
@@ -48,6 +49,25 @@ const writeFile = (page: Page, name: string, from: string) => page.evaluate(asyn
 }, { name, from });
 const fileText = (page: Page, name: string) => page.evaluate(async (name) => (await (await (await navigator.storage.getDirectory()).getFileHandle(name)).getFile()).text(), name);
 
+/** Change a word in the stored productions themselves, past what this page holds. */
+const storeTeam = (page: Page, from: string, to: string) => page.evaluate(([from, to]) => new Promise<void>((resolve, reject) => {
+  const open = indexedDB.open('noacg-studio');
+  open.onsuccess = () => {
+    const tx = open.result.transaction('kv', 'readwrite');
+    let found = false;
+    tx.objectStore('kv').openCursor().onsuccess = (e) => {
+      const at = (e.target as IDBRequest<IDBCursorWithValue | null>).result;
+      if (!at) return;
+      if (typeof at.value === 'string' && String(at.key).includes('spx-gfx-shows') && at.value.includes(from)) {
+        found = true;
+        at.update(at.value.replaceAll(from, to));
+      }
+      at.continue();
+    };
+    tx.oncomplete = () => (open.result.close(), found ? resolve() : reject(new Error('no such word')));
+  };
+}), [from, to]);
+
 /** The connected fields of a production, by its graphics. */
 const connected = (page: Page, show: string) => page.evaluate(async (id) => {
   const { loadShows } = await __noacgImport('/src/model/shows.ts');
@@ -89,6 +109,7 @@ test('one press saves the kit’s workbook and every graphic follows it, also af
 });
 
 test('nothing is connected, and no old file lost, when anything is not right', async ({ page }) => {
+  await armStorageFailure(page.context());
   // Another production here reads a file, which stands in the way below.
   const other = await kit(page, 'duel-cup');
   let data = await openWorkspace(page, 'data');
@@ -122,6 +143,7 @@ test('nothing is connected, and no old file lost, when anything is not right', a
 
   await saveWindow(data, null, 'cancel');
   await save.click();
+  await expect(note).toHaveText('Nothing was saved or connected.');
   await expect(save).toBeEnabled();
   await saveWindow(data, null, 'full');
   await save.click();
@@ -131,7 +153,7 @@ test('nothing is connected, and no old file lost, when anything is not right', a
   await expect(note).toContainText('Nothing is connected.');
   await saveWindow(data, 'Cup.xlsx');
   await save.click();
-  await expect(note).toHaveText('Cup.xlsx already fills graphics. Choose another name.');
+  await expect(note).toHaveText('Cup.xlsx is linked to NoaCG already. Choose another name.');
   expect(await fileText(data, 'Cup.xlsx')).toBe('typed by hand');
   await saveWindow(data, 'game.csv');
   await save.click();
@@ -176,6 +198,19 @@ test('nothing is connected, and no old file lost, when anything is not right', a
   await expect(plan).toContainText('1 value would change to the file’s, in Opening or break.');
   expect(await connected(data, show)).toEqual(NOTHING);
   await expect(save).toHaveText('Connect the file you saved and change 1 value');
+
+  // Another tab's edit that is stored but has not reached this page, and then a store that is full.
+  await storeTeam(data, 'Harbour', 'Seaside');
+  await save.click();
+  await expect(note).toContainText('Game.xlsx is saved but not connected');
+  expect(await connected(data, show)).toEqual(NOTHING);
+  await expect(save).toBeEnabled();
+  await fillStorage(data);
+  await save.click();
+  await expect(save).toBeEnabled();
+  await expect(note).toContainText('Game.xlsx is saved but not connected');
+  expect(await connected(data, show)).toEqual(NOTHING);
+  await freeStorage(data);
 
   // The file is emptied meanwhile: its own values count, on a second look.
   await writeFile(data, 'Game.xlsx', '/packs/home-ice/home-ice-sheet-empty.xlsx');

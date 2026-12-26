@@ -159,7 +159,7 @@ def build(filled):
         ('4. Penalty shoot-out: goal or miss for each kick. Player: the shirt number to show.', 0),
         ('Save the file after each change. What you save goes to the graphics, also to one that is on air.', 0),
         ('', 0), ('Connect it in NoaCG', 1),
-        ('In Chrome or Edge, press "Make my sheet" in the Data tab of NoaCG. It saves this file and connects every graphic. If the file came that way, it is connected already: skip the rest here.', 0),
+        ('In Chrome or Edge, press "Make my sheet" in the Data tab of NoaCG. It saves a new, filled example and connects every graphic to it. If this file came that way, it is connected already. A file that you filled in yourself is connected like this:', 0),
         ('Excel, without it: save and close this file. In NoaCG select the first graphic, press "Connect data", then "Local file", and pick the NoaCG sheet. Open the file in Excel again, turn AutoSave off and press Ctrl+S after each change.', 0),
         ('Google Sheets: upload this file to Google Drive, open it as a Google Sheet, share it as "Anyone with the link", open the NoaCG tab and copy the address. In NoaCG select the first graphic, press "Connect data" and paste the address.', 0),
         ('Then press "Fill more graphics" in the Data tab. It connects the others to the same file. Tick Score and clock too.', 0),

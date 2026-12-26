@@ -317,15 +317,15 @@ the file is connected.
    the page keeps the saved file: "Connect the file you saved" reads it again and makes the list from what it holds
    now. After a reload that file is connected with Connect data, as today.
 8. **A file that feeds something is never written over.** The browser empties a file that is picked again before
-   the page can stop it. So the suggested name is one that no file source of any production here has, and the page says beside the button that picking an old file
-   replaces it. A picked name that such a source has, read by the browser or by NoaCG Bridge, or that does not end in .xlsx, is refused: nothing is
+   the page can stop it. So the suggested name is one that no file source of any production here has, nor any file this browser has linked, and the page says beside the button that picking an old file
+   replaces it. A picked file that this browser has linked, a picked name that such a source has, read by the browser or by NoaCG Bridge, or one that does not end in .xlsx, is refused: nothing is
    written, but the linked files that could be read just before the window opened are kept in memory, and a picked one of
    them gets its content back. Otherwise the page says that the file may now be empty. A file that only another computer
    has linked cannot be recognised; the line beside the button is all that covers it.
 9. **Only where it can be kept**: Chrome and Edge on a computer. Elsewhere the card offers the download, to connect as
    today. When the browser refuses to remember the file, the page says that it must be chosen again after a reload.
-10. A cancelled save window, a refused write or a full disk connects nothing, and says so, with the warning that a picked old file may
-   now be empty. "Connect the file you saved" is offered after a refusal by the production only, never when rule 6 failed.
+10. A cancelled save window, a refused write or a full disk connects nothing, and says so, a write that failed with the warning that
+   a picked old file may now be empty. "Connect the file you saved" is offered after a refusal by the production only, never when rule 6 failed.
 
 Not here: a lost file is chosen again with "Choose the file…", or its graphics are disconnected first, which keeps their values.
 

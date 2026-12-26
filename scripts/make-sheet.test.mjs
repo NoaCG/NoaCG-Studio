@@ -169,3 +169,121 @@ test('any edit that matters makes another list', async () => {
     assert.ok(!samePlan(shown, await planOf(show, kitOf('Home Ice'))), name);
   }
 });
+
+globalThis.window ??= globalThis;
+globalThis.addEventListener ??= () => {};
+globalThis.dispatchEvent ??= () => true;
+
+// ── The one write ────────────────────────────────────────────────────────────
+const storage = new Map();
+globalThis.localStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => void storage.set(k, String(v)), removeItem: (k) => void storage.delete(k) };
+const { connectNewSheet, loadShows } = await import('../src/model/shows.ts');
+const { setOwnReaderHolds } = await import('../src/model/ownReaderHolds.ts');
+const SOURCE = { id: 's1', kind: 'file', label: 'Game.xlsx', config: { name: 'Game.xlsx > NoaCG', file: 'Game.xlsx', format: 'xlsx', sheet: 'NoaCG', shape: 'values' } };
+
+/** Store Home Ice, change it by `edit` after the list was shown, and connect by that list. */
+async function connectAfter(edit) {
+  const show = { ...production('home-ice'), id: 'ice', name: 'Home Ice', updatedAt: '2026-12-26T10:00:00.000Z', createdAt: '2026-12-26T10:00:00.000Z' };
+  const store = (s) => storage.set('spx-gfx-shows', JSON.stringify([s]));
+  store(show);
+  const values = await offered(kitOf('Home Ice'));
+  const shown = planSheet(sheetView(loadShows()[0]), values);
+  edit(show);
+  store(show);
+  const { error } = connectNewSheet('ice', SOURCE, shown.entries, (s) => samePlan(planSheet(sheetView(s), values), shown));
+  const after = loadShows()[0];
+  return { error, sources: after.sources?.length ?? 0, bound: Object.keys(after.bindings ?? {}), shown };
+}
+
+test('one write connects every graphic, and another production than the one shown connects none', async () => {
+  const done = await connectAfter(() => {});
+  assert.deepEqual([done.error, done.sources, done.bound.length], [null, 1, 12]);
+  const edits = {
+    'a value typed': (s) => { cueOf(s, 'Goal').values.f0 = 'x'; },
+    'a graphic removed': (s) => { s.graphics = s.graphics.filter((g) => g.name !== 'Goal'); },
+    'a cue with other words added': (s) => { s.cues.push({ id: 'n', sourceId: 'id Goal', label: 'New', values: { f0: 'x' } }); },
+    'a field connected': (s) => { s.sources = [{ ...SOURCE, id: 's7', label: 'Other.xlsx' }]; s.bindings = { Goal: { f0: 'file.s7.values.x' } }; },
+  };
+  for (const [name, edit] of Object.entries(edits)) {
+    const { error, sources, bound } = await connectAfter(edit);
+    assert.equal(error, 'The production has changed.', name);
+    assert.deepEqual([sources, bound], name === 'a field connected' ? [1, ['Goal']] : [0, []], name);
+  }
+});
+
+test('a graphic whose own sheet reader may still run on an output is left alone', async () => {
+  setOwnReaderHolds('ice', ['Goal']);
+  const { error, bound, shown } = await connectAfter(() => {});
+  setOwnReaderHolds('ice', []);
+  assert.deepEqual([error, bound.length, why(shown, 'Goal')], [null, 11, 'it reads a sheet of its own']);
+});
+
+// ── The save window ──────────────────────────────────────────────────────────
+/** The browser's store of linked files: what was put in it, as it is. */
+const linked = new Map();
+globalThis.indexedDB = {
+  open() {
+    const req = {};
+    queueMicrotask(() => {
+      req.result = {
+        close() {},
+        transaction() {
+          const tx = { objectStore: () => ({ put: (v, k) => (linked.set(k, v), {}), get: (k) => ({ result: linked.get(k) }), getAll: () => ({ result: [...linked.values()] }) }) };
+          setTimeout(() => tx.oncomplete());
+          return tx;
+        },
+      };
+      req.onsuccess();
+    });
+    return req;
+  },
+};
+const { saveFileHandle, saveNewWorkbook } = await import('../src/control/fileHandles.ts');
+
+function onDisk(name, text, more = {}) {
+  const file = {
+    name, text,
+    queryPermission: async () => 'granted',
+    getFile: async () => new Blob([file.text]),
+    createWritable: async () => { let next = ''; return { write: async (b) => { next = Buffer.from(b).toString(); }, close: async () => { file.text = next; } }; },
+    isSameEntry: async (other) => other === file,
+    ...more,
+  };
+  return file;
+}
+/** The window empties the file that is picked. */
+async function save(pick, taken = []) {
+  let offeredName = '';
+  globalThis.showSaveFilePicker = async ({ suggestedName }) => { offeredName = suggestedName; pick.text = ''; return pick; };
+  return { ...(await saveNewWorkbook(Buffer.from('new'), 'Home Ice', new Set(taken))), offeredName };
+}
+const link = (id, file) => saveFileHandle({ production: 'p', id, config: SOURCE.config }, file);
+
+test('a linked file gets its content back, also when nothing uses it now or another linked file does not answer', async () => {
+  const cup = onDisk('Home Ice.xlsx', 'typed');
+  await link('a', cup);
+  const kept = await save(cup);
+  assert.equal(kept.offeredName, 'Home Ice 2.xlsx');
+  assert.equal(kept.error, 'Home Ice.xlsx is linked to NoaCG already. Choose another name.');
+  assert.equal(cup.text, 'typed');
+  await link('b', onDisk('Slow.xlsx', '', { getFile: () => new Promise(() => {}) }));
+  assert.equal((await save(cup)).handle, undefined);
+  assert.equal(cup.text, 'typed');
+});
+
+test('a file that cannot be given back is not written over, and the page says so', async () => {
+  // Linked, but the browser asks before it may be read; and one that NoaCG Bridge reads, known by its name.
+  const asks = onDisk('Asks.xlsx', 'typed', { queryPermission: async () => 'prompt' });
+  await link('c', asks);
+  for (const [file, taken] of [[asks, []], [onDisk('Bridge.xlsx', 'typed'), ['bridge.xlsx']]]) {
+    const { error } = await save(file, taken);
+    assert.match(error, /is linked to NoaCG already.*may now be empty/);
+    assert.equal(file.text, '');
+  }
+});
+
+test('a new file is written', async () => {
+  const file = onDisk('New.xlsx', '');
+  assert.equal((await save(file)).handle, file);
+  assert.equal(file.text, 'new');
+});
