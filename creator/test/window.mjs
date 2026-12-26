@@ -101,6 +101,10 @@ async function upright() {
   await window.waitForSelector('#studioplan :text("Only the upright graphics")');
   assert.match(await window.inputValue('#production'), / upright$/);
   await see('7b upright to studio');
+  // Somebody new learns how it gets on air.
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("press “Publish”")');
+  await see('7c upright added');
   await window.keyboard.press('Escape');
   // What is gone keeps its name in the chat.
   await window.click('#undo');
@@ -312,6 +316,11 @@ async function own() {
   await window.click('#new button');
   await window.waitForSelector('#starts');
   await see('8 empty');
+  // An example goes into the message, and nothing is sent.
+  await window.click('#examples button:has-text("lower third")');
+  await until(() => window.inputValue('#message'), 'A lower third for the host and guests of a talk show');
+  await until(async () => (await view()).state, 'idle');
+  await window.fill('#message', '');
   await window.click('#starts button:has-text("Templates")');
   await window.waitForSelector('#kits img:not([hidden])');
   await window.waitForTimeout(500);

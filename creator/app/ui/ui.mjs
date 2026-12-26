@@ -302,6 +302,7 @@ function drawState() {
   by('state').hidden = !text;
   by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
   by('starts').hidden = view.state !== 'idle';
+  by('examples').hidden = view.state !== 'idle' || !view.agent;
   if (!fresh('state', how, text)) return;
   by('state').className = how ?? '';
   by('state').replaceChildren(...({ good: [icon(CHECK)], bad: [icon(WARN)], ask: [icon(NOTE)] }[how] ?? []), text ?? '');
@@ -419,7 +420,7 @@ function drawPicture() {
   const layered = graphic ? layers() : [];
   if (layered.length < 2) together = false;
   by('empty').hidden = Boolean(graphic);
-  by('empty').querySelector('p').textContent = view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready.';
+  by('empty').querySelector('p').textContent = view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready. That can take a few minutes.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
   const { cannot } = view;
   by('strip').hidden = !graphic && !cannot.length;
@@ -656,7 +657,7 @@ const NAMES = { look: 'Look', motion: 'Motion' };
 function drawStyle() {
   if (!fresh('style', view.project.id, view.style)) return;
   const set = Object.values(view.style).filter((value) => value !== 'Auto').join(' · ');
-  by('style').replaceChildren(icon('M2 5h5M11 5h3M2 11h2M8 11h6M9 3v4M6 9v4'), ...(set ? [make('span', {}, set)] : []));
+  by('style').replaceChildren(icon('M2 5h5M11 5h3M2 11h2M8 11h6M9 3v4M6 9v4'), make('span', {}, set || 'Style'));
   by('style').ariaLabel = `Look and motion: ${set || 'Auto'}`;
   if (by('styles').childElementCount) {
     for (const input of by('styles').querySelectorAll('input')) input.checked = view.style[input.name] === input.value;

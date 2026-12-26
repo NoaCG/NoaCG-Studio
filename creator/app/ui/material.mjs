@@ -8,6 +8,9 @@ const REFRESH = 'M13 5.5A5.5 5.5 0 1 0 13.5 9M13.5 2.5v3.3h-3.3';
 let act; // how ui.mjs asks the program for something
 let view = null;
 
+/** What a person could ask for first. A click writes it into the message, where it can still be changed. */
+const EXAMPLES = ['A lower third for the host and guests of a talk show', 'A score bug with a match clock for ice hockey', 'A starting soon screen with a countdown'];
+
 /** The ways to start, beside the message and on an empty canvas. */
 const ways = () => [
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void act('files'); } }, 'Files'),
@@ -114,6 +117,13 @@ export function startMaterial(ask, add) {
   act = ask;
   by('add').append(...ways());
   by('starts').append(...ways());
+  by('examples').append(...EXAMPLES.map((text) => make('button', { type: 'button', class: 'chip', onclick: () => {
+    const message = by('message');
+    // As typed: the program keeps an unsent message, and the person can take this back.
+    message.focus();
+    message.select();
+    document.execCommand('insertText', false, text);
+  } }, text)));
   above(by('more'), by('add'));
   // The words go to where the cursor is.
   by('transcribe').addEventListener('click', () => { by('message').focus(); void act('dictate'); });

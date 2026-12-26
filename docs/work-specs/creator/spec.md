@@ -602,3 +602,9 @@ Three versions and upright video worked. The repairs after it:
   number fields are numbers now, and a score is such a field. What was stopped before it had a graphic is named by the
   person's own words after Undo, and the agent hears that its work was taken back. An agent without Auto shows "Ask
   permission" as chosen. "Sign in" waits until the agent's program has told whether the person is signed in.
+
+### After the first release candidates (from 26 December)
+
+- **A person's first minutes.** An empty project shows three examples; a click writes one into the message and sends
+  nothing. The wait for the first graphic says that it can take a few minutes. "Add to Studio" says before the sign-in what
+  NoaCG Studio is for, and after a new production how it gets into OBS. The agents' rows say where a free account is enough.

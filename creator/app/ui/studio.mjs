@@ -59,7 +59,7 @@ function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [] }, changed)
     stop && ['published', 'unknown'].includes(reason) && make('div', { class: 'row' }, again, reason === 'unknown' && action('Sign in again', signIn, false)),
     !stop && make('div', { class: 'row' }, ask
       ? [!only && action('Update', () => look('update')), again]
-      : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action('Add to Studio', () => add(id))),
+      : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action('Add to Studio', () => add(id, production.isNew))),
   );
 }
 
@@ -74,7 +74,7 @@ async function look(repeat) {
 }
 
 /** @param {string} id of the plan that is shown */
-async function add(id) {
+async function add(id, isNew) {
   const mine = asked += 1;
   by('production').disabled = true;
   say(line('Adding…', { class: 'now' }));
@@ -83,7 +83,8 @@ async function add(id) {
   if (mine !== asked) return;
   if (result?.next) return drawPlan(result.next, result.error);
   if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => look(), false));
-  say(line(result.message), ...(result.notes ?? []).map((note) => line(note)));
+  say(line(result.message), ...(result.notes ?? []).map((note) => line(note)),
+    isNew && line('For OBS: open it in Studio, press “Publish”, then click the playout status and copy its “Browser source” link.', { class: 'dim' }));
 }
 
 async function signIn() {
@@ -103,7 +104,7 @@ async function opened() {
   say(line('One moment…', { class: 'now' }));
   const [account, last] = await Promise.all([act('account'), act('production', upright)]);
   if (mine !== asked) return;
-  if (!account?.signedIn) return say(line('Add these graphics to a production in NoaCG Studio.'), make('div', { class: 'row' }, action('Sign in', signIn)));
+  if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them to a production.'), make('div', { class: 'row' }, action('Sign in', signIn)));
   by('studioname').hidden = false;
   if (!by('production').value) by('production').value = last ?? `${view.project.name}${upright && view.graphics.some((one) => !shaped(one)) ? ' upright' : ''}`;
   await look();
