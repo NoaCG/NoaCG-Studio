@@ -129,6 +129,20 @@ async function tune(strap) {
   await window.waitForTimeout(500);
   assert.equal((await view()).undo, kept);
   await until(() => place.inputValue(), String(at + 60));
+  // The first drag after it counts.
+  const slider = window.locator('#rows input[type=range]').first();
+  const box = await slider.boundingBox();
+  const share = await slider.evaluate((one) => (one.value - one.min) / (one.max - one.min));
+  const [x, y] = [box.x + 8 + (box.width - 16) * share, box.y + box.height / 2];
+  await window.mouse.move(x, y);
+  await window.mouse.down();
+  await window.mouse.move(x + 25, y, { steps: 8 });
+  await window.mouse.up();
+  await until(async () => (await view()).undo !== kept, true);
+  assert.notEqual(await place.inputValue(), String(at + 60));
+  await window.waitForTimeout(1500);
+  await window.click('#undo');
+  await until(async () => (await view()).undo, kept);
   await back();
   await until(() => place.inputValue(), String(at));
   // Another way in is played at once.

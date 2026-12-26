@@ -15,6 +15,7 @@ import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { clickAt, clickedMore, firstPlay, hearClicks, measure, nowShown, panelLook, pressPanel, within } from './frames.mjs';
+import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
@@ -77,8 +78,7 @@ export async function start(options = {}) {
   });
   const { webContents } = window;
   window.removeMenu();
-  // A Mac always has a menu, and copying needs it. This one is without Reload and the tools for developers.
-  if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(['appMenu', 'editMenu', 'windowMenu'].map((role) => ({ role }))));
+  if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenu(webContents)));
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   webContents.on('will-navigate', (event) => event.preventDefault());
   // A graphic stays on its own address: another program can listen on this computer too.
