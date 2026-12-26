@@ -578,12 +578,9 @@ test('the exported panel: a ranking orders itself, and with Live on goes out whe
 
   // Another window in front: the list goes out, and the rows stand still until the row is left.
   await box('Won, row 2').fill('11');
-  expect(await during(() => panel.evaluate(() => {
-    document.hasFocus = () => false;
-    (document.activeElement as HTMLElement).blur();
-    delete (document as { hasFocus?: unknown }).hasFocus;
-  }))).toEqual(['Bo | 11 | 33\nCy | 10 | 30']);
+  expect(await during(() => panel.evaluate(() => void window.dispatchEvent(new Event('blur'))))).toEqual(['Bo | 11 | 33\nCy | 10 | 30']);
   await expect(box('Team, row 2')).toHaveValue('Bo');
+  await expect(box('Won, row 2')).toBeFocused();
 
   // Another tab switches the ordering off in the middle of a row: no letter lands on another team.
   const other = await context.newPage();

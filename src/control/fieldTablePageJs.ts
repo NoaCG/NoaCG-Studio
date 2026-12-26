@@ -91,6 +91,11 @@ function setFixedOrder(key, fixed) {
   redrawLists();
 }
 window.addEventListener('storage', redrawLists);
+// Another window or tab in front: a row being filled in goes out, also where its box is told nothing.
+window.addEventListener('blur', function () {
+  var all = document.querySelectorAll('.flist');
+  for (var i = 0; i < all.length; i++) if (all[i].sendRow) all[i].sendRow();
+});
 var pointerDown = false;
 window.addEventListener('pointerdown', function () { pointerDown = true; }, true);
 ['pointerup', 'pointercancel'].forEach(function (name) {
@@ -285,8 +290,9 @@ function listTable(of) {
     var to = held && held.orders ? ordering.orderOf(now, columns, order).indexOf(held.row) : -1;
     going.textContent = to >= 0 && to !== held.row ? (rows[held.row][0] || 'This row') + ' goes to row ' + (to + 1) : '';
   }
-  wrap.redraw = draw;
   function left() { if (of.left) of.left(); }
+  wrap.redraw = draw;
+  wrap.sendRow = left;
   wrap.addEventListener('keydown', function () { keyed = true; }, true);
   wrap.addEventListener('mousedown', function (e) {
     keyed = false;
