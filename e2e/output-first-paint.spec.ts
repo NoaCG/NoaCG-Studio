@@ -42,7 +42,7 @@ import { tk01 } from '/src/templates/tickers/tk01.ts';
 
 // A hand-written graphic with no state machine: an entrance in two parts with a pause between them and,
 // in the same timeline and beside it, motion that never ends, by GSAP and by CSS. A third part waits
-// on its own. Its exit pauses too.
+// on its own. Its exit pauses too, and its last part runs slowed down.
 const drift = {
   create: () => ({
     ...lt01.create(),
@@ -57,7 +57,7 @@ const drift = {
       "  gsap.to('#late', { opacity: 1, duration: 0.3, delay: 2.6 });",
       '};',
       'window.stop = function () {',
-      "  gsap.timeline().to('#box, #late', { opacity: 0, duration: 0.3 }, 0).to('#plate', { opacity: 0, duration: 0.4 }, 2).to('#drift', { y: 9, duration: 1, repeat: -1 }, 0);",
+      "  gsap.timeline().to('#box, #late', { opacity: 0, duration: 0.3 }, 0).add(gsap.to('#plate', { opacity: 0, duration: 0.2 }).timeScale(0.2), 2).to('#drift', { y: 9, duration: 1, repeat: -1 }, 0);",
       '};',
     ].join(' '),
   }),

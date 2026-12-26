@@ -482,8 +482,12 @@ window.addEventListener('unhandledrejection', function (ev) {
     for (var j = 0; j < parts.length; j++) {
       var part = parts[j];
       var total = part.totalDuration();
-      if (isFinite(total) && total < 1e9) end = Math.max(end, part.startTime() + total);
-      else if (part.repeat && part.repeat() === 0) end = Math.max(end, part.startTime() + finiteEnd(part));
+      if (!isFinite(total) || total >= 1e9) {
+        if (!part.repeat || part.repeat() !== 0) continue;
+        total = finiteEnd(part);
+      }
+      /* A part's own speed: slowed to a quarter, it takes four times as long here. */
+      end = Math.max(end, part.startTime() + total / Math.abs(part.timeScale() || 1));
     }
     return end;
   }
