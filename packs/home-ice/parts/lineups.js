@@ -13,12 +13,14 @@
       '<rect x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="' + h + '" rx="230" fill="none" stroke="#ffffff" stroke-width="14"/><rect x="' + (x0 - 7) + '" y="' + (y0 - 7) + '" width="' + (w + 14) + '" height="' + (h + 14) + '" rx="236" fill="none" stroke="#f4b91f" stroke-width="5"/>';
     return '<svg viewBox="0 0 1920 1080" aria-hidden="true">' + s + '</svg>';
   }
-  // Goalkeeper, two defenders, three forwards: where each stands on the left half.
+  // Goalkeeper, two defenders, three forwards: where each stands on the left half. The other team
+  // faces them, so its left side is at the bottom.
   var SPOTS = [[185, 600], [440, 385], [440, 815], [745, 330], [745, 600], [745, 870]];
   var KIT = { b: '', s: '', t: '', o: '' };
   function man(row, spot, c, right) {
     var x = right ? 1920 - spot[0] : spot[0];
-    return '<div class="man" style="left:' + x + 'px;top:' + (spot[1] - 100) + 'px;' + vars(c) + '"><div class="mini">' + jersey(c) + '<div class="n">' + twill(row[1] || '') + '</div></div>' +
+    var y = right ? 1200 - spot[1] : spot[1];
+    return '<div class="man" style="left:' + x + 'px;top:' + (y - 100) + 'px;' + vars(c) + '"><div class="mini">' + jersey(c) + '<div class="n">' + twill(row[1] || '') + '</div></div>' +
       '<div class="who"><span class="line">' + (row[0] ? '<span class="as">' + esc(row[0]) + '</span>' : '') + esc(row[2] || '') + '</span></div></div>';
   }
   function paint() {

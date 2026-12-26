@@ -82,6 +82,8 @@ function paintClocks() {
   el('digits').parentNode.className = 'time' + (matchClockDown() && matchClockValue(now) === 0 ? ' end' : '');
   var times = [[], []];
   for (var i = 0; i < 4; i += 1) { var left = Math.ceil(penLeft(pens[i], now)); if (left > 0) { times[i < 2 ? 0 : 1].push(left); } }
+  // How many play in overtime differs from league to league, so no numbers there.
+  var overtime = parseInt(val('f4'), 10) > 3;
   for (var s = 0; s < 2; s += 1) {
     var mine = times[s].sort(function (a, b) { return a - b; });
     var more = times[1 - s].length - mine.length;
@@ -89,7 +91,7 @@ function paintClocks() {
     var kind = mine.length ? 'box' : '';
     if (!mine.length && more > 0) {
       kind = 'play';
-      html = '<span>' + esc(val('f13')) + '</span><b>5\u2013' + (5 - times[1 - s].length) + '</b>';
+      html = '<span>' + esc(val('f13')) + '</span>' + (overtime ? '' : '<b>5\u2013' + (5 - times[1 - s].length) + '</b>');
     }
     hang(el('tab' + (s + 1)), kind, html);
   }

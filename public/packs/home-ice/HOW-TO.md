@@ -78,7 +78,8 @@ For the next game, empty the same file, so the graphics stay connected to it. Se
 - **Goals**: A2 to G31.
 - **Penalties**: A2 to F41.
 - **Periods**: B2 to B6, D2 to E6, and A10 to C11.
-- **Shown**: A2 to D5, and A9 to B12.
+- **Shown**: A2 to C2, B3 to D5, and A9 to B12.
+- **Game**: B10 and B11, so that Goal and Penalty show the newest again.
 - For new teams also **Players**: A3 to C27, and G3 to I27. Type over **Teams**.
 
 In NoaCG set both scores to 0 and the period to 1, and press **Reset clock**.
@@ -87,7 +88,7 @@ In NoaCG set both scores to 0 and the period to 1, and press **Reset clock**.
 
 Give the agent this file and the sheet. The rules for it:
 
-- Write only in the yellow cells: `Game!B2:B19`, `Teams!B2:D3`, `Players!A3:C27`, `Players!G3:I27`, `Goals!A2:G31`, `Penalties!A2:F41`, `Periods!A2:B6`, `Periods!D2:E6`, `Periods!A10:C11`, `Shown!A2:D5`, `Shown!A9:B12`, `League!A2:G17`, `League!N2:N4`. Every other cell holds a formula or a label.
+- Write only in the yellow cells: `Game!B2:B19`, `Teams!B2:D3`, `Players!A3:C27`, `Players!G3:I27`, `Goals!A2:G31`, `Penalties!A2:F41`, `Periods!A2:B6`, `Periods!D2:E6`, `Periods!A10:C11`, `Shown!A2:C2`, `Shown!B3:D5`, `Shown!A9:B12`, `League!A2:G17`, `League!N2:N4`. Every other cell holds a formula or a label.
 - Colours are `Red`, `Blue`, `Green`, `Yellow`, `Orange`, `Violet`, `Teal` or `Black`.
 - Write times as text, such as `07:41`.
 - The period is a number: 4 is overtime, 5 a shoot-out. For a shoot-out add one goal in period 5 for the winner.

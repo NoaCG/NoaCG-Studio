@@ -127,7 +127,7 @@ def build(filled):
         ('3. Periods: put "yes" when a period is over and type the shots.', 0),
         ('4. Shown: the player for the Player graphic, and the three stars.', 0),
         ('', 0), ('Clear everything', 1),
-        (f'For the next game, empty this same file, so the graphics stay connected. Select these and press Delete. Goals: A2 to G{GL}. Penalties: A2 to F{PE}. Periods: B2 to B{PR}, D2 to E{PR} and A10 to C11. Shown: A2 to D5 and A9 to B12. For new teams also Players: A3 to C{PL} and G3 to I{PL}, and type over Teams.', 0),
+        (f'For the next game, empty this same file, so the graphics stay connected. Select these and press Delete. Goals: A2 to G{GL}. Penalties: A2 to F{PE}. Periods: B2 to B{PR}, D2 to E{PR} and A10 to C11. Shown: A2 to C2, B3 to D5 and A9 to B12. Game: B10 and B11. For new teams also Players: A3 to C{PL} and G3 to I{PL}, and type over Teams.', 0),
         ('', 0), ('Good to know', 1),
         ('Red text in a Check column says what to correct.', 0),
         ('A game won in a shoot-out: add one goal in period 5 for the winner.', 0),
@@ -289,6 +289,15 @@ def build(filled):
         put(le, f'J{r}', f'=IF(A{r}="","",I{r}*1000000+(N(F{r})-N(G{r})+500)*1000+N(F{r})-ROW()/100)', AUTO)
         put(le, f'K{r}', f'=IF(A{r}="","",IF(SUMPRODUCT({same(f"$A$2:$A${CL}", f"A{r}")}*1)>1,"This team is here twice",IF(COUNT(B{r}:G{r})<COUNTA(B{r}:G{r}),"Only numbers here","")))', AUTO, True)
 
+    le['P1'], le['Q1'] = 'Row', 'For the graphic'
+    le['P1'].font = le['Q1'].font = Font(bold=True)
+    le.column_dimensions['Q'].width = 50
+    for k in range(1, CLUBS + 1):
+        at = lambda c: f'INDEX($' + c + f'$2:${c}${CL},$P{k + 1})'
+        now = f'IF(OR({same(at("A"), T1)},{same(at("A"), T2)}),1,"")'
+        put(le, f'P{k + 1}', f'=IFERROR(MATCH(LARGE($J$2:$J${CL},{k}),$J$2:$J${CL},0),"")', AUTO)
+        put(le, f'Q{k + 1}', f'=IF(P{k + 1}="","",{cell(at("A"))}&"|"&{at("H")}&"|"&' + '&"|"&'.join(f'N({at(c)})' for c in 'BCDEFG') + f'&"|"&{at("I")}&"|"&{now}&CHAR(10))', AUTO)
+
     no = wb.create_sheet('NoaCG')
     table(no, ['Name', 'Value'], [26, 90])
     of = lambda what: f'={AT[what]}&""'
@@ -312,11 +321,6 @@ def build(filled):
     # In a game of two blue teams the second plays in white, on every graphic.
     colour = lambda ref: f'IF({ref}=1,Teams!$D$2,IF({ref}=2,IF(Teams!$D$2=Teams!$D$3,"Away ","")&Teams!$D$3,""))'
 
-    def place(k):
-        at = lambda c: f'INDEX(League!${c}$2:${c}${CL},MATCH(LARGE(League!$J$2:$J${CL},{k}),League!$J$2:$J${CL},0))'
-        num = lambda c: f'N({at(c)})'
-        now = f'IF(OR({same(at("A"), T1)},{same(at("A"), T2)}),1,"")'
-        return f'IFERROR({cell(at("A"))}&"|"&{at("H")}&"|"&' + '&"|"&'.join(num(c) for c in 'BCDEFG') + f'&"|"&{at("I")}&"|"&{now}&CHAR(10),"")'
     pim = lambda n: f'SUMPRODUCT((Penalties!$I$2:$I${PE}={n})*(Penalties!$K$2:$K${PE}))'
     pp = lambda n: f'SUMPRODUCT((Goals!$M$2:$M${GL}={n})*(Goals!$G$2:$G${GL}="PP"))'
     for r in range(2, PE + 1):
@@ -339,7 +343,7 @@ def build(filled):
         ('Team numbers', f'=IF(COUNT(Periods!D2:E{PR})=0,"",{stat("Shots", f"SUM(Periods!D2:D{PR})", f"SUM(Periods!E2:E{PR})")})&{stat("Power-play goals", pp(1), pp(2))}&{stat("Penalty minutes", pim(1), pim(2))}&{more(10)}&{more(11)}'),
         ('Goals', '=' + '&'.join(f'Goals!N{r}' for r in range(2, GL + 1))),
         ('Stars title', of('Stars title')), ('Stars', '=' + '&'.join(f'{cell(f"Shown!C{r}")}&"|"&{cell(f"Shown!E{r}")}&"|"&{colour(f"Shown!G{r}")}&"|"&{cell(f"Shown!D{r}")}' + ('&CHAR(10)' if r < 5 else '') for r in (3, 4, 5))),
-        ('Table title', of('Table title')), ('Table headings', of('Table headings')), ('Table', '=' + '&'.join(place(k) for k in range(1, CLUBS + 1))),
+        ('Table title', of('Table title')), ('Table headings', of('Table headings')), ('Table', '=' + '&'.join(f'League!Q{r}' for r in range(2, CL + 1))),
         ('Commentator 1', of('Commentator 1')), ('Under commentator 1', of('Under commentator 1')), ('Commentator 2', of('Commentator 2')), ('Under commentator 2', of('Under commentator 2')),
     ]
     import json
@@ -352,6 +356,9 @@ def build(filled):
         put(no, f'B{r}', value, AUTO)
         no[f'B{r}'].alignment = Alignment(wrap_text=False, vertical='top')
     for name in wb.sheetnames:
+        for row in wb[name].iter_rows():
+            for c in row:
+                assert len(str(c.value)) < 8192, f'{name}!{c.coordinate}: longer than Excel takes'
         wb[name].sheet_properties.tabColor = {'Start here': '16222D', 'NoaCG': '8FA3B0'}.get(name, 'FFC928')
     return wb
 
