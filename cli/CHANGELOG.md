@@ -12,6 +12,11 @@ internal names.
 
 ## Unreleased
 
+## 0.21.0 - 2026-12-26
+
+This version changes a graphic's animation right in the preview, writes a whole show for SPX, and gives Antigravity
+the skill with one command. Nothing to do besides updating, except in Antigravity: run that command once.
+
 - **The live preview is easier to find your way in.** Tune has its own Play and Stop, so a changed value is seen in
   motion without switching tabs. Controls and Tune are two large tabs, the four backgrounds have names and sit
   under the graphic, and a line there says that a click on a part picks it for the chat. Update is dimmed while
@@ -30,8 +35,8 @@ internal names.
 - **`noacg pack` writes a show for SPX.** `noacg pack ./strap ./clock --name "Evening" --rundown cues.json --for spx
   --out evening.zip` makes what the website's SPX export makes: the graphics, and an SPX project with the rundown
   ready to play. The README in it says where its two folders go.
-- **Antigravity gets the skill with one command.** `npx -y @noacg/cli@latest skill install antigravity` puts it where
-  every Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
+- **Antigravity gets the skill with one command.** `noacg skill install antigravity` puts it where every
+  Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
   `noacg doctor` says when that copy is older than the tool.
 - **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
 
