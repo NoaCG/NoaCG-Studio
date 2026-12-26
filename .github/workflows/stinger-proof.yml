@@ -48,6 +48,20 @@ jobs:
           time node cli/dist/index.js stinger "$dir/my stinger" --out "$dir/my stinger.mov" --silent | tee "$RUNNER_TEMP/said.txt"
           grep -q "Cut on frame 15 " "$RUNNER_TEMP/said.txt"
           cp "$dir"/*.mov "$dir"/*.jpg "$RUNNER_TEMP/"
+      - name: ProRes 4444 and WebM with an FFmpeg that holds no GPL part
+        env:
+          NOACG_URL: http://localhost:5199
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download latest -R BtbN/FFmpeg-Builds -p 'ffmpeg-n8*-win64-lgpl-8*.zip' -O ffmpeg.zip
+          7z x ffmpeg.zip -offmpeg > /dev/null
+          program="$(find ffmpeg -name ffmpeg.exe | head -1)"
+          ls -l ffmpeg.zip "$program"
+          for i in $(seq 60); do curl -sf -o /dev/null "$NOACG_URL/bridge" && break; sleep 1; done
+          for made in prores:mov webm:webm; do
+            node "$GITHUB_WORKSPACE/cli/dist/index.js" stinger "Änglar och möten/my stinger" --format "${made%:*}" --video 1080p50 --silent --ffmpeg "$program" --out "out ${made%:*}.${made#*:}"
+          done
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:

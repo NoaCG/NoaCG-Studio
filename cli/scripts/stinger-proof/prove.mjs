@@ -246,7 +246,8 @@ async function caspar() {
       await sleep(1000);
       for (let i = 0; i < TIMES; i++) {
         await amcp(`LOADBG 1-10 "${i % 2 ? 'A' : 'B'}" STING empty ${run.cut} "numbered${run.fps}"`);
-        await sleep(2000);
+        // This machine once took three seconds to open the file, and the cut then showed.
+        await sleep(6000);
         await amcp('PLAY 1-10');
         await sleep(4000);
       }

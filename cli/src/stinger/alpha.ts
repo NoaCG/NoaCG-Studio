@@ -105,6 +105,30 @@ function measure(plane: Uint8Array, width: number, height: number): FrameAlpha {
   return { clear: clear === plane.length, covered: share > 0.99 && !hole, opaque: share, weakest: weakest / 255, hole };
 }
 
+/** Every pixel as red, green, blue and alpha, for the formats that hold no PNG. */
+export function readPixels(bytes: Uint8Array): { width: number; height: number; rgba: Buffer } {
+  const { width, height, channels, rows } = readPng(bytes);
+  if (channels !== 4) throw new Error('A stinger frame has an alpha channel.');
+  const row = width * 4;
+  const rgba = Buffer.alloc(row * height);
+  for (let y = 0; y < height; y++) {
+    const filter = rows[y * (row + 1)];
+    const from = y * (row + 1) + 1;
+    const to = y * row;
+    for (let i = 0; i < row; i++) {
+      const left = i >= 4 ? rgba[to + i - 4] : 0;
+      const up = y ? rgba[to + i - row] : 0;
+      let guess = 0;
+      if (filter === 1) guess = left;
+      else if (filter === 2) guess = up;
+      else if (filter === 3) guess = (left + up) >> 1;
+      else if (filter === 4) guess = paeth(left, up, i >= 4 && y ? rgba[to + i - row - 4] : 0);
+      rgba[to + i] = rows[from + i] + guess;
+    }
+  }
+  return { width, height, rgba };
+}
+
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
@@ -126,6 +150,41 @@ function chunk(type: string, data: Buffer): Buffer {
   return out;
 }
 
+/** `rows`: filtered, eight bits of red, green, blue and alpha a pixel. */
+function writePng(width: number, height: number, rows: Buffer): Buffer {
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 6, 0, 0, 0], 8);
+  return Buffer.concat([SIGNATURE, chunk('IHDR', head), chunk('IDAT', deflateSync(rows, { level: 6 })), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** A frame at a third of its size, each pixel the mean of nine. A design drawn at 1280x720 has its
+ *  panels meet between two pixels, and the live picture shows through that seam; three times larger,
+ *  the seams fall on whole pixels. */
+export function third(bytes: Uint8Array): Buffer {
+  const from = readPixels(bytes);
+  const [width, height] = [from.width / 3, from.height / 3];
+  const out = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0, at = 0; y < height; y++) {
+    out[at++] = 0;
+    for (let x = 0; x < width; x++, at += 4) {
+      let [r, g, b, a] = [0, 0, 0, 0];
+      for (let dy = 0; dy < 3; dy++) {
+        for (let p = ((y * 3 + dy) * from.width + x * 3) * 4, end = p + 12; p < end; p += 4) {
+          const alpha = from.rgba[p + 3];
+          r += from.rgba[p] * alpha;
+          g += from.rgba[p + 1] * alpha;
+          b += from.rgba[p + 2] * alpha;
+          a += alpha;
+        }
+      }
+      if (a) out.set([Math.round(r / a), Math.round(g / a), Math.round(b / a), Math.round(a / 9)], at);
+    }
+  }
+  return writePng(width, height, out);
+}
+
 /** The same picture with a full alpha channel. Every colour byte stays as filtered; the alpha of a
  *  covered picture is 255 throughout, and only its first row and column differ from the guess. */
 function withAlpha({ width, height, rows }: Png): Buffer {
@@ -144,11 +203,7 @@ function withAlpha({ width, height, rows }: Png): Buffer {
       out[at + 3] = 255 - guess;
     }
   }
-  const head = Buffer.alloc(13);
-  head.writeUInt32BE(width, 0);
-  head.writeUInt32BE(height, 4);
-  head.set([8, 6, 0, 0, 0], 8);
-  return Buffer.concat([SIGNATURE, chunk('IHDR', head), chunk('IDAT', deflateSync(out, { level: 6 })), chunk('IEND', Buffer.alloc(0))]);
+  return writePng(width, height, out);
 }
 
 /** Read a frame, and return it ready for the movie. The browser drops the alpha channel of a frame

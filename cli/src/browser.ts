@@ -79,11 +79,12 @@ export interface BenchContext {
  * A contained context for `appOrigin`. `extraAllow` patterns are tested against the full URL and
  * admit requests the origin rule would refuse (the CLI's own package mount, for instance).
  */
-export async function newBenchContext(b: Browser, appOrigin: string, extraAllow: RegExp[] = []): Promise<BenchContext> {
+export async function newBenchContext(b: Browser, appOrigin: string, extraAllow: RegExp[] = [], scale = 1): Promise<BenchContext> {
   const origin = new URL(appOrigin).origin;
   const allowed: RegExp[] = [...extraAllow];
   const context = await b.newContext({
     viewport: { width: 1920, height: 1080 },
+    deviceScaleFactor: scale,
     serviceWorkers: 'block',
     acceptDownloads: false,
     permissions: [],

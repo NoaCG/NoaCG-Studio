@@ -4,7 +4,7 @@ import type { Page } from 'playwright-core';
 import type { BridgeClient, SpxTemplate } from '../bridgeClient.js';
 import { launchBrowser, newBenchContext, withTimeout } from '../browser.js';
 import { openPaused, runOp, step } from '../screenshot.js';
-import { readFrame, type FrameAlpha } from './alpha.js';
+import { readFrame, third, type FrameAlpha } from './alpha.js';
 import { frameMs, type FrameRate } from './judge.js';
 
 /** A transition still on screen this long after its Take does not clear itself. */
@@ -21,10 +21,11 @@ export interface DrawnStinger {
   threw: string[];
 }
 
-export async function drawStinger(bridge: BridgeClient, template: SpxTemplate, rate: FrameRate, values: Record<string, string> | null, onFrame?: (n: number) => void): Promise<DrawnStinger> {
+/** `scale`: how much larger than its own size it comes out, sharp at that size. */
+export async function drawStinger(bridge: BridgeClient, template: SpxTemplate, rate: FrameRate, values: Record<string, string> | null, scale: number, onFrame?: (n: number) => void): Promise<DrawnStinger> {
   const data = { ...(await bridge.stateData(template, 'onair')), ...(values ?? {}) };
   const html = await bridge.compose(template, 'off');
-  const own = await newBenchContext(await launchBrowser(), bridge.origin);
+  const own = await newBenchContext(await launchBrowser(), bridge.origin, [], scale < 1 ? scale * 3 : scale);
   try {
     return await withTimeout((async () => {
       const page = await openPaused(own, bridge.origin, html, template.resolution);
@@ -44,7 +45,8 @@ export async function drawStinger(bridge: BridgeClient, template: SpxTemplate, r
           await tick(page);
         }
         const shot: Buffer = await page.screenshot({ type: 'png', omitBackground: true });
-        const { png, alpha } = readFrame(shot);
+        const whole = readFrame(shot);
+        const { png, alpha } = scale < 1 ? readFrame(third(whole.png)) : whole;
         drawn.pictures.push(png);
         drawn.alpha.push(alpha);
         drawn.same.push(last !== null && last.equals(shot));

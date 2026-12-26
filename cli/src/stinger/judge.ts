@@ -21,6 +21,14 @@ export function frameRate(name: string): FrameRate | null {
   return rate && { name, num: rate[0], den: rate[1] };
 }
 
+/** What a mixer runs at, as its own settings write it: "1080i50" is 25 whole frames a second. */
+export function videoFormat(name: string): { height: number; rate: FrameRate } | null {
+  const [, height, scan, number] = /^(720|1080|2160)([pi])([\d.]+)$/.exec(name) ?? [];
+  if (!height || (scan === 'i' && height !== '1080')) return null;
+  const rate = frameRate(scan === 'i' ? { 50: '25', 59.94: '29.97', 60: '30' }[number] ?? '' : number);
+  return rate && { height: Number(height), rate };
+}
+
 export const frameMs = (rate: FrameRate, frame: number): number => Math.round((frame * 1000 * rate.den) / rate.num);
 
 /** Frames kept covered on each side of the cut: a switcher can be a frame early or late. */

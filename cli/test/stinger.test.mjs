@@ -14,9 +14,11 @@ import { promisify } from 'node:util';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { test } from 'node:test';
 
-import { readFrame } from '../dist/stinger/alpha.js';
-import { frameMs, frameRate, judge } from '../dist/stinger/judge.js';
-import { movie, readWav } from '../dist/stinger/movie.js';
+import { readFrame, readPixels, third } from '../dist/stinger/alpha.js';
+import { frameMs, frameRate, judge, videoFormat } from '../dist/stinger/judge.js';
+import { MIXERS } from '../dist/stinger/mixers.js';
+import { movie, readWav, writeWav } from '../dist/stinger/movie.js';
+import { tga } from '../dist/stinger/tga.js';
 
 const exec = promisify(execFile);
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
@@ -24,8 +26,8 @@ const url = process.env.NOACG_URL?.replace(/\/+$/, '');
 const up = url ? await fetch(`${url}/bridge`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false) : false;
 const skip = up ? false : `no NoaCG bridge at NOACG_URL=${url ?? '(unset)'} - start a dev server and set NOACG_URL`;
 
-const W = 16;
-const H = 10;
+const W = 15;
+const H = 9;
 
 /** A PNG whose rows go through all five filters in turn, as a browser's do. */
 function png(pixel, channels = 4) {
@@ -172,6 +174,52 @@ test('a WAV is read, and one a player could get wrong is refused in words', () =
   assert.throws(() => readWav(Buffer.from('ID3 not a wav at all')), /not a WAV/);
 });
 
+test('the WAV beside the pictures holds the sound it was given', () => {
+  const sound = { channels: 2, rate: 48000, samples: Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]) };
+  assert.deepEqual(readWav(writeWav(sound)), sound);
+});
+
+test('a TARGA holds every pixel, bottom row first, with colours over black where the mixer wants them', () => {
+  const pixel = (x, y) => [15 * x, 25 * y, (x * y) & 255, (x * 17 + y) & 255];
+  const frame = png(pixel);
+  const rgba = readPixels(frame).rgba;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) assert.deepEqual([...rgba.subarray((y * W + x) * 4, (y * W + x) * 4 + 4)], pixel(x, y));
+  for (const over of [false, true]) {
+    const file = tga(frame, over);
+    assert.deepEqual([file[2], file.readUInt16LE(12), file.readUInt16LE(14), file[16], file[17]], [2, W, H, 32, 8]);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const at = 18 + ((H - 1 - y) * W + x) * 4;
+        const [r, g, b, a] = pixel(x, y);
+        const c = (v) => (over ? Math.round((v * a) / 255) : v);
+        assert.deepEqual([...file.subarray(at, at + 4)], [c(b), c(g), c(r), a]);
+      }
+    }
+  }
+});
+
+test('a frame made smaller keeps a full cover full, and an edge its colour', () => {
+  const small = readPixels(third(png((x) => (x < 7 ? [200, 100, 50, 255] : [0, 0, 0, 0]))));
+  assert.deepEqual([small.width, small.height], [5, 3]);
+  assert.deepEqual([...small.rgba.subarray(4, 12)], [200, 100, 50, 255, 200, 100, 50, 85]);
+});
+
+test('an interlaced mixer gets whole frames at half its field rate', () => {
+  assert.deepEqual(videoFormat('1080i50'), { height: 1080, rate: frameRate('25') });
+  assert.deepEqual(videoFormat('1080i59.94'), { height: 1080, rate: frameRate('29.97') });
+  assert.deepEqual(videoFormat('2160p50'), { height: 2160, rate: fifty });
+  for (const wrong of ['1080', '1080p55', '720i50', '1080i25', '1080x50']) assert.equal(videoFormat(wrong), null, wrong);
+});
+
+test('every mixer that plays a stinger says how to set it up, and one that cannot says why', () => {
+  for (const [id, m] of Object.entries(MIXERS)) {
+    if (m.refuse) continue;
+    const words = m.setup({ frames: 92, cut: 23, clip: 'x', rate: '50' });
+    assert.match(words, /23/, id);
+    if (m.most) assert.match(words, /Clip Duration 92, Trigger Point 23, Mix Rate 1/, id);
+  }
+});
+
 async function stinger(...args) {
   return exec(process.execPath, [cli, 'stinger', ...args], { env: process.env }).then((r) => ({ code: 0, ...r }), (e) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }));
 }
@@ -180,6 +228,20 @@ test('silence is a choice, never a default', async () => {
   const r = await stinger('./g', '--out', 'x.mov');
   assert.equal(r.code, 2);
   assert.match(r.stderr, /--sound <file\.wav>, or --silent/);
+});
+
+test('what the mixer cannot take is refused before anything is drawn', async () => {
+  const said = async (words, ...args) => {
+    const r = await stinger('./g', '--silent', ...args);
+    assert.equal(r.code, 2, r.stderr);
+    assert.match(r.stderr, words);
+  };
+  await said(/ATEM Production Studio 4K.*still pictures only/, '--for', 'atem-ps4k', '--video', '1080p25', '--out', 'x');
+  await said(/give --video/, '--for', 'atem-1me-ps4k', '--out', 'x');
+  await said(/does not run at 2160p50/, '--for', 'atem-tvs-hd8', '--video', '2160p50', '--out', 'x');
+  await said(/folder of their own/, '--for', 'vmix', '--out', 'x.mov');
+  await said(/--for is one of obs, casparcg/, '--for', 'atem', '--out', 'x.mov');
+  await said(/does not run/, '--format', 'webm', '--ffmpeg', './no-such-ffmpeg', '--out', 'x.webm');
 });
 
 test('a see-through cover is refused and writes no movie; the same design made solid is written', { skip }, async () => {
@@ -204,6 +266,19 @@ test('a see-through cover is refused and writes no movie; the same design made s
     const file = await fs.readFile(out);
     assert.equal(boxes(file)['/moov/trak/mdia/minf/stbl/stco'][0].readUInt32BE(4), json.frames);
     await fs.stat(json.picture);
+
+    // The same stinger as pictures for an ATEM; a longer one written there before leaves nothing.
+    const folder = path.join(dir, 'out', 'atem');
+    await fs.mkdir(folder);
+    await fs.writeFile(path.join(folder, 'atem_900.tga'), 'old');
+    const whoosh = path.join(dir, 'w.wav');
+    await fs.writeFile(whoosh, wav(1, 2, 16, Buffer.alloc(4800, 7)));
+    const pictures = JSON.parse((await stinger(pkg, '--for', 'atem-1me-ps4k', '--video', '720p25', '--out', folder, '--sound', whoosh, '--json')).stdout);
+    const files = (await fs.readdir(folder)).sort();
+    assert.deepEqual([files.length, files[0]], [pictures.frames, 'atem_001.tga']);
+    assert.equal((await fs.stat(path.join(folder, files[0]))).size, 18 + 1280 * 720 * 4);
+    assert.equal(readWav(await fs.readFile(pictures.soundFile)).samples.length, 4800);
+    assert.equal(pictures.cutFrame, json.cutFrame);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

@@ -12,10 +12,12 @@ internal names.
 
 ## Unreleased
 
-- **`noacg stinger` makes a transition OBS and CasparCG can play over a cut.** `noacg stinger ./my-stinger --out
-  my-stinger.mov --sound whoosh.wav` draws a transition graphic frame by frame on your computer and writes a movie
-  with transparency and sound. It refuses one that would show the cut, says what to change, and prints the frame to
-  cut on with the setup for both programs. The skill has a recipe for it: `noacg docs recipe stinger`.
+- **`noacg stinger` makes a transparent transition a mixer can play over a cut.** `noacg stinger ./my-stinger
+  --for obs --video 1080p50 --out my-stinger.mov --sound whoosh.wav` draws a transition graphic frame by frame on
+  your computer. Name the mixer and what it runs at, and the kind of file follows: a movie for OBS and CasparCG, PNG
+  pictures for vMix, TARGA pictures with a WAV for the ATEMs that have a stinger. `--format` writes ProRes 4444 or
+  WebM too, when FFmpeg is on the computer. It refuses one that would show the cut, says what to change, and prints
+  the frame to cut on with the setup. The skill has a recipe for it: `noacg docs recipe stinger`.
 
 ## 0.23.0 - 2026-12-27
 

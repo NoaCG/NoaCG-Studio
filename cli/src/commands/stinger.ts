@@ -1,4 +1,4 @@
-// `noacg stinger` - a transition graphic as the movie a switcher plays over a cut.
+// `noacg stinger` - a transition graphic as the movie or pictures a switcher plays over a cut.
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -6,30 +6,57 @@ import { BridgeClient } from '../bridgeClient.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { composeStrip, missingPictures } from '../screenshot.js';
 import { drawStinger } from '../stinger/draw.js';
-import { frameMs, frameRate, judge, RATE_NAMES } from '../stinger/judge.js';
-import { movie, readWav, soundMs, type Sound } from '../stinger/movie.js';
+import { encode, findFfmpeg } from '../stinger/encode.js';
+import { frameMs, frameRate, judge, RATE_NAMES, videoFormat } from '../stinger/judge.js';
+import { MIXERS, type Mixer, type StingerFormat } from '../stinger/mixers.js';
+import { movie, readWav, soundMs, writeWav, type Sound } from '../stinger/movie.js';
+import { tga } from '../stinger/tga.js';
 import { readPackageInput } from '../workspace.js';
 import { dataFromFlags } from './screenshot.js';
 
+const FORMATS: StingerFormat[] = ['mov', 'png', 'tga', 'prores', 'webm'];
+
 export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
   const input = args._[1];
-  const example = 'noacg stinger "./My stinger" --out "./My stinger.mov" --sound ./whoosh.wav';
-  refuseBareFlags(args, ['out', 'fps', 'sound', 'data']);
+  const example = 'noacg stinger "./My stinger" --for obs --video 1080p50 --out "./My stinger.mov" --sound ./whoosh.wav';
+  refuseBareFlags(args, ['out', 'for', 'format', 'video', 'fps', 'sound', 'data', 'ffmpeg']);
   if (!input) throw new UsageError(`stinger needs a package directory or .zip: ${example}`);
   refuseStrayArgs(args, 1, example);
-  const outPath = flagString(args, 'out');
-  if (!outPath || path.extname(outPath).toLowerCase() !== '.mov') throw new UsageError(`stinger needs --out <file.mov>: ${example}`);
-  const rate = frameRate(flagString(args, 'fps') ?? '50');
+
+  const [wantedMixer, wantedFormat] = [flagString(args, 'for'), flagString(args, 'format')];
+  if (wantedMixer && wantedFormat) throw new UsageError('Give --for, the mixer, or --format, the kind of file. The mixer decides the kind.');
+  if (wantedMixer && !Object.hasOwn(MIXERS, wantedMixer)) throw new UsageError(`--for is one of ${Object.keys(MIXERS).join(', ')}. For another mixer, give --format ${FORMATS.join(', ')}, whichever its manual names.`);
+  if (wantedFormat && !FORMATS.includes(wantedFormat as StingerFormat)) throw new UsageError(`--format is one of ${FORMATS.join(', ')}.`);
+  const mixer: Mixer | null = wantedFormat ? null : MIXERS[wantedMixer ?? 'obs'];
+  if (mixer?.refuse) throw new UsageError(`${mixer.name}: ${mixer.refuse} Play the graphic over the mixer's picture instead, and cut under it while it covers.`);
+  const format = mixer?.format ?? (wantedFormat as StingerFormat);
+  const sequence = format === 'png' || format === 'tga';
+
+  const [videoName, fpsName] = [flagString(args, 'video'), flagString(args, 'fps')];
+  if (videoName && fpsName) throw new UsageError('Give --video or --fps, not both.');
+  const video = videoName ? videoFormat(videoName) : null;
+  if (videoName && !video) throw new UsageError('--video is what the mixer runs at, as its settings write it: 1080p50, 1080i50, 720p59.94, 2160p25.');
+  if (mixer?.most && !video) throw new UsageError(`${mixer.name} takes pictures only at the size it runs at: give --video, for example 1080p50 or 1080i50.`);
+  const rate = video?.rate ?? frameRate(fpsName ?? '50');
   if (!rate) throw new UsageError(`--fps is one of ${RATE_NAMES.join(', ')}: the frame rate of the show.`);
+  if (mixer?.most && !mixer.most[video!.height]) throw new UsageError(`${mixer.name} does not run at ${videoName}.`);
+
+  const outPath = flagString(args, 'out');
+  const extension = { mov: '.mov', prores: '.mov', webm: '.webm', png: '', tga: '' }[format];
+  const given = path.extname(outPath ?? '').toLowerCase();
+  if (!outPath || (sequence ? ['.mov', '.webm', '.png', '.tga'].includes(given) : given !== extension)) {
+    throw new UsageError(sequence ? 'The pictures go in a folder of their own: give --out <folder>.' : `stinger needs --out <file${extension}>: ${example}`);
+  }
   const soundPath = flagString(args, 'sound');
   const silent = flagBool(args, 'silent', false);
   if (Boolean(soundPath) === silent) throw new UsageError('A stinger is heard as well as seen: give --sound <file.wav>, or --silent when it is meant to have none.');
   const sound = soundPath ? await loadSound(soundPath) : null;
+  const ffmpeg = format === 'prores' || format === 'webm' ? await findFfmpeg(format, flagString(args, 'ffmpeg')) : null;
 
   const file = path.resolve(outPath);
   if ((await fs.stat(path.resolve(input)).catch(() => null))?.isDirectory()) {
     const rel = path.relative(path.resolve(input), file);
-    if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new UsageError('Write the movie outside the graphic\'s folder, or the next validate packs it as part of the graphic.');
+    if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new UsageError('Write the stinger outside the graphic\'s folder, or the next validate packs it as part of the graphic.');
   }
   const { bytes, fileName } = await readPackageInput(input);
   const bridge = await BridgeClient.connect();
@@ -38,9 +65,12 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     if (!pkg.imported) throw new UsageError('stinger takes a NoaCG/SPX package.');
     const template = pkg.imported.template;
     const data = dataFromFlags(args);
-    const size = { width: template.resolution.width, height: template.resolution.height };
-    out.log(`noacg: drawing "${template.name}" at ${rate.name} frames a second, one frame at a time`);
-    const drawn = await drawStinger(bridge, template, rate, data, (n) => {
+    const own = template.resolution;
+    const scale = video ? video.height / own.height : 1;
+    const size = { width: Math.round(own.width * scale), height: Math.round(own.height * scale) };
+    if (video && size.width * 9 !== size.height * 16) throw new UsageError(`The graphic is ${own.width}x${own.height}, which is not the shape of ${videoName}.`);
+    out.log(`noacg: drawing "${template.name}" at ${size.width}x${size.height}, ${rate.name} frames a second, one frame at a time`);
+    const drawn = await drawStinger(bridge, template, rate, data, scale, (n) => {
       if (n % 50 === 0) out.log(`noacg: ${n} frames drawn`);
     });
     const verdict = judge(drawn.alpha, drawn.same, rate, drawn.ended);
@@ -50,8 +80,14 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     const lengthMs = frameMs(rate, frames);
     if (sound && soundMs(sound) > lengthMs + 1) errors.push(`The sound is ${Math.round(soundMs(sound))} ms and the stinger ${lengthMs} ms: the switcher would cut it off. Shorten the sound.`);
 
+    const most = mixer?.most?.[size.height];
+    if (most && frames > most) errors.push(`${mixer!.name} holds ${most} frames of this size in a clip, and the stinger has ${frames}. Make it shorter.`);
+    else if (most && mixer!.shared && frames > most / mixer!.shared) notes.push(`Its ${mixer!.shared} clips share one memory of ${most} frames. Give this clip ${frames} or more in ATEM Software Control's media pool settings.`);
+
     // Refused or not, the moments are what shows why.
-    const picture = file.replace(/\.mov$/i, '.jpg');
+    const name = path.basename(file).replace(/\.(mov|webm)$/i, '');
+    const beside = path.join(path.dirname(file), name);
+    const picture = `${beside}.jpg`;
     await fs.mkdir(path.dirname(file), { recursive: true });
     const moments = momentsOf(frames, cover, cut);
     await fs.writeFile(picture, await composeStrip(moments.map((n) => ({ atMs: frameMs(rate, n), image: drawn.pictures[n] })), size));
@@ -63,22 +99,55 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
       out.say(`Its moments: ${picture}`);
       return EXIT_FINDINGS;
     }
-    const bytesOut = movie(drawn.pictures, size, rate, sound);
-    await fs.writeFile(file, bytesOut);
+    let bytesOut = 0;
+    let soundFile: string | null = null;
+    if (sequence) {
+      bytesOut = await writeSequence(file, name, drawn.pictures, format, mixer?.premultiplied ?? false);
+      if (sound) {
+        soundFile = `${beside}.wav`;
+        await fs.writeFile(soundFile, writeWav(sound));
+        if (mixer?.sound === 'none') notes.push(`${mixer.name} plays pictures without sound. Add ${path.basename(soundFile)} as an input of its own and start it with the stinger.`);
+      }
+    } else {
+      const whole = movie(drawn.pictures, size, rate, sound);
+      if (ffmpeg) await encode(ffmpeg, format as 'prores' | 'webm', whole, file);
+      else await fs.writeFile(file, whole);
+      bytesOut = (await fs.stat(file)).size;
+    }
     const cutMs = frameMs(rate, cut);
-    out.result({ ok: true, file, picture, ...size, fps: rate.name, frames, lengthMs, cutFrame: cut, cutMs, cover: { start: cover.start, end: cover.end }, sound: Boolean(sound), bytes: bytesOut.length, notes });
-    out.say(`Wrote ${file} (${size.width}x${size.height}, ${rate.name} fps, ${frames} frames, ${(lengthMs / 1000).toFixed(2)} s, ${(bytesOut.length / 1e6).toFixed(1)} MB, ${sound ? 'with sound' : 'silent'}).`);
+    out.result({ ok: true, file, picture, soundFile, format, for: wantedFormat ? null : (wantedMixer ?? 'obs'), ...size, fps: rate.name, frames, lengthMs, cutFrame: cut, cutMs, cover: { start: cover.start, end: cover.end }, sound: Boolean(sound), bytes: bytesOut, notes });
+    out.say(`Wrote ${file} (${size.width}x${size.height}, ${rate.name} fps, ${frames} frames, ${(lengthMs / 1000).toFixed(2)} s, ${(bytesOut / 1e6).toFixed(1)} MB, ${!sound ? 'silent' : soundFile ? `sound in ${soundFile}` : 'with sound'}).`);
     out.say(`Cut on frame ${cut} (${cutMs} ms). The picture is fully covered from frame ${cover.start} to ${cover.end}.`);
     for (const line of notes) out.say(`- ${line}`);
     out.say(`Its moments: ${picture}`);
-    out.say(`OBS: Scene Transitions, +, Stinger. Pick the file, Transition Point Type "Frame", Transition Point ${cut}.`);
-    const clip = path.basename(file).replace(/\.mov$/i, '');
-    // A plain PLAY counts to the cut before the file is open, so CasparCG 2.5.1 cuts some frames early.
-    out.say(`CasparCG, on a channel at ${rate.name} frames a second: put the file in its media folder. Load it a second ahead, then play: LOADBG 1-10 "NEXT CLIP" STING empty ${cut} "${clip}", then PLAY 1-10`);
+    // The command's own default is a movie both read.
+    const setups = wantedMixer ? [mixer!] : wantedFormat ? [] : [MIXERS.obs, MIXERS.casparcg];
+    for (const m of setups) out.say(m.setup!({ frames, cut, clip: name, rate: rate.name }));
     return EXIT_OK;
   } finally {
     await bridge.close();
   }
+}
+
+/** `name_001.tga` and on: numbers from 1 with an underscore, the form Ross asks for and the rest take.
+ *  Pictures an earlier, longer stinger left under this name would play on after the end. */
+async function writeSequence(folder: string, name: string, pictures: Buffer[], format: 'png' | 'tga', premultiplied: boolean): Promise<number> {
+  await fs.mkdir(folder, { recursive: true });
+  const numbered = (n: number) => `${name}_${String(n).padStart(3, '0')}.${format}`;
+  const others: string[] = [];
+  for (const entry of await fs.readdir(folder)) {
+    const n = /_(\d{3})\.(png|tga)$/.exec(entry);
+    if (n && entry === `${name}_${n[1]}.${n[2]}`) await fs.rm(path.join(folder, entry));
+    else others.push(entry);
+  }
+  if (others.length) throw new UsageError(`${folder} holds other files (${others[0]}). The mixer takes every picture of the folder: give one of its own.`);
+  let bytes = 0;
+  for (const [i, picture] of pictures.entries()) {
+    const file = format === 'tga' ? tga(picture, premultiplied) : picture;
+    await fs.writeFile(path.join(folder, numbered(i + 1)), file);
+    bytes += file.length;
+  }
+  return bytes;
 }
 
 async function loadSound(file: string): Promise<Sound> {
