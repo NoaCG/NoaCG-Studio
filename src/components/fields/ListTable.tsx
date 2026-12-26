@@ -180,9 +180,11 @@ export function ListTable({ label, columns, value, onChange, testId, order, orde
         // Whose row it is: its first cell that no rule writes. Two of one name cannot be told apart.
         const own = columns.findIndex((column) => ![order?.place ?? '', ...Object.keys(order?.count ?? {})].some((other) => other.trim().toLowerCase() === column.toLowerCase()));
         const name = (cells: string[] | undefined) => (cells?.[Math.max(0, own)] ?? '').trim();
-        const was = name(edits.rows(before.current)[Number(row)]);
+        const old = edits.rows(before.current).map(name);
         const names = edits.rows(value).map(name);
-        const to = was === '' && !before.current.split('\n')[Number(row)] ? names.length : was !== '' && names.indexOf(was) === names.lastIndexOf(was) ? names.indexOf(was) : -1;
+        const was = old[Number(row)] ?? '';
+        const one = [old, names].every((list) => list.indexOf(was) === list.lastIndexOf(was));
+        const to = was === '' && !before.current.split('\n')[Number(row)] ? names.length : was !== '' && one ? names.indexOf(was) : -1;
         if (to < 0) box.blur();
         else if (to !== Number(row)) setGoTo({ row: to, cell });
       }
