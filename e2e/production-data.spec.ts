@@ -1730,6 +1730,23 @@ test('twelve Sheet rows reach a ticker on air without a new entrance, and an emp
   await expect(page.getByTestId('data-indicator')).toHaveAttribute('data-tone', 'warn');
   await expect(await openDataPanel(page)).toContainText('empty');
   expect(await stage.getAttribute('data-plays')).toBe(plays);
+
+  // Another sheet in its place: an empty tab is refused, and a list shows its rows before it is used.
+  tab.csv = 'Second line\n';
+  await expect(program.locator('#f0')).toHaveText('Second line', { timeout: 12_000 });
+  await page.keyboard.press('Escape');
+  const data = await openWorkspace(page, 'data');
+  await data.getByTestId('data-another-sheet').click();
+  const link = data.getByTestId('data-another-link');
+  await link.fill(SHEET_LINK.replace('gid=0', 'gid=5'));
+  await page.context().route(/export\?format=csv&gid=5$/, (route) => route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'access-control-allow-origin': '*' }, body: '' }));
+  await data.getByTestId('data-another-use').click();
+  await expect(data.getByTestId('data-another-note')).toContainText('This tab has none of the values');
+  await link.fill(SHEET_LINK.replace('gid=0', 'gid=6'));
+  await data.getByTestId('data-another-use').click();
+  await expect(data.getByTestId('data-another-air')).toHaveText('Its rows: Second line… On air and changes at once: News Strip.');
+  await data.getByTestId('data-another-cancel').click();
+  await expect(program.locator('#f0')).toHaveText('Second line');
 });
 
 test('Sheet tabs fill a schedule, standings and credits on air, and each follows its own tab without a new entrance (C7)', async ({ page }) => {
