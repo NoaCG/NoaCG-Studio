@@ -35,7 +35,8 @@ html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; backgro
 /* Knitted cloth in a team's colour: rows of small stitches. */
 .cloth {
   position: relative; color: var(--t); background-color: var(--b);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='9'%3E%3Cpath d='M0 0 5 5.5 10 0' fill='none' stroke='%23000' stroke-opacity='.17' stroke-width='1.8'/%3E%3Cpath d='M0 3 5 8.5 10 3' fill='none' stroke='%23fff' stroke-opacity='.1' stroke-width='1.6'/%3E%3C/svg%3E");
+  background-image: conic-gradient(from -42deg at 50% 5.5px, rgba(0, 0, 0, 0.2) 0 20deg, transparent 20deg 64deg, rgba(0, 0, 0, 0.2) 64deg 84deg, transparent 84deg), conic-gradient(from -42deg at 50% 8.5px, rgba(255, 255, 255, 0.12) 0 20deg, transparent 20deg 64deg, rgba(255, 255, 255, 0.12) 64deg 84deg, transparent 84deg);
+  background-size: 10px 9px;
 }
 /* The bands at a jersey's hem. */
 .hem { position: absolute; left: 0; right: 0; background: linear-gradient(var(--s) 0 26%, transparent 26% 38%, var(--s) 38% 62%, transparent 62% 74%, var(--s) 74%); }

@@ -2,7 +2,7 @@
 #left { left: 0; }
 #right { right: 0; }
 .half .hem { top: 768px; height: 172px; }
-.team { position: absolute; top: 170px; height: 600px; left: 60px; right: 90px; display: flex; flex-direction: column; justify-content: center; align-items: center; line-height: 0.98; }
+.team { position: absolute; top: 170px; height: 600px; left: 60px; right: 90px; display: flex; flex-direction: column; justify-content: center; align-items: center; line-height: 0.86; }
 #right .team { left: 90px; right: 60px; }
 #lace { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
 .event { position: absolute; left: 50%; transform: translateX(-50%); top: 54px; max-width: 1300px; padding: 20px 46px 14px; font-size: 76px; }
