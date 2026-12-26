@@ -24,7 +24,7 @@ const csv = (rows: string[][]): string => rows.map((r) => r.map((c) => (/[",\r\n
  *  for each way it is read, since a list and keyed values are read differently. */
 export function connection(graphics: readonly { name: string; shape: string; follows: readonly SheetFollows[] }[], link = LINK) {
   const shapes = [...new Set(graphics.map((g) => g.shape))];
-  const named = (shape: string) => (shapes.indexOf(shape) === 0 ? 'values' : shape);
+  const named = (shape: string) => (shapes.length === 1 ? 'values' : shape);
   return {
     sheets: shapes.map((shape) => ({ name: named(shape), link, shape })),
     bindings: Object.fromEntries(graphics.map((g) => [g.name, Object.fromEntries(g.follows.map((f) => [f.field, `sheet.${named(g.shape)}.${f.leaf}`]))])),
