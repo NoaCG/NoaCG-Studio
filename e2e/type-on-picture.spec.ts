@@ -60,10 +60,15 @@ const change = (page: Page, what: 'second cue' | 'source') =>
   page.evaluate(async (what) => {
     const shows = await __noacgImport('/src/model/shows.ts');
     const show = shows.loadShows().find((one) => location.hash.includes(one.id))!;
-    if (what === 'source') return void shows.setFieldBinding(show.id, 'House Standings', 'f0', 'match.title');
+    const drawn = () => new Promise((done) => setTimeout(done)); // the page answers the write first
+    if (what === 'source') {
+      shows.setFieldBinding(show.id, 'House Standings', 'f0', 'match.title');
+      return void (await drawn());
+    }
     const first = show.cues![0];
     if (!('sourceId' in first)) throw new Error('no graphic to add a cue of');
     shows.addShowCue(show.id, first.sourceId!, { label: 'Second' });
+    await drawn();
   }, what);
 /** A press that moves no focus, as when the page does the same by itself. */
 const pressed = (target: Locator) => target.evaluate((one) => (one as HTMLElement).click());
