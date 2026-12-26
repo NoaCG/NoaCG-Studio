@@ -582,6 +582,25 @@ test('a Take on a shared layer while a reloaded page boots takes off what the re
   await after;
 });
 
+test('a Take pressed while a reloaded page boots judges its OBS scene pair by the scenes that read brought (#4554)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerOf = () => 5;
+  // The published scenes are not read yet: the pair would stay up.
+  r.page.layerPeers = () => [];
+  const boot = beginBootRead(r.session);
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.equal(r.sends.length, 0, 'it waits: something shares its layer');
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  boot.answer({ Bug: 'b1' });
+  await settle();
+  assert.equal(lastSend(r), 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await board;
+  boot.end();
+});
+
 test('two Takes on a shared layer held for a reloaded page\'s resolve go in press order, the later taking the earlier off (#2223)', async () => {
   const r = rig({ liveCue: {} });
   r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];

@@ -1243,13 +1243,18 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // A Take with no layer peers never waits. One that waited is sent with its press's time, so its
     // window still runs from the press; Takes released together by the answer go in press order, each
     // taking off those before it (`takesOut`).
-    const layer = (p.layerPeers?.(graphic, joined) ?? []).filter((g) => g !== graphic);
-    const boot = layer.length > 0 ? bootAir(pressedAt) : {};
+    // The same read says which OBS scenes the outputs carry, so whatever shares its layer waits, and
+    // what the Take replaces is judged after it.
+    const replaces = (from: GraphicPage) => (from.layerPeers?.(graphic, joined) ?? []).filter((g) => g !== graphic);
+    const own = p.layerOf?.(graphic) ?? null;
+    const shares = replaces(p).length > 0 || (!joined && own !== null && p.graphics.some((g) => g.name !== graphic && p.layerOf?.(g.name) === own));
+    const boot = shares ? bootAir(pressedAt) : {};
     const waited = boot instanceof Promise;
     const outs = outsSent.get(graphic);
     if (waited) s.sending(1);
     const heard = waited ? await boot.finally(() => s.sending(-1)) : boot;
     if (heard === false) return { ok: false, note: `${cue.label}: this page is still reading what is on air, so the Take was not sent. Take it again.` };
+    const layer = replaces(waited ? page() : p);
     // An Out of it pressed while it waited has gone: the Take, pressed before it, must not follow.
     if (outsSent.get(graphic) !== outs) return { ok: false, note: REPLACED_NOTE, replaced: true };
     const peers = layer.filter((g) => isUp(g) || heard[g] || takesOut.has(g));
