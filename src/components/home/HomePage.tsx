@@ -511,7 +511,7 @@ function EmptyHint() {
         to a production, and syncs across your devices while you are signed in.
       </p>
       <p className="hint">
-        Get the NoaCG CLI and NoaCG Bridge from the <a href={DOWNLOADS_URL}>Tools</a> page.
+        Get the NoaCG CLI and NoaCG Bridge from the <a href={DOWNLOADS_URL}>Products</a> page.
       </p>
     </div>
   );
