@@ -1036,7 +1036,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const named = (e as { graphics?: unknown }).graphics;
         page().selectionStale(Array.isArray(named) ? (named as string[]) : [...new Set(marked.flat().map((item) => item.graphic))]);
       }
-      if (replacedSince) return { ok: false, note: REPLACED_NOTE, replaced: true };
+      if (replacedSince) return { ok: false, note: REPLACED_NOTE, replaced: true, ...(landed > 0 ? { landed } : {}) };
       return { ok: false, note, ...(landed > 0 ? { landed } : {}), ...(stale ? { stale: true as const } : uncertain ? { uncertain: true as const } : {}) };
     } finally {
       p.sending(-1);
@@ -1292,6 +1292,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const landed = new Set(batches.slice(0, sent.landed).flat().map((item) => item.graphic));
         for (const { g, c } of captured) if (landed.has(g)) c.landed(); else c.undo(sent);
         p.clearMisses([cue.id]);
+        // A later press already stands on those Outs' graphics: nothing is left to say.
+        if (sent.replaced) return { ok: true, note: `✓ ${namedOnce(label, cue.label)}` };
         const left = stillUpNote(cue.label, peers.filter((g) => !landed.has(g)));
         s.note(left);
         return { ok: true, note: left };

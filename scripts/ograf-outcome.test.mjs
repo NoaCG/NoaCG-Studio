@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const { readOgrafOutcome, ografOutcomeWords, confirmedLines, layerPeers, packageLayerPeers, sharedLayerSays, withPeersOff, ografLoadData, ografCheck } = await import('../src/control/ografOutcome.ts');
+const { readOgrafOutcome, ografOutcomeWords, confirmedLines, layerPeers, layerScenes, packageLayerPeers, sharedLayerSays, withPeersOff, ografLoadData, ografCheck } = await import('../src/control/ografOutcome.ts');
 const { outputReadiness } = await import('../src/control/readiness.ts');
 
 const on = { i: '0a1b2c3d', call: 'play', status: 'done', code: 200, step: 1, on: true, data: { count: 3 } };
@@ -93,6 +93,16 @@ test('a Take replaces every graphic on its layer, NoaCG or package, and only wit
   // Saved and published scenes must agree.
   assert.equal(replaces(of(['s'], ['s']), of(['s'], [])), false);
   assert.equal(replaces(of(['s'], ['s']), of(['s'], ['s'])), true);
+  // As the page asks: the saved scenes and those the outputs carry.
+  const page = (saved, published, isPublished = true) => layerPeers(pool, 'A', layerScenes(new Map(Object.entries(saved)), published && new Map(Object.entries(published)), isPublished)).includes('B');
+  assert.equal(page({}, {}), true, 'no scenes');
+  assert.equal(page({}, null), true, 'no scenes, not read yet');
+  assert.equal(page({ A: ['s'], B: ['s'] }, null), false, 'a scene pair waits for the read');
+  assert.equal(page({ A: ['s'], B: ['s'] }, null, false), true, 'not published: the saved scenes alone');
+  assert.equal(page({ A: ['s'], B: ['s'] }, { A: ['s'], B: ['s'] }), true);
+  assert.equal(page({ A: ['s'], B: ['s'] }, { A: ['s'], B: ['s', 't'] }), false, 'the outputs still show B in t');
+  assert.equal(page({}, { A: ['s'], B: ['t'] }), false, 'scenes switched off, not published yet');
+  assert.equal(page({ A: ['s'], B: ['t'] }, {}), false, 'scenes made, not published yet');
   // A package's rule is the whole production's, scenes or not (the sender refuses across scenes).
   assert.deepEqual(layerPeers(pool, 'A', [of(['s'], ['t'])]), ['Pkg']);
 });

@@ -159,6 +159,19 @@ export function layerPeers(
   return graphics.filter((g) => g.name !== graphic && g.layer === taken.layer && (g.foreign || taken.foreign || sameLinks(g.name))).map((g) => g.name);
 }
 
+/** The `scenes` of `layerPeers` for a page: the saved scenes, and the published ones the outputs carry.
+ *  `published` null while a published production's are not read yet: a scene graphic then counts as
+ *  alone in its own, so a Take takes none off that a link may still show elsewhere. */
+export function layerScenes(
+  saved: ReadonlyMap<string, readonly string[]>,
+  published: ReadonlyMap<string, readonly string[]> | null,
+  isPublished: boolean,
+): ((graphic: string) => readonly string[])[] {
+  const of = (scenes: ReadonlyMap<string, readonly string[]>) => (graphic: string) => scenes.get(graphic) ?? [];
+  if (!isPublished) return [of(saved)];
+  return [of(saved), published ? of(published) : (graphic) => (saved.has(graphic) ? [`only ${graphic}`] : [])];
+}
+
 /** What sharing a layer does between a graphic and its `mates` there, in the words of the rundown's
  *  shared-layer mark. `replaces`: what a Take of it takes off (`layerPeers`). */
 export function sharedLayerSays(mates: readonly string[], replaces: readonly string[], list: (names: string[]) => string): string {

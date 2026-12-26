@@ -63,7 +63,9 @@ export interface EmittedCue {
 export interface ControllerPayload {
   show: string;
   /** Each with the PLAYOUT LAYER its production assigned (docs/PLAYOUT_DASHBOARD.md §5). */
-  graphics: (EmittedGraphic & { file: string; layer: number })[];
+  /** `replaces`: the graphics a Take of this one takes off its layer (./ografOutcome.ts
+   *  `layerPeers`), absent for none. */
+  graphics: (EmittedGraphic & { file: string; layer: number; replaces?: string[] })[];
   cues: EmittedCue[];
   /** The production's PINNED graphics (docs/work-specs/pinned-live-controls/spec.md), in pin
    *  order, by the names in graphics: their live blocks stay above the editor whatever cue is
@@ -1740,7 +1742,7 @@ function takeTo(stream, pinned, word) {
   // A layer holds one graphic: what else is up on this one goes off with the Take, by its own Out.
   // Before the boot read says what is up, only this page's own presses are known here; the rest go
   // as the send is released.
-  var mates = stream === 'preview' && spaceMode === 'preview-then-take' ? [] : layerSharedWith(graphicByName(cue.graphic));
+  var mates = stream === 'preview' && spaceMode === 'preview-then-take' ? [] : replacedBy(graphicByName(cue.graphic));
   var off = mates.filter(function (g) { return stream === 'preview' ? pvwLive[g] : layerCue(g); });
   items = items.concat(outRows(off, stream));
   var more = bootRead || !mates.length ? undefined : function () {
@@ -2037,8 +2039,10 @@ function poll() {
 
 // ── Painting: rundown, tallies, the editor for the selected cue. ──
 
-// Which OTHER graphics sit on one graphic's layer. A Take of one takes the others off (takeTo), and
-// the row's number says so quietly.
+// The graphics a Take of one takes off its layer: worked out by the export, since two graphics of
+// different OBS scenes share a number and stay up together.
+function replacedBy(g) { return (g && g.replaces) || []; }
+// Which OTHER graphics sit on one graphic's layer: the row's number says so quietly.
 function layerSharedWith(g) {
   if (!g) return [];
   return PAYLOAD.graphics.filter(function (o) { return o.name !== g.name && o.layer === g.layer; })
@@ -2056,7 +2060,7 @@ function paint() {
     var lay = g
       ? '<span class="lay' + (sharing.length ? ' shared' : '') + '" title="' +
         (sharing.length
-          ? 'Shares layer ' + g.layer + ' with ' + escAttr(sharing.join(', ')) + '. A Take of one takes the others off.'
+          ? 'Shares layer ' + g.layer + ' with ' + escAttr(sharing.join(', ')) + '. ' + (replacedBy(g).length ? 'A Take of it takes ' + escAttr(replacedBy(g).join(', ')) + ' off air.' : 'They stay on air together, one over the other.')
           : escAttr(g.name) + ' airs on layer ' + g.layer) +
         '">L' + g.layer + '</span> · '
       : '';

@@ -198,6 +198,7 @@ test('a layer holds one graphic: Ready asks for one base graphic per layer, and 
   assert.deepEqual(diff({ B: 'b', Clock: 'c' }), [], 'either of them is enough');
   assert.deepEqual(diff({ A: 'a', B: 'b', Clock: 'c' }), [], 'both up from before: left alone');
   assert.deepEqual(diff({ A: 'a', B: 'b', Clock: 'c' }, ['A', 'B']), ['take A again'], 'held joins: one Take per layer');
+  assert.deepEqual(diff({ A: 'a', Clock: 'c' }, ['B']), ['take B'], 'a held join that is not up replaces what is');
   assert.deepEqual(diff({ Promo: 'p', Clock: 'c' }), ['take A', 'out Promo']);
   // That Take replaces the on-demand graphic, so the Out left in the list is done, not failed.
   const { sceneReadyViews, sendSceneReady } = await import('../src/control/sceneReady.ts');

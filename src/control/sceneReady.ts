@@ -27,7 +27,7 @@ export interface ReadyStep {
  * scene held, taken again so its link plays them.
  *
  * A layer holds one graphic (#4554), so of the scene's base graphics on one layer (`layerOf`) one is
- * enough: nothing while one of them is up, else the first. Taking each in turn would swap them forever.
+ * enough: a join the scene held, else nothing while one of them is up, else the first. Taking each in turn would swap them forever.
  */
 export function readyDiff(
   graphics: readonly string[],
@@ -39,7 +39,8 @@ export function readyDiff(
   const base = graphics.filter((g) => !onDemand.has(g));
   /** The one base graphic of each layer that Ready asks for. */
   const wanted = new Map<number, string>();
-  for (const pick of [base.filter((g) => onAir[g] && retake.has(g)), base.filter((g) => onAir[g]), base]) {
+  // A held join first, up or not: the scene's own note says that Ready takes it.
+  for (const pick of [base.filter((g) => retake.has(g)), base.filter((g) => onAir[g]), base]) {
     for (const g of pick) {
       const layer = layerOf(g);
       if (layer !== null && !wanted.has(layer)) wanted.set(layer, g);

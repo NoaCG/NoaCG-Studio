@@ -196,7 +196,7 @@ import {
 import { useRundownHistory } from './useRundownHistory';
 import { liveRundownRefusal, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 import { foreignTakeRefusal, isForeignGraphic, productionStage } from '../../model/foreignPackage';
-import { acceptOutcome, confirmedLines, layerPeers, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
+import { acceptOutcome, confirmedLines, layerPeers, layerScenes, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
 import { SpaceModeToggle } from '../SpaceModeToggle';
 import { UnorderedSends } from '../UnorderedSends';
 import { PREVIEW_EMPTY_LABEL } from '../../control/spaceMode';
@@ -4451,16 +4451,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const previewUp = previewedSnap?.count ? previewedSnap : null;
   const layered = show.graphics.map((g) => ({ name: g.name, layer: graphicLayer(g), foreign: isForeignGraphic(g.template) }));
   const layerOfGraphic = (graphic: string) => layered.find((g) => g.name === graphic)?.layer ?? null;
-  /** Until the published scenes are read, a scene graphic counts as alone in its own, so a Take takes
-   *  none off that a link may still show elsewhere. */
-  const layerScenes = [
-    (graphic: string) => scenesOfGraphic.get(graphic) ?? [],
-    ...(publishedScenesOfGraphic ? [(graphic: string) => publishedScenesOfGraphic.get(graphic) ?? []] : []),
-    ...(hostedSlug && !publishedScenes ? [(graphic: string) => (scenesOfGraphic.has(graphic) ? [graphic] : [])] : []),
-  ];
+  const scenesThatAgree = layerScenes(scenesOfGraphic, publishedScenesOfGraphic, !!hostedSlug);
   /** The graphics a Take of this one replaces on its layer (control/ografOutcome.ts `layerPeers`).
    *  `joined`: put up by a publish, which nobody pressed. */
-  const layerPeersOf = (graphic: string, joined = false) => (joined ? packageLayerPeers(layered, graphic) : layerPeers(layered, graphic, layerScenes));
+  const layerPeersOf = (graphic: string, joined = false) => (joined ? packageLayerPeers(layered, graphic) : layerPeers(layered, graphic, scenesThatAgree));
   const previewCompanionList = previewCompanions({
     cue: previewCue,
     folder: previewFolder

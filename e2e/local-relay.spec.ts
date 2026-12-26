@@ -294,7 +294,7 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
   const row = (label: string) => ctl.locator('.cue', { hasText: label });
   await expect(row('Goal').locator('.lay')).toHaveClass(/shared/);
-  await expect(row('Goal').locator('.lay')).toHaveAttribute('title', /A Take of one takes the others off/);
+  await expect(row('Goal').locator('.lay')).toHaveAttribute('title', /A Take of it takes Penalty off air/);
   const take = async (label: string) => {
     await row(label).click();
     await ctl.locator('#v-take').click();
@@ -305,6 +305,14 @@ test('the production controller: a layer holds one graphic, so a Take replaces t
   await take('Penalty');
   await expect(row('Goal')).not.toHaveClass(/on-air/);
   await expect(row('Clock')).toHaveClass(/on-air/);
+  // PREVIEW is the picture the Take leaves: the staged graphic replaces its layer mate there too.
+  await row('Goal').click();
+  await ctl.locator('#v-preview').click();
+  await expect(row('Goal')).toHaveClass(/on-pvw/);
+  await row('Penalty').click();
+  await ctl.locator('#v-preview').click();
+  await expect(row('Penalty')).toHaveClass(/on-pvw/);
+  await expect(row('Goal')).not.toHaveClass(/on-pvw/);
   // Two Takes before the relay has shown the first back: the later one stands alone.
   await row('Goal').click();
   await ctl.evaluate(() => {
