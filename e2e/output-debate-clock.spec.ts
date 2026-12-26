@@ -997,12 +997,12 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
 // ── A BUTTON THAT CARRIES A CLOCK TIME (#4546): the soccer set's score bug, as its set publishes it. ──
 
 /** Home Ground's score bug in the board's place, on air at `0:00`. */
-async function takeTheScorebug(page: Page): Promise<Debate> {
+async function takeTheScorebug(page: Page, edit = (js: string) => js): Promise<Debate> {
   const pack = JSON.parse(readFileSync(fileURLToPath(new URL('../public/packs/home-ground.noacgpack.json', import.meta.url)), 'utf8')) as {
     graphics: Spec[];
   };
   const { html, css, js, resolution, fps } = pack.graphics.find((g) => g.js.includes('"secondHalf"'))!;
-  const bug = await openDebate(page, undefined, 'dc01', () => ({ html, css, js, resolution, fps }));
+  const bug = await openDebate(page, undefined, 'dc01', () => ({ html, css, js: edit(js), resolution, fps }));
   bug.cue = { f0: 'QUA', f1: '0', f2: 'LIN', f3: '0', f4: '1', f5: '0:00', f6: '0', f7: '0', f8: '0' };
   await page.goto('/output?production=debate-probe');
   await expect(page.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
@@ -1044,25 +1044,21 @@ test('a Second half refused before kick-off does not start the match at 45:00, i
   bug.write({ t: 'event', event: 'clockStart' }, 60_000);
   await expect(digits(page)).toHaveText(/^1:0\d$/, { timeout: 20_000 });
   await holds(bug, 'f4', 'f5').toEqual(['1', '0:00']);
+});
 
-  // Off air, a Reset that the graphic, still running, refuses counts in doubt. What it takes after the
-  // next Take counts too: the second half starts from 45:00 and not from 0:00.
-  const clear = async () => {
-    bug.write({ t: 'stop' });
-    await expect.poll(() => board(page).locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main), { timeout: 20_000 }).toBe('off');
-  };
-  await clear();
-  await page.reload();
-  await expect(page.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
-  await page.waitForTimeout(1_500);
+test('a press that the graphic takes after a Take counts, though a Reset it refused counted before', async ({ page }) => {
+  // The board leaves by its own timer, which no command says: its clock runs on, and it refuses Reset.
+  const bug = await takeTheScorebug(page, (js) => js.replace('"transitions": []', '"transitions": [ { "from": "onair", "to": "out", "trigger": "timer", "after": 6 } ]'));
+  const main = () => board(page).locator('body').evaluate(() => (window as unknown as { noacgMachineState: () => { groups: { main: string } } }).noacgMachineState().groups.main);
   bug.write({ t: 'event', event: 'clockStart' });
-  await clear();
+  await expect.poll(main, { timeout: 20_000 }).toBe('off');
   bug.write({ t: 'event', event: 'clockReset', payload: { f4: '1', f5: '0:00', f8: '0' } });
+  await page.waitForTimeout(300);
   bug.write({ t: 'update', data: bug.cue });
   bug.write({ t: 'play' });
-  await page.waitForTimeout(1_500);
+  await page.waitForTimeout(1_000);
   bug.write({ t: 'event', event: 'clockStop' });
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(300);
   bug.write(SECOND_HALF);
   await expect(digits(page)).toHaveText('45:00', { timeout: 20_000 });
   bug.write({ t: 'event', event: 'clockStart' });
