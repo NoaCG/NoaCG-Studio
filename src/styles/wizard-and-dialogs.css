@@ -1441,6 +1441,20 @@
    a dashed zone would read as the thing to click, and the thing to click is the zone. Hover
    lifts the border to the accent, exactly as every other wizard control answers a pointer. */
 .wz-help-strip-wrap { margin-bottom: 10px; }
+/* The SVG templates on the import step: a button-shaped link and the line that says what they are.
+   Neutral, because the "?" strip under it is the step's one accent. */
+.wz-svg-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
+.wz-svg-templates .muted { font-size: 0.875em; }
+.wz-svg-templates .muted a { color: inherit; }
+.wz-svg-templates-get {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.wz-svg-templates-get:hover { border-color: var(--accent); }
 /* COMPACT, so it reads as a button rather than as a banner (owner: "a compact ... button/section
    near the top"). It sizes to its own words instead of spanning the column: a full-width bar
    above a full-width drop zone reads as a second target of the same weight, and the target is
