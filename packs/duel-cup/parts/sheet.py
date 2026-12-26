@@ -259,7 +259,8 @@ def build(filled):
         # A knockout match with a result and nobody on one side is a fault. In a group the player has left: the match no longer counts.
         mt.aside(f'AH{b}', f'=IF({twice}>0,NA(),IF({half(1)}+{half(2)}>0,IF({missing},NA(),1),1))')
         for own, n in (('AI', 1), ('AJ', 2)):
-            mt.aside(f'{own}{b}', f'=IF(ISERROR(AH{b}),NA(),{half(n)})' if knock else f'=IF({missing},0,{half(n)})')
+            sum_ = f'IF(SUMPRODUCT(ISERROR($S{b}:$AA{b})*1)>0,NA(),{half(n)})'     # a map name that is an error holds the result too
+            mt.aside(f'{own}{b}', f'=IF(ISERROR(AH{b}),NA(),{sum_})' if knock else f'=IF({missing},0,{sum_})')
         over = f'IF({fin}="","",IF({fin}="yes",IF(AI{b}=AJ{b},NA(),IF(AI{b}>AJ{b},1,2)),NA()))'
         mt.aside(f'AK{b}', f'={over}' if knock else f'=IF({missing},"",{over})')
         mt.aside(f'AL{b}', f'=IF(AK{b}="","",IF(AK{b}=1,AB{b},AC{b}))')
@@ -496,8 +497,9 @@ def check():
         got, said = game(change)
         expect(change, got, {'Groups': broken, **held}, usual)
     got, said = game({f'Match!I{ROW["S2"]}': '=1/0'})
-    expect('a broken map', got, now, usual)
+    expect('a broken map', got, {**now, **lists}, usual)
     assert said[f'Match!Q{ROW["S2"]}'] == 'Type the red map again', said
+    expect('a broken map in a group', game({f'Match!F{ROW["A1"]}': '=1/0'})[0], {'Groups': broken}, usual)
     got, said = game({f'Match!P{ROW["Q1"]}': '=1/0'})
     expect('a broken round', got, lists, usual)
     assert 'Q1 (row' in said['Bracket!B17'], said
