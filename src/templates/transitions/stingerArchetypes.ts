@@ -64,6 +64,7 @@ const orbit = archetype({
   sample: 'UP NEXT',
   presets: ['transition-iris', 'transition-spin', 'transition-sweep'],
   design: () => ({
+    backing: 'var(--accent)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel orbit-a"></div>
       <div class="transition-panel transition-premium-panel orbit-b"></div>
@@ -106,6 +107,7 @@ const kaleido = archetype({
   sample: 'ROUND TWO',
   presets: ['transition-spin', 'transition-iris', 'transition-slam'],
   design: () => ({
+    backing: '#050604',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel kaleido-base"></div>
       <div class="transition-panel transition-premium-panel kaleido-rotor">
@@ -165,6 +167,7 @@ const bloom = archetype({
   sample: 'WELCOME BACK',
   presets: ['transition-sweep', 'transition-iris'],
   design: () => ({
+    backing: 'color-mix(in srgb, var(--accent) 46%, var(--panel-bg))',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel bloom-back"></div>
       <div class="transition-panel transition-premium-panel bloom-front">
@@ -227,6 +230,7 @@ const signalGrid = archetype({
   sample: 'LIVE SIGNAL',
   presets: ['transition-wipe', 'transition-slam', 'transition-sweep'],
   design: () => ({
+    backing: '#0a0e14',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <div class="grid-band grid-band-top"></div>
@@ -282,6 +286,7 @@ const chevron = archetype({
   sample: 'HIGHLIGHTS',
   presets: ['transition-slam', 'transition-wipe'],
   design: () => ({
+    backing: 'var(--accent)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel chev chev-lead"></div>
       <div class="transition-panel transition-premium-panel chev chev-2"></div>
@@ -389,6 +394,7 @@ const gradientDrift = archetype({
   sample: 'COMING UP',
   presets: ['transition-sweep', 'transition-iris'],
   design: () => ({
+    backing: 'color-mix(in srgb, var(--accent) 42%, #eef2ef)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel drift-field">
         <span class="drift-ring drift-ring-a"></span>
