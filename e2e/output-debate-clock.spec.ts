@@ -3,7 +3,7 @@
 // in output-typed-recovery.spec.ts, and it serves the rows a production page writes. Every Take and
 // ✎ Update resends the cue's whole value set, and the cue keeps its plain allowance for both clocks.
 // Each row's time is set back from now, so a minute of debate takes no minute of test.
-// covers: src/output/main.ts, src/model/countRecovery.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
+// covers: src/output/main.ts, src/model/countRecovery.ts, src/control/matchClockWire.ts, src/control/machineFollow.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -992,4 +992,56 @@ test('a countdown on air shows the same time in PREVIEW as in PROGRAM after each
   await expect.poll(() => left(own), { timeout: 20_000 }).toBe(600);
   await page.waitForTimeout(1_200);
   expect(await left(own), 'PREVIEW after its Out').toBe(600);
+});
+
+// ── A BUTTON THAT CARRIES A CLOCK TIME (#4546): the soccer set's score bug, as its set publishes it. ──
+
+/** Home Ground's score bug in the board's place, on air at `0:00`. */
+async function takeTheScorebug(page: Page): Promise<Debate> {
+  const pack = JSON.parse(readFileSync(fileURLToPath(new URL('../public/packs/home-ground.noacgpack.json', import.meta.url)), 'utf8')) as {
+    graphics: Spec[];
+  };
+  const { html, css, js, resolution, fps } = pack.graphics.find((g) => g.js.includes('"secondHalf"'))!;
+  const bug = await openDebate(page, undefined, 'dc01', () => ({ html, css, js, resolution, fps }));
+  bug.cue = { f0: 'QUA', f1: '0', f2: 'LIN', f3: '0', f4: '1', f5: '0:00', f6: '0', f7: '0', f8: '0' };
+  await page.goto('/output?production=debate-probe');
+  await expect(page.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
+  bug.write({ t: 'update', data: bug.cue });
+  bug.write({ t: 'play' });
+  await expect(page.locator('body')).toHaveAttribute('data-plays', '1', { timeout: 30_000 });
+  return bug;
+}
+const SECOND_HALF = { t: 'event', event: 'secondHalf', payload: { f4: '2', f5: '45:00', f8: '0' } };
+/** The bug's clock on the screen, and what the output holds of it and of the half. */
+const digits = (page: Page) => board(page).locator('#digits');
+const holds = (bug: Debate, ...fields: string[]) => expect.poll(() => fields.map((f) => bug.report()?.data[f]?.split('@')[0]), { timeout: 20_000 });
+
+test('a Second half or a Half-time that the graphic refuses while its clock runs changes nothing, on the screen and in the report', async ({ page }) => {
+  const bug = await takeTheScorebug(page);
+  bug.write({ t: 'event', event: 'clockStart' }, 600_000);
+  await expect(digits(page)).toHaveText(/^10:0\d$/, { timeout: 20_000 });
+  bug.write(SECOND_HALF);
+  bug.write({ t: 'event', event: 'halfTime', payload: { f4: 'HT', f8: '0' } });
+  await page.waitForTimeout(1_500);
+  await expect(digits(page), 'it runs on').toHaveText(/^10:(0[1-9]|[1-3]\d)$/);
+  bug.write({ t: 'event', event: 'clockStop' });
+  await expect.poll(async () => bug.report()?.data.f5 ?? '', { timeout: 20_000 }).toMatch(/^10:\d\d@(p\d+)?\//);
+  await expect(digits(page)).toHaveText(/^10:\d\d$/);
+  await holds(bug, 'f4').toEqual(['1']);
+
+  // Stopped, the graphic takes it: the screen and the output hold the half's time.
+  bug.write(SECOND_HALF);
+  await expect(digits(page)).toHaveText('45:00', { timeout: 20_000 });
+  await holds(bug, 'f4', 'f5').toEqual(['2', '45:00']);
+});
+
+test('a Second half refused before kick-off does not start the match at 45:00, in an output that restarts too', async ({ page }) => {
+  const bug = await takeTheScorebug(page);
+  bug.write(SECOND_HALF);
+  await page.waitForTimeout(1_500);
+  await page.reload();
+  await expect(digits(page)).toHaveText('0:00', { timeout: 30_000 });
+  bug.write({ t: 'event', event: 'clockStart' }, 60_000);
+  await expect(digits(page)).toHaveText(/^1:0\d$/, { timeout: 20_000 });
+  await holds(bug, 'f4', 'f5').toEqual(['1', '0:00']);
 });

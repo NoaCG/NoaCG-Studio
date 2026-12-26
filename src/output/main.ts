@@ -47,6 +47,7 @@ import {
   type ClockSpec,
   type SpeakingClockPair,
 } from '../control/matchClockWire';
+import { atRest, followCommand, machineToFollow, type FollowedMachine, type StandsIn } from '../control/machineFollow';
 import { createAppliedOnce } from '../control/commandRoads';
 import {
   LIVE_BUILD,
@@ -679,6 +680,7 @@ async function boot(): Promise<void> {
       checks.set(graphic, check);
       released.add(graphic);
       learnClocks(spec);
+      if (failures.has(graphic)) standsIn.delete(graphic); // as `fail` says
       // A held Take whose frame a prepared, loaded one replaced: that frame runs it now (no
       // onLoaded follows an adopted frame). Released as before, so what airs does not change.
       const heldNow = holds.has(graphic) && ready(graphic);
@@ -712,7 +714,7 @@ async function boot(): Promise<void> {
       offAirFrom.delete(graphic);
       bootUnloaded.delete(graphic);
       if (bootHidden.has(graphic)) flagWithoutFrame.add(graphic);
-      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, declaredClocks, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed] as Map<string, unknown>[]) map.delete(graphic);
+      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, declaredClocks, machines, standsIn, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed] as Map<string, unknown>[]) map.delete(graphic);
       for (const set of [released, touched, liveGraphics, commanded, forcedReports, changedReports]) set.delete(graphic);
       clearTimeout(reportTimers.get(graphic));
       reportTimers.delete(graphic);
@@ -1106,6 +1108,20 @@ async function boot(): Promise<void> {
   const speakingClocks = new Map<string, SpeakingClockPair>();
   // …and every other clock the graphic declares (#769), each with events of its own.
   const declaredClocks = new Map<string, ClockSpec[]>();
+  // …and WHICH PRESSES IT TAKES (#4546, control/machineFollow.ts): the state machine of a graphic with a
+  // clock, and the states it could stand in after what was applied here. No entry: any of them.
+  const machines = new Map<string, FollowedMachine>();
+  const standsIn = new Map<string, StandsIn>();
+  const nowStands = (graphic: string, stands: StandsIn | undefined) => {
+    if (stands) standsIn.set(graphic, stands);
+    else standsIn.delete(graphic);
+  };
+  /** The same for what the boot recovery puts on the stage itself, once the graphic holds its data. */
+  const followBoot = (graphic: string, msg: ControlMessage) => {
+    const clock = clockSpecs.get(graphic);
+    const held = clock ? { spec: clock, value: mergedData.get(graphic)?.[clock.field] } : null;
+    nowStands(graphic, followCommand(machines.get(graphic), standsIn.get(graphic), msg, held, Date.now()).after(undefined, held?.value));
+  };
   /** What clocks a graphic's body runs: read again whenever a new body takes over. */
   function learnClocks(spec: { key: string; html: string; js: string }): void {
     const clock = clockSpecFromHtml(spec.html, spec.js);
@@ -1117,6 +1133,11 @@ async function boot(): Promise<void> {
     const declared = declaredClocksFromHtml(spec.html);
     if (declared.length > 0) declaredClocks.set(spec.key, declared);
     else declaredClocks.delete(spec.key);
+    // A body that has just loaded rests at its start.
+    const machine = clock || declared.length > 0 ? machineToFollow(spec.js) : null;
+    if (machine) machines.set(spec.key, machine);
+    else machines.delete(spec.key);
+    nowStands(spec.key, machine ? atRest(machine) : undefined);
   }
   for (const spec of payload.graphics) learnClocks(spec);
   // WHICH row moves the clock, to what, and in which order is `clockRowEffect` — pure, in
@@ -1225,6 +1246,11 @@ async function boot(): Promise<void> {
     const declared = declaredClocks.get(graphic);
     const stopped = declared ? stoppedAtZero(row, clock, declared, mergedData.get(graphic), rowNow) : null;
     if (stopped) applyClock(graphic, stopped);
+    // A press the graphic refuses changes nothing here (#4546): `counts` is what this row does to the
+    // record, null for nothing. The row itself still goes to the graphic, which says what it draws.
+    const held = clock ? { spec: clock, value: mergedData.get(graphic)?.[clock.field] } : null;
+    const told = followCommand(machines.get(graphic), standsIn.get(graphic), row.msg, held, rowNow);
+    const counts = told.msg && { ...row, msg: told.msg };
     // `let`, because an update row's CLOCK fields are forwarded as this renderer HOLDS them
     // rather than as the row carried them — see the rewrite in the update branch below.
     let msg = row.msg;
@@ -1261,8 +1287,8 @@ async function boot(): Promise<void> {
         }
         msg = { ...msg, data: forwarded };
       }
-    } else if (msg.t === 'event' && msg.payload) {
-      mergedData.set(row.graphic, { ...mergedData.get(row.graphic), ...msg.payload });
+    } else if (msg.t === 'event') {
+      if (counts?.msg.t === 'event' && counts.msg.payload) mergedData.set(row.graphic, { ...mergedData.get(row.graphic), ...counts.msg.payload });
     } else if (msg.t === 'play' || msg.t === 'snap') {
       liveGraphics.add(row.graphic);
       commanded.add(row.graphic);
@@ -1273,14 +1299,14 @@ async function boot(): Promise<void> {
     const speaking = speakingClocks.get(row.graphic);
     // A graphic carries one kind of clock or the other, never both: the match clock is read from
     // `.<prefix>-clock` and the speaking pair from `data-speaking`, and no design draws both.
-    const effect = clock
-      ? clockRowEffect(row, clock, mergedData.get(row.graphic)?.[clock.field], rowNow)
+    const effect = clock && counts
+      ? clockRowEffect(counts, clock, mergedData.get(row.graphic)?.[clock.field], rowNow)
       : null;
     const pairEffect = speaking
       ? speakingClockRowEffect(row, speaking, mergedData.get(row.graphic), rowNow)
       : null;
-    const press = pressBeside(row.msg, effect, declared);
-    const declaredEffect = declared ? declaredClocksEffect(row, declared, mergedData.get(row.graphic), rowNow, press, clock) : null;
+    const press = told.press ?? (counts ? pressBeside(counts.msg, effect, declared) : undefined);
+    const declaredEffect = declared && counts ? declaredClocksEffect(counts, declared, mergedData.get(row.graphic), rowNow, press, clock) : null;
     if (declaredEffect && Object.keys(declaredEffect.before).length > 0) applyClock(row.graphic, declaredEffect.before);
     if (clock && effect?.when === 'before') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'before') applyClock(row.graphic, pairEffect.values);
@@ -1307,6 +1333,9 @@ async function boot(): Promise<void> {
     if (clock && effect?.when === 'after') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'after') applyClock(row.graphic, pairEffect.values);
     if (declaredEffect && Object.keys(declaredEffect.after).length > 0) applyClock(row.graphic, declaredEffect.after);
+    // Last, since a Take leaves the clock's group where the clock now stands, and may have put up a
+    // newer body (`beforePlay`). A row applied with no stage counts too: it is what air did.
+    nowStands(graphic, told.after(press, clock ? mergedData.get(graphic)?.[clock.field] : undefined));
   };
 
 
@@ -1480,6 +1509,8 @@ async function boot(): Promise<void> {
     if (!hold) return;
     holds.delete(graphic);
     failures.set(graphic, { from: hold.from, why });
+    // The commands it never ran did run on the other outputs: where it stands is not known.
+    standsIn.delete(graphic);
     console.warn(`output: "${graphic}" did not play here (${why}); its held commands are dropped.`);
     readyChanged();
   };
@@ -2109,6 +2140,7 @@ async function boot(): Promise<void> {
     const pose = reportedSnap(mine);
     if (pose && !typedRefused.has(key)) {
       stage.apply(key, pose);
+      followBoot(key, pose);
       liveGraphics.add(key);
       // …and the data half AGAIN. Snap resets the graphic before composing the pose, which
       // clears every inline style — including ones the DATA layer owns, like the display:none
@@ -2122,12 +2154,16 @@ async function boot(): Promise<void> {
     // A held graphic is not played again: its entrance would air the previous cue's values.
     if (typedRefused.has(key)) continue;
     stage.apply(key, { t: 'play' });
+    followBoot(key, { t: 'play' });
     // Played with a held credits list, the newest follows the entrance and waits (#2075).
     const newest = heldRestates.get(key);
     if (newest) stage.apply(key, newest);
     // With no pose to snap to, it steps back to where its report says it stood (`reportedSteps`).
     const steps = stepsSince.get(key) ?? 0;
-    for (const step of stepsBack(steps)) stage.apply(key, step);
+    for (const step of stepsBack(steps)) {
+      stage.apply(key, step);
+      followBoot(key, step);
+    }
     stepsSince.set(key, steps);
     liveGraphics.add(key);
     commanded.add(key);

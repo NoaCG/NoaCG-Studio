@@ -655,30 +655,6 @@ function notBefore(value: string, zero: number): string {
 }
 
 /**
- * A CLOCK'S WIRE VALUE AFTER A RUN OF LOG ROWS, from `held`, as a renderer applies them
- * (src/output/main.ts `applyCommand`): an Update folded in by `clockValueAfterUpdate`, an event's
- * payload merged as it came, then each row's own clock effect. The program monitor rebuilds an
- * off-air clock from its renderer's report and the rows after it this way (#1906): a report can
- * be older than an Out and an off-air edit, so the report alone is not what air holds.
- */
-export function clockAfterRows(
-  clock: ClockSpec,
-  held: string | undefined,
-  rows: readonly Pick<ControlEventRow, 'msg' | 'created_at'>[],
-  now: number,
-): string | undefined {
-  let value = held;
-  for (const row of rows) {
-    const msg = row.msg;
-    if (msg.t === 'update' && msg.data?.[clock.field] !== undefined) value = clockValueAfterUpdate(value, msg.data[clock.field]);
-    else if (msg.t === 'event' && msg.payload?.[clock.field] !== undefined) value = msg.payload[clock.field];
-    const effect = clockRowEffect(row, clock, value, now);
-    if (effect) value = effect.value;
-  }
-  return value;
-}
-
-/**
  * A MATCH CLOCK, row by row: the three verbs, what else holds it, and a running correction, every
  * value carrying its length and what the cue last sent; and for an imported clock that starts on the Take, the Take
  * and the Out. A native clock (#1889) takes the same road with its own verb names: no Take or Out

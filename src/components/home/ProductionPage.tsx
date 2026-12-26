@@ -118,7 +118,7 @@ import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type C
 import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
-import { claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programItems, rememberAired, reportedPoses, restoreItems, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programAndRemember, programItems, reportedPoses, restoreProgram as restoredProgram, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -1909,7 +1909,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    * and an unpublished production has no report at all, so after the first take it is the only
    * current answer to "what is on air". It also answers whether the values in front of the
    * operator have actually been SENT: an on-air cue whose draft has moved past what air is showing
-   * has to say so rather than wait to be noticed. control/airState.ts `rememberAired` merges it.
+   * has to say so rather than wait to be noticed. control/airState.ts `programAndRemember` merges it.
    */
   /** The graphics a failed send left on this monitor alone, so its notice comes down once they
    *  have all been sent again (failedSends.ts `createSendDebts`). Per production: the page stays
@@ -2001,7 +2001,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   );
   const applyProgram = useCallback(
     (items: ReplayItem[], remember = false) => {
-      const { missed, out } = foldProgram((air, specs, now) => programItems(remember ? rememberAired(air, items) : air, items, specs, now));
+      const { missed, out } = foldProgram((air, specs, now) => (remember ? programAndRemember : programItems)(air, items, specs, now));
       poses.missed(missed, out);
     },
     [foldProgram, poses],
@@ -3340,14 +3340,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // comes up, and it must not re-run every time a take changes either of them.
   const machineStatesRef = useRef(machineStates);
   machineStatesRef.current = machineStates;
-  /** Rebuild a fresh PROGRAM stage from what air holds (control/airState.ts `restoreItems`): at
+  /** Rebuild a fresh PROGRAM stage from what air holds (control/airState.ts `restoreProgram`): at
    *  boot the reports and the rows after them, later what this page aired. */
   const restoreProgram = useCallback(
     (only?: LiveCueMap, to?: (out: ControlSendItem[]) => void, states = machineStatesRef.current, steps?: ReturnType<typeof poses.steps>) =>
-      poses.missed(foldProgram((air, specs, now) => {
-        const restore = restoreItems(air, states, specs, only, steps);
-        return programItems(restore.air, restore.items, specs, now);
-      }, to).missed),
+      poses.missed(foldProgram((air, specs, now) => restoredProgram(air, states, specs, now, only, steps), to).missed),
     [foldProgram, poses],
   );
   /** The poses the boot's rebuild snaps to, from the wire's answer (the `bootLive` effect below). */
