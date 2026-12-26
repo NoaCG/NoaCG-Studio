@@ -3436,3 +3436,15 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
   font-size: 13px;
 }
 .panel-fault button { flex: none; margin-left: auto; }
+
+/* THE PICTURE TO TYPE ON (components/home/PictureEditor.tsx): the graphic, and a box over each value that
+   shows only the graphic until it is entered. */
+.pic-editor[hidden] { display: block; visibility: hidden; margin: 0; }
+.pic-editor { position: relative; overflow: hidden; max-width: 960px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
+.pic-editor iframe { position: absolute; left: 50%; top: 50%; border: 0; transform-origin: center; pointer-events: none; }
+.pic-editor input { position: absolute; width: var(--wide); padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: transparent; font-size: var(--size); line-height: 1; cursor: text; }
+.pic-editor input:read-only { border-style: dashed; color: var(--text-dim); cursor: not-allowed; }
+.pic-editor input:hover { border-color: var(--accent); background: rgb(0 0 0 / 15%); }
+.pic-editor input:focus { z-index: 2; border-color: var(--accent); background: var(--bg); color: var(--text); font-size: min(var(--size), 26px); width: max(var(--wide), var(--typed)); }
+.pic-going { position: absolute; z-index: 3; left: 10px; bottom: 8px; padding: 3px 9px; border-radius: 6px; background: var(--bg); color: var(--accent); font-size: 12px; }
+.typing-gone { position: fixed; left: 50%; bottom: 24px; z-index: 40; width: 18ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }

@@ -102,3 +102,4 @@
 .ctl-list-order input { width: auto; }
 .ctl-list-order [role='status'] { color: var(--accent); font-size: 12px; }
 .ctl-list .ctl-list-end button { padding: 2px 6px; background: none; border: 0; color: var(--text-dim); }
+.ctl-list input:read-only { border-style: dashed; color: var(--text-dim); cursor: not-allowed; }
