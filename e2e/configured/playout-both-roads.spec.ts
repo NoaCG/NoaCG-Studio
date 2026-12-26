@@ -206,7 +206,7 @@ test('one press is one entrance on the sender, on another operator, and on air',
   await expect(op.getByTestId('live-cue-chip')).toContainText('on air:');
   // What the other operator's own Take would meet is the shared state too, not this page's presses.
   await op.getByTestId('cue-list').locator('.pd-cue').nth(1).getByTestId('select-cue').click();
-  await expect(op.getByTestId('layer-meets')).toHaveText('House Scorebug is up on the same layer');
+  await expect(op.getByTestId('layer-meets')).toHaveText('Replaces House Scorebug');
 
   // ── TWO presses are two entrances. Re-take is the operator deliberately replaying the
   //    entrance of a cue that is already up: same cue, same values, same three commands, and the

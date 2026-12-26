@@ -284,7 +284,7 @@ test('a failed send says which failure it was, owes the failed batch and those a
   const batches = [[{ graphic: 'A', msg: { t: 'update' } }], [{ graphic: 'B', msg: { t: 'play' } }], [{ graphic: 'C', msg: { t: 'cue' } }]];
   const plain = r.verbs.send(batches, 'Take');
   r.sends[0].answer.reject(Object.assign(new Error('boom'), { landed: 1 }));
-  assert.deepEqual(await plain, { ok: false, note: 'Take failed: boom' });
+  assert.deepEqual(await plain, { ok: false, note: 'Take failed: boom', landed: 1 });
   assert.deepEqual(r.debtCalls.at(-1), ['failed', ['B:play', 'C:cue'], 'Take failed: boom']);
   assert.deepEqual(r.log.at(-1), ['owed', true]);
   assert.deepEqual(r.inFlight, [1, 0]);
@@ -366,12 +366,12 @@ test('a Take on an imported OGraf package\'s layer takes off what else is up the
   assert.equal(r.liveCue().Bug, undefined, 'its marker went with it');
   assert.equal(r.liveCue().Board, 'k1');
   assert.equal(r.liveCue().Strap, 's1', 'another layer is untouched');
-  // Peers past one command call go first in batches of their own; none is left on air.
+  // Peers past one command call follow in batches of their own; none is left on air.
   r.page.layerPeers = () => ['A', 'B', 'C'];
   r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { ...parts.air.liveCue, A: 'a', B: 'b', C: 'c' } } }));
   const many = r.verbs.take(graphicCue('k2', 'Board'));
   await settle();
-  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'A:stop+A:cue+B:stop+B:cue+C:stop+C:cue | Board:update+Board:play+Board:cue']);
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'A:stop+A:cue+B:stop+B:cue+Board:update+Board:play+Board:cue | C:stop+C:cue']);
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   await many;
   for (const g of ['A', 'B', 'C']) assert.equal(r.liveCue()[g], undefined, `${g} went off`);
@@ -382,6 +382,88 @@ test('a Take on an imported OGraf package\'s layer takes off what else is up the
   assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:update+Strap:play+Strap:cue']);
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   await again;
+});
+
+// #4554: a layer holds one graphic, whoever made it.
+const sharing = (r, ...names) => {
+  r.page.graphics = names.map((name) => ({ name }));
+  r.page.layerPeers = (graphic, joined) => (joined ? [] : names.filter((n) => n !== graphic));
+};
+const lastSend = (r) => r.log.filter((e) => e[0] === 'send').at(-1)[1];
+
+test('quick Takes on one layer: each takes off the one before it, though that one has no answer yet (#4554)', async () => {
+  const r = rig({ liveCue: {} });
+  sharing(r, 'A', 'B', 'C');
+  const takes = [r.verbs.take(graphicCue('a', 'A'))];
+  await settle();
+  assert.equal(lastSend(r), 'A:update+A:play+A:cue', 'nothing up: the plain Take, byte for byte');
+  assert.equal(r.liveCue().A, undefined, 'the live map does not say so yet');
+  takes.push(r.verbs.take(graphicCue('b', 'B')));
+  await settle();
+  assert.equal(lastSend(r), 'A:stop+A:cue+B:update+B:play+B:cue');
+  takes.push(r.verbs.take(graphicCue('c', 'C')));
+  await settle();
+  assert.equal(lastSend(r), 'B:stop+B:cue+C:update+C:play+C:cue', 'A is on its way off already');
+  for (const send of r.sends) send.answer.resolve({ ...noneLeft });
+  await Promise.all(takes);
+  assert.deepEqual(r.liveCue(), { C: 'c' });
+  // Taken again while it is up, alone on its layer: the plain Take.
+  const again = r.verbs.take(graphicCue('c', 'C'));
+  await settle();
+  assert.equal(lastSend(r), 'C:update+C:play+C:cue');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await again;
+  // Out of it brings nothing back.
+  const out = r.verbs.outGraphic('C');
+  await settle();
+  assert.equal(lastSend(r), 'C:stop+C:cue');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await out;
+  assert.deepEqual(r.liveCue(), {});
+});
+
+test('a replacing Take that fails, or is refused because another screen changed the old graphic, leaves that one marked on air (#4554)', async () => {
+  for (const error of [new Error('boom'), Object.assign(new Error('stale'), { stale: true, reason: 'x' })]) {
+    const r = rig({ liveCue: { A: 'a' } });
+    sharing(r, 'A', 'B');
+    const taking = r.verbs.take(graphicCue('b', 'B'));
+    await settle();
+    r.sends[0].answer.reject(error);
+    await taking;
+    assert.deepEqual(r.liveCue(), { A: 'a' });
+    assert.equal(r.notes.length, 1);
+  }
+});
+
+test('more graphics up on the layer than one call takes: the Take counts once its own call landed, and what may still be up is named (#4554)', async () => {
+  const r = rig({ liveCue: { A: 'a', B: 'b', C: 'c' } });
+  sharing(r, 'A', 'B', 'C', 'K');
+  const taking = r.verbs.press(graphicCue('k', 'K'), 'take');
+  await settle();
+  r.sends[0].answer.reject(Object.assign(new Error('boom'), { landed: 1 }));
+  const came = await taking;
+  assert.equal(came.ok, true);
+  assert.equal(came.note, 'K is on air, but C may still be up on its layer. Take it off.');
+  assert.deepEqual(r.liveCue(), { C: 'c', K: 'k' });
+  assert.ok(r.log.some(([k, id]) => k === 'noteStep' && id === 'k'));
+});
+
+test('a graphic that joins an OBS scene by a publish takes nothing off its layer (#4554)', async () => {
+  const r = rig({ liveCue: { A: 'a' } });
+  sharing(r, 'A', 'B');
+  const joining = r.verbs.joinGraphic(graphicCue('b', 'B'));
+  await settle();
+  assert.equal(lastSend(r), 'B:update+B:play+B:cue');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal((await joining).ok, true);
+  assert.deepEqual(r.liveCue(), { A: 'a', B: 'b' });
+  // The operator's next Take on that layer takes the other off.
+  const taking = r.verbs.take(graphicCue('b', 'B'));
+  await settle();
+  assert.equal(lastSend(r), 'A:stop+A:cue+B:update+B:play+B:cue');
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await taking;
+  assert.deepEqual(r.liveCue(), { B: 'b' });
 });
 
 test('a Take of a scene graphic that would out a graphic of another OBS scene, or of none, is refused whole and sends nothing; inside one scene it replaces as before (obs-scene-operations AC-2)', async () => {

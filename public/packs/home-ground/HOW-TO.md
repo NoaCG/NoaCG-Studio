@@ -90,7 +90,7 @@ Halves of another length: type the minutes in **Minutes in a half**, such as 30.
 
 Goal, Card and Substitution show the newest row. To show an older one, type its number in **Show goal**, **Show card** or **Show substitution** in Game.
 
-**Take** shows a graphic and **Out** removes it. Take removes nothing else, so press **Out** on a graphic before you take the next one in the same place. Opening, Line-ups, Score and numbers and League table fill the screen. Goal, Card, Substitution, Added time, Player, Penalty shoot-out and Commentators share the lower part.
+**Take** shows a graphic and **Out** removes it. Graphics that share a place on screen also share a layer, so taking one replaces the one that is up there. Graphics on other layers stay until you press **Out**. Opening, Line-ups, Score and numbers and League table fill the screen. Goal, Card, Substitution, Added time, Player, Penalty shoot-out and Commentators share the lower part. Take the shoot-out again after a goal or a player graphic.
 
 ## Clear everything
 

@@ -3512,23 +3512,24 @@ test('a shared layer stays quiet until the selected cue would meet a graphic tha
   await expect(line, 'a graphic that is up meets nothing by itself').toHaveText('');
   const before = await verbs();
 
-  // The selected cue would meet it: its own number turns amber and one line names what is up. Both
-  // stay up, so nothing claims a replacement, and no button moves.
+  // The selected cue would meet it: its own number turns amber and one line names what its Take
+  // takes off, and no button moves.
   await selectCue(page, 'Bug');
-  await expect(line).toHaveText(`${SCORE} is up on the same layer`);
-  await expect(line).toHaveAttribute('title', `${SCORE} is up on the same layer and stays up.`);
+  await expect(line).toHaveText(`Replaces ${SCORE}`);
+  await expect(line).toHaveAttribute('title', `The Take takes ${SCORE} off.`);
   await expect(list(page).locator('.meets')).toHaveCount(1);
   await expect(mark('Bug')).toHaveClass(/meets/);
-  await expect(mark('Bug')).toHaveAccessibleName(/semi-final is up on the same layer/);
+  await expect(mark('Bug')).toHaveAccessibleName(/Replaces Score of the Nordic semi-final/);
   expect(await mark('Bug').evaluate((el) => getComputedStyle(el).color)).not.toBe(quiet);
   expect(await verbs()).toEqual(before);
   await page.screenshot({ path: info.outputPath('meets-1366.png') });
 
-  // Two up: every one is counted, and named in the tooltip.
+  // A Take on the layer replaces what is up there, and nothing on another layer (#4554).
   await take('Crest');
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
   await selectCue(page, 'Bug');
-  await expect(line).toHaveText(`${SCORE} and 1 more are up on the same layer`);
-  await expect(line).toHaveAttribute('title', `${SCORE} and Crest are up on the same layer and stay up.`);
+  await expect(line).toHaveText('Replaces Crest');
 
   // Below 1366 the buttons and the small print share a row: there too nothing moves.
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -3544,7 +3545,7 @@ test('a shared layer stays quiet until the selected cue would meet a graphic tha
   await page.getByTestId('space-mode').check();
   await selectCue(page, 'Strap');
   await selectCue(page, 'Bug');
-  await expect(line).toHaveText(`${SCORE} and 1 more are up on the same layer`);
+  await expect(line).toHaveText('Replaces Crest');
   await page.getByTestId('space-mode').uncheck();
 
   // A phone has no small print: the number says it alone, and the buttons stand still.
@@ -3553,11 +3554,9 @@ test('a shared layer stays quiet until the selected cue would meet a graphic tha
   await expect(mark('Bug')).toHaveClass(/meets/);
   await page.screenshot({ path: info.outputPath('meets-390.png') });
   const phone = await verbs();
-  for (const label of ['Score', 'Crest']) {
-    await selectCue(page, label);
-    await page.getByTestId('verb-out').click();
-    await expect(cue(page, label).getByTestId('cue-up-here')).toHaveCount(0);
-  }
+  await selectCue(page, 'Crest');
+  await page.getByTestId('verb-out').click();
+  await expect(cue(page, 'Crest').getByTestId('cue-up-here')).toHaveCount(0);
   await selectCue(page, 'Bug');
   await expect(list(page).locator('.meets')).toHaveCount(0);
   expect(await verbs()).toEqual(phone);
@@ -3567,7 +3566,7 @@ test('a shared layer stays quiet until the selected cue would meet a graphic tha
   await mark('Score').click();
   await expect(cue(page, 'Score')).toHaveClass(/selected/);
   await expect(page.getByTestId('layer-clash-fix')).toBeFocused();
-  await expect(page.getByTestId('layer-clash')).toContainText('They stay on air together');
+  await expect(page.getByTestId('layer-clash')).toContainText('A Take of it takes Bug and Crest off air.');
   // Closed again, it stays closed: a shared layer forces nothing open.
   await page.getByTestId('cue-advanced-toggle').click();
   await expect(page.getByTestId('graphic-layer')).toHaveCount(0);
@@ -3591,9 +3590,11 @@ test('an OBS scene cue meets its scene, a cue outside meets all that is up, a he
   await expect(line).toHaveText('');
   await expect(list(page).locator('.meets')).toHaveCount(0);
   await selectCue(page, 'Strap');
-  await expect(line).toHaveText('Score is up on the same layer');
+  // Bug, outside the scene, is still up beside Score: neither Take took the other off.
+  await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toBeVisible();
+  await expect(line).toHaveText('Replaces Score');
   await cue(page, 'Strap').getByTestId('cue-layer').click();
-  await expect(page.getByTestId('layer-clash')).toContainText('Score is up on the same layer and stays up.');
+  await expect(page.getByTestId('layer-clash')).toContainText('The Take takes Score off.');
   await folder(page, 'Studio').getByTestId('folder-toggle').click();
   await expect(cue(page, 'Strap')).toHaveCount(0);
   await expect(folder(page, 'Studio')).toHaveClass(/up-here/);
@@ -3666,10 +3667,11 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await expect(page.locator('[data-testid="preview-companion"][data-live="true"][data-graphic="Score"]')).toHaveCount(1);
   expect(await previewStack(page)).toEqual(['Score', 'cue']);
   await expect(overlap).toHaveText('Overlaps Score');
-  // A graphic on Score's own layer: both stay up after the Take, so Score is drawn, under it.
+  // A graphic on Score's own layer: its Take takes Score off (#4554), so PREVIEW draws it alone.
   await selectCue(page, 'Bug');
-  expect(await previewStack(page)).toEqual(['Score', 'cue']);
-  await expect(overlap).toHaveText('Overlaps Score');
+  await expect(companions).toHaveCount(0);
+  await expect(overlap).toHaveCount(0);
+  await expect(page.getByTestId('layer-meets')).toHaveText('Replaces Score');
 
   // Information only: Take is as it always is, and both are up after it.
   await selectCue(page, 'Strap');
@@ -3678,17 +3680,15 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await page.getByTestId('verb-take').click();
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
   await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
-  // On one layer the output paints its mounted graphics in pool order, whatever was taken last
-  // (output/stage.ts boot): Bug, later in the pool, stays in front of Score, so PREVIEW of Score
-  // draws Bug over it.
+  // Bug replaces Score on their layer; Strap, on its own, stays. Its Out brings nothing back.
   await selectCue(page, 'Bug');
   await page.getByTestId('verb-take').click();
   await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toBeVisible();
-  await selectCue(page, 'Score');
-  expect(await previewStack(page)).toEqual(['cue', 'Bug', 'Strap']);
-  await selectCue(page, 'Bug');
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
   await page.getByTestId('verb-out').click();
   await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toHaveCount(0);
 
   // Preview-first mode: with nothing in PREVIEW nothing is drawn, before SPACE; the staged cue with
   // what is up behind it after; SPACE again takes it. PREVIEW is emptied with Score and Strap up by

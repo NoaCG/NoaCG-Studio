@@ -125,8 +125,7 @@ export function confirmedLines(foreignNames: readonly string[], reported: Readon
  * THE SAME-LAYER RULE FOR AN IMPORTED OGRAF PACKAGE (E3.2a): the graphics a Take of `graphic`
  * replaces on its layer. A package replaces whatever else shares its layer, and a Take on a
  * package's layer replaces the package, as one CG layer holds one thing on a playout server. NoaCG
- * graphics among themselves are left as they were: they stack, and the rundown's shared-layer mark
- * says so (`sharedLayerSays`).
+ * graphics among themselves follow `layerPeers`.
  */
 export function packageLayerPeers(graphics: readonly { name: string; layer: number; foreign: boolean }[], graphic: string): string[] {
   const taken = graphics.find((g) => g.name === graphic);
@@ -134,27 +133,58 @@ export function packageLayerPeers(graphics: readonly { name: string; layer: numb
   return graphics.filter((g) => g.name !== graphic && g.layer === taken.layer && (g.foreign || taken.foreign)).map((g) => g.name);
 }
 
-/** What sharing a layer does to a graphic and its `mates` there, in the words of the rundown's
- *  shared-layer mark: NoaCG graphics stay up together, a package and whatever shares its layer take
- *  each other off (`packageLayerPeers`). */
-export function sharedLayerSays(graphic: { foreign: boolean }, mates: readonly { name: string; foreign: boolean }[], list: (names: string[]) => string): string {
-  const off = mates.filter((m) => graphic.foreign || m.foreign).map((m) => m.name);
-  const stay = mates.filter((m) => !graphic.foreign && !m.foreign).map((m) => m.name);
+/**
+ * WHAT A TAKE OF `graphic` REPLACES ON ITS LAYER (#4554), whichever of them is up then: a layer holds
+ * one graphic, as on CasparCG. The one list every sender, PREVIEW and the words read.
+ *
+ * Each OBS scene's link is its own set of layers, so of two NoaCG graphics one replaces the other only
+ * when both are in no scene, or when every scene of the one going off is also a scene of the one
+ * taken: anywhere else its Out would show where the Take put nothing. `scenes` holds one answer per
+ * record that must agree (the saved scenes, and the published ones a link carries). A package replaces
+ * across scenes too, and the sender refuses that Take (./sceneLayers.ts `crossSceneLayerMates`).
+ */
+export function layerPeers(
+  graphics: readonly { name: string; layer: number; foreign: boolean }[],
+  graphic: string,
+  scenes: readonly ((graphic: string) => readonly string[])[] = [],
+): string[] {
+  const taken = graphics.find((g) => g.name === graphic);
+  if (!taken) return [];
+  const sameLinks = (other: string) =>
+    scenes.every((of) => {
+      const theirs = of(other);
+      const mine = of(graphic);
+      return theirs.length === 0 ? mine.length === 0 : theirs.every((s) => mine.includes(s));
+    });
+  return graphics.filter((g) => g.name !== graphic && g.layer === taken.layer && (g.foreign || taken.foreign || sameLinks(g.name))).map((g) => g.name);
+}
+
+/** What sharing a layer does between a graphic and its `mates` there, in the words of the rundown's
+ *  shared-layer mark. `replaces`: what a Take of it takes off (`layerPeers`). */
+export function sharedLayerSays(mates: readonly string[], replaces: readonly string[], list: (names: string[]) => string): string {
+  const off = mates.filter((m) => replaces.includes(m));
+  const stay = mates.filter((m) => !replaces.includes(m));
   if (!off.length) return 'They stay on air together, one over the other.';
   if (!stay.length) return `A Take of it takes ${list(off)} off air.`;
   return `A Take of it takes ${list(off)} off air. ${list(stay)} ${stay.length === 1 ? 'stays' : 'stay'} up with it, one over the other.`;
 }
 
-/** A Take's command batches with the Outs of the `peers` it replaces (`packageLayerPeers`, those up
- *  now): in the Take's own batch when they fit one command call, else in batches of their own sent
- *  first, so none is left on air. The one builder every surface's Take goes through. */
+/** A Take's command batches with the Outs of the `peers` it replaces (`layerPeers`, those up
+ *  now): as many as fit one command call in the Take's own, before it, and the rest in calls of their
+ *  own after it, so a Take that fails never leaves the layer empty. The one builder every surface's
+ *  Take goes through. */
 export function withPeersOff(peers: readonly string[], take: ControlSendItem[]): ControlSendItem[][] {
-  const clears = peers.flatMap(clearCueItems);
-  if (clears.length + take.length <= COMMAND_BATCH_MAX) return [[...clears, ...take]];
-  const batches: ControlSendItem[][] = [];
-  for (let i = 0; i < clears.length; i += COMMAND_BATCH_MAX) batches.push(clears.slice(i, i + COMMAND_BATCH_MAX));
-  return [...batches, take];
+  const outs = peers.map(clearCueItems);
+  const first = [...take];
+  while (outs.length > 0 && first.length + outs[0].length <= COMMAND_BATCH_MAX) first.splice(first.length - take.length, 0, ...outs.shift()!);
+  const rest = outs.flat();
+  const batches: ControlSendItem[][] = [first];
+  for (let i = 0; i < rest.length; i += COMMAND_BATCH_MAX) batches.push(rest.slice(i, i + COMMAND_BATCH_MAX));
+  return batches;
 }
+
+/** A Take that landed while an Out of another graphic on its layer did not (#4554). */
+export const stillUpNote = (label: string, names: readonly string[]) => `${label} is on air, but ${names.join(' and ')} may still be up on its layer. Take ${names.length > 1 ? 'them' : 'it'} off.`;
 
 /** What a published package's `load()` starts from: the defaults its schema declares (model/
  *  ografTyped.ts `typedWithDefaults`), so a Graphic that builds itself from its data in `load()` has

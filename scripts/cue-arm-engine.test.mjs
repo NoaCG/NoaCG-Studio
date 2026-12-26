@@ -360,6 +360,21 @@ test('a timed end that takes the next cue onto an imported OGraf package\'s laye
   r.engine.stop();
 });
 
+test('a timed end\'s next Take counts what this page has on its way up on the layer, and is taken once its own call landed (#4554)', async () => {
+  const r = rig({ cues: [timed('a', 2, 'out-next'), manual('b')] });
+  r.page.layerPeers = (graphic) => (graphic === 'B' ? ['P', 'Q', 'R', 'S'] : []);
+  r.page.isUp = (graphic) => graphic !== 'S';
+  r.page.answer = { ok: false, note: 'boom', landed: 2 };
+  r.engine.onMarker(take('a'));
+  r.setLive({ A: 'a' });
+  r.engine.onProgramState('A');
+  await r.advance(2000);
+  assert.deepEqual(r.sent[0].batches.map((b) => b.map((i) => `${i.graphic}:${i.msg.t}`).join('+')), ['A:stop+A:cue', 'P:stop+P:cue+Q:stop+Q:cue+B:update+B:play+B:cue', 'R:stop+R:cue']);
+  assert.deepEqual(r.took, ['b']);
+  assert.ok(r.notes.includes('b is on air, but R may still be up on its layer. Take it off.'), JSON.stringify(r.notes));
+  r.engine.stop();
+});
+
 test('an Out whose layer no longer holds the cue sends nothing and says so', async () => {
   const r = rig();
   r.engine.onMarker(take('a'));

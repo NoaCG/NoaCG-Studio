@@ -3,13 +3,12 @@
 // Take; a shared layer with nothing up on it is ordinary and says nothing. Pure:
 // scripts/layer-meeting.test.mjs runs it in Node.
 
-import { packageLayerPeers } from './ografOutcome.ts';
 import { crossSceneLayerMates } from './sceneLayers.ts';
 
 export interface LayerMeeting {
-  /** What the Take takes off its layer: only where an imported OGraf package is one of the pair. */
+  /** What the Take takes off its layer. */
   replaces: string[];
-  /** What stays up on the layer beside it. */
+  /** What stays up on the layer beside it: a graphic whose OBS scenes are not all the taken one's. */
   stays: string[];
   /** What the Take is refused for: a graphic of another OBS scene that it would take off. */
   refusedFor: string[];
@@ -17,20 +16,22 @@ export interface LayerMeeting {
 
 /**
  * What a Take of `graphic` meets, or null for nothing. While it is up itself, only what the Take
- * takes off: the rest is already beside it. `isUp` is the page's shared live state, `scenesOf` a
+ * takes off: the rest is already beside it. `peers` is what a Take of it replaces (./ografOutcome.ts
+ * `layerPeers`), `isUp` is the page's shared live state, `scenesOf` a
  * graphic's OBS scenes, none for a graphic outside them. What stays is what PREVIEW draws behind the
  * cue (control/previewScene.ts): in a scene, that scene's graphics; outside, every graphic up.
  */
 export function layerMeeting(
   graphics: readonly { name: string; layer: number; foreign: boolean }[],
   graphic: string,
+  peers: readonly string[],
   isUp: (graphic: string) => boolean,
   scenesOf: (graphic: string) => readonly string[],
 ): LayerMeeting | null {
   const own = graphics.find((g) => g.name === graphic);
   if (!own) return null;
   const up = graphics.filter((g) => g.name !== graphic && g.layer === own.layer && isUp(g.name)).map((g) => g.name);
-  const off = packageLayerPeers(graphics, graphic).filter((g) => up.includes(g));
+  const off = peers.filter((g) => up.includes(g));
   const refusedFor = crossSceneLayerMates(graphic, off, scenesOf);
   const mine = scenesOf(graphic);
   const drawnWith = (g: string) => mine.length === 0 || scenesOf(g).some((s) => mine.includes(s));

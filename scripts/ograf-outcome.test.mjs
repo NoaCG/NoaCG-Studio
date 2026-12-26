@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const { readOgrafOutcome, ografOutcomeWords, confirmedLines, packageLayerPeers, sharedLayerSays, withPeersOff, ografLoadData, ografCheck } = await import('../src/control/ografOutcome.ts');
+const { readOgrafOutcome, ografOutcomeWords, confirmedLines, layerPeers, packageLayerPeers, sharedLayerSays, withPeersOff, ografLoadData, ografCheck } = await import('../src/control/ografOutcome.ts');
 const { outputReadiness } = await import('../src/control/readiness.ts');
 
 const on = { i: '0a1b2c3d', call: 'play', status: 'done', code: 200, step: 1, on: true, data: { count: 3 } };
@@ -74,25 +74,45 @@ test('the same-layer rule: a package replaces what shares its layer and is repla
   assert.deepEqual(packageLayerPeers([...pool, { name: 'Card', layer: 21, foreign: true }], 'Board'), ['Bug', 'Card']);
 });
 
-test('the shared-layer mark says what a Take really does to each graphic on the layer', () => {
-  const list = (names) => names.join(' and ');
-  const native = { foreign: false };
-  const bug = { name: 'Bug', foreign: false };
-  const card = { name: 'Card', foreign: true };
-  assert.equal(sharedLayerSays(native, [bug], list), 'They stay on air together, one over the other.');
-  assert.equal(sharedLayerSays(native, [card], list), 'A Take of it takes Card off air.');
-  assert.equal(sharedLayerSays({ foreign: true }, [bug, card], list), 'A Take of it takes Bug and Card off air.');
-  assert.equal(sharedLayerSays(native, [bug, card], list), 'A Take of it takes Card off air. Bug stays up with it, one over the other.');
+test('a Take replaces every graphic on its layer, NoaCG or package, and only within what one link shows (#4554)', () => {
+  const g = (name, layer, foreign = false) => ({ name, layer, foreign });
+  const pool = [g('A', 5), g('B', 5), g('Pkg', 5, true), g('Other', 6)];
+  assert.deepEqual(layerPeers(pool, 'A'), ['B', 'Pkg']);
+  assert.deepEqual(layerPeers(pool, 'Other'), []);
+  assert.deepEqual(layerPeers(pool, 'Gone'), []);
+  // One answer per record: a graphic's OBS scenes.
+  const of = (a, b) => (n) => (n === 'A' ? a : n === 'B' ? b : []);
+  const replaces = (...records) => layerPeers(pool, 'A', records).includes('B');
+  assert.equal(replaces(of([], [])), true, 'both outside every scene');
+  assert.equal(replaces(of(['s'], ['s'])), true, 'one scene');
+  assert.equal(replaces(of(['s'], ['t'])), false, 'different scenes');
+  assert.equal(replaces(of(['s'], [])), false, 'the other is outside');
+  assert.equal(replaces(of([], ['s'])), false, 'it is outside');
+  assert.equal(replaces(of(['s', 't'], ['s'])), true, 'it airs everywhere the other does');
+  assert.equal(replaces(of(['s'], ['s', 't'])), false, 'the other would go off in t too');
+  // Saved and published scenes must agree.
+  assert.equal(replaces(of(['s'], ['s']), of(['s'], [])), false);
+  assert.equal(replaces(of(['s'], ['s']), of(['s'], ['s'])), true);
+  // A package's rule is the whole production's, scenes or not (the sender refuses across scenes).
+  assert.deepEqual(layerPeers(pool, 'A', [of(['s'], ['t'])]), ['Pkg']);
 });
 
-test('a Take with the Outs it replaces: one command call when they fit, else the Outs first, none left out', () => {
+test('the shared-layer mark says what a Take really does to each graphic on the layer', () => {
+  const list = (names) => names.join(' and ');
+  assert.equal(sharedLayerSays(['Bug'], [], list), 'They stay on air together, one over the other.');
+  assert.equal(sharedLayerSays(['Card'], ['Card'], list), 'A Take of it takes Card off air.');
+  assert.equal(sharedLayerSays(['Bug', 'Card'], ['Card', 'Bug', 'Other'], list), 'A Take of it takes Bug and Card off air.');
+  assert.equal(sharedLayerSays(['Bug', 'Card'], ['Card'], list), 'A Take of it takes Card off air. Bug stays up with it, one over the other.');
+});
+
+test('a Take with the Outs it replaces: one command call when they fit, else the rest of the Outs after it, none left out', () => {
   const take = [{ graphic: 'K', msg: { t: 'update', data: {} } }, { graphic: 'K', msg: { t: 'play' } }, { graphic: 'K', msg: { t: 'cue', cue: 'k' } }];
   const shape = (batches) => batches.map((b) => b.map((i) => `${i.graphic}:${i.msg.t}`).join('+'));
   assert.deepEqual(shape(withPeersOff([], take)), ['K:update+K:play+K:cue']);
   assert.deepEqual(shape(withPeersOff(['A', 'B'], take)), ['A:stop+A:cue+B:stop+B:cue+K:update+K:play+K:cue'], '7 items: one call');
-  assert.deepEqual(shape(withPeersOff(['A', 'B', 'C'], take)), ['A:stop+A:cue+B:stop+B:cue+C:stop+C:cue', 'K:update+K:play+K:cue']);
-  const five = withPeersOff(['A', 'B', 'C', 'D', 'E'], take);
-  assert.deepEqual(five.map((b) => b.length), [8, 2, 3], 'no call past 8 items, every peer cleared');
+  assert.deepEqual(shape(withPeersOff(['A', 'B', 'C'], take)), ['A:stop+A:cue+B:stop+B:cue+K:update+K:play+K:cue', 'C:stop+C:cue']);
+  const five = withPeersOff(['A', 'B', 'C', 'D', 'E', 'F', 'G'], take);
+  assert.deepEqual(five.map((b) => b.length), [7, 8, 2], 'no call past 8 items, every peer cleared');
 });
 
 test('a package loads with the defaults its schema declares, typed as declared, and nothing else', () => {

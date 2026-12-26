@@ -54,7 +54,7 @@ import {
   type LaneArm,
 } from './cueAuto.ts';
 import { clearCueItems, takeCueItems } from './cueItems.ts';
-import { withPeersOff } from './ografOutcome.ts';
+import { stillUpNote, withPeersOff } from './ografOutcome.ts';
 import { leftAlone, reachedOutput, withLiveCue } from './liveCue.ts';
 import { isGraphicCue } from '../model/controlCue.ts';
 
@@ -79,7 +79,7 @@ export interface CueArmPage {
   timedOff: boolean;
   cues: readonly ShowCue[];
   /** The page's sender (`sendVerb`): every road a press takes. */
-  send: (batches: ControlSendItem[][], label: string) => Promise<({ ok: true } & VerbSent) | { ok: false; note: string; uncertain?: true; stale?: true }>;
+  send: (batches: ControlSendItem[][], label: string) => Promise<({ ok: true } & VerbSent) | { ok: false; note: string; landed?: number; uncertain?: true; stale?: true }>;
   /** The cue as the operator currently sees it, draft over record. */
   cueView: (cue: ShowCue) => { values: Record<string, string> };
   withBoundValues: (graphic: string, values: Record<string, string>) => Record<string, string>;
@@ -100,8 +100,11 @@ export interface CueArmPage {
   placeTaken?: (cue: ShowCue, graphic: string, sent: AppliedAppearance, values: Record<string, string>, place: PlaceHint, latest: () => boolean) => void;
   lookStands?: (graphic: string) => () => boolean;
   graphicOf: (cue: ShowCue) => string | null;
-  /** The graphics a Take of this one replaces on its layer (./ografOutcome.ts `packageLayerPeers`). */
+  /** The graphics a Take of this one replaces on its layer (./ografOutcome.ts `layerPeers`). */
   layerPeers?: (graphic: string) => readonly string[];
+  /** Up on air, this page's own presses still out counted (./graphicVerbs.ts `isUp`). Absent: the
+   *  live map alone. */
+  isUp?: (graphic: string) => boolean;
   liveCueOf: () => LiveCueMap;
   setLiveCue: (fold: (map: LiveCueMap) => LiveCueMap) => void;
   /** A timed cue's end took `cue`: its folder misses and step follow it. */
@@ -196,9 +199,9 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
       p.flush();
       const { appearance, place: hint } = p.takeAppearanceOf?.(next, nextGraphic) ?? {};
       const values = p.withBoundValues(nextGraphic, p.cueView(next).values);
-      // What else is up on its layer goes off with it (an imported OGraf package's layer, E3.2a).
+      // What else is up on its layer goes off with it, as with a pressed Take.
       const live = p.liveCueOf();
-      const peers = (p.layerPeers?.(nextGraphic) ?? []).filter((g) => g !== nextGraphic && !(out && g === graphic) && live[g]);
+      const peers = (p.layerPeers?.(nextGraphic) ?? []).filter((g) => g !== nextGraphic && !(out && g === graphic) && (p.isUp?.(g) ?? !!live[g]));
       // No hint when another graphic goes off its layer with this, by its Out or by the Take: the
       // layer would stand blank while an output measures (live-publishing R12).
       const clearsLayer = peers.length > 0 || (out && graphic !== nextGraphic && !!p.layerPeers?.(nextGraphic).includes(graphic));
@@ -231,7 +234,14 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const sending = p.send(items, words);
     void pressNext(sending.then((s) => s.ok, () => false));
     const latest = nextGraphic ? p.lookStands?.(nextGraphic) : undefined;
-    const sent = await sending;
+    const answer = await sending;
+    // The Take's own call landed and one of only Outs after it did not: taken, as a pressed Take is.
+    const partly = !answer.ok && !!next && !!nextGraphic && (answer.landed ?? 0) > (out ? 1 : 0);
+    if (!answer.ok && partly) {
+      const reached = new Set(items.slice(0, answer.landed).flat().map((item) => item.graphic));
+      p.note(stillUpNote(next!.label, [...new Set(items.flat().map((item) => item.graphic))].filter((g) => !reached.has(g))));
+    }
+    const sent = partly ? { ok: true as const, skipped: [], superseded: [], pressedAgain: [] } : answer;
     if (!sent.ok) {
       captured?.undo(sent);
       cleared?.undo(sent);

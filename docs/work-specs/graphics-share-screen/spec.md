@@ -52,6 +52,8 @@ the one there or replaces it.
 
 - **O1.** Graphics sharing the screen get their own spec, this one, approved separately.
 - **O2.** The default stays as today: nothing moves, nothing replaces.
+  Overridden for graphics on ONE layer (2026-12-26, #4554): a Take replaces what is up on its layer,
+  in every production. Between layers nothing moves or replaces, as before.
 - **O3.** First, PREVIEW shows what is already on air behind the previewed cue, with an overlap
   warning.
 - **O4.** "Stack" or "replace" becomes an explicit per-zone choice, for graphics made to share.
@@ -68,7 +70,8 @@ the one there or replaces it.
   One-by-one step's `off` list) is not drawn. The previewed cue's own graphic is never drawn twice:
   a Take of it changes that graphic, it does not add one. The OBS scene rule stays as it is: one
   picture is one output.
-- **D2. Removed** (owner, 2026-12-15). Two native graphics on one layer both stay up after a Take,
+- **D2. In force again** (2026-12-26, #4554): PREVIEW does not draw a graphic the Take replaces on its
+  layer. What follows is the state from 2026-12-15 until then. **Removed** (owner, 2026-12-15). Two native graphics on one layer both stay up after a Take,
   so a graphic on the previewed cue's layer is drawn with it, as PROGRAM will show it. On one layer
   they paint in pool order, whichever was taken last: the output mounts every native graphic at
   boot in pool order, and a Take moves none of them (src/output/stage.ts).
