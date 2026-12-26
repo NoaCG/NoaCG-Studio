@@ -11,7 +11,7 @@
 //   node --test scripts/machine-follow.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { airAtRequest, programAndRemember, programItems, seedFromResolve, seedOffAirClocks } from '../src/control/airState.ts';
 import { atRest, followCommand, machineToFollow } from '../src/control/machineFollow.ts';
@@ -134,16 +134,24 @@ const UNJUDGED = () => {
   return { count: machines.length, unjudged: machines.filter(([, t]) => !A.graphicClocks(t.html, t.js).machine).map(([id]) => id) };
 };
 
-const { unjudged, ...results } = await withBundledPage(SPECS, async (page) => {
+/** The shipped packs' graphics with a machine, and which of those with a clock are judged (in the browser too). */
+const BOARDS = readdirSync(root('public/packs')).filter((name) => name.endsWith('.noacgpack.json')).map((name) => name.replace('.noacgpack.json', ''))
+  .flatMap((id) => pack(id).filter((g) => g.js.includes('"machine":')).map(({ name, html, js }) => [`${id}: ${name}`, html, js]));
+const JUDGED = (boards) => boards.map(([name, html, js]) => [name, window.NOACG_AIR.graphicClocks(html, js)])
+  .filter(([, clocks]) => clocks.clock || clocks.declared.length > 0).map(([name, clocks]) => [name, !!clocks.machine]);
+
+const { unjudged, packs, ...results } = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   const walk = (args) => page.evaluate(WALK, { walks: 40, steps: 120, waits: [0, 40, 200, 1500, 4000], ...args });
   return {
     unjudged: await page.evaluate(UNJUDGED),
+    packs: await page.evaluate(JUDGED, BOARDS),
     'Home Ground': await walk({ graphic: HOME_GROUND }),
     'Home Ground, counting down': await walk({ graphic: COUNTDOWN }),
     'a board that leaves by an arrow': await walk({ graphic: LEAVES }),
     'a board that leaves by a timer': await walk({ graphic: LEAVES_BY_TIMER }),
     'a scorebug saved before #3196': await walk({ graphic: SAVED_SCOREBUG }),
+    'Home Ice': await walk({ graphic: pack('home-ice').find((g) => g.name === 'Score and clock') }),
     'the house scorebug': await walk({ catalog: 'sb05' }),
   };
 });
@@ -264,4 +272,18 @@ test('a version with another start time is followed by its own clock', () => {
   const held = (resetTo) => ({ spec: { ...CLOCK, countsDown: true, resetTo }, value: '20:00' });
   const state = (resetTo) => followCommand(MACHINE, atRest(MACHINE), { t: 'play' }, held(resetTo), T).after(undefined, '20:00').states[1];
   assert.deepEqual([state('20:00'), state('15:00')], [['armed'], ['stopped']]);
+});
+
+test('the shipped packs with a clock have their presses judged', () => {
+  assert.deepEqual(packs, [
+    ['baseline-basketball: Baseline Scorebug', true],
+    ['home-ground: Score and clock', true],
+    ['home-ice: Score and clock', true],
+    ['home-ice: Score and clock, counting up', true],
+  ]);
+});
+
+test('a goal in the same frame as Start clock leaves the clock certain, a Stop there does not', () => {
+  const doubt = (name) => run(NO_AIR, ...take(0), event(1, 'clockStart'), event(1, name)).stands[G].doubt;
+  assert.deepEqual([doubt('goal1'), doubt('clockStop')], [false, true]);
 });

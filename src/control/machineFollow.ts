@@ -44,8 +44,8 @@ export interface FollowedMachine {
 type States = readonly (readonly string[])[];
 
 /** Where a graphic could stand, and whether the record of its match clock is in doubt: a press that
- *  moves the clock counted though the graphic may have refused it, or another press came in the same frame
- *  after one, which the graphic's clock can take in the other order. The record can then hold a time that stands while
+ *  moves the clock counted though the graphic may have refused it, or another press for the clock came in
+ *  the same frame after one, which the graphic's clock can take in the other order. The record can then hold a time that stands while
  *  the graphic's runs, so nothing is concluded from it until a Reset it surely took. */
 export interface StandsIn {
   readonly states: States;
@@ -108,9 +108,10 @@ function movesItself(js: string): boolean {
   // of the same name (the text fitting has a `next`) is not one.
   const verbs = ['play', 'stop', 'next'];
   for (const name of verbs) for (const its of [`function ${name}(`, `window.${name} = function (`]) cut(own.indexOf(its));
+  const words = own.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
   return /(?<![\w$])(?:buildInTimeline|buildOutTimeline|revealNextStep)(?![\w$])/.test(own)
     || /(?<![\w$])(?:window|globalThis|self|this)\s*(?:\.\s*(?:play|stop|next)(?![\w$])|\[)/.test(own)
-    || verbs.some((name) => !new RegExp(`\\bvar ${name}\\b`).test(own) && new RegExp(`(?<![\\w$.-])${name}(?![\\w$-]|\\s*:)`).test(own));
+    || verbs.some((name) => !new RegExp(`\\bvar ${name}\\b`).test(own) && new RegExp(`(?<![\\w$.-])${name}(?![\\w$-]|\\s*:)`).test(words));
 }
 
 const isGroup = (g: Partial<Group> | null | undefined): g is Group =>
@@ -286,25 +287,26 @@ export function followCommand(
   const then = (states: States, doubt = known.doubt, movedAt = known.movedAt): StandsIn => ({ states, doubt, movedAt });
   const press = (states: States, event: string | undefined): States =>
     event === undefined ? states : fired(machine, states, (group, state) => arrowFor(group, state, event)?.to);
+  const inFrame = known.movedAt !== undefined && now - known.movedAt < ONE_FRAME_MS;
   const has = (event: string, groups: readonly Group[], states: States): boolean =>
     groups.some((group) => states[machine.groups.indexOf(group)].some((state) => arrowFor(group, state, event)));
   switch (msg.t) {
     case 'event': {
       const surely = machine.groups.some((group, i) => from[i].every((state) => arrowFor(group, state, msg.event)));
       const moves = !!clock && (msg.payload?.[clock.spec.field] !== undefined || clockRowEffect({ msg, created_at: undefined }, clock.spec, held?.value, now) !== null);
-      const together = known.movedAt !== undefined && now - known.movedAt < ONE_FRAME_MS;
+      const stop = clock?.spec.events?.stop ?? 'clockStop';
+      const clocks = machine.groups.filter((group) => group.transitions.some((t) => t.trigger === 'operator' && t.event === stop));
+      const together = inFrame && (moves || has(msg.event, clocks, anywhere(machine)));
       const reset = surely && msg.event === (clock?.spec.events?.reset ?? 'clockReset');
       const doubt = together || (known.doubt && !reset) || (moves && !surely);
       const after = (beside: string | undefined) => then(press(press(from, msg.event), beside), doubt, moves ? now : known.movedAt);
       if (has(msg.event, machine.groups, from)) return { msg, after };
-      const stop = clock?.spec.events?.stop ?? 'clockStop';
-      const clocks = machine.groups.filter((group) => group.transitions.some((t) => t.trigger === 'operator' && t.event === stop));
       const stops = clock?.spec.holds?.includes(msg.event) && clockOriginOf(held?.value) !== null && !has(msg.event, clocks, anywhere(machine));
-      const refused = (beside: string | undefined) => then(press(from, beside));
-      return stops ? { msg: { t: 'event', event: stop }, press: stop, after: refused } : { msg: null, after: refused };
+      if (!stops) return { msg: null, after: (beside) => then(press(from, beside)) };
+      return { msg: { t: 'event', event: stop }, press: stop, after: (beside) => then(press(from, beside), known.doubt || inFrame, now) };
     }
     case 'play':
-      return { msg, after: (_press, value) => then(taken(machine, clock && { ...clock, value }, known.doubt, now)) };
+      return { msg, after: (_press, value) => then(taken(machine, clock && { ...clock, value }, known.doubt || inFrame, now), known.doubt || inFrame) };
     // An Out of a graphic already out does nothing (`buildOutTimeline`), so what was pressed since stays.
     case 'stop': {
       const mayBeOut = from[0].some((state) => state === machine.groups[0].initial || isOut(machine, machine.groups[0], state));
