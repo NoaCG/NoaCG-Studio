@@ -1,0 +1,14 @@
+#ice { background: #16222d; }
+.side { position: absolute; top: 0; height: 128px; width: 960px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+#side1 { left: 0; }
+#side2 { left: 960px; }
+.side .cuff { width: 74px; }
+#side1 .cuff { left: 44px; }
+#side2 .cuff { right: 44px; }
+.man { position: absolute; width: 270px; margin-left: -135px; text-align: center; }
+.man .mini { position: relative; width: 132px; height: 141px; margin: 0 auto; }
+.man .mini svg { width: 132px; height: 141px; display: block; }
+.man .mini .n { position: absolute; left: 0; right: 0; top: 24px; font-size: 76px; }
+.man .who { display: inline-block; max-width: 270px; margin-top: 2px; padding: 9px 16px 5px; background: var(--ink); color: #fff; font-size: 40px; vertical-align: top; }
+.man .who .line { display: block; }
+.man .as { color: #9fc3d8; font-weight: 700; margin-right: 10px; }
