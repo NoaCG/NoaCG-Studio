@@ -6,7 +6,7 @@
 // JSON type, so what is read is what the renderer received. Desktop and phone width.
 // covers: src/components/home/TypedForm.tsx, src/control/ografForm.ts, src/components/home/CueEditor.tsx
 // covers: src/control/ografContract.ts, src/control/typedSend.ts, src/control/graphicVerbs.ts, src/output/stage.ts
-// covers: src/control/pressFeedback.ts, src/components/home/CueActions.tsx, src/control/typedFollow.ts
+// covers: src/components/playoutKeys.ts, src/control/pressFeedback.ts, src/components/home/CueActions.tsx, src/control/typedFollow.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -212,6 +212,40 @@ test('a typed cue is edited through its generated form, kept as typed, reloaded,
   await expect.poll(async () => (await stored(page, showId)).values?.title).toBe('Kept here');
   await page.waitForTimeout(800); // past the settle: nothing still owed may land in the second cue
   expect(await secondTitle(showId)).toBe('Results');
+});
+
+// The form goes and its editor closes in one change (components/playoutKeys.ts, #4532).
+for (const behind of [false, true])
+test(`a cue that becomes read-only while its form is typed in keeps the next letters from the keys${behind ? ', another window in front' : ''}`, async ({ page }) => {
+  await page.goto('/');
+  const showId = await seed(page);
+  await page.getByTestId('cue-typed-toggle').check();
+  await page.getByTestId('verb-take').click();
+  const take = page.getByTestId('verb-take');
+  await expect(take).toContainText(/off/i);
+  await page.getByTestId('cue-typed-title').click();
+  await page.keyboard.type('Fin');
+  await settleDurableWrites(page);
+  if (behind) await page.evaluate(() => void (document.hasFocus = () => false));
+  // Another page's newer version writes the cue.
+  await page.evaluate(async (id) => {
+    const { durable } = await __noacgImport('/src/model/durableStore.ts');
+    const shows = JSON.parse(durable.getItem('spx-gfx-shows')!);
+    shows.find((one: { id: string }) => one.id === id).cues[0].typed = { v: 99 };
+    durable.setItem('spx-gfx-shows', JSON.stringify(shows));
+    window.dispatchEvent(new CustomEvent('spx-data-changed'));
+  }, showId);
+  await expect(page.getByTestId('cue-editor')).toHaveAttribute('inert', '');
+  await expect(page.getByTestId('cue-typed-title')).toHaveCount(0);
+  if (behind) await page.evaluate(() => void (document.hasFocus = () => true));
+  else await expect(page.locator('.typing-gone')).toBeFocused();
+  await page.keyboard.type(' r0');
+  await expect(page.locator('.typing-gone')).toBeFocused();
+  await page.waitForTimeout(400);
+  await expect(take).toContainText(/off/i);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Space');
+  await expect(take).not.toContainText(/off/i);
 });
 
 test('the typed form works at phone width: reachable, no sideways scroll, edits kept through a reload', async ({ page }) => {

@@ -4,7 +4,7 @@ of each failure case (docs/work-specs/type-on-graphic/spec.md, "The workbook").
 LibreOffice works the formulas out, so a program that reads only saved values finds them.
 Only functions that Excel, Google Sheets and LibreOffice share are used.
 """
-import datetime, json, pathlib, shutil, subprocess, tempfile
+import datetime, json, pathlib, re, shutil, subprocess, tempfile
 from openpyxl import load_workbook
 from openpyxl.cell.cell import MergedCell
 from openpyxl.formatting.rule import FormulaRule
@@ -22,6 +22,11 @@ def same(a, b):
 def cell(ref):
     """A name inside a list for a graphic, where | parts the columns and a line break the rows."""
     return f'SUBSTITUTE(SUBSTITUTE({ref},"|","/"),CHAR(10)," ")'
+
+
+def there(ref):
+    """Whether a place is filled. An error in it is a name that is not right yet."""
+    return f'NOT(IFERROR({ref}="",FALSE))'
 
 
 def side_of(ref, one, two):
@@ -83,6 +88,7 @@ class Tab:
     """One tab, painted over its margins, with the words and cells of a graphic on it. A kit's own
     tab names its colours and fonts."""
     ground, ink, dim, soft, mark, big, text = 'FFFFFF', '16222D', '5B7282', 'B9C7D0', 'F4B91F', 'Impact', 'Arial Narrow'
+    far = 'BA'   # a column of the margin that no kit uses itself
 
     def __init__(self, wb, title, widths, rows, tall=24):
         self.ws, self.last = wb.create_sheet(title), get_column_letter(len(widths))
@@ -139,7 +145,16 @@ class Tab:
         """A cell that other cells count with, never shown."""
         self.put(ref, value, fg=self.ground, fmt=';;;')
 
+    def here(self, source):
+        """A cell on this tab that repeats one of another tab: Google Sheets takes no other tab in a colour rule."""
+        copies = self.__dict__.setdefault('copies', {})
+        if source not in copies:
+            copies[source] = f'${self.far}${len(copies) + 1}'
+            self.aside(copies[source].replace('$', ''), f'=IFERROR({source},"")')
+        return copies[source]
+
     def when(self, ref, formula, bg, fg):
+        formula = re.sub(r"(?:'[^']+'|\w+)!\$[A-Z]+\$\d+", lambda found: self.here(found[0]), formula)
         self.ws.conditional_formatting.add(ref, FormulaRule(formula=[formula], fill=PatternFill('solid', bgColor=bg, fgColor=bg), font=Font(color=fg)))
 
     def hush(self, ref, bg):
@@ -197,6 +212,8 @@ def finish(wb, order):
         for row in ws.iter_rows():
             for c in row:
                 assert len(str(c.value)) < 8192, f'{ws.title}!{c.coordinate}: longer than Excel takes'
+                bare = re.sub('"[^"]*"', '', str(c.value)) if str(c.value).startswith('=') else ''
+                assert bare.count('(') == bare.count(')'), f'{ws.title}!{c.coordinate}: a bracket is missing or one too many'
     wb._sheets = [wb[n] for n in order]
     wb.active = 0
     return wb

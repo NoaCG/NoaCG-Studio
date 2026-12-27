@@ -26,6 +26,8 @@ internal names.
   Google Fonts family with its licence to a graphic in that folder, as `noacg fonts add` does in a
   terminal.
 
+- **Your agent does not make up facts.** The skill now says never to invent an episode, topic, date, time or place
+  you did not give, and to look at the graphic with a cleared field too.
 - **A show you hand over can keep a scoreboard's buttons on screen.** `"pins"` in a rundown takes
   `{ "graphic": "Scorebug" }` beside cues and folders: that graphic's live controls stay under the monitors
   whatever the operator selects. It works for `noacg save --production` and `noacg pack`.

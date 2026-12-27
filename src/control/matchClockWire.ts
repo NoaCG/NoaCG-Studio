@@ -655,30 +655,6 @@ function notBefore(value: string, zero: number): string {
 }
 
 /**
- * A CLOCK'S WIRE VALUE AFTER A RUN OF LOG ROWS, from `held`, as a renderer applies them
- * (src/output/main.ts `applyCommand`): an Update folded in by `clockValueAfterUpdate`, an event's
- * payload merged as it came, then each row's own clock effect. The program monitor rebuilds an
- * off-air clock from its renderer's report and the rows after it this way (#1906): a report can
- * be older than an Out and an off-air edit, so the report alone is not what air holds.
- */
-export function clockAfterRows(
-  clock: ClockSpec,
-  held: string | undefined,
-  rows: readonly Pick<ControlEventRow, 'msg' | 'created_at'>[],
-  now: number,
-): string | undefined {
-  let value = held;
-  for (const row of rows) {
-    const msg = row.msg;
-    if (msg.t === 'update' && msg.data?.[clock.field] !== undefined) value = clockValueAfterUpdate(value, msg.data[clock.field]);
-    else if (msg.t === 'event' && msg.payload?.[clock.field] !== undefined) value = msg.payload[clock.field];
-    const effect = clockRowEffect(row, clock, value, now);
-    if (effect) value = effect.value;
-  }
-  return value;
-}
-
-/**
  * A MATCH CLOCK, row by row: the three verbs, what else holds it, and a running correction, every
  * value carrying its length and what the cue last sent; and for an imported clock that starts on the Take, the Take
  * and the Out. A native clock (#1889) takes the same road with its own verb names: no Take or Out
@@ -920,6 +896,14 @@ function speakingValue(from: string, time: string, origin: number | null): strin
 export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: SpeakingClockPair | null | undefined, declared: readonly ClockSpec[] = []): string[] {
   return [clock?.field, pair?.fieldA, pair?.fieldB, ...declared.map((c) => c.field)].filter((field): field is string => !!field);
 }
+
+/** The field a graphic's countdown takes its length from, or null. Emptied, it would set a count that
+ *  is on air. */
+export const countdownField = (js: string): string | null => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
+
+/** The field a clock of another city takes its UTC offset from, or null. Emptied, the clock would show
+ *  UTC under that city's name. */
+export const zoneField = (js: string): string | null => (js.includes('function paintZoneClock()') ? (/var src = document\.getElementById\('(\w+)'\)/.exec(js.slice(js.indexOf('function paintZoneClock()')))?.[1] ?? null) : null);
 
 /** A renderer's report as the cue holds it: a clock's report is its wire value (its origin, length
  *  and what the cue last sent), the cue the plain time it was typed with. What a page opened on air

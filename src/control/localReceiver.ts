@@ -150,11 +150,21 @@ ${applyMessageJs(looks)}
     for (key in values) out[key] = values[key];
     return out;
   }
-  function track(row) {
+  // A press the page that sent it knew this graphic would refuse is marked (control/relayFollow.ts,
+  // #4570). Live, the graphic itself says: NoaCG Bridge may have moved it since (TOOK, asked before
+  // the row is applied). Read back after a reload, a marked row is skipped altogether.
+  function refusedRow(row) { return !!(row.msg && row.msg.refused); }
+  function wouldTake(event) {
+    if (typeof noacgMachine === 'undefined' || typeof noacgCurrent === 'undefined') return false;
+    return noacgMachine.groups.some(function (group) {
+      return group.transitions.some(function (t) { return t.trigger === 'operator' && t.event === event && t.from === noacgCurrent[group.id]; });
+    });
+  }
+  function track(row, took) {
     var m = row.msg || {}, key;${looks ? `
     if (lookOf(m)) look = m.appearance;` : ''}
     if (m.t === 'update' && m.data) { for (key in m.data) merged[key] = m.data[key]; }
-    else if (m.t === 'event' && m.payload) { for (key in m.payload) merged[key] = m.payload[key]; }
+    else if (m.t === 'event' && m.payload && (!m.refused || took)) { for (key in m.payload) merged[key] = m.payload[key]; }
     if (m.t === 'play') { airFrom = row.id; airData = copy(merged); }
     else if (m.t === 'stop') airFrom = 0;     // taken off air: the next airing starts its own
   }
@@ -187,7 +197,7 @@ ${applyMessageJs(looks)}
           var row = data.rows[i];
           cursor = row.id; // advance past every row — foreign rows must not be refetched
           if (row.graphic !== GRAPHIC || (row.stream || 'program') !== STREAM) continue;
-          track(row);
+          track(row, refusedRow(row) && wouldTake(row.msg.event));
           apply(row.msg);
         }
         saveBaseline();
@@ -394,7 +404,7 @@ ${applyMessageJs(looks)}
       if (base) { for (key in base.data) merged[key] = base.data[key]; }
       airFrom = base ? base.from : 0;${looks ? `
       look = base ? base.look : null;` : ''}
-      for (k = 0; k < mine.length; k++) track(mine[k]);
+      for (k = 0; k < mine.length; k++) track(mine[k], false);
       if (base && base.start && airFrom === base.from) airData = base.start;${looks ? `
       // The last place and size applied, on air or not, an identity included (it took a baked
       // default off); a graphic the relay never placed keeps whatever its file baked.
@@ -407,7 +417,7 @@ ${applyMessageJs(looks)}
           var off = mine.some(function (row) { return row.msg && row.msg.t === 'stop'; });
           if (off && typeof update === 'function') update(JSON.stringify(merged));
           if (off) apply({ t: 'stop' });
-          else for (k = 0; k < mine.length; k++) apply(mine[k].msg);
+          else for (k = 0; k < mine.length; k++) if (!refusedRow(mine[k])) apply(mine[k].msg);
         }
         cursor = head;
         saveBaseline();
@@ -432,7 +442,7 @@ ${applyMessageJs(looks)}
       root.style.opacity = '0';
       if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
       var airing = [];
-      for (k = 0; k < mine.length; k++) { if (mine[k].id >= airFrom) airing.push(mine[k]); }
+      for (k = 0; k < mine.length; k++) { if (mine[k].id >= airFrom && !refusedRow(mine[k])) airing.push(mine[k]); }
       if (hasCountdown() && airing[0].at) replayInTime(airing);
       else {
         if (typeof update === 'function') update(JSON.stringify(merged));

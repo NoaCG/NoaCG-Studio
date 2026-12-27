@@ -226,6 +226,11 @@ exists for:
     saved earlier are covered and a graphic whose clock runs through its interval is not touched.
     The graphic's own Stop goes with it, because a board saved before #3196 drops a second Interval
     pressed without a Resume and would otherwise run on beside a wire that holds it.
+  - **A press the graphic refuses changes nothing (#4546).** A button can carry a time (a soccer set's
+    Second half sets 45:00), and a graphic drops a press its state has no arrow for. The output and the
+    PROGRAM monitor follow each clock graphic's states from the log (`control/machineFollow.ts`) and keep
+    such a press out of their record. Where the state is in doubt, or the graphic's own code moves its
+    machine, the press counts. Exported control pages do not follow the states yet.
   - **An event that always resets the clock resets the wire's too (#4346)**, a scoreboard's "Next
     period" for one: read the same way, from every state of the clock's group that is not at the
     start already. One that resets from some states only is left to a `set` for the clock field.

@@ -8,8 +8,9 @@ import WizardConfirm from '../WizardConfirm';
 const cupKeywords = 'starcraft sc2 esports e-sports gaming tournament cup playoffs knockout versus players races terran zerg protoss maps google sheet excel';
 const notConnected = (publisher: string) => `Drawn by NoaCG. Not connected to or endorsed by ${publisher}.`;
 const sheetDetails = (folder: string, sheet: string, what: string, note: string) => <>
-  <p>One Google Sheet or Excel file fills {what}. Open the <a href={`/packs/${folder}/${sheet}-empty.xlsx`} download>empty
-    sheet</a> or a <a href={`/packs/${folder}/${sheet}-example.xlsx`} download>filled example</a>: its first tab says how to
+  <p>One Excel file or Google Sheet fills {what}. In Chrome or Edge on a computer, "Make my sheet" in the
+    production's Data tab saves a filled example and connects it. Or open the <a href={`/packs/${folder}/${sheet}-empty.xlsx`} download>empty sheet</a> or
+    a <a href={`/packs/${folder}/${sheet}-example.xlsx`} download>filled example</a> yourself: its first tab says how to
     connect it. For an agent: <a href={`/packs/${folder}/HOW-TO.md`} download>instructions</a>.</p>
   <p>{note}</p>
 </>;

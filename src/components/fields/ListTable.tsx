@@ -1,5 +1,5 @@
 // A list box as a table (control/listTable.ts), where its title names the columns. The exported
-// operator pages draw the same one (control/fieldTablePageJs.ts), without moving, sorting or ordering.
+// operator pages draw the same one (control/fieldTablePageJs.ts).
 
 import { useState } from 'react';
 import { movedRow, sortedBy, type OrderRule } from '../../control/listOrder';
