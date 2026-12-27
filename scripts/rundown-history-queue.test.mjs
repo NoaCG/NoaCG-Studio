@@ -631,3 +631,32 @@ test('typing begun while an Undo waits is kept, and the Undo asks to be pressed 
     assert.equal(told(h), 0);
   }
 });
+
+test('an ordinary Undo still takes an edit asked for before it, however late that is written (#4592)', async () => {
+  const later = () => new Promise(done => setTimeout(done, 5));
+  const finish = async h => { for (let i = 0; i < 4; i++) await tick(); await h.hook.settle(); };
+  // An action that waits for a typed text's save, with a goal on its way or without.
+  for (const goal of [false, true]) {
+    const h = harness(), stall = deferred();
+    h.goal('0');
+    await h.hook.write(h.setLabel('b', 'Older'), 'Edit cue');
+    h.holds.push(stall.promise);
+    h.hook.beginGroup('a:label', h.cue('a'));
+    const at = Date.now(), typed = h.hook.writeDraft('a', h.setLabel('a', 'Typed'));
+    const action = typed.then(() => h.hook.write(h.setLabel('b', 'Action'), 'Edit cue', 'Edit cue', at));
+    await later();
+    const landed = goal && h.hook.pressOut();
+    h.hook.press('undo', async () => { await action; return true; });
+    await later(); stall.resolve(); await action;
+    if (goal) { h.goal('1'); landed(); }
+    await finish(h);
+    assert.deepEqual([h.cue('b').label, h.cue('a').label], ['Older', 'Typed']);
+  }
+  // An edit that the Undo's own flush writes, some milliseconds in.
+  const h = harness();
+  await h.hook.write(h.setLabel('b', 'Older'), 'Edit cue');
+  h.hook.press('undo', () => { const from = Date.now(); while (Date.now() < from + 3); return h.hook.write(h.setLabel('b', 'Flushed'), 'Edit cue'); });
+  await finish(h);
+  assert.equal(h.cue('b').label, 'Older');
+  assert.ok(!h.notes.some(note => note?.includes('edited meanwhile')));
+});

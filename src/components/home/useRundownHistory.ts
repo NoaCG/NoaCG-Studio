@@ -96,6 +96,8 @@ export function useRundownHistory(
   const pendingTeam = useRef<PendingTeamEdit | null>(null);
   /** When this page's newest rundown edit was made. */
   const editedAt = useRef(0);
+  /** When its newest typing began or went on. */
+  const typedAt = useRef(0);
   const epoch = useRef({ value: 0 });
   /** Where each typed save stands among the operations queued so far, in order (#2589). */
   const [saveOrder] = useState(draftSaveOrder);
@@ -408,7 +410,7 @@ export function useRundownHistory(
   const beginGroup = (key: string, freshCue: CueRecord | null) => {
     // An idle save can clear the draft while the undo group stays open.
     if (freshCue) typing.current = { cueId: freshCue.id, text: cueFieldsKey(freshCue), cue: freshCue, carried: [] };
-    editedAt.current = Date.now();
+    editedAt.current = typedAt.current = Date.now();
     if (group.current?.key === key) { group.current.at = editedAt.current; return; }
     void closeGroup();
     const current = fresh(); if (!current) return;
@@ -536,22 +538,27 @@ export function useRundownHistory(
     void settled.then(() => { if (draft.retaining === settled) draft.retaining = undefined; });
     return settled;
   };
-  const write = (mutation: () => WriteResult, label: string, failed = label): Promise<boolean> => {
+  /** `at`: when it was asked for, where that is before this call. */
+  const write = (mutation: () => WriteResult, label: string, failed = label, at = Date.now()): Promise<boolean> => {
     void closeGroup();
-    const at = editedAt.current = Date.now();
+    editedAt.current = Math.max(editedAt.current, at);
     return enqueue(() => perform(mutation, label, undefined, failed, undefined, at), false);
   };
-  /** `askedAt`: when it was pressed. It takes the step that was on top then, or none. */
-  const restore = (direction: 'undo' | 'redo', askedAt = Infinity): Promise<boolean> => {
-    // An edit begun while this waited is not the step that was meant, and its typing is never dropped for it.
+  /** `askedAt`: when it was pressed, and `waited` when it then waited for a press on air. A step that such
+   *  a press took since is not passed over for the one below it. */
+  const restore = (direction: 'undo' | 'redo', askedAt = Infinity, waited = false): Promise<boolean> => {
+    let editsFrom = waited ? askedAt : Infinity;
+    // Typing begun while this waited is never dropped for it, and an edit made in the waits that a press
+    // on air brings is not the step that was meant.
     const editedSince = () => {
-      if (editedAt.current <= askedAt) return false;
+      if (typedAt.current <= askedAt && editedAt.current <= editsFrom) return false;
       callbacks.current.note(`The rundown was edited meanwhile. Press ${nameOf(direction)} again.`);
       return true;
     };
     if (editedSince()) return Promise.resolve(false);
     void closeGroup();
     return enqueue(async () => {
+      editsFrom = Math.min(editsFrom, Date.now());
       const entry = history.current.meant(direction, askedAt); if (!entry) return false;
       let expected = direction === 'undo' ? entry.after : entry.before;
       let replacement = direction === 'undo' ? entry.before : entry.after;
@@ -657,15 +664,17 @@ export function useRundownHistory(
     if (queue.current.count === 0 && !can(direction)) return false;
     const held = queue.current, session = lifetime.current.generation;
     // A press on its way sends a figure that this step must not put back: it is in the cue first (#4592).
-    const out = [...pressesOut.current], askedAt = Date.now(), asks = asked.current;
+    const out = [...pressesOut.current], asks = asked.current, waited = out.length > 0 || asks.count > 0;
     const written = out.length
       ? Promise.race([Promise.all(out).then(() => true), new Promise<boolean>(resolve => setTimeout(resolve, PRESS_WAIT_MS, false))])
       : Promise.resolve(true);
     const ready = asks.wait.then(() => written);
     asks.wait = ready.then(() => {});
     asks.count++;
+    // What it saves first was made before it.
+    const saved = before(), askedAt = Date.now();
     void (async () => {
-      if (!(await before())) return;
+      if (!(await saved)) return;
       const inTime = await ready;
       if (!inTime) {
         if (held === queue.current && session === lifetime.current.generation) callbacks.current.note(`A value is still on its way. Press ${nameOf(direction)} again.`);
@@ -675,7 +684,7 @@ export function useRundownHistory(
       do await (tail = held.tail); while (instead && tail !== held.tail);
       if (held !== queue.current || session !== lifetime.current.generation) return;
       if (instead?.()) return;
-      if (can(direction)) await restore(direction, askedAt);
+      if (can(direction)) await restore(direction, askedAt, waited);
     })().finally(() => { if (!--asks.count) history.current.prune(); });
     return true;
   };
