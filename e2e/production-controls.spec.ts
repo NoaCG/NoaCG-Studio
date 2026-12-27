@@ -152,7 +152,7 @@ test('before Publish, TAKE says it reaches this page only and PROGRAM stays labe
   await expect(page.getByTestId('program-air')).toHaveCount(0);
 });
 
-/** What `testId` covers of PROGRAM's picture must be `testId`, wherever the two overlap. The
+/** `testId` is painted over PROGRAM's picture, read in the middle of what the two share. The
  *  monitor's frames ignore the pointer, so they are made to answer the hit test first. */
 async function expectOverProgram(page: Page, testId: string): Promise<void> {
   await page.addStyleTag({ content: '.pd-frame, .pd-frame * { pointer-events: auto !important; }' });
@@ -255,12 +255,18 @@ test('published, a Take is pending until the command log answers, then logged, n
   await expect(page.getByTestId('program-stale')).toHaveText('CONNECTION LOST · NOT LIVE');
   // PROGRAM is painted after the page's own content (#4545), so its words must still be over the
   // picture, and a panel that opens across the monitor over both.
-  expect(await page.getByTestId('program-frame').evaluate((el) => getComputedStyle(el).zIndex)).toBe('1');
+  // Not in a narrow window, where a menu of the cue editor can reach the monitors.
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 900, height: wide.height });
+  await expect(page.getByTestId('program-frame')).toHaveCSS('z-index', 'auto');
+  await page.setViewportSize(wide);
+  await expect(page.getByTestId('program-frame')).toHaveCSS('z-index', '1');
   await expectOverProgram(page, 'program-air');
   await expectOverProgram(page, 'program-stale');
   await page.getByTestId('production-status').click();
   await expectOverProgram(page, 'production-status-panel');
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('production-status-panel')).toHaveCount(0);
   await page.context().setOffline(false);
   await expect(air).toHaveAttribute('data-state', 'logged');
   await expect(page.getByTestId('program-frame')).not.toHaveAttribute('data-stale', 'true');

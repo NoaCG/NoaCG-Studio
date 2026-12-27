@@ -1011,8 +1011,8 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
    of the production, and Chromium compares whatever is painted after them with each one at every
    repaint: with 100 graphics that made a letter or a Take wait about a tenth of a second. Anything
    that opens over the monitors needs a z-index above this one. Not on a narrow window: a menu of the
-   cue editor can reach the monitors there, and in a browser where `container-type` also traps
-   z-index (Chrome before 129) it would open under PROGRAM. */
+   cue editor can reach the monitors there, and in an older browser, where `container-type` also
+   traps z-index, it would open under PROGRAM. */
 @media (min-width: 901px) {
   .pd-frame-pgm { z-index: 1; }
 }
