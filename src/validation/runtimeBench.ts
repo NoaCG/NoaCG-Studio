@@ -22,7 +22,7 @@ import { markLegibilityFindings, markLegibilityMessage } from './markLegibility'
 import { designRulesWarnings } from './designRulesWarnings';
 import { clipBoxFor } from './clipBox';
 import { measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
-import { paintsSurface } from './surface';
+import { alphaOf, frostsBackdrop, paintsSurface } from './surface';
 import { benchValues, leadStressData } from './stressValues';
 import type { ProjectLegibility } from '../model/designRules';
 
@@ -155,6 +155,9 @@ const PRESS_MOTION_MS = 400;
 const ALL_MOTION_MS = 3_000;
 /** How often a frame is read while a press still moves. */
 const MOTION_READ_MS = 40;
+/** What still counts as standing still, in the graphic's own seconds: a slow zoom or drift. */
+const STILL_PX_PER_S = 25;
+const STILL_OPACITY_PER_S = 0.5;
 /** The start of a finding that says a box cuts its text: what is cut, and by what. '' for others. */
 const cutBy = (message: string) => /^.+? is (?:cut off by its mask|clipped by) \S+/.exec(message)?.[0] ?? '';
 /** What a layout finding is about, without the state it was found in or its measurements. */
@@ -400,16 +403,58 @@ function motionEndsIn(g: TemplateGlobals): number {
   return end;
 }
 
-/** Where a leaf stands and what shows of it, by itself and every box around it: two equal readings
- *  mean that nothing about it moved, a mask or a clip-path that opens over it included. */
-function poseOf(el: Element, win: Window): string {
-  let pose = '';
+type Pose = { boxes: DOMRect[]; opacity: number; clips: string };
+
+/** Where a leaf stands and what shows of it: its own box and every box around it. */
+function poseOf(el: Element, win: Window): Pose {
+  const pose: Pose = { boxes: [], opacity: effectiveOpacity(el, win), clips: '' };
   for (let node: Element | null = el; node && node !== win.document.body; node = node.parentElement) {
-    const r = node.getBoundingClientRect();
-    const cs = win.getComputedStyle(node);
-    pose += `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)},${cs.opacity},${cs.clipPath};`;
+    pose.boxes.push(node.getBoundingClientRect());
+    pose.clips += `${win.getComputedStyle(node).clipPath};`;
   }
   return pose;
+}
+
+/** Whether a leaf stands still for a viewer, `seconds` of its animation apart: a slow drift or a
+ *  pulse during a hold is still, a line on its way in, a mask that opens and a cross-fade are not. */
+function standsStill(a: Pose, b: Pose, seconds: number): boolean {
+  const drift = 1 + STILL_PX_PER_S * seconds;
+  return a.clips === b.clips && Math.abs(a.opacity - b.opacity) <= 0.01 + STILL_OPACITY_PER_S * seconds
+    && a.boxes.length === b.boxes.length
+    && a.boxes.every((r, i) => (['left', 'top', 'right', 'bottom'] as const).every((edge) => Math.abs(r[edge] - b.boxes[i][edge]) <= drift));
+}
+
+/** Whether something solid stands in front of all of a leaf, so that nothing of it can be seen. Any
+ *  doubt (glass, a picture, a colour that lets some light through, one point left open) is a no. A
+ *  leaf that the masks around it cut off whole cannot be seen either. */
+function hiddenBehind(el: Element, win: Window): boolean {
+  const solid = (hit: Element) => {
+    const cs = win.getComputedStyle(hit);
+    if (effectiveOpacity(hit, win) < 0.99 || cs.backgroundClip === 'text' || cs.mixBlendMode !== 'normal'
+      || (cs.maskImage && cs.maskImage !== 'none')) return false;
+    if (alphaOf(cs.backgroundColor) >= 0.99) return true;
+    const image = cs.backgroundImage;
+    const colors = image.match(/(?:rgba?|color|hsla?|hwb|lab|lch|oklab|oklch)\([^()]*\)|\btransparent\b/g);
+    return /gradient\(/.test(image) && !/url\(/.test(image) && /^repeat/.test(cs.backgroundRepeat)
+      && Boolean(colors) && colors!.every((c) => alphaOf(c) >= 0.99);
+  };
+  const box = shownBox(el, win);
+  if (!box) return true;
+  const across = Math.max(8, Math.ceil(box.width / 16));
+  const down = Math.max(5, Math.ceil(box.height / 10));
+  let looked = 0;
+  for (let i = 0; i < across; i++) {
+    for (let j = 0; j < down; j++) {
+      const x = box.left + ((i + 0.5) * box.width) / across;
+      const y = box.top + ((j + 0.5) * box.height) / down;
+      if (x < 0 || y < 0 || x >= win.innerWidth || y >= win.innerHeight) continue;
+      looked += 1;
+      const stack = win.document.elementsFromPoint(x, y);
+      const own = stack.findIndex((hit) => hit === el || el.contains(hit) || hit.contains(el));
+      if (!stack.slice(0, own < 0 ? stack.length : own).some(solid)) return false;
+    }
+  }
+  return looked > 0;
 }
 
 /** A figure without spaces ("188", "1,250", "10:45") that the layout broke onto several lines: its
@@ -478,8 +523,9 @@ function visibleSurfaces(win: Window): Element[] {
     .filter((el) => !el.closest('svg') && isVisible(el, win) && surfacePaints(win.getComputedStyle(el)));
 }
 
-/** Whether a style paints a background, a border or a shadow. */
-function surfacePaints(cs: CSSStyleDeclaration): boolean {
+/** Whether a style paints a background, a border or a shadow. `inLetters` leaves a background out
+ *  that shows only through the letters. */
+function surfacePaints(cs: CSSStyleDeclaration, inLetters = false): boolean {
   const paints = (color: string) => !/^(transparent|rgba\(.*,\s*0\)|rgb\(.*\/\s*0\))$/.test(color.trim());
   // A shadow or gradient paints only through its colours: one made of transparent stops is
   // declared but draws nothing. An image (url) paints; colours this cannot read count as paint.
@@ -491,7 +537,7 @@ function surfacePaints(cs: CSSStyleDeclaration): boolean {
   };
   const border = (['Top', 'Right', 'Bottom', 'Left'] as const).some((side) =>
     cs[`border${side}Style`] !== 'none' && parseFloat(cs[`border${side}Width`]) > 0 && paints(cs[`border${side}Color`]));
-  return paints(cs.backgroundColor) || layerPaints(cs.backgroundImage) || layerPaints(cs.boxShadow) || border;
+  return (!inLetters && (paints(cs.backgroundColor) || layerPaints(cs.backgroundImage))) || layerPaints(cs.boxShadow) || border;
 }
 
 function drawsNoTextOrImage(win: Window): boolean {
@@ -591,44 +637,109 @@ function occlusionIssues(
 /**
  * The box a layout check holds a leaf to: what it paints. Clear padding paints nothing: a design
  * gives a line some so that a slanted or outlined letter is not cut, and takes the room back with
- * a negative margin. Such a line is measured by its content box and its letters, wherever they are.
- * One that paints something of its own (a chip, a rule under a name), an image, an SVG text and a
- * line that is turned or in perspective keep the whole box.
+ * a negative margin. Such a line is measured by its content box and by its ink, wherever that is.
+ * Whenever the padding may show (the line, a layer on it, something in it or a panel around it
+ * paints there), and for an image, an SVG text and a turned line, it stays the whole box.
  */
 export function paintedBox(el: Element, win: Window): DOMRect {
   const box = el.getBoundingClientRect();
   const { offsetWidth, offsetHeight } = el as HTMLElement;
   if (el.tagName === 'IMG' || !offsetWidth || !offsetHeight) return box;
   const cs = win.getComputedStyle(el);
-  const pad = [cs.paddingLeft, cs.paddingTop, cs.paddingRight, cs.paddingBottom].map((p) => parseFloat(p) || 0);
-  if (!pad.some((p) => p > 0) || paintsOwnBox(el, win)) return box;
-  for (let node: Element | null = el; node; node = node.parentElement) {
-    const s = win.getComputedStyle(node);
-    if ((s.rotate && s.rotate !== 'none') || (s.transform !== 'none' && !/^matrix\([^,]+, 0, 0, /.test(s.transform))) return box;
-  }
+  const [padL, padT, padR, padB] = [cs.paddingLeft, cs.paddingTop, cs.paddingRight, cs.paddingBottom].map((p) => parseFloat(p) || 0);
+  if (!(padL > 0 || padT > 0 || padR > 0 || padB > 0) || isTurned(el, win) || paddingShows(el, box, { left: padL, top: padT, right: padR, bottom: padB }, win)) return box;
   const x = box.width / offsetWidth;
   const y = box.height / offsetHeight;
-  const words = el.ownerDocument.createRange();
-  words.selectNodeContents(el);
-  const ink = words.getBoundingClientRect();
-  // Up and down by the letters' body: a line's own box is the font's ascent and descent, which most
-  // letters never fill (see bodyExtent).
-  const body = bodyExtent(el, el, win);
-  const left = Math.max(box.left, Math.min(box.left + pad[0] * x, ink.width ? ink.left : Infinity));
-  const top = Math.max(box.top, Math.min(box.top + pad[1] * y, body?.top ?? Infinity));
-  const right = Math.min(box.right, Math.max(box.right - pad[2] * x, ink.width ? ink.right : -Infinity));
-  const bottom = Math.min(box.bottom, Math.max(box.bottom - pad[3] * y, body?.bottom ?? -Infinity));
+  const ink = inkBox(el, win, x, y);
+  if (!ink) return box;
+  const left = Math.max(box.left, Math.min(box.left + padL * x, ink.left));
+  const top = Math.max(box.top, Math.min(box.top + padT * y, ink.top));
+  const right = Math.min(box.right, Math.max(box.right - padR * x, ink.right));
+  const bottom = Math.min(box.bottom, Math.max(box.bottom - padB * y, ink.bottom));
   return right > left && bottom > top ? new DOMRect(left, top, right - left, bottom - top) : box;
 }
 
-/** Whether an element, or a layer it hangs on itself, paints more than its letters. */
-function paintsOwnBox(el: Element, win: Window): boolean {
+/** Where something of a leaf can be seen: its ink, or its whole box when more of it may show, less
+ *  what the boxes around it cut off. Null when they cut off all of it. */
+function shownBox(el: Element, win: Window): DOMRect | null {
+  let box = el.getBoundingClientRect();
+  const { offsetWidth, offsetHeight } = el as HTMLElement;
+  if (el.tagName !== 'IMG' && offsetWidth && offsetHeight && !isTurned(el, win)
+    && !paddingShows(el, box, { left: 1, top: 1, right: 1, bottom: 1 }, win)) {
+    const ink = inkBox(el, win, box.width / offsetWidth, box.height / offsetHeight);
+    if (ink) box = new DOMRect(ink.left, ink.top, ink.right - ink.left, ink.bottom - ink.top);
+  }
+  return paintedPart(el, box, win.document.body, win);
+}
+
+/** Whether a leaf is drawn turned, slanted or in perspective, so its box is not its own shape. */
+function isTurned(el: Element, win: Window): boolean {
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const s = win.getComputedStyle(node);
+    if ((s.rotate && s.rotate !== 'none') || (s.transform !== 'none' && !/^matrix\([^,]+, 0, 0, /.test(s.transform))) return true;
+  }
+  return false;
+}
+
+/** Whether anything but its letters may be seen in a line's padding. */
+function paddingShows(el: Element, box: DOMRect, pad: Record<'left' | 'top' | 'right' | 'bottom', number>, win: Window): boolean {
   const cs = win.getComputedStyle(el);
-  if (cs.backgroundClip !== 'text' && surfacePaints(cs)) return true;
-  return ['::before', '::after'].some((pseudo) => {
-    const ps = win.getComputedStyle(el, pseudo);
-    return Boolean(ps.content) && ps.content !== 'none';
-  });
+  const outlined = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0;
+  if (surfacePaints(cs, cs.backgroundClip === 'text') || outlined || cs.borderImageSource !== 'none' || frostsBackdrop(cs)
+    || cs.textDecorationLine !== 'none') return true;
+  if (['::before', '::after'].some((pseudo) => {
+    const { content } = win.getComputedStyle(el, pseudo);
+    return Boolean(content) && content !== 'none';
+  })) return true;
+  if ([...el.querySelectorAll('*')].some((part) => /^(img|svg|canvas|video|picture|hr)$/i.test(part.tagName) || surfacePaints(win.getComputedStyle(part)))) return true;
+  // A panel that ends where the line's padding ends is this line's own chip, on a box around it.
+  for (let anc = el.parentElement; anc && anc !== win.document.body; anc = anc.parentElement) {
+    if (!surfacePaints(win.getComputedStyle(anc))) continue;
+    const r = anc.getBoundingClientRect();
+    if ((['left', 'top', 'right', 'bottom'] as const).some((side) => pad[side] > 0 && Math.abs(r[side] - box[side]) <= 2)) return true;
+  }
+  return false;
+}
+
+/** What the letters of `el` put on screen: tails, accents and slanted ends, their stroke and their
+ *  shadow. Null when that cannot be measured. `x` and `y` are the scale the element is drawn at. */
+function inkBox(el: Element, win: Window, x: number, y: number): { left: number; top: number; right: number; bottom: number } | null {
+  const doc = el.ownerDocument;
+  const ctx = doc.createElement('canvas').getContext('2d');
+  if (!ctx) return null;
+  const walker = doc.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+  const ink = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent?.trim();
+    if (!text || !node.parentElement) continue;
+    const cs = win.getComputedStyle(node.parentElement);
+    ctx.font = cs.font || `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const m = ctx.measureText(transformed(text, cs.textTransform));
+    const size = parseFloat(cs.fontSize);
+    if (!(m.fontBoundingBoxAscent > size * 0.4 && m.fontBoundingBoxAscent < size * 3)) return null;
+    // A shadow reaches as far as its offset, and as its blur can still be seen.
+    const reach = { left: 0, top: 0, right: 0, bottom: 0 };
+    for (const shadow of cs.textShadow === 'none' ? [] : cs.textShadow.split(/,(?![^(]*\))/)) {
+      const [dx = 0, dy = 0, blur = 0] = [...shadow.replace(/\w+\([^)]*\)/g, '').matchAll(/(-?[\d.]+)px/g)].map((n) => Number(n[1]));
+      if (alphaOf(/\w+\([^)]*\)/.exec(shadow)?.[0] ?? '') <= 0.1) continue;
+      reach.left = Math.max(reach.left, blur / 2 - dx);
+      reach.right = Math.max(reach.right, blur / 2 + dx);
+      reach.top = Math.max(reach.top, blur / 2 - dy);
+      reach.bottom = Math.max(reach.bottom, blur / 2 + dy);
+    }
+    const stroke = (parseFloat(cs.webkitTextStrokeWidth) || 0) / 2;
+    const range = doc.createRange();
+    range.selectNodeContents(node);
+    for (const r of Array.from(range.getClientRects())) {
+      if (!r.width || !r.height) continue;
+      const baseline = r.top + m.fontBoundingBoxAscent * y;
+      ink.left = Math.min(ink.left, r.left - (Math.max(0, m.actualBoundingBoxLeft) + stroke + reach.left) * x);
+      ink.right = Math.max(ink.right, r.right + (Math.max(0, m.actualBoundingBoxRight - m.width) + stroke + reach.right) * x);
+      ink.top = Math.min(ink.top, baseline - (m.actualBoundingBoxAscent + stroke + reach.top) * y);
+      ink.bottom = Math.max(ink.bottom, baseline + (m.actualBoundingBoxDescent + stroke + reach.bottom) * y);
+    }
+  }
+  return ink.bottom > ink.top ? ink : null;
 }
 
 /** Pairwise overlap among leaves (ancestor/descendant pairs excluded - text on its own
@@ -1338,37 +1449,43 @@ export async function benchTemplateRuntime(
     const firstTake = visibleLeaves(win, moving, canvasRect);
 
     let motionLeft = ALL_MOTION_MS;
+    /** The visible leaves that stand still now: two looks, one step of the animation apart. A leaf
+     *  that nobody sees is left out: cut off whole by a mask, or behind a solid panel. */
+    const stillLeaves = async (): Promise<Element[]> => {
+      const clock = g.gsap?.globalTimeline as unknown as Playing;
+      const from = clock.time();
+      const first = new Map(collectLeaves(win).map((el) => [el, poseOf(el, win)]));
+      await waitFor(() => clock.time() > from, MOTION_READ_MS, 4);
+      const seconds = clock.time() - from;
+      return collectLeaves(win).filter((el) => {
+        const was = first.get(el);
+        return was && standsStill(was, poseOf(el, win), seconds)
+          && !isExempt(el, exempt) && !hiddenBehind(el, win);
+      });
+    };
     /**
      * Wait 80 ms after a press, and on until the motion it started has ended, so a frame is judged
      * where it comes to rest: texts that pass each other on the way are no collision. A graphic can
      * also show something, hold it and take it away again in that one motion (a goal banner), so
-     * the frames on the way are read too, for the leaves that stand still in them. A leaf that such
-     * a moment covers with its own panel is left out: nobody sees it, and it comes back. Returns
-     * what was wrong with the rest.
+     * the frames on the way are read too, for the leaves that stand still in them. Returns what was
+     * wrong with those.
      */
     const pressSettles = async (check?: (leaves: Element[]) => FrameIssues[]): Promise<FrameIssues[]> => {
-      const poses = () => new Map(collectLeaves(win).map((el) => [el, poseOf(el, win)]));
-      await wait(80 - MOTION_READ_MS);
-      let before = check && motionEndsIn(g) > MOTION_READ_MS ? poses() : null;
-      await wait(MOTION_READ_MS);
+      await wait(80);
       const stood = new Map<string, FrameIssues>();
-      let left = Math.min(PRESS_MOTION_MS, motionLeft);
-      for (let ends = motionEndsIn(g); ends > 0 && left > 0; ends = motionEndsIn(g)) {
+      const started = Date.now();
+      const most = Math.min(PRESS_MOTION_MS, motionLeft);
+      while (motionEndsIn(g) > 0 && Date.now() - started < most) {
+        const read = Date.now();
         if (check) {
-          const now = poses();
-          const still = [...now].filter(([el, pose]) => before?.get(el) === pose).map(([el]) => el);
-          before = now;
-          const covered = new Set(measureOcclusion(win, still, exempt, { solidGradients: true }).filter((o) => o.coveredShare >= OCCLUSION_ERROR).map((o) => o.leaf));
-          for (const { errors: bad, warnings: poor } of check(still.filter((el) => !covered.has(el)))) {
+          for (const { errors: bad, warnings: poor } of check(await stillLeaves())) {
             for (const one of bad) stood.set(subject(one.message), { errors: [one], warnings: [] });
             for (const one of poor) if (!stood.has(subject(one.message))) stood.set(subject(one.message), { errors: [], warnings: [one] });
           }
         }
-        const step = Math.min(MOTION_READ_MS, Math.ceil(ends) + 5, left);
-        await wait(step);
-        left -= step;
-        motionLeft -= step;
+        await wait(Math.max(5, Math.min(MOTION_READ_MS - (Date.now() - read), Math.ceil(motionEndsIn(g)) + 5)));
       }
+      motionLeft -= Date.now() - started;
       return [...stood.values()];
     };
     /** Record a frame at rest, and what stood wrong on the way there and is gone from it. */
@@ -1638,20 +1755,24 @@ export async function benchTemplateRuntime(
       g.gsap?.globalTimeline?.timeScale(TIME_SCALE);
       return now;
     };
-    let wordsOnTheWay = '';
+    let onTheWayAt = { words: '', places: new Map<Element, DOMRect>() };
     let stressedOnTheWay: FrameIssues[] = [];
     for (let i = 0; i < presses; i++) {
       call('next');
       stressedOnTheWay = await pressSettles(i < presses - 1 ? undefined : (frame) => {
-        const found = judge(doubled, frame).found;
-        if (messages(found).length) wordsOnTheWay = wordsOnScreen(collectLeaves(win));
+        const { found } = judge(doubled, frame);
+        if (messages(found).length) {
+          onTheWayAt = { words: wordsOnScreen(collectLeaves(win)), places: new Map(frame.map((el) => [el, el.getBoundingClientRect()])) };
+        }
         return found;
       });
     }
     await wait(80);
     const stressed = await judgeSettled(doubled);
-    // The same words at rest and whole: the graphic fitted them on the way.
-    if (stressed.words === wordsOnTheWay) stressedOnTheWay = [];
+    // The same words in the same places, and whole: the graphic fitted them on the way. A banner that
+    // slid in and out again has the same words too, but not where they stood.
+    if (stressed.words === onTheWayAt.words
+      && [...onTheWayAt.places].every(([el, r]) => intersection(el.getBoundingClientRect(), r) > 0)) stressedOnTheWay = [];
     recordRest(stressed.found, stressedOnTheWay, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the

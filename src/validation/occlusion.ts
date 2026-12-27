@@ -48,8 +48,6 @@ const SAMPLE_STEP_PX = 6;
 const MIN_LINE_PX = 3;
 
 export interface OcclusionReading {
-  /** The covered text itself. */
-  leaf: Element;
   /** The covered text, described the way every other bench finding describes an element. */
   el: string;
   /** First characters of the text, so a reader can find it on the frame. */
@@ -86,19 +84,15 @@ function effectiveOpacity(el: Element, win: Window): number {
  * A BACKGROUND IMAGE IS DELIBERATELY NOT ENOUGH ON ITS OWN when it is a gradient. A scrim laid
  * over the lower third of a frame is a gradient that is transparent exactly where the text is,
  * and counting it as a cover would report the commonest legitimate construction in broadcast as
- * the defect this file exists to find. A raster `url()` is a different matter - it paints. A
- * gradient of solid colours alone paints too (a team's stripes); a caller that asks whether a text
- * can be seen at all says so with `solidGradients`.
+ * the defect this file exists to find. A raster `url()` is a different matter - it paints.
  */
-function paintsOver(el: Element, win: Window, solidGradients: boolean): boolean {
+function paintsOver(el: Element, win: Window): boolean {
   if (effectiveOpacity(el, win) < COVER_OPACITY_FLOOR) return false;
   if (el.tagName === 'IMG') return Boolean((el as HTMLImageElement).currentSrc);
   const cs = win.getComputedStyle(el);
   if (cs.backgroundImage && cs.backgroundImage !== 'none' && !/gradient\(/i.test(cs.backgroundImage)) {
     return true;
   }
-  if (solidGradients && /gradient\(/i.test(cs.backgroundImage) && /^repeat/.test(cs.backgroundRepeat)
-    && !/rgba\(|transparent|\/\s*[\d.]+%?\s*\)/.test(cs.backgroundImage)) return true;
   const bg = cs.backgroundColor;
   if (!bg || bg === 'transparent') return false;
   // Only rgba() carries an alpha: the last number of rgb(204, 0, 0) is its blue.
@@ -190,7 +184,6 @@ export function measureOcclusion(
   win: Window,
   leaves: readonly Element[],
   exempt: readonly Element[] = [],
-  { solidGradients = false } = {},
 ): OcclusionReading[] {
   const doc = win.document;
   // Hit testing skips `pointer-events: none`, and a decorative overlay is exactly the kind of
@@ -221,7 +214,7 @@ export function measureOcclusion(
           for (const hit of doc.elementsFromPoint(x, y)) {
             if (hit === leaf || leaf.contains(hit)) break;          // the text itself - visible
             if (hit.contains(leaf)) break;                          // its own ancestor - behind it
-            if (!paintsOver(hit, win, solidGradients)) continue;                    // a transparent layer - look under
+            if (!paintsOver(hit, win)) continue;                    // a transparent layer - look under
             covered += 1;
             const name = describe(hit);
             by.set(name, (by.get(name) ?? 0) + 1);
@@ -231,7 +224,6 @@ export function measureOcclusion(
       }
       if (!samples || !covered) continue;
       readings.push({
-        leaf,
         el: describe(leaf),
         snippet: (leaf.textContent ?? '').trim().slice(0, 40),
         coveredShare: Math.round((covered / samples) * 1000) / 1000,

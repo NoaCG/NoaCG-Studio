@@ -532,6 +532,18 @@ test.describe('runtime bench detection fixtures', () => {
     expect(await run(cut(380)), 'letters cut').toContain('bench-overflow');
     // Turned, the padding cannot be told from the box, so the whole box counts as before.
     expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px;transform:rotate(1deg)', 'First line of text') + under), 'a turned line').toContain('bench-overlap');
+    // Paint in the padding that hangs on something else: a chip around the line, a rule in it, an
+    // outline, an underline. Each reaches 40 px over the next line, as the clear padding above did.
+    const chip = '<div style="position:absolute;left:200px;top:230px;background:#c00"><div id="a" style="white-space:nowrap;font-size:48px;line-height:1.1;color:#fff;padding-bottom:40px">First line of text</div></div>';
+    expect(await run(chip + under), 'a chip around the line').toContain('bench-overlap');
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px;outline:4px solid #fff', 'First line of text') + under), 'an outline').toContain('bench-overlap');
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px;text-decoration:underline;text-underline-offset:30px', 'First line of text') + under), 'an underline').toContain('bench-overlap');
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px', 'First line of text<i style="position:absolute;left:0;bottom:0;width:300px;height:30px;background:#fff"></i>') + under), 'a rule in it').toContain('bench-overlap');
+    // The ink that the padding is there for: tails, and a hard shadow, cut by a box that hides overflow.
+    const tails = (height: number, style: string) => `<div style="position:absolute;left:200px;top:300px;width:700px;height:${height}px;overflow:hidden">${line('a', `left:0;top:0;line-height:0.8;padding-bottom:20px;${style}`, 'Gypsy jogging')}</div>`;
+    expect(await run(tails(56, '')), 'tails whole').not.toContain('bench-overflow');
+    expect(await run(tails(40, '')), 'tails cut').toContain('bench-overflow');
+    expect(await run(tails(56, 'text-shadow:0 18px 0 #c00')), 'a hard shadow cut').toContain('bench-overflow');
   });
 
   test('a press is judged where its motion ends, and what stands wrong on the way is still found (#4640)', async ({ page }) => {
@@ -563,6 +575,53 @@ test.describe('runtime bench detection fixtures', () => {
     // An endless loop never ends: it is measured where it stands, as before.
     const loops = "gsap.set('#a', { y: 200 }); gsap.to('#a', { x: 4, duration: 1, yoyo: true, repeat: -1 });";
     expect(await found(mover + rest, loops), 'an endless loop').toContain('bench-overlap');
+    // Half of the line sticks out from under the panel: that is no clean cover.
+    const wide = (style: string) => panel.replace('width:700px', 'width:260px').replace('background:#c00', style).replace('left:20px;top:20px', 'left:20px;top:20px;font-size:20px');
+    expect(await found(rest + wide('background:#c00'), visit), 'half covered').not.toEqual([]);
+    // A panel that lets the line through, in any way of writing its colour, and a transparent picture.
+    for (const paint of ['background:rgba(200,0,0,0.9)', 'background:color-mix(in srgb, #c00 30%, transparent)',
+      'background:linear-gradient(90deg, #c00, transparent)', 'opacity:0.7;background:#c00']) {
+      expect(await found(rest + panel.replace('background:#c00', paint), visit), paint).toContain('bench-overlap');
+    }
+    expect(await found(rest + panel.replace('background:#c00', 'background:linear-gradient(90deg, #c00 50%, #00c 50%)'), visit), 'solid stripes').toEqual([]);
+    // It drifts and pulses while it stands there: still a hold.
+    const drifts = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { scale: 1.03, opacity: 0.8, duration: 4 }).to('#a', { y: 0, scale: 1, opacity: 1, duration: 0.2 });";
+    expect(await found(mover + rest, drifts), 'a slow zoom').toContain('bench-overlap');
+    // Two texts that change places by fading are no collision.
+    const both = line('a', 'left:200px;top:300px;opacity:0', 'First line of text') + rest;
+    expect(await found(both, "gsap.to('#a', { opacity: 1, duration: 0.6, delay: 1.4 }); gsap.to('#b', { opacity: 0, duration: 0.6, delay: 1.4 });"), 'a cross-fade').toEqual([]);
+    // A line parked below its mask is not seen, so it touches nothing.
+    const parked = '<div style="position:absolute;left:200px;top:100px;width:600px;height:60px;overflow:hidden">' + line('a', 'left:0;top:200px', 'First line of text') + '</div>';
+    expect((await found(parked + rest, "gsap.timeline().to('#a', { y: -200, duration: 0.4 }, 4);")).filter((r) => r === 'bench-overlap'), 'parked in its mask').toEqual([]);
+  });
+
+  test('long values are judged on the way too, and an operator event as a Next (#4640)', async ({ page }) => {
+    await toApp(page);
+    const visit = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 0.2 }, 4.2);";
+    // Side by side with the sample text; doubled, the visitor runs into the line beside it. It has
+    // the same words when it is back in its place.
+    const res = await page.evaluate(`(async () => { ${HELPERS}
+      return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>') + line('b', 'left:380px;top:300px', 'Second line of text'))} + '</div>'),
+        js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${visit} };`)}),
+        fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
+    })()`) as Found;
+    expect(rules(res.errors)).toEqual(['bench-stress']);
+    const event = async (move: string) => {
+      const anim = { version: 2, root: '.fx', speed: 1, steps: [{ name: 'In', duration: 0.1, ease: 'none', tracks: {} }, { name: 'Out', duration: 0.1, ease: 'none', tracks: {} }],
+        machine: { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'],
+          states: [{ id: 'off', name: 'Off' }, { id: 'in', name: 'In' }, { id: 'out', name: 'Out' }],
+          transitions: [{ from: 'off', to: 'in', trigger: 'lifecycle', event: 'play' }, { from: 'in', to: 'in', trigger: 'operator', event: 'goal' }, { from: 'in', to: 'out', trigger: 'lifecycle', event: 'stop' }] }] } };
+      const js = `var NOACG_ANIM = ${JSON.stringify(anim)};window.noacgMachineState = function () { return { groups: { main: 'in' } }; };`
+        + `window.noacgSnap = function () { gsap.killTweensOf('#a'); gsap.set('#a', { y: 0 }); };window.noacgDispatch = function () { ${move} };`;
+      const out = await page.evaluate(`(async () => { ${HELPERS}
+        return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('a', 'left:200px;top:100px', 'First line of text') + line('b', 'left:200px;top:300px', 'Second line of text'))} + '</div>'),
+          js: ${JSON.stringify(js)} + FIXTURE_JS }), { houseContract: false });
+      })()`) as Found;
+      return out.errors.filter((e) => /"goal" event/.test(e.message)).map((e) => e.rule);
+    };
+    expect(await event("gsap.to('#a', { y: 400, duration: 4, ease: 'none' });"), 'passes by').toEqual([]);
+    expect(await event("gsap.to('#a', { y: 200, duration: 4, ease: 'none' });"), 'ends on it').toEqual(['bench-overlap']);
+    expect(await event(visit), 'stands on it and leaves').toEqual(['bench-overlap']);
   });
 
   test('a graphic that never hides on stop trips bench-hidden', async ({ page }) => {
