@@ -1687,19 +1687,26 @@
  "tr01": {
   "off": [
    ".transition-panel:B",
+   ".transition-panel:B",
+   ".transition-panel:B",
+   ".transition-panel:L",
+   ".transition-panel:L",
+   ".transition-panel:L",
    ".transition-panel:R",
    ".transition-panel:R",
    ".transition-panel:R",
+   ".transition-panel:T",
+   ".transition-panel:T",
    ".transition-panel:T"
   ],
   "clip": [
    ".transition-box:x",
-   ".transition-box:y",
-   ".transition-mask:y"
+   ".transition-box:y"
   ]
  },
  "tr02": {
   "off": [
+   ".transition-panel:L",
    ".transition-panel:R"
   ],
   "clip": [
@@ -1708,15 +1715,18 @@
  },
  "tr04": {
   "off": [
-   ".transition-panel:L",
-   ".transition-panel:R",
+   ".transition-panel:B",
+   ".transition-panel:B",
+   ".transition-panel:B",
+   ".transition-panel:B",
    ".transition-panel:T",
    ".transition-panel:T",
    ".transition-panel:T",
    ".transition-panel:T"
   ],
   "clip": [
-   ".transition-mask:y"
+   ".transition-box:x",
+   ".transition-box:y"
   ]
  },
  "tr11": {
