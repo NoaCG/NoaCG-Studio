@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // Makes a folder with the window in it: nothing to install, only to double-click.
-//   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli] [--without-claude] [--for=linux-x64]
+//   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli] [--without-claude] [--without-page] [--for=linux-x64]
 // It is for Windows unless --for names another system: linux-x64, darwin-arm64 or darwin-x64. Those for a Mac
 // can only be made on one, because a Mac starts nothing without a signature, and only its own tool makes one.
 // Claude Code is connected through a part of Anthropic's that is not open source. It never goes along: the
 // window gets it from npm when a person asks for it (src/part.mjs). With --without-claude the window says that
 // Claude Code is not in this version yet.
+// The page of noacg.studio that checks graphics goes along, for a computer that cannot reach it. --without-page
+// leaves it out, for a test that does not need it.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { logo, name as nameProgram } from './icon.mjs';
 import { licences } from './licences.mjs';
 
@@ -77,6 +80,16 @@ fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true
 for (const name of process.argv.includes('--without-claude') ? ['@anthropic-ai', '@agentclientprotocol/claude-agent-acp'] : ['@anthropic-ai/claude-agent-sdk']) fs.rmSync(path.join(app, 'node_modules', name), { recursive: true });
 fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));
+// With the program's own code and tools, so that it is a page that they know.
+if (!process.argv.includes('--without-page')) {
+  const { getPage } = await import(pathToFileURL(path.join(app, 'src', 'page.mjs')).href);
+  const { commit } = await getPage({ fetch, to: path.join(app, 'page') });
+  // What it adds to the download, where every file is packed by itself.
+  const place = path.join(app, 'page', commit);
+  const packed = fs.readdirSync(place, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).reduce((sum, one) => sum + gzipSync(fs.readFileSync(path.join(one.parentPath, one.name))).length, 0);
+  if (packed >= 4e6) throw new Error(`The page adds ${(packed / 1e6).toFixed(1)} MB to the download, and it has to stay under 4 MB`);
+  console.log(`The page of noacg.studio: ${commit}, ${(packed / 1e6).toFixed(1)} MB in the download`);
+}
 // Descriptions of types and maps to sources never run, and they are half of all files.
 for (const file of fs.readdirSync(path.join(app, 'node_modules'), { recursive: true })) if (/\.(d\.[cm]?ts|map)$/.test(file)) fs.rmSync(path.join(app, 'node_modules', file));
 

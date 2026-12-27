@@ -72,11 +72,11 @@ export async function drawStinger(bridge: BridgeClient, template: SpxTemplate, r
       // is then never the end of the way out.
       for (const list of [drawn.pictures, drawn.alpha, drawn.same]) list.length = lastSeen + 3;
     }
-    // A font lost on the way is in no frame, and nothing in the frames says so.
-    own.unbroken();
     return drawn;
   } finally {
     await own.close();
+    // A font lost on the way is in no frame, and nothing in the frames says so.
+    own.unbroken();
   }
 }
 

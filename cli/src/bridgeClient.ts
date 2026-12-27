@@ -333,6 +333,7 @@ export class BridgeClient {
     try {
       return await answer;
     } finally {
+      await this.bench.arrived();
       this.bench.unbroken();
     }
   }

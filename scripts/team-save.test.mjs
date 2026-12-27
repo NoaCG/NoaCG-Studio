@@ -86,6 +86,8 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     export function pushForTest(id: string) { return pushSave(id); }
     export function seedTokenForTest(id: string, token: string) { server.set(id, { ...server.get(id)!, token }); }
     export function seedBaseForTest(doc: Show) { server.set(doc.id, { token: 'base', doc, teamId: 'team', updatedBy: 'owner' }); }
+    export function seedHeadForTest(doc: Show, token: string, updatedBy: string) { server.set(doc.id, { token, doc, teamId: 'team', updatedBy }); }
+    export function forgetForTest(id: string) { forgetHeldEdit(running!, id); }
     export function pacingForTest() { return { readFailures, readsResumeAt, saveFailures, savesResumeAt }; }
     export function noteReadForTest(failed: boolean) { noteRead(failed); }
     export function noteSaveForTest(failed: boolean) { noteSave(failed); }
@@ -2023,4 +2025,190 @@ test('lines two merges wrote around failed saves are all read once a save lands 
   assert.equal(replaced(), 3, note());
   h.controller.dismissTeamNote('show');
   assert.equal(note(), undefined);
+});
+
+// #4591: a save without an answer may have landed. A teammate who set the field back since looks as if
+// they never touched it, so the merge puts the edit back over them. It still does, and now says so.
+const ANNA = { updated_by: 'anna' };
+const scored = (value, extra = {}) => ({ id: 'cue', sourceId: 'g', label: 'Result', values: { f0: value }, ...extra });
+const lines = (h) => h.controller.teamNoteText(h.controller.getTeamState().notes.show);
+const CHECK = 'was put on top of it. Check it, in case it had been changed back.';
+const NO_ANSWER = { data: null, error: { message: 'TypeError: Failed to fetch', code: '' } };
+const refusedBy = (updated_at, doc, by = ANNA) => ({ data: { saved: false, updated_at, ...by, doc }, error: null });
+const SAVED = { data: { saved: true, updated_at: 'done', updated_by: 'owner' }, error: null };
+
+/** One page with one cue; `lost` is what its first save came to, then `rest`, one push for each list. */
+async function afterLostSave(lost, rest, { globals = {}, between = () => {} } = {}) {
+  const h = harness(false, [], undefined, undefined, undefined, [scored('1')], {}, { globals });
+  h.disk.resolve(null);
+  const base = h.local();
+  h.typeCue('cue', 'Result', { f0: '2' });
+  h.answers.push(...[lost].flat());
+  await h.controller.pushForTest('show');
+  between(h, base);
+  for (const answers of rest(base)) {
+    h.answers.push(...answers);
+    await h.controller.pushForTest('show');
+  }
+  return h;
+}
+
+test('a save without an answer, then a teammate who set the field back: the edit goes on top, and the notice says so (#4591)', async () => {
+  const back = (base) => [[refusedBy('two', { ...base, name: 'Anna was here' }), SAVED]];
+  for (const lost of [NO_ANSWER, { data: null, error: { message: '<html>502 Bad Gateway</html>' } }, { data: null, error: { message: 'no connection', code: 'PGRST001' } },
+    { data: null, error: { message: 'terminating connection', code: '57P01' } }, { data: null, error: { message: 'upstream', code: 502 } }, { data: null, error: null }]) {
+    const h = await afterLostSave(lost, back);
+    assert.equal(h.requests.at(-1).p_doc.cues[0].values.f0, '2', 'the merge decides as before');
+    assert.equal(h.requests.at(-1).p_doc.name, 'Anna was here');
+    assert.match(lines(h), /^A teammate saved a newer version at .+\. Your change to “f0” in the cue “Result” was put on top of it\. Check it, in case it had been changed back\.$/);
+  }
+  // The connection drops after the save has left: by the time it fails the page reads as offline.
+  let online = true;
+  const navigator = { get onLine() { const was = online; online = false; return was; } };
+  assert.ok(lines(await afterLostSave(NO_ANSWER, back, { globals: { navigator } }))?.includes(CHECK));
+  // A retry that fails offline in between does not make it certain.
+  const retried = await afterLostSave(NO_ANSWER, (base) => [[NO_ANSWER], ...back(base)], { globals: { navigator: { get onLine() { return (online = !online); } } } });
+  assert.ok(lines(retried)?.includes(CHECK));
+});
+
+test('nothing is said where the edit went over no teammate, or its save is known not to have landed (#4591)', async () => {
+  const back = (base) => [[refusedBy('two', { ...base, name: 'Anna was here' }), SAVED]];
+  const quiet = async (why, ...args) => assert.equal(lines(await afterLostSave(...args)), undefined, why);
+  await quiet('it landed and they changed something else', NO_ANSWER, (base) => [[refusedBy('two', { ...base, name: 'Anna was here', cues: [scored('2')] }), SAVED]]);
+  await quiet('the newer version is this account\'s own lost save, typed on since', NO_ANSWER,
+    (base) => [[refusedBy('two', { ...base, cues: [scored('2')] }, { updated_by: 'owner' }), SAVED]],
+    { between: (h) => h.typeCue('cue', 'Result', { f0: '3' }) });
+  await quiet('the database refused it', { data: null, error: { message: 'not a member', code: '42501' } }, back);
+  await quiet('offline before it left', NO_ANSWER, back, { globals: { navigator: { onLine: false } } });
+  const plain = harness(false, [], undefined, undefined, undefined, [scored('1')]);
+  plain.disk.resolve(null);
+  const base = plain.local();
+  plain.typeCue('cue', 'Result', { f0: '2' });
+  plain.answers.push(refusedBy('two', { ...base, name: 'Anna was here' }), SAVED);
+  await plain.controller.pushForTest('show');
+  assert.equal(lines(plain), undefined, 'an ordinary refusal');
+});
+
+test('after the merge, or a save that landed, a later refusal is an ordinary one, and the line waits to be read (#4591)', async () => {
+  const h = await afterLostSave(NO_ANSWER, (base) => [[refusedBy('two', base), SAVED]]);
+  h.typeCue('cue', 'Result', { f0: '4' });
+  h.answers.push(refusedBy('three', { ...h.requests.at(-1).p_doc, cues: [scored('5')] }), SAVED);
+  await h.controller.pushForTest('show');
+  const said = lines(h);
+  assert.equal(said.split(CHECK).length, 2, 'said once');
+  assert.ok(said.endsWith('“f0” in the cue “Result” was replaced by theirs.'), said);
+  h.controller.dismissTeamNote('show');
+  h.typeCue('cue', 'Result', { f0: '6' });
+  h.answers.push(NO_ANSWER);
+  await h.controller.pushForTest('show');
+  h.answers.push(SAVED);
+  await h.controller.pushForTest('show');
+  h.edit('Renamed');
+  h.answers.push(refusedBy('four', { ...h.local(), name: 'First edit' }), SAVED);
+  await h.controller.pushForTest('show');
+  assert.equal(lines(h), undefined);
+});
+
+test('no answer on the retry after a refusal: a change back since is named too (#4591)', async () => {
+  const h = harness(false, [], undefined, undefined, undefined, [scored('1')]);
+  h.disk.resolve(null);
+  const base = h.local();
+  h.typeCue('cue', 'Result', { f0: '2' });
+  h.answers.push(refusedBy('two', { ...base, name: 'Anna was here' }), NO_ANSWER);
+  await h.controller.pushForTest('show');
+  h.answers.push(refusedBy('three', { ...base, name: 'Anna was here' }), SAVED);
+  await h.controller.pushForTest('show');
+  assert.ok(lines(h)?.includes(CHECK));
+});
+
+test('an edit restored from the outbox says what it was put over, met at once or as a refusal, with what it lost (#4591)', async () => {
+  for (const [atOnce, by, theirs, expected] of [
+    [false, 'anna', {}, 'Its change to “f0” in the cue “Result” ' + CHECK],
+    [true, 'anna', {}, 'Its change to “f0” in the cue “Result” ' + CHECK],
+    [false, 'anna', { name: 'Hers' }, 'Its change to the name was replaced by the newer one. Its change to “f0” in the cue “Result” ' + CHECK],
+    [false, 'owner', {}, null],
+  ]) {
+    const { h, heads, settle, waiting } = twoTabs();
+    await settle();
+    const base = { ...h.local(), cues: [scored('1')] };
+    const newer = { ...base, ...theirs };
+    if (atOnce) h.controller.seedHeadForTest(newer, '2026-12-08T10:00:01.000Z', by);
+    else h.controller.seedBaseForTest(base);
+    heads[0].updated_at = atOnce ? '2026-12-08T10:00:01.000Z' : 'base';
+    const local = { ...base, ...(theirs.name ? { name: 'Mine' } : {}), cues: [scored('2')] };
+    h.leaveInOutbox({ token: atOnce ? '2026-12-08T10:00:00.000Z' : 'base', base, local, teamId: 'team', updatedBy: 'owner', tab: 'gone' });
+    if (!atOnce) h.answers.push(refusedBy('two', newer, { updated_by: by }));
+    h.answers.push(SAVED);
+    await h.controller.refreshTeams();
+    await settle();
+    for (const timer of waiting().filter(t => t.ms > 0)) { timer.live = false; timer.run(); }
+    await settle();
+    const said = lines(h);
+    if (expected === null) assert.equal(said, undefined, 'its own save: nothing to say');
+    else {
+      assert.ok(said?.startsWith('An edit whose save was not confirmed met a newer version saved at '), said);
+      assert.ok(said.endsWith(expected), said);
+    }
+    assert.equal(h.requests.filter(r => r.p_doc).at(-1).p_doc.cues[0].values.f0, '2');
+  }
+});
+
+test('a line not read yet outlives a failed save and the conflicts after it, and is said once (#4591)', async () => {
+  const h = await afterLostSave(NO_ANSWER, (base) => [
+    [refusedBy('two', base), NO_ANSWER],
+    // Refused in the same minute with the same change back, beside a plain loss.
+    [refusedBy('two', base), { data: null, error: { message: 'busy', code: '57014' } }],
+  ]);
+  h.edit('Mine');
+  h.answers.push(refusedBy('three', { ...h.requests.at(-1).p_doc, name: 'Hers' }), SAVED);
+  await h.controller.pushForTest('show');
+  assert.equal(lines(h).split(CHECK).length, 2, lines(h));
+  assert.match(lines(h), /the name was replaced by theirs/);
+  h.edit('Mine again');
+  h.answers.push(refusedBy('four', { ...h.requests.at(-1).p_doc, name: 'Hers again' }), SAVED);
+  await h.controller.pushForTest('show');
+  assert.equal(lines(h).split(CHECK).length, 2, 'still there after a later conflict');
+});
+
+test('two refusals in one push keep both lines, and an edit made while the save was out is named too (#4591)', async () => {
+  const h = await afterLostSave(NO_ANSWER, (base) => [
+    [refusedBy('two', base), refusedBy('three', { ...base, cues: [scored('9')] }), SAVED],
+  ], { between: (page) => page.typeCue('cue', 'Final result', { f0: '2' }) });
+  assert.match(lines(h), /change to the name and “f0” in the cue “Final result” was put on top of it.* was replaced by theirs\.$/);
+  let page;
+  const during = await afterLostSave(NO_ANSWER, (base) => [
+    [{ then(resolve) { page.edit('Renamed meanwhile'); resolve(refusedBy('two', base)); } }, SAVED],
+  ], { between: (h) => { page = h; } });
+  assert.ok(lines(during).includes('change to “f0” in the cue “Result” and the name was put on top'), lines(during));
+});
+
+test('a refusal whose follow-up read fails did not land, and signing out or deleting forgets the doubt (#4591)', async () => {
+  const h = await afterLostSave([{ data: { saved: false, updated_at: 'two', ...ANNA }, error: null }, NO_ANSWER],
+    (base) => [[refusedBy('two', { ...base, name: 'Anna was here' }), SAVED]]);
+  assert.equal(h.names[1], 'team_production_changes', 'the read after the refusal');
+  assert.equal(lines(h), undefined);
+  for (const forget of [(page) => page.controller.stopTeamSync(), (page, base) => page.controller.forgetForTest(base.id)]) {
+    const again = await afterLostSave(NO_ANSWER, (base) => [[refusedBy('two', base), SAVED]], {
+      between: (page, base) => { forget(page, base); page.controller.seedForTest(base, false); page.typeCue('cue', 'Result', { f0: '2' }); },
+    });
+    assert.equal(lines(again), undefined);
+  }
+});
+
+test('a save in parts that gets no answer is as uncertain as a whole one (#4591)', async () => {
+  const at = (second) => `2026-01-01T00:00:0${second}.000Z`;
+  let read = 0;
+  const from = () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { rev: 9, doc_units: { f: 1, rev: 9, m: {} }, updated_at: at(read) }, error: null }) }) }) });
+  const h = harness(false, [], undefined, undefined, undefined, [scored('1')], {}, { inParts: true, from });
+  h.controller.seedTokenForTest('show', at(0));
+  const base = h.local();
+  h.disk.resolve(null);
+  h.typeCue('cue', 'Result', { f0: '2' });
+  h.answers.push(NO_ANSWER);
+  await h.controller.pushForTest('show');
+  assert.deepEqual(h.names, ['team_production_patch_v2']);
+  read = 1;
+  h.answers.push(refusedBy(at(1), base), { data: { saved: true, updated_at: at(2), rev: 10, units: true }, error: null });
+  await h.controller.pushForTest('show');
+  assert.ok(lines(h)?.includes(CHECK), lines(h));
 });

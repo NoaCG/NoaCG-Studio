@@ -8,9 +8,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { noacgUrl } from '@noacg/cli/dist/config.js';
 import { agentEnv, AS_NODE, noacgEntry, ownSignIn } from './agents.mjs';
+import { inWords, SAID } from './check.mjs';
 import { fieldsIn } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
+import { freshPage } from './page.mjs';
 
 /** In the project's folder, so that the agent can read and change it, and undo covers it. The format is
  *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings?, sheets?, devices? }. */
@@ -30,7 +33,10 @@ export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve)
     for (const line of text.split('\n')) if (line.trim()) onLine?.(line.trim());
   });
   const end = (problem) => {
-    try { resolve(JSON.parse(out)); } catch { resolve({ ok: false, error: problem ?? said.trim().split('\n').at(-1) ?? '' }); }
+    let answer;
+    try { answer = JSON.parse(out); } catch { answer = { ok: false, error: problem ?? said.trim().split('\n').at(-1) ?? '' }; }
+    void freshPage();
+    resolve({ ...answer, ...(answer.error && { error: inWords(String(answer.error)) }) });
   };
   child.on('error', (error) => end(error.message));
   child.on('close', () => end());
@@ -149,6 +155,9 @@ function versionOf(files, graphic) {
   return createHash('sha256').update(JSON.stringify(own)).digest('hex').slice(0, 24);
 }
 
+/** Whether noacg.studio answers, whatever it says. */
+const reached = () => fetch(`${noacgUrl()}/version.json`, { method: 'HEAD', signal: AbortSignal.timeout(10_000) }).then(() => true, () => false);
+
 export class Studio {
   #adding = new Map(); // by the id of its plan
   #inUse = new Set(); // the copies that are being added, or wait for their turn
@@ -160,13 +169,18 @@ export class Studio {
    * @param {object} options
    * @param {string} options.scratch a folder of Creator's own
    * @param {typeof answerOf} [options.answer]
+   * @param {typeof reached} [options.reach]
    */
-  constructor({ scratch, answer = answerOf }) { Object.assign(this, { scratch, answer }); }
+  constructor({ scratch, answer = answerOf, reach = reached }) { Object.assign(this, { scratch, answer, reach }); }
 
-  /** Whether the person is signed in. Whose account it is stays with the command. */
+  /** Whether the person is signed in, or why nobody can tell. Whose account it is stays with the command.
+   *  @returns {Promise<{ signedIn: boolean, problem?: string }>} */
   async account() {
-    const { ok, loggedIn } = await this.answer(['whoami']);
-    return { signedIn: ok === true && loggedIn === true };
+    const { ok, loggedIn, error } = await this.answer(['whoami']);
+    if (ok === true && loggedIn === true) return { signedIn: true };
+    // Without a sign-in the command asks nobody, and the sign-in would open a page that never comes.
+    const problem = error ?? (await this.reach() ? null : SAID.studio);
+    return { signedIn: false, ...(problem && { problem }) };
   }
 
   /** Opens the person's browser, where they allow it. Creator never sees a password. What the command says

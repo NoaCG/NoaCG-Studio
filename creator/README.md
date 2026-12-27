@@ -45,6 +45,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/programs.mjs` | Ends every program that an agent left running |
 | `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git |
 | `src/newer.mjs` | Whether a newer version is out, or this one was withdrawn |
+| `src/page.mjs` | Keeps a copy of the page of noacg.studio that checks graphics, for when the site cannot be reached |
 | `app/watch.mjs` | Ends a graphic that never answers again |
 | `src/studio.mjs` | Plans a save to Studio and adds exactly what was shown |
 | `src/stage.mjs` | The previews of a project's graphics |

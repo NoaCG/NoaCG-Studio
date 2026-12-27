@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { answerFromAir, guardMergedCueDrafts, mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+const { answerFromAir, guardMergedCueDrafts, mergeTeamShow, putOver } = await import('../src/model/teamShowMerge.ts');
 const { cueTextKey } = await import('../src/model/rundownHistory.ts');
 
 const AT = '2026-09-27T00:00:00.000Z';
@@ -701,4 +701,58 @@ test('two people choosing the quiet feed warning: the later start stands and not
   assert.deepEqual([same.doc.feedQuietMs, same.doc.feedQuietSince, same.lost], [60_000, 9, []]);
   const other = mergeTeamShow(base, show([], { feedQuietMs: 30_000, feedQuietSince: 5 }), show([], { feedQuietMs: 60_000, feedQuietSince: 4 }), AT);
   assert.deepEqual([other.doc.feedQuietMs, other.lost], [60_000, ['the quiet feed warning']]);
+});
+
+/** What a merge of the three puts over the teammate's version, by name (#4591). */
+const over = (base, ours, theirs) => putOver(base, ours, theirs, mergeTeamShow(base, ours, theirs, AT).doc);
+const bug = { ...graphic('g', 20), template: { name: 'g', fields: [{ field: 'f0', title: 'Score' }] } };
+const rowOf = (id, extra = {}) => ({ id, sourceId: 'g', label: id, values: { f0: '1' }, ...extra });
+
+test("what the merge put over a teammate's version is named as a lost change is (#4591)", () => {
+  const base = show([bug], { cues: [rowOf('A'), rowOf('B')] });
+  const edit = (change) => ({ ...base, ...change });
+  const theirs = edit({ look: { name: 'Night' } });
+  const named = (change, saved = theirs) => over(base, edit(change), saved);
+  assert.deepEqual(named({ cues: [rowOf('A', { values: { f0: '2' } }), rowOf('B')] }), ['“Score” in the cue “A”']);
+  assert.deepEqual(named({ cues: [rowOf('A', { accentColor: '#f00' }), rowOf('B')] }), ['the settings in the cue “A”']);
+  assert.deepEqual(named({ cues: [rowOf('A', { note: 'x', label: 'C' }), rowOf('B')] }), ['the name and the note in the cue “C”']);
+  assert.deepEqual(named({ cues: [rowOf('B'), rowOf('A')] }), ['the order of the rundown']);
+  assert.deepEqual(named({ cues: [rowOf('B')] }), ['the cue “A”'], 'a cue removed here, still there');
+  assert.deepEqual(named({ cues: [rowOf('A'), rowOf('B'), rowOf('N')] }), ['the cue “N”'], 'a cue added here, gone there');
+  assert.deepEqual(named({ graphics: [{ ...bug, layer: 30 }] }), ['the graphics']);
+  assert.deepEqual(named({ graphics: [{ ...bug, template: { ...bug.template, js: 'x' } }] }, edit({ graphics: [{ ...bug, name: 'Bug', template: { ...bug.template, name: 'Bug' } }] })), ['the graphics'], 'beside their rename');
+  assert.deepEqual(named({ name: 'Finals' }), ['the name']);
+  assert.deepEqual(named({ hostPicks: { g: 'on' } }), ['the production'], 'no raw member name');
+});
+
+test("only this side's own edit counts as put over a teammate's version (#4591)", () => {
+  const base = show([bug], { cues: [rowOf('A'), rowOf('B')] });
+  const mine = { ...base, cues: [rowOf('A', { values: { f0: '2' } }), rowOf('B')] };
+  assert.deepEqual(over(base, mine, { ...mine, name: 'Theirs' }), [], 'both made the same change');
+  assert.deepEqual(over(base, base, { ...base, name: 'Theirs' }), []);
+  assert.deepEqual(over(base, mine, { ...base, cues: [rowOf('A', { values: { f0: '3' } }), rowOf('B')] }), [], 'theirs stands: that is `lost`');
+  assert.deepEqual(over(base, { ...base, publishedAt: AT, updatedAt: AT }, { ...base, name: 'Theirs' }), [], 'bookkeeping');
+  const two = show([bug], { folders: [{ id: 'f', name: 'F' }], cues: [rowOf('A', { folderId: 'f' }), rowOf('B', { folderId: 'f' })] });
+  assert.deepEqual(over(two, { ...two, name: 'Mine' }, { ...two, cues: [two.cues[0], rowOf('N'), two.cues[1]] }), ['the name'], 'a folder the merge put together is not an edit');
+});
+
+test("an edit put back beside a teammate's own, or tidied on the way, is still named (#4591)", () => {
+  const base = show([bug], { folders: [{ id: 'f', name: 'F' }], cues: [rowOf('A', { folderId: 'f' })] });
+  const bare = show([bug], { cues: [rowOf('A')] });
+  assert.deepEqual(over(base, { ...base, cues: [...base.cues, rowOf('N', { folderId: 'f' })] }, bare), ['the cue “N”'], 'the cue comes back without its folder');
+  const at = (id) => ({ ...bug, id, name: id, template: { ...bug.template, name: id }, layer: 21 });
+  assert.deepEqual(over(bare, { ...bare, graphics: [bug, at('mine')] }, { ...bare, graphics: [bug, at('hers')] }), ['the graphics'], 'on a layer of its own');
+  for (const [key, mine, hers, name] of [
+    ['datasets', [{ id: 'm' }], [{ id: 'h' }], 'the data tables'],
+    ['hostPicks', { m: 'on' }, { h: 'on' }, 'the production'],
+    ['ownReaderStops', ['m'], ['h'], 'the stopped Sheet readers'],
+  ]) assert.deepEqual(over(bare, { ...bare, [key]: mine }, { ...bare, [key]: hers }), [name], key);
+  assert.deepEqual(over(bare, { ...bare, feedQuietMs: 5, feedQuietSince: 9 }, { ...bare, name: 'Hers' }), ['the quiet feed warning'], 'once');
+  assert.deepEqual(over(bare, { ...bare, graphics: [{ ...bug, savedAt: 'now', designAt: 'now' }] }, { ...bare, name: 'Hers' }), [], 'a stamp is no edit');
+  const stops = { ...bare, ownReaderStops: ['x', 'y'] };
+  assert.deepEqual(over(stops, { ...bare, ownReaderStops: ['y'] }, { ...bare, ownReaderStops: ['x', 'y', 'h'] }), ['the stopped Sheet readers'], 'one started here, stopped there again');
+  const data = (version) => ({ ...bare, data: { version } });
+  assert.deepEqual(over(data('1'), data('2'), { ...data('1'), name: 'Hers' }), ['the production data'], 'a value of the person\'s own, whatever its name');
+  const two = show([bug], { datasets: [{ id: 'x' }, { id: 'y' }] });
+  assert.deepEqual(over(two, { ...two, datasets: [{ id: 'y' }, { id: 'x' }] }, { ...two, datasets: [{ id: 'x', rows: 1 }, { id: 'y' }] }), ['the data tables'], 'an order');
 });
