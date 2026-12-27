@@ -603,6 +603,23 @@ test.describe('runtime bench detection fixtures', () => {
     expect((await found(parked + rest, "gsap.timeline().to('#a', { y: -200, duration: 0.4 }, 4);")).filter((r) => r === 'bench-overlap'), 'parked in its mask').toEqual([]);
   });
 
+  test('what a self-leaving moment looked like is still said, and once (#4640)', async ({ page }) => {
+    await toApp(page);
+    const looks = async (next: string) => {
+      const res = await page.evaluate(`(async () => { ${HELPERS}
+        return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('b', 'left:200px;top:300px;background:#000;padding:10px', 'Second line of text')
+          + '<div id="a" style="position:absolute;left:200px;top:500px;padding:20px;background:#777;visibility:hidden">'
+          + '<div id="f0" style="white-space:nowrap;font-size:48px;color:#888">Goal for Kuusysi</div></div>')} + '</div>'),
+          fields: [{ field: 'f0', ftype: 'textfield', title: 'Goal', value: 'Goal for Kuusysi' }],
+          js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${next} };`)}), settings: { steps: '2' } }), { houseContract: false });
+      })()`) as Found;
+      return res.warnings.filter((w) => /Goal for Kuusysi.*against the surface behind it/.test(w.message)).length;
+    };
+    expect(await looks("gsap.timeline().set('#a', { autoAlpha: 1 }).set('#a', { autoAlpha: 0 }, 4);"), 'a banner that leaves by itself').toBe(1);
+    expect(await looks("gsap.timeline().set('#a', { autoAlpha: 1 }).to('#b', { y: 40, duration: 4 });"), 'one that stays').toBe(1);
+    expect(await looks("gsap.timeline().set('#a', { autoAlpha: 1 }).to('#f0', { color: '#fff', duration: 0.4 }, 3);"), 'one whose letters turn light later').toBe(1);
+  });
+
   test('long values are judged on the way too, and an operator event as a Next (#4640)', async ({ page }) => {
     await toApp(page);
     const visit = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 0.2 }, 4.2);";

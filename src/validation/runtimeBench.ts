@@ -19,7 +19,7 @@ import type { SpxTemplate } from '../model/types';
 import type { ValidationIssue, ValidationResult } from './validateTemplate';
 import { unreachableFields } from './fieldPaint';
 import { markLegibilityFindings, markLegibilityMessage } from './markLegibility';
-import { designRulesWarnings } from './designRulesWarnings';
+import { designRulesWarnings, LEGIBILITY_UNMEASURED } from './designRulesWarnings';
 import { clipBoxFor } from './clipBox';
 import { hitEverything, measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
 import { alphaOf, frostsBackdrop, paintsSurface } from './surface';
@@ -1478,10 +1478,11 @@ export async function benchTemplateRuntime(
      * where it comes to rest: texts that pass each other on the way are no collision. A graphic can
      * also show something, hold it and take it away again in that one motion (a goal banner), so
      * the frames on the way are read too, for the leaves that stand still in them. Returns what was
-     * wrong with those.
+     * wrong with those. `moving` is called once when a motion is still under way after the 80 ms.
      */
-    const pressSettles = async (check?: (leaves: Element[]) => FrameIssues[]): Promise<FrameIssues[]> => {
+    const pressSettles = async (check?: (leaves: Element[]) => FrameIssues[], moving?: () => void): Promise<FrameIssues[]> => {
       await wait(80);
+      if (moving && motionEndsIn(g) > 0) moving();
       const stood = new Map<string, FrameIssues>();
       const started = Date.now();
       const most = Math.min(PRESS_MOTION_MS, motionLeft);
@@ -1516,39 +1517,46 @@ export async function benchTemplateRuntime(
     ];
 
     const presses = Math.max(0, (parseInt(template.settings.steps, 10) || 1) - 1);
+    // How the frame looks, as plain-language warnings: size vs role, contrast + protection, safe
+    // area for field-bound text, and the ticker-margin rule where a crawl exists; each states the
+    // viewing profile it was computed under. And the brand mark: NOT opt-in, unlike `fieldPaints` -
+    // that one has a false positive the caller has to rule out (a field only a later state paints),
+    // and this one has none: an image is either readable against its own surface or it is not, and
+    // the check skips anything it cannot measure. A WARNING, because the two available repairs were
+    // both ruled out as worse than the defect (§3.7) - so the honest act is to say so, not to block
+    // an author who knows their mark sits over video.
+    const lookWarnings = (): ValidationIssue[] => [
+      ...(opts.legibility === false ? [] : designRulesWarnings(win.document, template, opts.legibility ?? null)),
+      ...markLegibilityFindings(doc, win).map((finding) => issue('bench-mark-unreadable', markLegibilityMessage(finding))),
+    ];
+
     phase = 'next';
     let onTheWay: FrameIssues[] = [];
+    let looksOnTheWay = null as ValidationIssue[] | null;
     for (let i = 0; i < presses; i++) {
       call('next');
       // Only the last step is judged, as it always was; the ones before it just get their time.
-      onTheWay = await pressSettles(i === presses - 1 ? restIssues : undefined);
+      const last = i === presses - 1;
+      onTheWay = await pressSettles(last ? restIssues : undefined, () => { if (last) looksOnTheWay = lookWarnings(); });
     }
 
     phase = 'settled (default data)';
     recordRest(restIssues(collectLeaves(win)), onTheWay, atRest);
 
-    // ── The design rules, as plain-language warnings (R4: warn-first, never blocking) ──
-    // Measured here, on the settled default look with the whole path walked - the frame
-    // that goes to air. Size vs role, contrast + protection, safe area for field-bound
-    // text, and the ticker-margin rule where a crawl exists; each warning states the
-    // viewing profile it was computed under.
-    if (opts.legibility !== false) {
-      phase = 'design rules';
-      warnings.push(...designRulesWarnings(win.document, template, opts.legibility ?? null));
+    // ── The design rules, as plain-language warnings (R4: warn-first, never blocking), and
+    //    whether the brand mark can be SEEN where the design puts it ──
+    // Measured here (lookWarnings above), on the settled default look with the whole path walked -
+    // the frame that goes to air. A last step that still moved after its 80 ms was measured then
+    // too: what it showed for a while and took away again is not in this frame.
+    phase = 'design rules';
+    // The same words under the same rule are one warning; the frame at rest has the last word on it.
+    const kindOf = ({ rule, message }: ValidationIssue) => `${rule} ${/"([^"]+)"/.exec(message)?.[1] ?? message}`;
+    const looks = new Map([...(looksOnTheWay ?? []), ...lookWarnings()].map((one) => [kindOf(one), one]));
+    // A frame with no text left in it was measured while it had some.
+    if (looksOnTheWay && !looksOnTheWay.some((one) => one.rule === LEGIBILITY_UNMEASURED)) {
+      for (const [kind, one] of looks) if (one.rule === LEGIBILITY_UNMEASURED) looks.delete(kind);
     }
-
-    // ── Can the brand mark be SEEN where the design puts it? ─────────────────────────
-    // Here, on the settled default look, for the same reason the field-paint drive is: this is
-    // the frame that goes to air. NOT opt-in, unlike `fieldPaints` - that one has a false
-    // positive the caller has to rule out (a field only a later state paints), and this one has
-    // none: an image is either readable against its own surface or it is not, and the check
-    // skips anything it cannot measure. A WARNING, because the two available repairs were both
-    // ruled out as worse than the defect (§3.7) - so the honest act is to say so, not to block
-    // an author who knows their mark sits over video.
-    phase = 'mark legibility';
-    for (const finding of markLegibilityFindings(doc, win)) {
-      warnings.push(issue('bench-mark-unreadable', markLegibilityMessage(finding)));
-    }
+    warnings.push(...looks.values());
 
     // ── Every declared field reaches the screen ──────────────────────────────────────
     // Here rather than at the end, because this is where the question starts: the settled
