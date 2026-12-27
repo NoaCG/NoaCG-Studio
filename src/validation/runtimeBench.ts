@@ -1551,12 +1551,12 @@ export async function benchTemplateRuntime(
     phase = 'design rules';
     // The same words under the same rule are one warning; the frame at rest has the last word on it.
     const kindOf = ({ rule, message }: ValidationIssue) => `${rule} ${/"([^"]+)"/.exec(message)?.[1] ?? message}`;
-    const looks = new Map([...(looksOnTheWay ?? []), ...lookWarnings()].map((one) => [kindOf(one), one]));
+    const atLast = lookWarnings();
+    const known = new Set(atLast.map(kindOf));
+    const passedBy = (looksOnTheWay ?? []).filter((one) => !known.has(kindOf(one)));
     // A frame with no text left in it was measured while it had some.
-    if (looksOnTheWay && !looksOnTheWay.some((one) => one.rule === LEGIBILITY_UNMEASURED)) {
-      for (const [kind, one] of looks) if (one.rule === LEGIBILITY_UNMEASURED) looks.delete(kind);
-    }
-    warnings.push(...looks.values());
+    const measured = looksOnTheWay && !looksOnTheWay.some((one) => one.rule === LEGIBILITY_UNMEASURED);
+    warnings.push(...passedBy, ...atLast.filter((one) => !measured || one.rule !== LEGIBILITY_UNMEASURED));
 
     // ── Every declared field reaches the screen ──────────────────────────────────────
     // Here rather than at the end, because this is where the question starts: the settled
