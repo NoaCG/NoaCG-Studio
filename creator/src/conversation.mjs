@@ -168,6 +168,7 @@ export class Conversation {
    *  `from` the files, by name, that a graphic began with. */
   #newest = null;
   #bare;
+  #byHand;
   /** Whether a running order was there at some time in this message. */
   #ordered = false;
   /** The files as the last message left them. */
@@ -208,14 +209,16 @@ export class Conversation {
    * @param {() => Record<string, string>} [options.titles] the names of the graphics as the person knows them, by folder
    * @param {() => Promise<unknown>} [options.look] looks at the project's graphics anew, so that `titles` is right
    * @param {string[]} [options.bare] what `keepBare` got last
-   * @param {(names: string[]) => Promise<unknown>} [options.keepBare] keeps the untouched starting templates
+   * @param {Record<string, string[]>} [options.byHand] what `keepBare` got with it: those that a step by hand touched, by its time
+   * @param {(names: string[], byHand: Record<string, string[]>) => Promise<unknown>} [options.keepBare] keeps the untouched starting templates
    * @param {() => { names: string[], elsewhere: Record<string, object> }} [options.known] the graphics by their folders, and those that were made elsewhere
    * @param {(name: string) => Promise<{ bytes: Buffer, file: string }|null>} [options.picture] how such a one looks now, for the agent
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, onChange = () => {} }) {
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], byHand = {}, keepBare = async () => {}, known = () => ({ names: graphicsIn(project), elsewhere: {} }), picture = async () => null, onChange = () => {} }) {
     Object.assign(this, { known, picture, project, history, file, connect, validate, sessions, remember, onModels, brought, undecided, pays, choose, shrink, titles, look, keepBare, onChange });
     this.#bare = new Set(bare);
+    this.#byHand = byHand;
     this.#looks = new Looks(project);
     try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
     this.#endOpen();
@@ -399,18 +402,23 @@ export class Conversation {
   /** The starting templates that nobody touched, also from earlier messages. They are not made yet. */
   get bare() { return this.#graphics().filter((name) => this.#bare.has(name)); }
 
-  /** A person changed these, so they are theirs. */
-  touched(names) { return this.#keepWithout(names); }
-  /** A message was taken back or brought back, and with it the templates that it made into graphics. */
+  /** A person changed these with this step, so they are theirs. */
+  touched(names, step) {
+    const were = names.filter((name) => this.#bare.has(name));
+    // The history keeps no more steps than that.
+    if (step && were.length) this.#byHand = Object.fromEntries([...Object.entries(this.#byHand), [step.at, were]].slice(-this.history.keep));
+    return this.#keepWithout(names);
+  }
+  /** A step was taken back or brought back, and with it the templates that it made into graphics. */
   async moved(step, way) {
-    const { finished = [] } = this.entries.findLast(({ kept }) => kept === step.at) ?? {};
+    const finished = this.#byHand[step.at] ?? this.entries.findLast(({ kept }) => kept === step.at)?.finished ?? [];
     if (way === 'redo') return this.#keepWithout(finished);
     for (const name of finished) this.#bare.add(name);
-    if (finished.length) await this.keepBare([...this.#bare]);
+    if (finished.length) await this.keepBare([...this.#bare], this.#byHand);
   }
   async #keepWithout(names) {
     const gone = names.filter((name) => this.#bare.delete(name));
-    if (gone.length) await this.keepBare([...this.#bare]);
+    if (gone.length) await this.keepBare([...this.#bare], this.#byHand);
   }
   /** Which of the new ones are still as they began. Kept at once: Creator can be ended at any moment. */
   #starts(files) {
@@ -420,7 +428,7 @@ export class Conversation {
       if (this.#newest.own.has(name) || this.#filesOf(name, files) !== from) this.#bare.delete(name);
       else if (!this.#bare.has(name)) { this.#bare.add(name); more = true; }
     }
-    if (more || this.#bare.size !== was) void this.keepBare([...this.#bare]).catch(() => { /* the next change keeps it */ });
+    if (more || this.#bare.size !== was) void this.keepBare([...this.#bare], this.#byHand).catch(() => { /* the next change keeps it */ });
   }
   #filesOf(name, files) { return JSON.stringify([...files].filter(([file]) => file.startsWith(path.join(this.project, name) + path.sep))); }
 
