@@ -3,7 +3,6 @@
 // Nothing here writes: src/workbench.mjs does, as steps that can be undone.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import JSZip from 'jszip';
 import { checkGraphicSheet, FILE_MAX_BYTES, fileFormatOf, fillList, graphicDataSheet, graphicDataSheetFile, graphicListFormat, parseCsvFile, parseJsonTable, parseSheetLink, parseXlsx, readGraphicSheet, readSheet, serializeCsv, SHEET_TIMEOUT_MS, xlsxFile } from './shared/studio.mjs';
 import { fieldsOf } from './handedit.mjs';
 
@@ -21,23 +20,70 @@ export function sheetLink(text) {
 /** Studio's own reading stops at 1 MB, so Creator does too: a larger table could not go there. */
 const TOO_LARGE = `This table is larger than ${FILE_MAX_BYTES / 1e6} MB. Keep the rows of this show in it.`;
 
-async function fromFile(file) {
+async function open(file) {
   const name = path.basename(file);
   const stat = await fs.stat(file).catch(() => { throw new Error(`${name} is not where it was. Add it again.`); });
   if (stat.size > FILE_MAX_BYTES) throw new Error(TOO_LARGE);
-  const bytes = await fs.readFile(file).catch(() => { throw new Error(`${name} cannot be read now. Close it in the other program and try again.`); });
-  if (/\.json$/i.test(name)) {
-    const { header, rows, error } = parseJsonTable(bytes.toString('utf8').replace(/^\uFEFF/, ''));
-    if (error) throw new Error(`${name} is not a table. A table in JSON is a list of rows with the same names in each.`);
-    return { name, rows: [header, ...rows] };
-  }
-  if (fileFormatOf(name) !== 'xlsx') return { name, rows: parseCsvFile(csvText(bytes), name) };
-  const read = await parseXlsx(bytes);
-  if (!read.ok) throw new Error(`${name}: ${read.error}. ${read.fix}`);
-  const workbook = await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml')?.async('string') ?? '';
-  const sheets = workbook.match(/<(?:\w+:)?sheet\b/g)?.length ?? 1;
-  return { name, rows: read.rows, ...(sheets > 1 && { note: `${name} has ${sheets} sheets. Creator reads the first one.` }) };
+  return fs.readFile(file).catch(() => { throw new Error(`${name} cannot be read now. Close it in the other program and try again.`); });
 }
+
+function plainRows(name, bytes) {
+  if (!/\.json$/i.test(name)) return parseCsvFile(csvText(bytes), name);
+  const { header, rows, error } = parseJsonTable(bytes.toString('utf8').replace(/^\uFEFF/, ''));
+  if (error) throw new Error(`${name} is not a table. A table in JSON is a list of rows with the same names in each.`);
+  return [header, ...rows];
+}
+
+/** One sheet of an Excel file, or its first one when no name is given. The only sheet of a file is still
+ *  the one when its name changes, for as long as it is the only one.
+ *  @returns {Promise<{ rows: string[][], tab?: string, only?: boolean }>} with the name that the sheet has now */
+async function sheetOf(name, bytes, { tab, only }) {
+  const read = await parseXlsx(bytes, tab);
+  if (read.ok) return { rows: read.rows, tab, only: only && read.workbook?.sheets.length === 1 };
+  if (tab !== undefined && /find the sheet/.test(read.error)) {
+    if (only) {
+      const now = await parseXlsx(bytes, null);
+      if (now.ok && now.workbook.sheets.length === 1) return { rows: now.rows, tab: now.workbook.sheet, only };
+    }
+    throw new Error(`${name} has no sheet "${tab}" any more. Give the sheet that name again, or add the file again.`);
+  }
+  throw new Error(`${tab === undefined || only ? name : `${name}, ${tab}`}: ${read.error}. ${read.fix}`);
+}
+
+/** The sheets that a person sees in an Excel file. */
+async function sheetsIn(name, bytes) {
+  const read = await parseXlsx(bytes, null);
+  const sheets = read.workbook?.sheets ?? [];
+  if (!sheets.length) return [{ first: true }];
+  const start = await parseXlsx(bytes);
+  const first = start.ok && read.ok && JSON.stringify(start.rows) === JSON.stringify(read.rows);
+  return sheets.map((tab, i) => ({ tab, only: sheets.length === 1, first: i === 0 && first }));
+}
+
+/**
+ * The tables in a file. All come from one reading of it, so that they belong together.
+ * @param {string} file
+ * @param {{ tab?: string, only?: boolean }[]} [wanted] these sheets, instead of all that a person sees. One
+ *   without a name is the first sheet: so it was for every table before Creator read the others
+ * @returns {Promise<{ file: string, name: string, rows?: string[][], problem?: string, blank?: boolean, tab?: string, only?: boolean, first?: boolean }[]>}
+ *   the first of the rows names the columns; one that cannot be used has a `problem` in their place
+ */
+export async function readTables(file, wanted) {
+  const name = path.basename(file);
+  const bytes = await open(file);
+  const book = fileFormatOf(name) === 'xlsx';
+  const all = wanted ?? (book ? await sheetsIn(name, bytes) : [{ first: true }]);
+  return Promise.all(all.map(async (one) => {
+    const about = { ...one, file: name, name: one.tab === undefined || one.only ? name : `${name}, ${one.tab}` };
+    try {
+      const read = book ? await sheetOf(name, bytes, one) : { rows: plainRows(name, bytes) };
+      const rows = read.rows.filter(filled);
+      return rows.length < 2 ? { ...about, problem: noRows(about.name), blank: !rows.length } : { ...about, ...read, rows };
+    } catch (error) { return { ...about, problem: error.message }; }
+  }));
+}
+
+const noRows = (name) => `${name} has no rows under its first row.`;
 
 /** Excel writes "CSV" in the old Windows letters when it is not told otherwise. */
 function csvText(bytes) {
@@ -66,12 +112,17 @@ async function fromSheet(link, request) {
   return { name: name || 'Google Sheet', rows: read.rows };
 }
 
-/** @param {{ file: string }|{ sheet: object }} source
- *  @returns {Promise<{ name: string, rows: string[][], note?: string }>} the first row names the columns */
+/** @param {{ file: string, tab?: string, only?: boolean }|{ sheet: object }} source
+ *  @returns {Promise<{ name: string, rows: string[][], tab?: string, only?: boolean }>} the first row names the columns */
 export async function readTable(source, request = fetch) {
-  const table = source.sheet ? await fromSheet(source.sheet, request) : await fromFile(source.file);
+  if (!source.sheet) {
+    const [{ name, rows, problem, tab, only }] = await readTables(source.file, [{ tab: source.tab, only: source.only }]);
+    if (problem) throw new Error(problem);
+    return { name, rows, ...(tab !== undefined && { tab, only }) };
+  }
+  const table = await fromSheet(source.sheet, request);
   const rows = table.rows.filter(filled);
-  if (rows.length < 2) throw new Error(`${table.name} has no rows under its first row.`);
+  if (rows.length < 2) throw new Error(noRows(table.name));
   return { ...table, rows };
 }
 
