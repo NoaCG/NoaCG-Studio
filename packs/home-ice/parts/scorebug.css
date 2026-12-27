@@ -1,5 +1,7 @@
 #root.bug { visibility: visible; overflow: visible; }
 .bug-box { position: absolute; left: 96px; top: 60px; width: 862px; height: 88px; filter: drop-shadow(0 6px 12px rgba(5, 15, 24, 0.4)); }
+/* Room for the shadow: Safari cuts it off at the edge of what the box holds. */
+.bug-box::before { content: ''; position: absolute; left: -60px; top: -60px; right: -60px; bottom: -60px; pointer-events: none; }
 .side { position: absolute; top: 0; height: 88px; width: 300px; overflow: hidden; z-index: 2; }
 #side1 { left: 0; }
 #side2 { left: 304px; }
