@@ -3668,6 +3668,7 @@ test('Adjust moves a lower third to the other side and shrinks it on PREVIEW; on
   await expect(page.getByTestId('prod-export-adjust')).toContainText('only in the HTML overlay package');
   await page.getByTestId('prod-target-html-overlay').check();
   await expect(page.getByTestId('prod-export-adjust')).toHaveCount(0);
+  await expect(page.getByTestId('production-export-dialog')).toContainText('“Start controller.cmd” on Windows or “start-controller.command” on a Mac');
 });
 
 /**

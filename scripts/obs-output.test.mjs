@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { createObsOutput, obsOutputView, OBS_READ_MS } = await import('../src/control/obsOutput.ts');
+const { createObsOutput, obsOutputsSeen, obsOutputView, OBS_LOAD_MS, OBS_READ_MS } = await import('../src/control/obsOutput.ts');
 const { rememberObs, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
 
 const URL_ = 'https://noacg.studio/output?production=demo';
@@ -20,7 +20,11 @@ function harness() {
   const acts = [];
   const timers = new Map();
   let next = 0;
+  /** Not known unless a test says what the page hears. */
+  const heard = { seen: null, now: 1_000_000 };
   const io = {
+    outputs: () => heard.seen,
+    now: () => heard.now,
     read: (scene, source) => new Promise((resolve) => reads.push({ scene, source, resolve })),
     act: (slot, verb, url) => new Promise((resolve) => acts.push({ slot, verb, url, resolve })),
     setTimeout: (run, ms) => {
@@ -36,7 +40,7 @@ function harness() {
     assert.equal(t.ms, OBS_READ_MS);
     t.run();
   };
-  return { io, reads, acts, timers, fire };
+  return { io, reads, acts, timers, fire, heard };
 }
 const settle = () => new Promise((r) => setImmediate(r));
 
@@ -157,4 +161,108 @@ test('a press or a reading that throws leaves the row working', async () => {
   assert.equal(obsOutputView(row.part.get(), URL_).state, 'Not answering');
   assert.equal(h.timers.size, 1, 'reading goes on after a reading that threw');
   row.stop();
+});
+
+// ── Has OBS loaded the page? (#4618) ──────────────────────────────────────────────────────────
+
+/** A row whose every reading the test answers: `step` lets time pass, sets what is heard, and reads. */
+async function followed() {
+  const h = harness();
+  const row = createObsOutput(target, h.io);
+  let n = 0;
+  const step = async (seen, answer = reading(ours(true)), ms = OBS_READ_MS) => {
+    if (n) h.fire();
+    h.heard.now += ms;
+    h.heard.seen = seen;
+    h.reads[n++].resolve(answer);
+    await settle();
+    return obsOutputView(row.part.get(), URL_);
+  };
+  return { h, row, step };
+}
+const none = { ids: [], unsure: false };
+const inObs = (...ids) => ({ ids, unsure: false });
+
+test('a page OBS never loads is Loading…, then Not loaded with what to do, and can still be taken off', async () => {
+  const { row, step } = await followed();
+  assert.deepEqual(await step(none), { state: 'Loading…', tone: 'idle', shown: true });
+  assert.equal((await step(none, undefined, OBS_LOAD_MS - 1)).state, 'Loading…');
+  const late = await step(none);
+  assert.equal(late.state, 'Not loaded');
+  assert.equal(late.tone, 'warn');
+  assert.match(late.advice, /restart OBS when you are not streaming/);
+  assert.equal(late.shown, true, 'Take off stays');
+  // OBS was restarted, or the network was only slow.
+  assert.deepEqual(await step(inObs('a')), { state: 'On air', tone: 'ok', shown: true });
+  // Its connection drops: what is on screen stays there.
+  assert.equal((await step(none, undefined, OBS_LOAD_MS * 2)).state, 'On air');
+  assert.equal((await step(null)).state, 'On air');
+  row.stop();
+});
+
+test('pressing Take off on a page that never loaded does not say On air on the way', async () => {
+  const { h, row, step } = await followed();
+  await step(none);
+  await step(none, undefined, OBS_LOAD_MS);
+  const pressed = row.press('out');
+  assert.equal(obsOutputView(row.part.get(), URL_).state, 'Not loaded');
+  h.acts[0].resolve({ state: 'server', detail: 'OBS refused.' });
+  await pressed;
+  const refused = obsOutputView(row.part.get(), URL_);
+  assert.deepEqual([refused.state, refused.tone, refused.problem, refused.advice], ['Not loaded', 'bad', 'OBS refused.', undefined]);
+  row.stop();
+});
+
+test('a page that cannot know says On air as before, and waits from nothing afterwards', async () => {
+  const { step } = await followed();
+  await step(none);
+  assert.deepEqual(await step(null, undefined, OBS_LOAD_MS), { state: 'On air', tone: 'ok', shown: true });
+  assert.equal((await step(none, undefined, OBS_LOAD_MS)).state, 'Loading…');
+  // Something may be there that cannot be told: never Not loaded.
+  for (let i = 0; i < 3; i++) assert.equal((await step({ ids: [], unsure: true }, undefined, OBS_LOAD_MS)).state, 'Loading…');
+  assert.equal((await step(none)).state, 'Loading…');
+});
+
+test('an entry left over from before OBS was restarted does not count, until it has outlived one', async () => {
+  const { step } = await followed();
+  assert.equal((await step(inObs('old'))).state, 'On air');
+  const closed = { result: { state: 'server', detail: 'OBS is not running.' } };
+  assert.equal((await step(inObs('old'), closed)).state, 'Not answering');
+  assert.equal((await step(inObs('old'))).state, 'Loading…');
+  assert.equal((await step(none)).state, 'Loading…', 'the wait starts when the old entry goes');
+  assert.equal((await step(none, undefined, OBS_LOAD_MS)).state, 'Not loaded');
+  // A Bridge that only missed one reading: the page is the same one, and is believed after 90 s.
+  assert.equal((await step(inObs('same'), closed)).state, 'Not answering');
+  assert.equal((await step(inObs('same'), undefined, 90_000)).state, 'On air');
+});
+
+test('a source that is not there takes no other source for its own, and one hidden and shown is the same page', async () => {
+  const { step } = await followed();
+  assert.equal((await step(inObs('other'), reading(undefined))).state, 'Off');
+  assert.equal((await step(inObs('other'))).state, 'Loading…');
+  assert.equal((await step(inObs('other', 'mine'))).state, 'On air');
+  assert.equal((await step(inObs('mine'), reading(ours(false)))).state, 'Off');
+  assert.equal((await step(inObs('mine'))).state, 'On air');
+  assert.equal((await step(none, reading(ours(true), false))).state, 'Scene not on program');
+});
+
+test('which outputs count as this one in OBS', () => {
+  const now = Date.parse('2026-12-27T12:00:00Z');
+  const peer = (id, engine, more = {}) => ({ kind: 'output', id, engine, ...more });
+  const heard = (more) => ({ joined: true, peers: [], destination: 'browser', seenAt: null, leftAt: null, ...more });
+  const obs = 'OBS · Chromium 127';
+  assert.equal(obsOutputsSeen(heard({ joined: false }), now), null);
+  assert.deepEqual(obsOutputsSeen(heard({ peers: [peer('a', obs, { destinationId: 'browser' })] }), now), inObs('a'));
+  assert.deepEqual(obsOutputsSeen(heard({ peers: [peer('s', obs, { scene: { id: 'x' } }), peer('o', obs, { destinationId: 'other' })] }), now), none);
+  // From before destinations: it may be this one.
+  assert.deepEqual(obsOutputsSeen(heard({ peers: [peer('old', obs)] }), now), { ids: [], unsure: true });
+  assert.deepEqual(obsOutputsSeen(heard({ destination: undefined, peers: [peer('old', obs)] }), now), inObs('old'));
+  // A heartbeat speaks for an output only while the channel lists none, and not for one that just left.
+  const seenAt = '2026-12-27T11:58:00Z';
+  assert.deepEqual(obsOutputsSeen(heard({ seenAt }), now), { ids: [], unsure: true });
+  assert.deepEqual(obsOutputsSeen(heard({ seenAt, peers: [peer('c', 'Chrome 140')] }), now), none);
+  assert.deepEqual(obsOutputsSeen(heard({ seenAt, leftAt: Date.parse(seenAt) }), now), none);
+  // Its connection may be what went, and its next beat is up to a minute and a half away.
+  assert.deepEqual(obsOutputsSeen(heard({ seenAt, leftAt: now - 60_000 }), now), { ids: [], unsure: true });
+  assert.deepEqual(obsOutputsSeen(heard({ seenAt: '2026-12-27T11:50:00Z' }), now), none);
 });
