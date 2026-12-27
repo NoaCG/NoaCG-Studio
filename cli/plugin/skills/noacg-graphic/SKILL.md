@@ -417,6 +417,9 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   headline, the winner, the quote, the sponsor's logo) gets a realistic sample, so its frames show
   it filled. Never a placeholder that reads as a mistake on air: "Host Name", "Lorem ipsum", grey
   bars for a logo, or a city that is not this show's.
+  Never invent an episode, topic, date, time or place that the request does not give: leave that
+  field empty, or out. Only a graphic that exists to show one (a schedule) gets a sample of it, and
+  your report says so.
 - **The common behaviours have worked patterns** in `references/contract.md` §5e: an optional
   line that collapses when its field is empty, a state's word painted from a hidden source, a
   second state group beside the lifecycle (a timer), a graphic that ends its own timed state, and
@@ -458,8 +461,8 @@ NoaCG sets no look, but every graphic gets these basics right before you hand it
   exactly once in every frame, the long-value shots included.
 - **Long values, field by field.** Only content that changes gets the long-value test. Names and
   titles get two lines where there is room, teams a short form where space is tight, a ticker a
-  track that gives every word time. Shoot a very long and an accented value with `--data` before
-  hand-in. The long shots repeat whole words to reach length, so a ragged ending there is test
+  track that gives every word time. Shoot a very long, an accented and an empty value with `--data`
+  before hand-in: a cleared field leaves no empty panel. The long shots repeat whole words to reach length, so a ragged ending there is test
   input, not clipping.
 
 ## Motion follows the show
