@@ -78,6 +78,11 @@ async function makeFile(page: Page) {
   await page.getByTestId('cue-book-make').click();
   await expect(page.getByTestId('cue-book-said')).toHaveText(`${FILE} is saved. Type in it, save it, then press Read again.`);
 }
+async function choose(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('cue-book-choose').click();
+  await (await chooser).setFiles(file);
+}
 const line = (page: Page, name: string) => page.getByTestId('cue-book-line').filter({ hasText: name });
 
 test('the file is saved, typed in and read: only the press on the list changes cues, and one Undo takes it back', async ({ page }) => {
@@ -188,7 +193,7 @@ test('without the browser’s file windows the file is downloaded and chosen, an
   await file.saveAs(path);
   await expect(page.getByTestId('cue-book-said')).toHaveText(`${FILE} is in your downloads. Type in it, save it, then choose it here.`);
   await expect(page.getByTestId('cue-book-choose')).toBeEnabled();
-  await page.getByTestId('cue-book-input').setInputFiles(path);
+  await choose(page, path);
   await expect(page.getByTestId('cue-book-title')).toHaveText('Nothing to change');
   await page.getByTestId('cue-book-close').click();
 
@@ -204,7 +209,7 @@ test('without the browser’s file windows the file is downloaded and chosen, an
   }, [...await (await import('node:fs/promises')).readFile(path)]);
   const typed = { name: FILE, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(bytes) };
   await open(page);
-  await page.getByTestId('cue-book-input').setInputFiles(typed);
+  await choose(page, typed);
   await expect(page.getByTestId('cue-book')).toContainText('What is on air is not known now, so nothing is ticked.');
   await line(page, 'Ben').getByRole('checkbox').check();
   await page.getByTestId('cue-book-change').click();
@@ -213,9 +218,9 @@ test('without the browser’s file windows the file is downloaded and chosen, an
 
   await talkShow(page);
   await open(page);
-  await page.getByTestId('cue-book-input').setInputFiles(typed);
+  await choose(page, typed);
   await expect(page.getByTestId('cue-book-other')).toHaveText('This file was made for Talk show. Make one for this production.');
-  await page.getByTestId('cue-book-input').setInputFiles({ name: 'guests.xlsx', mimeType: typed.mimeType, buffer: Buffer.from('not a workbook') });
+  await choose(page, { name: 'guests.xlsx', mimeType: typed.mimeType, buffer: Buffer.from('not a workbook') });
   await expect(page.getByTestId('cue-book-said')).toContainText('guests.xlsx could not be read');
 });
 

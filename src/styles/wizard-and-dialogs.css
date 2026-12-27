@@ -436,7 +436,7 @@
 .wz-modal.settings-modal.playout-settings-modal { width: min(720px, 94vw); max-width: 720px; height: auto; max-height: 88dvh; }
 .playout-settings-modal .settings-content { flex: 1; }
 /* CUES IN A SPREADSHEET (components/home/CueBookDialog.tsx): a line for each cue that a read would change. */
-.wz-modal.cue-book { width: min(980px, 94vw); max-width: 980px; }
+.wz-modal.settings-modal.playout-settings-modal.cue-book { width: min(980px, 94vw); max-width: 980px; }
 .cue-book:focus { outline: none; }
 .cue-book-lines { list-style: none; margin: 0; padding: 0; }
 .cue-book-lines > li { border-top: 1px solid var(--hairline); }

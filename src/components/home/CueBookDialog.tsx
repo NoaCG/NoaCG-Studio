@@ -303,7 +303,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
         )}
         {!list && (
           <>
-            <p className="dlg-caption">One Excel file with a tab for each graphic and a row for each cue. Reading it changes nothing until you say so.</p>
+            <p className="hint">One Excel file with a tab for each graphic and a row for each cue. Reading it changes nothing until you say so.</p>
             {view.left.length > 0 && <p className="dlg-hint" data-testid="cue-book-left">Not in the file: {view.left.map((l) => `${l.name} (${l.why})`).join('; ')}.</p>}
           </>
         )}
@@ -329,7 +329,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
             {list.missing > 0 && <p className="dlg-hint">{count(list.missing, 'cue')} {list.missing === 1 ? 'is' : 'are'} not in the file.</p>}
           </>
         )}
-        <input ref={picker} type="file" accept=".xlsx" hidden data-testid="cue-book-input" onChange={(e) => {
+        <input ref={picker} type="file" accept=".xlsx" hidden onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
           if (file) void run('Reading…', () => read(file, null, true));
