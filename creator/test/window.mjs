@@ -123,7 +123,8 @@ async function tune(strap) {
   await until(async () => (await view()).undo?.startsWith('Position: '), true);
   await window.waitForTimeout(1500);
   const { undo: kept } = await view();
-  await place.press('End');
+  // On a Mac the End key scrolls the page and leaves the number where it is.
+  await place.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
   await place.pressSequentially('7');
   await window.keyboard.press('ControlOrMeta+z');
   await window.waitForTimeout(500);
@@ -134,38 +135,6 @@ async function tune(strap) {
   const box = await slider.boundingBox();
   const share = await slider.evaluate((one) => (one.value - one.min) / (one.max - one.min));
   const [x, y] = [box.x + 8 + (box.width - 16) * share, box.y + box.height / 2];
-  if (process.platform === 'darwin') {
-    await window.evaluate(() => {
-      window.log = []; const t0 = performance.now();
-      for (const type of ['pointerdown', 'mousedown', 'pointermove', 'pointerup', 'pointercancel', 'mouseup', 'input', 'change', 'focusin', 'focusout', 'blur', 'focus', 'keydown', 'click', 'lostpointercapture']) window.addEventListener(type, (event) => window.log.push(`${Math.round(performance.now() - t0)} ${type} ${event.target?.dataset?.key ?? event.target?.id ?? event.target?.tagName ?? 'window'} ${event.target?.value ?? ''} ${event.target?.isConnected} ${event.clientX ?? ''}`), true);
-      new MutationObserver((all) => { if (all.some((one) => one.target.id === 'rows')) window.log.push(`${Math.round(performance.now() - t0)} ROWS MADE ANEW`); }).observe(document.getElementById('rows'), { childList: true });
-    });
-    const drag = async (what, steps, pause) => {
-      const b = await window.locator('#rows input[type=range]').first().boundingBox();
-      const s = await window.locator('#rows input[type=range]').first().evaluate((one) => (one.value - one.min) / (one.max - one.min));
-      const [px, py] = [b.x + 8 + (b.width - 16) * s, b.y + b.height / 2];
-      const old = await place.inputValue();
-      await window.evaluate((w) => { window.log.push(`== ${w}, active ${document.activeElement?.dataset?.key}`); }, what);
-      await window.mouse.move(px, py);
-      await window.mouse.down();
-      if (pause) await window.waitForTimeout(pause);
-      await window.mouse.move(px + 25, py, { steps });
-      if (pause) await window.waitForTimeout(pause);
-      await window.mouse.up();
-      await window.waitForTimeout(2500);
-      console.log(`TRY ${what}: ${old} -> ${await place.inputValue()} (${px}, ${py}) ${JSON.stringify(b)}`);
-    };
-    await drag('as in the test', 8, 0);
-    await drag('again', 8, 0);
-    for (let n = 0; n < 3; n += 1) {
-      await place.click(); await place.press('End'); await place.pressSequentially('7'); await window.keyboard.press('ControlOrMeta+z'); await window.waitForTimeout(500);
-      await drag(`after an undone number, pause ${n * 60}`, 8, n * 60);
-    }
-    await place.click();
-    await drag('after a click in the number', 8, 0);
-    console.log((await window.evaluate(() => window.log)).join('\n'));
-    throw new Error('the try is over');
-  }
   await window.mouse.move(x, y);
   await window.mouse.down();
   await window.mouse.move(x + 25, y, { steps: 8 });
