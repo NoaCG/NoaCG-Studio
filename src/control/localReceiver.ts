@@ -18,6 +18,9 @@ const CLOSE = '/* == END LOCAL RELAY == */';
  *  monitors and the browser sources would hold them all, a press's own send included. */
 export const RELAY_POLL_MS = 100;
 
+/** The same while the page is hidden, from a worker's timer. */
+const HIDDEN_POLL_MS = 250;
+
 export function hasLocalReceiver(js: string): boolean {
   return js.includes(OPEN);
 }
@@ -170,11 +173,80 @@ ${applyMessageJs(looks)}
   }
 
   var following = null;
-  function follow() { if (!following) following = setInterval(poll, ${RELAY_POLL_MS}); }
+  function follow() {
+    if (following) return;
+    following = setInterval(poll, ${RELAY_POLL_MS});
+    pollWhileHidden();
+  }
+
+  // ── ROWS READ AFTER THEIR TIME (issue #4619) ──────────────────────────────────────────────
+  // While the page is hidden its polls run rarely, so rows sent meanwhile can come only once it is
+  // shown again. The hidden-page block runs each at the time it was sent, all in one go: an old
+  // Stop is gone at once, an old Play stands finished, and nothing of the absence is animated.
+  //   - LATE is a row sent before the page was shown again, until one read that began after that
+  //     has been taken in. A row read while the page is hidden runs at its own time too.
+  //   - That time is the relay's, set right by the smallest delay the last polls showed (the relay
+  //     may run on another computer), and never before the last read began.
+  // A row without a time (an older relay) runs as it comes, and so does every row without that block.
+  var returnedAt = null;
+  var levelAt = 0;
+  var delays = [];
+  var askAgain = false;
+  function pageHidden() { return document.visibilityState === 'hidden'; }
+  function sentAt(row) {
+    if (!row.at || !(pageHidden() || returnedAt !== null)) return null;
+    var now = Date.now();
+    var at = Math.min(now, Math.max(levelAt, row.at + (delays.length ? Math.min.apply(null, delays) : 0)));
+    return pageHidden() || at < returnedAt ? at : null;
+  }
+  function takeIn(rows) {
+    var page = window.noacgHiddenPage;
+    var now = Date.now();
+    var items = [];
+    var late = false;
+    function run(row) {
+      cursor = row.id; // advance past every row — foreign rows must not be refetched
+      if (row.graphic !== GRAPHIC || (row.stream || 'program') !== STREAM) return;
+      track(row, refusedRow(row) && wouldTake(row.msg.event));
+      apply(row.msg);
+    }
+    for (var i = 0; i < rows.length; i++) {
+      var delay = now - rows[i].at;
+      // Shown all along, every poll brings fresh rows; else only one from the future says anything.
+      if (rows[i].at && ((!pageHidden() && returnedAt === null) || delay < Math.min.apply(null, delays.concat(0)))) {
+        delays.push(delay);
+        if (delays.length > 20) delays.shift();
+      }
+    }
+    for (i = 0; i < rows.length; i++) {
+      var at = page ? sentAt(rows[i]) : null;
+      if (at !== null) late = true;
+      items.push({ at: at === null ? now : at, cmd: { cmd: (rows[i].msg || {}).t }, row: rows[i] });
+    }
+    if (late) page.late(items, function (item) { run(item.row); });
+    else for (i = 0; i < rows.length; i++) run(rows[i]);
+  }
+  if (window.noacgHiddenPage) document.addEventListener('visibilitychange', function () {
+    if (pageHidden()) return;
+    returnedAt = Date.now();
+    if (revealing && Date.now() >= revealAt) reveal();   // its timer runs rarely on a hidden page
+    if (polling) askAgain = true; else poll();
+  });
+  // The page's own timers run once a minute when it has been hidden for a while, a worker's do not:
+  // so what is read at the return is about as old as one poll.
+  function pollWhileHidden() {
+    if (!window.noacgHiddenPage) return;
+    try {
+      var url = URL.createObjectURL(new Blob(['setInterval(function () { postMessage(0); }, ${HIDDEN_POLL_MS});'], { type: 'text/javascript' }));
+      new Worker(url).onmessage = function () { if (pageHidden()) poll(); };
+    } catch (e) { /* no worker here: the page's own timer goes on */ }
+  }
 
   function poll() {
     if (polling || cursor === null) return;
     polling = true;
+    askAgain = false;
+    var began = Date.now();
     fetch('/relay/log?after=' + cursor)
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
@@ -192,15 +264,15 @@ ${applyMessageJs(looks)}
           return;
         }
         logId = log;
-        if (!data.rows.length) return;
-        for (var i = 0; i < data.rows.length; i++) {
-          var row = data.rows[i];
-          cursor = row.id; // advance past every row — foreign rows must not be refetched
-          if (row.graphic !== GRAPHIC || (row.stream || 'program') !== STREAM) continue;
-          track(row, refusedRow(row) && wouldTake(row.msg.event));
-          apply(row.msg);
+        if (data.rows.length) {
+          takeIn(data.rows);
+          saveBaseline();
         }
-        saveBaseline();
+        if (cursor >= (data.head || 0)) {
+          levelAt = began;
+          if (returnedAt !== null && began >= returnedAt) returnedAt = null;
+        }
+        if (askAgain) poll();
       })
       .catch(function () { polling = false; });
   }
@@ -228,6 +300,7 @@ ${applyMessageJs(looks)}
   // inline styles across the GRAPHIC's root subtree, which would strip a hide set inside it.
   var SETTLE_MS = 1200;         // an entrance plus an exit; overshooting only costs blank frames
   var revealing = null;
+  var revealAt = 0;
   var rootOpacity = null;       // the root's own opacity while a recovery hides it
   var MAX_PAGES = 40;           // the tail RPC answers 500 rows at a time — the same ceiling
                                 // the hosted renderer's catch-up walk uses
@@ -443,11 +516,15 @@ ${applyMessageJs(looks)}
       if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
       var airing = [];
       for (k = 0; k < mine.length; k++) { if (mine[k].id >= airFrom && !refusedRow(mine[k])) airing.push(mine[k]); }
-      if (hasCountdown() && airing[0].at) replayInTime(airing);
-      else {
+      // On a hidden page the graphic is brought to now first, and stands at now after it: the
+      // replay below moves the time itself.
+      var replay = function () {
+        if (hasCountdown() && airing[0].at) return replayInTime(airing);
         if (typeof update === 'function') update(JSON.stringify(merged));
         for (k = 0; k < airing.length; k++) apply(airing[k].msg);
-      }
+      };
+      if (window.noacgHiddenPage) window.noacgHiddenPage.recover(replay);
+      else replay();
       // …and the data again, because a "snap" in the replay resets the graphic first and clears
       // the inline styles the DATA layer owns (an empty image field hides itself with one).
       if (typeof update === 'function') update(JSON.stringify(merged));${looks ? `
@@ -470,12 +547,17 @@ ${applyMessageJs(looks)}
       openGate();
       follow();
       clearTimeout(revealing);
-      revealing = setTimeout(function () {
-        root.style.opacity = rootOpacity;
-        rootOpacity = null;
-        if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(false);
-      }, SETTLE_MS);
+      revealAt = Date.now() + SETTLE_MS;
+      revealing = setTimeout(reveal, SETTLE_MS);
     });
+  }
+
+  function reveal() {
+    clearTimeout(revealing);
+    revealing = null;
+    document.documentElement.style.opacity = rootOpacity;
+    rootOpacity = null;
+    if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(false);
   }
 
   // The probe tells apart the two things that used to look identical here. An ANSWER that is
