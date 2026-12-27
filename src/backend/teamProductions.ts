@@ -36,7 +36,7 @@ import { canAuthorAccount, commitDurableKey, isDurableStoreActive, libraryInUse 
 import { libraryHasArrived } from './sync';
 import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
 import { pressed, type CuePress } from '../model/cuePress';
-import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
+import { cueTextKey, replaceRundown, rundownView, sameOutsideRundown, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets, StoredKeys } from './assets';
 import { backoffDelay } from './pacing';
 import { applyPatch, applyToMap, diff, PatchRefused, storedMap, type PatchOp, type UnitMap } from './unitPatch';
@@ -95,11 +95,12 @@ export async function restoreTeamRundown(
   if (!known || !local || !sameRundown(rundownView(local), expected) || !sameRundown(rundownView(known.doc), expected)) return refused(RUNDOWN_CHANGED);
   inflight.add(id);
   setSaving(id, 'pending');
-  let base = known.doc, token = known.token;
+  let base = known.doc, token = known.token, began = loadTeamShows().find(s => s.id === id);
   const over = <T extends { cues?: Show['cues'] }>(record: T): T => presses().reduce(pressed, record);
-  /** Nothing here but the rundown this began with and this page's presses since. */
+  /** Nothing here but what this began with and this page's presses since. An edit beside the rundown (the
+   *  production's name, its data) waits with a press for the ordinary save, which merges it. */
   const ours = (show: Show | undefined): show is Show =>
-    !!show && (!dirty.has(id) || presses().length > 0) && sameRundown(rundownView(show), over(expected));
+    !!show && (!dirty.has(id) || (presses().length > 0 && !!began && sameOutsideRundown(show, began))) && sameRundown(rundownView(show), over(expected));
   let sent: RundownSlice | null = null;
   /** The server holds the inverse: it is the base from here on, also of the edit kept for a reload
    *  (`scheduleSave`, below). */
@@ -140,6 +141,7 @@ export async function restoreTeamRundown(
       applyServerTeamShow(over({ ...fresh, teamId: known.teamId }));
       setState({ heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } } });
       if (!sameRundown(rundownView(fresh), expected)) return refused(RUNDOWN_CHANGED);
+      began = loadTeamShows().find(s => s.id === id);
       base = fresh; token = answer.updatedAt;
     }
     return refused('The team production keeps changing. Try again after it settles.');

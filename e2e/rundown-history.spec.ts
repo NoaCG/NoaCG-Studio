@@ -1501,6 +1501,16 @@ test('team: goals while a save or an Undo is on its way keep the history and the
   await expect.poll(server).toEqual(['Semi final 4']);
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('4');
   await expect(air(page)).toContainText(/KETUT\s*4/);
+  // Typing begun while the Undo waits for the goal's save is kept, and the Undo asks to be pressed again.
+  await synced(page);
+  await slowly(async () => {
+    await goals(page, 4);
+    await key(page, 'Control+z');
+    await page.getByTestId('cue-label').fill('Final');
+  });
+  await expect(page.getByTestId('rundown-note')).toContainText('Press Undo again');
+  await expect(page.getByTestId('cue-label')).toHaveValue('Final');
+  await expect.poll(server).toEqual(['Final 5']);
   await expect(elsewhere(page)).toHaveCount(0);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

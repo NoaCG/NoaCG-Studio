@@ -566,7 +566,10 @@ test('Undo waits for a goal on its way, for a limited time, and takes only the s
   undo(h); h.timers.at(-1)(false);
   await tick(); assert.equal(held(h), 'Edited 0');
   assert.ok(h.notes.includes('A value is still on its way. Press Undo again.'));
-  landed();
+  h.goal('1'); landed();
+  undo(h);
+  await tick(); await tick(); await h.hook.settle();
+  assert.equal(held(h), 'Older 1', 'pressed again, it works');
 
   h = await ready(); landed = h.hook.pressOut();
   undo(h);
@@ -575,4 +578,56 @@ test('Undo waits for a goal on its way, for a limited time, and takes only the s
   h.goal('1'); landed();
   await tick(); await tick(); await h.hook.settle();
   assert.equal(held(h), 'Newer 1', 'an edit made since is not the one that was meant');
+});
+
+test('a waiting Undo whose step the goal took does nothing, and the next one takes the step below (#4592)', async () => {
+  // The score typed and saved as a step; and typed with its group still open, its save landed or held.
+  for (const typed of ['step', 'open', 'saving']) {
+    const h = harness(), landed = h.hook.pressOut(), stall = deferred();
+    h.goal('0');
+    await h.hook.write(h.setLabel('b', 'Older'), 'Edit cue');
+    if (typed === 'step') await h.hook.write(h.setScore('a', '5'), 'Edit cue');
+    else {
+      if (typed === 'saving') h.holds.push(stall.promise);
+      h.hook.beginGroup('a:score', h.cue('a'));
+      const saved = h.hook.writeDraft('a', h.setScore('a', '5'));
+      if (typed === 'open') await saved;
+    }
+    await tick();
+    const undo = () => h.hook.press('undo', async () => true);
+    undo(); await tick();
+    h.goal('6'); stall.resolve(); landed();
+    for (let i = 0; i < 4; i++) await tick();
+    await h.hook.settle();
+    assert.deepEqual([h.cue('b').label, h.cue('a').values.score], ['Older', '6'], typed);
+    undo();
+    for (let i = 0; i < 4; i++) await tick();
+    await h.hook.settle();
+    assert.deepEqual([h.cue('b').label, h.cue('a').values.score], ['B', '6'], typed);
+    assert.equal(told(h), 0);
+  }
+});
+
+test('typing begun while an Undo waits is kept, and the Undo asks to be pressed again (#4592)', async () => {
+  // It waits for the goal, or for the write that the goal's turn is behind.
+  for (const wait of ['press', 'write']) {
+    const h = harness(), stall = deferred();
+    h.goal('0');
+    if (wait === 'write') h.holds.push(stall.promise);
+    const edited = h.hook.write(h.setLabel('a', 'Edited'), 'Edit cue');
+    if (wait === 'press') { await edited; await h.hook.settle(); }
+    await tick();
+    const landed = wait === 'press' ? h.hook.pressOut() : () => stall.resolve();
+    h.hook.press('undo', async () => true);
+    await tick(); await new Promise(done => setTimeout(done, 5));
+    h.hook.beginGroup('b:label', h.cue('b'));
+    landed();
+    await tick(); await tick();
+    assert.equal(await h.hook.writeDraft('b', h.setLabel('b', 'Typed')), true);
+    await h.hook.settle();
+    assert.equal(h.cue('b').label, 'Typed'); assert.equal(held(h), 'Edited 0');
+    assert.equal(h.cancelled.length, 0);
+    assert.ok(h.notes.includes('The rundown was edited meanwhile. Press Undo again.'));
+    assert.equal(told(h), 0);
+  }
 });

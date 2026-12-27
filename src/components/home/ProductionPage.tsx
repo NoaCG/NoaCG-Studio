@@ -4661,9 +4661,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */
   const pressIntoCue = (cueId: string, values: Record<string, string>) => {
     history.cuePress(cueId, values, () => {
-      const { shows } = updateShowCueChecked(id, cueId, { values });
-      setShows(shows);
-      return shows;
+      setShows(updateShowCueChecked(id, cueId, { values }).shows);
     });
   };
   /** The choice to order a list by hand, kept with its cue. What is typed is saved before it, so Undo takes

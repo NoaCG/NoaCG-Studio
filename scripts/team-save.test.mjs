@@ -318,12 +318,12 @@ test('network/permission failure leaves the expected data and allows a checked r
 test('a goal of this page while an Undo is out: the edit is undone and the goal stays, one lost answer included (#4592)', async () => {
   const graphics = [{ id: 'g', name: 'G', template: { fields: [] } }];
   const cues = (label, home) => [{ id: 'score', sourceId: 'g', label, values: { home } }];
-  const run = async (answers, goalAt = -1) => {
+  const run = async (answers, goalAt = -1, beside = () => {}) => {
     const h = harness(false, graphics, undefined, undefined, undefined, cues('Edited', '0'));
     const slice = label => history.rundownSlice({ ...h.local(), cues: cues(label, '0') });
     const presses = [];
     answers.forEach((answer, at) => h.answers.push({ then(done) {
-      if (at === goalAt) { h.typeCue('score', 'Edited', { home: '1' }); presses.push({ cueId: 'score', values: { home: '1' }, was: { home: '0' } }); }
+      if (at === goalAt) { beside(h); h.typeCue('score', 'Edited', { home: '1' }); presses.push({ cueId: 'score', values: { home: '1' }, was: { home: '0' } }); }
       done(typeof answer === 'function' ? answer(h.local()) : answer);
     } }));
     const result = await h.controller.restoreTeamRundown('show', slice('Edited'), slice('Score'), () => true, () => presses);
@@ -347,6 +347,13 @@ test('a goal of this page while an Undo is out: the edit is undone and the goal 
     // The goal is still owed, over the undone rundown: a reload never brings the edit back.
     assert.equal(h.outboxEntry().local.cues[0].values.home, '1');
     assert.deepEqual([h.outboxEntry().base.cues[0].label, h.outboxEntry().base.cues[0].values.home], ['Score', '0']);
+  }
+  // An edit beside the rundown waits for the ordinary save, which merges it: never written over.
+  for (const answers of [[saved], [held('Edited'), saved]]) {
+    const { h, result } = await run(answers, 0, h => h.edit('Renamed'));
+    assert.equal(result.status, 'refused');
+    assert.equal(h.local().name, 'Renamed'); assert.equal(h.retained().name, 'Renamed');
+    assert.equal(h.local().cues[0].values.home, '1');
   }
   const theirs = await run([held('Theirs')], 0);
   assert.equal(theirs.result.error, history.RUNDOWN_CHANGED);

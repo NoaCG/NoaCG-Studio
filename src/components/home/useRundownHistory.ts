@@ -8,11 +8,11 @@ import type { CueFields, CueRecord, OwedEdit } from '../../control/cueDraft';
 import type { DraftCommitId } from '../../model/cueDraftCommit';
 import { draftSaveOrder } from '../../model/draftSaveOrder';
 import { pressedText, pressing, typedUnderPress, type CuePress } from '../../model/cuePress';
-import { RundownHistory, carriedCueText, cueFieldsKey, cueKeyFields, cueTakenWhole, cueTextKey, textLanded, landedReplacement, rundownSlice, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
+import { RundownHistory, carriedCueText, cueFieldsKey, cueKeyFields, cueTakenWhole, cueTextKey, textLanded, landedReplacement, pressStep, rundownSlice, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 
 type WriteResult = { shows: Show[]; error: string | null; refused?: string | null };
 /** `ready`: the snapshot was taken in queue order, after every write queued before the group (#2394). */
-type Group = { key: string; before: RundownSlice; after: RundownSlice; valid: boolean; ready: boolean; at: number };
+type Group = { key: string; before: RundownSlice; after: RundownSlice; valid: boolean; ready: boolean; at: number; emptied?: number };
 type Typing = {
   cueId: string;
   text: string | null;
@@ -25,7 +25,7 @@ type Typing = {
    *  for those parts, and is brought onto them; null when both changed one part. */
   carried: ((text: CueFields) => CueFields | null)[];
 };
-type PendingTeamEdit = { before: RundownSlice; after: RundownSlice; label: string; at: number; receipt: TeamRundownReceipt; group?: Group; closed: boolean; confirming: boolean };
+type PendingTeamEdit = { before: RundownSlice; after: RundownSlice; label: string; at: number; receipt: TeamRundownReceipt; group?: Group; closed: boolean; confirming: boolean; emptied?: number };
 
 type ObserveCue = (cue: CueRecord) => void;
 /** `carry` brings a queued save's text onto what teammates changed beside it since (#4125); null when
@@ -68,6 +68,7 @@ const stagedWritesSettled = () => Promise.all(unsettledWrites('spx-gfx-shows').m
 
 /** How long an Undo waits for a press on its way: a send is given up well before that. */
 const PRESS_WAIT_MS = 10_000;
+const nameOf = (direction: 'undo' | 'redo') => (direction === 'undo' ? 'Undo' : 'Redo');
 const cueTextOf = (cue: CueRecord): CueFields => ({ label: cue.label, note: cue.note ?? null, values: cue.values });
 
 /** One authoring queue and one history per mounted production/account. Persistence stays in
@@ -114,12 +115,18 @@ export function useRundownHistory(
   const lifetime = useRef({ generation: 0 });
   /** What a press of this page is taken into besides the steps (`cuePress`): the groups not yet a step, the
    *  typings with a save on its way, and each save or Undo under way, for the rundowns it compares with. */
-  const underWay = useRef({ groups: new Set<Group>(), typings: new Set<Typing>(), /** Added by the one operation that runs, and cleared as it ends. */ saves: new Set<(press: CuePress, take: (slice: RundownSlice) => RundownSlice) => void>() });
+  const underWay = useRef({
+    groups: new Set<Group>(),
+    typings: new Set<Typing>(),
+    /** Added by the one operation that runs, and cleared as it ends. */
+    saves: new Set<(press: CuePress, take: (slice: RundownSlice) => RundownSlice) => void>(),
+  });
   const writingPress = useRef(false);
   /** Presses sent and not yet written into their cue, or not to be (`pressOut`). */
   const pressesOut = useRef(new Set<Promise<void>>());
-  /** The wait that an Undo pressed after such a press is in; the next Undo waits behind it. */
-  const undoWait = useRef<Promise<boolean>>(Promise.resolve(true));
+  /** The Undos and Redos pressed and not done yet: how many, and the last one's wait for such a press,
+   *  which the next one waits behind. */
+  const asked = useRef({ count: 0, wait: Promise.resolve() });
   /** What the Undos and Redos of this page last put into a field, and which one did. */
   const restored = useRef({ count: 0, fields: new Map<string, { at: number; value: string | undefined }>() });
   const matchesTyping = (draft: Typing | null, now: RundownSlice | null): boolean =>
@@ -197,7 +204,7 @@ export function useRundownHistory(
             if (error) { invalidate(error); return false; }
             pendingTeam.current = null;
             if (pending.group && !pending.closed && pending.group.valid) pending.group.after = pending.after;
-            else record(pending.before, pending.after, pending.label, pending.at);
+            else record(pending.before, pending.after, pending.label, pending.at, pending.emptied);
             callbacks.current.note(null); return true;
           }, false);
         }
@@ -245,8 +252,8 @@ export function useRundownHistory(
     held.tail = result.finally(() => { held.count--; if (canFinish()) { underWay.current.saves.clear(); if (!quiet) changed(); reconcile(); } });
     return result;
   }
-  function record(before: RundownSlice, after: RundownSlice, label: string, at?: number) {
-    const result = history.current.record(before, after, label, at);
+  function record(before: RundownSlice, after: RundownSlice, label: string, at?: number, emptied?: number) {
+    const result = history.current.record(before, after, label, at, asked.current.count ? emptied : undefined);
     if (result === 'too-large') callbacks.current.note('This edit is too large to undo. Undo history was cleared.');
     changed();
   }
@@ -277,11 +284,14 @@ export function useRundownHistory(
     const key = team ? 'spx-gfx-team-outbox' : 'spx-gfx-shows';
     // A press of this page while the save is out belongs to it (#4592).
     const presses: CuePress[] = [];
-    let intended: RundownSlice | null = null, stagedText: string | null = null;
+    let intended: RundownSlice | null = null, stagedText: string | null = null, emptied: number | undefined;
     const takePress = (press: CuePress, take: (slice: RundownSlice) => RundownSlice) => {
       presses.push(press);
-      before = take(before);
-      if (intended) intended = take(intended);
+      if (intended) {
+        const step = { before, after: intended, emptied };
+        pressStep(step, press, take);
+        ({ before, after: intended, emptied } = step);
+      } else before = take(before);
       if (stagedText !== null && press.cueId === draft?.cueId) stagedText = cueFieldsKey(pressedText(cueKeyFields(stagedText), press));
     };
     underWay.current.saves.add(takePress);
@@ -365,7 +375,7 @@ export function useRundownHistory(
         return !!team && locallyAccepted && typedLanded;
       }
       if (team && intended && accepted && acceptedSlice && sameRundown(acceptedSlice, intended) && !sameRundown(before, intended)) {
-        pendingTeam.current = { before: pending?.before ?? held?.before ?? before, after: intended, label, at: held?.at ?? at, receipt: team, group: held, closed: !held, confirming: false };
+        pendingTeam.current = { before: pending?.before ?? held?.before ?? before, after: intended, label, at: held?.at ?? at, receipt: team, group: held, closed: !held, confirming: false, emptied: held?.emptied ?? emptied };
       }
       refusals.current += 1;
       callbacks.current.note(result.refused ?? `${failed}: ${error}`); return false;
@@ -377,8 +387,8 @@ export function useRundownHistory(
     }
     pendingTeam.current = null; keptAt.current = null;
     if (!keptNote) callbacks.current.note(null);
-    if (held) { if (held.valid) { if (pending) held.before = pending.before; held.after = intended; } }
-    else record(pending?.before ?? before, intended, label, at);
+    if (held) { if (held.valid) { if (pending) held.before = pending.before; held.after = intended; held.emptied = emptied ?? held.emptied; } }
+    else record(pending?.before ?? before, intended, label, at, emptied);
     return true;
   };
   const closeGroup = (): Promise<boolean> => {
@@ -390,7 +400,7 @@ export function useRundownHistory(
       const current = fresh();
       const now = current ? rundownSlice(current) : null;
       if (!now || !sameRundown(now, held.after)) { changedElsewhere(now); return false; }
-      record(held.before, held.after, 'Edit cue', held.at); return true;
+      record(held.before, held.after, 'Edit cue', held.at, held.emptied); return true;
     }, false);
     void closed.then(() => underWay.current.groups.delete(held));
     return closed;
@@ -428,7 +438,7 @@ export function useRundownHistory(
     if (draft?.cueId !== cueId) return Promise.resolve(false);
     const held = group.current ?? undefined, label = held ? 'Edit cue' : 'Save cue';
     const session = lifetime.current.generation, queueAtWrite = queue.current;
-    const carriedAt = draft.carried.length;
+    const carriedAt = draft.carried.length, at = recoveredFrom ? undefined : editedAt.current;
     let overtaken: (() => boolean) | undefined;
     const saved = enqueue(async () => {
       if (draft.retaining) await draft.retaining;
@@ -442,7 +452,7 @@ export function useRundownHistory(
       if (session !== lifetime.current.generation || queueAtWrite !== queue.current || expectedText === null) return false;
       const carry = (fields: CueFields) => draft.carried.slice(carriedAt)
         .reduce<CueFields | null>((text, bring) => text && bring(text), fields);
-      return perform(options => write(expectedText, options, carry), label, held, label, { typing: draft, confirm, commit });
+      return perform(options => write(expectedText, options, carry), label, held, label, { typing: draft, confirm, commit }, at);
     }, false, { draft: true });
     underWay.current.typings.add(draft);
     void saved.then(() => underWay.current.typings.delete(draft));
@@ -531,12 +541,18 @@ export function useRundownHistory(
     const at = editedAt.current = Date.now();
     return enqueue(() => perform(mutation, label, undefined, failed, undefined, at), false);
   };
+  /** `askedAt`: when it was pressed. It takes the step that was on top then, or none. */
   const restore = (direction: 'undo' | 'redo', askedAt = Infinity): Promise<boolean> => {
+    // An edit begun while this waited is not the step that was meant, and its typing is never dropped for it.
+    const editedSince = () => {
+      if (editedAt.current <= askedAt) return false;
+      callbacks.current.note(`The rundown was edited meanwhile. Press ${nameOf(direction)} again.`);
+      return true;
+    };
+    if (editedSince()) return Promise.resolve(false);
     void closeGroup();
     return enqueue(async () => {
-      const entry = history.current.peek(direction); if (!entry) return false;
-      // An edit made while this waited for a press on its way is not the step that was meant.
-      if (entry.at > askedAt) return false;
+      const entry = history.current.meant(direction, askedAt); if (!entry) return false;
       let expected = direction === 'undo' ? entry.after : entry.before;
       let replacement = direction === 'undo' ? entry.before : entry.after;
       const presses: CuePress[] = [];
@@ -546,7 +562,7 @@ export function useRundownHistory(
       underWay.current.saves.add(takePress);
       // A press just made may still be on its way to the team.
       if (show?.teamId) await flushTeamProduction(show.id);
-      if (history.current.peek(direction) !== entry) return false;
+      if (editedSince() || history.current.peek(direction) !== entry) return false;
       const current = fresh();
       if (!current || !sameRundown(rundownView(current), expected)) { invalidate(); return false; }
       const refused = callbacks.current.safety(expected, replacement);
@@ -569,7 +585,7 @@ export function useRundownHistory(
       const accepted = fresh();
       if (result.status !== 'saved') {
         if (!accepted || !sameRundown(rundownView(accepted), expected) || result.error === RUNDOWN_CHANGED) invalidate();
-        else callbacks.current.note(presses.length > since ? 'Undo was not saved. Press it again.' : result.error);
+        else callbacks.current.note(!current.teamId && presses.length > since ? `${nameOf(direction)} was not saved. Press it again.` : result.error);
         return false;
       }
       // What the restore lands as: the replacement less any hidden word (W11, `replaceRundown`). The
@@ -589,22 +605,22 @@ export function useRundownHistory(
   };
   /** VALUES THIS PAGE'S OWN PRESS WRITES INTO A CUE (#4592): a goal, a plus or minus, a Reset. No step, and
    *  no change made elsewhere: every rundown kept here takes them, and so does the typing in that cue. */
-  const cuePress = (cueId: string, values: Record<string, string>, write: () => Show[]) => {
+  const cuePress = (cueId: string, values: Record<string, string>, write: () => void) => {
     const pending = pendingTeam.current, expected = group.current?.after ?? recorded(), way = underWay.current;
     if (!pending && !expected && !typing.current && !way.saves.size && !way.typings.size) { write(); return; }
     // What changed elsewhere before the press is judged first. With a save on its way, that save judges it.
     reconcile();
     const from = fresh()?.cues?.find(cue => cue.id === cueId);
     writingPress.current = true;
-    let shows: Show[];
-    try { shows = write(); } finally { writingPress.current = false; }
-    const to = shows.find(one => one.id === show?.id && one.teamId === show?.teamId)?.cues?.find(cue => cue.id === cueId);
+    try { write(); } finally { writingPress.current = false; }
+    const to = fresh()?.cues?.find(cue => cue.id === cueId);
     if (!from || !to || Object.entries(values).some(([key, value]) => to.values[key] !== value)) { reconcile(); return; }
     const made: CuePress = { cueId, values: { ...values }, was: Object.fromEntries(Object.keys(values).map(key => [key, from.values[key]])) };
     const take = pressing(made);
     history.current.press(made, take);
+    if (!asked.current.count) history.current.prune();
     for (const held of new Set([...way.groups, ...(group.current ? [group.current] : []), ...(pendingTeam.current ? [pendingTeam.current] : [])])) {
-      held.before = take(held.before); held.after = take(held.after);
+      pressStep(held, made, take);
     }
     if (keptAt.current) keptAt.current = take(keptAt.current);
     for (const save of way.saves) save(made, take);
@@ -641,16 +657,18 @@ export function useRundownHistory(
     if (queue.current.count === 0 && !can(direction)) return false;
     const held = queue.current, session = lifetime.current.generation;
     // A press on its way sends a figure that this step must not put back: it is in the cue first (#4592).
-    const out = [...pressesOut.current], askedAt = out.length ? Date.now() : Infinity;
-    if (out.length) {
-      const wait = Promise.race([Promise.all(out).then(() => true), new Promise<boolean>(resolve => setTimeout(resolve, PRESS_WAIT_MS, false))]);
-      undoWait.current = Promise.all([undoWait.current, wait]).then(([, done]) => done);
-    }
-    const waited = undoWait.current;
+    const out = [...pressesOut.current], askedAt = Date.now(), asks = asked.current;
+    const written = out.length
+      ? Promise.race([Promise.all(out).then(() => true), new Promise<boolean>(resolve => setTimeout(resolve, PRESS_WAIT_MS, false))])
+      : Promise.resolve(true);
+    const ready = asks.wait.then(() => written);
+    asks.wait = ready.then(() => {});
+    asks.count++;
     void (async () => {
       if (!(await before())) return;
-      if (!(await waited)) {
-        if (held === queue.current && session === lifetime.current.generation) callbacks.current.note(`A value is still on its way. Press ${direction === 'undo' ? 'Undo' : 'Redo'} again.`);
+      const inTime = await ready;
+      if (!inTime) {
+        if (held === queue.current && session === lifetime.current.generation) callbacks.current.note(`A value is still on its way. Press ${nameOf(direction)} again.`);
         return;
       }
       let tail: Promise<unknown>;
@@ -658,7 +676,7 @@ export function useRundownHistory(
       if (held !== queue.current || session !== lifetime.current.generation) return;
       if (instead?.()) return;
       if (can(direction)) await restore(direction, askedAt);
-    })();
+    })().finally(() => { if (!--asks.count) history.current.prune(); });
     return true;
   };
   /** Whether Undo has an edit made after `at`, one still being typed or saved included. */
