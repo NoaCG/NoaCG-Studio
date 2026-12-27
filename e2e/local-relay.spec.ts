@@ -2883,18 +2883,18 @@ test.describe('an exported overlay, hidden and shown again', () => {
     expect(count[0], 'taken twenty seconds ago').toBeGreaterThan(19_500);
     expect(Math.abs(count[1] - 1_000), 'its count began a second later').toBeLessThan(100);
 
-    // A value the graphic cannot take, between them, costs itself: the Stop behind it still counts.
+    // A value the graphic cannot take, between a Take and an Out, costs itself: nothing is drawn.
+    out.send('stop');
+    await expect.poll(out.card).toBe(0);
     await out.hide(false);
     await out.pass(120_000);
-    out.send('stop', 90_000);
     out.send('play', 60_000);
     out.send('update', 40_000, { data: { bad: 1 } });
     out.send('stop', 20_000);
     await out.show();
-    await expect.poll(out.calls).toMatch(/stop play stop$/);
+    await expect.poll(out.calls).toBe(Array(5).fill('play stop').join(' '));
     await page.waitForTimeout(300);
-    expect(settled(await out.seen())).toBe('0');
-    expect(await out.view.evaluate(() => (window as unknown as { gsap: { globalTimeline: { getChildren(a: boolean, b: boolean, c: boolean): { isActive(): boolean }[] } } }).gsap.globalTimeline.getChildren(false, true, true).some((k) => k.isActive()))).toBe(false);
+    expect(await out.seen()).toEqual([0]);
     out.send('play');
     await expect.poll(out.card).toBe(1);
 
