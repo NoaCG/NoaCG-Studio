@@ -490,9 +490,9 @@ test('a cue added after the last one while the list is open: the new cue would c
   const file = await made();
   type(file, empties(file)[0], 'Name', 'Dora');
   const seen = look(file);
-  upsertShow({ ...show(), cues: [...show().cues, { ...show().cues[2], id: 'd', label: 'Dan' }] });
+  upsertShow({ ...show(), cues: [...show().cues, { ...show().cues[2], id: 'dan', label: 'Dan' }] });
   assert.equal(press(file, seen), LOOK_AGAIN);
-  assert.equal(show().cues.length, 4);
+  assert.equal(show().cues.some((c) => c.label === 'Dora'), false);
   assert.equal(press(file, look(file)), null);
 });
 
