@@ -45,8 +45,8 @@ the release and wrong some weeks later, for everybody who did not update.
 ## Decisions
 
 - **D1. Creator keeps the newest page, and the installer brings the first one.** The site publishes a list of the
-  page's files. After each check that used noacg.studio, and at its start, Creator compares the page there with
-  the kept one and fetches a new one in the background.
+  page's files. After each `noacg` command that used noacg.studio, and at its start, Creator compares the page there
+  with the kept one and fetches a new one in the background.
 - **D2. The site comes first, always.** The kept page is used only when noacg.studio cannot be reached: the
   connection fails, the answer is no success, no answer came after 8 seconds, or the page is not ready 15 seconds
   after the start. Without a usable kept page the limits stay as they are. A site that is reached and speaks a newer
@@ -61,7 +61,8 @@ the release and wrong some weeks later, for everybody who did not update.
   the kept page and fail with today's sentence. The MCP `save` refuses it too.
 - **D6. The result says it, and keeps it.** In Creator the words "Done" and "Needs attention" stay, and a quiet line says
   "Checked without noacg.studio, with the page of 27 December". It is stored beside the result of those files, so it
-  also stands under a template or an edit without a message, and after a restart, Undo and Redo.
+  also stands under an edit without a message, and after a restart, Undo and Redo. A template that was only added is NoaCG's own
+  and shows no result, so also no line, until its first edit.
 - **D7. No second check later.** When the site is back, nothing runs by itself. The next change is checked with
   the site, and "Add to Studio" always is.
 
@@ -70,7 +71,8 @@ the release and wrong some weeks later, for everybody who did not update.
 These decide what counts as checked. Each has a test.
 
 - **R1. Never older than the last one.** With the setting, the command notes the commit and the build date of the site's page
-  each time it opens it, in one small file for each address in the folder. It reads that note each time before it opens a kept page, and
+  each time it opens it, in one small file for each address in the folder. Creator notes it too, when the site's list arrives.
+  The command reads that note each time before it opens a kept page, and
   takes only one with that commit or with a later build date. Without a note, any kept page will do. When none
   fits, the graphic stays "Not checked yet", as today. One place in the code holds this for checks, templates, exports and
   the agent's tools, so a fetch that keeps failing never lets a computer drift behind.

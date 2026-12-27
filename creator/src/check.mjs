@@ -4,31 +4,41 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { agentEnv, AS_NODE, noacgEntry, ownSignIn } from './agents.mjs';
 import { snapshot } from './files.mjs';
+import { freshPage } from './page.mjs';
 
+/** The line in which the command names the page that it worked with (cli/src/bridgeClient.ts). */
+const PAGE = /^Page: (site|kept), .*made (\S+)\r?\n?/gm;
+
+/** One `noacg` command. `kept` is the date of the page it worked with, when noacg.studio could not be reached. */
 export const noacg = (args, { cwd, env = { ...agentEnv().env, ...ownSignIn() }, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
   execFile(process.execPath, [noacgEntry(), ...args], { cwd, env: { ...env, ...AS_NODE }, timeout, signal, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
-    const output = `${stdout}${stderr}`.trim();
-    const away = error && missing(error, output);
-    resolve({ ok: !error, output, ...(away && { away }) });
+    const kept = [...stderr.matchAll(PAGE)].find(([, from]) => from === 'kept')?.[2];
+    const output = `${stdout}${stderr.replace(PAGE, '')}`.trim();
+    const away = error && missing(output, error);
+    void freshPage();
+    resolve({ ok: !error, output, ...(away ? { away } : kept && { kept }) });
   });
 });
 /** Why the command could not do its work, or null. Then nothing was checked, so nothing was found either:
  *  it works with a page of noacg.studio in Chrome or Edge.
- *  @returns {'studio'|'browser'|'slow'|null} */
-function missing(error, output) {
+ *  @returns {'studio'|'browser'|'old'|'slow'|null} */
+function missing(output, error) {
   if (/No NoaCG bridge at/.test(output)) return 'studio';
   if (/No Chromium found/.test(output)) return 'browser';
-  return error.killed && !error.code ? 'slow' : null;
+  if (/This NoaCG speaks bridge v/.test(output)) return 'old';
+  return error?.killed && !error.code ? 'slow' : null;
 }
-/** The same in words. */
-const WHY = {
-  studio: 'noacg.studio could not be reached',
-  browser: 'Google Chrome or Microsoft Edge was not found on this computer',
-  slow: 'the check took too long',
+/** The same in words, for the person. */
+export const SAID = {
+  studio: 'noacg.studio could not be reached. Check the internet connection, then try again.',
+  browser: 'Google Chrome or Microsoft Edge was not found on this computer. Install one of them, then try again.',
+  old: 'noacg.studio needs a newer version of Creator. Get that one, then try again.',
+  slow: 'The check took too long. Close other programs, then try again.',
 };
-const DO = { studio: 'Check the internet connection', browser: 'Install one of them', slow: 'Close other programs' };
-/** What went wrong with the command, for the person. */
-export const wentWrong = ({ output, away }) => (away ? `${WHY[away][0].toUpperCase()}${WHY[away].slice(1)}. ${DO[away]}, then try again.` : output.split('\n')[0]);
+/** What went wrong with the command. */
+export const wentWrong = ({ output, away }) => SAID[away] ?? output.split('\n')[0];
+/** What a command said about its error, without what is for a terminal. */
+export const inWords = (error) => SAID[missing(error)] ?? (error === 'fetch failed' ? SAID.studio : error.replace(/\bfetch failed\b/, 'noacg.studio could not be reached'));
 
 /** What a graphic calls itself on its page. */
 const named = (file) => { const page = fs.readFileSync(file, 'utf8'); return [/<title>[^<]*/i, /"?description"?\s*:\s*"[^"]*/].map((sign) => sign.exec(page)?.[0] ?? '').join('\n'); };

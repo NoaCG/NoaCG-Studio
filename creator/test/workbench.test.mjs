@@ -187,6 +187,32 @@ test('a result of a check belongs to the files, not to the message', async () =>
   assert.equal(await how(), undefined);
 });
 
+test('that the kept copy of the page did a check stays with its result', async () => {
+  const made = '2026-12-27T10:00:00.000Z';
+  let kept = made;
+  await open({ validate: async () => ({ ok: true, output: '', ...(kept && { kept }) }) });
+  const how = async () => { const { checks, kept: copies } = await bench.view(); return [checks.strap, copies.strap]; };
+  const text = async (words) => { await bench.setText({ graphic: 'strap', selector: '#f0', text: words }); await bench.settled(); };
+  await text('Anna');
+  assert.deepEqual(await how(), ['passed', made]);
+  kept = null;
+  await text('Bo');
+  assert.deepEqual(await how(), ['passed', undefined], 'the site did this one');
+  await bench.undo();
+  assert.deepEqual(await how(), ['passed', made]);
+  const { id } = bench.project;
+  await bench.close();
+  await bench.open(id);
+  assert.deepEqual(await how(), ['passed', made], 'after a restart too');
+  await bench.redo();
+  assert.deepEqual(await how(), ['passed', undefined]);
+  // The site checked the very same files later.
+  await bench.undo();
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Cy' });
+  assert.deepEqual((await how())[1], undefined, 'nothing is said while a check is owed');
+  await bench.settled();
+});
+
 test('a check that took too long is no fault, and runs again only after the next change', async () => {
   let runs = 0;
   let away = 'slow';

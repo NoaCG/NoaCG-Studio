@@ -116,6 +116,9 @@ jobs:
           npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
       - name: The parts from Studio, made from this very source
         run: node scripts/build-shared.mjs
+      - name: The check without noacg.studio finds the same
+        if: ${{ runner.os == 'Linux' }}
+        run: node test/page.mjs
       - name: Walk through the window
         if: ${{ runner.os == 'Linux' }}
         run: |
@@ -128,7 +131,7 @@ jobs:
       - name: The folder for Windows opens
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: |
-          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator"
+          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator" --without-page
           node test/window-package.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
           node test/on-screen.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
       - name: The trial with a signed-in agent starts, also without Node, and says that there is none here

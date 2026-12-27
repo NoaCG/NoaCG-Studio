@@ -23,6 +23,7 @@ on:
       - 'creator/test/mac-sign-in.mjs'
       - 'creator/test/programs.mjs'
       - 'creator/test/window-package.mjs'
+      - 'creator/test/without-site.mjs'
       - 'creator/package.json'
       - 'creator/package-lock.json'
   workflow_dispatch:
@@ -194,7 +195,10 @@ jobs:
         run: |
           node scripts/package-deb.mjs "$RUNNER_TEMP/made" "$RUNNER_TEMP/out"
           sudo apt-get install -y "$RUNNER_TEMP"/out/*.deb
-          GET_PART=$GET_PART xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
+          # Never opened before, and noacg.studio cannot be reached: it checks with the page that came along.
+          echo "127.0.0.1 noacg.studio" | sudo tee -a /etc/hosts
+          WITHOUT_SITE=1 GET_PART=$GET_PART xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
+          sudo sed -i.before '/noacg\.studio/d' /etc/hosts
           sudo apt-get remove -y noacg-creator
           test ! -e /opt/noacg-creator
       - name: Check the signature on the Mac and open it
@@ -206,10 +210,13 @@ jobs:
           # What a Mac says to a person who downloaded it. A refusal is expected without Apple's membership.
           spctl --assess --type execute -vv "$app" || true
           plutil -p "$app/Contents/Info.plist" | grep UsageDescription
+          # Never opened before, and noacg.studio cannot be reached: it checks with the page that came along.
+          echo "127.0.0.1 noacg.studio" | sudo tee -a /etc/hosts
           # As from Finder: without the folders of a terminal. Only the settings of the shell name the one of npm.
           echo "export PATH=\"$(npm prefix -g)/bin:$(dirname "$(command -v node)"):\$PATH\"" >> ~/.zshrc
-          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin GET_PART="$GET_PART" \
+          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin GET_PART="$GET_PART" WITHOUT_SITE=1 \
             "$(command -v node)" test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
+          sudo sed -i.before '/noacg\.studio/d' /etc/hosts
           node test/on-screen.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
           node test/mac-sign-in.mjs
           node scripts/package-mac.mjs "$RUNNER_TEMP/made" "$RUNNER_TEMP/out"
