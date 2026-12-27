@@ -1,4 +1,5 @@
 // covers: src/components/home/CueBookDialog.tsx, src/control/{cueBook,cueBookMemory,bookFile,fileHandles}.ts
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { parkFocusOffControls } from './_keys';
@@ -78,7 +79,7 @@ async function makeFile(page: Page) {
   await page.getByTestId('cue-book-make').click();
   await expect(page.getByTestId('cue-book-said')).toHaveText(`${FILE} is saved. Type in it, save it, then press Read again.`);
 }
-async function choose(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }) {
+async function choose(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
   const chooser = page.waitForEvent('filechooser');
   await page.getByTestId('cue-book-choose').click();
   await (await chooser).setFiles(file);
@@ -189,11 +190,11 @@ test('without the browser’s file windows the file is downloaded and chosen, an
   await page.getByTestId('cue-book-make').click();
   const file = await download;
   expect(file.suggestedFilename()).toBe(FILE);
-  const path = test.info().outputPath(FILE);
-  await file.saveAs(path);
+  const made = await readFile(await file.path());
+  const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   await expect(page.getByTestId('cue-book-said')).toHaveText(`${FILE} is in your downloads. Type in it, save it, then choose it here.`);
   await expect(page.getByTestId('cue-book-choose')).toBeEnabled();
-  await choose(page, path);
+  await choose(page, { name: FILE, mimeType, buffer: made });
   await expect(page.getByTestId('cue-book-title')).toHaveText('Nothing to change');
   await page.getByTestId('cue-book-close').click();
 
@@ -206,8 +207,8 @@ test('without the browser’s file windows the file is downloaded and chosen, an
     const rows = read.sheets.find((s) => s.name === 'Guest')!.rows;
     rows.find((r) => r[0] === 'Ben')![rows[0].indexOf('Title')] = 'Cook';
     return [...await bookFile(read.sheets.map((s) => ({ kind: 'hidden' as const, name: s.name, rows: s.rows })))];
-  }, [...await (await import('node:fs/promises')).readFile(path)]);
-  const typed = { name: FILE, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(bytes) };
+  }, [...made]);
+  const typed = { name: FILE, mimeType, buffer: Buffer.from(bytes) };
   await open(page);
   await choose(page, typed);
   await expect(page.getByTestId('cue-book')).toContainText('What is on air is not known now, so nothing is ticked.');
@@ -220,7 +221,7 @@ test('without the browser’s file windows the file is downloaded and chosen, an
   await open(page);
   await choose(page, typed);
   await expect(page.getByTestId('cue-book-other')).toHaveText('This file was made for Talk show. Make one for this production.');
-  await choose(page, { name: 'guests.xlsx', mimeType: typed.mimeType, buffer: Buffer.from('not a workbook') });
+  await choose(page, { name: 'guests.xlsx', mimeType, buffer: Buffer.from('not a workbook') });
   await expect(page.getByTestId('cue-book-said')).toContainText('guests.xlsx could not be read');
 });
 
