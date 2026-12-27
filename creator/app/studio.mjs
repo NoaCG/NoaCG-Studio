@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
 import { doubles, fault, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, samePlan, seen, sentWith, strip, writeRundown } from '../src/show.mjs';
-import { beforehand, Studio } from '../src/studio.mjs';
+import { beforehand, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
 
 const HOME = 'https://noacg.studio/app';
@@ -194,17 +194,19 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   const without = (held) => (held.length ? { without: held.map(({ title }) => seen(title)) } : {});
   /** Names all that would go along when the page showed it, also what the page does not say, such as the words of a cue
    *  and the files of the graphics. So a press on it is a press on these and on no later ones. */
-  const keyOf = (...all) => createHash('sha256').update(JSON.stringify(all)).digest('hex');
+  const keyOf = async (project, { graphics, production }, held, show) => createHash('sha256')
+    .update(JSON.stringify([production, held, show, await readRundown(project.folder), await sourcesOf(project.folder, graphics)])).digest('hex');
 
   /** What the person reads before anything of the project goes to NoaCG Studio: what a new production would get. */
   const before = async (asked) => {
     const mine = turn += 1;
-    const { stop, project, file, marks, held, what } = await prepare(asked);
+    const { stop, project, file, held, what } = await prepare(asked);
     if (stop) return stop;
     const show = beforehand(file, what);
+    const key = await keyOf(project, what, held, show);
     // Only its rows can be moved by this one: there is no plan yet that could be added.
     if (mine === turn) planned = { id: project.id, file, show };
-    return { show: readable(show), key: keyOf(what.production, held, show, file, marks), ...without(held) };
+    return { show: readable(show), key, ...without(held) };
   };
 
   const plan = async (asked, second = false) => {
@@ -219,9 +221,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (mine === turn) planned = { id: project.id, project, upright, marks, file, show: told.show, cues: told.plan?.cues ?? [] };
     const typed = await Promise.all(going.map(async ({ name, title }) => (await onlyTyped(name) ? title : null)));
     // Whether the answer is about a new production, and just the one that the person read about before the press. The
-    // copy was made after the first look at the files, so they are looked at again.
+    // copy was made after the press, so the files are looked at again. `add` compares them with the copy.
     const says = asked.seen && told.id && told.plan.production.isNew ? beforehand(file, what) : null;
-    const asSeen = Boolean(says) && asked.seen === keyOf(what.production, held, says, ...await Promise.all([readRundown(project.folder), bench.marks()])) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
+    const asSeen = Boolean(says) && asked.seen === await keyOf(project, what, held, says) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
     const { added } = wentTo(project, upright);
     const renamed = added?.id && added.id === told.plan?.production.id ? renamedSince(added.graphics, going) : [];
     return {

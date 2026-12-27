@@ -187,7 +187,8 @@ test('the list before the press comes from this computer, and only an answer tha
   const cues = [SHOW.cues[0], SHOW.cues[1], SHOW.cues[2], SHOW.cues[3]];
   const file = { ...SHOW, cues };
   let answer = {};
-  const one = set(file, { studio: { plan: async (what) => { one.asked.push(what); return { id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: [] }, show: beforehand(await readRundown(one.folder), what), ...answer }; } } });
+  let onPlan = () => {};
+  const one = set(file, { studio: { plan: async (what) => { one.asked.push(what); onPlan(); return { id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: [] }, show: beforehand(await readRundown(one.folder), what), ...answer }; } } });
   const asked = { graphics: ['strap', 'clock', 'goal'], production: 'News' };
   const { show, key } = await one.actions.before(asked);
   assert.deepEqual([show.rows.map(({ label, needs }) => [label, needs]), one.asked.length], [[['Anna', undefined], ['Goal', undefined], ['Goal light', 'approval'], ['Clock', undefined]], 0]);
@@ -206,12 +207,19 @@ test('the list before the press comes from this computer, and only an answer tha
     assert.equal((await one.plan({ seen: key })).asSeen, false, JSON.stringify(other));
   }
   await writeRundown(one.folder, file);
-  one.own.marks = async () => ({ goal: 'm2' });
+  // Another program can change a graphic while Creator has not heard of it.
+  const css = path.join(one.folder, 'strap', 'css', 'template.css');
+  fs.mkdirSync(path.dirname(css), { recursive: true });
+  fs.writeFileSync(css, 'a {}');
   assert.equal((await one.plan({ seen: key })).asSeen, false);
-  let looks = 0;
-  one.own.marks = async () => ({ goal: (looks += 1) > 1 ? 'm2' : 'm1' });
-  assert.equal((await one.plan({ seen: key })).asSeen, false, 'also while Studio is asked');
-  one.own.marks = async () => ({ goal: 'm1' });
+  const { key: later } = await one.actions.before(asked);
+  // What a check renews by itself is no change.
+  fs.writeFileSync(path.join(one.folder, 'strap', 'controlpanel.html'), 'x');
+  assert.equal((await one.plan({ seen: later })).asSeen, true);
+  onPlan = () => fs.writeFileSync(css, 'b {}');
+  assert.equal((await one.plan({ seen: later })).asSeen, false, 'also while Studio is asked');
+  onPlan = () => {};
+  fs.rmSync(path.join(one.folder, 'strap'), { recursive: true });
   assert.equal((await one.plan({ seen: key })).asSeen, true);
   answer = { show: { ...show, rows: show.rows.slice(1) } };
   assert.equal((await one.plan({ seen: key })).asSeen, false);
