@@ -525,6 +525,37 @@ test('a cue left within half a second loads nothing, and the picture keeps its h
   expect(await height()).toBeCloseTo(before, 0);
 });
 
+test('the place is as large as the graphic, and a longer text is seen whole once its box is left', async ({ page }) => {
+  const { on, below, picture } = await onAir(page, 'Hairline', { fields: { f0: { title: 'Score', value: '40' } }, js: drawnAs("e.style.whiteSpace = 'nowrap'; e.textContent = v.f0; for (var c of document.body.children) if (c !== e) c.style.visibility = 'hidden';") });
+  await expect(on('Score')).toBeVisible();
+  const size = async () => (await picture.boundingBox())!;
+  const drawn = async () => (await picture.locator('iframe').contentFrame().locator('#own').boundingBox())!;
+  const before = await size();
+  expect(before.height).toBeLessThan(100);
+  expect((await drawn()).height).toBeGreaterThan(before.height * 0.5);
+
+  await on('Score').fill('A name that is far longer');
+  await page.waitForTimeout(1600); // past the last look at what is drawn
+  expect((await drawn()).width).toBeGreaterThan(before.width); // it stands still while it is typed on
+  await below('F0 · Score').focus();
+  await expect.poll(async () => (await drawn()).width).toBeLessThan(before.width);
+  expect((await drawn()).x).toBeGreaterThanOrEqual(before.x);
+  expect(await size()).toMatchObject({ width: before.width, height: before.height });
+
+  // Opened again it has the size it first had, also the second time, and shows the text whole.
+  await change(page, 'second cue', '', { f0: 'Ann' });
+  const cues = page.getByTestId('cue-list').locator('.pd-cue-label');
+  for (let time = 0; time < 2; time += 1) {
+    await cues.nth(1).click();
+    await expect(on('Score')).toHaveValue('Ann');
+    await cues.nth(0).click();
+    await expect(on('Score')).toHaveValue('A name that is far longer');
+    await expect(on('Score')).toBeVisible();
+    expect(await size()).toMatchObject({ width: before.width, height: before.height });
+  }
+  await expect.poll(async () => (await drawn()).width).toBeLessThan(before.width);
+});
+
 test('a cue whose values are not drawn has no picture, also after one that has', async ({ page }) => {
   const { picture, on } = await onAir(page, 'Hairline', { js: drawnAs("e.textContent = v.f0; document.body.style.visibility = v.f1 === 'off' ? 'hidden' : '';") });
   await expect(on('Name')).toBeVisible();
