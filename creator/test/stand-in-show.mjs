@@ -110,6 +110,8 @@ async function answer(sessionId, prompt) {
   const talk = (words) => send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } } } });
   stopped = false;
   stop = () => { stopped = true; };
+  // After an undo only the message says that one is as it began.
+  if (/^Make the rest/.test(text)) for (const { name, folder } of show.graphics) if (text.includes(`“${name}”`) && fs.existsSync(path.join(project, folder))) bare.add(folder);
   const missing = show.graphics.filter(({ folder }) => bare.has(folder) || !fs.existsSync(path.join(project, folder)));
   let end = 'end_turn';
   if (text.includes(show.second.request)) {

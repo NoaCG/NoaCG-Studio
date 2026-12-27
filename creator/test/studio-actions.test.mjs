@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { studioActions } from '../app/studio.mjs';
 import { readRundown, writeRundown } from '../src/show.mjs';
+import { CHANGED, Studio } from '../src/studio.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-actions-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -184,7 +185,7 @@ test('what is not made, cannot be shown or has a fault is named first, and nothi
 
 test('an untouched template counts as missing, in its own shape', async () => {
   const graphics = [{ name: 'strap', title: 'Strap', width: 1920, height: 1080 }, { name: 'tall', title: 'Tall', width: 1080, height: 1920 }];
-  const one = set({ cues: [row('Strap'), row('Tall')] }, { graphics, more: { bare: ['tall'] } });
+  const one = set({ cues: [row('Strap'), row('Tall')] }, { graphics, view: { show: { tiles: [{ title: 'Strap', name: 'strap', state: 'made' }, { title: 'Tall', name: 'tall', state: 'bare' }] } } });
   assert.equal((await one.actions.plan({ graphics: ['strap'], production: 'News' })).id, 'a1');
   assert.deepEqual((await one.actions.plan({ graphics: ['tall'], production: 'Phones' })).held.list, [{ title: 'Tall', why: 'missing' }]);
 });
@@ -265,4 +266,54 @@ test('an update that waits for its answer is looked at by itself, and a second p
   assert.equal((await second).ok, true);
   await next;
   assert.deepEqual([adds, one.asked.length], [1, 2]);
+});
+
+test('a project that changed after the look gets a new one, with everything that a look asks', async () => {
+  const page = (title) => `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: title, DataFields: [{ field: 'f0', ftype: 'textfield', title: 'Name' }] })};</script>`;
+  for (const [change, says] of [
+    [(one) => { one.own.graphics[0].title = 'Name'; }, ({ held }) => assert.deepEqual(held.list, [{ title: 'Strap', why: 'missing' }])],
+    [(one) => writeRundown(one.folder, { cues: [row('Strap'), row('Clock'), row('Table')] }), ({ held }) => assert.deepEqual(held.list, [{ title: 'Table', why: 'missing' }])],
+    [(one) => writeRundown(one.folder, { cues: [row('Strap', 'An\u202ena'), row('Clock')] }), ({ show }) => assert.ok(!show.rows[0].label.includes('\u202e'), 'a character that turns the text round is shown')],
+  ]) {
+    const saved = [];
+    let one;
+    const studio = new Studio({ scratch: path.join(root, 'scratch'), answer: async (args) => {
+      if (args[0] !== 'save') return { ok: true, loggedIn: true };
+      if (!args.includes('--plan')) saved.push(args);
+      const { cues } = await readRundown(one.folder);
+      return { ok: true, plan: { production: { isNew: true, name: 'News' }, graphics: ['Strap', 'Clock'].map((name) => ({ name, poolName: name, action: 'add' })), cues: cues.map(({ graphic, label }) => ({ graphic, label })) } };
+    } });
+    one = set({ cues: [row('Strap'), row('Clock')] }, { graphics: [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }], studio: { plan: (what) => studio.plan(what), add: (...all) => studio.add(...all) } });
+    for (const { name, title } of one.own.graphics) { fs.mkdirSync(path.join(one.folder, name)); fs.writeFileSync(path.join(one.folder, name, 'index.html'), page(title)); }
+    const { id } = await one.plan();
+    assert.ok(id);
+    fs.appendFileSync(path.join(one.folder, 'strap', 'index.html'), '<!-- -->');
+    await change(one);
+    const told = await one.actions.addtostudio(id);
+    assert.deepEqual([told, saved], [{ ok: false, error: CHANGED, again: true }, []]);
+    says(await one.plan());
+  }
+});
+
+test('an adding that ends after its project was closed is kept with that project, and nothing waits', async () => {
+  const sending = { called: 'News', at: '2027-01-01T00:00:00Z', what: { upright: false } };
+  for (const [result, pending] of [
+    [{ ok: true, production: 'News', url: 'https://studio/x' }, null],
+    [{ ok: false, error: 'no' }, null],
+    [{ ok: false, unconfirmed: true, error: 'No answer came.' }, sending],
+  ]) {
+    const meta = { id: 'show' };
+    const one = set(null, { studio: { add: async (_id, keep) => { one.own.project = null; await keep(sending); return result; } } });
+    one.own.rememberFor = async (id, change) => { assert.equal(id, 'show'); Object.assign(meta, change); };
+    await one.plan();
+    const told = await one.actions.addtostudio('a1');
+    assert.deepEqual([meta.pending, told.unconfirmed?.production], [pending, pending ? 'News' : undefined]);
+  }
+});
+
+test('one that cannot be shown may be the wide one, so upright ones do not take the equipment', async () => {
+  const graphics = [{ name: 'tall', title: 'Tall', width: 1080, height: 1920 }];
+  const one = set({ cues: [row('Tall')] }, { graphics, view: { cannot: [{ name: 'wide', why: 'x' }] } });
+  await one.plan({ without: (await one.plan()).held.key });
+  assert.equal(one.asked[0].equipment.hasWide, true);
 });

@@ -188,6 +188,18 @@ test('a starting template that nobody touched is not made yet, until an agent lo
   assert.ok((await bench.view()).graphics.some((one) => one.name === folder), 'it can be opened');
   await say((await bench.view()).show.rest, { watch: ({ state, graphics, show }) => { if (state === 'working' && show.count.made < show.count.all) assert.equal(graphics.some((one) => one.name === folder), false); } });
   assert.deepEqual(await bare(), []);
+  // Undo gives the template back, and Redo the graphic, also after a restart.
+  await bench.undo();
+  assert.deepEqual([await bare(), Boolean((await bench.view()).show.rest)], [[name], true]);
+  const { id: same } = bench.project;
+  await bench.close();
+  await bench.open(same);
+  assert.deepEqual(await bare(), [name]);
+  await bench.redo();
+  assert.deepEqual(await bare(), []);
+  await bench.undo();
+  const second = await say((await bench.view()).show.rest);
+  assert.deepEqual([await bare(), second.missing], [[], undefined]);
   await bench.end();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   fs.mkdirSync(root);

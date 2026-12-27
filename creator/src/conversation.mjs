@@ -293,8 +293,9 @@ export class Conversation {
       // One that an earlier message left as it began, and that this one worked on.
       await this.#keepWithout(changedIn(step, barely)).catch(() => { /* the next change keeps it */ });
       await this.look().catch(() => { /* the next change looks again */ });
+      const finished = barely.filter((name) => !this.#bare.has(name));
       const changed = changedIn(step, all);
-      this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...(step && { kept: step.at }), titles: { ...were, ...this.titles() }, ...await this.#ofShow(order, all.some((graphic) => !before.includes(graphic)) || barely.some((name) => !this.#bare.has(name))) });
+      this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...(step && { kept: step.at }), titles: { ...were, ...this.titles() }, ...(finished.length > 0 && { finished }), ...await this.#ofShow(order, all.some((graphic) => !before.includes(graphic)) || finished.length > 0) });
     } catch (error) {
       if (!told) this.#add(said);
       this.#trouble(agent, error, this.#sent);
@@ -358,6 +359,13 @@ export class Conversation {
 
   /** A person changed these, so they are theirs. */
   touched(names) { return this.#keepWithout(names); }
+  /** A message was taken back or brought back, and with it the templates that it made into graphics. */
+  async moved(step, way) {
+    const { finished = [] } = this.entries.findLast(({ kept }) => kept === step.at) ?? {};
+    if (way === 'redo') return this.#keepWithout(finished);
+    for (const name of finished) this.#bare.add(name);
+    if (finished.length) await this.keepBare([...this.#bare]);
+  }
   async #keepWithout(names) {
     const gone = names.filter((name) => this.#bare.delete(name));
     if (gone.length) await this.keepBare([...this.#bare]);

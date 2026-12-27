@@ -93,6 +93,9 @@ export class Workbench {
     const steps = history?.steps ?? [];
     const now = steps.findIndex((step) => step.now);
     const idle = talk?.state === 'idle' && !open.sending;
+    // Read with it: a message can begin while the running order is read. A moment before and after the agent's
+    // own work, nothing else can begin yet.
+    const state = open?.sending && talk.state === 'idle' ? 'working' : talk?.state ?? null;
     const runs = this.#runs();
     const models = this.#models[this.#agent];
     // Another project can still work as it was begun.
@@ -119,8 +122,7 @@ export class Workbench {
       model: this.#model() ?? null,
       later: project?.later ?? [],
       style: open && styleFrom(project.style),
-      // A moment before and after the agent's own work, nothing else can begin yet.
-      state: open?.sending && talk.state === 'idle' ? 'working' : talk?.state ?? null,
+      state,
       doing: talk?.doing ?? null,
       quiet: talk?.quiet ?? null,
       entries: talk?.entries ?? [],
@@ -738,6 +740,7 @@ export class Workbench {
       const before = this.graphics.map(({ name }) => name);
       await this.#follow(open);
       if (moved) await this.own.stepped(step, way, before, history.steps);
+      if (moved) await open.talk.moved(step, way);
       if (moved) {
         // The other graphics still wait for their check. The check after this edit may not have run before it was undone.
         const now = this.graphics.map(({ name }) => name);

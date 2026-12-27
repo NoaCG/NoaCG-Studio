@@ -35,7 +35,7 @@ const fits = (storage) => !storage?.adds || storage.used + storage.adds <= stora
 
 const PUBLISHED = 'This production is published, so Creator does not change its graphics. Add them again as new, or choose another production.';
 const UNKNOWN = 'NoaCG Studio did not say what this update would change, so nothing is updated from here. Add the graphics again, or sign in again and try once more.';
-export const CHANGED = 'Something changed since you looked, so nothing was added. This is what would be added now.';
+export const CHANGED = 'Something changed since you looked, so nothing was added. Look at it again.';
 const FAULTS = 'The check found something, so nothing was added.';
 const UNLIKE = 'NoaCG Studio would make other cues than the ones Creator can show you, so nothing can be added from here. Look for a newer Creator.';
 /** How long the command knows an adding again, and so does it only once. */
@@ -206,8 +206,8 @@ export class Studio {
   }
 
   /** Does what the plan with this id said. When the project or the production changed since, nothing is
-   *  added, and the answer holds the new plan as `next`. Pressed twice, it is done once. Another plan, for
-   *  example of another project, waits for its turn.
+   *  added, and the answer says `changed`: the new look goes by all that is asked of a first one. Pressed
+   *  twice, it is done once. Another plan, for example of another project, waits for its turn.
    *  @param {(sending: object) => Promise<unknown>} [keep] keeps what is being sent, before it is sent. An answer
    *   with `unconfirmed` leaves it to `settle` */
   add(id, keep = async () => {}) {
@@ -216,11 +216,10 @@ export class Studio {
     // Taken now: until its turn comes, somebody can look at another plan.
     const shown = this.#shown;
     if (!id || shown?.id !== id) return Promise.reject(new Error('Look at what will be added first.'));
-    const turn = this.#asked;
     this.#inUse.add(shown.copy);
     const before = [...this.#adding.values()].at(-1);
     let open = false;
-    const done = Promise.resolve(before).catch(() => {}).then(() => this.#add(shown, turn, keep)).then((result) => { open = Boolean(result.unconfirmed); return result; }).finally(async () => {
+    const done = Promise.resolve(before).catch(() => {}).then(() => this.#add(shown, keep)).then((result) => { open = Boolean(result.unconfirmed); return result; }).finally(async () => {
       this.#adding.delete(id);
       this.#inUse.delete(shown.copy);
       if (!open && this.#shown?.copy !== shown.copy) await gone(shown.copy);
@@ -229,23 +228,18 @@ export class Studio {
     return done;
   }
 
-  async #add(shown, turn, keep) {
+  async #add(shown, keep) {
     const { what, copy, had, told } = shown;
     const now = await this.#copy(what.project, what.graphics).catch(() => null);
-    const same = now && isDeepStrictEqual(await contents(now), had);
-    if (!same) {
-      if (!now) return { ok: false, error: 'The project cannot be read now, so nothing was added.' };
-      return { ok: false, error: CHANGED, next: await this.#show({ what, copy: now, had: await contents(now) }, turn) };
-    }
+    if (!now) return { ok: false, error: 'The project cannot be read now, so nothing was added.' };
+    const same = isDeepStrictEqual(await contents(now), had);
     await gone(now);
+    const over = () => { if (this.#shown === shown) this.#shown = null; return { ok: false, error: CHANGED, changed: true }; };
+    if (!same) return over();
     // From here on by its own id: another one can get the same name.
     const target = { ...what, production: told.plan.production.id ?? what.production };
     const [again, who] = await Promise.all([this.#planOf({ what: target, copy }), this.#who()]);
-    if (!isDeepStrictEqual(promise(again), promise(told))) {
-      const next = turn === this.#asked ? { ...again, id: again.plan && !again.ask && !again.error ? randomUUID() : null } : { ...again, id: null };
-      if (turn === this.#asked) this.#shown = { what: target, copy, had, id: next.id, told: again };
-      return { ok: false, error: CHANGED, next };
-    }
+    if (!isDeepStrictEqual(promise(again), promise(told))) return over();
     const { production, graphics } = told.plan;
     const comes = addedBy(told.plan);
     const file = await readRundown(copy);
@@ -294,6 +288,8 @@ export class Studio {
       const left = sending.planned.filter((one) => one.action !== 'keep' && !done.includes(one.poolName)).map((one) => one.poolName);
       const refused = refusedBy(result, copy, sending.what.graphics);
       if (refused.length) return { ok: false, error: FAULTS, reason, refused };
+      // The very same was added before and is not there any more. The command forgets it now, so a new look can add it.
+      if (reason === 'deleted') return { ok: false, error: 'This was added before and deleted in NoaCG Studio since. Try again to add it as new.', reason };
       // What the command says after this is for a terminal.
       return { ok: false, error: String(error || 'NoaCG Studio did not answer.').replace(/^Unconfirmed: /, '').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...about }) };
     }
@@ -347,7 +343,8 @@ export class Studio {
     if (operation) {
       const { ok, receipt, reason, error } = await this.answer(['status', operation]);
       const production = ok && receipt?.resources?.find(({ kind }) => kind === 'production');
-      if (production) return this.#outcome(sending, copy, { ok: true, production: { id: production.id, name: sending.called, url: production.link }, graphics: what.graphics.map((name) => ({ id: null, input: path.join(copy, name) })) });
+      // The receipt names no graphic, so they are known by their files and names alone.
+      if (production) return { ...this.#outcome(sending, copy, { ok: true, production: { id: production.id, name: sending.called, url: production.link } }), about: aboutOf(sending, { id: production.id, name: sending.called, url: production.link }, sending.graphics) };
       if (!ok && reason !== 'not-found') return { ok: false, unconfirmed: true, error };
     }
     if (!whole || what.repeat === 'add' || Date.now() - Date.parse(at) > KNOWN_FOR || version !== packageVersion('@noacg/cli') || who !== is) return { ok: false, asks: true };

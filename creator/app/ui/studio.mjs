@@ -180,7 +180,6 @@ async function add(id, isNew) {
   const result = await act('addtostudio', id);
   by('production').disabled = false;
   if (mine !== asked) return;
-  if (result?.next) return drawPlan(result.next, result.error);
   if (result?.again) return look(undefined, result.error);
   drawResult(result, isNew);
 }

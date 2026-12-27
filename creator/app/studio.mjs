@@ -50,7 +50,11 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => bench.graphic(String(name)).folder;
   const pendingOf = (project) => project?.[REMEMBERED.pending] ?? null;
-  const keepFor = (id) => (sending) => bench.rememberFor(id, { [REMEMBERED.pending]: sending });
+  /** Keeps what is being sent with its project. `last` stays right when that project is closed in the meantime. */
+  const keeper = (id, last = null) => {
+    const kept = { last, keep: (sending) => { kept.last = sending; return bench.rememberFor(id, { [REMEMBERED.pending]: sending }); } };
+    return kept;
+  };
 
   /** What stands in the way of the whole project, or null. The whole file is looked at before anything of it is
    *  left out. */
@@ -65,8 +69,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
 
   /** The graphics that cannot go along now, each with its reason. One that is not checked yet goes: the save checks it.
    *  `why`: 'missing', 'broken' for one that cannot be shown, or 'fault' */
-  const heldBack = (file, upright, { cannot = [], checks = {} }) => {
-    const { [REMEMBERED.bare]: bare = [] } = bench.project;
+  const heldBack = (file, upright, { cannot = [], checks = {}, show }) => {
+    const bare = (show?.tiles ?? []).filter(({ state }) => state === 'bare').map(({ name }) => name);
     const own = bench.graphics.filter((one) => isUpright(one) === upright);
     const missed = missing(strip(file, bench.graphics, bare)).filter((title) => !bench.graphics.some((one) => one.title.trim() === title && isUpright(one) !== upright));
     return [
@@ -89,8 +93,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   };
 
   /** Keeps what came of an adding, in one step. */
-  const landed = async (id, project, upright, { ok, done, about, production, url }) => {
-    if (!ok && !done && !about && !pendingOf(project)) return;
+  const landed = async (id, project, upright, { ok, done, about, production, url }, waited) => {
+    if (!ok && !done && !about && !waited) return;
     const went = about?.production ?? { name: production, url };
     const was = wentTo(project, upright).added;
     // Studio's own names for what is there now, to find it again later.
@@ -101,7 +105,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       ...(ok || done || about ? (upright ? { upright: to } : to) : {}),
       ...(about?.equipment && { [REMEMBERED.equipment]: { id: went.id, name: went.name } }),
       ...(about?.sent && went.id && { [REMEMBERED.sent]: { ...all, [went.id]: sentWith(all?.[went.id], about.sent.rundown, about.sent.titles) } }),
-      ...(pendingOf(project) && { [REMEMBERED.pending]: null }),
+      ...(waited && { [REMEMBERED.pending]: null }),
     });
     onChange();
   };
@@ -116,14 +120,15 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   };
 
   /** What the page hears of an adding that ended. */
-  const ended = async (id, was, upright, result, marks) => {
+  const ended = async (id, was, upright, result, { last }, marks) => {
     // Closed and opened again in the meantime, it is another object.
     const project = bench.project?.id === id ? bench.project : was;
-    if (result.unconfirmed && !result.done) return { ok: false, ...open(pendingOf(project) ?? {}, { error: result.error }) };
-    if (result.asks) return { ok: false, ...open(pendingOf(project), { asks: true }) };
+    if (result.unconfirmed && !result.done) return { ok: false, ...open(last ?? {}, { error: result.error }) };
+    if (result.asks) return { ok: false, ...open(last, { asks: true }) };
     if (result.unconfirmed) return result;
-    await landed(id, project, upright, result);
-    const { about: _, refused, ...told } = result;
+    await landed(id, project, upright, result, Boolean(last));
+    const { about: _, refused, changed, ...told } = result;
+    if (changed) return { ...told, again: true };
     if (refused) {
       if (marks && bench.project?.id === id) await bench.keepChecks(refused.map((graphic) => ({ graphic, ok: false })), marks);
       return { ...told, again: true };
@@ -140,7 +145,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   const settle = (project) => once(project.id, 'settle', async () => {
     const sending = pendingOf(project);
     if (!sending) return { ok: false, none: true };
-    return ended(project.id, project, sending.what.upright === true, await studio.settle(sending, keepFor(project.id)));
+    const kept = keeper(project.id, sending);
+    return ended(project.id, project, sending.what.upright === true, await studio.settle(sending, kept.keep), kept);
   });
 
   const plan = async (asked, second = false) => {
@@ -172,11 +178,13 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const titles = going.map(({ title }) => title);
     if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { ...nothing, held: aboutHeld(held, file, titles, all) };
 
+    // The shape of one that cannot be shown is not known, and it can be the wide one.
+    const hasWide = bench.graphics.some((one) => !isUpright(one)) || Boolean(state.cannot?.length);
     const told = await studio.plan({
       project: project.folder,
       // Named from the project's folder: one can be that folder itself, or lie deeper in it.
       graphics: going.map(({ name }) => name), titles, all, production, upright,
-      ...(file && { equipment: { upright, hasWide: bench.graphics.some((one) => !isUpright(one)), taken: project[REMEMBERED.equipment] ?? null, here: asked.here === true }, sent: project[REMEMBERED.sent] ?? {} }),
+      ...(file && { equipment: { upright, hasWide, taken: project[REMEMBERED.equipment] ?? null, here: asked.here === true }, sent: project[REMEMBERED.sent] ?? {} }),
       ...(asked.repeat === 'update' || asked.repeat === 'add' ? { repeat: asked.repeat } : {}),
     });
     if (told.refused && !second) {
@@ -242,7 +250,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         const { id, project, upright, marks } = planned ?? {};
         if (!id || id !== bench.project?.id) throw new Error('Look at what will be added first.');
         // It takes a while, and another project can be open by the end.
-        return once(id, String(which), async () => ended(id, project, upright, await studio.add(String(which), keepFor(id)), marks));
+        return once(id, String(which), async () => {
+          const kept = keeper(id);
+          return ended(id, project, upright, await studio.add(String(which), kept.keep), kept, marks);
+        });
       },
       /** Asks what became of the adding whose answer was lost. */
       settle: () => settle(bench.project),
@@ -253,7 +264,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         return once(project.id, 'looked', async () => {
           const sending = pendingOf(project);
           if (!sending) return { ok: false, none: true };
-          if (there === true) return ended(project.id, project, sending.what.upright === true, await studio.found(sending));
+          if (there === true) return ended(project.id, project, sending.what.upright === true, await studio.found(sending), { last: sending });
           await bench.rememberFor(project.id, { [REMEMBERED.pending]: null });
           await studio.forget(sending);
           return { ok: false, none: true };

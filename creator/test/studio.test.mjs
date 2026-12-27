@@ -108,27 +108,27 @@ test('only the plan that was asked for last can be added, whichever answer comes
   assert.ok(asked.at(-1).args.includes('News'));
 });
 
-test('a project that changed since the plan adds nothing and shows the new plan', async () => {
+test('a project that changed since the plan adds nothing, and is looked at again', async () => {
   answers = [NEW, NEW, NEW, SAVED];
   const one = studio();
   const plan = await one.plan(what());
   put('strap/index.html', page('f0', 'f1'));
   const result = await one.add(plan.id);
-  assert.deepEqual([result.ok, result.error, asked.length], [false, CHANGED, 2]);
-  assert.notEqual(result.next.id, plan.id);
+  assert.deepEqual([result.ok, result.changed, result.error, asked.length], [false, true, CHANGED, 1]);
+  assert.deepEqual(left(), []);
   await assert.rejects(one.add(plan.id), /Look at what/, 'the old plan is over');
-  assert.equal((await one.add(result.next.id)).ok, true);
+  assert.equal((await one.add((await one.plan(what())).id)).ok, true);
   assert.equal(asked.at(-1).pages[0], page('f0', 'f1'));
   assert.ok(!asked.at(-1).args.includes('--plan'));
 });
 
-test('a production that changed since the plan adds nothing and shows the new plan', async () => {
+test('a production that changed since the plan adds nothing, and is looked at again', async () => {
   const other = structuredClone(NEW);
   other.plan.production = { id: 'p9', isNew: false, name: 'News', published: true };
   answers = [NEW, other];
   const one = studio();
   const result = await one.add((await one.plan(what())).id);
-  assert.deepEqual([result.ok, result.error, result.next.plan.production.id], [false, CHANGED, 'p9']);
+  assert.deepEqual([result.ok, result.changed, result.error], [false, true, CHANGED]);
   assert.ok(asked.every(({ args }) => args.includes('--plan')), 'nothing was saved');
   // How full the storage is does not count.
   const filled = (used) => ({ ...NEW, plan: { ...NEW.plan, storage: { used, limit: 50, adds: 1 } } });
@@ -343,7 +343,7 @@ test('a plan that is not what the person would see adds nothing, and a changed a
   const { id } = await one.plan(whole());
   await writeRundown(project, { ...SHOW, devices: [{ ...SHOW.devices[0], host: '10.0.0.9' }] });
   const result = await one.add(id);
-  assert.deepEqual([result.error, result.next.show.rows[1].to], [CHANGED, 'Desk, 10.0.0.9, port 53000']);
+  assert.deepEqual([result.changed, result.error, asked.filter(({ args }) => !args.includes('--plan')).length], [true, CHANGED, 0]);
 });
 
 test('a production that is there gets graphics and their cues, and the person reads what stays', async () => {
@@ -427,6 +427,7 @@ test('a lost answer that landed is found, and nothing is sent again', async () =
   assert.equal(left().length, 1);
   const found = await one.settle(kept);
   assert.deepEqual([found.ok, found.about.production.id, found.about.equipment, found.about.sent.titles, found.leftToDo.length], [true, 'p1', true, ['Strap', 'Clock'], 1]);
+  assert.deepEqual(Object.values(found.about.graphics).map(({ title }) => title), ['Strap', 'Clock'], 'so that another name is seen later');
   assert.deepEqual([heard.find(([command]) => command === 'status'), saves(), left()], [['status', OP], [], []]);
 });
 
@@ -495,4 +496,14 @@ test('a person who saw it there is believed', async () => {
   assert.deepEqual([found.ok, found.about.production.id, left()], [true, 'p1', []]);
   const two = later({ productions: () => ({ ok: true, productions: [{ id: 'p1', name: 'News' }, { id: 'p2', name: 'News' }] }) });
   assert.deepEqual((await two.one.found(kept)).about.production, { id: undefined, name: 'News', url: undefined }, 'two with one name: which one is not guessed');
+});
+
+test('one that was added before and deleted there since is not said to be added', async () => {
+  const gone = { ok: false, reason: 'deleted', error: 'The same delivery was saved earlier.', production: { id: 'p1', name: 'News', url: 'https://studio/x' }, graphics: [{ id: 'g1', input: 'x', name: 'Strap' }] };
+  answers = [NEW, NEW, gone];
+  const one = studio();
+  const { error, ...told } = await one.add((await one.plan(what())).id);
+  assert.deepEqual(told, { ok: false, reason: 'deleted' });
+  assert.match(error, /deleted in NoaCG Studio since/);
+  assert.deepEqual(left(), []);
 });
