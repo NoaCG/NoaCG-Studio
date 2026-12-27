@@ -879,7 +879,15 @@ try {
   await window.keyboard.press('Escape');
   await studio();
   await own();
+  // A person puts the window away while an agent works. Its pictures and the check come all the same.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).minimize());
+  const away = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((one) => one.isMinimized()));
+  // Without a window manager, as on a test computer with Linux, nothing is ever minimized.
+  if (process.platform === 'win32') assert.equal(await away(), true);
   await versions();
+  if (process.platform === 'win32') assert.equal(await away(), true);
+  assert.deepEqual((await view()).entries.findLast((one) => one.checks?.length).checks.map(({ ok }) => ok), [true, true, true]);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isMinimized())?.restore());
   await upright();
   // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.
   await window.click('#strip button:has-text("Strap")');

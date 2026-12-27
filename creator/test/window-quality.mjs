@@ -2,16 +2,18 @@
 // Five new requests for one signed-in agent, each in a project of its own in Creator's window. Not for
 // the automatic checks: it uses the plan of whoever is signed in. It never signs in, and adds nothing to
 // NoaCG Studio.
-//   node window-quality.mjs <program> <new folder for the report> <claude|codex|antigravity> [first request, 1 to 5]
-// After each graphic it waits for a file fix-<n>.txt in that folder: "ok", or a correction in plain words.
+//   node window-quality.mjs <program> <new folder for the report> <claude|codex|antigravity> [requests, such as 2-5] [more]
+// After each graphic it waits for a file fix-<n>.txt in that folder: "ok", "not seen", or a correction in plain words.
+// "more" makes three others instead, all in one project.
 // "page <folder>" in place of the program makes one page of the pictures of all agents, without their names
 // and in a mixed order, from the reports in that folder. "which is which.txt" beside it tells them apart.
 // A question of the agent waits for answer-<n>.txt with "allow" or "refuse".
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 
-const [program, given, id, from = '1'] = process.argv.slice(2);
+const [program, given, id, which = '1-5', more] = process.argv.slice(2);
 if (program === 'page' && given) {
   const all = fs.readdirSync(given).filter((one) => fs.existsSync(path.join(given, one, 'last'))).flatMap((one) => fs.readdirSync(path.join(given, one, 'last')).map((file) => ({ from: one, file })));
   for (let i = all.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
@@ -35,6 +37,12 @@ const REQUESTS = [
   ['quiz', 'Quiz question with four answers. First the question, then the answers one by one, then show which one is right. Question: Which planet has the shortest day? Jupiter, Saturn, Mars, Venus. Right: Jupiter.'],
   ['logo', "Opening title for our school's evening show, 'Kampus Live', with our logo.", LOGO],
 ];
+// All in one project, each with one correction, whatever the first try was.
+const TOGETHER = [
+  ['sponsor', 'A small sponsor strip for the bottom right corner: "Presented by", and under it the name Northwind Energy.'],
+  ['quote', 'A quote on the full screen: "We came here to win, and we did it together." Said by Leena Koskinen, team captain.'],
+  ['weather', 'Weather for three days: Monday 4 degrees and rain, Tuesday 1 degree and snow, Wednesday minus 3 degrees and sun.'],
+];
 const [LONG, SHORT] = ['Maximilian Featherstonehaugh-Väisänen', 'Li'];
 
 const out = path.resolve(given);
@@ -47,12 +55,35 @@ const wait = (seconds) => new Promise((resolve) => { setTimeout(resolve, seconds
 
 const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
 const app = await _electron.launch({ executablePath: path.resolve(program), env, args: [...(process.env.CREATOR_APP ? ['--no-sandbox', process.env.CREATOR_APP] : []), `--user-data-dir=${path.join(out, 'data')}`] });
+// Only while this window is open: the computer does not fall asleep by itself in the middle of the trial.
+await app.evaluate(({ powerSaveBlocker }) => { powerSaveBlocker.start('prevent-display-sleep'); }).catch(() => {});
 const window = await app.firstWindow();
 window.setDefaultTimeout(60_000);
 const act = (...args) => window.evaluate((all) => window.creator.do(...all), args);
 const view = () => act('view');
 let pictures = 0;
-const see = async (name) => { pictures += 1; const file = `${String(pictures).padStart(3, '0')} ${name}.png`; await window.screenshot({ path: path.join(out, file) }); return file; };
+let missing = 0; // pictures that did not come since the last question to the judge
+/** A picture of the whole window. While it is minimized Windows draws only some of it, so it comes back first. */
+async function shot() {
+  const back = await app.evaluate(({ BrowserWindow }) => { const small = BrowserWindow.getAllWindows().find((one) => one.isMinimized()); small?.restore(); return Boolean(small); });
+  if (back) { note('  THE WINDOW WAS MINIMIZED, and this test brought it back'); await wait(2); }
+  try { return await window.screenshot({ timeout: 30_000 }); } catch (error) { missing += 1; throw error; }
+}
+const see = async (name) => { const whole = await shot(); pictures += 1; const file = `${String(pictures).padStart(3, '0')} ${name}.png`; fs.writeFileSync(path.join(out, file), whole); return file; };
+/** Only the graphic, cut out of a picture of the window. */
+async function part() {
+  const whole = await shot();
+  const { x, y, width, height } = await window.locator('#picture').boundingBox();
+  const page = await window.evaluate(() => innerWidth);
+  const cut = await app.evaluate(({ nativeImage }, [data, box, wide]) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
+    const by = image.getSize().width / wide;
+    return image.crop(Object.fromEntries(Object.entries(box).map(([side, value]) => [side, Math.round(value * by)]))).toPNG().toString('base64');
+  }, [whole.toString('base64'), { x, y, width, height }, page]);
+  return Buffer.from(cut, 'base64');
+}
+/** The newest picture of each graphic is the one for the page that compares them. */
+async function keep(tag) { fs.mkdirSync(path.join(out, 'last'), { recursive: true }); fs.writeFileSync(path.join(out, 'last', `${tag}.png`), await part()); }
 /** What whoever runs this wrote into a file, or null when nobody did in time. */
 async function told(name, minutes) {
   const file = path.join(out, name);
@@ -61,6 +92,33 @@ async function told(name, minutes) {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').trim() : null;
 }
 
+const user = os.userInfo().username;
+const masked = (value) => JSON.stringify(value).replaceAll(user, '<user>');
+/** The line above the picture, and the last lines of the chat, as they are on the screen. */
+const said = async () => ({
+  above: (await window.innerText('#state').catch(() => 'not seen')).replace(/\s+/g, ' ').trim() || 'nothing',
+  chat: (await window.locator('#talk .done').last().innerText({ timeout: 2000 }).catch(() => 'not seen')).replace(/\s+/g, ' ').trim(),
+});
+/** Both, each time they change, until the check is over. */
+async function stands(title) {
+  const start = Date.now();
+  let before = '';
+  let now;
+  do {
+    now = await view();
+    const line = `above the picture "${(await said()).above}", in the chat "${(await said()).chat}", checks ${JSON.stringify(now.checks)}, notice ${JSON.stringify(now.notice)}`;
+    if (line !== before) note(`  after ${Math.round((Date.now() - start) / 1000)} s: ${line}`);
+    before = line;
+    await wait(1);
+  } while (Date.now() - start < 5000 || (Date.now() - start < 120_000 && Object.values(now.checks ?? {}).some((how) => how !== 'passed' && how !== 'fault')));
+  const done = now.entries.findLast((one) => one.type === 'done');
+  if (!done) return;
+  const { end, pictures: seen, looks, looked, checks, changed, order } = done;
+  note(`  what Creator counted: ${masked({ end, pictures: seen, looks, looked, changed })}`);
+  fs.appendFileSync(path.join(out, 'looks.jsonl'), `${masked({ request, title, end, pictures: seen, looks, looked, changed, checks, order })}\n`);
+}
+
+let request = '';
 let questions = 0;
 /** Sends a message and waits for its end. */
 async function say(title, text, minutes) {
@@ -94,6 +152,7 @@ async function say(title, text, minutes) {
   const done = mine.findLast((one) => one.type === 'done');
   note(`- ${title}: ${Math.round((Date.now() - start) / 1000)} s, ${questions - asked} permission questions, end "${late ? 'too late, stopped by this test' : done?.end}", graphics: ${now.graphics.map((one) => one.name).join(', ') || 'none'}, checks: ${(done?.checks ?? []).map((one) => (one.ok ? 'passed' : one.away ? 'not run' : 'fault found')).join(', ') || 'none'}`);
   note(`  the last words: ${(mine.findLast((one) => one.type === 'agent')?.text ?? 'none').replace(/\s+/g, ' ').slice(0, 500)}`);
+  await stands(title);
   return { now, asks: Boolean(done?.asks) };
 }
 
@@ -110,20 +169,72 @@ async function press(name) {
 }
 const find = async (word) => (await names()).find((one) => new RegExp(`\\b${word}\\b`, 'i').test(one));
 
+/** The graphic's own buttons, such as a goal or the next period. */
+const mine = () => panel().locator('.events button:visible');
+const label = (text) => text.replace(/[^\p{L}\p{N} +−-]/gu, '').replace(/\s+/g, ' ').trim();
+async function pressOwn(name) {
+  const at = (await mine().allInnerTexts()).map(label).indexOf(name);
+  if (at < 0 || !await mine().nth(at).isEnabled()) return false;
+  await mine().nth(at).click({ timeout: 5000 });
+  await wait(2);
+  return true;
+}
+/** What the graphic shows as a clock, in seconds. */
+const clock = async () => { const found = (await window.frameLocator('#picture iframe').locator('body').innerText()).match(/\b(\d{1,2}):(\d\d)\b/); return found ? Number(found[1]) * 60 + Number(found[2]) : null; };
+/** The time runs ahead in the graphic and in its controls, so that nobody waits for 20 minutes. */
+async function ahead(seconds) {
+  const jump = (ms) => { const now = Date.now.bind(Date); Date.now = () => now() + ms; const tick = performance.now.bind(performance); performance.now = () => tick() + ms; };
+  for (const frame of window.frames()) if (frame !== window.mainFrame()) await frame.evaluate(jump, seconds * 1000).catch(() => {});
+}
+async function own(tag, kind, step) {
+  let buttons = [];
+  await step('its own buttons', async () => { buttons = (await mine().allInnerTexts()).map(label); return buttons.join(' | ') || 'none'; });
+  const start = buttons.find((one) => /start/i.test(one));
+  for (const name of buttons.filter((one) => one !== start).slice(0, 12)) await step(`"${name}"`, async () => (await pressOwn(name) ? see(`${tag} ${name}`) : 'it cannot be pressed now'));
+  if (kind === 'score') {
+    await step('the clock at 20 minutes', async () => {
+      if (!start || !await pressOwn(start)) return 'NOT TRIED, there is no button that starts it';
+      const from = await clock();
+      if (from === null) return 'NOT TRIED, no clock was found in the graphic';
+      await ahead(19 * 60 + 56 - from);
+      const seen = [];
+      for (let n = 1; n <= 3; n += 1) { await wait(n === 1 ? 1 : 3); seen.push(`${await clock()} s in ${await see(`${tag} clock ${n}`)}`); }
+      return `started at ${from} s, then ${seen.join(', ')} (1200 s is 20:00)`;
+    });
+    const next = buttons.find((one) => /next|period/i.test(one));
+    if (next) await step(`"${next}" after 20 minutes`, async () => (await pressOwn(next) ? see(`${tag} ${next} after 20 minutes`) : 'it cannot be pressed now'));
+  }
+  if (kind === 'table') await step('five rows', async () => {
+    const rows = panel().locator('.ftable tbody tr');
+    const cells = [];
+    for (let i = 0; i < await rows.count(); i += 1) {
+      if (!/^\D*[678]\b|^[678](th|\.)/i.test(await rows.nth(i).locator('th').first().innerText().catch(() => ''))) continue;
+      for (const cell of await rows.nth(i).locator('input').all()) cells.push({ cell, was: await cell.inputValue() });
+    }
+    if (!cells.length) return 'NOT TRIED, the rows 6 to 8 were not found';
+    for (const { cell } of cells) await cell.fill('');
+    await press(await find('update'));
+    await wait(1);
+    const seen = await see(`${tag} five rows`);
+    for (const { cell, was } of cells) await cell.fill(was);
+    await press(await find('update'));
+    return `${cells.length} fields emptied, ${seen}`;
+  });
+}
+
 /** Every button, long and short words, out and in again: a picture of each. What cannot be tried is told. */
-async function tryIt(tag) {
+async function tryIt(tag, kind, whole) {
   const step = async (what, work) => { try { note(`  ${what}: ${await work()}`); } catch (error) { note(`  ${what}: NOT TRIED, ${error.message.split('\n')[0]}`); } };
-  await step('as made', () => see(`${tag} as made`));
+  await step('as made', async () => { await keep(whole); return see(`${tag} as made`); });
   let all = [];
   await step('its buttons', async () => { all = await names(); return all.join(' | ') || 'none'; });
   const common = /\b(play|stop|update|next|live)\b/i;
   await step('Next, pressed until nothing changes', async () => {
     const next = await find('next');
     const seen = [];
-    const looks = () => window.locator('#picture').screenshot();
-    let before = await looks();
+    let before = await part();
     for (let n = 1; next && n <= 10 && await press(next); n += 1) {
-      const now = await looks();
+      const now = await part();
       if (now.equals(before)) break;
       before = now;
       seen.push(await see(`${tag} Next ${n}`));
@@ -133,6 +244,7 @@ async function tryIt(tag) {
   for (const name of all.filter((one) => !common.test(one)).slice(0, 8)) await step(`"${name}"`, async () => (await press(name) ? see(`${tag} button`) : 'it cannot be pressed'));
   await step('Stop', async () => (await press(await find('stop')) ? see(`${tag} Stop`) : 'no such button'));
   await step('Play again', async () => (await press(await find('play')) ? see(`${tag} Play again`) : 'no such button'));
+  await own(tag, kind, step);
   // Words only. Numbers, times and lists of lines stay.
   const boxes = panel().locator('.field input[type="text"]:visible, .field input:not([type]):visible');
   const words = [];
@@ -168,16 +280,22 @@ try {
   if (!about || about.problem) throw new Error(`${id} cannot be used here`);
   await act('agent', id);
 
-  for (const [i, [short, text, logo]] of REQUESTS.entries()) {
-    if (i + 1 < Number(from)) continue;
-    const tag = `${i + 1} ${short}`;
+  let project;
+  const [from, to = 9] = which.split('-').map(Number);
+  for (const [i, [short, text, logo]] of (more ? TOGETHER : REQUESTS).entries()) {
+    if (i + 1 < from || i + 1 > to) continue;
+    const tag = more ? `more ${i + 1} ${short}` : `${i + 1} ${short}`;
+    request = tag;
     note(`\n## ${tag}`);
     try {
-      if (await window.isVisible('#home')) await window.click('#home');
-      const project = `Agent trial quality ${id} ${i + 1} ${new Date().toISOString().slice(11, 16).replace(':', '')}`;
-      await window.fill('#name', project);
-      await window.click('#new button');
-      await window.waitForSelector('#work:not([hidden])');
+      if (!more || !project) {
+        if (await window.isVisible('#home')) await window.click('#home');
+        project = `Agent trial quality ${id} ${more ? 'more' : i + 1} ${new Date().toISOString().slice(11, 16).replace(':', '')}`;
+        await window.fill('#name', project);
+        await window.click('#new button');
+        await window.waitForSelector('#work:not([hidden])');
+      }
+      const had = (await view()).graphics.map((one) => one.name);
       if ((await view()).agent !== id) await act('agent', id);
       if (logo) {
         await window.evaluate((svg) => window.creator.add([new File([svg], 'Kampus Live logo.svg', { type: 'image/svg+xml' })]), logo);
@@ -189,26 +307,33 @@ try {
         ({ now } = await say('after its question', 'Choose yourself what you think is best, and make it now.', 20));
       }
       note(`- The switch: ${await window.locator('#steps [aria-checked="true"]').innerText().catch(() => 'not seen')}, the model: ${now.model?.name ?? now.model ?? 'not told'}`);
-      if (!now.graphics.length) { note(`- NO GRAPHIC. ${await see(`${tag} no graphic`)}`); continue; }
+      const made = now.graphics.filter((one) => !had.includes(one.name));
+      if (!made.length) { note(`- NO GRAPHIC. ${await see(`${tag} no graphic`)}`); continue; }
+      // The new one, when the project has more of them.
+      if (now.graphics.length > 1) await window.locator('#strip button').nth(now.graphics.findIndex((one) => one.name === made[0].name)).click({ timeout: 5000 }).catch((error) => note(`- The new graphic could not be chosen: ${error.message.split('\n')[0]}`));
       await wait(5);
-      await tryIt(`${tag} try 1`);
-      for (let n = 1; n <= 2; n += 1) {
-        note(`- JUDGE ${i + 1}-${n}: write "ok" or a correction in plain words into fix-${i + 1}-${n}.txt`);
-        const fix = await told(`fix-${i + 1}-${n}.txt`, 20);
-        note(`  said: ${fix ?? 'nothing in 20 minutes, so it goes on'}`);
-        if (!fix || /^ok\b/i.test(fix)) break;
-        await say(`correction ${n}`, fix, 15);
+      await tryIt(`${tag} try 1`, short, tag);
+      for (let n = 1; n <= (more ? 1 : 2); n += 1) {
+        note(`- JUDGE ${i + 1}-${n}: write "ok" or a correction in plain words into fix-${i + 1}-${n}.txt${missing ? `. ${missing} PICTURES DID NOT COME, so this cannot be passed: write "not seen"` : ''}`);
+        missing = 0;
+        const fix = await told(`fix-${i + 1}-${n}.txt`, more ? 8 : 20);
+        note(`  said: ${fix ?? 'nothing in time, so it goes on'}`);
+        if (/^not seen/i.test(fix ?? '')) { note('  NOT JUDGED'); break; }
+        const fine = !fix || /^ok\b/i.test(fix);
+        if (fine && !more) break;
+        await say(`correction ${n}`, fine ? 'Make the biggest text a little larger. Change nothing else.' : fix, 15);
         await wait(5);
-        await tryIt(`${tag} try ${n + 1}`);
+        await tryIt(`${tag} try ${n + 1}`, short, tag);
       }
+      if (more) continue;
       // Closed and opened again.
       await window.click('#home');
       await window.click(`#list button:has-text("${project}")`);
       await window.waitForSelector('#work:not([hidden])');
       await wait(6);
-      fs.mkdirSync(path.join(out, 'last'), { recursive: true });
-      await window.locator('#picture').screenshot({ path: path.join(out, 'last', `${tag}.png`) });
+      await keep(tag);
       note(`- Opened again: ${await see(`${tag} opened again`)}`);
+      await stands(`${tag} opened again`);
     } catch (error) {
       note(`- THIS REQUEST STOPPED: ${error.message.split('\n')[0]} (picture: ${await see(`${tag} stopped`).catch(() => 'none')})`);
       await act('stop').catch(() => {});

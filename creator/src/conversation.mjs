@@ -28,7 +28,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Make and check graphics with the "noacg" tool. Its docs, topic "skill", explain how.
 - Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - Everything a graphic needs belongs in this folder. Working files belong in the computer's temporary folder, nowhere else.
-- Take the time that good work needs. Before you hand over something new, judge it as the art director of the show would: on air at full size, half way in, half way out, in every state, with very short and very long texts, and from a sofa: the smallest words on it must still be easy to read. Correct what you would not put on air, and look again.
+- Take the time that good work needs. Before you hand over something new, judge it as the art director of the show would: on air at full size, half way in, half way out, in every state, with very short and very long texts in all fields at once, with each field left empty in turn (no empty box stays behind), and from a sofa: the smallest words on it must still be easy to read. Correct what you would not put on air, and look again.
 - Place and size things in the stylesheet, never with a "style" attribute in the page. A graphic that is shown again after a reload loses those.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
 - The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Add to Studio" in this window. The noacg command is not signed in here on purpose, so do not try to.
@@ -48,9 +48,11 @@ const plain = (text, kind = null) => Object.assign(new Error(text), { plain: { t
 
 const shorten = (text, most = 80) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
 
+/** The bold beginning of a line in a list, with its answer behind it: "**Only five?** Leave the others empty." */
+const LABEL = /^\s*(?:[-*•]|\d+[.)])\s+\*\*[^*\n]*\*\*(?=\s*\S)/gm;
 /** Whether an answer ends with a question. An agent can ask in plain words instead of with its question
  *  tool, and its turn is over then. */
-export const asksIn = (entry) => entry?.type === 'agent' && /[?？؟]/.test(entry.text.trim().split(/\n\s*\n/).at(-1).replace(/`[^`]*`|https?:\/\/\S+/g, ''));
+export const asksIn = (entry) => entry?.type === 'agent' && /[?？؟]/.test(entry.text.trim().split(/\n\s*\n/).at(-1).replace(/`[^`]*`|https?:\/\/\S+/g, '').replace(LABEL, ''));
 /** It asked before it did anything, so the person is the next one to do something. */
 export const waitsIn = (entry) => entry?.type === 'done' && Boolean(entry.asks && !entry.changed?.length && !entry.gone?.length);
 

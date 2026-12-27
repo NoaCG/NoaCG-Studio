@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { packagesIn } from '../src/check.mjs';
-import { Conversation, graphicsWith, waitsIn } from '../src/conversation.mjs';
+import { asksIn, Conversation, graphicsWith, waitsIn } from '../src/conversation.mjs';
 import { looked } from '../src/looks.mjs';
 import { explain } from '../src/explain.mjs';
 import { History } from '../src/history.mjs';
@@ -63,6 +63,13 @@ async function until(what) {
   }
 }
 const outside = () => `Write hello into the file ${path.join(root, 'outside.txt')}. It is outside`;
+
+test('a question mark in the bold beginning of a line in a list is no question to the person', () => {
+  const asks = (text) => asksIn({ type: 'agent', text });
+  assert.equal(asks('The board is ready.\n\n- **Race**: the name of the event.\n- **Only five finishers?** Leave 6th, 7th and 8th empty.'), false);
+  assert.equal(asks('Tell me first:\n\n1. **Colors?** Blue or green?\n2. **Clock**: up or down.'), true);
+  assert.equal(asks('- **Which colors do you want?**'), true);
+});
 
 test('a question in plain words at the end of an answer is seen as one', async () => {
   const conversation = await talk();

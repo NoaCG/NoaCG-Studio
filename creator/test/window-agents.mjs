@@ -39,7 +39,12 @@ window.setDefaultTimeout(60_000);
 const act = (...args) => window.evaluate((all) => window.creator.do(...all), args);
 const view = () => act('view');
 let pictures = 0;
-const see = async (name) => { pictures += 1; const file = `${String(pictures).padStart(2, '0')} ${name}.png`; await window.screenshot({ path: path.join(out, file) }); return file; };
+const see = async (name) => {
+  // While the window is minimized Windows draws only some of it.
+  if (await app.evaluate(({ BrowserWindow }) => { const small = BrowserWindow.getAllWindows().find((one) => one.isMinimized()); small?.restore(); return Boolean(small); })) { note('  THE WINDOW WAS MINIMIZED, and this test brought it back'); await wait(2); }
+  pictures += 1; const file = `${String(pictures).padStart(2, '0')} ${name}.png`; await window.screenshot({ path: path.join(out, file) });
+  return file;
+};
 const last = async (type) => (await view()).entries.findLast((one) => one.type === type);
 
 let questions = 0;
