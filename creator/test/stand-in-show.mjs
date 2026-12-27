@@ -20,7 +20,7 @@ const WAYS = {
   limit: 'the plan is used up after half of the graphics',
   crashes: 'the program ends after half of the graphics',
   waits: 'goes on after half of the graphics only when it is stopped',
-  bare: 'makes the last graphic and never looks at it',
+  bare: 'begins the last graphic with a template and leaves it so',
   'no-order': 'writes no running order',
   'order-last': 'writes the running order after the graphics',
   'other-name': 'the running order calls the last graphic by a name that it does not have',
@@ -62,8 +62,12 @@ const look = (sessionId, name) => act(sessionId, { kind: 'other', title: 'noacg 
 const orderOf = (version) => JSON.parse(fs.readFileSync(path.join(from, version, 'rundown.json'), 'utf8'));
 const order = (sessionId, value) => edit(sessionId, 'rundown.json', () => { fs.writeFileSync(path.join(project, 'rundown.json'), typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`); });
 
+/** The ones that it only began. */
+const bare = new Set();
 async function graphic(sessionId, version, { folder }, { spoil, unseen } = {}) {
-  await edit(sessionId, folder, () => {
+  bare[unseen ? 'add' : 'delete'](folder);
+  const begin = (_, name, work) => act(sessionId, { kind: 'other', title: 'noacg scaffold', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command: 'scaffold', out: path.join(project, name) } } }, work);
+  await (unseen ? begin : edit)(sessionId, folder, () => {
     fs.cpSync(path.join(from, version, folder), path.join(project, folder), { recursive: true });
     if (spoil) fs.appendFileSync(path.join(project, folder, 'js', 'template.js'), '\nwindow.play = function () { throw new Error("broken on purpose"); };\n');
   });
@@ -103,7 +107,7 @@ async function answer(sessionId, prompt) {
   const talk = (words) => send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } } } });
   stopped = false;
   stop = () => { stopped = true; };
-  const missing = show.graphics.filter(({ folder }) => !fs.existsSync(path.join(project, folder)));
+  const missing = show.graphics.filter(({ folder }) => bare.has(folder) || !fs.existsSync(path.join(project, folder)));
   let end = 'end_turn';
   if (text.includes(show.second.request)) {
     for (const one of show.second.graphics ?? []) await graphic(sessionId, 'second', one);

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, beforeEach, test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cameOf } from '../src/conversation.mjs';
 import { AgentSession } from '../src/session.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { SHOWS } from './shows/shows.mjs';
@@ -32,31 +33,35 @@ function built(name) {
   return at;
 }
 
-async function ask(name, way = '') {
+const titleOf = (name) => { try { return /<title>([^<]*)/.exec(fs.readFileSync(path.join(project, name, 'index.html'), 'utf8'))[1]; } catch { return name; } };
+
+async function ask(name, way = '', { watch, pause = 0 } = {}) {
   const show = built(name);
   bench = new Workbench({
     data: path.join(root, 'data'), documents: path.join(root, 'documents'), home: root, agents: [agent], checkAfter: 30, onChange: () => {},
     look: async () => ({ version: '1', problem: null, help: '' }),
     validate: async (folder) => ({ ok: !fs.readFileSync(path.join(folder, 'js', 'template.js'), 'utf8').includes('broken on purpose'), output: '' }),
-    stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((one) => ({ name: one, entry: 'index.html', title: one })); }, shows() {}, async close() {} }),
+    stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((one) => ({ name: one, entry: 'index.html', title: titleOf(one) })); }, shownAlready: (name, work) => work(), async close() {} }),
     connect: (start) => AgentSession.start({
       ...start, mcpServers: [], stopLimit: 500,
       start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in-show.mjs', import.meta.url))], options: {} },
-      env: { ...process.env, STAND_IN_SHOW: show, STAND_IN_WAY: way },
+      env: { ...process.env, STAND_IN_SHOW: show, STAND_IN_WAY: way, STAND_IN_PAUSE: String(pause) },
     }),
   });
   await bench.findAgents();
-  await bench.create('Show');
   project = path.join(root, 'documents', 'Show');
-  return say(SHOWS[name].request);
+  await bench.create('Show');
+  return say(SHOWS[name].request, { watch });
 }
 /** Sends a message, says yes to what is asked, and @returns how the answer ended. */
-async function say(words, { stopWhen } = {}) {
+async function say(words, { stopWhen, watch } = {}) {
   let through = false;
   const sent = bench.send(words);
   void sent.catch(() => {}).finally(() => { through = true; });
   while (!through) {
-    for (const id of (await bench.view()).waiting) bench.answer(id, 'allow');
+    const view = await bench.view();
+    watch?.(view);
+    for (const id of view.waiting) bench.answer(id, 'allow');
     if (stopWhen?.()) await bench.stop();
     await new Promise((resolve) => { setTimeout(resolve, 20); });
   }
@@ -125,4 +130,106 @@ test('its other faults are the ones that they are called', async () => {
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     fs.mkdirSync(root);
   }
+});
+
+/** The names in the order in which the rows need them first. */
+const inOrder = ({ rundown }) => [...new Set(rundown.cues.map(({ graphic }) => graphic).filter(Boolean))];
+const tilesOf = ({ show }) => show.tiles.map(({ title, state }) => `${title}: ${state}`);
+
+test('while the agent works every graphic has its place in the order of the show, and it is counted', async () => {
+  const titles = inOrder(SHOWS.hockey);
+  const counts = new Set();
+  const last = await ask('hockey', '', { pause: 300, watch: ({ show, state, graphics }) => {
+    if (state === 'idle' || !show.count) return;
+    assert.deepEqual(show.tiles.map(({ title }) => title), titles);
+    assert.equal(show.count.all, titles.length);
+    assert.equal(show.count.made, graphics.length);
+    assert.equal(show.rest, undefined);
+    counts.add(show.count.made);
+  } });
+  assert.ok(counts.size > 2, [...counts].join());
+  const { show, graphics } = await bench.view();
+  assert.deepEqual([graphics.map(({ title }) => title), show.rest, last.missing, cameOf(last)], [titles, undefined, undefined, 'done']);
+  assert.match(last.rows.join('\n'), /^Added to the running order: /);
+});
+
+test('a show that is not finished says so, names what is missing and offers the rest, also after a restart', async () => {
+  const { graphics } = SHOWS.election;
+  const made = graphics.slice(0, graphics.length / 2).map((one) => one.name);
+  const left = inOrder(SHOWS.election).filter((title) => !made.includes(title));
+  const last = await ask('election', 'stops');
+  assert.deepEqual([last.missing, cameOf(last)], [left, 'unfinished']);
+  const id = bench.project.id;
+  await bench.close();
+  assert.equal((await bench.view()).projects[0].work, null);
+  await bench.open(id);
+  const { show } = await bench.view();
+  assert.deepEqual(show.tiles.filter(({ state }) => state === 'planned').map(({ title }) => title), left);
+  // Another message is judged by what it did itself, and the empty places stay.
+  const other = await say('Hello');
+  assert.deepEqual([other.missing, cameOf(other), (await bench.view()).show.rest], [undefined, 'done', show.rest]);
+  const rest = await say(show.rest);
+  assert.deepEqual([rest.missing, cameOf(rest), (await bench.view()).show.rest], [undefined, 'done', undefined]);
+  // One message is one step: the graphics that it made, and nothing else.
+  await bench.undo();
+  assert.deepEqual((await bench.view()).show.rest, show.rest);
+});
+
+test('a used-up plan leaves the empty places and the offer', async () => {
+  const last = await ask('election', 'limit');
+  assert.deepEqual([last.end, last.missing.length, Boolean((await bench.view()).show.rest)], ['failed', 3, true]);
+});
+
+test('a starting template that nobody touched is not made yet, until an agent looks at it or a person changes it', async () => {
+  const { name, folder } = SHOWS.election.graphics.at(-1);
+  const bare = async () => (await bench.view()).show.tiles.filter(({ state }) => state === 'bare').map(({ title }) => title);
+  const last = await ask('election', 'bare');
+  assert.deepEqual([last.missing, cameOf(last), await bare()], [[name], 'unfinished', [name]]);
+  assert.ok((await bench.view()).graphics.some((one) => one.name === folder), 'it can be opened');
+  await say((await bench.view()).show.rest, { watch: ({ state, graphics, show }) => { if (state === 'working' && show.count.made < show.count.all) assert.equal(graphics.some((one) => one.name === folder), false); } });
+  assert.deepEqual(await bare(), []);
+  await bench.end();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  fs.mkdirSync(root);
+
+  await ask('election', 'bare');
+  const { id } = bench.project;
+  await bench.close();
+  await bench.open(id);
+  assert.deepEqual(await bare(), [name]);
+  await bench.setText({ graphic: folder, selector: '#f0', text: 'B' });
+  await bench.settled();
+  assert.deepEqual([await bare(), (await bench.view()).show.rest], [[], undefined]);
+});
+
+test('a running order that is gone or cut off is told, and the graphics stay', async () => {
+  for (const [way, lost] of [['deletes', 'deleted'], ['torn', 'unreadable'], ['no-order', undefined]]) {
+    const last = await ask('election', way);
+    const { graphics, show } = await bench.view();
+    assert.deepEqual([last.lost, last.missing, show.count, show.tiles.every(({ state }) => state === 'made'), graphics.length], [lost, undefined, undefined, true, SHOWS.election.graphics.length], way);
+    assert.equal(cameOf(last), lost ? 'unfinished' : 'done');
+    await bench.end();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+    fs.mkdirSync(root);
+  }
+});
+
+test('a graphic with another name than its rows stands after them, and its place stays empty', async () => {
+  const last = await ask('election', 'other-name');
+  const { name } = SHOWS.election.graphics.at(-1);
+  assert.deepEqual(last.missing, [`${name} 2`]);
+  assert.equal(tilesOf(await bench.view()).at(-1), `${name}: made`);
+});
+
+test('two graphics with one name are marked, and one step of undo takes back a graphic and its row', async () => {
+  await ask('hockey');
+  const [first, second] = SHOWS.hockey.graphics;
+  const before = labels();
+  await say(SHOWS.hockey.second.request);
+  assert.notDeepEqual(labels(), before);
+  await bench.undo();
+  assert.deepEqual(labels(), before);
+  await bench.renameGraphic(first.folder, second.name);
+  await bench.settled();
+  assert.deepEqual((await bench.view()).show.twice, [second.name]);
 });

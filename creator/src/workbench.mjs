@@ -12,7 +12,7 @@ import { writeWhole } from './history.mjs';
 import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { Projects } from './projects.mjs';
-import { besides, follow, renamed, replaced, RUNDOWN } from './show.mjs';
+import { besides, count as made, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, RUNDOWN, strip } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
 import { nameOf, tune, tuned } from './tune.mjs';
@@ -97,6 +97,7 @@ export class Workbench {
     const models = this.#models[this.#agent];
     // Another project can still work as it was begun.
     const auto = open && talk.state !== 'idle' ? talk.auto : this.#autoOf(open);
+    const show = open && await this.#showOf(open, idle);
     return {
       notice: open ? open.notice : this.#notice,
       auto,
@@ -126,7 +127,8 @@ export class Workbench {
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
       // The graphics of a project that is being opened come one after the other.
       opening: Boolean(this.#open && !this.#open.begun),
-      graphics: this.#withVersions().filter(({ name }) => !talk?.isBare(name)),
+      graphics: show?.graphics ?? [],
+      show: show?.about ?? null,
       checks: idle ? await this.#checksOf(open).catch(() => ({})) : {},
       // Half written by an agent is no fault yet.
       cannot: idle ? stage.failed : [],
@@ -138,13 +140,31 @@ export class Workbench {
     };
   }
 
+  /** The graphics that are shown, in the order of the show, and how far the show is. */
+  async #showOf({ project, talk }, idle) {
+    const rundown = await readRundown(project.folder).catch(() => null);
+    // While an agent works, what it only began is an empty place. Without a running order an older one stays.
+    const hidden = idle ? [] : rundown ? [...talk.begun, ...talk.bare] : talk.begun;
+    const graphics = this.#withVersions().filter(({ name }) => !hidden.includes(name));
+    const tiles = strip(rundown, graphics, talk.bare);
+    const left = missing(tiles);
+    return {
+      graphics: tiles.filter(({ name }) => name).map(({ name }) => graphics.find((one) => one.name === name)),
+      about: {
+        tiles,
+        ...(rundown && { count: made(tiles), twice: doubles(graphics.map(({ title, version }) => ({ title, set: version?.all[0] }))) }),
+        ...(idle && left.length && { rest: makeTheRest(left) }),
+      },
+    };
+  }
+
   #withVersions() {
     const sets = versionsOf(this.graphics.map(({ name }) => name));
     return this.graphics.map((one) => (sets.has(one.name) ? { ...one, version: sets.get(one.name) } : one));
   }
 
   /** Where agents work, or did since the person was there last. `work`: 'working', 'waiting' for an
-   *  answer, 'done', 'fault' or 'unchecked' by its check, or 'failed'. */
+   *  answer, 'done', 'fault' or 'unchecked' by its check, 'unfinished' when some of the show is missing, or 'failed'. */
   #runs() {
     const alive = [...this.#alive.values()].map((open) => {
       const { project: { id, name, later = [] }, talk } = open;
@@ -424,6 +444,9 @@ export class Workbench {
       pays: ({ id }) => this.#pays(id),
       choose: async ({ id }, pays) => { if (this.#signing?.id === id) this.#signing = null; if (pays !== 'account') this.#knowSignedIn(id, 'key'); await this.#choose({ pays: { ...this.#choices.pays, [id]: pays } }); },
       validate: (folder) => this.validate(folder),
+      look: () => this.#follow(open),
+      bare: project[REMEMBERED.bare],
+      keepBare: (names) => this.rememberFor(id, { [REMEMBERED.bare]: names }),
       titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
       shrink: this.shrink,
       sessions: project.sessions,
@@ -849,6 +872,7 @@ export class Workbench {
       } finally { await this.#follow(open); }
       // Its check was told of a folder that is gone, so it gets one of its own.
       for (const name of all) open.owed.delete(name);
+      await open.talk.touched(all);
       open.owed.add(kept);
       await this.#keepOwed(open);
       this.#planCheck(open);
@@ -892,6 +916,7 @@ export class Workbench {
       const { result: graphics, step } = await open.history.turn({ label, by: 'person' }, () => work(open));
       await this.#follow(open);
       if (step) for (const name of graphics) open.why.delete(name);
+      if (step) await open.talk.touched(graphics);
       if (step && graphics.some((name) => !open.owed.has(name))) {
         for (const name of graphics) open.owed.add(name);
         await this.#keepOwed(open);

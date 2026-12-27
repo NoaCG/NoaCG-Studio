@@ -144,7 +144,7 @@ export function count(tiles) {
 }
 
 /** The message that asks an agent for them. */
-export const makeTheRest = (titles) => `Make the rest: ${list(titles.map(seen))}. The running order names ${titles.length > 1 ? 'them' : 'it'}, and ${titles.length > 1 ? 'they are' : 'it is'} not made yet.`;
+export const makeTheRest = (titles) => `Make the rest: ${list(titles.map(seen))}. ${titles.length > 1 ? 'They are' : 'It is'} not made yet.`;
 
 /** The titles that several graphics have. Versions that wait for a choice share theirs on purpose.
  *  @param {{ title: string, set?: string }[]} graphics `set`: what the versions of one graphic have in common */

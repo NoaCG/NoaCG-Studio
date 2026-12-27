@@ -18,6 +18,7 @@ const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
 let view = null;
 let shown = null; // the graphic on the picture, or the one whose fields are shown
 let seen = null; // the graphics that were there last time
+let stays = null; // the message during which the person chose what is on the picture
 let brought; // the last message whose changed graphic came to the front
 let together = false; // all graphics are on the picture
 let selected = null; // { graphic, selector, text, box }
@@ -166,7 +167,9 @@ const LOOKED = [
 const undone = (entry) => entry.kept >= view.steps[0] && !view.steps.includes(entry.kept);
 
 /** It ended with a question before it had changed anything. */
-const asksOnly = ({ asks, changed = [], gone = [] }) => Boolean(asks && !changed.length && !gone.length);
+const asksOnly = ({ asks, changed = [], gone = [], rows = [] }) => Boolean(asks && !changed.length && !gone.length && !rows.length);
+/** The newest answer, while nothing was asked after it. */
+const newest = (entry) => entry === view.entries.findLast(({ type }) => ['done', 'person'].includes(type));
 
 /** The message that an answer belongs to: what was stopped early can have no graphic to name yet. */
 function what(entry) {
@@ -176,7 +179,7 @@ function what(entry) {
 
 function done(entry, open, last) {
   const name = agentName(entry.agent);
-  const { changed = [], untouched = [], gone = [], checks = [], titles } = entry;
+  const { changed = [], untouched = [], gone = [], checks = [], rows = [], missing = [], lost, titles } = entry;
   const named = (names) => listOf(names.map((one) => titleOf(one, titles)));
   // One that could not run then can have run since, while no other message changed the graphic.
   const now = ({ graphic, away }) => (away && !view.entries.slice(view.entries.indexOf(entry) + 1).some((one) => one.changed?.includes(graphic)) && ['passed', 'fault'].find((how) => how === view.checks[graphic])) || null;
@@ -187,16 +190,19 @@ function done(entry, open, last) {
   const lines = [];
   // Not while the check still runs, and an answer without a change needs it only until the next one.
   if (asksOnly(entry)) { if (last && view.state === 'idle') lines.push(did(NOTE, `${name} waits for your answer`, 'ask')); }
-  else if (entry.end === 'end_turn' && (last ? view.state === 'idle' : changed.length)) {
-    const [mark, text, kind] = bad.length ? [WARN, 'Needs attention', true] : away ? [WARN, notRun(away.away), 'ask'] : [CHECK, 'Done', 'good'];
+  else if (entry.end === 'end_turn' && (last ? view.state === 'idle' : changed.length + rows.length || lost)) {
+    const [mark, text, kind] = bad.length ? [WARN, 'Needs attention', true] : missing.length || lost ? [WARN, 'Not finished', true] : away ? [WARN, notRun(away.away), 'ask'] : [CHECK, 'Done', 'good'];
     lines.push(did(mark, entry.asks && last ? `${text}. ${name} also has a question for you` : text, kind));
-    told = !bad.length;
+    told = !bad.length && !missing.length && !lost;
   }
   // What failed is told just above.
   if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
   if (undone(entry)) return make('div', { class: 'done' }, lines, did(UNDO, `Undone: ${changed.length || gone.length ? named([...changed, ...gone]) : what(entry)}`));
   if (changed.length) lines.push(did(PEN, `Changed ${named(changed)}.${untouched.length ? ` Untouched: ${named(untouched)}.` : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${named(gone)}.`));
+  for (const row of rows) lines.push(did(PEN, row));
+  if (lost) lines.push(did(WARN, lost === 'deleted' ? 'The running order was deleted.' : 'The running order cannot be read.', true));
+  if (missing.length) lines.push(did(WARN, `Not made yet: ${listOf(missing)}.`, true));
   // One line for all when they fare alike, and else one for each kind.
   const looks = changed.map((name) => [name, entry.looks ? entry.looks[name] ?? 'never' : entry.looked]);
   // And those of the message before, looked at in this one.
@@ -208,7 +214,10 @@ function done(entry, open, last) {
   for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), check.output && more(check.output));
   if (away && !told) lines.push(did(WARN, notRun(away.away)));
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
-  if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
+  const rest = newest(entry) && view.state === 'idle' && view.show?.rest;
+  // One that cannot be shown may be one of those that seem to be missing, so its repair comes first.
+  if (rest) lines.push(make('div', { class: 'row' }, view.cannot.length > 0 && make('button', { class: 'first', onclick: () => act('send', view.cannot.map(({ name }) => repair(name)).join('\n')) }, 'Repair'), make('button', { class: view.cannot.length ? '' : 'first', onclick: () => act('send', rest) }, 'Make the rest')));
+  else if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
 }
 const more = (text) => make('details', {}, make('summary', {}, 'Details'), make('pre', {}, text));
@@ -299,15 +308,20 @@ const DRAW = {
 const GO_ON = 'Go on in the window that opened';
 const WORKING = { starting: 'Starting', working: 'Working', checking: 'Checking the graphics' };
 
+/** Whether a graphic is only the start that its agent left. */
+const begun = (graphic) => view.show?.tiles.some(({ name, state }) => name === graphic && state === 'bare');
+
 /** How it stands with the last message, for the picture: a first version must not look like the result. */
 function standing() {
   const { state, entries, graphics } = view;
   const last = entries.findLast(({ type }) => type === 'done' || type === 'trouble' || type === 'person');
   const name = agentName((state === 'idle' ? last : null)?.agent ?? view.agent);
   if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer in the chat`];
-  if (WORKING[state]) return ['now', graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here`];
+  const { made, all } = view.show?.count ?? {};
+  if (WORKING[state]) return ['now', made < all ? `${made} of ${all} graphics made. ${name} is still working` : graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here`];
   if (last?.type === 'done' && asksOnly(last)) return ['ask', `${name} waits for your answer in the chat`];
   if (!graphics.length) return [];
+  if (!together && begun(shown)) return ['bad', 'Not finished'];
   // A finished message is done only when the files as they are now passed the check.
   const those = (together ? layers().map((one) => one.name) : [shown]).map((one) => view.checks[one]);
   const waits = those.find((how) => NOT_RUN[how]);
@@ -357,7 +371,7 @@ setInterval(() => { if (view) drawState(); }, 10_000);
 for (const change of ['online', 'offline']) addEventListener(change, () => { if (view) drawState(); });
 
 /** What an agent does in a project that is not on the screen. */
-const WORK = { working: ['now', 'Working'], waiting: ['ask', 'Waits for your answer'], done: ['good', 'Done'], fault: ['bad', 'Needs attention'], unchecked: ['ask', 'Not checked yet'], failed: ['bad', 'Not finished'] };
+const WORK = { working: ['now', 'Working'], waiting: ['ask', 'Waits for your answer'], done: ['good', 'Done'], fault: ['bad', 'Needs attention'], unchecked: ['ask', 'Not checked yet'], unfinished: ['bad', 'Not finished'], failed: ['bad', 'Not finished'] };
 const workOf = (work) => make('span', { class: `work ${WORK[work][0]}` }, WORK[work][1]);
 
 const drawn = new Map();
@@ -373,7 +387,7 @@ function drawTalk() {
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.checks?.some(({ away }) => away) && view.checks, ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.show?.rest, view.cannot], entry.checks?.some(({ away }) => away) && view.checks, ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
@@ -438,24 +452,31 @@ function tile(title, src, pressed, onclick) {
   return button;
 }
 
+const repair = (name) => `The graphic “${name}” cannot be shown. Repair it.`;
+/** A place in the show whose graphic is not made yet. */
+const planned = ({ title }) => make('div', { class: 'planned', title: 'Not made yet' }, make('i'), make('span', {}, title));
 /** A graphic without a picture is still there. A click gets the words ready that ask for its repair. */
 const broken = ({ name, why }) => make('button', { class: 'broken', title: why, onclick: () => {
   const message = by('message');
-  message.value = [message.value, `The graphic “${name}” cannot be shown. Repair it.`].filter(Boolean).join('\n');
+  message.value = [message.value, repair(name)].filter(Boolean).join('\n');
   message.focus();
 } }, make('i', {}, icon(WARN), 'Cannot be shown'), make('span', {}, name));
+
+const lastMessage = () => view.entries.findLast(({ type }) => type === 'person')?.id ?? null;
 
 function drawPicture() {
   const { graphics, opening } = view;
   // One that was not there before comes to the front, but not while the project is still being opened.
   const names = graphics.map((one) => one.name);
   const added = !opening && seen?.length && names.find((name) => !seen.includes(name));
-  if (added && !together) { shown = added; select(null); }
+  // Until the person chose one while the agent works. Then it stays until the next message.
+  const held = stays !== null && stays === lastMessage();
+  if (added && !together && !held) { shown = added; select(null); }
   // So does one that a message changed, once, when the message is through.
   const through = view.entries.findLast((one) => one.type === 'done');
   if (!opening && view.state === 'idle' && (through?.id ?? null) !== brought) {
     const changed = (through?.changed ?? []).filter((name) => names.includes(name));
-    if (brought !== undefined && !added && !together && changed.length && !changed.includes(shown)) { shown = changed[0]; select(null); }
+    if (brought !== undefined && !added && !together && !held && changed.length && !changed.includes(shown)) { shown = changed[0]; select(null); }
     brought = through?.id ?? null;
   }
   if (!opening) seen = names;
@@ -467,11 +488,19 @@ function drawPicture() {
   by('empty').hidden = Boolean(graphic);
   by('empty').querySelector('p').textContent = view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready. That can take a few minutes.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
-  const { cannot } = view;
-  by('strip').hidden = !graphic && !cannot.length;
-  if (fresh('strip', !together && shown, together, graphics, cannot, view.state)) {
-    const pictured = (one) => tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; select(null); draw(); });
-    by('strip').replaceChildren(...(graphics.length + cannot.length < 2 ? [] : graphics.flatMap((one) => {
+  const { cannot, show } = view;
+  const places = show?.tiles ?? [];
+  by('strip').hidden = !graphic && !cannot.length && !places.length;
+  if (fresh('strip', !together && shown, together, graphics, cannot, show, view.state)) {
+    const pictured = (one) => {
+      const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; if (view.state !== 'idle') stays = lastMessage(); select(null); draw(); });
+      const mark = begun(one.name) ? 'Not finished' : show?.twice?.includes(one.title) && 'Same name twice';
+      if (mark) button.append(make('small', {}, mark));
+      return button;
+    };
+    by('strip').replaceChildren(...(places.length + cannot.length < 2 ? [] : places.flatMap((place) => {
+      const one = graphics.find(({ name }) => name === place.name);
+      if (!one) return [planned(place)];
       if (!one.version) return [pictured(one)];
       // The versions of one design stand together, in the place of the first.
       const set = one.version.all.map((name) => graphics.find((other) => other.name === name)).filter(Boolean);
