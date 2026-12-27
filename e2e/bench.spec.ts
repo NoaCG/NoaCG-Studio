@@ -634,9 +634,9 @@ test.describe('runtime bench detection fixtures', () => {
   test('a graphic that stops the clock itself does not use up the time for its presses (#4640)', async ({ page }) => {
     await toApp(page);
     // Its first press stops halfway. The later one, with the long name, runs into the line beside it
-    // for 4 s and goes back.
+    // after 3 s, stands there for 2 s and goes back.
     const next = "window.n = (window.n || 0) + 1; if (window.n === 1) { gsap.to('#c', { x: 50, duration: 6 }); gsap.globalTimeline.pause(); }"
-      + " else { gsap.globalTimeline.resume(); gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 0.2 }, 4.2); }";
+      + " else { gsap.globalTimeline.resume(); gsap.timeline().to('#a', { y: 200, duration: 0.2 }, 3).to('#a', { y: 0, duration: 0.2 }, 5.2); }";
     const res = await judged(page, { next, fields: name, body: line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>')
       + line('b', 'left:380px;top:300px', 'Second line of text') + line('c', 'left:200px;top:700px', 'Third line of text') });
     expect(rules(res.errors)).toEqual(['bench-stress']);
