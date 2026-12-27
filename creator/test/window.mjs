@@ -29,6 +29,38 @@ async function graphic(name, label, ...more) {
   }
   return folder;
 }
+/** A table whose graphic says that three points a win decide, as an agent writes it. */
+async function rankedTable() {
+  const folder = path.join(root, 'ready', 'table');
+  const made = await noacg(['scaffold', '--fields', 'Table (Team | Won | Points):lines=Ash | 2 | 6', '--name', 'Table', '--out', folder]);
+  assert.ok(made.ok, made.output);
+  const page = path.join(folder, 'table.html');
+  const rule = { by: [{ column: 'Points', top: 'high' }], count: { Points: { Won: 3 } } };
+  const text = fs.readFileSync(page, 'utf8');
+  fs.writeFileSync(page, text.replace('id="f1"', `id="f1" data-order='${JSON.stringify(rule)}'`).replace('Ash | 2 | 6"', 'Ash | 2 | 6\\nElm | 1 | 3"'));
+  const checked = await noacg(['validate', folder]);
+  assert.ok(checked.ok && !checked.output.includes('list-order'), checked.output);
+}
+/** In Controls a win is typed, and the ranking orders itself: in the boxes, and on the picture with Update. */
+async function ranking() {
+  await window.click('#strip button:has-text("Table")');
+  const controls = window.frameLocator('#fields iframe');
+  const box = (row, column) => controls.locator('.flist tbody tr').nth(row).locator('input, textarea').nth(column);
+  const itself = controls.locator('.flist-order input');
+  await until(() => itself.isChecked(), true);
+  await until(() => box(1, 0).inputValue(), 'Elm');
+  await box(1, 1).fill('4');
+  await box(1, 1).press('Tab');
+  await until(() => box(1, 2).inputValue(), '12', 5);
+  await see('6c a ranking, typed');
+  await controls.locator('button:has-text("Play")').first().click();
+  await until(shown('#f1'), 'Elm | 4 | 12 Ash | 2 | 6');
+  await box(1, 1).fill('5');
+  await controls.locator('button:has-text("Update")').first().click();
+  await until(shown('#f1'), 'Ash | 5 | 15 Elm | 4 | 12');
+  assert.deepEqual([await box(0, 0).inputValue(), await itself.isChecked()], ['Ash', true]);
+  await see('6d a ranking on air');
+}
 
 let app; let window; let step = 'start';
 async function open(more = {}) {
@@ -498,7 +530,7 @@ async function own() {
 
 try {
   if (pictures) fs.mkdirSync(pictures, { recursive: true });
-  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter'), graphic('upright', 'Reporter upright', '--resolution', '1080x1920')]);
+  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter'), graphic('upright', 'Reporter upright', '--resolution', '1080x1920'), rankedTable()]);
   const part = (...name) => fs.readFileSync(path.join(reporter, ...name), 'utf8');
   const id = '0008065d-8af7-42e6-a51c-0da2ff6ffb4e';
   fs.mkdirSync(path.join(root, 'old', id), { recursive: true });
@@ -1029,6 +1061,7 @@ try {
   await until(mode, 'auto');
   const strange = path.join(root, 'From a friend');
   fs.cpSync(path.join(root, 'documents', ours, 'reporter'), path.join(strange, 'reporter'), { recursive: true });
+  fs.cpSync(path.join(root, 'ready', 'table'), path.join(strange, 'table'), { recursive: true });
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, strange);
   const visit = async (name) => { await home(); await window.click(`#list li button:has-text("${name}")`); await until(async () => (await view()).project?.name, name); };
   await home();
@@ -1036,6 +1069,7 @@ try {
   await until(async () => (await view()).project?.name, 'From a friend');
   await until(mode, 'ask');
   await see('6b a folder from elsewhere');
+  await ranking();
   await visit(ours);
   await until(mode, 'auto');
   await window.click('#ask');
