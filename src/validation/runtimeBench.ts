@@ -148,11 +148,13 @@ const OFF_AIR_BUDGET_MS = 2_000;
 export const MAX_BENCH_ARROWS = 24;
 /** How long a finding on the long values may take to fit itself away. */
 const LATE_FIT_MS = 600;
-/** How long the bench waits, in real time, for the motion one press started: 8 s of animation. */
+/** How long the bench follows the motion one press started: 8 s of animation, at the bench's speed. */
 const PRESS_MOTION_MS = 400;
-/** What all presses of one run may wait together, so a graphic with many slow arrows still
- *  finishes inside DEFAULT_TIMEOUT_MS. After it, a press is measured where it then stands. */
+/** What all presses of one run may take together, so a graphic with many slow arrows still
+ *  finishes inside DEFAULT_TIMEOUT_MS: of the animation, and by the clock on the wall, which the
+ *  reading adds to. After it, a press is measured where it then stands. */
 const ALL_MOTION_MS = 3_000;
+const ALL_MOTION_WALL_MS = 9_000;
 /** How often a frame is read while a press still moves. */
 const MOTION_READ_MS = 40;
 /** One frame of the page. */
@@ -1480,6 +1482,7 @@ export async function benchTemplateRuntime(
     const firstTake = visibleLeaves(win, moving, canvasRect);
 
     let motionLeft = ALL_MOTION_MS;
+    let wallLeft = ALL_MOTION_WALL_MS;
     /** The visible leaves that stand still now: two looks, one step of the animation apart. A leaf
      *  that nobody sees is left out: cut off whole by a mask, or behind a solid panel. */
     const stillLeaves = async (): Promise<Element[]> => {
@@ -1523,7 +1526,8 @@ export async function benchTemplateRuntime(
         const now = () => (clock.time() * 1000) / speed;
         const started = motionEndsIn(g) > 0 ? now() : 0;
         const most = Math.min(PRESS_MOTION_MS, motionLeft);
-        while (motionEndsIn(g) > 0 && now() - started < most) {
+        const since = Date.now();
+        while (motionEndsIn(g) > 0 && now() - started < most && Date.now() - since < wallLeft) {
           const read = now();
           if (check) {
             for (const { errors: bad, warnings: poor } of check(await stillLeaves())) {
@@ -1534,6 +1538,7 @@ export async function benchTemplateRuntime(
           await waitFor(() => now() - read >= MOTION_READ_MS || motionEndsIn(g) <= 0, PRESS_MOTION_MS, 5);
         }
         if (started) motionLeft -= now() - started;
+        wallLeft -= Date.now() - since;
         return [...stood.values()];
       } finally {
         g.gsap?.ticker?.lagSmoothing(500, 33);
