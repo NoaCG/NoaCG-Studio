@@ -1,0 +1,224 @@
+// guards: src/control/takesOut.ts
+//
+// ALL OUT AND THE SERVER TAKES STILL OUT (issue #4694), against a pretend Bridge that runs one slot's
+// commands in the order they came, as the real one does (cli/src/playout/slots.ts `serial`). The page's
+// half of the wiring is e2e/playout-folders.spec.ts and e2e/playout-cues.spec.ts; the vMix cut is
+// scripts/server-verbs.test.mjs.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
+
+const { cutTakes, stoppedOutcome, takesOut, UNCERTAIN_TAKE_MS } = await import('../src/control/takesOut.ts');
+const { runAndRecord } = await import('../src/control/serverVerbs.ts');
+const { throughPlaces } = await import('../src/control/serverPlayout.ts');
+const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
+const { PRESS_DRAW_MS } = await import('../src/control/panelFeedback.ts');
+
+const SETTINGS = { channel: 2 };
+const at = (layer) => ({ adapter: 'casparcg', channel: 2, layer });
+const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+
+function timers() {
+  const set = [];
+  return {
+    after: (ms, fn) => { const t = { ms, fn, live: true }; set.push(t); return () => { t.live = false; }; },
+    run: (ms) => { for (const t of set.filter((x) => x.live && x.ms === ms)) { t.live = false; t.fn(); } },
+  };
+}
+
+/** Two clips on layer 10 and one on 11, taken as the page takes them (ProductionPage `sendServerVerb`). */
+function rig() {
+  const items = [['one', 10], ['two', 10], ['three', 11]].map(([id, layer]) => ({ id, adapter: 'casparcg', kind: 'media', name: id.toUpperCase(), layer, mediaKind: 'movie', frames: 250, fps: 25 }));
+  const cues = items.map((item) => ({ id: `c-${item.id}`, sourceId: item.id, source: 'playout', label: item.name, values: {} }));
+  const clock = timers();
+  const store = createServerPlayoutStore();
+  const takes = takesOut(clock.after);
+  const sent = [];
+  /** What plays on each layer, whatever the page believes. */
+  const plays = {};
+  const holds = {};
+  const answers = {};
+  const turns = {};
+  let generation = 0;
+  const bridge = (action) => {
+    const { layer } = action.slot;
+    const name = action.item?.name ?? '';
+    sent.push(`${action.verb} ${layer}${name && ` ${name}`}`);
+    const run = (turns[layer] ?? Promise.resolve()).then(async () => {
+      const mine = (generation += 1);
+      await holds[name || action.verb]?.promise;
+      const answer = answers[name || action.verb];
+      if (answer) return answer;
+      if (action.verb === 'take') plays[layer] = name;
+      else delete plays[layer];
+      return { state: 'ok', detail: 'ok', generation: mine, session: 's', ...(action.verb === 'take' ? { instance: `s.${mine}` } : {}) };
+    });
+    turns[layer] = run.then(() => undefined);
+    return run;
+  };
+  const rundown = {
+    cues, items, folders: [], members: new Map(), places: throughPlaces(cues, items, []), itemOf: (c) => items.find((i) => i.id === c.sourceId) ?? null,
+    slots: { itemSlot: (_, item) => at(item.layer), folderSlot: () => at(10) },
+  };
+  const io = (taking, health) => ({
+    act: async (settings, action) => {
+      await health;
+      const starts = action.verb === 'take';
+      const may = !taking || (starts ? takes.mayLeave(taking, action.slot, settings) : !taking.stopped);
+      const result = may ? await bridge(action) : null;
+      if (taking && starts) takes.answered(taking, result);
+      return result ?? { state: 'config', detail: 'cancelled' };
+    },
+    loadSettings: () => SETTINGS, now: () => 1, wake: () => {}, flush: async () => {}, cueView: () => ({ values: {} }),
+  });
+  const press = async (id, verb = 'take', health = undefined) => {
+    const item = items.find((i) => i.id === id);
+    const cue = cues.find((c) => c.sourceId === id);
+    const taking = verb === 'take' ? takes.begin(cue, item) : null;
+    let passed = false;
+    const outcome = await runAndRecord(store, io(taking, health), { cue, item, verb, label: item.name, blocked: null, readable: false, rundown }, (accepted) => {
+      passed = !!taking?.again && accepted.length > 0;
+      return passed ? 'All out was pressed after it.' : undefined;
+    });
+    for (const done of outcome.accepted) takes.replaced(done.slot);
+    if (taking) takes.end(taking, outcome);
+    return (taking && stoppedOutcome(taking, outcome, item.name, passed)) ?? outcome;
+  };
+  const allOut = () => cutTakes(store, takes.stop(), { cut: (slot) => bridge({ verb: 'clear', slot }), cleared: takes.replaced, wake: () => {} });
+  const up = () => Object.fromEntries(Object.entries(store.ownership.get().onAir).map(([id, live]) => [id, live.slot.layer]));
+  return { items, clock, store, takes, sent, plays, holds, answers, press, allOut, up, hold: (name) => (holds[name] = Promise.withResolvers()) };
+}
+
+test('a Take still out at All out is cut in the press itself, on its own layer, and is off once both are answered', async () => {
+  const r = rig();
+  const held = r.hold('ONE');
+  assert.equal(r.takes.part.get(), false);
+  const take = r.press('one');
+  assert.equal(r.takes.part.get(), true, 'All out has something to stop from the press on');
+  await settle();
+  const cut = r.allOut();
+  assert.deepEqual(r.sent, ['take 10 ONE', 'clear 10'], 'nothing is awaited before the cut goes');
+  assert.deepEqual([...cut.slots], ['2-10']);
+  held.resolve();
+  const outcome = await take;
+  assert.deepEqual([outcome.ok, outcome.note], [false, 'ONE: All out was pressed after it.']);
+  assert.deepEqual(await cut.failed, []);
+  assert.deepEqual([r.plays, r.up()], [{}, {}]);
+  r.clock.run(PRESS_DRAW_MS);
+  assert.equal(r.takes.part.get(), false);
+  // Nothing is left to cut: the next All out sends nothing for it.
+  r.allOut();
+  assert.equal(r.sent.length, 2);
+});
+
+test('a Take pressed after All out stays: another cue on the layer, and the same cue there or moved to another', async () => {
+  for (const [next, layer] of [['two', 10], ['one', 10], ['one', 12]]) {
+    const r = rig();
+    const held = r.hold('ONE');
+    const first = r.press('one');
+    await settle();
+    const cut = r.allOut();
+    r.items[0].layer = layer;
+    delete r.holds.ONE;
+    const second = r.press(next);
+    await settle();
+    held.resolve();
+    assert.deepEqual([(await first).ok, (await second).ok, await cut.failed], [false, true, []]);
+    await settle();
+    assert.deepEqual([r.plays, r.up()], [{ [layer]: next.toUpperCase() }, { [next]: layer }], `${next} on ${layer}`);
+  }
+});
+
+test('a Take that has not left the page is never sent, and a moved Re-take stops after its Out', async () => {
+  const r = rig();
+  const health = Promise.withResolvers();
+  const asking = r.press('one', 'take', health.promise);
+  await settle();
+  const cut = r.allOut();
+  health.resolve();
+  assert.deepEqual([(await asking).note, r.sent, [...cut.slots]], ['ONE was not sent: All out was pressed after it.', [], []]);
+
+  await r.press('one');
+  r.clock.run(PRESS_DRAW_MS);
+  r.items[0].layer = 12;
+  const out = r.hold('ONE');
+  const moving = r.press('one');
+  await settle();
+  r.allOut();
+  out.resolve();
+  assert.equal((await moving).note, 'ONE was not sent: All out was pressed after it.');
+  assert.deepEqual([r.sent, r.plays, r.up()], [['take 10 ONE', 'out 10 ONE'], {}, {}]);
+});
+
+test('each layer gets one cut however many Takes went there, and one slow layer holds up no other', async () => {
+  const r = rig();
+  const held = r.hold('ONE');
+  const slow = [r.press('one'), r.press('two')];
+  const quick = r.press('three');
+  assert.equal((await quick).ok, true);
+  await settle();
+  const cut = r.allOut();
+  await settle();
+  assert.deepEqual(r.sent.slice(3).sort(), ['clear 10', 'clear 11']);
+  assert.deepEqual(r.plays, {}, 'the quick layer is off while the slow one still opens its clip');
+  assert.deepEqual([cut.of({ id: 'c-three' }), cut.of({ id: 'c-one' })], ['cut', undefined], 'the one up gets no second cut');
+  held.resolve();
+  await Promise.all(slow);
+  assert.deepEqual([await cut.failed, r.plays, r.up()], [[], {}, {}]);
+});
+
+test('what was up on the layer goes with the Take, also when the Take is refused', async () => {
+  for (const refused of [false, true]) {
+    const r = rig();
+    await r.press('one');
+    r.clock.run(PRESS_DRAW_MS);
+    if (refused) r.answers.TWO = { state: 'server', detail: 'no such file' };
+    const held = r.hold('TWO');
+    const take = r.press('two');
+    await settle();
+    const cut = r.allOut();
+    assert.equal(cut.of({ id: 'c-one' }), 'cut');
+    held.resolve();
+    assert.equal(/All out/.test((await take).note), !refused, 'a refusal is said as itself');
+    assert.deepEqual([await cut.failed, r.plays, r.up()], [[], {}, {}]);
+  }
+});
+
+test('a Take not confirmed is cut for 30 seconds, or until this page\'s next accepted Take or Out there; a refused one never', async () => {
+  const lost = { state: 'server', detail: 'no answer', uncertain: true };
+  const cuts = async (then, answer = lost) => {
+    const r = rig();
+    r.answers.ONE = answer;
+    await r.press('one');
+    r.clock.run(PRESS_DRAW_MS);
+    await then(r);
+    const before = r.sent.length;
+    r.allOut();
+    return r.sent.slice(before);
+  };
+  assert.deepEqual(await cuts(() => {}), ['clear 10']);
+  assert.deepEqual(await cuts((r) => r.clock.run(UNCERTAIN_TAKE_MS)), []);
+  assert.deepEqual(await cuts(async (r) => { await r.press('two'); r.clock.run(PRESS_DRAW_MS); }), []);
+  assert.deepEqual(await cuts(async (r) => { r.answers.TWO = { state: 'server', detail: 'refused' }; await r.press('two'); }), ['clear 10']);
+  assert.deepEqual(await cuts(async (r) => { await r.press('three'); r.clock.run(PRESS_DRAW_MS); }), ['clear 10'], 'another layer says nothing of it');
+  assert.deepEqual(await cuts(() => {}, { state: 'server', detail: 'no such file' }), []);
+});
+
+test('a cut that fails or is not confirmed is said, and what the page knows stands; a second All out tries again', async () => {
+  const r = rig();
+  const held = r.hold('ONE');
+  const take = r.press('one');
+  await settle();
+  r.answers.clear = { state: 'server', detail: 'The server said no.' };
+  const cut = r.allOut();
+  held.resolve();
+  await take;
+  assert.match((await cut.failed)[0], /^All out: the cut on 2-10 failed: .*The server said no\./);
+  assert.deepEqual([r.plays, r.up()], [{ 10: 'ONE' }, { one: 10 }], 'on air, and said so');
+  r.answers.clear = { state: 'server', detail: 'No answer in time.', uncertain: true };
+  assert.match((await r.allOut().failed)[0], /^All out: the cut on 2-10 was sent but not confirmed/);
+  delete r.answers.clear;
+  assert.deepEqual(await r.allOut().failed, []);
+  assert.deepEqual([r.plays, r.up()], [{}, {}]);
+});

@@ -28,6 +28,8 @@ export interface ServerTaking {
   has: (cueId: string) => boolean;
   /** Mark the cue from now until `take` settles and the page has drawn it. */
   mark: (cueId: string, take: Promise<unknown>) => void;
+  /** All out was pressed: a Take of the cue pressed now is a new one (issue #4694). */
+  release: (cueId: string) => void;
 }
 
 export function serverTaking(after: (ms: number, fn: () => void) => () => void = workerTimeout): ServerTaking {
@@ -43,6 +45,9 @@ export function serverTaking(after: (ms: number, fn: () => void) => () => void =
   return {
     part,
     has: (cueId) => part.get().has(cueId),
+    release: (cueId) => {
+      if (marks.delete(cueId)) set(cueId, false);
+    },
     mark: (cueId, take) => {
       const mark = {};
       marks.set(cueId, mark);

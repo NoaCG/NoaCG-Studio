@@ -2621,7 +2621,9 @@ test("Out on a folder uses each clip's own fade out; All out cuts, as it always 
   await page.getByTestId('verb-out-all').click();
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toHaveCount(0);
   await expect(cue(page, 'VT')).not.toContainText('ON AIR');
-  expect(outs()).toEqual(['10 0.5', '5 cut', '10 cut', '5 cut']);
+  // Pressed before the page had drawn the last clip up, All out cuts that one with a clear.
+  const offs = fake.actions.filter((a) => a.verb === 'out' || a.verb === 'clear').map((a) => `${a.slot.layer} ${a.fadeOut ?? 'cut'}`);
+  expect([...offs.slice(0, 2), ...offs.slice(2).sort()]).toEqual(['10 0.5', '5 cut', '10 cut', '5 cut']);
   await expect(page.getByTestId('verb-out-all')).toBeDisabled();
 });
 
@@ -2719,8 +2721,13 @@ test('All out while an All-together Take is still sending cuts what lands after 
   await page.getByTestId('verb-out-all').click();
   await expect(cue(page, 'VT')).not.toContainText('ON AIR');
   release();
-  await expect.poll(() => fake.actions.filter((a) => a.verb === 'out').map((a) => `${a.slot.layer} ${a.fadeOut ?? 'cut'}`)).toEqual(['10 cut', '5 cut']);
+  // The one up is cut, and the one still being taken had its own cut sent at the press.
+  const offs = () => fake.actions.filter((a) => a.verb !== 'take').map((a) => `${a.slot.layer} ${a.fadeOut ?? 'cut'}`).sort();
+  await expect.poll(offs).toEqual(['10 cut', '5 cut']);
+  expect(fake.actions.find((a) => a.verb !== 'take' && a.slot.layer === 5)?.verb).toBe('clear');
   await page.waitForTimeout(500);
+  expect(offs()).toEqual(['10 cut', '5 cut']);
+  await expect(cue(page, 'BED')).not.toContainText('ON AIR');
   await expect(cue(page, 'Strap').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
 });
 
@@ -2972,11 +2979,67 @@ test('All out stops a folder Take that has put nothing up yet', async ({ page })
   await expect(page.getByTestId('verb-out-all')).toBeEnabled();
   await page.getByTestId('verb-out-all').click();
   release();
-  await expect.poll(() => sent(fake)).toEqual(['take 2-10 VT', 'out 2-10']);
+  await expect.poll(() => sent(fake)).toEqual(['take 2-10 VT', 'clear 2-10']);
   await page.waitForTimeout(500);
-  expect(sent(fake)).toEqual(['take 2-10 VT', 'out 2-10']);
+  expect(sent(fake)).toEqual(['take 2-10 VT', 'clear 2-10']);
   await expect(cue(page, 'Strap').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
   await expect(cue(page, 'VT')).not.toContainText('ON AIR');
+});
+
+test('All out takes off a clip whose Take is still being answered, and a clip taken after it stays (#4694)', async ({ page }) => {
+  await seedSettings(page);
+  const fake = await fakeBridge(page);
+  await production(page, CLIPS, { folders: [{ labels: ['BRAVO', 'CHARLIE'], name: 'Run', mode: 'through' }] });
+  const { gate } = fake;
+  const allOut = page.getByTestId('verb-out-all');
+  /** Take what is selected, the server slow to open it: All out is there for it, and cuts at once. */
+  const takeAndAllOut = async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const before = fake.actions.length;
+    fake.gate = (a) => (a.verb === 'take' || a.verb === 'sequence' ? promise : undefined);
+    await expect(allOut).toBeDisabled();
+    await page.getByTestId('verb-take').click();
+    await expect.poll(() => fake.actions.length).toBe(before + 1);
+    await allOut.click();
+    await expect.poll(() => sent(fake).slice(before + 1)).toEqual(['clear 2-10']);
+    return () => { fake.gate = gate; resolve(); };
+  };
+
+  await cue(page, 'ALPHA').getByTestId('select-cue').click();
+  let answer = await takeAndAllOut();
+  answer();
+  await expect(page.getByTestId('production-note')).toContainText('All out was pressed after it');
+  await expect(allOut).toBeDisabled();
+  await expect(cue(page, 'ALPHA')).not.toContainText('ON AIR');
+  expect(fake.runs['2-10']).toBeUndefined();
+
+  // The same clip taken again before the first answer is a new Take, and stays.
+  answer = await takeAndAllOut();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => sent(fake).slice(2)).toEqual(['take 2-10 ALPHA', 'clear 2-10', 'take 2-10 ALPHA']);
+  answer();
+  await expect(cue(page, 'ALPHA')).toContainText('ON AIR');
+  await expect.poll(() => fake.runs['2-10']?.entries[0].file).toBe('ALPHA');
+  await allOut.click();
+  await expect(cue(page, 'ALPHA')).not.toContainText('ON AIR');
+
+  // A Play-through folder gets the one cut, and none of its own once it is answered.
+  await folder(page, 'Run').getByTestId('select-folder').click();
+  const upTo = fake.actions.length;
+  answer = await takeAndAllOut();
+  answer();
+  await expect(allOut).toBeDisabled();
+  await page.waitForTimeout(500);
+  expect(sent(fake).slice(upTo)).toEqual(['sequence 2-10 BRAVO,CHARLIE', 'clear 2-10']);
+  await expect(folder(page, 'Run').getByTestId('folder-air')).toHaveCount(0);
+
+  // The production is left before the answer: the cut has gone all the same.
+  await cue(page, 'ALPHA').getByTestId('select-cue').click();
+  answer = await takeAndAllOut();
+  await page.evaluate(() => { location.hash = '#/home'; });
+  await expect(allOut).toHaveCount(0);
+  answer();
+  await expect.poll(() => fake.runs['2-10']).toBeUndefined();
 });
 
 // ── OSC cues (docs/work-specs/osc-control-cues/spec.md AC-2, AC-3, AC-9) ─────────────────────────

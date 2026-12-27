@@ -62,6 +62,7 @@ import { readDefaultOutput } from '../../backend/auth';
 import { CueAccentControl } from './RundownColors';
 import {
   act,
+  actAtOnce,
   finishCasparAllOut,
   folderSlot,
   itemSlot,
@@ -98,7 +99,7 @@ import {
   type PlayoutResult,
   type PlayoutSettings,
 } from '../../control/playoutLink';
-import type { Slot } from '../../control/playoutProtocol';
+import type { PlayoutAction, Slot } from '../../control/playoutProtocol';
 import {
   playNextTarget,
   serverCueLive,
@@ -130,6 +131,7 @@ import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
+import { cutTakes, stoppedOutcome, takesOut, type TakeOut, type TakesCut } from '../../control/takesOut';
 import { applyClearedSlot, clipClock, followedClip, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
@@ -145,7 +147,7 @@ import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
 import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografServerRefusal, ografSetUp } from '../../control/ografCues';
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafCue, isOgrafItem, ografDeclared, ografPlaceName, ografStepCount, type OgrafPlace } from '../../model/ografItem';
-import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixTake, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { layerMeeting, layerMeetingSays } from '../../control/layerMeeting';
@@ -1114,6 +1116,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const [bounce] = useState(() => takeBounce(() => performance.now()));
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
+  /** The CasparCG, OBS and vMix Takes All out must stop too, not yet on air in the page's map (control/takesOut.ts). */
+  const [outTakes] = useState(() => takesOut());
+  const anyTakeOut = useStorePart(outTakes.part);
   /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
   const mountedSession = useRef<PlayoutSession | null>(null);
@@ -4577,7 +4582,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
       : null,
     clearing,
-    anyUp: ografAllOutOffered(serverOwnership, playoutItems) || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
+    anyUp: anyTakeOut || ografAllOutOffered(serverOwnership, playoutItems) || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
@@ -4732,6 +4737,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (verb === 'take' && !blocked) serverTakes.mark(cue.id, sent);
       return await sent;
     }
+    // All out has cut this Take where it went (`stopTakes`), and a second Out could reach a later one.
+    if (options.late && options.cut) return null;
     // An OBS cue (control/obsCues.ts): sent to the OBS target, on its own source, beside either
     // server, and refused for its own reasons only.
     const obs = item.adapter === 'obs';
@@ -4757,21 +4764,21 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const canSendVmix = () => currentVmix() && (!vmixCut || vmixCut.owns());
     if (obs ? !canSendObs() : vmix ? !canSendVmix() : !(acceptedAllOut ? casparAllowed() : canSendCaspar())) return null;
     const live = acceptedAllOut ? serverPlayout.ownership.get().onAir[item.id] : undefined;
+    const blocked = verb === 'take' ? (options.direct ? directBlocker(cue) : takeBlockerFor(cue)) : null;
+    const taking = verb === 'take' && !blocked ? outTakes.begin(cue, item) : null;
     const io: ServerVerbIo = {
       act: async (settings, action, current = () => true) => {
-        if (obs) {
-          return await actObsCue(settings, action, () => current() && canSendObs())
-            ?? { state: 'config', detail: 'The OBS action was cancelled.' };
-        }
-        if (vmix) {
-          return await actVmixMedia(settings, action, () => current() && canSendVmix(), true)
-            ?? { state: 'config', detail: 'The vMix action was cancelled.' };
-        }
-        const result = acceptedAllOut
-          ? await finishCasparAllOut(settings, action, casparAllowed, pageCanDispatch, current =>
+        const starts = action.verb === 'take' || action.verb === 'sequence';
+        // Asked last, right before the send: once All out was pressed this Take sends nothing more, its
+        // Out of an old place included.
+        const mayLeave = () => !taking || (starts ? outTakes.mayLeave(taking, action.slot, settings) : !taking.stopped);
+        const result = obs ? await actObsCue(settings, action, () => current() && canSendObs() && mayLeave())
+          : vmix ? await actVmixMedia(settings, action, () => current() && canSendVmix() && mayLeave(), true)
+          : acceptedAllOut ? await finishCasparAllOut(settings, action, casparAllowed, pageCanDispatch, current =>
               current.cueId === cue.id && (!live?.instance || live.instance === current.instance))
-          : await act(settings, action, canSendCaspar);
-        return result ?? { state: 'config', detail: 'The CasparCG action was cancelled.' };
+          : await act(settings, action, () => canSendCaspar() && mayLeave());
+        if (taking && starts) outTakes.answered(taking, result);
+        return result ?? { state: 'config', detail: `The ${obs ? 'OBS' : vmix ? 'vMix' : 'CasparCG'} action was cancelled.` };
       },
       loadSettings: vmixSettings ? () => vmixSettings : acceptedAllOut ? () => relevanceSettings : loadPlayoutSettings,
       now: () => performance.now(),
@@ -4781,16 +4788,31 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     };
     const intent = {
       cue, item, verb, label, options,
-      blocked: verb === 'take' ? (options.direct ? directBlocker(cue) : takeBlockerFor(cue)) : null,
+      blocked,
       // Reading an OBS source back says it is up (control/obsTally.ts), never a clip's time.
       readable: !obs && stateReadable(bridgeStatus),
       rundown: takeContext,
     };
-    const run = vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent);
+    let passed = false;
+    const run = vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent, (accepted) => {
+      // Taken again since, perhaps on another slot: the late answer must not move the row back.
+      passed = !!taking?.again && accepted.length > 0;
+      return passed ? 'All out was pressed after it.' : undefined;
+    });
     // Marked before anything is awaited, so a second press of this cue finds its Take still out.
     // A Take refused at the press sends nothing, so it holds nothing.
-    if (verb === 'take' && !intent.blocked) serverTakes.mark(cue.id, run);
-    const outcome = await run;
+    if (taking) serverTakes.mark(cue.id, run);
+    let outcome: ServerVerbOutcome;
+    try {
+      outcome = await run;
+    } catch (failure) {
+      if (taking) outTakes.end(taking, null);
+      throw failure;
+    }
+    for (const done of outcome.accepted) if (done.verb === 'take' || done.verb === 'out') outTakes.replaced(done.slot);
+    if (taking) outTakes.end(taking, outcome);
+    const stopped = taking && stoppedOutcome(taking, outcome, label, passed);
+    if (stopped) return stopped;
     // A Take the server refused may have found its file gone since the last check: list the files
     // again, so the row says MEDIA OFFLINE if that is why.
     if (verb === 'take' && !outcome.ok && !intent.blocked && pageCanDispatch()) bridgeWatch.current?.recheckFiles();
@@ -5037,35 +5059,56 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
   /** Play a named graphic off air, if it is up (a removal goes through this first). */
   const takeOffAir = verbs.takeOff;
+  /** ALL OUT'S FIRST ACT (issue #4694): the server Takes still out are stopped, and those that left the
+   *  page are cut where they went. A Take of the same cue pressed after this is a new one. */
+  const stopTakes = (): { taken: TakeOut[]; cut: TakesCut } => {
+    const taken = outTakes.stop();
+    for (const take of taken) serverTakes.release(take.cue.id);
+    const cut = cutTakes(serverPlayout, taken, {
+      // A layer is cleared whatever is on it, clip or template; OBS gets the source's Out.
+      cut: async (slot, settings) => slot.adapter === 'obs'
+        ? await actObsCue(settings, { verb: 'out', slot }, () => true) ?? { state: 'config', detail: 'The OBS action was cancelled.' }
+        : await actAtOnce(settings, { verb: 'clear', slot }),
+      cleared: outTakes.replaced,
+      wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+    });
+    return { taken, cut };
+  };
   /** Clear the screen — the one an operator reaches for under pressure, which is why it sits apart
    *  from the others, in the header, and a named verb a hardware panel can press (`all-out`). A layer
    *  this rundown does not use is never touched (control/graphicVerbs.ts `allOut`). */
-  const outAll = () => vmixOn && pageCanDispatch()
-    ? finishVmixAllOut(serverPlayout, loadPlayoutSettings(), watchPlayoutPairing,
+  const outAll = () => {
+    if (!pageCanDispatch()) return verbs.allOut();
+    const { taken, cut: takesCut } = stopTakes();
+    const vmixIo = (settings: PlayoutSettings, pairing: ReturnType<ServerPlayoutStore['vmixBinding']>) => ({
+      act: async (s: PlayoutSettings, action: PlayoutAction, live = () => true) => await actVmixMedia(s, action, () => live() && !!currentVmixShow(settings, pairing, true), true)
+        ?? { state: 'config' as const, detail: 'The vMix action was cancelled.' },
+      loadSettings: () => settings,
+      wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+    });
+    return vmixOn ? finishVmixAllOut(serverPlayout, loadPlayoutSettings(), watchPlayoutPairing,
       // An OBS cue is cut on its own source: the vMix cut speaks for vMix players only.
       (cut, report) => verbs.allOut({
         cut: cue => playoutItemFor(cue)?.adapter === 'obs' ? serverVerb(cue, 'out', 'All out', { cut: true }, true) : cut(cue),
         report,
-      }),
+      }, takesCut),
       (cue, vmixCut) => serverVerb(cue, 'out', 'All out', { cut: true, vmixCut }, true),
-      { held: vmixWithoutCue(serverPlayout.ownership.get(), cues, playoutItems), cut: (held, { settings, pairing, current }) => outVmixUnnamed(serverPlayout, {
-        act: async (s, action, live = () => true) => await actVmixMedia(s, action, () => live() && !!currentVmixShow(settings, pairing, true), true)
-          ?? { state: 'config', detail: 'The vMix action was cancelled.' },
-        loadSettings: () => settings,
-        wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
-      }, held, current) },
-      note => { if (pageCanDispatch()) setNote(note); })
-    : verbs.allOut();
+      { held: vmixWithoutCue(serverPlayout.ownership.get(), cues, playoutItems), cut: (held, { settings, pairing, current }) => 'cue' in held
+        ? outVmixTake(serverPlayout, vmixIo(settings, pairing), held, current)
+        : outVmixUnnamed(serverPlayout, vmixIo(settings, pairing), held, current) },
+      note => { if (pageCanDispatch()) setNote(note); }, taken)
+      : verbs.allOut(undefined, takesCut);
+  };
   /**
    * All out's second half (docs/CLIP_PLAYBACK_PLAN.md §20.1): what plays on a slot this rundown uses
    * with no cue of this page to take it off - an unidentified item, or what replaced a cue's clip.
    * After a NoaCG Bridge restart this page's own clip reads as unidentified, and the panic control
    * must stop it. Each is cut, as All out cuts, and the server is read again at once.
    */
-  const outUnnamed = async () => {
+  const outUnnamed = async (cut?: ReadonlySet<string>) => {
     if (!casparAllowed()) return;
     const ownership = serverPlayout.ownership.get();
-    const slots = unnamedSlots(ownership);
+    const slots = new Map([...unnamedSlots(ownership)].filter(([address]) => !cut?.has(address)));
     if (!slots.size) return;
     const occupants = [...ownership.unidentified, ...Object.values(ownership.replaced)];
     const failed: string[] = [];
@@ -5237,7 +5280,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (!canSendCaspar()) return;
     const result = await act(loadPlayoutSettings(), { verb: 'clear', slot }, canSendCaspar);
     if (!result) return;
-    if (result.state === 'ok') serverPlayout.apply(parts => applyClearedSlot(parts, { slot, generation: result.generation, session: result.session }));
+    if (result.state === 'ok') {
+      serverPlayout.apply(parts => applyClearedSlot(parts, { slot, generation: result.generation, session: result.session }));
+      outTakes.replaced(slot);
+    }
     setNote(result.state === 'ok' ? `✓ Stop/Clear ${slotAddress(slot)} accepted. Check program to confirm it is clear.` : `Stop/Clear ${slotAddress(slot)} failed: ${playoutTrouble(result, slot)}`);
     bridgeWatch.current?.wake();
   };
