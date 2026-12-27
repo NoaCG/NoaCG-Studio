@@ -4,9 +4,9 @@ var MAX_TITLE = 200;
 var MIN_ROWS = 3;
 var MIN_COLUMNS = 2;
 var CELL_KINDS = ["text", "number", "select", "toggle", "color"];
-var upper = (text) => {
-  const capital = text.charAt(0).toUpperCase();
-  return capital.toLowerCase() === text.charAt(0) ? capital + text.slice(1) : text;
+var upper = (text2) => {
+  const capital = text2.charAt(0).toUpperCase();
+  return capital.toLowerCase() === text2.charAt(0) ? capital + text2.slice(1) : text2;
 };
 function readTitle({ key, label }) {
   let title = label.trim().replace(/\s+/g, " ");
@@ -27,7 +27,7 @@ function readTitle({ key, label }) {
   if (last <= 0 || !new RegExp("^\\p{L}{2,}$", "u").test(column)) return null;
   return { key, head: title.slice(0, last), column, note, sure: false };
 }
-var id = (text) => text.toLowerCase();
+var id = (text2) => text2.toLowerCase();
 function largest(reads) {
   const headsOf = /* @__PURE__ */ new Map();
   for (const r of reads) headsOf.set(id(r.column), (headsOf.get(id(r.column)) ?? /* @__PURE__ */ new Set()).add(id(r.head)));
@@ -90,7 +90,7 @@ function fieldTable(fields) {
 // src/control/sheetTable.ts
 var TABLE = "NoaCG table";
 var VALUES = "NoaCG values";
-var words = (text) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+var words = (text2) => text2.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 var isHead = (cell) => [TABLE, VALUES].some((head) => words(cell ?? "") === words(head));
 function cellTitle(row, column) {
   const open = row.trimEnd().endsWith(")") ? row.lastIndexOf(" (") : -1;
@@ -152,11 +152,11 @@ function tableSheet(fields, values) {
 
 // src/model/csv.ts
 var SEPARATORS = [",", ";", "	"];
-function detectSeparator(text) {
+function detectSeparator(text2) {
   let best = ",";
   let bestScore = -1;
   for (const sep of SEPARATORS) {
-    const rows = parseDelimited(text, sep).slice(0, 20);
+    const rows = parseDelimited(text2, sep).slice(0, 20);
     if (rows.length === 0) continue;
     const width = rows[0].length;
     if (width < 2) continue;
@@ -169,13 +169,13 @@ function detectSeparator(text) {
   }
   return best;
 }
-function parseDelimited(text, separator) {
+function parseDelimited(text2, separator) {
   const rows = [];
   let row = [];
   let field = "";
-  let quoted = false;
+  let quoted2 = false;
   let i = 0;
-  const src = text.charCodeAt(0) === 65279 ? text.slice(1) : text;
+  const src = text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2;
   const endField = () => {
     row.push(field);
     field = "";
@@ -187,14 +187,14 @@ function parseDelimited(text, separator) {
   };
   while (i < src.length) {
     const ch = src[i];
-    if (quoted) {
+    if (quoted2) {
       if (ch === '"') {
         if (src[i + 1] === '"') {
           field += '"';
           i += 2;
           continue;
         }
-        quoted = false;
+        quoted2 = false;
         i += 1;
         continue;
       }
@@ -203,7 +203,7 @@ function parseDelimited(text, separator) {
       continue;
     }
     if (ch === '"' && field === "") {
-      quoted = true;
+      quoted2 = true;
       i += 1;
       continue;
     }
@@ -223,10 +223,10 @@ function parseDelimited(text, separator) {
   if (field !== "" || row.length > 0) endRow();
   return rows;
 }
-function parseJsonTable(text) {
+function parseJsonTable(text2) {
   let data;
   try {
-    data = JSON.parse(text);
+    data = JSON.parse(text2);
   } catch (e) {
     return { header: [], rows: [], error: `That is not valid JSON: ${e.message}` };
   }
@@ -492,16 +492,16 @@ function finish(format, rows) {
 function tickerRow(row) {
   if (row.length === 0) return { text: "" };
   const [kicker, story, ...rest] = row;
-  const text = story === void 0 || story === "" ? kicker : kicker === "" ? story : `${kicker}	${story}`;
-  return rest.some((c) => c !== "") ? { text, problem: "Only the first two cells are used" } : { text };
+  const text2 = story === void 0 || story === "" ? kicker : kicker === "" ? story : `${kicker}	${story}`;
+  return rest.some((c) => c !== "") ? { text: text2, problem: "Only the first two cells are used" } : { text: text2 };
 }
 function scheduleRow(row) {
   const [time = "", programme = "", ...rest] = row;
-  const text = `${time} | ${programme}`.trim();
-  if (time === "" || programme === "") return { text, problem: "Needs a time and a programme" };
-  if (time.includes("|")) return { text, problem: "A time cannot contain |" };
-  if (rest.some((c) => c !== "")) return { text, problem: "Only the first two cells are used" };
-  return { text };
+  const text2 = `${time} | ${programme}`.trim();
+  if (time === "" || programme === "") return { text: text2, problem: "Needs a time and a programme" };
+  if (time.includes("|")) return { text: text2, problem: "A time cannot contain |" };
+  if (rest.some((c) => c !== "")) return { text: text2, problem: "Only the first two cells are used" };
+  return { text: text2 };
 }
 var splitAt = (format) => format.cells === "figures" ? "last" : "first";
 var HEADINGS = /* @__PURE__ */ new Set(["value", "figure", "number", "amount", "text", "fact", "explanation", "description", "detail", "details", "arvo", "luku", "teksti", "selite", "värde", "siffra", "förklaring"]);
@@ -517,13 +517,13 @@ function boardRows(rows, cells) {
   });
 }
 function boardRow([name = "", figure = "", ...rest], cells) {
-  const text = cells === "facts" && figure === "" ? name : `${name} | ${figure}`.trim();
-  if (cells !== "facts" && (name === "" || figure === "")) return { text, problem: "Needs a name and a figure" };
-  if (cells === "figures" ? figure.includes("|") : name.includes("|")) return { text, problem: `The ${cells === "figures" ? "second" : "first"} cell cannot contain |` };
-  if (cells === "bars" && !/^[+-]?[.,]?\d/.test(figure)) return { text, problem: "The second cell must start with a number" };
-  if (cells === "numbers" && !/^[^\p{L}\d-]*\d/u.test(figure)) return { text, problem: "The second cell must be a number" };
-  if (rest.some((c) => c !== "")) return { text, problem: "Only the first two cells are used" };
-  return { text };
+  const text2 = cells === "facts" && figure === "" ? name : `${name} | ${figure}`.trim();
+  if (cells !== "facts" && (name === "" || figure === "")) return { text: text2, problem: "Needs a name and a figure" };
+  if (cells === "figures" ? figure.includes("|") : name.includes("|")) return { text: text2, problem: `The ${cells === "figures" ? "second" : "first"} cell cannot contain |` };
+  if (cells === "bars" && !/^[+-]?[.,]?\d/.test(figure)) return { text: text2, problem: "The second cell must start with a number" };
+  if (cells === "numbers" && !/^[^\p{L}\d-]*\d/u.test(figure)) return { text: text2, problem: "The second cell must be a number" };
+  if (rest.some((c) => c !== "")) return { text: text2, problem: "Only the first two cells are used" };
+  return { text: text2 };
 }
 function creditsRow(row, width) {
   if (row.length === 0) return { text: "" };
@@ -533,8 +533,8 @@ function creditsRow(row, width) {
   const name = names.filter((c) => c !== "").join(" ");
   if (role === "") return { text: name };
   if (name !== "") return { text: `${role} | ${name}` };
-  const text = `${role}:`;
-  return role.length <= ROLE_LABEL_MAX ? { text } : { text, problem: `A role without a name has at most ${ROLE_LABEL_MAX} characters` };
+  const text2 = `${role}:`;
+  return role.length <= ROLE_LABEL_MAX ? { text: text2 } : { text: text2, problem: `A role without a name has at most ${ROLE_LABEL_MAX} characters` };
 }
 function standings(format, rows) {
   if (rows.length === 0) return { values: { [format.main]: "", [format.headers]: "" }, rows: [] };
@@ -544,11 +544,11 @@ function standings(format, rows) {
   const out = [figures ? { text: head.join(" | "), problem: "The first row names the columns" } : { text: head.join(" | ") }];
   const lines = [];
   for (const row of body) {
-    const text = row.join(" | ");
-    lines.push(text);
-    if (row[0] === "") out.push({ text, problem: "Needs a name in the first cell" });
-    else if (row.length - 1 > columns.length) out.push({ text, problem: `${row.length - 1} values for ${columns.length} columns` });
-    else out.push({ text });
+    const text2 = row.join(" | ");
+    lines.push(text2);
+    if (row[0] === "") out.push({ text: text2, problem: "Needs a name in the first cell" });
+    else if (row.length - 1 > columns.length) out.push({ text: text2, problem: `${row.length - 1} values for ${columns.length} columns` });
+    else out.push({ text: text2 });
   }
   return { values: { [format.main]: lines.join("\n"), [format.headers]: columns.join(" | ") }, rows: out };
 }
@@ -610,10 +610,10 @@ var NUMBER_FORMS = [
   // 1.234,5
 ];
 function numberText(raw) {
-  const text = raw.trim();
-  if (Number.isFinite(Number(text))) return text;
-  const minus = /^[-\u2212]/.test(text);
-  const digits = text.slice(/^[-+\u2212]/.test(text) ? 1 : 0, text.endsWith("%") ? -1 : void 0).trim();
+  const text2 = raw.trim();
+  if (Number.isFinite(Number(text2))) return text2;
+  const minus = /^[-\u2212]/.test(text2);
+  const digits = text2.slice(/^[-+\u2212]/.test(text2) ? 1 : 0, text2.endsWith("%") ? -1 : void 0).trim();
   const form = NUMBER_FORMS.find(([reads]) => reads.test(digits));
   if (!form) return null;
   const plain2 = (form[1] ? digits.replace(form[1], "") : digits).replace(",", ".");
@@ -679,6 +679,120 @@ function noacgAuthoredCueEnd(step, includeLegacy, speed) {
   });
   return end;
 }`;
+
+// src/model/profile.ts
+var PROFILE_VERSION = 1;
+function emptyProfile() {
+  return { v: PROFILE_VERSION, arrange: {} };
+}
+function readShowProfile(value) {
+  if (!isObject(value)) return { status: "none" };
+  const v = value.v;
+  if (typeof v !== "number" || !Number.isFinite(v)) return { status: "none" };
+  if (v !== PROFILE_VERSION) return { status: "read-only", version: v, raw: value };
+  const pinned = readPinned(value.pinnedGraphics);
+  const items = readPinnedItems(value.pinnedItems);
+  return {
+    status: "ok",
+    profile: {
+      v: PROFILE_VERSION,
+      arrange: readArrange(value.arrange),
+      ...pinned.length > 0 ? { pinnedGraphics: pinned } : {},
+      ...items.length > 0 ? { pinnedItems: items } : {}
+    }
+  };
+}
+function readPinnedItems(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const raw of value) {
+    if (!isObject(raw)) continue;
+    const { kind, id: id2 } = raw;
+    if (kind !== "cue" && kind !== "folder" || typeof id2 !== "string" || !id2) continue;
+    if (!out.some((p) => p.kind === kind && p.id === id2)) out.push({ kind, id: id2 });
+  }
+  return out;
+}
+function readPinned(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const name of value) if (typeof name === "string" && name && !out.includes(name)) out.push(name);
+  return out;
+}
+function readArrange(value) {
+  if (!isObject(value)) return {};
+  const out = {};
+  for (const [graphic, controls] of Object.entries(value)) {
+    if (!graphic || !isObject(controls)) continue;
+    const kept = {};
+    for (const [control, raw] of Object.entries(controls)) {
+      if (!control || !isObject(raw)) continue;
+      const entry = readArrangeEntry(raw);
+      if (Object.keys(entry).length > 0) put(kept, control, entry);
+    }
+    if (Object.keys(kept).length > 0) put(out, graphic, kept);
+  }
+  return out;
+}
+function readArrangeEntry(raw) {
+  const entry = {};
+  if (typeof raw.order === "number" && Number.isFinite(raw.order)) entry.order = raw.order;
+  if (typeof raw.section === "string" && raw.section) entry.section = raw.section;
+  if (typeof raw.name === "string" && raw.name) entry.name = raw.name;
+  if (raw.hidden === true) entry.hidden = true;
+  if (raw.pinned === true) entry.pinned = true;
+  return entry;
+}
+function serializeShowProfile(profile, pool) {
+  const read = readShowProfile(profile);
+  if (read.status !== "ok") return emptyProfile();
+  const pinned = (read.profile.pinnedGraphics ?? []).filter((name) => !pool || pool.includes(name));
+  const items = read.profile.pinnedItems ?? [];
+  return {
+    v: PROFILE_VERSION,
+    arrange: orderArrange(read.profile.arrange),
+    ...pinned.length > 0 ? { pinnedGraphics: pinned } : {},
+    ...items.length > 0 ? { pinnedItems: items } : {}
+  };
+}
+function withPinnedItem(profile, item, pinned) {
+  const read = readShowProfile(profile);
+  const base = read.status === "ok" ? read.profile : emptyProfile();
+  const others = (base.pinnedItems ?? []).filter((p) => !(p.kind === item.kind && p.id === item.id));
+  return serializeShowProfile({ ...base, pinnedItems: pinned && item.id ? [...others, { kind: item.kind, id: item.id }] : others });
+}
+function withPinnedGraphic(profile, graphic, pinned, pool) {
+  const read = readShowProfile(profile);
+  const base = read.status === "ok" ? read.profile : emptyProfile();
+  const others = (base.pinnedGraphics ?? []).filter((name) => name !== graphic);
+  const list = pinned && pool.includes(graphic) ? [...others, graphic] : others;
+  return serializeShowProfile({ ...base, pinnedGraphics: list }, pool);
+}
+function orderArrange(arrange) {
+  const out = {};
+  for (const graphic of Object.keys(arrange).sort()) {
+    const controls = arrange[graphic];
+    const kept = {};
+    for (const control of Object.keys(controls).sort()) put(kept, control, orderEntry(controls[control]));
+    put(out, graphic, kept);
+  }
+  return out;
+}
+function orderEntry(entry) {
+  const out = {};
+  if (entry.order !== void 0) out.order = entry.order;
+  if (entry.section !== void 0) out.section = entry.section;
+  if (entry.name !== void 0) out.name = entry.name;
+  if (entry.hidden !== void 0) out.hidden = entry.hidden;
+  if (entry.pinned !== void 0) out.pinned = entry.pinned;
+  return out;
+}
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function put(map, key, value) {
+  Object.defineProperty(map, key, { value, enumerable: true, writable: true, configurable: true });
+}
 
 // src/model/productionData.ts
 var normalize = (s) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
@@ -880,6 +994,110 @@ var adjustWords = actionButtons.adjustWords;
 var showingTitle = actionButtons.showingTitle;
 var illegalEventTitle = actionButtons.illegalEventTitle;
 
+// src/model/controlCue.ts
+var HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+var MIDI_TYPES = ["note-on", "note-off", "control", "program", "show"];
+var MIDI_SHOW_COMMANDS = ["go", "stop", "resume"];
+var MIDI_SHOW_FORMATS = ["lighting", "sound", "all"];
+function destinationProblem(d) {
+  if (!d.name.trim()) return "Give the destination a name.";
+  const host = d.host.trim();
+  if (!host) return "Enter the device’s IP address or name.";
+  if (/\s/.test(host) || host.includes("/") || host.length > 253) return "Enter only the IP address or name, for example 192.168.1.40.";
+  if (!Number.isInteger(d.port) || d.port < 1 || d.port > 65535) return "The port is a whole number from 1 to 65535.";
+  return null;
+}
+var HTTP_MAX_URL = 2048;
+var HTTP_MAX_BODY_BYTES = 8192;
+function httpControlProblem(control) {
+  const url = control.url.trim();
+  if (!url) return "Enter the URL the device listens on.";
+  if (url.length > HTTP_MAX_URL) return `The URL is longer than ${HTTP_MAX_URL} characters.`;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return "The URL starts with http:// or https://, for example http://192.168.1.50/api/go.";
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "The URL starts with http:// or https://.";
+  if (parsed.username || parsed.password) return "The URL may not hold a user name or password.";
+  if (!parsed.hostname) return "The URL names no device.";
+  if (parsed.hostname.startsWith("[")) return "The URL names an IPv6 address. NoaCG Bridge sends HTTP cues over IPv4: use the device’s IPv4 address or name.";
+  const body = httpBody(control);
+  if (body !== void 0 && new TextEncoder().encode(body).length > HTTP_MAX_BODY_BYTES) return `The body is longer than ${HTTP_MAX_BODY_BYTES} bytes.`;
+  return null;
+}
+function httpBody(control) {
+  return control.method !== "GET" && control.body ? control.body : void 0;
+}
+function emptyMidiControl() {
+  return { v: 1, kind: "midi", port: "", type: "note-on", channel: "1", data1: "60", data2: "127" };
+}
+function emptyMidiShow() {
+  return { device: "127", format: "lighting", command: "go", cue: "", list: "" };
+}
+function midiDataNames(type) {
+  if (type === "control") return ["Controller", "Value"];
+  return type === "program" ? ["Program", null] : ["Note", "Velocity"];
+}
+function midiMessage(control) {
+  let problem = null;
+  const whole = (text2, from, to, what) => {
+    const n = /^\d+$/.test(text2.trim()) ? Number(text2) : NaN;
+    if (!(n >= from && n <= to)) problem ??= `${what} is a whole number from ${from} to ${to}.`;
+    return n;
+  };
+  const cueNumber = (text2, what) => {
+    const t = text2.trim();
+    if (t.length > 16 || !/^(\d+(\.\d+)*)?$/.test(t)) problem ??= `${what} is digits and points, for example 12.5.`;
+    return t;
+  };
+  const { type } = control;
+  if (type === "show") {
+    const show = control.show ?? emptyMidiShow();
+    const message = { type, device: whole(show.device, 0, 127, "The device ID"), format: show.format, command: show.command, cue: cueNumber(show.cue, "The cue"), list: cueNumber(show.list, "The cue list") };
+    if (message.list && !message.cue) problem ??= "A cue list needs a cue number.";
+    return { problem, message };
+  }
+  const [first, second] = midiDataNames(type);
+  const channel = whole(control.channel, 1, 16, "The channel");
+  const data1 = whole(control.data1, 0, 127, `The ${first.toLowerCase()}`);
+  if (type === "program") return { problem, message: { type, channel, data1 } };
+  const data2 = whole(control.data2, type === "note-on" ? 1 : 0, 127, `The ${second.toLowerCase()}`);
+  return { problem, message: { type, channel, data1, data2 } };
+}
+var COMPANION_ADDRESS = "127.0.0.1:8000";
+function companionAddressProblem(address) {
+  const match2 = /^[a-z0-9.-]{1,253}(?::(\d{1,5}))?$/i.exec(address.trim());
+  if (match2 && Number(match2[1] ?? 0) <= 65535) return null;
+  return "Companion’s address is an IP address or name with its port, for example 192.168.1.20:8000.";
+}
+function oscMessageProblem(control) {
+  const address = control.address.trim();
+  if (!address.startsWith("/")) return "The OSC address starts with /.";
+  if (!/^\/[\x21-\x7e]*$/.test(address)) return "The OSC address has no spaces or special characters.";
+  if (/[#*,?[\]{}]/.test(address)) return "The OSC address may not contain # * , ? [ ] { }.";
+  if (control.args.length > 16) return "An OSC message carries at most 16 arguments.";
+  const padded = (bytes) => (Math.floor(bytes / 4) + 1) * 4;
+  const utf8 = (text2) => new TextEncoder().encode(text2).length;
+  let size = padded(utf8(address)) + padded(1 + control.args.length);
+  for (const [i, arg] of control.args.entries()) {
+    const where = `Argument ${i + 1}`;
+    if (arg.type === "s") {
+      if (arg.value.includes("\0")) return `${where} contains a NUL character.`;
+      size += padded(utf8(arg.value));
+      continue;
+    }
+    const text2 = arg.value.trim();
+    const n = Number(text2);
+    if (arg.type === "i" && (!/^[+-]?\d+$/.test(text2) || !Number.isSafeInteger(n) || n < -2147483648 || n > 2147483647)) return `${where} is not a whole number from -2147483648 to 2147483647.`;
+    if (arg.type === "f" && (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text2) || !Number.isFinite(n) || !Number.isFinite(Math.fround(n)))) return `${where} is not a decimal number.`;
+    size += 4;
+  }
+  if (size > 1024) return `The OSC message is ${size} bytes; at most 1024 are sent.`;
+  return null;
+}
+
 // src/control/cuePlayback.ts
 var PLAIN_LEVEL_DB = 6;
 var NEEDS = {
@@ -911,7 +1129,13 @@ function cleanAfter(seconds) {
   if (tenth < AFTER_MIN_S || tenth > AFTER_MAX_S) return null;
   return tenth;
 }
+function deliveredDuration(value) {
+  return typeof value === "number" ? cleanAfter(value) : null;
+}
 var DURATION_RULE = `\`duration\` must be a number of seconds from ${AFTER_MIN_S} to ${AFTER_MAX_S}.`;
+function outAfter(duration) {
+  return { after: duration, then: "out" };
+}
 
 // src/control/cueAuto.ts
 var WARN_MS = FINAL_S * 1e3;
@@ -920,20 +1144,20 @@ var WARN_MS = FINAL_S * 1e3;
 var CUT_FILE = "That file ends in the middle of a letter. Save it again as CSV UTF-8.";
 function strict(encoding, bytes) {
   const decoder = new TextDecoder(encoding, { fatal: true });
-  const text = decoder.decode(bytes, { stream: true });
+  const text2 = decoder.decode(bytes, { stream: true });
   try {
     decoder.decode();
-    return text;
+    return text2;
   } catch {
     return null;
   }
 }
 function loose(encoding, bytes) {
   const decoder = new TextDecoder(encoding);
-  const text = decoder.decode(bytes, { stream: true });
-  return decoder.decode() === "" ? text : null;
+  const text2 = decoder.decode(bytes, { stream: true });
+  return decoder.decode() === "" ? text2 : null;
 }
-var count2 = (text, letters) => text.match(letters)?.length ?? 0;
+var count2 = (text2, letters) => text2.match(letters)?.length ?? 0;
 function decodeText(data) {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const mark = bytes[0] === 255 && bytes[1] === 254 ? "utf-16le" : bytes[0] === 254 && bytes[1] === 255 ? "utf-16be" : bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191 ? "utf-8" : null;
@@ -942,8 +1166,8 @@ function decodeText(data) {
     return strict(encoding, bytes);
   } catch {
     if (!mark) {
-      const text = new TextDecoder(encoding).decode(bytes, { stream: true });
-      if (count2(text, /\uFFFD/g) > count2(text, /[\u0080-\uFFFC\u{10000}-\u{10FFFF}]/gu)) return new TextDecoder("windows-1252").decode(bytes);
+      const text2 = new TextDecoder(encoding).decode(bytes, { stream: true });
+      if (count2(text2, /\uFFFD/g) > count2(text2, /[\u0080-\uFFFC\u{10000}-\u{10FFFF}]/gu)) return new TextDecoder("windows-1252").decode(bytes);
     }
     return loose(encoding, bytes);
   }
@@ -965,11 +1189,11 @@ var MAX_COLLECTION_TEXT = 512 * 1024;
 var SHEET_READ_MS = 5e3;
 var SHEET_TIMEOUT_MS = 1e4;
 var SHEET_LEASE_MS = 3 * SHEET_READ_MS;
-function parseSheetLink(text) {
+function parseSheetLink(text2) {
   const notSheet = { error: "That is not a Google Sheets link. In the Sheet, use Share, then Copy link." };
   let url;
   try {
-    url = new URL(text.trim());
+    url = new URL(text2.trim());
   } catch {
     return notSheet;
   }
@@ -1035,10 +1259,10 @@ function withoutErrors(all, from = "file") {
 var NOT_SHARED = "In the Sheet, use Share and set General access to “Anyone with the link”, Viewer.";
 async function readSheet(fetcher, link, signal) {
   let response;
-  let text;
+  let text2;
   try {
     response = await fetcher(sheetCsvUrl(link), { signal });
-    text = await response.text();
+    text2 = await response.text();
   } catch (error) {
     if (signal.aborted) return { ok: false, error: "Google did not answer in 10 seconds", fix: "Reading carries on by itself." };
     if (error.code === "too_large") return { ok: false, error: "the tab is too large to read", fix: "Keep the tab under 1 MB, or move older rows to another tab." };
@@ -1050,8 +1274,8 @@ async function readSheet(fetcher, link, signal) {
     return link.gid !== null ? { ok: false, error: "can’t find the tab", fix: "The tab or the Sheet was deleted, or the link is wrong. Connect the tab again." } : { ok: false, error: "can’t find the Sheet", fix: "It was deleted, or the link is wrong. Connect it again." };
   }
   if (!response.ok) return { ok: false, error: `Google refused the read (${response.status})`, fix: "Reading carries on by itself." };
-  if (/^\s*<(!doctype|html)/i.test(text)) return { ok: false, error: "can’t read it (not shared)", fix: NOT_SHARED };
-  return withoutErrors(parseDelimited(text, ","), "sheet");
+  if (/^\s*<(!doctype|html)/i.test(text2)) return { ok: false, error: "can’t read it (not shared)", fix: NOT_SHARED };
+  return withoutErrors(parseDelimited(text2, ","), "sheet");
 }
 function sheetShapeFor(graphic, rows, fields = []) {
   const format = graphicListFormat(graphic);
@@ -1157,7 +1381,7 @@ function withoutLost(shape, rows, lost) {
 function emptiedBelow(shape, rows, noValue, blanks, end) {
   const labelled = shape === "credits" || shape === "lines";
   const failed = failedCells(rows, noValue, blanks);
-  const text = (row, col) => (rows[row]?.[col] ?? "").trim();
+  const text2 = (row, col) => (rows[row]?.[col] ?? "").trim();
   const blank = rows.map((cells) => isBlank(cells.slice(0, end)));
   const nothingIn = (row) => blank[row] ?? true;
   const out = [];
@@ -1166,7 +1390,7 @@ function emptiedBelow(shape, rows, noValue, blanks, end) {
     if (row <= by.row || col >= end) continue;
     if (nothingIn(row)) {
       if (labelled ? by.col > 0 || !nothingIn(by.row) : !failed.has(`${row}:0`)) continue;
-    } else if (labelled && (col === 0 || text(row, 0).startsWith("#") || text(row + 1, 0) === "" && text(row + 1, 1) !== "")) continue;
+    } else if (labelled && (col === 0 || text2(row, 0).startsWith("#") || text2(row + 1, 0) === "" && text2(row + 1, 1) !== "")) continue;
     out.push({ row, col, by });
   }
   return out;
@@ -1304,11 +1528,11 @@ function fileFormatOf(name) {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
   return ext === "csv" || ext === "tsv" ? "csv" : ext === "xlsx" ? "xlsx" : ext === "txt" ? "text" : ext === "json" ? "json" : null;
 }
-function parseCsvFile(text, name = "") {
-  const src = text.charCodeAt(0) === 65279 ? text.slice(1) : text;
+function parseCsvFile(text2, name = "") {
+  const src = text2.charCodeAt(0) === 65279 ? text2.slice(1) : text2;
   return parseDelimited(src, /\.tsv$/i.test(name) && src.includes("	") ? "	" : detectSeparator(src));
 }
-var readCsvFile = (text, name) => withoutErrors(parseCsvFile(text, name));
+var readCsvFile = (text2, name) => withoutErrors(parseCsvFile(text2, name));
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 function xmlText(raw) {
   return raw.replace(
@@ -1316,9 +1540,9 @@ function xmlText(raw) {
     (m, e) => e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENTITIES[e] ?? m
   ).replace(/_x([0-9a-f]{4})_/gi, (_m, h) => String.fromCharCode(parseInt(h, 16))).replace(/\r\n?/g, "\n");
 }
-var attrs = (text) => {
+var attrs = (text2) => {
   const out = {};
-  for (const m of text.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)) out[/:id$/.test(m[1]) ? "r:id" : m[1]] = m[2];
+  for (const m of text2.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)) out[/:id$/.test(m[1]) ? "r:id" : m[1]] = m[2];
   return out;
 };
 var runs = (xml2) => xmlText(
@@ -1402,8 +1626,8 @@ async function parseXlsx(bytes, sheet) {
 async function parseSheet(zip, target, only, date1904) {
   const part = async (path) => await zip.file(path)?.async("string") ?? null;
   const usual = "xl/worksheets/sheet1.xml";
-  const sheetPath = target ? target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}` : only ? usual : "";
-  const sheetFile = zip.file(sheetPath) ?? (only ? zip.file(usual) : null);
+  const sheetPath2 = target ? target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}` : only ? usual : "";
+  const sheetFile = zip.file(sheetPath2) ?? (only ? zip.file(usual) : null);
   if (!sheetFile) return NOT_A_WORKBOOK;
   const sheet = await sheetFile.async("string");
   if (sheet.length > XLSX_MAX_CHARS) return TOO_LARGE;
@@ -1431,23 +1655,23 @@ async function parseSheet(zip, target, only, date1904) {
         noValue.push({ row: at, col, why: unsaved ? "no saved result" : xmlText(v ?? "").trim(), ...unsaved ? { fills: "self" } : xmlText(v ?? "").trim() === "#SPILL!" ? { fills: "stopped" } : {} });
         continue;
       }
-      let text;
-      if (a.t === "inlineStr") text = runs(/<(?:\w+:)?is\b[^>]*>([\s\S]*?)<\/(?:\w+:)?is>/.exec(inner)?.[1] ?? "");
-      else if (!v?.trim()) text = v ?? "";
-      else if (a.t === "s") text = shared[Number(v)] ?? "";
-      else if (a.t === "b") text = v.trim() === "1" ? "TRUE" : "FALSE";
-      else if (a.t === "str") text = xmlText(v);
+      let text2;
+      if (a.t === "inlineStr") text2 = runs(/<(?:\w+:)?is\b[^>]*>([\s\S]*?)<\/(?:\w+:)?is>/.exec(inner)?.[1] ?? "");
+      else if (!v?.trim()) text2 = v ?? "";
+      else if (a.t === "s") text2 = shared[Number(v)] ?? "";
+      else if (a.t === "b") text2 = v.trim() === "1" ? "TRUE" : "FALSE";
+      else if (a.t === "str") text2 = xmlText(v);
       else {
         const n = Number(v);
         const f = formats[Number(a.s ?? 0)];
-        text = !Number.isFinite(n) ? xmlText(v) : f?.percent ? `${plain(n * 100)}%` : f && (f.date || f.time) && n >= 0 ? serialText(n, f, date1904) : plain(n);
+        text2 = !Number.isFinite(n) ? xmlText(v) : f?.percent ? `${plain(n * 100)}%` : f && (f.date || f.time) && n >= 0 ? serialText(n, f, date1904) : plain(n);
       }
-      if (text.trim() === "") {
+      if (text2.trim() === "") {
         if (a.t === "str") blanks.push({ row: at, col });
         continue;
       }
       if (!filled.has(at)) filled.set(at, /* @__PURE__ */ new Map());
-      filled.get(at).set(col, text);
+      filled.get(at).set(col, text2);
       width = Math.max(width, col + 1);
       height = Math.max(height, at + 1);
     }
@@ -1464,7 +1688,7 @@ async function parseSheet(zip, target, only, date1904) {
 // src/control/quizSheet.ts
 var SHEET_MAX_ROWS = 200;
 var LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-var norm = (text) => text.trim().replace(/\s+/g, " ").toLowerCase();
+var norm = (text2) => text2.trim().replace(/\s+/g, " ").toLowerCase();
 function quizFields(template) {
   if (template.foreign) return null;
   const byTitle = new Map(template.fields.map((f) => [norm(f.title ?? ""), f.field]));
@@ -1579,9 +1803,9 @@ async function readSheetFile(file, sheet) {
   if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1e6} MB.` };
   try {
     const bytes = await file.arrayBuffer();
-    const text = format === "csv" ? decodeText(bytes) : "";
-    if (text === null) return { ok: false, error: CUT_FILE };
-    const read = format === "csv" ? readCsvFile(text, file.name) : await parseXlsx(bytes, sheet);
+    const text2 = format === "csv" ? decodeText(bytes) : "";
+    if (text2 === null) return { ok: false, error: CUT_FILE };
+    const read = format === "csv" ? readCsvFile(text2, file.name) : await parseXlsx(bytes, sheet);
     return read.ok ? { ok: true, rows: read.rows, ...read.workbook ? { workbook: read.workbook } : {}, ...read.noValue ? { noValue: read.noValue, ...read.blanks ? { blanks: read.blanks } : {}, note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {} } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
   } catch {
     return { ok: false, error: "That file could not be read. Save it again as .xlsx or CSV." };
@@ -1602,9 +1826,9 @@ var NS = "http://schemas.openxmlformats.org";
 var HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 var TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml";
 var XLSX_MIME = `${TYPE}.sheet`;
-var xml = (text) => text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/_(?=x[0-9a-f]{4}_)/gi, "_x005F_").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+var xml = (text2) => text2.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/_(?=x[0-9a-f]{4}_)/gi, "_x005F_").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 var columnName = (at) => (at >= 26 ? columnName(Math.floor(at / 26) - 1) : "") + String.fromCharCode(65 + at % 26);
-var isWholeNumber = (text) => /^-?\d{1,15}$/.test(text) && String(Number(text)) === text;
+var isWholeNumber = (text2) => /^-?\d{1,15}$/.test(text2) && String(Number(text2)) === text2;
 async function xlsxFile(rows, numbers = /* @__PURE__ */ new Set()) {
   const JSZip = (await import("jszip")).default;
   const zip = new JSZip();
@@ -1706,12 +1930,12 @@ async function checkGraphicSheet(template, from, tab) {
   const byKey = new Map(fields.map((d) => [d.key, d]));
   const followed = mapping.flatMap((m) => {
     if (!m.path) return [];
-    const text = offered.find((o) => o.path === m.path).sample;
-    const value = fieldValue(byKey.get(m.fieldId), text);
+    const text2 = offered.find((o) => o.path === m.path).sample;
+    const value = fieldValue(byKey.get(m.fieldId), text2);
     const field = { field: m.fieldId, label: m.label, leaf: m.path.slice(PREFIX.length) };
     if (value !== null) return [{ ...field, value }];
     const options = byKey.get(m.fieldId).options?.map((o) => o.value);
-    return [{ ...field, value, problem: `it cannot hold "${text}"${options ? `; it takes ${options.join(", ")}` : ""}` }];
+    return [{ ...field, value, problem: `it cannot hold "${text2}"${options ? `; it takes ${options.join(", ")}` : ""}` }];
   });
   const sheet = graphicDataSheet(template);
   const expected = sheet.shape === "values" ? scalarFields({ type: template.type, template }, fields).map((d) => ({ field: d.key, label: d.label })) : sheet.follows;
@@ -1839,21 +2063,480 @@ function quizCues(rows, sheet, quiz, fields, images) {
   }
   return { ok: true, cues, ignored: sheet.ignored.filter((name) => !columns.some((c) => c.name === name)) };
 }
+
+// src/model/deliveredData.ts
+var SHEET_SHAPES = ["lines", "schedule", "standings", "credits", "values"];
+var DELIVERED_DATA_LIMITS = { characters: 1e5, depth: 20, sheets: 20 };
+var isRecord3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var deeperThan = (value, depth) => typeof value === "object" && value !== null && (depth === 0 || Object.values(value).some((v) => deeperThan(v, depth - 1)));
+function readDeliveredData(raw) {
+  const out = {};
+  if (raw.data !== void 0) {
+    if (!isRecord3(raw.data)) return '`data` must be an object of the shared values, such as { "match": { "home": 0 } }.';
+    if (deeperThan(raw.data, DELIVERED_DATA_LIMITS.depth)) return `\`data\` is nested deeper than ${DELIVERED_DATA_LIMITS.depth} levels.`;
+    if (JSON.stringify(raw.data).length > DELIVERED_DATA_LIMITS.characters) return `\`data\` holds at most ${DELIVERED_DATA_LIMITS.characters} characters.`;
+    if (Object.keys(raw.data).length) out.data = raw.data;
+  }
+  if (raw.bindings !== void 0) {
+    const bad = '`bindings` must be { "<graphic>": { "<field id>": "<path in data>" } }.';
+    if (!isRecord3(raw.bindings)) return bad;
+    const bindings = [];
+    for (const [graphic, fields] of Object.entries(raw.bindings)) {
+      if (!isRecord3(fields) || Object.values(fields).some((p) => typeof p !== "string")) return bad;
+      const paths = Object.entries(fields).map(([field, path]) => [field, path.trim()]);
+      if (paths.length) bindings.push([graphic, Object.fromEntries(paths)]);
+    }
+    if (bindings.length) out.bindings = Object.fromEntries(bindings);
+  }
+  return out;
+}
+function sheetPath(d, path) {
+  if (!d.sheets || !path.startsWith("sheet.")) return null;
+  const [, name, ...leaf] = path.split(".");
+  return { name, leaf: leaf.join(".") };
+}
+function connectSheets(d, mintId) {
+  if (!d.sheets) return d.bindings ? { bindings: d.bindings } : {};
+  const sources = d.sheets.map(({ name, sheetId, gid, published, shape }) => ({ id: mintId(), kind: "sheet", label: name, config: { sheetId, gid, ...published ? { published } : {}, shape } }));
+  const moved = (path) => {
+    const at = sheetPath(d, path);
+    return at ? `${sourcePrefix(sources.find((s) => s.label === at.name).id, "sheet")}.${at.leaf}` : path;
+  };
+  const bindings = Object.fromEntries(Object.entries(d.bindings ?? {}).map(([graphic, fields]) => [graphic, Object.fromEntries(Object.entries(fields).map(([field, path]) => [field, moved(path)]))]));
+  return { sources, bindings };
+}
+
+// src/control/deliveredSheets.ts
+var isRecord4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function readDeliveredSheets(raw) {
+  if (raw === void 0) return [];
+  const bad = "`sheets` must be a list of { name, link, shape }.";
+  if (!Array.isArray(raw)) return bad;
+  if (raw.length > DELIVERED_DATA_LIMITS.sheets) return `At most ${DELIVERED_DATA_LIMITS.sheets} sheets.`;
+  const sheets = [];
+  for (const [i, s] of raw.entries()) {
+    if (!isRecord4(s)) return bad;
+    const name = typeof s.name === "string" ? s.name.trim() : "";
+    if (!/^[A-Za-z0-9_-]{1,60}$/.test(name)) return `Sheet ${i + 1} needs a name of letters, digits, - and _, at most 60.`;
+    const stray2 = Object.keys(s).find((k) => !["name", "link", "shape"].includes(k));
+    if (stray2 !== void 0) return `Sheet "${name}" has no \`${stray2}\`. It takes \`name\`, \`link\` and \`shape\`.`;
+    if (sheets.some((o) => o.name === name)) return `Two sheets are both named "${name}".`;
+    if (!SHEET_SHAPES.some((shape) => shape === s.shape)) return `Sheet "${name}": \`shape\` is one of ${SHEET_SHAPES.join(", ")}.`;
+    const read = parseSheetLink(typeof s.link === "string" ? s.link : "");
+    if ("error" in read) return `Sheet "${name}": \`link\` is not a Google Sheets link.`;
+    if (read.link.gid === null) return `Sheet "${name}": the link names no tab. Open the tab in the browser and copy the address, which ends in gid= and a number.`;
+    const tabs = new Set([...s.link.matchAll(/[#&?]gid=(\d+)/g)].map((m) => m[1]));
+    if (tabs.size > 1 || read.link.gid.length > 20 || read.link.sheetId.length > 200) return `Sheet "${name}": \`link\` names no one tab. Open the tab in the browser and copy the address.`;
+    sheets.push({ name, shape: s.shape, ...read.link, gid: read.link.gid });
+  }
+  return sheets;
+}
+
+// src/model/deliveredCues.ts
+var SHOW_ROW_KINDS = ["osc", "http", "midi", "companion", "clip"];
+var SHOW_ROW_LIMITS = { devices: 50, deviceName: 120, name: 200 };
+var isRecord5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var typed = (v) => typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" ? v.trim() : null;
+var stray = (raw, keys) => {
+  const key = Object.keys(raw).find((k) => !keys.includes(k));
+  return key === void 0 ? null : `has no \`${key}\`. It takes ${keys.map((k) => `\`${k}\``).join(", ")}.`;
+};
+var unstorable = (v) => typeof v === "string" ? /\0|[\ud800-\udfff]/u.test(v) : typeof v === "object" && v !== null && Object.values(v).some(unstorable);
+var tidy = (text2) => text2.replace(/\s+/g, " ").trim();
+var rowKinds = (raw) => isRecord5(raw) ? ["graphic", ...SHOW_ROW_KINDS].filter((k) => raw[k] !== void 0) : [];
+var STUDIO_KEYS = ["control", "held", "sent", "source"];
+function oscMessage(raw) {
+  if (typeof raw.address !== "string") return 'needs an `address`, such as "/cue/go".';
+  if (raw.args !== void 0 && !Array.isArray(raw.args)) return "`args` is a list of values.";
+  const args = [];
+  for (const a of raw.args ?? []) {
+    if (typeof a === "string") args.push({ type: "s", value: a });
+    else if (typeof a === "number" && Number.isInteger(a)) args.push({ type: "i", value: String(a) });
+    else if (isRecord5(a) && Object.keys(a).length === 1 && typeof a.f === "number") args.push({ type: "f", value: String(a.f) });
+    else return 'an argument is a text, a whole number, or { "f": 0.5 } for a decimal number.';
+  }
+  const message = { address: raw.address.trim(), args };
+  return oscMessageProblem(message) ?? message;
+}
+var readers = {
+  osc(raw, devices) {
+    const bad = stray(raw, ["device", "address", "args", "out"]);
+    if (bad) return bad;
+    const device = typeof raw.device === "string" ? raw.device.trim() : "";
+    if (!device) return "names its `device`, one of the `devices` beside the cues.";
+    if (!devices.some((d) => d.name === device)) return `names the device "${device}", which is not one of the \`devices\`${devices.length ? `: ${devices.map((d) => `"${d.name}"`).join(", ")}` : " (none are given)"}.`;
+    const message = oscMessage(raw);
+    if (typeof message === "string") return message;
+    if (raw.out === void 0) return { device, ...message };
+    if (!isRecord5(raw.out)) return "`out` is { address, args? }, sent when the cue goes out.";
+    const strayOut = stray(raw.out, ["address", "args"]);
+    const out = strayOut ?? oscMessage(raw.out);
+    return typeof out === "string" ? `\`out\`: ${out}` : { device, ...message, out };
+  },
+  http(raw) {
+    const bad = stray(raw, ["method", "url", "body"]);
+    if (bad) return bad;
+    const method = raw.method === void 0 ? "POST" : raw.method;
+    if (typeof method !== "string" || !HTTP_METHODS.includes(method)) return `\`method\` is one of ${HTTP_METHODS.join(", ")}.`;
+    if (typeof raw.url !== "string") return "needs a `url`.";
+    if (raw.body !== void 0 && typeof raw.body !== "string") return "`body` is a text.";
+    if (raw.body && method === "GET") return "a GET has no `body`.";
+    let url = raw.url.trim();
+    try {
+      url = new URL(url).href;
+    } catch {
+    }
+    const request = { method, url, ...raw.body ? { body: raw.body } : {} };
+    return httpControlProblem(request) ?? request;
+  },
+  midi(raw) {
+    const bad = stray(raw, ["port", "type", "channel", "data1", "data2", "show"]);
+    if (bad) return bad;
+    if (!MIDI_TYPES.includes(raw.type)) return `\`type\` is one of ${MIDI_TYPES.join(", ")}.`;
+    const type = raw.type;
+    if (raw.show !== void 0 !== (type === "show")) return type === "show" ? 'a "show" message needs `show`: { command, cue?, list?, device?, format? }.' : '`show` goes with the type "show".';
+    if (raw.port !== void 0 && typeof raw.port !== "string") return "`port` is the output's name, or left out for a person to choose.";
+    if (typeof raw.port === "string" && raw.port.length > SHOW_ROW_LIMITS.name) return `\`port\` is at most ${SHOW_ROW_LIMITS.name} characters.`;
+    const { v: _v, kind: _kind, ...empty } = emptyMidiControl();
+    const midi = { ...empty, type, port: typeof raw.port === "string" ? raw.port.trim() : "" };
+    if (type === "show") {
+      if (["channel", "data1", "data2"].some((k) => raw[k] !== void 0)) return 'a "show" message has no channel or data.';
+      if (!isRecord5(raw.show)) return "`show` is { command, cue?, list?, device?, format? }.";
+      const strayShow = stray(raw.show, ["command", "cue", "list", "device", "format"]);
+      if (strayShow) return `\`show\` ${strayShow}`;
+      const { command, format = "lighting" } = raw.show;
+      if (!MIDI_SHOW_COMMANDS.includes(command)) return `\`show.command\` is one of ${MIDI_SHOW_COMMANDS.join(", ")}.`;
+      if (!MIDI_SHOW_FORMATS.includes(format)) return `\`show.format\` is one of ${MIDI_SHOW_FORMATS.join(", ")}.`;
+      const show = { ...emptyMidiShow(), command, format };
+      for (const key of ["cue", "list", "device"]) {
+        if (raw.show[key] === void 0) continue;
+        if (typeof raw.show[key] === "number" && !Number.isInteger(raw.show[key])) return `\`show.${key}\` with a point is written as a text, "12.10", exactly as the desk shows it.`;
+        const value = typed(raw.show[key]);
+        if (value === null) return `\`show.${key}\` is a number or a text.`;
+        show[key] = value;
+      }
+      midi.show = show;
+    } else {
+      if (raw.channel === void 0) return "needs its `channel`, 1 to 16.";
+      if (raw.data1 === void 0) return "needs `data1`: the note, controller or program.";
+      if (type === "control" && raw.data2 === void 0) return "needs `data2`: the controller's value.";
+      if (type === "program" && raw.data2 !== void 0) return "a program change has no `data2`.";
+      for (const key of ["channel", "data1", "data2"]) {
+        if (raw[key] === void 0) continue;
+        const value = typed(raw[key]);
+        if (value === null) return `\`${key}\` is a number.`;
+        midi[key] = value;
+      }
+    }
+    return midiMessage({ v: 1, kind: "midi", ...midi }).problem ?? midi;
+  },
+  companion(raw) {
+    const bad = stray(raw, ["address", "page", "row", "column", "name", "pageName", "anyName"]);
+    if (bad) return bad;
+    const whole = (v, from, to) => typeof v === "number" && Number.isInteger(v) && v >= from && v <= to;
+    if (!whole(raw.page, 1, 9999) || !whole(raw.row, 0, 999) || !whole(raw.column, 0, 999)) return "needs the button's `page` (from 1), `row` and `column` (from 0), as `noacg companion` lists them.";
+    if (raw.address !== void 0 && typeof raw.address !== "string") return '`address` is Companion\'s address, such as "192.168.1.20:8000".';
+    if (raw.anyName !== void 0 && typeof raw.anyName !== "boolean") return "`anyName` is true or false.";
+    if ([raw.name, raw.pageName].some((n) => n !== void 0 && (typeof n !== "string" || n.length > SHOW_ROW_LIMITS.name))) return `\`name\` and \`pageName\` are texts of at most ${SHOW_ROW_LIMITS.name} characters.`;
+    if (raw.name === void 0 && raw.anyName !== true) return 'needs the button\'s `name`, so a press goes to the button you meant. Say `"anyName": true` when its text changes by itself.';
+    if (raw.pageName === void 0) return "needs `pageName`, the name of the button's page as `noacg companion` lists it.";
+    const address = typeof raw.address === "string" && raw.address.trim() ? raw.address.trim() : COMPANION_ADDRESS;
+    return companionAddressProblem(address) ?? {
+      address,
+      page: raw.page,
+      row: raw.row,
+      column: raw.column,
+      name: tidy(raw.name ?? ""),
+      pageName: tidy(raw.pageName),
+      ...raw.anyName === true ? { anyName: true } : {}
+    };
+  },
+  clip(raw) {
+    const bad = stray(raw, ["name", "kind"]);
+    if (bad) return bad;
+    const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (!name || name.length > SHOW_ROW_LIMITS.name) return `needs a \`name\` of 1-${SHOW_ROW_LIMITS.name} characters that says which file is wanted.`;
+    if (raw.kind !== void 0 && raw.kind !== "clip" && raw.kind !== "sound") return '`kind` is "clip" or "sound".';
+    return { name, kind: raw.kind === "sound" ? "sound" : "clip" };
+  }
+};
+function readShowRow(raw, devices) {
+  const kinds = rowKinds(raw);
+  const kind = kinds[0];
+  if (kinds.length !== 1) return `holds ${kinds.map((k) => `\`${k}\``).join(" and ")}. A cue is one of them.`;
+  const extra = Object.keys(raw).find((k) => k !== kind && k !== "label" && k !== "note" && raw[k] !== void 0);
+  if (extra !== void 0) return `has \`${extra}\` beside \`${kind}\`. Only \`label\` and \`note\` go there.`;
+  if (unstorable(raw)) return "holds a character that cannot be stored.";
+  const value = raw[kind];
+  if (!isRecord5(value)) return `\`${kind}\` must be an object.`;
+  const read = readers[kind](value, devices);
+  return typeof read === "string" ? `\`${kind}\` ${read}` : { [kind]: read };
+}
+function readDevices(raw) {
+  const bad = "`devices` must be a list of { name, host?, port? }.";
+  if (raw === void 0) return [];
+  if (!Array.isArray(raw)) return bad;
+  if (raw.length > SHOW_ROW_LIMITS.devices) return `At most ${SHOW_ROW_LIMITS.devices} devices.`;
+  const devices = [];
+  for (const [i, d] of raw.entries()) {
+    if (!isRecord5(d)) return bad;
+    const name = typeof d.name === "string" ? d.name.trim() : "";
+    if (!name || name.length > SHOW_ROW_LIMITS.deviceName) return `Device ${i + 1} needs a name of 1-${SHOW_ROW_LIMITS.deviceName} characters.`;
+    const strayKey = stray(d, ["name", "host", "port"]);
+    if (strayKey) return `Device "${name}" ${strayKey}`;
+    if (devices.some((o) => o.name === name)) return `Two devices are both named "${name}".`;
+    if (d.host !== void 0 && typeof d.host !== "string") return `Device "${name}": \`host\` is an IP address or a name.`;
+    if (unstorable(d)) return `Device ${i + 1} holds a character that cannot be stored.`;
+    if (typeof d.host === "string" && d.host.includes(":")) return `Device "${name}": \`host\` is the address alone. Its port goes in \`port\`.`;
+    const host = typeof d.host === "string" ? d.host.trim() : "";
+    const port = d.port === void 0 ? DEFAULT_PORT : d.port;
+    const problem = destinationProblem({ name, host: host || "later", port });
+    if (problem) return `Device "${name}": ${problem}`;
+    devices.push({ name, ...host ? { host } : {}, ...d.port !== void 0 ? { port } : {} });
+  }
+  return devices;
+}
+var DEFAULT_PORT = 8e3;
+var deliveredDestinations = (devices, mintId) => devices.map((d) => ({ id: mintId(), name: d.name, host: d.host ?? "", port: d.port ?? DEFAULT_PORT }));
+function deliveredControl(row, destinations) {
+  if (row.clip) return { v: 1, kind: "wanted", file: row.clip.kind, name: row.clip.name };
+  const held = (message) => ({ v: 1, kind: "held", message });
+  if (row.osc) {
+    const { device, ...message } = row.osc;
+    return held({ v: 1, kind: "osc", destinationId: destinations.find((d) => d.name === device).id, ...message });
+  }
+  if (row.http) return held({ v: 1, kind: "http", ...row.http });
+  if (row.midi) return held({ v: 1, kind: "midi", ...row.midi });
+  if (row.companion) return held({ v: 1, kind: "companion", ...row.companion });
+  return null;
+}
+
+// src/model/productionHandover.ts
+var HANDOVER_LIMITS = { folders: 100, pins: 100, name: 120 };
+var isRecord6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var text = (v) => typeof v === "string" ? v.trim() : "";
+var quoted = (s) => `"${s}"`;
+function readHandover(raw) {
+  const out = {};
+  if (raw.folders !== void 0) {
+    const bad = "`folders` must be a list of { name, cues: [cue labels], mode? }.";
+    if (!Array.isArray(raw.folders)) return bad;
+    if (raw.folders.length > HANDOVER_LIMITS.folders) return `At most ${HANDOVER_LIMITS.folders} folders.`;
+    const folders = [];
+    for (const [i, f] of raw.folders.entries()) {
+      if (!isRecord6(f)) return bad;
+      const name = text(f.name);
+      if (!name || name.length > HANDOVER_LIMITS.name) return `Folder ${i + 1} needs a name of 1-${HANDOVER_LIMITS.name} characters.`;
+      if (!Array.isArray(f.cues) || f.cues.some((c) => typeof c !== "string" || !c.trim())) return `Folder ${quoted(name)} needs \`cues\`: a list of cue labels.`;
+      const cues = [...new Set(f.cues.map((c) => c.trim()))];
+      if (!cues.length) return `Folder ${quoted(name)} names no cues.`;
+      if (f.mode !== void 0 && f.mode !== "manual" && f.mode !== "together") {
+        return f.mode === "through" ? `Folder ${quoted(name)}: Play through ("through") is set in the studio, once its clips have their files. Use "manual" (One by one) or "together" (All together).` : `Folder ${quoted(name)}: \`mode\` is "manual" (One by one) or "together" (All together).`;
+      }
+      folders.push({ name, cues, ...f.mode === "together" ? { mode: "together" } : {} });
+    }
+    if (folders.length) out.folders = folders;
+  }
+  if (raw.pins !== void 0) {
+    const bad = '`pins` must be a list of { cue: "<label>" }, { folder: "<name>" } or { graphic: "<name>" }.';
+    if (!Array.isArray(raw.pins)) return bad;
+    if (raw.pins.length > HANDOVER_LIMITS.pins) return `At most ${HANDOVER_LIMITS.pins} pins.`;
+    const pins = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const p of raw.pins) {
+      const kinds = isRecord6(p) ? ["cue", "folder", "graphic"].filter((k) => k in p) : [];
+      if (!isRecord6(p) || kinds.length !== 1) return bad;
+      const target = text(p[kinds[0]]);
+      if (!target) return bad;
+      const pin = { [kinds[0]]: target };
+      const key = `${kinds[0]}:${target}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pins.push(pin);
+    }
+    if (pins.length) out.pins = pins;
+  }
+  return out;
+}
+function hasHandover(h) {
+  return Boolean(h?.folders?.length || h?.pins?.length);
+}
+function handoverRows(rundown, graphics) {
+  const rows = rundown.map((c) => ({ label: (c.label ?? "").trim() || (c.graphic ?? ""), graphic: c.graphic ?? "" }));
+  const covered = new Set(rundown.map((c) => c.graphic));
+  for (const g of graphics) if (!covered.has(g)) rows.push({ label: g, graphic: g });
+  return rows;
+}
+function resolveHandover(rows, h) {
+  const rowOf = (label, by) => {
+    const hits = rows.flatMap((r, i) => r.label === label ? [i] : []);
+    if (hits.length === 1) return hits[0];
+    if (!hits.length) return `${by} names the cue ${quoted(label)}, and no cue is labelled that.`;
+    const named = hits.map((i) => `row ${i + 1}${rows[i].graphic ? ` (${rows[i].graphic})` : ""}`);
+    return `${by} names the cue ${quoted(label)}, which ${hits.length} cues share: ${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}. Give each its own label.`;
+  };
+  const folders = [];
+  const folderOfRow = /* @__PURE__ */ new Map();
+  for (const f of h.folders ?? []) {
+    const twin = folders.find((o) => o.name === f.name);
+    if (twin) return `Two folders are both named ${quoted(f.name)}. Give each its own name.`;
+    const picked = [];
+    for (const label of f.cues) {
+      const row = rowOf(label, `Folder ${quoted(f.name)}`);
+      if (typeof row === "string") return row;
+      const other = folderOfRow.get(row);
+      if (other !== void 0) return `The cue ${quoted(label)} is in two folders: ${quoted(other)} and ${quoted(f.name)}. A cue is in one folder.`;
+      folderOfRow.set(row, f.name);
+      picked.push(row);
+    }
+    folders.push({ name: f.name, mode: f.mode ?? "manual", rows: picked.sort((a, b) => a - b) });
+  }
+  const pins = [];
+  for (const p of h.pins ?? []) {
+    if ("cue" in p) {
+      const row = rowOf(p.cue, "A pin");
+      if (typeof row === "string") return row;
+      pins.push({ kind: "cue", row });
+    } else if ("graphic" in p) {
+      if (!rows.some((r) => r.graphic === p.graphic)) return `A pin names the graphic ${quoted(p.graphic)}, and no graphic is named that.`;
+      pins.push({ kind: "graphic", graphic: p.graphic });
+    } else {
+      const folder = folders.findIndex((f) => f.name === p.folder);
+      if (folder < 0) return `A pin names the folder ${quoted(p.folder)}, and no folder is named that.`;
+      pins.push({ kind: "folder", folder });
+    }
+  }
+  return { folders, pins };
+}
+function gatheredOrder(count3, resolved) {
+  let order = Array.from({ length: count3 }, (_, i) => i);
+  for (const f of resolved.folders) {
+    const chosen = new Set(f.rows);
+    const at = order.findIndex((r) => chosen.has(r));
+    const rest = order.filter((r) => !chosen.has(r));
+    order = [...rest.slice(0, at), ...order.filter((r) => chosen.has(r)), ...rest.slice(at)];
+  }
+  return order;
+}
+
+// src/model/productionDelivery.ts
+var DEFAULT_LAYER = 20;
+var MIN_LAYER = 1;
+var MAX_LAYER = 100;
+function seedValues(template) {
+  const values = {};
+  for (const f of template.fields) values[f.field] = f.value ?? "";
+  return values;
+}
+function rundownCues(entries, graphics, request, mintId, destinations = []) {
+  const cue = (i, label, given = {}) => ({
+    id: mintId(),
+    sourceId: entries[i].id,
+    label,
+    values: { ...seedValues(graphics[i].template), ...given.values ?? {} },
+    ...given.note ? { note: given.note } : {},
+    ...given.duration !== void 0 ? { auto: outAfter(given.duration) } : {}
+  });
+  const cues = [];
+  for (const c of request.cues ?? []) {
+    const control = c.graphic === void 0 ? deliveredControl(c, destinations) : null;
+    if (control) {
+      cues.push({ id: mintId(), sourceId: "", source: "control", label: c.label.trim(), values: {}, control, ...c.note ? { note: c.note } : {} });
+      continue;
+    }
+    const i = graphics.findIndex((g) => g.name === c.graphic);
+    if (i < 0) return `The cue "${c.label}" names "${c.graphic}", which is not in this delivery.`;
+    cues.push(cue(i, c.label.trim() || entries[i].name, c));
+  }
+  const covered = new Set((request.cues ?? []).map((c) => c.graphic));
+  graphics.forEach((g, i) => {
+    if (!covered.has(g.name)) cues.push(cue(i, entries[i].name));
+  });
+  return cues;
+}
+function freeLayer(used) {
+  for (let n = DEFAULT_LAYER; n <= MAX_LAYER; n++) if (!used.has(n)) return n;
+  for (let n = MIN_LAYER; n < DEFAULT_LAYER; n++) if (!used.has(n)) return n;
+  return DEFAULT_LAYER;
+}
+function deliveredProduction(input) {
+  const { request, graphics, mintId, at } = input;
+  const used = /* @__PURE__ */ new Set();
+  for (const layer of request.layers ?? []) if (Number.isInteger(layer)) used.add(layer);
+  const pool = graphics.map((g, i) => {
+    const asked = request.layers?.[i];
+    const layer = asked !== void 0 && Number.isInteger(asked) ? asked : freeLayer(used);
+    used.add(layer);
+    return {
+      id: mintId(),
+      name: g.name,
+      type: g.template.type,
+      savedAt: at,
+      template: g.template,
+      graphicId: g.id,
+      layer
+    };
+  });
+  const destinations = deliveredDestinations(request.devices ?? [], mintId);
+  const rows = rundownCues(pool, graphics, request, mintId, destinations);
+  if (typeof rows === "string") throw new Error(rows);
+  const { cues, folders, profile } = handedOver(rows, graphics, request, mintId);
+  return {
+    id: input.id,
+    name: request.name.trim(),
+    version: 2,
+    graphics: pool,
+    cues,
+    ...folders ? { folders } : {},
+    ...profile ? { profile } : {},
+    ...request.data ? { data: request.data } : {},
+    ...connectSheets(request, mintId),
+    ...destinations.length ? { oscDestinations: destinations } : {},
+    outputSetup: { v: 1, destinations: [] },
+    updatedAt: at
+  };
+}
+function handedOver(rows, graphics, request, mintId) {
+  if (!hasHandover(request)) return { cues: rows };
+  const resolved = resolveHandover(handoverRows(request.cues ?? [], graphics.map((g) => g.name)), request);
+  if (typeof resolved === "string") throw new Error(resolved);
+  const folders = resolved.folders.map((f) => ({ id: mintId(), name: f.name, mode: f.mode }));
+  const folderOf = new Map(resolved.folders.flatMap((f, j) => f.rows.map((r) => [r, folders[j].id])));
+  const cues = gatheredOrder(rows.length, resolved).map((r) => folderOf.has(r) ? { ...rows[r], folderId: folderOf.get(r) } : rows[r]);
+  const profile = resolved.pins.reduce(
+    (p, pin) => pin.kind === "graphic" ? withPinnedGraphic(p, pin.graphic, true, graphics.map((g) => g.name)) : withPinnedItem(p, pin.kind === "cue" ? { kind: "cue", id: rows[pin.row].id } : { kind: "folder", id: folders[pin.folder].id }, true),
+    void 0
+  );
+  return { cues, ...folders.length ? { folders } : {}, ...profile ? { profile } : {} };
+}
 export {
+  DURATION_RULE,
   FILE_MAX_BYTES,
   SHEET_TIMEOUT_MS,
+  SHOW_ROW_KINDS,
+  STUDIO_KEYS,
   checkGraphicSheet,
+  deliveredDuration,
+  deliveredProduction,
   fileFormatOf,
   fillList,
   graphicDataSheet,
   graphicDataSheetFile,
   graphicListFormat,
+  handoverRows,
+  midiDataNames,
   parseCsvFile,
   parseJsonTable,
   parseSheetLink,
   parseXlsx,
+  readDeliveredData,
+  readDeliveredSheets,
+  readDevices,
   readGraphicSheet,
+  readHandover,
   readSheet,
+  readShowRow,
+  resolveHandover,
   serializeCsv,
   xlsxFile
 };

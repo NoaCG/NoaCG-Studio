@@ -12,7 +12,7 @@ import { writeWhole } from './history.mjs';
 import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { Projects } from './projects.mjs';
-import { besides, follow, renamed, replaced, RUNDOWN } from './studio.mjs';
+import { besides, follow, renamed, replaced, RUNDOWN } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
 import { nameOf, tune, tuned } from './tune.mjs';
@@ -346,6 +346,22 @@ export class Workbench {
     const marks = await this.#marksOf(open);
     const news = results.filter(({ graphic, away }) => !away && marks[graphic]).map(({ graphic, ok }) => [marks[graphic], ok ? 'passed' : 'fault']);
     if (news.length) await this.rememberFor(open.project.id, { checked: [...new Map([...open.project.checked ?? [], ...news])].slice(-CHECKS) });
+  }
+
+  /** A name for each graphic as its files are now, for `keepChecks`. */
+  marks() { return this.#marksOf(this.#need()); }
+  /** Keeps what a check outside the workbench found, for the graphics whose files are still the ones it looked at.
+   *  @param {{ graphic: string, ok: boolean }[]} results
+   *  @param {Record<string, string>} looked what `marks` said of them then */
+  async keepChecks(results, looked) {
+    const open = this.#need();
+    const now = await this.#marksOf(open);
+    const same = results.filter(({ graphic }) => now[graphic] && now[graphic] === looked[graphic]);
+    if (!same.length) return;
+    for (const { graphic } of same) open.owed.delete(graphic);
+    await this.#keepOwed(open);
+    await this.#found(open, same);
+    this.onChange();
   }
 
   /** What Creator knows of the chosen agent, or of another one. */

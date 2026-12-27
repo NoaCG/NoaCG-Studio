@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { besides, ADDED, CHANGED, moved, readRundown, renamed, replaced, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
+import { besides, readRundown, renamed, replaced, RUNDOWN, writeRundown } from '../src/show.mjs';
+import { ADDED, CHANGED, moved, Studio } from '../src/studio.mjs';
 
 let root; let project; let asked; let answers;
 const page = (...fields) => `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: 'x', DataFields: fields.map((field) => ({ field, ftype: 'textfield', title: field })) })};</script>`;

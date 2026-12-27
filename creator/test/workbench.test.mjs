@@ -163,6 +163,19 @@ test('without the internet nothing is said against a graphic, and it is checked 
   assert.deepEqual([checked, (await bench.view()).notice, (await bench.projects.list())[0].unchecked], [['strap'], null, []]);
 });
 
+test('what a check elsewhere found is kept for the files that it looked at', async () => {
+  await open({ checkAfter: 60_000 });
+  const how = async () => (await bench.view()).checks;
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  const looked = await bench.marks();
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Bo' });
+  await bench.keepChecks([{ graphic: 'strap', ok: false }, { graphic: 'reporter', ok: true }, { graphic: 'gone', ok: false }], looked);
+  assert.deepEqual(await how(), { strap: 'owed', reporter: 'passed' });
+  await bench.keepChecks([{ graphic: 'strap', ok: false }], await bench.marks());
+  assert.deepEqual(await how(), { strap: 'fault', reporter: 'passed' });
+  assert.deepEqual((await bench.projects.list())[0].unchecked, []);
+});
+
 test('a result of a check belongs to the files, not to the message', async () => {
   let fault = false;
   await open({ validate: async () => ({ ok: !fault, output: fault ? 'The text is too small' : '' }), checkAfter: 60 });

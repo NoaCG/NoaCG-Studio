@@ -3,7 +3,8 @@
 import path from 'node:path';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { moved, readRundown, Studio, writeRundown } from '../src/studio.mjs';
+import { readRundown, writeRundown } from '../src/show.mjs';
+import { moved, Studio } from '../src/studio.mjs';
 
 /** Upright graphics have a production of their own: one production has one picture, and that would become
  *  a square as large as both. So a project remembers up to two. */

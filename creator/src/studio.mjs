@@ -10,11 +10,8 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { agentEnv, AS_NODE, noacgEntry, ownSignIn } from './agents.mjs';
 import { fieldsIn } from './handedit.mjs';
-import { writeWhole } from './history.mjs';
+import { besides, readRundown, RUNDOWN } from './show.mjs';
 
-/** In the project's folder, so that the agent can read and change it, and undo covers it. The format is
- *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings?, sheets?, devices? }. */
-export const RUNDOWN = 'rundown.json';
 export const ADDED = 'Added. Nothing is on air until you press Take.';
 /** What an existing production cannot take from outside, by the name the plan has for it. */
 const ONLY_NEW = { folders: ['folders'], pins: ['pins'], data: ['data', 'bindings', 'sheets'], cues: ['devices'] };
@@ -36,85 +33,12 @@ export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve)
   child.on('close', () => end());
 });
 
-/** @returns {Promise<object | null>} what the person or the agent arranged; null when nobody has */
-export async function readRundown(project) {
-  const text = await fs.readFile(path.join(project, RUNDOWN), 'utf8').catch((error) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
-  if (text === null) return null;
-  try {
-    const read = JSON.parse(text);
-    const rundown = Array.isArray(read) ? { cues: read } : read;
-    if (Array.isArray(rundown?.cues)) return rundown;
-  } catch { /* said below */ }
-  throw new Error(`${RUNDOWN} in the project's folder cannot be read. Ask the agent to repair it, or delete it to start from the graphics.`);
-}
-
-/** Call it inside `history.turn()`, so that it can be undone. */
-export const writeRundown = (project, rundown) => writeWhole(path.join(project, RUNDOWN), `${JSON.stringify(rundown, null, 2)}\n`);
-
 /** The rundown with one cue in another place. */
 export function moved(rundown, from, to) {
   const cues = [...rundown.cues];
   const [cue] = cues.splice(from, 1);
   if (cue) cues.splice(to, 0, cue);
   return { ...rundown, cues };
-}
-
-/** The rundown after a graphic got another name. A cue that had the graphic's name gets the new one too,
- *  unless another cue has it. */
-export function renamed(rundown, from, to) {
-  const same = (label) => label === from && !rundown.cues.some((cue) => cue.label === to || (cue.label === from && cue.graphic !== from));
-  const said = (label) => (same(label) ? to : label);
-  return {
-    ...rundown,
-    cues: rundown.cues.map((cue) => (cue.graphic === from ? { ...cue, graphic: to, ...(cue.label && { label: said(cue.label) }) } : cue)),
-    ...(rundown.folders && { folders: rundown.folders.map((one) => ({ ...one, ...(one.cues && { cues: one.cues.map(said) }) })) }),
-    ...(rundown.pins && { pins: rundown.pins.map((pin) => ({ ...pin, ...(pin.cue && { cue: said(pin.cue) }) })) }),
-    ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).map(([title, one]) => [title === from ? to : title, one])) }),
-  };
-}
-
-/** The rundown after a version of a graphic took the place of the original, and with it the original's cues.
- *  Cues that say nothing but the name are there for each version, and one of them is enough. */
-export function replaced(rundown, original, kept) {
-  const of = (title) => rundown.cues.filter((cue) => cue.graphic === title);
-  const plain = (title) => of(title).every((cue) => cue.label === title && Object.keys(cue).length === 2);
-  if (original === kept || !of(original).length) return rundown;
-  if (plain(kept)) return renamed(besides(rundown, [kept]), original, kept);
-  return plain(original) ? besides(rundown, [original]) : renamed(rundown, original, kept);
-}
-
-/** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
- *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */
-export async function follow(project, change) {
-  let next;
-  try {
-    const rundown = await readRundown(project);
-    next = rundown && change(rundown);
-    if (isDeepStrictEqual(next, rundown)) return;
-  } catch { return; }
-  await writeRundown(project, next);
-}
-
-/** The rundown for a part of the graphics: without the cues of the others, which go to another production.
- *  @param {string[]} apart the titles of the others */
-export function besides(rundown, apart = []) {
-  if (!rundown || !apart.length) return rundown;
-  const others = (cue) => apart.includes(cue.graphic);
-  const labels = new Set(rundown.cues.filter((cue) => !others(cue)).map(({ label }) => label));
-  const gone = new Set(rundown.cues.filter(others).map(({ label }) => label).filter((label) => !labels.has(label)));
-  // A folder that held nothing else goes too, and what is pinned with it.
-  const empty = new Set((rundown.folders ?? []).filter(({ cues }) => cues?.length && cues.every((label) => gone.has(label))).map(({ name }) => name));
-  // A Google Sheet that only the others follow goes with them: Studio takes none that nothing follows.
-  const follows = (titles, name) => titles.some((title) => Object.values(rundown.bindings?.[title] ?? {}).some((where) => String(where).startsWith(`sheet.${name}.`)));
-  const [away, rest] = [true, false].map((is) => Object.keys(rundown.bindings ?? {}).filter((title) => apart.includes(title) === is));
-  return {
-    ...rundown,
-    cues: rundown.cues.filter((cue) => !others(cue)),
-    ...(rundown.sheets && { sheets: rundown.sheets.filter(({ name }) => follows(rest, name) || !follows(away, name)) }),
-    ...(rundown.folders && { folders: rundown.folders.filter(({ name }) => !empty.has(name)).map((one) => ({ ...one, ...(one.cues && { cues: one.cues.filter((label) => !gone.has(label)) }) })) }),
-    ...(rundown.pins && { pins: rundown.pins.filter(({ cue, folder }) => !gone.has(cue) && !empty.has(folder)) }),
-    ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).filter(([title]) => !apart.includes(title))) }),
-  };
 }
 
 /** Whether the files have room. A plan that says nothing about it is not in the way: Studio refuses too. */

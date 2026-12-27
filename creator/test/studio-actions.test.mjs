@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { studioActions } from '../app/studio.mjs';
-import { readRundown } from '../src/studio.mjs';
+import { readRundown } from '../src/show.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-actions-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
