@@ -255,7 +255,7 @@ export default function BridgeConnectStep() {
       {vmixProblem && (
         <p className={own.vmix && vmix?.setup !== 'not-running' ? 'status-bad' : 'hint'} data-testid="bridge-vmix-problem" data-setup={vmix?.setup}>
           {vmixProblem.detail}{' '}
-          <button type="button" onClick={() => again(connectToVmix)} disabled={vmixBusy} data-testid="bridge-vmix-retry">
+          <button type="button" onClick={() => again(connectToVmix)} disabled={busy || vmixBusy} data-testid="bridge-vmix-retry">
             {vmixBusy ? 'Connecting…' : 'Try again'}
           </button>
         </p>
@@ -263,7 +263,7 @@ export default function BridgeConnectStep() {
       {obsProblem && (
         <p className={own.obs && obs?.setup !== 'not-running' && obs?.setup !== 'not-found' ? 'status-bad' : 'hint'} data-testid="bridge-obs-problem" data-setup={obs?.setup}>
           {obsProblem.detail}{' '}
-          <button type="button" className="bridge-copy-btn" onClick={() => again(connectToObs)} disabled={obsBusy} data-testid="bridge-obs-retry">
+          <button type="button" className="bridge-copy-btn" onClick={() => again(connectToObs)} disabled={busy || obsBusy} data-testid="bridge-obs-retry">
             {obsBusy ? 'Connecting…' : 'Try again'}
           </button>
         </p>
