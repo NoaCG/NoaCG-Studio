@@ -353,6 +353,52 @@ test('an Out refused as overtaken stays refused until the page has drawn what ov
   await wipeMyGraphics(page);
 });
 
+test("another screen's Out read together with this page's own Take stands, whatever the late answer says (#4565)", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  test.skip(!(await hasSequenceRoad(page)), 'this server has not applied 0071 (the sequence road); see expected-run.json');
+  await clearPublishedShows(page);
+  const { showId, hosted } = await publishScorebug(page, `Late Answer ${Date.now()}`);
+  // A loses the frame of its own Take, so the next one has it read the log: both rows come at once.
+  let deaf = false;
+  const a = await openOperator(page, showId, (tab) =>
+    tab.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((m) => server.send(m));
+      server.onMessage((m) => {
+        if (!deaf) ws.send(m);
+      });
+    }),
+  );
+  const b = await openOperator(page, showId);
+  // Every answer to A is held; the server has each press at once.
+  let release!: () => void;
+  const released = new Promise<void>((r) => (release = r));
+  await a.route('**/rest/v1/rpc/control_send_seq', async (route: Route) => {
+    const response = await route.fetch().catch(() => null);
+    await released;
+    if (response) await route.fulfill({ response }).catch(() => {});
+  });
+  const chip = a.getByTestId('live-cue-chip');
+  deaf = true;
+  await a.getByTestId('verb-take').click();
+  await expect(chip).toContainText('on air:');
+  await expect(b.getByTestId('live-cue-chip')).toContainText('on air:', { timeout: 30_000 });
+  deaf = false;
+  await b.getByTestId('verb-out').click();
+  await expect.poll(async () => (await head(page, hosted)).on, { timeout: 30_000 }).toBe(false);
+  await expect(chip).not.toContainText('on air:', { timeout: 40_000 });
+  release();
+  // The answer settles in the same second; on air would come back with it.
+  await a.waitForTimeout(1_000);
+  await expect(chip).not.toContainText('on air:');
+
+  await Promise.all([a.close(), b.close()]);
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+});
+
 test('a Take held on its way arrives after the Out, is left out, and never airs', async ({ page }) => {
   test.setTimeout(360_000);
   await signIn(page);

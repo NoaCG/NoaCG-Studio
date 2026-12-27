@@ -27,7 +27,7 @@
     var html = '';
     for (s = 0; s < 2; s += 1) {
       html += mine[s].length ? '<div class="col ' + (s ? 'r' : '') + '" style="font-size:' + Math.round(high * 0.62) + 'px">' + mine[s].map(function (r) {
-        return '<div class="goal" style="height:' + high + 'px"><svg width="' + high * 0.6 + '" height="' + high * 0.6 + '" viewBox="-102 -102 204 204">' + ball() + '</svg><span class="line">' + esc(r[1] || '') + '</span><span class="at">' + esc((r[2] || '').replace(/\d+(\+\d+)?/g, '$&\u2032')) + '</span></div>';
+        return '<div class="goal" style="height:' + high + 'px"><svg width="' + high * 0.6 + '" height="' + high * 0.6 + '" viewBox="-102 -102 204 204">' + ball() + '</svg><span class="line">' + esc(r[1] || '') + '</span><span class="at">' + esc((r[2] || '').replace(/\d+(\+\d+)?/g, "$&'")) + '</span></div>';
       }).join('') + '</div>' : '';
     }
     el('scorers').innerHTML = html;

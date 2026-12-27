@@ -475,7 +475,7 @@ Where each part lives:
   action)` is the one send; the dock no longer runs Companion's `take-cue` toggle. Tests:
   `scripts/dock-press.test.mjs`, `scripts/graphic-verbs.test.mjs`.
 - **Not confirmed** is bounded at 30 s (`UNCONFIRMED_MS`). It clears when the air marker moves, which
-  happens when the command's row is heard by its id (`heardLate`). After 30 s it reads refused,
+  happens when the command's row is heard by its id (`heardOwn`). After 30 s it reads refused,
   says the command was not heard, and offers the action again with "Check the output before you
   press again". Stop sending stays where it was. This bound is a decision of this phase, not of the
   spec.
