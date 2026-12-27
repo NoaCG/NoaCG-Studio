@@ -1,4 +1,4 @@
-// The entry of NoaCG-Bridge-<version>.exe: `noacg bridge` and nothing else, with Node inside.
+// The entry of NoaCG-Bridge-<version>.exe, and of the same program built for macOS and Linux: `noacg bridge` and nothing else, with Node inside.
 //
 // cli/scripts/build-bridge-exe.mjs bundles THIS file (never index.ts) into the single-file
 // executable, so the exe carries the playout agent and its few dependencies and none of the
@@ -54,6 +54,8 @@ main().then(
   },
   (e) => {
     process.stderr.write(`\nNoaCG Bridge could not start: ${e instanceof Error ? e.message : String(e)}\n`);
+    // Terminal on macOS keeps the window of a program that has ended.
+    if (process.platform === 'darwin') return process.exit(EXIT_USAGE);
     process.stderr.write('This window closes in 30 seconds.\n');
     setTimeout(() => process.exit(EXIT_USAGE), 30_000);
   },

@@ -29,7 +29,8 @@
 #   Pushing a bridge-v* tag still re-drives a release by hand.
 #
 # The Actions tab's "Run workflow" button is a rehearsal by default: everything runs, and the exe
-# is kept as a workflow artifact instead of a Release. Unticking dry_run publishes from the
+# is kept as a workflow artifact instead of a Release. Only a rehearsal also builds the Bridge for
+# macOS and Linux, which are not released (docs/BRIDGE.md §6). Unticking dry_run publishes from the
 # chosen commit, creating the tag, for when a tagged run needs re-driving.
 name: Release NoaCG Bridge
 
@@ -50,7 +51,8 @@ on:
 
 # A release is never superseded by a newer one.
 concurrency:
-  group: release-bridge
+  # A rehearsal has a queue of its own, so it can neither hold a release up nor push a waiting one out.
+  group: release-bridge${{ inputs.dry_run && format('-rehearsal-{0}', github.ref) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -106,6 +108,51 @@ jobs:
         with:
           name: bridge-ffmpeg-win64
           path: ${{ steps.build.outputs.dir }}
+
+  # The same program for macOS (Apple silicon) and Linux, to try on a real computer. A rehearsal only:
+  # no release waits for these jobs, and they can publish nothing.
+  desktop:
+    name: Rehearse the Bridge for ${{ matrix.target }}
+    needs: decide
+    if: ${{ inputs.dry_run && github.repository == 'NoaCG/NoaCG-Studio' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos
+            os: macos-latest
+          - target: linux
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - id: ffmpeg
+        uses: ./.github/actions/audio-ffmpeg
+        with:
+          target: ${{ matrix.target }}
+      - run: npm --prefix cli ci
+      - name: Build and prove the program
+        run: npm --prefix cli run build:exe -- --require-ffmpeg
+      - name: The window, and how it stops
+        run: node --test cli/test/bridge-window.test.mjs
+      # The audio reader's licence asks for its source and recipe beside the program.
+      - name: Put the audio reader's licence and source beside it
+        env:
+          FFMPEG: ${{ steps.ffmpeg.outputs.dir }}
+        run: |
+          mkdir cli/dist-exe/ffmpeg
+          cp "$FFMPEG/COPYING.LGPLv2.1" "$FFMPEG/BUILD.txt" "$FFMPEG/build.sh" "$FFMPEG/ffmpeg-source.tar.gz" cli/dist-exe/ffmpeg/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoaCG-Bridge-${{ matrix.target }}
+          retention-days: 14
+          path: |
+            cli/dist-exe/NoaCG-Bridge-*
+            cli/dist-exe/ffmpeg/
 
   release:
     name: Build and publish the NoaCG Bridge exe

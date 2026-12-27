@@ -4,6 +4,7 @@
 # CLI tests run against is the same configuration the Windows exe ships.
 #
 #   cli/ffmpeg/build.sh linux <out-dir>   # ffmpeg, ffprobe for this Linux machine
+#   cli/ffmpeg/build.sh macos <out-dir>   # ffmpeg, ffprobe for Apple silicon, on a Mac
 #   cli/ffmpeg/build.sh win64 <out-dir>   # ffmpeg.exe, ffprobe.exe, cross-built with mingw-w64
 #
 # <out-dir> receives the two programs, the LGPL licence text, BUILD.txt (the exact source commit
@@ -19,13 +20,13 @@
 # jobs use (cli/src/playout/audio/).
 set -euo pipefail
 
-TARGET="${1:?target: linux or win64}"
+TARGET="${1:?target: linux, macos or win64}"
 OUT="$(mkdir -p "${2:?out dir}" && cd "$2" && pwd)"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VERSION="7.1.2"
 COMMIT="f893221c8d89cb798b829bebe71d55e1a3f242fd"
 WORK="${FFMPEG_WORK:-${RUNNER_TEMP:-/tmp}/noacg-ffmpeg-$TARGET}"
-JOBS="$(nproc 2>/dev/null || echo 2)"
+JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"
 
 rm -rf "$WORK" && mkdir -p "$WORK"
 git -c advice.detachedHead=false clone -q --depth 1 --branch "n$VERSION" https://github.com/FFmpeg/FFmpeg "$WORK/src"
@@ -50,6 +51,8 @@ CONFIG=(
 )
 case "$TARGET" in
   linux) EXTRA=() ; EXE="" ;;
+  # The oldest macOS the Bridge's own Node 24 runs on.
+  macos) EXTRA=(--arch=arm64 --extra-cflags=-mmacosx-version-min=13.5 --extra-ldflags=-mmacosx-version-min=13.5) ; EXE="" ;;
   win64) EXTRA=(--arch=x86_64 --target-os=mingw32 --cross-prefix=x86_64-w64-mingw32- --extra-ldflags=-static) ; EXE=".exe" ;;
   *) echo "unknown target $TARGET" >&2; exit 1 ;;
 esac

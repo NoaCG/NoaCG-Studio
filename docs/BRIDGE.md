@@ -1199,32 +1199,40 @@ Bridge".
 ---
 
 
-### What a macOS or Linux download would need
+### The macOS and Linux programs
 
-Not scheduled. Looked into on 2026-12-24 so a decision has the facts. Until then
-`npx -y @noacg/cli bridge` runs the same Bridge on both, and needs Node.
+Not offered for download. A rehearsal of `release-bridge.yml` (Run workflow, dry run) builds them
+beside the exe and keeps them for 14 days as artifacts, which anyone signed in to GitHub can fetch; no
+release waits for them or carries them. Until they are offered, `npx -y @noacg/cli bridge` runs the same Bridge on
+both, and needs Node.
 
-- **Linux builds today.** The unchanged script made a 118.6 MB x64 program on Ubuntu which started,
-  answered `/health` and loaded its MIDI driver (that machine has no MIDI). It carried no audio
-  reader; `cli/ffmpeg/build.sh linux` already builds one. Left: a release job, a build for arm64 if
-  wanted, a file the desktop can start (a double-click opens no terminal window), and a test on a
-  desktop Linux. No signing and no fee.
-- **macOS on Apple silicon** needs a build on a Mac runner. The script already names the macOS
-  segment, but it must also remove Node's signature before the injection and sign again after it.
-  `cli/ffmpeg/build.sh` has no macOS target. The MIDI driver has one. **Intel Macs** are not covered:
-  Node 24's documentation says it does not support single-file programs on macOS x64.
-- **macOS signing.** A download that opens normally needs a Developer ID signature and Apple's
+- **One script.** `build-bridge-exe.mjs` builds for the system it runs on and proves the same things
+  there: it starts, answers `/health`, loads its MIDI driver and measures the tone. The download is
+  `NoaCG-Bridge-<version>-macos-arm64.zip` or `-linux-x64.tar.gz`, because a browser drops a bare file's permission to run.
+- **macOS on Apple silicon, 13.5 or later**, the oldest Node 24 runs on. The build reads the minimum
+  version of all four programs and libraries in it and refuses a newer one. Node's signature is
+  removed before the injection and an ad hoc one, which names nobody, is put on after it. **Intel Macs**
+  are not covered: Node 24's documentation says it does not support single-file programs on macOS x64.
+- **It is a program in Terminal, not an app.** Finder opens it in Terminal, and the program inside the
+  archive has no version in its name because Finder would take `.0` for a file extension. macOS 15 and later ask
+  before a program may reach the local network, except one started from Terminal
+  ([Apple TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)).
+  A Bridge started by another program may need that permission, and without it a server on another computer does not answer.
+- **Closing the terminal window** stops the Bridge as Ctrl+C does, on macOS and Linux: an action in
+  progress may finish. Windows ends a program whose window is closed, and the Bridge does nothing about it.
+- **First start on macOS.** A copy downloaded in a browser is blocked once: open it, then System
+  Settings, Privacy & Security, Open Anyway. A download that opens normally needs a Developer ID signature and Apple's
   notarization, which need a paid Apple Developer Program membership, about 99 US dollars a year.
-  The signing certificate becomes a release secret. Notarization also asks for the hardened runtime,
-  so Node will probably need permission for its compiler, and the MIDI driver and audio reader the
-  Bridge unpacks need signing too. None of this was tried. Without it macOS blocks the file until the user
-  allows it by hand.
-- **What each system gets.** CasparCG, OGraf servers, OSC, HTTP, Companion and OBS use code that is
-  the same everywhere. vMix runs only on Windows. Linking a local file needs a file window, which
-  the Bridge only has for Windows.
-- **Testing.** Per system: start, pair in Chrome and Firefox, connect a CasparCG server and an OBS,
-  link a file, send MIDI, and update over an older version. A real Mac and a real Linux desktop are
-  needed once each. Safari cannot reach the Bridge (§1b), so a Mac operator uses Chrome or Edge, or Firefox.
+  Notarization also asks for the hardened runtime, so Node will probably need permission for its
+  compiler, and the MIDI driver and audio reader the Bridge unpacks need signing too. None of that was tried.
+- **What each system gets.** CasparCG, OGraf servers, OSC, HTTP, MIDI, Companion and OBS use code that is
+  the same everywhere. vMix runs only on Windows, and the Bridge has to be on the same computer. Linking
+  a local file needs a file window, which the Bridge only has for Windows.
+- **Not checked yet:** a real Mac and a real Linux desktop, once each: start, pair in Chrome and
+  Firefox, a CasparCG server on another computer, OBS, a media folder under `/Volumes`, a long run with the
+  window hidden, and an update over an older version. A Linux desktop also needs a file it can start,
+  because a double-click there opens no terminal window. Safari cannot reach the Bridge (§1b), so a Mac
+  operator uses Chrome, Edge or Firefox.
 - **The Tools page** resolves one file per release now. It would offer the file for the visitor's
   system, with the others beside it.
 
