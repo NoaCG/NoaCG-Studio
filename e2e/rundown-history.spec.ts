@@ -1452,6 +1452,13 @@ test('the choice to order by hand is undone after the move it belongs to, and ou
   await tick.click();
   await expect.poll(stored).toEqual(['ABC', null]);
 
+  // A third press on a heading puts back the list and the choice, also while the first save is on its way.
+  const team = page.getByTestId('cue-field-f0').getByRole('button', { name: 'Team', exact: true });
+  for (let press = 0; press < 3; press++) await team.click();
+  await expect(tick).toBeChecked();
+  await settleDurableWrites(page);
+  await expect.poll(stored).toEqual(['ABC', null]);
+
   // Unticked, typed in at once and reloaded: both are there.
   await tick.click();
   await points(page, 3).fill('20');
