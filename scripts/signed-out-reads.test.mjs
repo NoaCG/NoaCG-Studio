@@ -8,12 +8,12 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-function load(file, stubs, window = undefined, timers = { setTimeout, clearTimeout }, date = Date) {
+function load(file, stubs, window = undefined, timers = { setTimeout, clearTimeout }, date = Date, crypto = { subtle: {} }) {
   const exports = {};
   const compiled = ts.transpileModule(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  vm.runInNewContext(compiled, { exports, require: (name) => stubs[name] ?? {}, console, Date: date, Map, Promise, JSON, ...timers, URL, window, globalThis: { crypto: { subtle: {} } } });
+  vm.runInNewContext(compiled, { exports, require: (name) => stubs[name] ?? {}, console, Date: date, Map, Promise, JSON, ...timers, URL, window, globalThis: { crypto } });
   return exports;
 }
 
@@ -80,6 +80,169 @@ test('a sign-out takes effect at once: nothing kept from the signed-in reads, no
   signOut();
   assert.equal(await pw.partialWritesKnown(), false, 'signed out is "off", whatever the last read was');
   assert.deepEqual(asked, ['rpc partial_writes_state', 'rpc partial_writes_state']);
+});
+
+// #4627: a read that failed is kept only as long as the read took (at least 2 s, at most 30 s). It
+// was kept for 30 s like the server's own word, so after a short loss of connection a saved change
+// reached the outputs up to 30 s late.
+function switchPage() {
+  const { sb, asked, supabase, signOut, window } = client();
+  sb.session = live();
+  const clock = { now: 1_000_000 };
+  /** What the next question takes, and what it answers. */
+  const server = { ms: 0, answer: { data: { installed: true, on: true }, error: null } };
+  sb.rpc = async (name) => {
+    asked.push(name);
+    clock.now += server.ms;
+    return server.answer;
+  };
+  const down = { data: null, error: { message: 'TypeError: Failed to fetch' } };
+  const says = (on) => ({ data: { installed: true, on }, error: null });
+  const date = { now: () => clock.now };
+  const pw = load('backend/partialWrites.ts', { './supabase': supabase }, window, undefined, date);
+  return { sb, asked, clock, server, down, says, signOut, on: () => pw.partialWritesOn(clock.now), knownNow: () => pw.partialWritesKnown(clock.now) };
+}
+
+test('a failed switch read is asked again after 2 s, and never taken for the server\'s word', async () => {
+  const p = switchPage();
+  p.server.answer = p.down;
+  assert.equal(await p.on(), false, 'never in parts on a guess');
+  p.server.answer = p.says(true);
+  p.clock.now += 1_999;
+  assert.equal(await p.on(), false);
+  assert.equal(await p.knownNow(), null, 'unknown, not off: the publisher keeps running');
+  assert.equal(p.asked.length, 1, 'not asked within the 2 s');
+  p.clock.now += 1;
+  assert.equal(await p.on(), true);
+  assert.equal(await p.knownNow(), true);
+  assert.equal(p.asked.length, 2);
+  // An "on" that has run out does not outlive a read that fails after it.
+  p.clock.now += 30_000;
+  p.server.answer = p.down;
+  assert.equal(await p.on(), false);
+  // The server's "off" after a failure is off, not unknown.
+  p.clock.now += 2_000;
+  p.server.answer = p.says(false);
+  assert.equal(await p.knownNow(), false);
+});
+
+test('a switch read that throws is unknown too', async () => {
+  const p = switchPage();
+  p.sb.rpc = async () => {
+    throw new Error('Failed to fetch dynamically imported module');
+  };
+  assert.equal(await p.knownNow(), null);
+});
+
+test('the server\'s own answer, on or off, is kept for 30 s', async () => {
+  for (const on of [true, false]) {
+    const p = switchPage();
+    p.server.answer = p.says(on);
+    assert.equal(await p.on(), on);
+    p.server.answer = p.says(!on);
+    p.clock.now += 29_999;
+    assert.equal(await p.on(), on);
+    assert.equal(p.asked.length, 1);
+    p.clock.now += 1;
+    assert.equal(await p.on(), !on);
+  }
+});
+
+test('a read that failed slowly is kept as long as it took, at most 30 s', async () => {
+  for (const [took, kept] of [[10_000, 10_000], [75_000, 30_000]]) {
+    const p = switchPage();
+    p.server.ms = took;
+    p.server.answer = p.down;
+    assert.equal(await p.on(), false);
+    p.clock.now += kept - 1;
+    assert.equal(await p.on(), false);
+    assert.equal(p.asked.length, 1, `${took} ms: not asked again before ${kept} ms`);
+    p.clock.now += 1;
+    await p.on();
+    assert.equal(p.asked.length, 2);
+  }
+});
+
+test('while the switch cannot be read, one question at a time', async () => {
+  const p = switchPage();
+  p.server.answer = p.down;
+  for (let round = 1; round <= 3; round++) {
+    assert.deepEqual(await Promise.all([p.on(), p.on(), p.knownNow()]), [false, false, null]);
+    assert.equal(p.asked.length, round);
+    p.clock.now += 2_000;
+  }
+});
+
+test('a session lost to a failed refresh is asked again after 2 s', async () => {
+  const p = switchPage();
+  p.sb.session = null;
+  p.sb.refreshError = { name: 'AuthRetryableFetchError', message: 'Failed to fetch' };
+  assert.equal(await p.knownNow(), null);
+  p.sb.refreshError = null;
+  p.sb.session = live();
+  p.clock.now += 1_999;
+  assert.equal(await p.knownNow(), null);
+  p.clock.now += 1;
+  assert.equal(await p.on(), true);
+  assert.equal(p.asked.length, 1);
+});
+
+test('a question asked before a sign-out leaves nothing behind', async () => {
+  for (const answer of ['on', 'failed']) {
+    const p = switchPage();
+    let reply;
+    p.sb.rpc = (name) => {
+      p.asked.push(name);
+      return new Promise((resolve) => (reply = resolve));
+    };
+    const before = p.on();
+    await new Promise((resolve) => setImmediate(resolve));
+    p.signOut();
+    // The next account's question is its own, and the old answer does not end it.
+    p.sb.session = live();
+    const old = reply;
+    const after = p.on();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(p.asked.length, 2);
+    old(answer === 'on' ? p.says(true) : p.down);
+    assert.equal(await before, false);
+    const joined = p.on();
+    assert.equal(p.asked.length, 2, 'the new question is still the one in flight');
+    reply(p.says(false));
+    assert.deepEqual([await after, await joined, await p.knownNow()], [false, false, false]);
+    assert.equal(p.asked.length, 2);
+  }
+});
+
+test('a signed-out answer still on its way does not erase the next account\'s', async () => {
+  const p = switchPage();
+  let session;
+  const { getSession } = p.sb.auth;
+  p.sb.auth.getSession = () => new Promise((resolve) => (session = resolve));
+  const before = p.on();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.signOut();
+  p.sb.auth.getSession = getSession;
+  p.sb.session = live();
+  assert.equal(await p.on(), true);
+  session({ data: { session: null }, error: null });
+  assert.equal(await before, false);
+  assert.equal(await p.on(), true);
+  assert.equal(p.asked.length, 1);
+});
+
+test('a server without the switch, and a page without Web Crypto, are off and not asked again', async () => {
+  const p = switchPage();
+  p.server.answer = { data: null, error: { code: 'PGRST202', message: 'no such function' } };
+  assert.equal(await p.knownNow(), false);
+  p.clock.now += 3_600_000;
+  assert.equal(await p.knownNow(), false);
+  assert.equal(p.asked.length, 1);
+  const { sb, asked, supabase } = client();
+  sb.session = live();
+  const plain = load('backend/partialWrites.ts', { './supabase': supabase }, undefined, undefined, Date, {});
+  assert.equal(await plain.partialWritesKnown(), false);
+  assert.deepEqual(asked, []);
 });
 
 test('signed out, the production-copies switch is not asked', async () => {
