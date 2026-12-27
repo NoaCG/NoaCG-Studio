@@ -32,8 +32,8 @@ export interface QuizFields {
   correct: string;
   /** "Answers shown", when the graphic takes its answer count from data (the show board). */
   count?: string;
-  /** An imported board that shows an answer's row only while the answer has text
-   *  (`emptyAnswersHide`), so a question may leave its last answers empty. */
+  /** A board that shows an answer's row only while the answer has text (`emptyAnswersHide`), so
+   *  a question may leave its last answers empty. */
   fewer?: boolean;
   /** The fields a new question starts empty: the pick and any audience result. */
   clear: string[];
@@ -63,10 +63,12 @@ export function quizFields(template: Pick<SpxTemplate, 'fields' | 'foreign'>): Q
   return { question, answers, correct, ...(count ? { count } : {}), clear };
 }
 
-/** Does an imported board hide the row of an answer with no text? Its recipe says so on the answer
- *  key's own field, in the table the board plays by (templates/behaviours/quiz.ts `pickSpec`). */
+/** Does a board draw nothing for an answer with no text? An imported board's recipe says so on the
+ *  answer key's own field, in the table the board plays by (templates/behaviours/quiz.ts `pickSpec`).
+ *  A built-in quiz carries the function that does it (templates/quiz/shared.ts); one saved before
+ *  that has no such function and still draws an empty box. */
 export function emptyAnswersHide(js: string, fields: Pick<QuizFields, 'correct'>): boolean {
-  return parseBehaviourData(js)?.kinds?.[fields.correct]?.inUse !== undefined;
+  return /^function applyEmptyAnswers\(/m.test(js) || parseBehaviourData(js)?.kinds?.[fields.correct]?.inUse !== undefined;
 }
 
 /** One question as read from the file. */

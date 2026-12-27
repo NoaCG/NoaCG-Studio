@@ -348,6 +348,18 @@ test('an answer with no text draws nothing and keeps its place, on every built-i
   }
 });
 
+test('a spreadsheet question with two answers fits every built-in quiz', async ({ page }) => {
+  await page.goto('/app');
+  const refused = await page.evaluate(async () => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { readGraphicSheet } = await __noacgImport('/src/control/sheetCues.ts');
+    const rows = [['Question', 'A', 'B', 'Correct'], ['True or false?', 'True', 'False', 'B']];
+    const quizzes = Object.values(CATALOG).flat().filter((v) => v?.id.startsWith('qz')) as { id: string; create: (o: object) => Parameters<typeof readGraphicSheet>[1] }[];
+    return { count: quizzes.length, errors: quizzes.flatMap((v) => { const read = readGraphicSheet(rows, v.create({})); return read.ok ? [] : [`${v.id}: ${read.error}`]; }) };
+  });
+  expect(refused).toEqual({ count: 15, errors: [] });
+});
+
 test('marks follow the answers in use, and a lit answer pops once', async ({ page }) => {
   // qz02: f1..f4 answers, f5 the key, f6 the pick, f7 the audience's percentages.
   const run = await driveAnswers(page, 'qz02', [
