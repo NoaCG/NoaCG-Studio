@@ -661,7 +661,7 @@ test.describe('runtime bench detection fixtures', () => {
     // Another text of the same class that is fitted after it says nothing about it.
     const twins = await judged(page, { body: line('a', 'left:200px;top:100px', '<span class="name" id="f0">Alpha</span>')
         + line('b', 'left:380px;top:300px', '<span class="name">Second line of text</span>') + line('c', 'left:200px;top:700px', '<span class="name">Third line of text</span>'),
-      next: `${pushed}gsap.set('#c', { fontSize: 40, delay: 5 });`, fields: name });
+      next: `${pushed}gsap.set('#c', { fontSize: 48 });gsap.set('#c', { fontSize: 40, delay: 5 });`, fields: name });
     expect(rules(twins.errors), 'beside a twin that is fitted').toEqual(['bench-stress']);
     // The visitor is on its way home while another line is still too near the edge of the picture:
     // what is said of that line says nothing about the visitor.
