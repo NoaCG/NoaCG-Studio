@@ -1,0 +1,9 @@
+#shirt { position: absolute; left: 60px; top: 330px; width: 600px; height: 560px; z-index: 2; }
+#shirt svg { width: 600px; height: 560px; display: block; }
+#shirt .plate { position: absolute; left: 190px; top: 150px; width: 220px; height: 220px; border-radius: 50%; background: var(--b); color: var(--t); border: 8px solid var(--ink); text-align: center; line-height: 204px; }
+#slip { position: absolute; left: 590px; top: 430px; width: 780px; padding: 40px 50px 30px 110px; }
+#head { font-size: 46px; font-weight: 600; color: var(--dim); }
+#who { line-height: 1.04; margin: 14px 0 18px; }
+.stat { display: flex; align-items: center; justify-content: space-between; height: 76px; font-size: 48px; font-weight: 600; border-top: 3px solid var(--ink); }
+.stat b { font-size: 60px; font-weight: 800; margin-left: 20px; white-space: nowrap; }
+.stat .line { flex: 1; min-width: 0; }

@@ -12,6 +12,206 @@ internal names.
 
 ## Unreleased
 
+- **`noacg bridge` says in plain words when a Bridge is already running.** Before, it printed "listen EADDRINUSE".
+- `noacg picture <file> <dir>` copies a picture into a graphic's `images/` folder and prints the path
+  to use in it, so a picture your agent made with its own image tool goes straight into the graphic.
+  It takes a PNG, JPEG, WebP or GIF, never replaces a file, and says how large pictures may be. The
+  MCP tool has it too. A server started with `--root` reads pictures from that folder only, plus any
+  you name with `--pictures-from <dir>`.
+
+- An MCP server started with `--root` can now turn an SVG drawing in that folder into a graphic with
+  fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
+  answers with the same Mapping.
+
+- An MCP server started with `--root` now has `fonts`: it lists the faces NoaCG ships, and adds a
+  Google Fonts family with its licence to a graphic in that folder, as `noacg fonts add` does in a
+  terminal.
+
+- **Your agent does not make up facts.** The skill now says never to invent an episode, topic, date, time or place
+  you did not give, and to look at the graphic with a cleared field too.
+
+## 0.22.0 - 2026-12-27
+
+This version says which agent asks to operate a show, keeps the live preview easier to find and read, and lets a show
+you hand over keep a scoreboard's buttons on screen. Nothing to do besides updating.
+
+- **Closing the terminal window on macOS or Linux no longer cuts an action short.** `noacg bridge` now stops as it does
+  for Ctrl+C, so a Take in progress can finish. Its window there also no longer says that vMix connects by itself: vMix runs only on Windows.
+- **A show you hand over can keep a scoreboard's buttons on screen.** `"pins"` in a rundown takes
+  `{ "graphic": "Scorebug" }` beside cues and folders: that graphic's live controls stay under the monitors
+  whatever the operator selects. It works for `noacg save --production` and `noacg pack`.
+- **The production page shows which agent asks to operate it.** Agents on one computer share a sign-in, so Claude, Codex and
+  Antigravity all showed the same name. The line now reads, for example, "Codex (signed in as noacg CLI on PC)", in the
+  list of presses too. When an agent was started by another one, only the sign-in shows, as before.
+- **Your agent says where the preview is when another pane covers it.** In the Claude app the preview can open
+  behind another pane. The agent now checks, and tells you the keys that bring it to the front.
+- **Tune calls things by plain names.** "Size" instead of "Whole-graphic size multiplier", "Card background" instead
+  of `--card-bg`. Point at a name for the full comment, and long names take two lines instead of being cut off.
+- **A blocked first check no longer reads as something missing.** When your agent's own sandbox stops
+  `noacg doctor`, the skill has it ask for permission and check again before it tells you to install anything.
+- **Stop leaves an empty picture in the preview.** The dashed line of the part under the mouse stayed on the picture
+  after Stop. Now no line is drawn off air, and the line of what you selected comes back with Play.
+
+## 0.21.0 - 2026-12-26
+
+This version changes a graphic's animation right in the preview, writes a whole show for SPX, and gives Antigravity
+the skill with one command. Nothing to do besides updating, except in Antigravity: run that command once.
+
+- **The live preview is easier to find your way in.** Tune has its own Play and Stop, so a changed value is seen in
+  motion without switching tabs. Controls and Tune are two large tabs, the four backgrounds have names and sit
+  under the graphic, and a line there says that a click on a part picks it for the chat. Update is dimmed while
+  Live is on, and Next on a graphic with one step, because they have nothing to do there. Exported control pages
+  are unchanged.
+- **Pick how the graphic comes in and goes out, in the preview.** Tune has a list for In and one for Out (fade,
+  slide, wipe, pop, zoom, blur, and a typewriter for In) with an ease beside each: smooth, slow at the end,
+  overshoot, bounce, spring. A pick plays at once. The elements keep their order and end where they did, Undo
+  brings the old animation back, and the agent is told what was picked. Anything else is one request in the chat.
+- **`noacg sheet --check` and `noacg inspect` take a whole set.** Give them a `.noacgpack.json` and every graphic of
+  it is checked against the sheet, or described; `--graphic "<name>"` picks one, and `noacg sheet --out` makes the
+  sheet of that one.
+- **A workbook with several sheets is read from the right one.** `noacg sheet --check` took the first sheet, often
+  the instructions. It now takes the one that gives the graphic the most values and says which, and `--tab <name>`
+  reads another. A Google link that names no tab and gives nothing says to open the right tab.
+- **`noacg pack` writes a show for SPX.** `noacg pack ./strap ./clock --name "Evening" --rundown cues.json --for spx
+  --out evening.zip` makes what the website's SPX export makes: the graphics, and an SPX project with the rundown
+  ready to play. The README in it says where its two folders go.
+- **Antigravity gets the skill with one command.** `noacg skill install antigravity` puts it where every
+  Antigravity chat finds it, so you no longer paste a prompt into each one. Run it again after an update:
+  `noacg doctor` says when that copy is older than the tool.
+- **The skill knows the ready StarCraft II sets**, Duel Cup and Toon Cup, and where their sheet and instructions are.
+- **The guide covers a match clock that ends by itself.** A penalty or a shot clock that stops with the match clock
+  now keeps its time when that clock reaches 0:00 and nobody presses Stop, in a published production and on control
+  pages exported from now on. The guide tells the agent to hold such a clock in the graphic at that moment too.
+
+## 0.20.0 - 2026-12-26
+
+This version prepares the spreadsheet for a graphic with many values. Nothing to do besides updating.
+
+- **`noacg sheet` makes the spreadsheet a graphic is filled from, and checks it.** `noacg sheet ./bracket --out
+  bracket.xlsx` writes the graphic's values as a table with rows and columns, read from the names of its
+  fields. `noacg sheet ./bracket --check <file or Google Sheets link>` says what every field takes from the
+  filled-in sheet and what does not arrive, and prints the lines that connect it in a new production. The
+  skill now prepares this for a bracket, a line-up or another graphic with many values, and tells you where to
+  write what.
+- **Your agent can start an upright graphic through the MCP tool.** `scaffold` there takes `resolution`, as
+  `noacg scaffold --resolution 1080x1920` does in a terminal, and the help and the guide now name it.
+- **The MCP tool refuses an argument it does not have**, and names it. Before, it dropped the argument
+  without a word, so a graphic meant to be upright came out 1920x1080.
+
+## 0.19.1 - 2026-12-25
+
+This version repairs plugin updates in Codex.
+
+What you may have to do, if you use the `noacg` plugin in Codex: run these three commands once.
+
+```
+codex plugin marketplace remove noacg-studio
+codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli
+codex plugin add noacg@noacg-studio
+```
+
+What is fixed:
+
+- **Codex could stay on an old plugin.** Codex downloaded the whole NoaCG repository for every update and
+  gave up after 30 seconds, so on a slow connection or disk the old plugin stayed. The install commands now
+  download only the two folders the plugin needs, which takes a few seconds.
+- **`noacg doctor` prints the repair.** When the plugin in Codex is behind, it shows the three commands above.
+
+## 0.19.0 - 2026-12-25
+
+This version lets your agent operate a show that is on air, once you allow it.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+- Open the published production in NoaCG, ask your agent to operate it on air, read what the page says and
+  press Allow on air. Keep that tab open.
+
+What is new:
+
+- **Your agent can operate a published production.** `noacg operate ask "<name>" --on-air` asks for it. After
+  you allow it once, the agent takes, changes and removes graphics that viewers see, without asking each time.
+  It can make mistakes. Stop agent is always on the page, and Setup, Agents lists every press.
+- **It plays graphics only.** Clips, lights and other devices are refused on air, as in a rehearsal.
+- **It says when something is wrong.** `noacg operate` tells when the page has lost its connection, when no
+  output is open, and when somebody else has changed a graphic since it last looked. A press that did not
+  arrive in time is given up, and the answer says so.
+- **A rehearsal stays a rehearsal.** Publishing the production ends it, and nothing pressed for a rehearsal ever goes on air.
+  An older version of this tool can only rehearse.
+
+## 0.18.2 - 2026-12-25
+
+This version corrects two things an agent could tell you wrongly after a practice.
+
+- **Scores and answers from a practice need no setting back.** They are forgotten when the practice ends, and
+  `noacg operate` and the guide now say so. An agent could ask you to clear them.
+- **Texts that do not fit are part of the report.** The guide asks your agent to name sample texts and other
+  words that do not belong in your show.
+
+Update the `noacg` plugin too, so your agent reads the guide that matches this version.
+
+## 0.18.1 - 2026-12-25
+
+This version is about watching a graphic while your agent makes it: nothing is saved until you
+say so.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version. If yours is
+  0.12.4 or older, it has no live preview at all.
+
+What is new:
+
+- **Your agent asks before it saves a graphic you are watching.** You can still move it, recolour it or
+  ask for a change first. Before, it saved the graphic to your library as soon as its own checks
+  passed. When your request asks for the save, or you did not ask to watch, it still saves at once.
+- **Your agent tells you when your NoaCG plugin is old**, and how to update it. A plugin does not
+  update itself unless you turn that on, and until now only the agent saw it, in `noacg doctor`.
+- `noacg doctor` prints that update as two commands, one per line, because Windows PowerShell refuses
+  two joined with `&&`.
+
+## 0.18.0 - 2026-12-25
+
+This version lets your agent try a whole show, with clips, lights and sound, without any of it
+reaching your equipment.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+- Open the production in NoaCG and press Practice in its Setup menu, then ask your agent to run the
+  show. For a published show, NoaCG offers to practise a copy.
+
+What is new:
+
+- **Your agent can run every cue in a practice.** After you press Allow once, `noacg operate` takes clips,
+  device cues and whole folders too. On the ordinary page it still plays graphics only.
+- **It can tell you what is not ready.** `noacg operate` lists what each press would have sent and where, what was
+  refused and why, which cues are locked or have no file, and which cues nobody has tried. It cannot tell
+  whether a device or a file is really there.
+- End practice also ends your agent's permission. The ordinary page never goes on with it.
+
+## 0.17.0 - 2026-12-25
+
+This version makes an agent's rehearsal of your show easier to trust: it reads what is on screen
+instead of guessing, and tells you what to set back before the show.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+
+What is new:
+
+- **A graphic can have several clocks that survive a reload.** Before, NoaCG's output kept the start
+  time of one clock per graphic. A shot clock or a penalty clock now names the events that start,
+  stop and reset it on its element; `noacg docs contract` shows how.
+- **Your agent can read the score and the texts in a rehearsal.** `noacg operate` now shows every cue's texts
+  and what each graphic that is on is showing. Before, it named the cues only, so the agent could not
+  check a score, or see what had changed in a cue it was refused.
+- `noacg operate` says that a score or an answer changed in a rehearsal stays in the show, so set it back before
+  air. After you press Stop, a press says so, instead of telling the agent how to ask again.
+- `noacg operate` right after a press waits until the graphic has acted on it. Before, a clock that had just
+  been paused could still be listed as running.
+
 ## 0.16.0 - 2026-12-25
 
 This version puts your graphics on air without a NoaCG account, and lets a graphic follow a

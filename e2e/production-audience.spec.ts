@@ -1709,8 +1709,10 @@ test('a waiting phone asks less often, and keeps the live pace for a while after
   await phone.clock.pauseAt((await phone.evaluate(() => Date.now())) + 500);
   // The wait started at load was the short one; from the next read on it is the long one.
   await phone.clock.runFor(6_000);
+  await expect(ws.getByTestId('question-slow-start')).toHaveText('The next question takes up to about 20 seconds to reach phones.');
   await goLive(ws, 'Pick one');
   await expect(ws.getByTestId('audience-note')).toContainText('Phones show it within about 20 seconds.');
+  await expect(ws.getByTestId('question-slow-start')).toHaveCount(0);
   await phone.clock.runFor(10_000);
   await expect(phone.locator('#join .nj-opt')).toHaveCount(0);
   await phone.clock.runFor(12_500);
@@ -1721,7 +1723,9 @@ test('a waiting phone asks less often, and keeps the live pace for a while after
   await phone.clock.runFor(6_000);
   await expect(phone.locator('#join .nj-waiting')).toBeVisible();
   await phone.clock.runFor(4 * 60_000);
+  await expect(ws.getByTestId('question-slow-start')).toHaveCount(0);
   await goLive(ws, 'Pick one');
+  await expect(ws.getByTestId('audience-note')).toContainText('Phones show it within about 20 seconds.');
   await phone.clock.runFor(6_000);
   await expect(phone.locator('#join .nj-opt')).toHaveCount(2);
   await stopLive(ws, 'Pick one');

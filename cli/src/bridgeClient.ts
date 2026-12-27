@@ -180,6 +180,23 @@ export interface BridgeTypeSummary {
   capabilities: { maxLines: number; logo: string; defaultZone: string; defaultSteps: boolean };
 }
 
+/** The sheet made for one graphic, and what it takes from a filled-in one (src/control/dataSheet.ts). */
+export interface SheetFollows {
+  field: string;
+  label: string;
+  leaf: string;
+}
+export interface DataSheet {
+  shape: string;
+  rows: string[][];
+  follows: SheetFollows[];
+  left: string[];
+  xlsxBase64: string;
+}
+export type CheckedSheet =
+  | { ok: true; shape: string; fields: Array<SheetFollows & { value: string | null; problem?: string }>; missing: string[]; problems: string[]; workbook?: { sheets: string[]; sheet: string } }
+  | { ok: false; error: string };
+
 /** A spreadsheet read as one graphic's cues (src/control/sheetCues.ts GraphicSheet). */
 export type SheetCues =
   | { ok: true; cues: Array<{ label: string; values: Record<string, string>; duration?: number }>; ignored: string[]; note?: string }
@@ -383,14 +400,33 @@ export class BridgeClient {
 
   /** A pack file's production as the folder the website exports for OBS and vMix, zipped, with the
    *  lines that export would show beside its success. */
-  async overlayPackage(pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
+  overlayPackage(pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
+    return this.productionPackage('overlayPackage', 'OBS and vMix', pack);
+  }
+
+  /** The same production as the website's SPX export: the templates, and an SPX project with its rundown. */
+  spxPackage(pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
+    return this.productionPackage('spxPackage', 'SPX', pack);
+  }
+
+  private async productionPackage(name: 'overlayPackage' | 'spxPackage', use: string, pack: unknown): Promise<{ zip: Uint8Array; notices: string[] }> {
     try {
-      const { zipBase64, notices } = await this.call<{ zipBase64: string; notices: string[] }>('overlayPackage', JSON.stringify(pack));
+      const { zipBase64, notices } = await this.call<{ zipBase64: string; notices: string[] }>(name, JSON.stringify(pack));
       return { zip: new Uint8Array(Buffer.from(zipBase64, 'base64')), notices };
     } catch (e) {
-      if (e instanceof Error && e.message.includes('has no function "overlayPackage"')) {
-        throw new Error(`The NoaCG at ${this.origin} cannot write a folder for OBS and vMix yet - point NOACG_URL at a newer deployment.`);
+      if (e instanceof Error && e.message.includes(`has no function "${name}"`)) {
+        throw new Error(`The NoaCG at ${this.origin} cannot write a folder for ${use} yet - point NOACG_URL at a newer deployment.`);
       }
+      throw e;
+    }
+  }
+
+  /** The graphics of a pack file, as Install would build them. */
+  async packGraphics(pack: string): Promise<SpxTemplate[]> {
+    try {
+      return await this.call<SpxTemplate[]>('packGraphics', pack);
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('has no function "packGraphics"')) throw new Error(`The NoaCG at ${this.origin} cannot read a .noacgpack.json here yet - point NOACG_URL at a newer deployment.`);
       throw e;
     }
   }
@@ -417,6 +453,29 @@ export class BridgeClient {
    *  nothing from one before it. */
   rundownTakes(): Promise<string[]> {
     return this.page.evaluate(() => (window as unknown as { noacgBridge: { rundownTakes?(): string[] } }).noacgBridge.rundownTakes?.() ?? []);
+  }
+
+  /** The sheet to fill this graphic from. */
+  dataSheet(template: SpxTemplate): Promise<DataSheet> {
+    return this.call<DataSheet>('dataSheet', template).catch((e) => this.noDataSheet(e));
+  }
+
+  /** What every field would take from a filled-in sheet. */
+  async checkSheet(template: SpxTemplate, from: { link: string } | { bytes: Uint8Array; fileName: string; tab?: string }): Promise<CheckedSheet> {
+    const sent = 'link' in from ? from : { base64: Buffer.from(from.bytes).toString('base64'), fileName: from.fileName, tab: from.tab };
+    return this.page.evaluate(
+      async ({ template, sent }) => {
+        const bridge = (window as unknown as { noacgBridge: { checkSheet?(t: unknown, from: unknown): Promise<unknown> } }).noacgBridge;
+        if (!bridge.checkSheet) throw new Error('has no function "checkSheet"');
+        return bridge.checkSheet(template, 'link' in sent ? sent : { bytes: Uint8Array.from(atob(sent.base64), (c) => c.charCodeAt(0)), fileName: sent.fileName, tab: sent.tab });
+      },
+      { template, sent },
+    ).catch((e) => this.noDataSheet(e)) as Promise<CheckedSheet>;
+  }
+
+  private noDataSheet(e: unknown): never {
+    if (e instanceof Error && e.message.includes('has no function')) throw new Error(`The NoaCG at ${this.origin} cannot make or check a sheet yet - point NOACG_URL at a newer deployment.`);
+    throw e;
   }
 
   /** A spreadsheet's rows as this graphic's cues. A deployment from before the import says so. */

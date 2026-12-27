@@ -25,15 +25,33 @@ export interface ReadyStep {
  * demand (a missing role is base); `onAir` the `air` part's `liveCue`. Server and control cues are
  * never scene graphics, so they are never part of it. `retake`: base graphics on air whose join the
  * scene held, taken again so its link plays them.
+ *
+ * A layer holds one graphic (#4554), so of the scene's base graphics on one layer (`layerOf`) one is
+ * enough: a join the scene held, else nothing while one of them is up, else the first. Taking each in turn would swap them forever.
  */
 export function readyDiff(
   graphics: readonly string[],
   onDemand: ReadonlySet<string>,
   onAir: Readonly<Record<string, string | null | undefined>>,
   retake: ReadonlySet<string> = new Set(),
+  layerOf: (graphic: string) => number | null = () => null,
 ): ReadyStep[] {
-  const takes = graphics
-    .filter((g) => !onDemand.has(g) && (!onAir[g] || retake.has(g)))
+  const base = graphics.filter((g) => !onDemand.has(g));
+  /** The one base graphic of each layer that Ready asks for. */
+  const wanted = new Map<number, string>();
+  // A held join first, up or not: the scene's own note says that Ready takes it.
+  for (const pick of [base.filter((g) => retake.has(g)), base.filter((g) => onAir[g]), base]) {
+    for (const g of pick) {
+      const layer = layerOf(g);
+      if (layer !== null && !wanted.has(layer)) wanted.set(layer, g);
+    }
+  }
+  const holds = (g: string) => {
+    const layer = layerOf(g);
+    return layer === null || wanted.get(layer) === g;
+  };
+  const takes = base
+    .filter((g) => holds(g) && (!onAir[g] || retake.has(g)))
     .map((graphic): ReadyStep => (onAir[graphic] ? { action: 'take', graphic, retake: true } : { action: 'take', graphic }));
   const outs = graphics.filter((g) => onDemand.has(g) && !!onAir[g]).map((graphic): ReadyStep => ({ action: 'out', graphic }));
   return [...takes, ...outs];
@@ -107,8 +125,9 @@ export function readyView(
   published: boolean,
   marks: readonly string[],
   retake: ReadonlySet<string> = new Set(),
+  layerOf?: (graphic: string) => number | null,
 ): ReadyView {
-  const steps = readyDiff(graphics, onDemand, onAir, retake);
+  const steps = readyDiff(graphics, onDemand, onAir, retake, layerOf);
   return { steps, words: readyWords(steps), key: readyKey(scene, steps, obs, marks), confirm: readyNeedsConfirm(obs, published) };
 }
 
@@ -166,6 +185,8 @@ export function sceneReadyViews(input: {
   positions: ReadonlyMap<string, ObsPosition | null>;
   air: MarkedAir;
   held?: readonly HeldJoin[];
+  /** Each graphic's playout layer, where the page knows it: a layer holds one graphic. */
+  layerOf?: (graphic: string) => number | null;
 }): Map<string, ReadyView> {
   const carried = new Map(input.scenes.map((scene) => [scene.id, readyGraphics(scene, input.published, input.productionPublished)] as const));
   return new Map(
@@ -173,8 +194,12 @@ export function sceneReadyViews(input: {
       const graphics = carried.get(scene.id);
       if (!graphics) return [];
       const marks = graphics.map((g) => airMark(input.air, g));
-      const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark).map((h) => h.graphic));
-      const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake);
+      // A Take since then of another graphic of this scene, on the held one's layer, is the newer word
+      // there. One of another scene, or of none, is on layers of its own and settles nothing here.
+      const rival = (graphic: string) => graphics.includes(graphic) && !scene.onDemand?.includes(graphic);
+      const overtaken = (h: HeldJoin) => !!h.mates?.some((m) => rival(m.graphic) && input.air.liveCue[m.graphic] && airMark(input.air, m.graphic) !== m.mark);
+      const retake = new Set((input.held ?? []).filter((h) => h.scene === scene.id && airMark(input.air, h.graphic) === h.mark && !overtaken(h)).map((h) => h.graphic));
+      const view = readyView(scene.id, graphics, new Set(scene.onDemand ?? []), input.air.liveCue, input.positions.get(scene.id) ?? null, input.productionPublished, marks, retake, input.layerOf);
       // One cue in several scenes (D7): a step of its graphic changes every scene whose link carries
       // it. The list names them, and any of them on Program, or unknown, asks for the confirm.
       // Read from what each link carries now (published) and what it will carry (saved), so a
@@ -232,6 +257,8 @@ export async function sendSceneReady(io: SceneReadyIo, scene: { id: string; name
       send: async (step) => {
         const record = step.action === 'take' ? io.record() : undefined;
         const cue = step.action === 'take' ? (record ? sceneCuesOf(record, [{ scene: scene.id, graphic: step.graphic }])[0] : null) : io.cueOnAir(step.graphic);
+        // Off already: a Take of this list replaced it on its layer (#4554), or it left meanwhile.
+        if (!cue && step.action === 'out' && !io.view()?.steps.some((s) => s.action === 'out' && s.graphic === step.graphic)) return { ok: true, note: null };
         if (!cue) return { ok: false, note: 'its cue is no longer in the scene' };
         return io.press(cue, step.action, !!step.retake);
       },

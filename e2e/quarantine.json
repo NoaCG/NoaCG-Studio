@@ -76,8 +76,8 @@
       "last": "2026-12-24"
     },
     "e2e/configured/per-graphic-replacement.spec.ts": {
-      "count": 2,
-      "last": "2026-12-22"
+      "count": 3,
+      "last": "2026-12-26"
     },
     "e2e/configured/playout-both-roads.spec.ts": {
       "count": 1,
@@ -222,6 +222,10 @@
     "e2e/output-debate-clock.spec.ts": {
       "count": 5,
       "last": "2026-12-03"
+    },
+    "e2e/output-first-paint.spec.ts": {
+      "count": 1,
+      "last": "2026-12-27"
     },
     "e2e/pack-import.spec.ts": {
       "count": 1,

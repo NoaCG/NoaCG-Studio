@@ -4,10 +4,12 @@
 // (a temporary folder), a fake CasparCG that lists its files, and the real audio reader where the
 // test measures (NOACG_FFMPEG_DIR, as in audio.test.mjs).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { casparcgAdapter } from '../dist/playout/adapters/casparcg.js';
 import { AudioJobError } from '../dist/playout/audio/analyse.js';
 import { AudioJobs } from '../dist/playout/audio/jobs.js';
@@ -294,5 +296,15 @@ test('link a server\'s media folder, check it, then read a waveform and a measur
     });
   } finally {
     await caspar.close();
+  }
+});
+
+test('--measure exits 0 only when it read a loudness', needsTools, async () => {
+  const root = await share('measure', { 'tone.wav': toneWav(-23, 1), 'short.wav': toneWav(-23, 0.2), 'silent.wav': toneWav(-200, 1) });
+  const run = (name) => spawnSync(process.execPath, [fileURLToPath(new URL('../dist/playoutEntry.js', import.meta.url)), '--measure', path.join(root, name)], { encoding: 'utf8' });
+  for (const [name, status, says] of [['tone.wav', 0, /LUFS integrated/], ['short.wav', 1, /^Too short to measure: 0\.20 s/], ['silent.wav', 1, /^Silent/]]) {
+    const r = run(name);
+    assert.match(r.stdout, says, name);
+    assert.equal(r.status, status, name);
   }
 });

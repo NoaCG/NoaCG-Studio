@@ -15,7 +15,7 @@
 // Run `npm run build` first - this drives the built `dist/`.
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,7 +109,7 @@ test('a plugin with two versions cached and no install record is ambiguous, so s
   const skills = await withHomes(path.join(home, 'no-claude'), home, installedPlugins);
   assert.equal(skills.length, 1, 'one cached version is unambiguous - that one is the install');
   assert.equal(skills[0].harness, 'Codex');
-  assert.equal(skills[0].update, 'codex plugin marketplace upgrade noacg-studio && codex plugin add noacg@noacg-studio');
+  assert.equal(skills[0].update, 'codex plugin marketplace remove noacg-studio && codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli && codex plugin add noacg@noacg-studio');
 
   await plantPlugin(home, { dir: '0.3.3', manifest: '.codex-plugin', manifestVersion: '0.3.3' });
   const both = await withHomes(path.join(home, 'no-claude'), home, installedPlugins);
@@ -184,7 +184,7 @@ test('doctor names the stale install and the command that fixes it', async (t) =
 
   const stale = await run();
   assert.match(stale.stdout, /skill plugin 0\.2\.0 in Claude Code, but this CLI ships /);
-  assert.match(stale.stdout, /run: claude plugin marketplace update noacg-studio && claude plugin update noacg@noacg-studio/);
+  assert.match(stale.stdout, /run: claude plugin marketplace update noacg-studio\n +then: claude plugin update noacg@noacg-studio$/m);
   assert.doesNotMatch(stale.stdout, /^update /m, 'the CLI matches the planted latest, so it says nothing about itself');
 
   // The same run with the version the CLI ships: no row at all.
@@ -336,4 +336,39 @@ test('a skill folder that is a symlink to one shared copy is still found', async
   await fs.symlink(shared, link, 'dir');
   const copies = await withHomes(path.join(home, 'claude'), path.join(home, 'codex'), () => folderSkills(project));
   assert.deepEqual(copies.filter((c) => c.scope === 'project'), [{ harness: 'Claude Code', scope: 'project', version: '0.12.4', path: link }]);
+});
+
+test('skill install antigravity: a new copy, an older one replaced, another skill left alone (#4510)', async (t) => {
+  const home = await tempDir(t, 'antigravity');
+  const skills = path.join(home, '.gemini', 'config', 'skills');
+  const folder = path.join(skills, 'noacg-graphic');
+  const { version } = JSON.parse(await fs.readFile(path.join(DIST, '..', 'package.json'), 'utf8'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  const install = async (...words) => {
+    const run = spawnSync(process.execPath, [path.join(DIST, 'index.js'), 'skill', 'install', ...words, '--json'], { env, encoding: 'utf8' });
+    return { code: run.status, stdout: run.stdout, said: run.stdout + run.stderr };
+  };
+  const shipped = await fs.readdir(path.join(DIST, '..', 'skill', 'noacg-graphic'), { recursive: true });
+
+  assert.deepEqual(JSON.parse((await install('antigravity')).stdout), { ok: true, path: folder, version, replaced: null });
+  assert.deepEqual((await fs.readdir(folder, { recursive: true })).sort(), shipped.sort());
+
+  // An older copy goes whole, a file the skill no longer has included, and doctor names it before.
+  await fs.rm(folder, { recursive: true });
+  await plantFolderSkill(skills, { name: 'noacg-graphic', pin: '0.1.0' });
+  await fs.writeFile(path.join(folder, 'gone.md'), 'old');
+  const cache = path.join(home, 'latest.json');
+  await fs.writeFile(cache, JSON.stringify({ latest: version, checkedAt: Date.now() }));
+  const old = await runDoctor(home, cache, home);
+  assert.match(old.stdout, /^skill folder 0\.1\.0 for every Antigravity session: .+; run: noacg skill install antigravity$/m);
+  assert.deepEqual(JSON.parse((await install('antigravity')).stdout).replaced, { version: '0.1.0' });
+  assert.deepEqual((await fs.readdir(folder, { recursive: true })).sort(), shipped.sort());
+  assert.deepEqual(await fs.readdir(skills), ['noacg-graphic'], 'nothing is left beside it');
+
+  await fs.writeFile(path.join(folder, 'SKILL.md'), '---\nname: mine\n---\n');
+  const refused = await install('antigravity');
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.said, /is not the NoaCG skill/);
+  assert.match(await fs.readFile(path.join(folder, 'SKILL.md'), 'utf8'), /name: mine/);
+  assert.match((await install('codex')).said, /the noacg plugin brings the skill/);
 });

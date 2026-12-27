@@ -984,9 +984,9 @@ function normalizeSpacingUnits(svg: Element): void {
  * A GRAPHIC RESETS BY CLEARING ITS INLINE STYLES. `noacgResetGraphic` (templates/shared/
  * animRuntime.ts) runs `clearProps: 'all'` over the whole root subtree - that is how a snap puts
  * an animated graphic back to its CSS rest, and it is why this area's contract already says
- * "classes, never inline styles" for the drawn states. It cannot tell an animation's leftover
- * transform from a declaration the designer wrote, so anything inline is gone the first time the
- * graphic is reset, snapped or parked.
+ * "classes, never inline styles" for the drawn states. It could not tell an animation's leftover
+ * transform from a declaration the designer wrote, so anything inline was gone the first time the
+ * graphic was reset, snapped or parked.
  *
  * Illustrator and Figma survive that by accident: with "Internal CSS" (or Figma's presentation
  * attributes) their typography is already in a `<style>` block or on attributes. INKSCAPE puts
@@ -1008,10 +1008,9 @@ function normalizeSpacingUnits(svg: Element): void {
  * The root `<svg>` keeps its own attribute: it carries the exporter's `enable-background`
  * bookkeeping, never a layer's look, and it is one element rather than every element.
  *
- * THIS IS THE SHALLOWER OF TWO FIXES. The deeper one is for the reset to clear only the
- * properties the animation actually wrote, rather than every inline property on the subtree -
- * which would serve every template family and not only imported artwork. That lives in
- * templates/shared/animRuntime.ts and is nobody's to change from here.
+ * The reset has since learned to put back what a design places inline (#4457, `noacgPutInlineBack`
+ * in templates/shared/animRuntime.ts). The classes stay: a graphic whose code was written with an
+ * earlier reset, or without the shared one, still depends on them.
  */
 function hoistInlineStyles(svg: Element): void {
   const byDeclaration = new Map<string, string>();

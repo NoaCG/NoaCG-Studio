@@ -36,10 +36,11 @@ import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
 import { importZipTemplate, type ImportedTemplateResult } from '../model/importTemplate';
 import { definitionUnreadable, replaceDefinitionInHtml } from '../model/spxDefinition';
 import { SHOW_ROW_KINDS } from '../model/deliveredCues';
+import { checkGraphicSheet, graphicDataSheet, graphicDataSheetFile, type CheckedSheet, type GraphicDataSheet } from '../control/dataSheet';
 import { sheetFields } from '../control/deliveredSheets';
 import type { SpxTemplate } from '../model/types';
 import { PALETTES, paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
-import { installPack, packGraphicEntry, parsePack, type PackGraphicFile } from '../packs/graphicsPack';
+import { installPack, packGraphicEntry, parsePack, realizePack, type PackGraphicFile } from '../packs/graphicsPack';
 import { hydrateDurableStore } from '../model/durableStore';
 import { deleteGraphics } from '../model/library';
 import { deleteShow, type Show } from '../model/shows';
@@ -702,15 +703,26 @@ function withStableCueIds(show: Show): Show {
  *  operator page with the rundown, and the launcher that runs them on one computer with no account
  *  (export/localControl.ts). Installed and exported by the studio's own code, then taken back out. */
 export async function overlayPackage(packJson: string): Promise<{ zipBase64: string; notices: string[] }> {
+  const { CONTROLLER_TARGET } = await import('../export/showExport');
+  return productionPackage(packJson, CONTROLLER_TARGET);
+}
+
+/** A pack file as the studio's SPX production export: every graphic for SPX's templates folder, and
+ *  the SPX project with the rundown (export/spxProject.ts). */
+export function spxPackage(packJson: string): Promise<{ zipBase64: string; notices: string[] }> {
+  return productionPackage(packJson, 'spx');
+}
+
+async function productionPackage(packJson: string, target: string): Promise<{ zipBase64: string; notices: string[] }> {
   const { pack, error } = parsePack(packJson);
   if (!pack) throw new Error(error ?? 'That file is not a NoaCG graphics pack.');
-  const { buildShowZipFor, CONTROLLER_TARGET } = await import('../export/showExport');
+  const { buildShowZipFor } = await import('../export/showExport');
   await hydrateDurableStore();
   // Every graphic a copy of its own: one already delivered here would be pooled, then deleted below.
   const show = await installPack({ ...pack, graphics: pack.graphics.map(({ origin: _origin, ...g }) => g) });
   try {
     const notices: string[] = [];
-    const zip = await buildShowZipFor(withStableCueIds(show), CONTROLLER_TARGET, { onNotice: (line) => notices.push(line) });
+    const zip = await buildShowZipFor(withStableCueIds(show), target, { onNotice: (line) => notices.push(line) });
     return { zipBase64: await zip.generateAsync({ type: 'base64' }), notices };
   } finally {
     deleteShow(show.id);
@@ -734,6 +746,25 @@ export function graphicDoc(
  *  `timed`: the caller carries a cue's Duration (control/sheetCues.ts). */
 export function sheetCues(template: SpxTemplate, bytes: Uint8Array<ArrayBuffer>, fileName: string, opts: { timed?: boolean } = {}): Promise<GraphicSheet> {
   return deliveredSheetCues(template, new File([bytes], fileName), opts.timed);
+}
+
+/** The sheet to fill this graphic from, as rows and as an Excel file (control/dataSheet.ts). */
+export async function dataSheet(template: SpxTemplate): Promise<GraphicDataSheet & { xlsxBase64: string }> {
+  const bytes = await graphicDataSheetFile(template);
+  return { ...graphicDataSheet(template), xlsxBase64: btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')) };
+}
+
+/** What every field would take from a filled-in sheet: a Google Sheet's link, or a file's bytes and, in
+ *  a workbook, the `tab` to read. */
+export function checkSheet(template: SpxTemplate, from: { link: string } | { bytes: Uint8Array<ArrayBuffer>; fileName: string; tab?: string }): Promise<CheckedSheet> {
+  return 'link' in from ? checkGraphicSheet(template, from.link) : checkGraphicSheet(template, new File([from.bytes], from.fileName), from.tab);
+}
+
+/** The graphics of a pack file as Install would build them, its brand and recipes included. */
+export async function packGraphics(packJson: string): Promise<SpxTemplate[]> {
+  const { pack, error } = parsePack(packJson);
+  if (!pack) throw new Error(error ?? 'That file is not a NoaCG graphics pack.');
+  return (await realizePack(pack)).graphics.map((g) => g.template);
 }
 
 /** That this deployment keeps a delivered cue's `duration`: its doors and Install are of this build. One
@@ -781,8 +812,12 @@ export const bridgeApi = {
   exportPackage,
   packEntry,
   overlayPackage,
+  spxPackage,
   graphicDoc,
   sheetCues,
+  dataSheet,
+  checkSheet,
+  packGraphics,
   timesCues,
   rundownTakes,
   sheetFields: (template: SpxTemplate) => sheetFields({ type: template.type, template }),

@@ -1,0 +1,9 @@
+.band { position: absolute; inset: 0; }
+.slab { position: absolute; left: 0; right: 0; top: 250px; height: 390px; background: var(--ink); display: flex; align-items: center; }
+.slab .event { width: 100%; padding: 0 96px 0.2em; margin-top: -40px; text-align: center; line-height: 1.04; }
+.message { position: absolute; left: 50%; top: 620px; transform: translateX(-50%); padding: 14px 80px 18px; background: var(--paper); color: var(--ink); font-size: 120px; line-height: 1.02; max-width: 1500px; clip-path: polygon(40px 0, 100% 0, calc(100% - 40px) 100%, 0 100%); }
+.nextup { position: absolute; left: 0; right: 0; bottom: 74px; display: flex; align-items: center; justify-content: center; }
+.nextup > div { box-shadow: 0 0 0 10px var(--ink); }
+.nextup .round { font-size: 58px; padding: 22px 34px 24px; background: var(--ink); max-width: 520px; }
+.nextup .who { display: flex; align-items: center; height: 104px; padding: 0 40px 0 26px; font-size: 76px; max-width: 560px; }
+.nextup .who .mark { width: 60px; height: 60px; margin-right: 20px; }

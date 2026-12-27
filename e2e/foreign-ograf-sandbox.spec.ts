@@ -44,6 +44,8 @@ const HARNESS = `
 import { createOutputStage } from '/src/output/stage.ts';
 import { lt01 } from '/src/templates/lowerThirds/lt01.ts';
 
+// As main.ts does: the page's code runs, so output.html need not open the page again.
+window.__outputStarted?.();
 const q = new URLSearchParams(location.search);
 const design = lt01.create();
 const graphics = [{ key: 'lt0', html: design.html, css: design.css, js: design.js, assets: [], resolution: design.resolution, fps: design.fps, layer: 10 }];

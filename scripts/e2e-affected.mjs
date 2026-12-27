@@ -180,6 +180,9 @@ export const CENTRAL = [
   // The Companion module is its own package: `yarn test` in release-companion.yml tests it, and no
   // spec or app module imports it (e2e/downloads.spec.ts mocks its GitHub Release).
   [/^companion-module\//, []],
+  // NoaCG Creator is a desktop app of its own: no spec or app module imports it, and creator.yml is
+  // its test, which ci.yml requires for a change here ("Does this change touch Creator?").
+  [/^creator\//, []],
   // The harness bench's cells and briefs: read by scripts/harness-bench.mjs and its helpers.
   [/^benchmarks\/harness\//, []],
   // Suites with their own Playwright configs and workflows (endurance.yml, hosted-latency.yml), and
@@ -361,13 +364,13 @@ const IGNORE = [new RegExp(`^docs/(?!${DOCS_LOADED})`), new RegExp(`^(?!${MD_LOA
  * planner and its suite scripts, the Playwright configs). The documentation the public pages load
  * (`DOCS_LOADED`: What's new notes, GOALS.md, the SVG practice library) is content those pages'
  * own specs check, not code a journey runs, so it is not product either; nor is what `CENTRAL`
- * knows the app never loads (the CLI package, the plugin entry, the agent bench). App source, `api/`,
+ * knows the app never loads (the CLI package, Creator, the plugin entry, the agent bench). App source, `api/`,
  * public assets, the root html and the build's inputs (package.json, vite.config.ts) are, and so
  * is any module the dev server loads (`planFor` asks `devServer` beside this), since the app under
  * test runs it. Asked only of files that got past `IGNORE`.
  */
 export function isProductFile(file) {
-  return !/^(docs|e2e|scripts|cli|benchmarks|\.claude-plugin)\//.test(file) && !/\.md$/.test(file) && !/^playwright[^/]*\.config\.[cm]?[jt]s$/.test(file);
+  return !/^(docs|e2e|scripts|cli|creator|benchmarks|\.claude-plugin)\//.test(file) && !/\.md$/.test(file) && !/^playwright[^/]*\.config\.[cm]?[jt]s$/.test(file);
 }
 
 // Anything matching these also needs the catalog-wide gate (npm run test:e2e:catalog -

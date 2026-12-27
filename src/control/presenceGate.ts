@@ -30,6 +30,12 @@
 // PRESENCE_WINDOW_CALLS calls in the last PRESENCE_WINDOW_MS, so the budget is the same three in any
 // 30 s. A later ordinary request for the same key keeps it urgent: it carries the urgent state too.
 //
+// AN OUTPUT'S FIRST WORD WAITS FOR ITS GRAPHICS (#4419). An output joins about when its graphics
+// finish loading, so its first call used to say "Preparing 0 of 2" and the page then waited out the
+// interval to hear they were ready. `createFirstWord` keeps that first call back until they are, for
+// FIRST_WORD_MS at most, so one call says both. An urgent call in its place would have used up the
+// window, and a Take after it could wait longer than the page allows a confirmation.
+//
 // Plain TypeScript with no imports, so scripts/presence-gate.test.mjs runs it in Node.
 
 /** At most one Presence call per this many milliseconds, per page: three in any 30 s. */
@@ -38,6 +44,39 @@ export const PRESENCE_CALL_INTERVAL_MS = 10_000;
 /** …and never more than this many in any PRESENCE_WINDOW_MS, urgent requests included. */
 export const PRESENCE_WINDOW_CALLS = 3;
 export const PRESENCE_WINDOW_MS = 30_000;
+
+/** How long an output's first call waits for its graphics (#4419). Most are ready well inside it. */
+export const FIRST_WORD_MS = 2_500;
+
+/** Whether a page's first call still waits. `spoke` ends the wait for good, so a rejoin never waits. */
+export function createFirstWord(o: {
+  ready: () => boolean;
+  /** The wait is up: ask again. */
+  release: () => void;
+  setTimer: (run: () => void, ms: number) => unknown;
+  clearTimer: (timer: unknown) => void;
+}): { waits: () => boolean; spoke: () => void } {
+  let over = false;
+  let timer: unknown = null;
+  const spoke = () => {
+    over = true;
+    if (timer !== null) o.clearTimer(timer);
+    timer = null;
+  };
+  return {
+    waits() {
+      if (over || o.ready()) return false;
+      if (timer === null) {
+        timer = o.setTimer(() => {
+          spoke();
+          o.release();
+        }, FIRST_WORD_MS);
+      }
+      return true;
+    },
+    spoke,
+  };
+}
 
 export interface PresenceGate {
   /** Ask for a Presence call. The newest request per key wins; `call` returns true when it spoke

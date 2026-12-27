@@ -229,7 +229,7 @@ const using = (pattern) => page.filter((file) => code(file).some((line) => patte
 const ELSEWHERE = [
   'src/assets/graphicSound.ts', 'src/assets/graphicSoundRuntime.ts', 'src/assets/graphicSoundRuntimeV1.ts', 'src/assets/lottie.min.js', 'src/assets/soundBridge.ts',
   'src/control/controlPanelHtml.ts', 'src/control/hostedReceiver.ts', 'src/control/liveData.ts', 'src/control/localReceiver.ts',
-  'src/control/matchClockPageJs.ts', 'src/control/productionControllerHtml.ts', 'src/control/receiverScript.ts',
+  'src/control/fieldTablePageJs.ts', 'src/control/matchClockPageJs.ts', 'src/control/productionControllerHtml.ts', 'src/control/receiverScript.ts',
   'src/export/dataFile.ts', 'src/export/local-relay/relay.ps1', 'src/export/local-relay/relay.py', 'src/export/localControl.ts', 'src/export/onAirGuide.ts',
   'src/export/showExport.ts', 'src/export/targets/htmlOverlay.ts', 'src/export/targets/ograf.ts', 'src/render/runtimeScript.ts',
   'src/validation/networkGuard.ts', 'src/validation/templateBench.ts',
@@ -272,10 +272,11 @@ test('only callBridge reaches the Bridge, and only an ordinary page\'s door is f
   assert.deepEqual(both, ['src/components/home/ProductionPage.tsx'], 'a module that holds the pairing makes no request of its own');
   assert.deepEqual(code(both[0]).filter((line) => /\bfetch\(/.test(line)).map((line) => line.trim()), ['fetch: (url, init) => fetch(url, init),'], 'but the page\'s one, for the reader of data sources');
   const pretend = [
-    'src/control/pretendBridge.ts', 'src/control/pretendStudio.ts', 'src/control/pretendCaspar.ts', 'src/control/practiceStudio.ts',
+    'src/control/pretendBridge.ts', 'src/control/pretendStudio.ts', 'src/control/pretendCaspar.ts', 'src/control/pretendVmix.ts', 'src/control/pretendObs.ts',
+    'src/control/pretendOgraf.ts', 'src/control/practiceStudio.ts',
     'src/control/practiceCues.ts', 'src/control/practiceLayer.ts', 'src/control/practiceList.ts', ...DEPLOYED_BRIDGE_FILES,
   ];
-  for (const file of pretend) assert.doesNotMatch(code(file).join('\n'), /\bfetch\b|import\(|WebSocket|new Image|XMLHttpRequest|sendBeacon|from 'node:/, `${file} can make no request`);
+  for (const file of pretend) assert.doesNotMatch(code(file).join('\n'), /\bfetch\b|import\(|\bWebSocket\b|new Image|XMLHttpRequest|sendBeacon|from 'node:/, `${file} can make no request`);
 });
 
 test('only named modules use the browser\'s storage, locks and channels directly', () => {
@@ -295,10 +296,12 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/backend/syncController.ts': ACCOUNT,
     'src/backend/teamProductions.ts': ACCOUNT,
     'src/components/SyncStatus.tsx': ACCOUNT,
+    'src/components/home/AgentBar.tsx': 'the passes a person stopped, which must stay stopped after the practice',
     'src/components/home/ProductionAudienceWorkspace.tsx': 'YouTube\'s daily limit, shown',
     'src/components/home/ProductionPage.tsx': 'measured boxes, and locks named by pageName',
     'src/components/home/signInBringNote.ts': ACCOUNT,
     'src/components/home/useAutoPublish.ts': PUBLISHED,
+    'src/components/home/useGraphicsOnAir.ts': 'a channel named by pageName',
     'src/components/home/useSignInBring.ts': ACCOUNT,
     'src/components/home/useSignInCarry.ts': ACCOUNT,
     'src/control/audioJobs.ts': FILES,
@@ -310,12 +313,14 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/model/accountProfile.ts': ACCOUNT,
     'src/model/accountScope.ts': ACCOUNT,
     'src/model/brand.ts': ACCOUNT,
+    'src/model/closingSaves.ts': 'library edits a closing page may not have stored, the same in practice as the library',
     'src/model/docKind.ts': ACCOUNT,
     'src/model/durableStore.ts': ACCOUNT,
     'src/model/folderCollapse.ts': LOOKS,
     'src/model/generationSpec.ts': ACCOUNT,
     'src/model/owedCueEdit.ts': 'typed text not saved yet, which is an edit of the show',
     'src/model/ownReaderHolds.ts': PUBLISHED,
+    'src/model/pictureTrial.ts': LOOKS,
     'src/model/practicePage.ts': 'the module that chooses',
     'src/model/prefs.ts': LOOKS,
     'src/model/project.ts': ACCOUNT,

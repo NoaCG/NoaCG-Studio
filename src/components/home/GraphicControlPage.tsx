@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import SoundsControls from '../SoundsControls';
 import { applySound } from '../../blocks/soundEdit';
 import { saveAs } from 'file-saver';
@@ -27,7 +27,9 @@ import {
 import { renderControlPanelHtml } from '../../control/controlPanelHtml';
 import { composeDocument } from '../../preview/composeDocument';
 import {
+  FRAME_HOLD_CAP_MS,
   postPreviewCmd,
+  PREVIEW_HELD_TYPE,
   PREVIEW_STATE_TYPE,
   type PreviewCmd,
   type PreviewMachineState,
@@ -56,6 +58,9 @@ import {
   type MotionPresetId,
 } from '../../blocks/motionPresets';
 import { EASINGS, type EasingId } from '../../model/easings';
+import { listColumns } from '../../control/listTable';
+import { orderRuleOf } from '../../control/listOrder';
+import { clockSettingFields } from '../../control/airState';
 import { writeAnimData } from '../../templates/shared/animRuntime';
 import type { AnimPhase } from '../../blocks/presetRegistry';
 import MotionPresetPicker from '../MotionPresetPicker';
@@ -177,6 +182,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
     () => (doc ? withPressMins(fieldDescriptors(doc.template.fields, { includeHidden: false }), eventButtons(doc.template.js)) : []),
     [doc],
   );
+  const setsClock = useMemo(() => (doc ? clockSettingFields(doc.template.html, doc.template.js) : []), [doc]);
   const buttons = useMemo(() => (doc ? eventButtons(doc.template.js) : []), [doc]);
   // Grouped by the SECTION the type declared ("Answer", "Vote", "Flag", "Result", "Clock"),
   // in declared order — the same grouping the Rehearse panel, the exported panel and the
@@ -214,6 +220,25 @@ export default function GraphicControlPage({ id }: { id: string }) {
   const postCmd = useCallback((msg: PreviewCmd) => {
     postPreviewCmd(iframeRef.current?.contentWindow, msg);
   }, []);
+
+  // A PRESS THAT COMES BEFORE THE PREVIEW IS READY WAITS FOR IT (#4416). Nothing listens until the
+  // document is up, and its load then parks it at the on-air pose, so a Play sent early was lost.
+  // Presses are kept in order and sent after that settle, as if they had come a moment later.
+  const previewReady = useRef<false | 'held' | 'loaded'>(false);
+  const earlyPresses = useRef<PreviewCmd[]>([]);
+  const rebuiltAt = useRef(0);
+  useLayoutEffect(() => {
+    previewReady.current = false;
+    rebuiltAt.current = performance.now();
+  }, [doc?.id, srcdoc]);
+  // Another graphic or entry is parked fresh, so what was pressed for the one before is over.
+  useLayoutEffect(() => {
+    earlyPresses.current = [];
+  }, [doc?.id, doc?.activeEntryId]);
+  const press = (msg: PreviewCmd) => {
+    if (previewReady.current) postCmd(msg);
+    else earlyPresses.current.push(msg);
+  };
 
   // THE MOTION SECTION — the no-code IN/OUT picker (blocks/motionPresets.ts) for a saved
   // graphic. The cards that light are READ BACK from the template's data block every render
@@ -276,6 +301,36 @@ export default function GraphicControlPage({ id }: { id: string }) {
     postCmd({ cmd: 'settle', data: settleDataRef.current });
   }, [activeEntryId, postCmd]);
 
+  /** Show the motion once in the preview: the entrance, a hold, the exit, then park on air
+   *  again the way the page loads (the wizard's preview demo, in this page's vocabulary). */
+  const playMotionDemo = useCallback(() => {
+    clearDemo();
+    postCmd({ cmd: 'play', data: settleDataRef.current });
+    demoTimers.current.push(
+      window.setTimeout(() => postCmd({ cmd: 'stop' }), 1700),
+      window.setTimeout(() => postCmd({ cmd: 'settle', data: settleDataRef.current }), 2800),
+    );
+  }, [clearDemo, postCmd]);
+
+  /** The preview's document can take commands: park it on air (or demo a motion just picked), then
+   *  send what was pressed meanwhile. `held`: a font still keeps the document from loading. It
+   *  says so once, no sooner than the cap, so an earlier word is from the document just replaced;
+   *  and the load that follows must not park over what has been pressed since. */
+  const onPreviewReady = useCallback((by: 'held' | 'loaded') => {
+    if (by === 'held' && performance.now() - rebuiltAt.current < FRAME_HOLD_CAP_MS) return;
+    const heldBefore = previewReady.current === 'held';
+    previewReady.current = by;
+    if (heldBefore) return;
+    const demo = demoAfterLoad.current;
+    demoAfterLoad.current = false;
+    const waiting = earlyPresses.current;
+    earlyPresses.current = [];
+    if (demo && waiting.length === 0) return playMotionDemo();
+    clearDemo();
+    postCmd({ cmd: 'settle', data: settleDataRef.current });
+    waiting.forEach((msg) => postCmd(msg));
+  }, [clearDemo, playMotionDemo, postCmd]);
+
   // WHERE THE GRAPHIC IS, and which presses the machine would actually accept. Every other
   // operator surface (the editor's Rehearse panel, the event strip, the hosted page) polls the
   // runtime's own pointers and greys an event with no arrow out of the current state; this
@@ -294,7 +349,9 @@ export default function GraphicControlPage({ id }: { id: string }) {
     const onMessage = (ev: MessageEvent) => {
       if (ev.source !== iframeRef.current?.contentWindow) return;
       const msg = ev.data;
-      if (!msg || typeof msg !== 'object' || msg.type !== PREVIEW_STATE_TYPE) return;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === PREVIEW_HELD_TYPE) return onPreviewReady('held');
+      if (msg.type !== PREVIEW_STATE_TYPE) return;
       setMachineState(msg.state);
       // …and the same reply's other half: which values the graphic could not make fit (the
       // owner's warn ruling, docs/SVG_IMPORT_PLAN.md §3). This surface pushes values only on
@@ -311,7 +368,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
       window.removeEventListener('message', onMessage);
       clearInterval(handle);
     };
-  }, [buttons.length, doc?.id, postCmd]);
+  }, [buttons.length, doc?.id, postCmd, onPreviewReady]);
   // WORN AS WORDS, not as ids. The runtime reports `sealed` / `enter`; the operator has only
   // ever seen "Locked, choice hidden" and "Enter", and this chip is what every greyed button is
   // justified against. One formatter, shared with the production and hosted pages.
@@ -416,12 +473,12 @@ export default function GraphicControlPage({ id }: { id: string }) {
   };
 
   const sendUpdate = (values: Record<string, string>) => {
-    postCmd({ cmd: 'update', data: JSON.stringify(mergedValues(values)) });
+    press({ cmd: 'update', data: JSON.stringify(mergedValues(values)) });
     setAdjusted({});
   };
 
   const playEntry = (entry: ControlEntry | null) => {
-    postCmd({ cmd: 'play', data: JSON.stringify(mergedValues(entry?.values ?? {})) });
+    press({ cmd: 'play', data: JSON.stringify(mergedValues(entry?.values ?? {})) });
     setAdjusted({});
     setAired(true);
   };
@@ -450,7 +507,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
       if (counted.has(key)) return adjusted[key] ?? descriptorByKey.get(key)?.defaultValue;
       return undefined;
     });
-    postCmd({ cmd: 'dispatch', event: b.event, payload: payload ?? {} });
+    press({ cmd: 'dispatch', event: b.event, payload: payload ?? {} });
     for (const key of movedKeys(b)) {
       const value = payload?.[key];
       if (value === undefined) continue;
@@ -518,17 +575,6 @@ export default function GraphicControlPage({ id }: { id: string }) {
       return { template };
     });
     setNote(`✓ "${entry.label}" is now the graphic's default data. Exports start with it.`);
-  };
-
-  /** Show the motion once in the preview: the entrance, a hold, the exit, then park on air
-   *  again the way the page loads (the wizard's preview demo, in this page's vocabulary). */
-  const playMotionDemo = () => {
-    clearDemo();
-    postCmd({ cmd: 'play', data: activeData });
-    demoTimers.current.push(
-      window.setTimeout(() => postCmd({ cmd: 'stop' }), 1700),
-      window.setTimeout(() => postCmd({ cmd: 'settle', data: settleDataRef.current }), 2800),
-    );
   };
 
   /** Rewrite the entrance and/or exit with a universal motion — ONE deterministic data edit,
@@ -703,11 +749,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
               title="Graphic preview"
               srcDoc={srcdoc}
               sandbox="allow-scripts"
-              onLoad={() => {
-                if (!demoAfterLoad.current) return postCmd({ cmd: 'settle', data: activeData });
-                demoAfterLoad.current = false;
-                playMotionDemo();
-              }}
+              onLoad={() => onPreviewReady('loaded')}
               style={{
                 width: doc.template.resolution.width,
                 height: doc.template.resolution.height,
@@ -741,11 +783,11 @@ export default function GraphicControlPage({ id }: { id: string }) {
             </button>
             {/* A bare "»" is not a label an operator can read under pressure — the glyph keeps
                 the SPX vocabulary, the word says what pressing it does. */}
-            <button onClick={() => postCmd({ cmd: 'next' })} title="Advance to the next step" data-testid="control-next">
+            <button onClick={() => press({ cmd: 'next' })} title="Advance to the next step" data-testid="control-next">
               » Next
             </button>
             <button
-              onClick={() => { postCmd({ cmd: 'stop' }); setAired(false); }}
+              onClick={() => { press({ cmd: 'stop' }); setAired(false); }}
               title="Take the graphic out of the preview"
               data-testid="control-stop"
             >
@@ -1024,16 +1066,23 @@ export default function GraphicControlPage({ id }: { id: string }) {
               {overflowMessage && (
                 <p className="ctl-over-note" data-testid="entry-overflow">{overflowMessage}</p>
               )}
-              {descriptors.map((d) => (
+              {descriptors.map((d) => {
+                const columns = listColumns(d);
+                return (
                 <FieldRow
-                  key={d.key}
+                  key={columns ? `${active.id}:${d.key}` : d.key}
                   descriptor={d}
+                  order={columns && orderRuleOf(doc.template.html, d.key, columns)}
+                  orderKey={`${active.id}:${d.key}`}
                   value={String(active.values[d.key] ?? d.defaultValue ?? '')}
                   onChange={(v) => setEntryValue(active, d.key, String(v))}
+                  onEmpty={() => setEntryValue(active, d.key, '')}
+                  setsClock={setsClock.includes(d.key)}
                   overflow={overflowSet.has(d.key)}
                   testIdPrefix="entry-field"
                 />
-              ))}
+                );
+              })}
               <div className="row" style={{ marginTop: 8 }}>
                 <button onClick={() => makeDefaultData(active)} title="Exports will start with this entry's data">
                   ★ Make default data

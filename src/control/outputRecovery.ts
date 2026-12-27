@@ -198,9 +198,33 @@ export const RECEIVER_FOLLOW_FROM_JS = `// Where this boot starts reading the lo
 // The pose (`groups`) still carries the step of a graphic with a state machine; `steps` is what a
 // graphic with no pose is stepped back to after its entrance.
 
-/** Steps since an entrance a report carries. More are kept as this many: a reboot then lands on
+/** Steps since an entrance a report carries, native or typed. More are kept as this many: a reboot then lands on
  *  step 64 of a longer sequence, which no OGraf graphic declares. */
 export const TYPED_STEPS_MAX = 64;
+
+const wholeSteps = (steps: unknown): number | undefined =>
+  typeof steps === 'number' && Number.isInteger(steps) && steps >= 0 && steps <= TYPED_STEPS_MAX ? steps : undefined;
+
+/** The Next presses since its entrance a report gives for a graphic with no pose, native or typed (a
+ *  picture, a hand-written template): what a rebuild replays after its entrance, on the data it holds
+ *  now. 0 when the report counts none (an older output's), undefined when it carries a pose, which
+ *  holds the step. */
+export function reportedSteps(report: { state?: unknown } | null | undefined): number | undefined {
+  const state = report?.state as { groups?: unknown; steps?: unknown } | null | undefined;
+  if (state?.groups) return undefined;
+  return wholeSteps(state?.steps) ?? 0;
+}
+
+/** How long a rebuild may take over all its steps, in milliseconds: with the entrance, inside the time
+ *  a restarted output waits off air (output/catchUp.ts `capMs`). */
+const STEPS_BACK_MS = 3_000;
+
+/** The steps that put a graphic with no pose back where it stood, after its entrance. Each waits for
+ *  the motion before it, as the operator did: run together, the entrance would end over the step that
+ *  took its place, and both would stay on air. */
+export function stepsBack(count: number): { t: 'next'; after: number }[] {
+  return Array.from({ length: count }, () => ({ t: 'next', after: STEPS_BACK_MS }));
+}
 
 /** What a report says of a graphic's typed data, or null when it says nothing (a native report).
  *  `typed` is the envelope as it came, read by the output's gate; `steps` anything but a whole
@@ -209,7 +233,7 @@ export function reportedTyped(report: { state?: unknown } | null | undefined): {
   const state = report?.state;
   if (typeof state !== 'object' || state === null || !Object.prototype.hasOwnProperty.call(state, 'typed')) return null;
   const { typed, steps, on } = state as { typed: unknown; steps?: unknown; on?: unknown };
-  return { typed, steps: typeof steps === 'number' && Number.isInteger(steps) && steps >= 0 && steps <= TYPED_STEPS_MAX ? steps : 0, on: on === true };
+  return { typed, steps: wholeSteps(steps) ?? 0, on: on === true };
 }
 
 /** The boot's visual half from a report: its pose, and beside it a score board's latched scoring

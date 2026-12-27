@@ -271,7 +271,7 @@ export interface ProductionRequest {
   /** Folders and pins over those cues by label (cli/src/handover.ts), only for a new production and
    *  only when given, so every request journaled before them keeps its fingerprint. */
   folders?: Array<{ name: string; cues: string[]; mode?: 'manual' | 'together' }>;
-  pins?: Array<{ cue: string } | { folder: string }>;
+  pins?: Array<{ cue: string } | { folder: string } | { graphic: string }>;
   /** Shared values and what follows them: graphic name -> field id -> path in `data`. Only for a new
    *  production, and only when given, for the same reason. */
   data?: Record<string, unknown>;

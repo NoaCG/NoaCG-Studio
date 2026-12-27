@@ -18,7 +18,7 @@
 // last word on it: the index is corrected from it when the library is opened.
 
 import { HeldList, shareList } from './heldRecords.ts';
-import { uuid } from './id';
+import { uuid } from './id.ts';
 
 /** The lists that can be stored by record. */
 export const RECORD_KEYS = ['spx-gfx-graphics', 'spx-gfx-shows', 'spx-gfx-video-saved', 'spx-gfx-looks', 'spx-gfx-packets'] as const;

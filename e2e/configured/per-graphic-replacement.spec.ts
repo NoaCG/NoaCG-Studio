@@ -334,12 +334,15 @@ test('a Take of a graphic still loading plays once loaded, a cancelled one never
 
   // Never green while an output has not run what was pressed (E1), sampled through the hold.
   const tones: string[] = [];
+  const kinds: string[] = [];
   const b = outputs[1].page;
   while (Date.now() - tookAt < 30_000) {
-    // What Desk B has run, as its Presence entry says it (live-publishing G2 section 1).
-    const run = await b.evaluate(() => (window as unknown as { __noacgLive: { entry(): { ready?: { run?: { h: Record<string, unknown> } } } } }).__noacgLive.entry().ready?.run);
-    const held = !run || Object.keys(run.h).length > 0;
+    // The light first: the hold read after it was there when the light was read.
     const tone = (await status.getAttribute('data-tone')) ?? '';
+    // What Desk B has run, as its Presence entry says it (live-publishing G2 section 1).
+    const run = await b.evaluate(() => (window as unknown as { __noacgLive: { entry(): { ready?: { run?: { h: Record<string, [number, string]> } } } } }).__noacgLive.entry().ready?.run);
+    const held = !run || Object.keys(run.h).length > 0;
+    if (run?.h[STRAP]) kinds.push(run.h[STRAP][1]);
     if (!held && (await b.locator(`iframe[title="${STRAP}"]`).count()) > 0) break;
     tones.push(tone);
     await page.waitForTimeout(250);
@@ -347,6 +350,9 @@ test('a Take of a graphic still loading plays once loaded, a cancelled one never
   await lateRelease;
   expect(tones.length, 'the light was sampled while Desk B held the Take').toBeGreaterThan(4);
   expect(tones.filter((t) => t === 'ok'), 'the light is never green while an output holds a Take').toEqual([]);
+  // Once late, it says so until it shows: a page may keep its light green over a `placing` wait (#4447).
+  expect(kinds).toContain('late');
+  expect(kinds.slice(kinds.indexOf('late')).filter((k) => k !== 'late'), 'a late Take reads late until it shows').toEqual([]);
   // Desk B waited past 5 s: its Take appeared without its entrance, and it says so.
   await expect
     .poll(() => b.evaluate(() => ((window as unknown as { __noacgLive: { entry(): { ready?: { lt?: { g: string }[] } } } }).__noacgLive.entry().ready?.lt ?? []).map((l) => l.g)), { timeout: 60_000 })

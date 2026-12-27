@@ -60,8 +60,11 @@ to, without anyone pressing Take or Out on a cut. The rest of this guide is that
   scenes is on Program: Ready there takes it.
 - A different cue of the same graphic in a second scene (other values, another look) gets that
   scene's own copy ("Lower third · Desk"), with the same data and its own placement.
-- A Take sends an Out to a graphic on its layer when one of the two is an imported OGraf package. A
-  Take of a scene graphic that would send that Out to a graphic of another scene, or of no scene, is
+- A Take takes off what else is up on its layer. Each scene is its own set of layers, so two NoaCG
+  graphics on one number stay up together when they are in different scenes, or when one of them is
+  outside every scene. A cue in several scenes is replaced only by a Take that airs in all of them.
+- An imported OGraf package holds its layer in the whole production: a Take of a scene graphic that
+  would take such a graphic, or take a package, off in another scene, or outside every scene, is
   refused, and the note names that graphic and the layer. The rundown's layer badge warns about such
   a pair before air. Give one of them its own layer. Inside one scene, replacement works as usual.
 
@@ -87,7 +90,9 @@ to, without anyone pressing Take or Out on a cut. The rest of this guide is that
    than a new browser source. It then stays loaded while you cut between those scenes. OBS keeps
    the last picture of a source whose scene is off air and shows it for a frame or two when the
    scene comes back, so a graphic that changed off air in a source of its own can flash its old
-   value on a direct Cut. Taking a scene through Studio Mode preview never shows an old frame.
+   value on a direct Cut. With browser source hardware acceleration off (OBS **Settings**,
+   **Advanced**) OBS drops that picture instead, so a direct Cut shows the scene without its
+   graphics for the first frames. Taking a scene through Studio Mode preview shows neither.
    Mark that folder **Shared collection** (in its ⋯ menu): the dock and the multiview then keep it
    in view whichever OBS scene is on air. Marking or unmarking sends nothing and changes no link.
 
@@ -257,14 +262,16 @@ copy of each scene's graphics in OBS, hidden, ready to show.
    graphics appear placed and settled with their fonts and images.
 
 On the day, if the network goes: show the scene's fallback group, and hide the browser source with
-the scene link so the two do not stack when the network comes back. The fallback shows the values
-exported into it; change them with the package's control panel (see its GETTING-ON-AIR.md).
+the scene link so the two do not stack when the network comes back. The fallback shows each
+graphic's first cue in the scene, with its connected values as they were when you exported, so
+export again close to the show; change them with the package's control panel (see its GETTING-ON-AIR.md).
 
 ### What each failure needs
 
 | Failure | What happens | Recovery |
 | --- | --- | --- |
 | The network drops | Loaded links keep what they show; new Takes do not reach them | Show the fallback groups if it lasts |
+| A source is refreshed, or OBS starts, with no network | Its link stays empty, also after the network returns | Show the fallback group; refresh the source once the network is back |
 | A source is closed or crashes | Its row reads Not answering | Refresh the source in OBS (it is back in seconds) |
 | OBS restarts | Every source loads again and recovers what is on air | Wait for the rows to read Ready |
 | A link is in the wrong OBS scene | The walk-through never ticks that row, or ticks another name | Move the source |

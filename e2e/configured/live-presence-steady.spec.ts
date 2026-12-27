@@ -41,11 +41,41 @@ test('an output stays listed on the health line of a second production page thro
 
   await installDoor(anon);
   const output = await anon.newPage();
+  // Its typeface comes a second late, so it joins before its graphic is ready, as in OBS (#4419).
+  await output.route(/\.woff2/, async (route) => {
+    await new Promise((done) => setTimeout(done, 1_000));
+    await route.continue().catch(() => {});
+  });
+  // The output's first word on the live topic, and how long after its join was answered it came.
+  const live = { topic: '', joined: 0, first: null as { at: number; ready?: { n: number; of: number } } | null };
+  output.on('websocket', (ws) => {
+    if (!ws.url().includes('/realtime/')) return;
+    const read = (payload: string | Buffer) => {
+      const [, , topic, event, body] = JSON.parse(String(payload)) as [string, string, string, string, { status?: string; event?: string; payload?: { kind?: string; ready?: { n: number; of: number } } }];
+      return { topic, event, body };
+    };
+    ws.on('framereceived', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const { topic, event, body } = read(payload);
+      if (topic.startsWith('realtime:live-') && event === 'phx_reply' && body.status === 'ok' && !live.joined) Object.assign(live, { topic, joined: Date.now() });
+    });
+    ws.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const { event, body } = read(payload);
+      if (event === 'presence' && body.event === 'track' && body.payload?.kind === 'output' && !live.first) live.first = { at: Date.now(), ready: body.payload.ready };
+    });
+  });
   await output.goto(`/output?production=${encodeURIComponent(outputSlug)}&debug=1`);
   await expect(output.locator('pre')).toContainText('realtime: following', { timeout: 60_000 });
   const presence = () => output.evaluate(() => (window as { __noacgLive?: { presence: () => string } }).__noacgLive!.presence());
   await expect.poll(presence, { timeout: 30_000 }).not.toBe('joining');
   test.skip((await presence()) !== 'joined', 'this server has no live topic (migration 0068): no Presence to keep');
+
+  // Its first word waits for its graphics, 2.5 s at most, so a row does not read "Preparing" for the
+  // ten seconds the next word takes (#4419).
+  await expect.poll(() => live.first !== null, { timeout: 15_000 }).toBe(true);
+  const { n, of } = live.first!.ready!;
+  expect(n === of || live.first!.at - live.joined >= 2_300, `first word: ${n} of ${of}, ${live.first!.at - live.joined} ms after the join`).toBe(true);
 
   // The line is read on a second production page: one that only watches, as a second operator would.
   const other = await openSecondProductionPage(page, showId);

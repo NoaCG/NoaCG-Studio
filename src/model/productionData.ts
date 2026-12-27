@@ -384,8 +384,8 @@ export function diffResolved(previous: ResolvedValues, next: ResolvedValues): Re
 
 // ── Authoring helpers ───────────────────────────────────────────────────────
 
-/** Compare like an operator reads: case, spaces and punctuation are not the difference. */
-const normalize = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+/** Compare like an operator reads, in any language: case, spaces and punctuation are not the difference. */
+const normalize = (s: string): string => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 
 /**
  * Every leaf path a field TITLE could mean.

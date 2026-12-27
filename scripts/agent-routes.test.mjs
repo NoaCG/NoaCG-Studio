@@ -1,5 +1,5 @@
 // One way in for each coding agent, the same steps on the Tools page, the docs and the studio card (#3407).
-// guards: src/docs/agentRoutes.ts, docs/AGENT_CLI.md, tools.html, docs.html, vite.config.ts, src/components/wizard/ai/AgentRouteCard.tsx
+// guards: src/docs/agentRoutes.ts, .claude-plugin/marketplace.json, README.md, cli/README.md, cli/src/skillVersion.ts, docs/AGENT_CLI.md, tools.html, docs.html, vite.config.ts, src/components/wizard/ai/AgentRouteCard.tsx
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -10,8 +10,8 @@ const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf
 const count = (text, needle) => text.split(needle).length - 1;
 const commands = AGENT_ROUTES.flatMap((r) => r.steps.flatMap((s) => s.commands ?? []));
 
-test('Claude Code, Codex and another agent each have a short way in', () => {
-  assert.deepEqual(AGENT_ROUTES.map((r) => r.id), ['claude', 'codex', 'other']);
+test('Claude Code, Codex, Antigravity and another agent each have a short way in', () => {
+  assert.deepEqual(AGENT_ROUTES.map((r) => r.id), ['claude', 'codex', 'antigravity', 'other']);
   for (const r of AGENT_ROUTES) assert.ok(r.steps.length <= 2, `${r.label}: ${r.steps.length} steps`);
   assert.equal(AGENT_ROUTES.find((r) => r.id === 'other').steps.filter((s) => s.prompt).length, 1);
   assert.doesNotMatch(JSON.stringify(AGENT_ROUTES), /—/);
@@ -23,6 +23,20 @@ test('every command is a row of the Distribution table in docs/AGENT_CLI.md', ()
   const table = doc.slice(from, doc.indexOf('\n## ', from + 1)).split('\n').filter((line) => line.startsWith('|')).join('\n');
   assert.ok(commands.length >= 3);
   for (const command of commands) assert.ok(table.includes(command), `not in the table: ${command}`);
+});
+
+test('the folders Codex downloads hold every plugin, in each place the command is written', () => {
+  const add = commands.find((c) => c.startsWith('codex plugin marketplace add'));
+  const folders = [...add.matchAll(/--sparse (\S+)/g)].map((m) => m[1]);
+  assert.ok(folders.includes('.claude-plugin'), add);
+  for (const { source } of JSON.parse(read('.claude-plugin/marketplace.json')).plugins) {
+    assert.ok(folders.some((f) => source.startsWith(`./${f}/`)), `${source} is outside ${folders}`);
+  }
+  for (const file of ['README.md', 'cli/README.md', 'docs.html', 'cli/src/skillVersion.ts']) {
+    const text = read(file);
+    assert.ok(text.includes(add), `${file} does not have: ${add}`);
+    assert.equal(count(text, add), count(text, 'codex plugin marketplace add NoaCG/'), `${file} has an add without --sparse`);
+  }
 });
 
 test('the Tools page and the docs render the routes and hand-write none of their commands', () => {

@@ -1,4 +1,3 @@
-// runs on: dev server - swaps src/backend/config.ts over the network, so the step sees a backend and a signed-out visitor
 // covers: src/components/wizard/ai/**, src/components/wizard/CreationWizard.tsx, src/components/wizard/shell/**
 // covers: src/components/auth/{SignInPrompt,SignInDialog}.tsx, src/backend/{auth,accountLibrary}.ts
 //
@@ -7,6 +6,7 @@
 // backend (the e2e/sync-dot.spec.ts pattern): the account need is on screen before typing, and a
 // brief typed signed out is back in the box after the sign-in's reload.
 import { test, expect, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { chooseNoacgAgent, firstControlAfterHead } from './_ai-step';
 
 const ACCOUNT = '00000000-0000-4000-8000-0000000000a5';
@@ -17,7 +17,7 @@ test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreEr
 
 /** A backend with no session in the browser, whose password sign-in answers with one. */
 async function signedOutCloud(page: Page) {
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
+  await standInBackendConfig(page, 'https://cloudmock.invalid');
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: ACCOUNT, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
   const session = { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, expires_at: expires, token_type: 'bearer', user: USER };

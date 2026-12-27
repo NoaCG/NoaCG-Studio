@@ -7,18 +7,20 @@ import { createHmac } from 'node:crypto';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { OUTPUT_READS, PAGE_READS, cpuSeconds, demand, ids, mintToken, perMinute, phoneReads, seedSql, spread } from './capacity-load.mjs';
+import { OUTPUT_READS, cpuSeconds, demand, ids, mintToken, pageReads, perMinute, phoneReads, seedSql, spread } from './capacity-load.mjs';
 
 test('a show asks for what its pages, outputs, phones and presses add up to', () => {
   assert.equal(perMinute(phoneReads(true)), 12);
   assert.equal(perMinute(phoneReads(false)), 3);
   const quiet = demand({ shows: 60, pages: 2, outputs: 1, phones: 0, takeEvery: 0 });
   assert.equal(quiet.connections, 180);
-  assert.equal(quiet.requestsPerSecond, 2 * perMinute(PAGE_READS) + perMinute(OUTPUT_READS));
-  // A phone holds no socket, and a press is one send and one report from each output.
+  assert.equal(quiet.requestsPerSecond, 2 * perMinute(pageReads(false)) + perMinute(OUTPUT_READS));
+  assert.equal(perMinute(pageReads(true)) - perMinute(pageReads(false)), 3.5);
+  // A phone holds no socket, but makes both pages ask for messages; a press is one send and one
+  // report from each output.
   const busy = demand({ shows: 60, pages: 2, outputs: 1, phones: 10, question: true, takeEvery: 10 });
   assert.equal(busy.connections, 180);
-  assert.equal(busy.requestsPerSecond - quiet.requestsPerSecond, 10 * 12 + 6 * 2);
+  assert.equal(busy.requestsPerSecond - quiet.requestsPerSecond, 10 * 12 + 2 * 3.5 + 6 * 2);
 });
 
 test('the seed writes the rows the requests name', () => {
@@ -26,8 +28,8 @@ test('the seed writes the rows the requests name', () => {
   const [prefix, n] = [ids.show(3).slice(0, -12), ids.show(3).slice(-12)];
   assert.equal(n, '000000000003');
   assert.ok(sql.includes(`'${prefix}' || k`));
-  assert.ok(PAGE_READS.find((r) => r.kind === 'control_shows').ask(3).path.endsWith(ids.show(3)));
-  const tail = JSON.parse(PAGE_READS.find((r) => r.kind === 'control_tail_seq').ask(3, { seq: 7 }).body);
+  assert.ok(pageReads(true).find((r) => r.kind === 'control_shows').ask(3).path.endsWith(ids.show(3)));
+  const tail = JSON.parse(pageReads(true).find((r) => r.kind === 'control_tail_seq').ask(3, { seq: 7 }).body);
   assert.deepEqual(tail, { p_slug: 'capctl3', p_after: 7, p_epoch: null });
   assert.ok(sql.includes("'capctl' || n"));
   // An open question only when asked for.

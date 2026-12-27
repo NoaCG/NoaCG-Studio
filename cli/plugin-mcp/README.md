@@ -1,7 +1,7 @@
 # NoaCG MCP server
 
 Optional local companion to the noacg skill plugin. It exposes the existing NoaCG CLI as one
-stdio MCP tool, noacg, with the CLI's eight verbs: types, scaffold, validate, inspect,
+stdio MCP tool, noacg, with the CLI's nine verbs: types, scaffold, picture, validate, inspect,
 screenshot, docs, save and pack.
 It starts a process in every session where enabled. Keep the main plugin for the skill and
 install this companion only when an always-on tool and warm browser are useful.
@@ -14,14 +14,14 @@ From the generated distribution's repository directory:
 claude plugin marketplace add ./
 claude plugin install noacg@noacg-studio
 claude plugin install noacg-mcp@noacg-studio
-npm i -g @noacg/cli@0.16.0
+npm i -g @noacg/cli@0.22.0
 noacg doctor
 ~~~
 
 Node 20 or newer, npm, system Chrome or Edge and a reachable NoaCG deployment are required.
 The launcher imports an installed CLI only when its package version exactly matches this
 plugin's manifest. With no CLI installed, or with another version installed, it runs npx with
-the exact pin instead, which downloads @noacg/cli@0.16.0 and its dependencies from
+the exact pin instead, which downloads @noacg/cli@0.22.0 and its dependencies from
 registry.npmjs.org once and caches them. This fallback costs an extra process. The pin follows
 cli/package.json; the launcher never resolves npm's latest version.
 

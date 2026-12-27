@@ -8,49 +8,58 @@ Where NoaCG Studio is going next, in three stages. There are no dates. The same 
 
 ## Now
 
-### Your own designs and brands
+### Whole shows with your AI agent
 
-- Import a layered SVG from any design tool and keep its look, with text you can edit.
+- Ask for a show and get the graphics, the rundown and the data, ready to practise and run.
+- The same result from Claude Code, Codex and Antigravity, from a short request.
+
+### Graphics filled from a sheet
+
+- Fill a bracket, a line-up or a results table from one spreadsheet, with rows ready to type in.
+- See which values arrive, and which do not, before the show.
+
+### Graphics made for your kind of show
+
+- Sets that belong together, for more sports and events, each filled from one sheet.
 - Make a brand once and apply it across a whole production.
 
-### Graphics from your AI agent
+### Shows tested on real equipment
 
-- Ask Claude Code, Codex or another agent for graphics and get a production with its rundown ready.
+- Clips and audio that play reliably from the rundown on CasparCG and vMix.
+- Mixers through Bitfocus Companion, from the same rundown as your graphics.
 
-### The editor
+### OGraf, the open standard
 
-- Restyle and animate the parts of an imported design without rebuilding it.
-- A timeline for In, steps, Out and loops, with keys and easing you can see.
+- Every graphic you export plays in other OGraf players, and theirs play in NoaCG.
 
 ### Controls for any graphic
 
 - Quiz, score and clock controls that work on any graphic, even one you drew yourself.
 
-### Productions and playout
-
-- Clips and audio that play reliably from the rundown on CasparCG.
-- vMix tested through a real show, next to CasparCG and OBS.
-
-### OGraf, the open standard
-
-- Every exported graphic passes the official OGraf checker and plays in other OGraf players.
-
-### Live data
-
-- Graphics that take their values from data, APIs and feeds.
-
 ## Next
 
-### OGraf packages from other tools
+### Your agent and your equipment
 
-- Play OGraf graphics made in other tools from NoaCG Playout.
-- Then let other systems control NoaCG's output through the OGraf Server API.
+- Ask your agent to change a show you already have.
+- It finds your clips and scenes, and prepares the Companion buttons for your mixer.
+
+### NoaCG as an OGraf server
+
+- Let other systems control NoaCG's output through the OGraf Server API.
+
+### The editor
+
+- Restyle and animate the parts of an imported design without rebuilding it.
 
 ## Later
 
-### Rendered video
+### Stingers
 
-- Video projects, after the live tools.
+- Transitions made to match your show, triggered from the rundown.
+
+### SDI and NDI
+
+- Send graphics to SDI and NDI through an OGraf server, without another playout program.
 
 ## Helping out
 

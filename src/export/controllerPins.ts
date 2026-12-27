@@ -9,6 +9,8 @@
 // travel, a live candidate cue's Take would send its prepared values (E7.1), and the rest cannot
 // air there either. A pin whose target is gone has nothing to name and is dropped.
 
+import { layerPeers } from '../control/ografOutcome.ts';
+import { scenesOfGraphics } from '../control/sceneLayers.ts';
 import { pinnedItemsOf } from '../model/profile.ts';
 import { cueKind } from '../model/controlCue.ts';
 import type { ShowCue, ShowFolder } from '../model/shows';
@@ -53,4 +55,13 @@ export function controllerPins(
     if (cue) pinsLeftOut.push({ name: cue.label || 'Untitled cue', why: whyLeftOut(cue) });
   }
   return { ...(pinCues.length ? { pinCues } : {}), ...(pinsLeftOut.length ? { pinsLeftOut } : {}) };
+}
+
+/** What a Take of each graphic replaces on its layer in the exported controller, by the names that
+ *  controller knows (`name`): the scenes name a graphic by its place in the production (`pool`). */
+export function controllerReplaces(graphics: readonly { name: string; pool: string; layer: number }[], scenes: readonly { id: string; graphics: readonly string[] }[]): string[][] {
+  const of = scenesOfGraphics(scenes);
+  const layered = graphics.map((g) => ({ name: g.pool, layer: g.layer, foreign: false }));
+  const named = new Map(graphics.map((g) => [g.pool, g.name]));
+  return graphics.map((g) => layerPeers(layered, g.pool, [(pool) => of.get(pool) ?? []]).map((pool) => named.get(pool)!));
 }

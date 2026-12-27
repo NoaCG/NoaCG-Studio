@@ -7,6 +7,7 @@ import { foldersContiguous, throughRefusal } from './showFolders.ts';
 import { selectionFrozen, selectionKeep, selectionReadOnly } from './productionData.ts';
 import { typedFrozen, typedKeep, typedValuesOf } from './ografTyped.ts';
 import { scrubAudienceCues } from './quizCues.ts';
+import { pressing, type CuePress } from './cuePress.ts';
 import { controlFrozen, controlKeep, isControlCue, isServerCue, readLocked } from './controlCue.ts';
 
 /** Only prepared rundown data. Air, publication, datasets and production metadata stay outside. */
@@ -32,6 +33,13 @@ export function rundownView(show: Show): RundownSlice {
     graphics: show.graphics,
     playoutItems: show.playoutItems ?? [],
   };
+}
+
+/** Whether two copies of a production are the same in everything that is not its rundown. */
+export function sameOutsideRundown(a: Show, b: Show): boolean {
+  const beside = ({ cues: _cues, graphics: _graphics, playoutItems: _items, folders, updatedAt: _at, ...rest }: Show) =>
+    ({ ...rest, collapsed: (folders ?? []).filter(folder => folder.collapsed).map(folder => folder.id) });
+  return sameKey(beside(a), beside(b));
 }
 
 function ordered(value: unknown): unknown {
@@ -123,7 +131,7 @@ export function textLanded(before: CueFields, typed: CueFields, now: CueFields):
  *  written against each other (a folder that plays through takes only some endings), so they go
  *  together; the rows are independent. */
 export const CUE_SETTINGS: readonly (readonly (keyof ShowCue)[])[] = [
-  ['hotkey'], ['accentColor'], ['imageFit'], ['adjust'], ['playback', 'auto', 'delayMs', 'folderId', 'alsoIn'],
+  ['hotkey'], ['accentColor'], ['imageFit'], ['adjust'], ['handOrdered'], ['playback', 'auto', 'delayMs', 'folderId', 'alsoIn'],
 ];
 const MERGED_APART = new Set<string>(['id', 'label', 'note', 'values', ...CUE_SETTINGS.flat()]);
 /** Whether a change from `was` to `now` touched a member written together with the cue's values (a
@@ -273,7 +281,19 @@ function sliceSize(slice: RundownSlice): number {
 }
 
 /** `at`: when the edit was made (ms), so Undo can tell it from a newer press on air. */
-export interface RundownHistoryEntry { before: RundownSlice; after: RundownSlice; label: string; at: number }
+export interface RundownHistoryEntry {
+  before: RundownSlice; after: RundownSlice; label: string; at: number;
+  /** When a press of this page left it nothing to undo (`pressStep`). */
+  emptied?: number;
+}
+/** This page's own press (./cuePress.ts) taken into one edit, made or on its way: both its rundowns take
+ *  the values. An edit that was only about them has nothing left to undo. */
+export function pressStep(step: Pick<RundownHistoryEntry, 'before' | 'after' | 'emptied'>, press: CuePress, take = pressing(press)): void {
+  const value = (slice: RundownSlice, key: string) => slice.cues.find(cue => cue.id === press.cueId)?.values[key];
+  const moved = Object.keys(press.values).some(key => value(step.before, key) !== value(step.after, key));
+  step.before = take(step.before); step.after = take(step.after);
+  if (moved && sameRundown(step.before, step.after)) step.emptied = Date.now();
+}
 /** Session-local retention, with adjacent snapshots shared between entries. */
 export class RundownHistory {
   undo: RundownHistoryEntry[] = [];
@@ -286,10 +306,11 @@ export class RundownHistory {
     const slices = new Set([...this.undo, ...this.redo].flatMap(e => [e.before, e.after]));
     return [...slices].reduce((n, s) => n + sliceSize(s), 0);
   }
-  record(before: RundownSlice, after: RundownSlice, label: string, at = Date.now()): 'recorded' | 'unchanged' | 'too-large' {
-    if (sameRundown(before, after)) return 'unchanged';
+  record(before: RundownSlice, after: RundownSlice, label: string, at = Date.now(), emptied?: number): 'recorded' | 'unchanged' | 'too-large' {
+    const empty = sameRundown(before, after);
+    if (empty && emptied === undefined) return 'unchanged';
     const previous = this.undo[this.undo.length - 1];
-    const entry = { before: previous && sameRundown(previous.after, before) ? previous.after : storedCopy(before), after: storedCopy(after), label, at };
+    const entry = { before: previous && sameRundown(previous.after, before) ? previous.after : storedCopy(before), after: storedCopy(after), label, at, ...(empty && { emptied }) };
     this.redo = [];
     this.undo.push(entry);
     while (this.undo.length > this.limit || this.bytes() > this.byteLimit) {
@@ -298,13 +319,32 @@ export class RundownHistory {
     }
     return 'recorded';
   }
-  peek(direction: 'undo' | 'redo'): RundownHistoryEntry | undefined { return this[direction][this[direction].length - 1]; }
+  /** This page's own press: every rundown kept takes its values. */
+  press(press: CuePress, take = pressing(press)): void {
+    for (const entry of [...this.undo, ...this.redo]) pressStep(entry, press, take);
+  }
+  /** Drop the steps with nothing left to undo. They are kept only while an Undo pressed before waits. */
+  prune(): void {
+    this.undo = this.undo.filter(entry => entry.emptied === undefined);
+    this.redo = this.redo.filter(entry => entry.emptied === undefined);
+  }
+  peek(direction: 'undo' | 'redo'): RundownHistoryEntry | undefined { return this[direction].filter(entry => entry.emptied === undefined).pop(); }
+  /** The step an Undo or Redo pressed at `askedAt` means. None when a press took it since: the one below
+   *  it was not asked for. */
+  meant(direction: 'undo' | 'redo', askedAt: number): RundownHistoryEntry | undefined {
+    for (;;) {
+      const entry = this[direction][this[direction].length - 1];
+      if (entry?.emptied === undefined) return entry;
+      this[direction].pop();
+      if (entry.emptied >= askedAt) return undefined;
+    }
+  }
   /** `landed` is the rundown the restore landed as when it differs from the snapshot it restored (a
    *  hidden word taken off a cue, W11): every snapshot equal to the restored one becomes `landed`,
    *  so the next step compares against what is really stored instead of clearing the history. */
   accepted(direction: 'undo' | 'redo', entry: RundownHistoryEntry, landed?: RundownSlice): void {
     if (this.peek(direction) !== entry) return;
-    this[direction].pop();
+    this[direction].splice(this[direction].indexOf(entry));
     const restored = direction === 'undo' ? entry.before : entry.after;
     if (landed && !sameRundown(landed, restored)) {
       for (const e of [...this.undo, ...this.redo, entry]) {

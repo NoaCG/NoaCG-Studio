@@ -1,10 +1,12 @@
-// ONE ACTION ON ONE SLOT: `/act` from the action read (./action.ts) to the answer. What it does to the
+// ONE ACTION ON ONE SLOT: `/act` from the action read (./action.ts) to the answer (`actOn`). What it does to the
 // slot's memory is said in ./slots.ts. Nothing here may import Node: a practice page acts by this same file
 // (docs/BRIDGE.md, "The files a practice page runs").
 
 import type { ActContext, ActResult, PlayoutAdapter } from './adapters/casparcgLogic.js';
+import type { VmixAdapter } from './adapters/vmixLogic.js';
 import { PLAYOUT_V, type AgentError, type BridgeWireReply, type PlayoutAction, type Target } from './protocol.js';
 import type { SlotMemoryBank } from './slots.js';
+import { UsageError } from '../usageError.js';
 
 export interface ActOn {
   memory: SlotMemoryBank;
@@ -15,7 +17,21 @@ export interface ActOn {
   log: (line: string) => void;
 }
 
-export async function actOnSlot({ memory, adapter, target, at, log }: ActOn, action: PlayoutAction, context: Pick<ActContext, 'vmixBridgePort' | 'receivedAt'> = {}): Promise<BridgeWireReply> {
+type ActAsked = Pick<ActContext, 'vmixBridgePort' | 'receivedAt'>;
+
+export async function actOn(on: ActOn, action: PlayoutAction, context: ActAsked = {}): Promise<BridgeWireReply> {
+  const { slot } = action;
+  const { adapter, target, memory } = on;
+  if ((target.adapter === 'obs') !== (slot.adapter === 'obs')) throw new UsageError('An OBS target takes an OBS slot, and an OBS slot an OBS target.');
+  if (!(target.adapter === 'vmix' && slot.adapter === 'vmix' && 'player' in slot)) return actOnSlot(on, action, context);
+  // The port turn includes fresh identity, ending permission, state and generations.
+  const result = await (adapter as VmixAdapter).act(target, action, { ...context, session: memory.session });
+  return result.ok
+    ? { ok: true, v: PLAYOUT_V, raw: result.raw, session: memory.session, generation: result.generation, ...(result.instance ? { instance: result.instance } : {}) }
+    : { ok: false, v: PLAYOUT_V, error: result.error };
+}
+
+async function actOnSlot({ memory, adapter, target, at, log }: ActOn, action: PlayoutAction, context: ActAsked): Promise<BridgeWireReply> {
   const { slot } = action;
   // An ending is changed only on the clip this Bridge put on air there: on somebody else's,
   // or after this Bridge restarted, nothing is sent and nothing it runs moves. Asked of a

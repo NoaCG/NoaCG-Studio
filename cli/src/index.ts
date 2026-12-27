@@ -20,12 +20,15 @@ import { runFonts } from './commands/fonts.js';
 import { runScaffold } from './commands/scaffold.js';
 import { runValidate } from './commands/validate.js';
 import { runInspect } from './commands/inspect.js';
+import { runSheet } from './commands/sheet.js';
 import { runScreenshot } from './commands/screenshot.js';
 import { runCoverage } from './commands/coverage.js';
 import { runPreview } from './commands/preview.js';
 import { runRecord } from './commands/record.js';
 import { runPack } from './commands/pack.js';
+import { runPicture } from './commands/picture.js';
 import { runDocs } from './commands/docs.js';
+import { runSkill } from './commands/skill.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
@@ -59,17 +62,30 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Kinds: text lines number color select toggle image hidden.
                                  A select lists its options: "Pick:select=|A|B" (leading | = none).
                                  A comma inside a value is written \\, ("Role:text=Chair\\, Board").
-                                 --font takes an id from noacg fonts.
+                                 --font takes an id from noacg fonts. --resolution 1080x1920 makes it
+                                 upright; without it the picture is 1920x1080.
   scaffold --svg <file.svg> [--as <type>] [--fill] [--name N] --out <dir>
                                  Your artwork as it is: layer names, then the drawing itself, decide
                                  fields and behaviour; prints the mapping. --as says what it is
                                  (quiz, score, vote, none...) when you know. --fill fills empty boxes from layer positions.
+  picture <file> <dir>           Copy a picture you made into the graphic's images/ folder and print the
+                                 path to use. PNG, JPEG, WebP or GIF; never replaces a file.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
                                  [--zip <file.zip>], the checked package as one file: an OGraf Graphic
                                  for any OGraf renderer, and a NoaCG package.
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
-  inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
+  inspect <dir|zip|.noacgpack.json> [--graphic <name>]
+                                 The operator surface NoaCG derives from the graphic's own contract;
+                                 of a set, every graphic or the one named.
   inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.
+  sheet <dir|zip> --out <file.xlsx|file.csv>
+                                 A spreadsheet to fill the graphic from, holding its present values:
+                                 a table with rows and columns where the field titles make one.
+  sheet <dir|zip|.noacgpack.json> --check <file|Google Sheets link> [--graphic <name>] [--tab <sheet>]
+                                 What every field takes from the filled-in sheet, and what does not
+                                 arrive. Of a set, for every graphic or the one named. A workbook is
+                                 read from the sheet that fits best, or --tab.
+                                 Both print the lines that connect the sheet in a rundown.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]
              [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
                                  One frame. --event runs ops after the Take, in order: an event's
@@ -126,14 +142,19 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Home to Install. --out <new folder> writes it ready for OBS or vMix on this
                                  computer, with an operator page and no account, and prints each address;
                                  a .noacgpack.json written earlier can be the package.
+                                 --for spx --out <file.zip> writes it for SPX: the graphics and an SPX
+                                 project with the rundown.
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
-                                 or {"folder": name}]} to hand the operator folders and pins as well.
+                                 or {"folder": name} or {"graphic": name}]} to hand the operator folders and
+                                 pins as well.
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
-  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|design-notes]
+  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|values|design-notes]
   docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
+  skill install antigravity      Give the skill to every Antigravity session on this computer. Run it again
+                                 after an update. In Claude Code and Codex the noacg plugin brings it.
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.
@@ -146,12 +167,13 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   productions [<name|id>]        The user's productions and what is on air in each. With one: its
                                  graphics, its rundown with every cue's texts, and what is on air.
                                  It only reads: nothing here plays, stops or publishes.
-  operate [ask <name|id> | take|retake|update|next|out <cue> | action <graphic> <control> [value]
+  operate [ask <name|id> [--on-air] | take|retake|update|next|out <cue> | action <graphic> <control> [value]
            | all-out | stop]
                                  Play a rehearsal of a production the user has open and has not
-                                 published. ask waits until they press Allow on that page, once for
-                                 the whole rehearsal. Alone it says how it stands: the cues, what is
-                                 on and its controls. A cue edited since you looked is refused.
+                                 published, or with ask --on-air a published one, which viewers see.
+                                 ask waits until they press Allow on that page, once for the whole
+                                 show. Alone it says how it stands: the cues, what is on and its
+                                 controls. A cue edited since you looked is refused.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--plan] [--update | --again]
@@ -179,10 +201,11 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   companion [--address 127.0.0.1:8000] [--page N]
                                  The buttons of a Bitfocus Companion on your network, with the place
                                  and names a Companion cue needs. Reads only: it presses nothing.
-  mcp [--root <dir>] [--no-save]
+  mcp [--root <dir> [--pictures-from <dir>]...] [--no-save]
                                  Run as an MCP server over stdio: one tool, noacg, command = the verb.
                                  --root holds it to one folder: it reads and writes packages nowhere
-                                 else, links included. --no-save leaves out save and never sends
+                                 else, links included; --pictures-from lets
+                                 picture also read from that folder. --no-save leaves out save and never sends
                                  anything to your NoaCG; pack still writes its file.
 
 Environment: NOACG_URL (default https://noacg.studio), NOACG_BROWSER (a Chromium executable),
@@ -212,14 +235,17 @@ const COMMANDS: Record<string, Command> = {
   types: runTypes,
   fonts: (args, out) => runFonts(args, out),
   scaffold: runScaffold,
+  picture: runPicture,
   validate: runValidate,
   inspect: runInspect,
+  sheet: runSheet,
   screenshot: runScreenshot,
   preview: runPreview,
   coverage: runCoverage,
   record: runRecord,
   pack: runPack,
   docs: runDocs,
+  skill: runSkill,
   // Loaded only when asked for: the MCP SDK and its schema library cost every other command a
   // startup, and the terminal verbs never need them.
   mcp: async (args, out) => (await import('./mcp.js')).runMcp(args, out),
@@ -274,6 +300,8 @@ async function main(): Promise<number> {
   if (name !== 'mcp') {
     for (const stream of [process.stdout, process.stderr]) {
       stream.on('error', (e: NodeJS.ErrnoException) => {
+        // A terminal window closed under the Bridge: it stops by itself, once its actions are done.
+        if (name === 'bridge' && e.code === 'EIO' && process.platform !== 'win32') return;
         if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_DESTROYED') throw e;
       });
     }

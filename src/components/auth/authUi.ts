@@ -21,10 +21,11 @@ interface AuthUiStore {
    * ACCOUNT_IS_FOR as the headline when `reason` is null, which would read as the free-account
    * pitch sitting directly above a line that says the account is not needed. The one caller today
    * (App.tsx's session-expiry handler) always supplies one; a future 'resume' caller must too.
-   * Everything else keeps 'signin'.
+   * 'bring': the open production moves into the account as they sign in, so the dialog says that only the
+   * rest of the local work stays. Everything else keeps 'signin'.
    */
-  intent: 'signin' | 'signup' | 'resume';
-  openSignIn: (reason?: string, intent?: 'signin' | 'signup' | 'resume') => void;
+  intent: 'signin' | 'signup' | 'resume' | 'bring';
+  openSignIn: (reason?: string, intent?: 'signin' | 'signup' | 'resume' | 'bring') => void;
   closeSignIn: () => void;
 }
 

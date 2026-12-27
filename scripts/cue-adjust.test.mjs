@@ -870,6 +870,13 @@ describe('the export resolver (phase 1b)', () => {
     near(own.w, LT.w, 'and its own size');
   });
 
+  test('a file that loads showing a cue takes that cue\'s own place, and the cues stay as they were', () => {
+    const settled = X.exportAppearances(show, (id) => frames[id], { ...measured, graphics: { ...measured.graphics, a: strap(LT) } }, [], undefined, (id) => (id === 'a' ? show.cues[1] : undefined));
+    assert.deepEqual(settled.graphics.a, out.cues.a2, 'the exception is in the bake');
+    assert.deepEqual(settled.graphics.p, out.graphics.p, 'a graphic with no such cue keeps its default');
+    assert.deepEqual(settled.cues, out.cues);
+  });
+
   test('a graphic in a package is its own page: a 720p graphic places against its own safe area', () => {
     const c = composed({ x: 80, y: 581, w: 300, h: 60 }, out.graphics.p.frame);
     near(right(c), 1280 - 80, '720p safe inset is 120 x 1280/1920');
@@ -926,9 +933,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // change to every such package. Pinned on main 9866960 before phase 1b; re-pinned for the
     // NoaCG Bridge gate (issue #3054), which every overlay package needs, for the probe that
     // starts when a sound fails to load (issue #3068), for the shorter log read (issue #3073), and
-    // for countdowns that keep their time and logs told apart (issues #4156, #4157).
+    // for countdowns that keep their time and logs told apart (issues #4156, #4157), and for a press
+    // its page marked refused, which the output does not keep (issue #4570).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), 'c72f65b3a23e335159971fd5203979bd031c584cc81354bfadc756a7cc6e9d33');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), '64292fb66aecc3ef819b1d5b82a3664a7c7b2443dfbfaa90d4e900f4a0f0b801');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));

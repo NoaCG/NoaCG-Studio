@@ -23,9 +23,8 @@ import { connect, type Socket } from 'node:net';
 import { SaxesParser } from 'saxes';
 import { isNCNameStartChar } from 'xmlchars/xmlns/1.0/ed3.js';
 import { VMIX_INPUT_KEY, VMIX_VERSION, type VmixInput } from './protocol.js';
+import type { VmixLine, VmixOpen, VmixReply, VmixVideoList, VmixXml } from './vmixState.js';
 
-/** vMix's TCP API port, documented and fixed unless somebody changed vMix's own setting. */
-export const DEFAULT_VMIX_PORT = 8099;
 /** The wait for `VERSION OK` after the socket opens: vMix greets in tens of milliseconds. */
 const VMIX_GREETING_MS = 3000;
 /** The wait for one command's answer. */
@@ -34,21 +33,13 @@ const VMIX_REPLY_MS = 3000;
 const MAX_LINE_BYTES = 64 * 1024;
 const MAX_XML_BYTES = 16 * 1024 * 1024;
 
-export type VmixOpen = { ok: true } | { ok: false; setup?: 'not-running' | 'not-vmix'; why: string };
-
-/** One command's answer: its status line (and an XML body), or why there is none. `not-sent` (no
- *  connection) and `late` (its turn came with the verb's time spent) never left, so nothing can have
- *  happened. `timeout`, `closed` and `invalid-reply` left without a usable answer, so they may have.
- */
-export type VmixReply = { ok: true; status: string; line: string; body?: string } | { ok: false; lost: 'not-sent' | 'late' | 'timeout' | 'closed' | 'invalid-reply' };
-
 interface Pending {
   word: string;
   done: (r: VmixReply) => void;
   timer: NodeJS.Timeout;
 }
 
-export class VmixConnection {
+export class VmixConnection implements VmixLine {
   private readonly port: number;
   private readonly greetingMs: number;
   private readonly replyMs: number;
@@ -263,31 +254,6 @@ export class VmixConnection {
 }
 
 // --- The state XML ----------------------------------------------------------------------------
-
-/** What the Bridge reads off vMix's state XML. `overlays` maps a channel to the NUMBER of the input
- *  on it, which is a position and moves, so it is resolved through `inputs` at once and never kept. */
-export interface VmixXml {
-  version: string;
-  edition: string;
-  inputs: VmixInput[];
-  shortTitles: Map<string, string>;
-  blanks: Set<string>;
-  lists: Map<string, VmixVideoList>;
-  overlays: Map<number, number>;
-  reportedOverlays: Set<number>;
-}
-
-export interface VmixVideoList {
-  items: string[];
-  /** The XML uses a one-based index. No item may be selected while the list changes. */
-  selected: number;
-  state: string;
-  positionMs: number;
-  durationMs: number;
-  loop: boolean;
-  /** Omitted when this input did not report audio mute state. */
-  muted?: boolean;
-}
 
 const MAX_XML_DEPTH = 128;
 const STATE_SECTIONS = new Set(['version', 'edition', 'inputs', 'overlays']);

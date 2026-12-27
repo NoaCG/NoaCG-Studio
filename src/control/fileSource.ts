@@ -27,7 +27,9 @@
 //
 // A file is another program's, so it can be met at a bad moment (issue #4059). A changed file is
 // used once its size and time have stopped moving, one written all the time is used between two
-// writes, and one found empty must still be empty at the next read before it clears anything. Text
+// writes, and one found empty must still be empty at the next read before it clears anything. Excel
+// saves by deleting the old file and naming a new one after it, so a file that is not there is looked
+// for again for a moment before it is said to be gone (issue #4595). Text
 // is decoded by what the bytes are (../model/decodeText.ts). An Excel cell holding an error, or a
 // formula saved without its result, has no value: it is named, never shown. A CSV holds an error as
 // its word, so a cell that is exactly one of those words has no value either (issue #4121).
@@ -52,7 +54,7 @@ export const XLSX_MAX_CHARS = 20_000_000;
 
 /** How long a changed file's size and time must stay the same before it is used. */
 export const FILE_SETTLE_MS = 500;
-/** How many times one read looks again at a file that keeps changing. */
+/** How many times one read looks again at a file that keeps changing, or that is not there. */
 const SETTLE_LOOKS = 5;
 
 export type FileFormat = 'csv' | 'xlsx' | 'text' | 'json';
@@ -447,7 +449,42 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
   let seen: FileStamp | null = null;
   /** The last read found the file empty and did not believe it yet: any other end to a read forgets it. */
   let foundEmpty = false;
+  /** The file was looked for as long as a save may take, in vain: until it is there again, it is not waited for. */
+  let gaveUp = false;
+  /** Looks that missed the file: what was known of it before one may have been replaced since. */
+  let misses = 0;
   let parses = 0;
+  /**
+   * The file, which a program that is saving it can take away for a moment. `held`: wait for one that
+   * cannot be opened too.
+   */
+  const open = async (handle: FileHandleLike, signal: AbortSignal, held: boolean): Promise<FileLike> => {
+    let miss: unknown = null;
+    for (let looks = 1; ; looks += 1) {
+      try {
+        if (miss) await untilAborted(wait(FILE_SETTLE_MS), signal);
+        const file = await untilAborted(handle.getFile(), signal);
+        gaveUp = false;
+        return file;
+      } catch (error) {
+        foundEmpty = false;
+        const name = errorName(error);
+        // Out of time while looking for it: that it is not there says more.
+        const late = miss !== null && name === 'TimeoutError';
+        const gone = name === 'NotFoundError' || (error instanceof FileRefusal && error.answer.error === FILE_GONE);
+        const other = error instanceof FileRefusal || name === 'TimeoutError' || name === 'NotAllowedError' || name === 'SecurityError';
+        if (!late && !gone && (other || !held)) throw error;
+        seen = null;
+        last = null;
+        misses += 1;
+        if (late || gaveUp || looks > SETTLE_LOOKS) {
+          gaveUp = true;
+          throw late ? miss : error;
+        }
+        miss = error;
+      }
+    }
+  };
   /** Why this page cannot read the file at all: no handle here, or no permission yet. */
   const access = async (): Promise<{ handle: FileHandleLike } | { error: string; fix: string }> => {
     const handle = await o.handle().catch(() => null);
@@ -460,14 +497,13 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
   const look = async (handle: FileHandleLike, signal: AbortSignal): Promise<{ file: FileLike } | (SheetRead & { ok: false })> => {
     let file: FileLike;
     try {
-      file = await untilAborted(handle.getFile(), signal);
+      file = await open(handle, signal, true);
     } catch (error) {
       if (error instanceof FileRefusal) return { ok: false, ...error.answer };
       const name = errorName(error);
       if (name === 'TimeoutError') return TIMED_OUT;
       if (name === 'NotFoundError') return { ok: false, error: FILE_GONE, fix: GONE_FIX };
       if (name === 'NotAllowedError' || name === 'SecurityError') return { ok: false, error: FILE_PERMISSION, fix: 'Press Allow to go on reading it.' };
-      // Excel holds a file while it saves it: the next read finds it again.
       return NOT_NOW;
     }
     if (file.size > FILE_MAX_BYTES) return { ok: false, ...FILE_TOO_LARGE };
@@ -489,6 +525,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     // Only a file that is empty and still for this whole read counts as empty for the second time.
     let wasEmpty = foundEmpty;
     foundEmpty = false;
+    const before = misses;
     let can: Awaited<ReturnType<typeof access>>;
     try {
       can = await untilAborted(access(), signal);
@@ -503,6 +540,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     if (last && unmoved(last.stamp, file)) return last.read;
     const known = seen !== null && unmoved(seen, file);
     let grows = true;
+    let settling = misses;
     try {
       for (let looks = 1; looks <= SETTLE_LOOKS; looks += 1) {
         let settled = known && looks === 1;
@@ -525,6 +563,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
         } catch (error) {
           if (errorName(error) === 'TimeoutError') return TIMED_OUT;
           // Chrome refuses the bytes of a file that changed since it was looked at.
+          wasEmpty = false;
           continue;
         }
         // Not for a file unchanged since the last read: Chrome's own refusal covers it, and a slow
@@ -532,20 +571,27 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
         if (!known || looks > 1) {
           const after = await look(handle, signal);
           if (!('file' in after)) return after;
+          // Missed since it began to settle, it may be another file, which has to settle too.
+          if (misses !== settling) {
+            settling = misses;
+            file = after.file;
+            grows = true;
+            continue;
+          }
           if (!unmoved(file, after.file)) {
             wasEmpty = false;
             file = after.file;
             continue;
           }
         }
-        const answer = await untilAborted(parse(bytes, wasEmpty), signal);
+        const answer = await untilAborted(parse(bytes, wasEmpty && misses === before), signal);
         if (answer.ok) last = { stamp: { lastModified: file.lastModified, size: file.size }, read: answer };
         return answer;
       }
     } catch (error) {
       return errorName(error) === 'TimeoutError' ? TIMED_OUT : NOT_NOW;
     } finally {
-      seen = { lastModified: file.lastModified, size: file.size };
+      seen = misses !== before ? null : { lastModified: file.lastModified, size: file.size };
     }
     return STILL_WRITTEN;
   };
@@ -556,7 +602,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
       const can = await untilAborted(access(), signal);
       if (!('handle' in can)) return can;
       // A handle whose file is gone cannot read either: another computer's may.
-      await untilAborted(can.handle.getFile(), signal);
+      await open(can.handle, signal, false);
     } catch (error) {
       if (error instanceof FileRefusal) return { error: error.answer.error, fix: error.answer.fix };
       const name = errorName(error);

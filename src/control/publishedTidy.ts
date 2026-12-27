@@ -1,14 +1,14 @@
 /**
  * THE PRODUCTIONS LIST'S SERVER READS FOR PUBLISHED PRODUCTIONS (#2304): which productions are
- * published, when each was last used, and the "Stop publishing" press. The rules are pure, in
+ * published, when each was last used, the "Stop publishing" press, and what a delete checks first. The rules are pure, in
  * publishedUse.ts; this module only asks the server.
  *
- * Kept apart from hostedControl.ts on purpose: only the home page's productions list imports it, so
+ * Kept apart from hostedControl.ts on purpose: only the home page's productions list and the team dialog import it, so
  * these reads never join the live surface (scripts/live-surface.mjs) that a production page reaches.
  */
-import { getSignedInSupabase } from '../backend/supabase';
+import { getSignedInSupabase, getSupabase, sessionState } from '../backend/supabase';
 import { forgetPublication } from './publishParts';
-import { publishedRowFrom, stopRefusal, type PublishedRow } from './publishedUse';
+import { deleteRefusal, onAirFrom, publishedRowFrom, stopVerdict, type PublishedRow, type StopVerdict } from './publishedUse';
 
 export type { PublishedRow };
 
@@ -53,29 +53,125 @@ export async function lastCommandAt(id: string): Promise<string | null> {
   return (data[0] as { created_at: string | null }).created_at ?? null;
 }
 
+/** What a press came to: `stopped`, refused or failed with why, or a question to put first. */
+export type StopOutcome = { kind: 'stopped' } | Exclude<StopVerdict, { kind: 'go' }>;
+
+const UNREACHED = 'Could not reach the server. Try again.';
+type Backend = NonNullable<Awaited<ReturnType<typeof getSignedInSupabase>>>;
+
+const refused = (message: string): StopOutcome => ({ kind: 'refused', message });
+
 /**
  * STOP PUBLISHING: the publication goes, the production's addresses stay (control_show_identity,
  * migration 0040), so publishing again hands back the same output, control, join and presenter
- * links. Refused while the output reported in the last day: it may still be on air.
+ * links. `stopVerdict` (publishedUse.ts) holds the rule; every fact it judges is read from the
+ * server at this press, the press of the confirmation included.
  *
- * The heartbeat is read fresh at the press. An output that reports between that read and the
- * delete loses its publication: a gap of one round trip, accepted because the press is a person's
- * decision about their own production.
+ * `agreed` is the question the person said yes to. When the server's answer now reads differently,
+ * the new question is put instead.
+ *
+ * The delete names the heartbeat it was decided on, so an output that reports after the read keeps
+ * its publication. A Take pressed after the reads began, with no output reporting, is not seen.
  */
-export async function stopPublishing(id: string, now = Date.now()): Promise<{ error: string | null }> {
+export async function stopPublishing(id: string, agreed: string | null = null): Promise<StopOutcome> {
   const sb = await getSignedInSupabase();
-  if (!sb) return { error: 'Sign in to stop publishing.' };
-  const seen = await sb.from('control_shows').select('output_seen_at').eq('id', id).maybeSingle();
-  if (seen.error) return { error: 'Could not reach the server. Try again.' };
+  if (!sb) return refused('Sign in to stop publishing.');
+  const found = await sb.from('control_shows').select('slug').eq('id', id).maybeSingle();
+  if (found.error) return refused(UNREACHED);
   // Already gone: nothing to stop, and the list's local record can follow.
-  if (!seen.data) return { error: null };
-  const refusal = stopRefusal((seen.data as { output_seen_at: string | null }).output_seen_at, now);
-  if (refusal) return { error: refusal };
-  const { data, error } = await sb.from('control_shows').delete().eq('id', id).select('id');
-  if (error) return { error: 'Could not stop publishing. Try again.' };
-  // Row level security deletes nothing it does not allow: in a team, only its owner may.
-  if (!Array.isArray(data) || !data.length) return { error: 'Only the team owner can stop publishing this production.' };
+  if (!found.data) return { kind: 'stopped' };
+  const { slug } = found.data as { slug: string };
+  const [state, serverNow] = await Promise.all([
+    sb.rpc('control_show_resolve', { p_slug: slug }),
+    serverClock(sb, slug),
+  ]);
+  // Last, so the delete below is decided on the newest heartbeat there is.
+  const seen = await sb.from('control_shows').select('output_seen_at').eq('id', id).maybeSingle();
+  if (seen.error) return refused(UNREACHED);
+  if (!seen.data) return { kind: 'stopped' };
+  const outputSeenAt = (seen.data as { output_seen_at: string | null }).output_seen_at;
+  const verdict = stopVerdict(
+    { outputSeenAt, onAir: state.error ? null : onAirFrom(state.data), serverNow },
+    Date.now(),
+  );
+  if (verdict.kind === 'refused') return verdict;
+  if (verdict.kind === 'ask' && verdict.message !== agreed) return verdict;
+  switch (await removePublication(sb, id, outputSeenAt)) {
+    case 'gone': break;
+    case 'failed': return refused('Could not stop publishing. Try again.');
+    case 'unread': return refused(UNREACHED);
+    case 'reported': return refused('An output reported just now, so it may be on air. Nothing was stopped.');
+    // Row level security deletes nothing it does not allow: in a team, only its owner may.
+    case 'kept': return refused('Only the team owner can stop publishing this production.');
+  }
+  return { kind: 'stopped' };
+}
+
+/** Remove a publication, unless an output has reported since the heartbeat the press was decided on. */
+async function removePublication(sb: Backend, id: string, outputSeenAt: string | null): Promise<'gone' | 'failed' | 'unread' | 'reported' | 'kept'> {
+  const gone = sb.from('control_shows').delete().eq('id', id);
+  const { data, error } = await (outputSeenAt === null ? gone.is('output_seen_at', null) : gone.eq('output_seen_at', outputSeenAt)).select('id');
+  if (error) return 'failed';
+  if (!Array.isArray(data) || !data.length) {
+    const after = await sb.from('control_shows').select('output_seen_at').eq('id', id).maybeSingle();
+    if (after.error) return 'unread';
+    if (after.data) return (after.data as { output_seen_at: string | null }).output_seen_at === outputSeenAt ? 'kept' : 'reported';
+  }
   // A publish after this one starts from the row as it is then (#2557), as unpublishControlShow does.
   forgetPublication(id);
-  return { error: null };
+  return 'gone';
+}
+
+/** The server's clock in ms, or null when it did not say. Any published production's slug will do. */
+async function serverClock(sb: Backend, slug: string): Promise<number | null> {
+  const { data, error } = await sb.rpc('control_cue_arms_for', { p_slug: slug });
+  const at = error ? undefined : (data as { at?: unknown } | null)?.at;
+  return typeof at === 'number' ? at : null;
+}
+
+/**
+ * BEFORE A PRODUCTION IS DELETED (#4405): its publication goes first, so no output URL outlives the
+ * rundown. Answers why the delete is refused, or null to go ahead. Refused only while an output is
+ * open (`deleteRefusal`), which is read from the server at the press.
+ *
+ * A personal production deleted while the browser is offline, and any deleted signed out, goes as it
+ * always did, with nothing asked: the publication stays up, and the nightly sweep (migration 0061)
+ * takes it once no output has reported for a day. When the browser is online and the server does not
+ * answer, a production known to be published is kept: it may be in use on another computer.
+ */
+export async function unpublishForDelete(id: string, { published, team }: { published: boolean; team: boolean }): Promise<string | null> {
+  // First, before anything that would wait for the network. A team's delete needs the server anyway.
+  if (!team && typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  const sb = await getSupabase();
+  if (!sb) return null;
+  const session = await sessionState(sb);
+  if (session === 'none') return null;
+  const unknown = published ? UNREACHED : null;
+  if (session === 'lost') return unknown;
+  const { data, error } = await sb.from('control_shows').select('slug, output_seen_at').eq('id', id).maybeSingle();
+  if (error) return unknown;
+  if (!data) return null;
+  const { slug, output_seen_at: outputSeenAt } = data as { slug: string; output_seen_at: string | null };
+  const refusal = deleteRefusal({ outputSeenAt, serverNow: outputSeenAt ? await serverClock(sb, slug) : null }, Date.now());
+  if (refusal) return refusal;
+  switch (await removePublication(sb, id, outputSeenAt)) {
+    case 'reported': return 'An output reported just now, so it may be on air. Nothing was deleted.';
+    case 'failed': case 'unread': return UNREACHED;
+    // 'kept': another account's publication, which this account cannot remove.
+    default: return null;
+  }
+}
+
+/** Why a team cannot be deleted now, or null: its productions go with it, so it is refused while an
+ *  output of any of them is open (#4405). */
+export async function teamDeleteRefusal(teamId: string): Promise<string | null> {
+  const sb = await getSignedInSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.from('control_shows').select('slug, title, output_seen_at').eq('team_id', teamId)
+    .not('output_seen_at', 'is', null).order('output_seen_at', { ascending: false }).limit(1);
+  if (error || !Array.isArray(data)) return UNREACHED;
+  if (!data.length) return null;
+  // The newest report decides: with that one silent, all are.
+  const row = data[0] as { slug: string; title: string | null; output_seen_at: string };
+  return deleteRefusal({ outputSeenAt: row.output_seen_at, serverNow: await serverClock(sb, row.slug) }, Date.now(), row.title || 'Untitled');
 }

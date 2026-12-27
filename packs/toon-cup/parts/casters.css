@@ -1,0 +1,8 @@
+.caster { position: absolute; bottom: 82px; height: 160px; }
+.caster.a { left: 84px; }
+.caster .plate { position: relative; height: 160px; padding: 14px 54px 12px 234px; background: #3d7dff; min-width: 520px; max-width: 850px; display: flex; flex-direction: column; justify-content: center; }
+.caster.b .plate { background: #a33fe0; }
+.buddy { position: absolute; z-index: 2; left: 14px; bottom: 9px; width: 210px; height: 236px; clip-path: inset(-80px -20px 0 -14px round 18px); }
+.buddy .toon { left: -48px; top: 6px; width: 306px; height: 349px; }
+.caster .name { font-size: 74px; line-height: 1.08; }
+.caster .note { font-size: 36px; line-height: 1.2; }

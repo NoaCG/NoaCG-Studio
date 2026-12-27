@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { endPractice } from '../../app/router';
 import { listText, practiceList } from '../../control/practiceList';
 import { clockText } from '../../control/oscMarks';
-import { isServerCue } from '../../model/controlCue';
 import { practisesCopy } from '../../model/practicePage';
 import { openParts, showOpen } from '../../model/showOpen';
 import { loadShows, type Show, type ShowCue } from '../../model/shows';
@@ -59,22 +58,16 @@ const names = (cues: readonly ShowCue[]): string =>
   cues.slice(0, MOST_NAMES).map((c) => c.label).join(', ') + (cues.length > MOST_NAMES ? ` and ${cues.length - MOST_NAMES} more` : '');
 
 /** WHAT WOULD HAVE BEEN SENT (Q11), newest first, and above it what is still open and what nobody has tried. */
-export function PracticeList({ show, notYet }: {
-  show: Show;
-  /** Whether a cue plays on a system practice does not pretend yet. */
-  notYet: (cue: ShowCue) => boolean;
-}) {
+export function PracticeList({ show }: { show: Show }) {
   const rows = useStorePart(practiceList.rows);
   const tried = useStorePart(practiceList.tried);
   const [copied, setCopied] = useState(false);
   const cues = show.cues ?? [];
   const open = showOpen(cues, show.oscDestinations);
-  const later = cues.filter((c) => isServerCue(c) && notYet(c));
-  const untried = cues.filter((c) => !tried.has(c.id) && !later.includes(c));
+  const untried = cues.filter((c) => !tried.has(c.id));
   const facts = [
     { key: 'not-ready', text: [...(open.locked.length ? [`${open.locked.length} locked ${open.locked.length === 1 ? 'cue' : 'cues'}`] : []), ...openParts(open).map((p) => p.text)].join(' · ') },
     { key: 'untried', text: untried.length ? `Not tried yet: ${names(untried)}` : '' },
-    { key: 'later', text: later.length ? `Not in practice yet: ${names(later)}` : '' },
   ].filter((f) => f.text);
   return (
     <section className="pd-practice-list" aria-label="What would have been sent" data-testid="practice-list">

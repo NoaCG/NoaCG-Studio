@@ -502,6 +502,8 @@ confirmation without manually mapping each cell. Use unfamiliar labels and a fix
 fixture; reorder rows and edit labels while preserving IDs, and verify only the intended slots
 change. Diagnose duplicate/missing keys, incompatible replacements and ambiguous name matches;
 cancel leaves bindings unchanged and existing bindings need explicit review before replacement.
+"Another sheet…" on a Sheet's card of the Data tab is such a review for every graphic at once: only a
+tab with every value they follow takes over, in one write, and what is on air is named first.
 Cover CSV escaping, Unicode and text-preserving import. Layer: Node mapping/round-trip tests,
 the Sheet journey and the real-Sheet receipt. No rich bracket recipe is needed for this proof.
 

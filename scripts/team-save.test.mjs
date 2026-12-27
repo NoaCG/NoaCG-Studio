@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as cuePress from '../src/model/cuePress.ts';
 import * as history from '../src/model/rundownHistory.ts';
 import * as teamMerge from '../src/model/teamShowMerge.ts';
 import { rolldown } from 'rolldown';
@@ -42,7 +43,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   let local = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics, ...(cues ? { cues } : {}), ...extra };
   let retained = 'outbox' in env ? env.outbox : { local };
   const stubs = {
-    './supabase': { hasSession: env.hasSession ?? (async () => true), NO_SESSION: 'no session', getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_overview' && env.overview) return env.overview(); if (NOT_HERE.has(name)) return NO_FUNCTION; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
+    './supabase': { CLOUD_NO_ANSWER: 'no answer', cloudFailureWords: words => (words === 'Failed to fetch' ? 'no answer' : words), hasSession: env.hasSession ?? (async () => true), NO_SESSION: 'no session', getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_overview' && env.overview) return env.overview(); if (NOT_HERE.has(name)) return NO_FUNCTION; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
     './teams': env.teams ?? {},
     './assets': assets,
     './pacing': pacing,
@@ -55,6 +56,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     './sync': { libraryHasArrived: () => false },
     '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: doc => { local = doc; shown.push(doc); }, clearTeamShows: () => {}, applyServerTeamShows: () => {}, setTeamShowsStatus: () => {}, onTeamShowEdit: () => () => {} },
     '../model/rundownHistory': history,
+    '../model/cuePress': cuePress,
     '../model/teamShowMerge': teamMerge,
     // The send-time settle (live-publishing W2) is copy-settle.test.mjs's; nothing here differs in design.
     '../model/copySettle': settle,
@@ -222,7 +224,8 @@ test('an unrelated follow-up acknowledgement preserves the exact normalized team
   h.typeCue(cue.id, cue.label, words('keep | 1\napple | 1\nnew | 1'));
   const submitted = history.cueTextKey(h.local(), cue.id);
   h.controller.bindTeamCueDraft(receipt, cue.id, submitted);
-  const saved = h.controller.commitTeamRundownEdit(receipt, history.rundownSlice(h.local()));
+  const edited = history.rundownSlice(h.local());
+  const saved = h.controller.commitTeamRundownEdit(receipt, () => edited);
   h.disk.resolve(null);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.requests.length, 1);
@@ -272,14 +275,14 @@ test('per-edit receipt requires an advanced revision and the exact intended rund
   const h = harness();
   const receipt = h.controller.beginTeamRundownEdit('show');
   const intended = history.rundownSlice(h.local());
-  const saved = h.controller.commitTeamRundownEdit(receipt, intended);
+  const saved = h.controller.commitTeamRundownEdit(receipt, () => intended);
   h.disk.resolve(null);
   await new Promise(resolve => setImmediate(resolve));
   h.request.resolve({ data: { saved: true, updated_at: 'confirmed' }, error: null });
   assert.equal(await saved, null);
   const wrong = { ...intended, graphics: [{ id: 'other' }] };
-  assert.equal(await h.controller.commitTeamRundownEdit(receipt, wrong), history.RUNDOWN_CHANGED);
-  assert.match(await h.controller.commitTeamRundownEdit(h.controller.beginTeamRundownEdit('show'), intended), /not been confirmed/);
+  assert.equal(await h.controller.commitTeamRundownEdit(receipt, () => wrong), history.RUNDOWN_CHANGED);
+  assert.match(await h.controller.commitTeamRundownEdit(h.controller.beginTeamRundownEdit('show'), () => intended), /not been confirmed/);
 });
 
 test('strict inverse adopts a conflicting teammate rundown without merging or overwriting it', async () => {
@@ -310,6 +313,51 @@ test('network/permission failure leaves the expected data and allows a checked r
   assert.equal(history.sameRundown(history.rundownSlice(h.local()), expected), true);
   h.answers.push({ data: { saved: true, updated_at: 'retry' }, error: null });
   assert.equal((await h.controller.restoreTeamRundown('show', expected, expected, () => true)).status, 'saved');
+});
+
+test('a goal of this page while an Undo is out: the edit is undone and the goal stays, one lost answer included (#4592)', async () => {
+  const graphics = [{ id: 'g', name: 'G', template: { fields: [] } }];
+  const cues = (label, home) => [{ id: 'score', sourceId: 'g', label, values: { home } }];
+  const run = async (answers, goalAt = -1, beside = () => {}) => {
+    const h = harness(false, graphics, undefined, undefined, undefined, cues('Edited', '0'));
+    const slice = label => history.rundownSlice({ ...h.local(), cues: cues(label, '0') });
+    const presses = [];
+    answers.forEach((answer, at) => h.answers.push({ then(done) {
+      if (at === goalAt) { beside(h); h.typeCue('score', 'Edited', { home: '1' }); presses.push({ cueId: 'score', values: { home: '1' }, was: { home: '0' } }); }
+      done(typeof answer === 'function' ? answer(h.local()) : answer);
+    } }));
+    const result = await h.controller.restoreTeamRundown('show', slice('Edited'), slice('Score'), () => true, () => presses);
+    return { h, result, shown: [h.local().cues[0].label, h.local().cues[0].values.home] };
+  };
+  const lost = { data: null, error: { message: 'Failed to fetch' } };
+  const saved = { data: { saved: true, updated_at: 'inverse' }, error: null };
+  const held = label => local => ({ data: { saved: false, updated_at: 'held', doc: { ...local, cues: cues(label, '0') } }, error: null });
+
+  const taken = await run([lost, held('Score')]);
+  assert.equal(taken.result.status, 'saved'); assert.equal(taken.h.requests.length, 2);
+  assert.deepEqual(taken.shown, ['Score', '0']);
+  const twice = await run([lost, lost]);
+  assert.equal(twice.result.status, 'failed'); assert.equal(twice.h.requests.length, 2, 'asked once more, never on and on');
+  assert.deepEqual(twice.shown, ['Edited', '0']);
+
+  for (const answers of [[saved], [lost, held('Score')], [lost, saved], [held('Edited'), saved]]) {
+    const { h, result, shown } = await run(answers, 0);
+    assert.equal(result.status, 'saved');
+    assert.deepEqual(shown, ['Score', '1']);
+    // The goal is still owed, over the undone rundown: a reload never brings the edit back.
+    assert.equal(h.outboxEntry().local.cues[0].values.home, '1');
+    assert.deepEqual([h.outboxEntry().base.cues[0].label, h.outboxEntry().base.cues[0].values.home], ['Score', '0']);
+  }
+  // An edit beside the rundown waits for the ordinary save, which merges it: never written over.
+  for (const answers of [[saved], [held('Edited'), saved]]) {
+    const { h, result } = await run(answers, 0, h => h.edit('Renamed'));
+    assert.equal(result.status, 'refused');
+    assert.equal(h.local().name, 'Renamed'); assert.equal(h.retained().name, 'Renamed');
+    assert.equal(h.local().cues[0].values.home, '1');
+  }
+  const theirs = await run([held('Theirs')], 0);
+  assert.equal(theirs.result.error, history.RUNDOWN_CHANGED);
+  assert.deepEqual(theirs.shown, ['Theirs', '1']);
 });
 
 test('inverse refuses pending writes and never adopts over a newer local edit during RPC', async () => {
@@ -517,7 +565,7 @@ function refreshHarness(env = {}) {
   };
   const teams = () => reads.held ? new Promise(() => {}) : Promise.resolve({ teams: env.teams ?? [], members: [], error: null });
   const stubs = {
-    './supabase': { hasSession: async () => env.session ?? true, getSupabase: async () => sb },
+    './supabase': { CLOUD_NO_ANSWER: 'no answer', cloudFailureWords: words => (words === 'Failed to fetch' ? 'no answer' : words), hasSession: async () => env.session ?? true, getSupabase: async () => sb },
     './teams': { listMyTeams: teams, listMyTeamMembers: teams },
     './assets': assets,
     './pacing': pacing,
@@ -540,6 +588,7 @@ function refreshHarness(env = {}) {
       setTeamShowsStatus: () => {},
     },
     '../model/rundownHistory': history,
+    '../model/cuePress': cuePress,
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (graphics) => ({ graphics, changed: false }) },
     '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => env.durable ?? false, libraryInUse: () => env.library ?? 'owner', commitDurableKey: async () => null },
@@ -716,7 +765,7 @@ test('a production moved in or deleted while teammates\' documents are read stay
   h.reads.held = true;
   const moved = await h.controller.moveProductionToTeam({ id: 'moved', version: 2, name: 'Moved', graphics: [] }, 'team');
   assert.equal(moved.error, null);
-  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' }, async () => null)).error, null);
   h.docs[0].resolve({ data: [row], error: null });
   await pass;
   assert.equal(h.name('moved'), 'Moved', 'the moved production stays on the page');
@@ -788,7 +837,7 @@ test('a production this tab deletes while the heads are read is not brought back
   const listed = h.heads(); // the list as the server answered before the delete
   h.reads.held = true;
   h.reads.headsHeld = false;
-  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' }, async () => null)).error, null);
   assert.deepEqual(Object.keys(h.outbox), [], 'its held edit went with it');
   // Another window of this account still held the edit and writes it back.
   h.outbox.show = { token: 'base', base: first, local: { ...first, name: 'Mine' }, teamId: 'team', updatedBy: 'owner' };
@@ -816,7 +865,7 @@ test('a save asked for while the delete is out does not go (#2568)', async () =>
   h.edit('show', 'Mine');
   const unsent = { data: { saved: true, updated_at: 't3', updated_by: 'owner' }, error: null };
   h.answers.push(unsent);
-  const deleting = h.controller.deleteTeamProduction({ id: 'show' });
+  const deleting = h.controller.deleteTeamProduction({ id: 'show' }, async () => null);
   const flushing = h.controller.flushTeamProduction('show');
   assert.equal((await deleting).error, null);
   await flushing;
@@ -829,11 +878,24 @@ test('a production deleted with an unsaved edit leaves no save owed (#2568)', as
   const h = refreshHarness();
   h.edit('show', 'Mine');
   assert.equal(h.controller.getTeamState().saving.show, 'pending');
-  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' }, async () => null)).error, null);
   await h.controller.refreshForTest();
   assert.equal(h.name('show'), undefined);
   assert.equal(h.controller.getTeamState().saving.show, undefined);
   assert.equal(h.controller.getTeamState().notes.show, undefined);
+});
+
+test('a delete refused while an output is open keeps the production and its unsaved edit (#4405)', async () => {
+  const h = refreshHarness();
+  h.edit('show', 'Mine');
+  for (const unpublish of [async () => 'Its output may still be open.', async () => { throw new Error('offline'); }]) {
+    assert.match((await h.controller.deleteTeamProduction({ id: 'show' }, unpublish)).error, /may still be open|Could not reach/);
+    assert.equal(h.name('show'), 'Mine');
+    assert.equal(h.controller.getTeamState().saving.show, 'pending', 'the edit is still owed');
+  }
+  h.answers.push({ data: { saved: true, updated_at: 't3', updated_by: 'owner' }, error: null });
+  assert.equal(await h.controller.flushTeamProduction('show'), null);
+  assert.equal(h.answers.length, 0, 'and it saves');
 });
 
 test('a production is not deleted while its save is on the way (#2568)', async () => {
@@ -842,7 +904,7 @@ test('a production is not deleted while its save is on the way (#2568)', async (
   const saving = h.controller.pushForTest('show');
   h.disk.resolve(null);
   while (h.requests.length === 0) await new Promise(resolve => setImmediate(resolve));
-  assert.match((await h.controller.deleteTeamProduction({ id: 'show' })).error, /finish saving/);
+  assert.match((await h.controller.deleteTeamProduction({ id: 'show' }, async () => null)).error, /finish saving/);
   assert.equal(h.local().name, 'Mine', 'the production stays as it was');
   h.request.resolve({ data: { saved: true, updated_at: 't2', updated_by: 'owner' }, error: null });
   await saving;
@@ -1630,7 +1692,7 @@ test('of two tabs taking over one closed tab\'s edit at once, only the first kee
 test('the team save checks compare a view of the record and give the verdict the copied comparison gave (#3293)', () => {
   // Every check in the module compares `rundownView(record)`; the cases below are what each one sees.
   const checks = source.match(/sameRundown\([^;]*?\)\)?(?=[ |;)])/g) ?? [];
-  assert.equal(checks.length, 8, 'the eight checks in commitTeamRundownEdit and restoreTeamRundown');
+  assert.equal(checks.length, 7, 'the seven checks in commitTeamRundownEdit and restoreTeamRundown');
   for (const call of checks) assert.match(call, /^sameRundown\(rundownView\(/, call);
   assert.doesNotMatch(source, /rundownSlice\(/, 'no check copies the production');
 

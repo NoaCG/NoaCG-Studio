@@ -5,7 +5,8 @@
 // covers: src/model/heldCue.ts
 // covers: src/components/home/HttpCueEditor.tsx, src/control/httpSend.ts, src/control/controlSend.ts
 // covers: src/components/home/MidiCueEditor.tsx, src/control/midiSend.ts
-// covers: src/components/home/CompanionCueEditor.tsx, src/components/home/useCompanionLook.ts, src/control/companionSend.ts
+// covers: src/components/home/useCueBridge.ts, src/control/bridgeLook.ts
+// covers: src/components/home/CompanionCueEditor.tsx, src/components/home/useCompanionLook.ts, src/control/companionSend.ts, src/components/home/ObsSceneCueEditor.tsx, src/components/home/useObsScenes.ts, src/control/obsSceneSend.ts
 // covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
@@ -457,6 +458,8 @@ test('+ Add makes a folder in an empty rundown, which can be an OBS scene with n
   await page.getByTestId('add-graphic-pick').selectOption({ label: 'Bumper' });
   await page.getByTestId('add-graphic').click();
   await expect.poll(() => drawn(page)).toEqual(['[Folder 1]', '  Strap', '[Folder 3]', '  Bumper', '[Folder 2]']);
+  // The folder is still held, so the next graphic would land in it too.
+  await expect(folder(page, 'Folder 3')).toHaveClass(/selected/);
   await folder(page, 'Folder 2').getByTestId('select-folder').click();
   await page.getByTestId('rundown-add').click();
   await page.getByTestId('menu-add-osc').click();
@@ -1640,7 +1643,18 @@ test('One by one never stops a clip: a step past it leaves it playing, a cue tak
     await page.keyboard.press(' ');
     await expect(cue(page, cueName).locator('.pd-tag.up, .pd-tag.air')).toHaveText(says);
   };
+  /** Solid red means on air and nothing else (#4542): a row, or a collapsed folder's header. */
+  const RED = 'rgb(127, 29, 29)';
+  const fill = (row: ReturnType<typeof cue>) => row.evaluate((el) => getComputedStyle(el).backgroundColor);
   await step('Strap');
+  expect(await fill(cue(page, 'Strap'))).not.toBe(RED);
+  // Collapsed over a graphic that is up on this page only, the header is dashed and not red either.
+  const toggle = folder(page, 'Item').getByTestId('folder-toggle');
+  await toggle.click();
+  await expect(folder(page, 'Item')).toHaveClass(/up-here/);
+  expect(await fill(folder(page, 'Item'))).not.toBe(RED);
+  await toggle.click();
+  await parkFocusOffControls(page);
   await step('Logo');
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toHaveCount(0);
   // A graphic goes off whatever comes next, a clip included.
@@ -1649,6 +1663,17 @@ test('One by one never stops a clip: a step past it leaves it playing, a cue tak
   // A clip is never stopped by a step: the bed comes in under it.
   await step('BED', 'ON AIR');
   await expect(cue(page, 'VT')).toContainText('ON AIR');
+  expect(await fill(cue(page, 'VT'))).toBe(RED);
+  // A row's own color is a tint over the fill: off air it shows, on air nothing dilutes the red.
+  const tint = (row: ReturnType<typeof cue>) => row.evaluate((el) => getComputedStyle(el).backgroundImage);
+  expect(await tint(cue(page, 'Strap'))).toContain('gradient');
+  expect(await tint(cue(page, 'VT'))).toBe('none');
+  expect(await fill(cue(page, 'Strap'))).not.toBe(RED);
+  await toggle.click();
+  await expect(folder(page, 'Item')).toHaveClass(/on-air/);
+  expect(await fill(folder(page, 'Item'))).toBe(RED);
+  await toggle.click();
+  await parkFocusOffControls(page);
   expect(sent(fake)).toEqual(['take 2-10 VT', 'take 2-5 BED']);
 
   // Nothing left: back to the top, and the clips play on.
@@ -2084,10 +2109,24 @@ test('the cursor in a folder that collapses: the header holds it, SPACE takes th
   await parkFocusOffControls(page);
   await page.keyboard.press(' ');
   // The hidden cue went up, and the collapsed header carries its tally.
-  await expect(folder(page, 'Folder 1')).toHaveClass(/on-air/);
+  await expect(folder(page, 'Folder 1')).toHaveClass(/up-here/);
   await expect(folder(page, 'Folder 1').getByTestId('folder-air')).toHaveText('1 UP');
+  // It is the list's one stop for Tab too, in place of the row it hides.
+  const stops = () => list(page).locator('.pd-cue, .pd-folder').evaluateAll((rows) =>
+    rows.flatMap((r, i) => ([...r.querySelectorAll('button')].some((b) => b.tabIndex >= 0) ? [i] : [])));
+  expect(await stops()).toEqual([0]);
+  // The toggle keeps the keyboard through opening and closing, and gives it up when the cursor moves on.
+  const toggle = folder(page, 'Folder 1').getByTestId('folder-toggle');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(cue(page, 'Hairline')).toBeVisible();
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cue(page, 'Hairline')).toHaveCount(0);
+  await expect(toggle).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(cue(page, 'BRAVO').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
+  await expect(cue(page, 'BRAVO').getByTestId('select-cue')).toBeFocused();
 });
 
 test('Remove folder while its header is held: the cues keep their order and lose their indent, the cursor goes to its first cue, nothing airs', async ({ page }) => {
@@ -3241,6 +3280,48 @@ test('a MIDI cue is made from + Add, sends the exact message on Take, and a miss
   expect(fake.midi).toHaveLength(3);
 });
 
+test('the Bridge line of an open HTTP, OSC or MIDI cue follows a Bridge that stops and comes back', async ({ page }) => {
+  // Issue #4598: the line was asked once, when the cue was opened, and said ready long after the stop.
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc', 'http', 'midi'], midiPorts: ['Desk'] });
+  await production(page);
+  const looks = { timeout: 12_000 };
+  for (const kind of ['http', 'osc', 'midi']) {
+    await page.getByTestId('rundown-add').click();
+    await page.getByTestId(`menu-add-${kind}`).click();
+    const editor = page.getByTestId(`${kind}-cue-editor`);
+    const line = editor.getByTestId(`${kind}-bridge-status`);
+    await expect(line).toHaveText('NoaCG Bridge ready');
+    if (kind === 'http') await editor.getByTestId('http-url').fill('http://192.168.1.50/go');
+    if (kind === 'midi') await editor.getByTestId('midi-port').selectOption('Desk');
+    const asked = fake.midiPortsAsked;
+
+    // Typing not saved yet, and the box it is in, survive the line changing.
+    const name = editor.getByTestId('cue-label');
+    await name.fill(`Desk ${kind}`);
+    fake.missing = true;
+    await expect(line).toContainText('Could not reach', looks);
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue(`Desk ${kind}`);
+    if (kind === 'http') {
+      await page.getByTestId('verb-take').click();
+      await expect(page.getByText(/^Desk http was not sent: Could not reach/)).toBeVisible();
+    }
+    if (kind === 'midi') await expect(editor.getByTestId('midi-port')).toHaveValue('Desk');
+    if (kind === 'midi') await expect(editor.getByTestId('midi-port')).not.toContainText('not found');
+
+    fake.missing = false;
+    await expect(line).toHaveText('NoaCG Bridge ready', looks);
+    if (kind === 'midi') {
+      const back = fake.midiPortsAsked;
+      expect(back, 'listed again once it is back').toBeGreaterThan(asked);
+      await page.waitForTimeout(3500);
+      expect(fake.midiPortsAsked, 'a look does not list the outputs').toBe(back);
+    }
+  }
+  expect([fake.http.length, fake.osc.length, fake.midi.length], 'looking sends nothing').toEqual([0, 0, 0]);
+});
+
 test('a Companion cue is made by picking a button, presses it once on Take, and warns when it is renamed', async ({ page }) => {
   // docs/work-specs/companion-cues/spec.md AC-2 and AC-4: picking never presses, the row warns before
   // the show, and a warning does not take the Take away - the Bridge's look decides.
@@ -3276,23 +3357,23 @@ test('a Companion cue is made by picking a button, presses it once on Take, and 
 
   // Somebody changes the button in Companion: the row says so before the next Take, which presses nothing.
   fake.companionPages[1].buttons[1].text = 'Camera 1';
-  await expect(row.getByTestId('cue-companion-warning')).toHaveText('RENAMED');
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('RENAMED');
   await page.getByTestId('verb-take').click();
   await expect(row.getByTestId('cue-osc-refused')).toHaveAttribute('title', /now “Camera 1”, not “Logo off”/);
   expect(fake.companion).toHaveLength(1);
   // With Companion gone too, the row wears two warnings and still shows its whole name (#4342).
   const shown = fake.companionPages;
   fake.companionPages = [];
-  await expect(row.getByTestId('cue-companion-warning')).toHaveText('NO COMPANION');
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('NO COMPANION');
   await expect(row.getByTestId('cue-osc-refused')).toBeVisible();
   await expect.poll(() => row.getByTestId('select-cue').evaluate((label) => {
     const name = label.querySelector('strong')!;
     return name.scrollWidth <= name.clientWidth && name.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1;
   }), 'the name is not cut').toBe(true);
   fake.companionPages = shown;
-  await expect(row.getByTestId('cue-companion-warning')).toHaveText('RENAMED');
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('RENAMED');
   await editor.getByTestId('companion-use-now').click();
-  await expect(row.getByTestId('cue-companion-warning')).toHaveCount(0);
+  await expect(row.getByTestId('cue-device-warning')).toHaveCount(0);
 
   // Reloading and selecting press nothing, and the cue keeps its button.
   await settleDurableWrites(page);
@@ -3310,6 +3391,62 @@ test('a Companion cue is made by picking a button, presses it once on Take, and 
   await address.press('Enter');
   await expect.poll(() => fake.companionPagesFrom.at(-1)).toBe('10.0.0.50');
   expect(fake.companionPagesFrom).not.toContain('10.0.0.5');
+});
+
+test('an OBS scene change is made by choosing a scene and a transition, and changes the scene once on Take', async ({ page }) => {
+  // docs/work-specs/obs-scene-cues/spec.md AC-4: choosing sends nothing, the row warns and blocks nothing.
+  await seedSettings(page);
+  const fake = await fakeBridge(page, {
+    features: ['state', 'playback', 'sequence', 'osc', 'obs-scenes'],
+    obsHas: { program: 'Camera 1', scenes: ['Camera 1', 'Camera 2'], transitions: [{ name: 'Goal', stinger: true }, { name: 'Cut' }] },
+  });
+  await production(page);
+  await page.waitForTimeout(300);
+  expect(fake.obsLooks, 'a rundown without such a cue asks OBS nothing').toBe(0);
+
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-obs-scene').click();
+  const editor = page.getByTestId('obs-scene-cue-editor');
+  await expect(editor.getByTestId('obs-scene-status')).toHaveText('OBS ready');
+  await expect(editor.getByTestId('obs-scene-take-blocked')).toContainText('Choose one');
+  // The wrong scene first: the name follows the one the cue ends with.
+  await editor.getByTestId('obs-scene-scene').selectOption('Camera 1');
+  await expect(cue(page, 'Camera 1')).toBeVisible();
+  await editor.getByTestId('obs-scene-scene').selectOption('Camera 2');
+  await expect(editor.getByTestId('obs-scene-take-blocked')).toHaveCount(0);
+  await editor.getByTestId('obs-scene-transition').selectOption({ label: 'Goal (stinger)' });
+  // A cue nobody named takes the scene's name.
+  const row = cue(page, 'Camera 2');
+  await expect(row).toContainText('Goal');
+  expect(fake.obsScene, 'choosing changes nothing').toHaveLength(0);
+
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => fake.obsScene.length).toBe(1);
+  expect(fake.obsScene[0]).toEqual({ sendId: expect.any(String), scene: 'Camera 2', transition: 'Goal' });
+  await expect(row.getByTestId('cue-osc-sent')).toHaveAttribute('title', /OBS changed to “Camera 2”/);
+
+  // The scene is renamed in OBS: the row says so, and the Take is refused by OBS's own answer.
+  const had = fake.obsHas!;
+  fake.obsHas = { ...had, scenes: ['Camera 1', 'Wide'] };
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('NO SCENE');
+  await page.getByTestId('verb-take').click();
+  await expect(row.getByTestId('cue-osc-refused')).toHaveAttribute('title', /OBS has no scene "Camera 2"/);
+  fake.obsHas = null;
+  await expect(row.getByTestId('cue-device-warning')).toHaveText('NO OBS');
+  fake.obsHas = had;
+  await expect(row.getByTestId('cue-device-warning')).toHaveCount(0);
+
+  // Reloading sends nothing, and the cue keeps what it had. The next such cue starts with its transition.
+  await settleDurableWrites(page);
+  await page.reload();
+  await selectCue(page, 'Camera 2');
+  await expect(editor.getByTestId('obs-scene-scene')).toHaveValue('Camera 2');
+  await expect(editor.getByTestId('obs-scene-transition')).toHaveValue('Goal');
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-obs-scene').click();
+  await expect(editor.getByTestId('obs-scene-scene')).toHaveValue('');
+  await expect(editor.getByTestId('obs-scene-transition')).toHaveValue('Goal');
+  expect(fake.obsScene).toHaveLength(1);
 });
 
 test('a winner graphic and a lighting cue go together on one folder Take, with no playout server', async ({ page }) => {
@@ -3386,6 +3523,127 @@ async function previewStack(page: Page): Promise<string[]> {
   return all.sort((a, b) => a.z - b.z).map((f) => f.graphic);
 }
 
+test('a shared layer stays quiet until the selected cue would meet a graphic that is up on it (#4552)', async ({ page }, info) => {
+  // A long name, so the line would push the buttons about if it could.
+  const SCORE = 'Score of the Nordic semi-final';
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await production(page, [], { graphics: [{ name: SCORE, layer: 10 }, { name: 'Strap', layer: 30 }, { name: 'Bug', layer: 10 }, { name: 'Crest', layer: 10 }] });
+  const line = page.getByTestId('layer-meets');
+  const mark = (label: string) => cue(page, label).getByTestId('cue-layer');
+  const verbs = () => page.locator('.pd-verbs .pd-verb').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }));
+  const take = async (label: string) => {
+    await selectCue(page, label);
+    await page.getByTestId('verb-take').click();
+    await expect(cue(page, label).getByTestId('cue-up-here')).toBeVisible();
+  };
+
+  // Nothing up: the marks are quiet, the selected one too.
+  await selectCue(page, 'Bug');
+  await expect(list(page).locator('.pd-cue-layer.shared')).toHaveCount(3);
+  await expect(list(page).locator('.meets')).toHaveCount(0);
+  await expect(line).toHaveText('');
+  // A graphic up on another layer changes nothing.
+  await take('Strap');
+  await selectCue(page, 'Bug');
+  const quiet = await mark('Bug').evaluate((el) => getComputedStyle(el).color);
+  await expect(line).toHaveText('');
+
+  // Up in PROGRAM on this page only: red dashes and no red fill.
+  await take('Score');
+  await expect(cue(page, 'Score')).toHaveCSS('border-top-style', 'dashed');
+  await expect(cue(page, 'Score')).toHaveCSS('border-top-color', 'rgb(239, 68, 68)');
+  await expect(line, 'a graphic that is up meets nothing by itself').toHaveText('');
+  const before = await verbs();
+
+  // The selected cue would meet it: its own number turns amber and one line names what its Take
+  // takes off, and no button moves.
+  await selectCue(page, 'Bug');
+  await expect(line).toHaveText(`Replaces ${SCORE}`);
+  await expect(line).toHaveAttribute('title', `The Take takes ${SCORE} off.`);
+  await expect(list(page).locator('.meets')).toHaveCount(1);
+  await expect(mark('Bug')).toHaveClass(/meets/);
+  await expect(mark('Bug')).toHaveAccessibleName(/Replaces Score of the Nordic semi-final/);
+  expect(await mark('Bug').evaluate((el) => getComputedStyle(el).color)).not.toBe(quiet);
+  expect(await verbs()).toEqual(before);
+  await page.screenshot({ path: info.outputPath('meets-1366.png') });
+
+  // A Take on the layer replaces what is up there, and nothing on another layer (#4554).
+  await take('Crest');
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
+  await selectCue(page, 'Bug');
+  await expect(line).toHaveText('Replaces Crest');
+
+  // Below 1366 the buttons and the small print share a row: there too nothing moves.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const narrow = await verbs();
+  await selectCue(page, 'Hairline');
+  await expect(line).toHaveText('');
+  expect(await verbs()).toEqual(narrow);
+  await selectCue(page, 'Bug');
+  await page.screenshot({ path: info.outputPath('meets-1280.png') });
+  await page.setViewportSize({ width: 1366, height: 768 });
+
+  // Preview first: the same line before and after the cue is on PREVIEW.
+  await page.getByTestId('space-mode').check();
+  await selectCue(page, 'Strap');
+  await selectCue(page, 'Bug');
+  await expect(line).toHaveText('Replaces Crest');
+  await page.getByTestId('space-mode').uncheck();
+
+  // A phone has no small print: the number says it alone, and the buttons stand still.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(line).toBeHidden();
+  await expect(mark('Bug')).toHaveClass(/meets/);
+  await page.screenshot({ path: info.outputPath('meets-390.png') });
+  const phone = await verbs();
+  await selectCue(page, 'Crest');
+  await page.getByTestId('verb-out').click();
+  await expect(cue(page, 'Crest').getByTestId('cue-up-here')).toHaveCount(0);
+  await selectCue(page, 'Bug');
+  await expect(list(page).locator('.meets')).toHaveCount(0);
+  expect(await verbs()).toEqual(phone);
+
+  // The number is the door to the layer's setting, also when nothing is up.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await mark('Score').click();
+  await expect(cue(page, 'Score')).toHaveClass(/selected/);
+  await expect(page.getByTestId('layer-clash-fix')).toBeFocused();
+  await expect(page.getByTestId('layer-clash')).toContainText('A Take of it takes Bug and Crest off air.');
+  // Closed again, it stays closed: a shared layer forces nothing open.
+  await page.getByTestId('cue-advanced-toggle').click();
+  await expect(page.getByTestId('graphic-layer')).toHaveCount(0);
+});
+
+test('an OBS scene cue meets its scene, a cue outside meets all that is up, a held folder nothing, and a collapsed folder carries the amber of its selected cue (#4552)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Strap', layer: 10 }, { name: 'Score', layer: 10 }, { name: 'Bug', layer: 10 }],
+    folders: [{ labels: ['Strap', 'Score'], name: 'Studio', scene: true }],
+    obsScenes: true,
+  });
+  const line = page.getByTestId('layer-meets');
+  for (const label of ['Bug', 'Score']) {
+    await selectCue(page, label);
+    await page.getByTestId('verb-take').click();
+    await expect(cue(page, label).getByTestId('cue-up-here')).toBeVisible();
+    // In its scene's own output Score does not meet Bug, which is outside it.
+    if (label === 'Bug') { await selectCue(page, 'Score'); await expect(line).toHaveText(''); }
+  }
+  await holdFolder(page, 'Studio');
+  await expect(line).toHaveText('');
+  await expect(list(page).locator('.meets')).toHaveCount(0);
+  await selectCue(page, 'Strap');
+  // Bug, outside the scene, is still up beside Score: neither Take took the other off.
+  await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toBeVisible();
+  await expect(line).toHaveText('Replaces Score');
+  await cue(page, 'Strap').getByTestId('cue-layer').click();
+  await expect(page.getByTestId('layer-clash')).toContainText('The Take takes Score off.');
+  await folder(page, 'Studio').getByTestId('folder-toggle').click();
+  await expect(cue(page, 'Strap')).toHaveCount(0);
+  await expect(folder(page, 'Studio')).toHaveClass(/up-here/);
+  await expect(folder(page, 'Studio').getByTestId('folder-clash')).toHaveClass(/meets/);
+});
+
 test('PREVIEW of a cue in an OBS scene draws the scene graphics that are up, by layer; a cue outside it draws every graphic up (#3381, #3626)', async ({ page }) => {
   await production(page, [], {
     graphics: [{ name: 'Strap', layer: 30 }, { name: 'Score', layer: 10 }, { name: 'Ticker', layer: 50 }, { name: 'Bug', layer: 40 }],
@@ -3452,10 +3710,11 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await expect(page.locator('[data-testid="preview-companion"][data-live="true"][data-graphic="Score"]')).toHaveCount(1);
   expect(await previewStack(page)).toEqual(['Score', 'cue']);
   await expect(overlap).toHaveText('Overlaps Score');
-  // A graphic on Score's own layer: both stay up after the Take, so Score is drawn, under it.
+  // A graphic on Score's own layer: its Take takes Score off (#4554), so PREVIEW draws it alone.
   await selectCue(page, 'Bug');
-  expect(await previewStack(page)).toEqual(['Score', 'cue']);
-  await expect(overlap).toHaveText('Overlaps Score');
+  await expect(companions).toHaveCount(0);
+  await expect(overlap).toHaveCount(0);
+  await expect(page.getByTestId('layer-meets')).toHaveText('Replaces Score');
 
   // Information only: Take is as it always is, and both are up after it.
   await selectCue(page, 'Strap');
@@ -3464,17 +3723,18 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await page.getByTestId('verb-take').click();
   await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
   await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
-  // On one layer the output paints its mounted graphics in pool order, whatever was taken last
-  // (output/stage.ts boot): Bug, later in the pool, stays in front of Score, so PREVIEW of Score
-  // draws Bug over it.
+  // Bug replaces Score on their layer; Strap, on its own, stays. Its Out brings nothing back.
   await selectCue(page, 'Bug');
   await page.getByTestId('verb-take').click();
   await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toBeVisible();
-  await selectCue(page, 'Score');
-  expect(await previewStack(page)).toEqual(['cue', 'Bug', 'Strap']);
-  await selectCue(page, 'Bug');
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(cue(page, 'Strap').getByTestId('cue-up-here')).toBeVisible();
   await page.getByTestId('verb-out').click();
   await expect(cue(page, 'Bug').getByTestId('cue-up-here')).toHaveCount(0);
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toHaveCount(0);
+  await selectCue(page, 'Score');
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Score').getByTestId('cue-up-here')).toBeVisible();
 
   // Preview-first mode: with nothing in PREVIEW nothing is drawn, before SPACE; the staged cue with
   // what is up behind it after; SPACE again takes it. PREVIEW is emptied with Score and Strap up by
@@ -3482,7 +3742,7 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await selectCue(page, 'Bug');
   await page.getByTestId('space-mode').check();
   await expect(page.getByTestId('preview-what')).toHaveText('Bug');
-  await expect(companions).toHaveCount(2);
+  await expect(companions, 'Strap only: Bug would replace Score').toHaveCount(1);
   await evaluateInPage(page, async () => {
     const m = await __noacgImport('/src/model/shows.ts');
     const show = m.loadShows().find((s) => s.name === 'Evening News')!;
@@ -3501,7 +3761,7 @@ test('PREVIEW draws what is on air behind its cue, warns in one quiet line when 
   await page.keyboard.press(' ');
   await expect(page.getByTestId('preview-what')).toHaveText('Hairline');
   expect(await previewStack(page)).toEqual(['Score', 'cue', 'Strap']);
-  await expect(overlap).toHaveText('Overlaps Score, Strap');
+  await expect(overlap).toHaveText('Overlaps Strap, Score');
   await page.keyboard.press(' ');
   await expect(cue(page, 'Hairline').getByTestId('cue-up-here')).toBeVisible();
 });

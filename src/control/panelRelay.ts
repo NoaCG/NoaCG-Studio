@@ -148,7 +148,7 @@ export const TAKE_GUARD_MAX_MS = RESEND_WINDOW_MS + 2 * ATTEMPT_TIMEOUT_MS;
 const afterUnstarved = workerTimeout;
 
 /** Sixteen lowercase letters and digits, the page id panel_lease accepts. */
-function pageId(): string {
+export function pageId(): string {
   let id = '';
   while (id.length < 16) id += mintOid().replace(/[^a-z0-9]/g, '');
   return id.slice(0, 16);

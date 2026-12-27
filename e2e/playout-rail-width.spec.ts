@@ -69,7 +69,7 @@ async function seed(
       S.addShowCue(show.id, cur.graphics[0].id, { label: `Guest ${i + 1}`, values: { f0: `Person ${i + 1}` } });
     }
     // The first cue carries an operator note; with `clash`, the second graphic is typed onto the
-    // first one's layer, so both rows must say they replace each other on air.
+    // first one's layer, so both rows must say what that does on air.
     cur = S.loadShows().find((s) => s.id === show.id)!;
     S.updateShowCue(show.id, cur.cues[0].id, { note: 'after the intro' });
     if (o.clash) S.setShowGraphicLayer(show.id, cur.graphics[1].id, S.graphicLayer(cur.graphics[0]));
@@ -318,11 +318,12 @@ test('a one-line row keeps its number, its kind in words, its note, its slot, th
   // the clash: BOTH rows on the shared layer wear it, with the sentence, and neither other row.
   for (const i of [0, 1]) {
     const badge = row(i).getByTestId('cue-layer');
-    await expect(badge).toHaveClass(/clash/);
+    await expect(badge).toHaveClass(/shared/);
+    await expect(badge, 'nothing on that layer is up').not.toHaveClass(/meets/);
     await expect(badge).toHaveText('1-20 · G20');
-    await expect(badge).toHaveAttribute('title', new RegExp(`Shares layer 20 with ${i === 0 ? names[1].name : names[0].name}\\. On air they replace each other`));
+    await expect(badge).toHaveAttribute('title', new RegExp(`Shares layer 20 with ${i === 0 ? names[1].name : names[0].name}\\. A Take of it takes ${i === 0 ? names[1].name : names[0].name} off air`));
   }
-  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].clash')).toHaveCount(2);
+  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(2);
 
   // the state tags: PVW on the cue on preview, UP on the one taken, as words beside the tint. The
   // production is not started, so the taken graphic plays on this page only and is not ON AIR.
@@ -341,6 +342,68 @@ test('a one-line row keeps its number, its kind in words, its note, its slot, th
   await expect(page.getByTestId('cue-length')).toHaveCount(0);
 });
 
+// ONE CURSOR (#4542): a click leaves keyboard focus on its row, and the arrows used to walk away from
+// it, so two rows were framed and Enter selected the old one again.
+test('focus follows the selection between rows, one ring at a time, and is never taken from elsewhere', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const id = await seed(page, { extraCues: 3 });
+  await open(page, id);
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  const name = (i: number) => rows.nth(i).getByTestId('select-cue');
+  /** The rows (and names in them) that draw a frame: the ring, or a focus ring left behind. */
+  const framed = () => rows.evaluateAll((els) => els.flatMap((el, i) =>
+    [el, el.querySelector('.pd-cue-label')!].filter((e) => { const s = getComputedStyle(e); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0; }).map(() => i)));
+
+  await name(1).click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(3)).toHaveClass(/selected/);
+  await expect(name(3)).toBeFocused();
+  expect(await framed()).toEqual([3]);
+  // Enter presses the focused row, which is the selected one; Space takes that same row.
+  await page.keyboard.press('Enter');
+  await expect(rows.nth(3)).toHaveClass(/selected/);
+  await page.keyboard.press(' ');
+  await expect(rows.nth(3)).toHaveClass(/up-here/);
+  await expect(page.getByTestId('cue-list').locator('.up-here')).toHaveCount(1);
+
+  // Up on this page and selected elsewhere: the row keeps its dashes and draws no ring.
+  await page.keyboard.press('ArrowUp');
+  await expect(name(2)).toBeFocused();
+  expect(await framed()).toEqual([2]);
+  expect(await rows.nth(3).evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed');
+
+  // A Ctrl-click adds a row and moves neither the cursor nor the focus.
+  await name(0).click({ modifiers: ['Control'] });
+  await expect(rows.nth(0)).toHaveClass(/in-range/);
+  await expect(name(2)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(name(3)).toBeFocused();
+  expect(await framed()).toEqual([3]);
+
+  // One stop for Tab: past the selected row's own controls, focus leaves the rows.
+  expect(await rows.evaluateAll((els) => els.map((el) => [...el.querySelectorAll('button')].filter((b) => b.tabIndex >= 0).length > 0))).toEqual([false, false, false, true, false, false]);
+
+  // A right-click focuses its row and opens the menu; closed again, the cursor's row has the focus.
+  await name(5).click({ button: 'right' });
+  await expect(page.getByTestId('cue-actions-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('cue-actions-menu')).toHaveCount(0);
+  await expect(name(3)).toBeFocused();
+  await expect(rows.nth(3)).toHaveClass(/selected/);
+
+  // Focus outside the rows stays where it is when the selection moves, a text box's above all.
+  await page.getByTestId('cue-label').focus();
+  await rows.nth(1).getByTestId('cue-menu').evaluate((el: HTMLElement) => el.click());
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('cue-label')).toBeFocused();
+  const take = page.getByTestId('verb-next-cue').or(page.getByTestId('verb-take')).first();
+  await take.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(rows.nth(2)).toHaveClass(/selected/);
+  await expect(take).toBeFocused();
+});
+
 test('the clash badge opens the layer repair, and a graphic keeps its layer under a closed Advanced', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const id = await seed(page, { clash: true });
@@ -355,29 +418,28 @@ test('the clash badge opens the layer repair, and a graphic keeps its layer unde
   await page.getByTestId('cue-advanced-toggle').click();
   await expect(page.getByTestId('cue-advanced-toggle')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('graphic-layer')).toHaveValue('22');
-  // It is remembered for the graphic it was opened on: another graphic's editor has its own (a
-  // clashing one, held open), and back on the quiz it is still open.
+  // It is remembered for the graphic it was opened on: another graphic's editor has its own (closed,
+  // though its layer is shared), and back on the quiz it is still open.
   await rows.nth(1).getByTestId('select-cue').click();
-  await expect(page.getByTestId('cue-advanced-summary')).toContainText('Layer 20');
+  await expect(page.getByTestId('cue-advanced-summary')).toContainText('Layer 20 · shared');
+  await expect(page.getByTestId('cue-advanced-toggle')).toHaveAttribute('aria-expanded', 'false');
   await rows.nth(2).getByTestId('select-cue').click();
   await expect(page.getByTestId('cue-advanced-toggle')).toHaveAttribute('aria-expanded', 'true');
   // It closes again the same way, since nothing about this layer needs the operator.
   await page.getByTestId('cue-advanced-toggle').click();
   await expect(page.getByTestId('graphic-layer')).toHaveCount(0);
 
-  // THE BADGE IS THE DOOR: pressed on the second row, it selects that cue, Advanced is open by
-  // itself because the layer clashes, and the repair is in front with its button focused.
+  // THE BADGE IS THE DOOR: pressed on the second row, it selects that cue, Advanced
+  // opens, and the repair is in front with its button focused.
   await rows.nth(1).getByTestId('cue-layer').click();
   await expect(rows.nth(1)).toHaveClass(/selected/);
   await expect(page.getByTestId('cue-advanced-toggle')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('cue-advanced-summary')).toContainText('Layer 20 · shared');
   await expect(page.getByTestId('layer-clash')).toBeInViewport();
   await expect(page.getByTestId('layer-clash-fix')).toBeFocused();
-  // While the layer is shared the part cannot be closed: the repair must never hide.
-  await expect(page.getByTestId('cue-advanced-toggle')).toBeDisabled();
   await page.getByTestId('layer-clash-fix').click();
   await expect(page.getByTestId('layer-clash')).toHaveCount(0);
-  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].clash')).toHaveCount(0);
+  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(0);
 });
 
 // THE LIST FOLLOWS THE AIR (§6.2), and holds still while the operator is working in it.

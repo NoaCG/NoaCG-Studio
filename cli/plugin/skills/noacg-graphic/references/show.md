@@ -75,7 +75,7 @@ only cannot be followed. A row arrives as one line, and the graphic must read it
 heading, tab, text. In `standings` the first row is the headings; `headers` leaves out the first of them, the name
 column. Until the Sheet has been read, the cue is not taken, and text of yours in a followed field never goes out: leave it out
 of `values`, or give `""` for a cue that may go out with that field empty. The save does not open the
-Sheet, so a misspelt name shows only in the production. A list goes on the field where the graphic draws it. A picture or a
+Sheet: `noacg sheet <graphic> --check "<link>"` does, and names what does not arrive (`references/values.md`). A list goes on the field where the graphic draws it. A picture or a
 hidden field cannot follow a Sheet, and every sheet needs a field that follows it. Other sources (a news feed, a file, a
 service with a key) are connected in the studio.
 

@@ -223,7 +223,7 @@ own export should look the same.
 4. Pick an in and out animation and press **Next**.
 5. On **Finish**, the name comes from the file name. Under Production choose **New production**
    and call it **Brain Battle** the first time. For the other four files, pick Brain Battle from
-   the list. Press **Add to the production and go live**, then **Add it and go there**.
+   the list. Press **Add to the production**, then **Add it and go there**.
 
 After all five, the Brain Battle rundown has five cues, each on its own playout layer, so the
 scoreboard can stay on air while a lower third comes and goes.

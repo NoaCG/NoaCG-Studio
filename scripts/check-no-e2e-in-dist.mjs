@@ -28,6 +28,7 @@ export const MARKERS = [
   ["is not in the e2e build's module registry", 'the spec door (src/app/e2eModules.ts)'],
   ['__noacgChatIntake', 'the chat intake seam (src/audience/chatIntake.ts)'],
   ['__noacgWithholdPrep', 'the withheld prep seam (src/components/home/ProductionPage.tsx)'],
+  ['__noacgBackend', 'the stand-in backend seam (src/backend/config.ts)'],
   // The output's command hook has no word of its own; it sits under the same switch, in the same
   // file, as this one.
   ['oldbuild', 'the output old-build seam (src/output/main.ts)'],

@@ -1,5 +1,5 @@
 // covers: api/_lib/me/operate.ts, cli/src/commands/operate.ts
-// covers: src/backend/agentPass.ts, src/control/{agentOperate,agentSession}.ts, src/components/home/AgentBar.tsx
+// covers: src/backend/agentPass.ts, src/control/{agentOperate,agentPractice,agentSession}.ts, src/components/home/AgentBar.tsx
 //
 // AN AGENT PLAYS A REHEARSAL (docs/work-specs/agent-operation/spec.md AC-1 to AC-3, AC-5, AC-6): the built `noacg`
 // against the real page, route and database. Nobody but the person on the page lets it in; its presses
@@ -29,7 +29,7 @@ const CLI_DIR = path.join(ROOT, 'cli', 'dist-e2e');
 const CLI = path.join(CLI_DIR, 'index.js');
 
 test('an agent is allowed on the page, plays a rehearsal, and is stopped', async ({ page, baseURL }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(420_000);
   const origin = baseURL!.replace(/\/+$/, '');
   const built = spawnSync(process.execPath, [createRequire(import.meta.url).resolve('typescript/bin/tsc'), '-p', path.join(ROOT, 'cli', 'tsconfig.json'), '--outDir', CLI_DIR], { cwd: ROOT, encoding: 'utf8' });
   expect(built.status, built.stdout).toBe(0);
@@ -136,6 +136,8 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     const before = Number(await score.textContent());
     expect((await run(['action', cues.boardName, 'step:f1', '1'])).code).toBe(0);
     await expect(score).toHaveText(String(before + 1));
+    // The agent reads the number that is up, in one look.
+    expect((await run([])).text).toMatch(new RegExp(`- ${cues.boardName} with .*, showing .*f1 Score A: "${before + 1}"`));
     expect((await run(['take', 'HTTP cue'])).text, 'a device cue').toContain('refused');
     expect((await run(['out', 'Ben'])).text).toBe('out Ben: done.');
     expect((await run(['all-out'])).text).toBe('all-out: done.');
@@ -153,7 +155,7 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     expect(stopped.text).toContain('pressed Stop');
     await page.unroute('**/rpc/agent_pass_beat');
     await expect(name.locator('#f0')).toHaveText('Anna Ek');
-    expect((await run(['out', 'Anna'])).text).toContain('may not operate');
+    expect((await run(['out', 'Anna'])).text, 'told why, not how to ask again').toContain('pressed Stop');
     await page.getByTestId('agent-dismiss').click();
     await expect(bar).toHaveCount(0);
 
@@ -171,6 +173,77 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     expect(pass).toEqual({ state: null, end_reason: 'stopped' });
     expect((await admin.from('agent_presses').select('n').eq('pass_id', ask!.id).not('press', 'is', null)).data).toEqual([]);
 
+    await admin.from('agent_passes').delete().eq('production_id', showId);
+
+    // ── A PRACTICE (docs/work-specs/practice-run/spec.md Q16 to Q18): after one Allow every cue, a folder and All out ──
+    await page.evaluate(async ([id, anna]) => {
+      const { loadShows, upsertShow, addPlayoutItems, addOgrafGraphic } = await __noacgImport('/src/model/shows.ts');
+      addPlayoutItems(id, [{ kind: 'media', name: 'OPENER', adapter: 'casparcg', channel: 2 }], { output: { channel: 1, layer: 20 } });
+      const place = { rendererId: 'r', rendererName: 'Studio A', renderTarget: { layerId: '2' }, targetName: 'Layer 2' };
+      addOgrafGraphic(id, { id: 'strap', name: 'Strap', manifest: { id: 'strap', name: 'Strap', stepCount: 2 }, place } as never);
+      const show = loadShows().find((s) => s.id === id)!;
+      const http = { v: 1, kind: 'http', method: 'POST', url: 'http://192.168.1.60/api/go?key=HIDDEN', body: 'HIDDEN' };
+      upsertShow({
+        ...show,
+        folders: [{ id: 'opening', name: 'Opening', mode: 'manual' }, { id: 'show', name: 'Whole', mode: 'together' }],
+        cues: [...show.cues!.map((c) => (c.id === anna ? { ...c, folderId: 'opening' } : c.source && c.source !== 'control' ? { ...c, folderId: 'show' } : c)), { id: 'smoke', sourceId: '', source: 'control', label: 'Smoke', values: {}, folderId: 'opening', control: { v: 1, kind: 'held', message: http } } as never],
+        updatedAt: new Date().toISOString(),
+      });
+    }, [showId, cues.anna]);
+    await settleSync(page);
+    let devices = 0;
+    page.on('request', (request) => { if (/^http:\/\/(192\.168|127\.0\.0\.1:8899)/.test(request.url())) devices += 1; });
+    await page.goto(`/app?practice#/production/${showId}`);
+    await expect(page.getByTestId('practice-band')).toBeVisible();
+    const practising = run(['ask', `Rehearsal ${tag}`]);
+    await expect(bar).toHaveAttribute('data-at', 'asked', { timeout: 40_000 });
+    await expect(bar).toContainText('It will run every cue');
+    await page.getByTestId('agent-allow').click();
+    const inPractice = (await practising).text;
+    expect(inPractice).toContain('nothing reaches any equipment');
+    expect(inPractice).toContain('Smoke is locked until a person tests or allows it');
+    expect((await run(['next', 'Opening'])).text).toBe('next Opening: done. It took Anna.');
+    await expect(name.locator('#f0')).toHaveText('Anna Ek');
+    expect((await run(['next', 'Opening'])).text).toBe('next Opening: done. It took Smoke. Outside a practice this press is refused until a person tests or allows Smoke.');
+    expect((await run(['take', 'Smoke'])).code).toBe(0);
+    await expect(page.getByTestId('practice-row')).toHaveCount(2);
+    await expect(page.getByTestId('practice-row').first(), 'the person reads all of it').toContainText('HIDDEN');
+    await expect.poll(async () => (await run([])).text, { timeout: 15_000 }).toMatch(/Smoke \| 192\.168\.1\.60 \| POST \| Locked in the show/);
+    const read = (await run([])).text;
+    expect(read, 'the agent does not').not.toContain('HIDDEN');
+    expect(read).toMatch(/Not tried yet: .*"Ben"/);
+    // A clip and an OGraf graphic: together, on their own, and off by All out.
+    expect((await run(['take', 'Whole'])).text).toBe('take Whole: done.');
+    await expect.poll(async () => (await run([])).text, { timeout: 15_000 }).toMatch(/OPENER \[.*\], server item, on\n/);
+    expect((await run(['take', 'OPENER'])).text).toContain('already on');
+    expect((await run(['next', 'Strap'])).code).toBe(0);
+    expect((await run(['out', 'OPENER'])).code).toBe(0);
+    await expect.poll(async () => (await run([])).text, { timeout: 15_000 }).toMatch(/OPENER \[.*\], server item\n/);
+    expect((await run(['take', 'OPENER'])).code).toBe(0);
+    expect((await run(['all-out'])).text).toBe('all-out: done.');
+    await expect.poll(async () => (await run([])).text, { timeout: 15_000 }).not.toMatch(/server item, on\n/);
+
+    // End practice ends the pass, and the ordinary page in the same tab does not go on with it.
+    await page.getByTestId('practice-end').click();
+    await expect(page.getByTestId('practice-band')).toHaveCount(0);
+    await expect(page.getByTestId('production-page')).toBeVisible();
+    expect((await run(['take', 'Smoke'])).text).toContain('pressed Stop');
+    await expect(bar).toHaveCount(0);
+    expect(devices).toBe(0);
+
+    // A practice that is only gone, its pass still open: the ordinary page says so, and answers nothing.
+    await page.goto(`/app?practice#/production/${showId}`);
+    const again = run(['ask', `Rehearsal ${tag}`]);
+    await expect(bar).toHaveAttribute('data-at', 'asked', { timeout: 40_000 });
+    await page.getByTestId('agent-allow').click();
+    expect((await again).code).toBe(0);
+    await page.goto('/privacy');
+    await page.goto(`/app#/production/${showId}`);
+    await expect(bar).toContainText('in another window', { timeout: 40_000 });
+    await expect.poll(async () => (await run(['take', 'Ben'])).text, { timeout: 60_000 }).toContain('No open production page answers');
+    await expect(bar).toContainText('in another window');
+    await page.getByTestId('agent-stop').click();
+    await expect.poll(async () => (await run([])).text).toContain('pressed Stop');
     await admin.from('agent_passes').delete().eq('production_id', showId);
   } finally {
     await admin.from('agent_keys').delete().like('name', `% ${tag}`);

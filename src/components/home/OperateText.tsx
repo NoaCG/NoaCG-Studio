@@ -1,6 +1,8 @@
 import type { FieldDescriptor } from '../../model/fieldModel';
 import type { ShowCue } from '../../model/shows';
+import type { OrderRule } from '../../control/listOrder';
 import type { CueDraft } from '../../control/cueDraft';
+import type { SharedOrder } from '../fields/handOrder';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
 import { useCueView } from './CueEditor';
 
@@ -8,6 +10,10 @@ import { useCueView } from './CueEditor';
 export interface OperateField {
   descriptor: FieldDescriptor;
   source: boolean;
+  /** It sets a clock: its box takes its old value back when it is emptied. */
+  setsClock: boolean;
+  /** The rule of a list that ranks itself (control/listOrder.ts). */
+  order: OrderRule | null;
 }
 
 /**
@@ -15,7 +21,7 @@ export interface OperateField {
  * with Update while the cue is on air. The page's one draft and its own verbs, so a correction made
  * here is the one the production page shows. Always the same height: a press below never moves.
  */
-export default function OperateText({ cue, draft, fields, images, locked, onEdit, onBlur, live, unsent, onUpdate, next, onNext }: {
+export default function OperateText({ cue, draft, fields, images, locked, onEdit, orderFor, onBlur, live, unsent, onUpdate, next, onNext }: {
   cue: ShowCue | null;
   draft: Pick<CueDraft, 'part'>;
   fields: readonly OperateField[];
@@ -23,6 +29,8 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
   /** Why the text cannot be typed here, or null. */
   locked: string | null;
   onEdit: (values: Record<string, string>) => void;
+  /** Whether a list of the cue is ordered by hand, and how to save it. */
+  orderFor: (cue: ShowCue, key: string) => SharedOrder;
   onBlur: () => void;
   /** The cue is on air: Update and Next act on it. */
   live: boolean;
@@ -50,7 +58,7 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
           <p className="hint" data-testid="operate-text-locked">{locked}</p>
         ) : (
           view &&
-          fields.map(({ descriptor, source }) =>
+          fields.map(({ descriptor, source, setsClock, order }) =>
             source ? (
               <p key={descriptor.key} className="hint" data-testid={`operate-source-${descriptor.key}`}>{descriptor.label}: live data</p>
             ) : (
@@ -59,6 +67,11 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
                 descriptor={descriptor}
                 value={String(view.values[descriptor.key] ?? descriptor.defaultValue ?? '')}
                 onChange={(v) => onEdit({ [descriptor.key]: String(v) })}
+                onEmpty={() => onEdit({ [descriptor.key]: '' })}
+                setsClock={setsClock}
+                order={order}
+                orderKey={`${cue!.id}:${descriptor.key}`}
+                sharedOrder={orderFor(cue!, descriptor.key)}
                 testIdPrefix="operate-field"
                 images={images}
                 imageHint="Add pictures on the production page."

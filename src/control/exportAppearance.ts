@@ -67,6 +67,8 @@ export function exportAppearances(
   imported: readonly ImportedFace[] = [],
   /** The production look, as on air (phase 3). */
   lookFor?: LookFor,
+  /** The cue a graphic's file loads showing (a settled scene file), whose own place and style it then takes. */
+  loadsShowing?: (graphicId: string) => { adjust?: unknown } | undefined,
 ): ExportAppearances | undefined {
   const cues = show.cues ?? [];
   const adjusted = adjustedGraphics(show.graphics, cues, lookFor);
@@ -75,7 +77,7 @@ export function exportAppearances(
   for (const g of adjusted) {
     const frame = frameOf(g.id);
     const look = lookFor?.(g.id);
-    const own = effectiveAdjust(g.adjust, undefined, look);
+    const own = effectiveAdjust(g.adjust, loadsShowing?.(g.id)?.adjust, look);
     out.graphics[g.id] = appearanceOf(resolveFrame(own, measured.graphics[g.id] ?? null, frame, frame), resolveStyle(own, imported));
     for (const c of cues) {
       if (c.sourceId !== g.id || !isGraphicCue(c)) continue;

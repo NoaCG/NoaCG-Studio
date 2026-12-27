@@ -33,15 +33,22 @@ test('every independent ZIP extracts with verified CRCs and canonical bytes', as
   assert.match(result.packages.claude.get('skills/noacg-graphic/SKILL.md').toString(), /^---\nname: graphic\n/);
   assert.ok(!result.packages.codex.has('.mcp.json'));
   assert.ok(![...result.packages.repository.keys()].some((p) => /(^|\/)(src|research|benchmarks|node_modules|\.gitattributes)\//.test(p)));
+  // Without this file Vercel builds the distribution branch as a website, and that build always fails.
+  assert.deepEqual(JSON.parse(result.packages.repository.get('vercel.json')), { ignoreCommand: 'exit 0' });
 });
 
-test('both MCP manifests name every verb the tool has', () => {
-  const verbs = readFileSync(path.join(ROOT, 'cli/src/mcp.ts'), 'utf8').match(/MCP_COMMANDS = \[([^\]]+)\]/)[1].match(/'(\w+)'/g).map((v) => v.slice(1, -1));
+test('both MCP manifests name every verb their server has, and none it lacks', () => {
+  const source = readFileSync(path.join(ROOT, 'cli/src/mcp.ts'), 'utf8');
+  const listIn = (declaration) => source.match(declaration)[1].match(/'(\w+)'/g).map((v) => v.slice(1, -1));
+  // The plugins start the server without --root, which leaves these out.
+  const heldOnly = listIn(/HELD_ONLY_VERBS[^=]*= \[([^\]]+)\]/);
+  const verbs = listIn(/MCP_COMMANDS = \[([^\]]+)\]/).filter((v) => !heldOnly.includes(v));
   assert.ok(verbs.length >= 8 && verbs.includes('pack'), verbs.join());
   for (const host of ['claude', 'codex']) {
     const { description } = JSON.parse(result.packages[`${host}-mcp${host === 'codex' ? '-local' : ''}`].get(`.${host}-plugin/plugin.json`));
     const listed = description.match(/\(types[^)]*\)/)?.[0] ?? '';
     for (const verb of verbs) assert.match(listed, new RegExp(`\\b${verb}\\b`), `${host}: ${verb} missing from ${listed}`);
+    for (const verb of heldOnly) assert.doesNotMatch(listed, new RegExp(`\\b${verb}\\b`), `${host}: ${verb} is not in this server`);
   }
 });
 

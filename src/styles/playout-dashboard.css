@@ -1236,6 +1236,10 @@ span.pd-mv-name { cursor: default; }
   gap: 4px;
 }
 .pd-onair-line { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+/* What the selected cue's Take meets on its layer (#4552): one line that keeps its room while empty,
+   in a production where graphics share a layer. It takes the width the block has and never adds to it. */
+.pd-layer-meets { text-align: right; }
+.pd-verb-aside .pd-layer-meets { height: 16px; line-height: 16px; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--amber); }
 .pd-unordered { color: var(--danger); }
 /* THE SPACE-MODE CHECKBOX, beside the key it changes. Quiet on purpose: it is read once when
    an operator sets up their habit and then never looked at again, so it takes the on-air
@@ -1252,7 +1256,7 @@ span.pd-mv-name { cursor: default; }
 }
 .pd-space-mode input { margin: 0; accent-color: var(--amber, #f6a623); }
 .pd-onair { color: #ef4444; font-weight: 600; }
-/* Up on this page only (a production not started): the not-live monitor's grey, never the red.
+/* Up on this page only (a production not started): said in plain text, never the on-air red.
    One unit that wraps whole, set apart from the on-air names by space rather than another dot. */
 .pd-up-here-part { display: inline-block; }
 .pd-onair-line > span + :is(.pd-up-here-part, .pd-maybe-air) { margin-left: 10px; }
@@ -1508,10 +1512,8 @@ span.pd-mv-name { cursor: default; }
   font-size: 12.5px;
   font-weight: 600;
 }
-.pd-advanced-toggle:disabled { cursor: default; opacity: 1; }
 .pd-advanced-caret { color: var(--text-dim); font-size: 10px; width: 10px; }
 .pd-advanced-sum { font-weight: 400; font-size: 12px; color: var(--text-dim); }
-.pd-advanced.clash .pd-advanced-sum { color: var(--amber); font-weight: 600; }
 .pd-advanced-body { margin-top: 8px; }
 .pd-field { display: flex; flex-direction: column; gap: 3px; }
 .pd-field > span {
@@ -2338,9 +2340,12 @@ span.pd-mv-name { cursor: default; }
    rows can be red at once, one per layer that is up. */
 .pd-cue.on-air { border-color: rgba(239, 68, 68, 0.85); background: rgba(239, 68, 68, 0.09); }
 .pd-cue.on-pvw { border-color: rgba(246, 166, 35, 0.7); background: rgba(246, 166, 35, 0.07); }
-/* UP, NOT LIVE: a graphic taken in a production that is not started plays on this page only, so
-   its row wears the not-live monitor's grey and dashes rather than the program red. */
-.pd-cue.up-here { border-color: var(--text-dim); border-style: dashed; background: rgba(255, 255, 255, 0.04); }
+/* UP, NOT LIVE: a graphic taken in a production that is not started is in PROGRAM on this page only,
+   so its row wears red dashes and no red fill (#4552). */
+.pd-cue.up-here { border: 1px dashed #ef4444; }
+/* Up where the output does not show it, or not confirmed: grey dashes, since nothing here says it
+   is in PROGRAM. */
+.pd-cue.up-off { border-color: var(--text-dim); border-style: dashed; background: rgba(255, 255, 255, 0.04); }
 
 /* ── SELECTION IS THE OPERATOR'S CURSOR, AND IT IS NOT A TALLY (owner, 2026-09-05) ──
    It used to be `border-color: #3b4252` and nothing else, which the two rules ABOVE overwrite:
@@ -2409,7 +2414,7 @@ span.pd-mv-name { cursor: default; }
 .pd-tag--two-line { max-width: 74px; padding-block: 0; line-height: 1.2; letter-spacing: 0; text-align: center; white-space: normal; }
 .pd-tag.air { color: #fff; background: #ef4444; }
 .pd-tag.pvw { color: #1a1205; background: var(--amber); }
-.pd-tag.up { color: var(--text); box-shadow: inset 0 0 0 1px var(--text-dim); }
+.pd-tag.up { color: #fca5a5; box-shadow: inset 0 0 0 1px #ef4444; }
 .pd-tag.off { color: var(--text-dim); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
 .pd-cue-menu-host { position: relative; flex: none; }
 .pd-cue-more { opacity: 0; }
@@ -2417,10 +2422,6 @@ span.pd-mv-name { cursor: default; }
 .pd-cue-more:focus-visible,
 .pd-cue-menu-host:has(.lib-menu) .pd-cue-more { opacity: 1; }
 
-/* A shared layer means two graphics replace each other on air. There is no layer list any more
-   (docs/PLAYOUT_DASHBOARD.md §5), so the rundown row's own number is where that is said — amber,
-   the warning colour the editor's inline fix already wears. */
-.pd-cue-layer.clash { color: var(--amber); font-weight: 600; }
 /* ── ONE LINE A ROW, on the production page (docs/CLIP_PLAYBACK_PLAN.md §6.2) ──
    34px, so about twenty rows show at 1080p against ten. Scoped to `.pd-rundown`, the production
    page's rail; a `.pd-cue` outside it keeps the two-line row.
@@ -2428,7 +2429,8 @@ span.pd-mv-name { cursor: default; }
    slack; then the fixed columns at the end, in the same place on every row so they read down the
    list - the ON AIR / PVW tag, the clip length (only when the rundown has a server clip), the
    slot, and the ⋯. The name gives way last: the summary shrinks away first. */
-.pd-rundown .pd-cues { gap: 3px; }
+/* The top inset is the selected row's ring, which the scroller would cut off on the first row. */
+.pd-rundown .pd-cues { gap: 3px; padding-top: 3px; scroll-padding-block: 4px; }
 /* THE EMPTY RUNDOWN'S LINE sits where the first row would: in from the rail edge by the list's own
    inset (`.pd-cues`, 12px), its text at a row's height. Flush against the edge, it made the page a
    new production opens on - a first-time user's first look at Playout - read as unfinished. */
@@ -2569,17 +2571,18 @@ span.pd-mv-name { cursor: default; }
    and beside the words for how it is up it gives way before that name does. Its title has it whole. */
 .pd-rundown .pd-cue-layer--named { max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-rundown .pd-cue-layer--named.up { flex: 0 100 auto; min-width: 48px; }
-/* THE CLASH BADGE is a door, so it looks like one: an amber outline and a ⚠ that is not colour,
-   for the eye that cannot tell amber from grey. Its title carries the sentence. */
-.pd-rundown button.pd-cue-layer.clash {
+/* A SHARED LAYER is ordinary (docs/PLAYOUT_DASHBOARD.md §5): the same grey number, with a small sign
+   of stacked sheets and the outline of a button, because it opens the layer's setting. Amber only on
+   the selected row, while its Take would meet a graphic that is up (#4552). */
+.pd-rundown button.pd-cue-layer.shared {
   padding: 1px 4px;
-  border: 1px solid rgba(246, 166, 35, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 4px;
-  background: rgba(246, 166, 35, 0.08);
-  color: var(--amber);
+  background: none;
 }
-.pd-rundown button.pd-cue-layer.clash::before { content: '⚠ '; }
-.pd-rundown button.pd-cue-layer.clash:hover { background: rgba(246, 166, 35, 0.18); }
+.pd-rundown button.pd-cue-layer.shared svg { vertical-align: -1px; }
+.pd-rundown button.pd-cue-layer.shared:hover { background: rgba(255, 255, 255, 0.08); }
+.pd-rundown button.pd-cue-layer.shared.meets { border-color: rgba(246, 166, 35, 0.6); color: var(--amber); }
 .pd-rundown .pd-cue-more { width: 22px; height: 22px; }
 
 /* ── A RUNDOWN'S FOLDERS (docs/CLIP_PLAYBACK_PLAN.md §6.2, phase 4) ──
@@ -2777,7 +2780,8 @@ span.pd-mv-name { cursor: default; }
 .pd-ch-color-host .pd-cue-highlight-control { padding: 5px 9px; }
 .pd-rundown .pd-fold-guide { position: absolute; left: -8px; top: -3px; bottom: -3px; width: 1px; background: rgba(203, 213, 225, 0.3); pointer-events: none; }
 /* A row Ctrl+X marked: it moves where the next paste lands, and stays here until then. */
-.pd-rundown .pd-cue.cut { opacity: 0.5; outline: 1px dashed rgba(207, 216, 230, 0.6); outline-offset: -1px; }
+.pd-rundown .pd-cue.cut { opacity: 0.5; }
+.pd-rundown .pd-cue.cut:not(.selected) { outline: 1px dashed rgba(207, 216, 230, 0.6); outline-offset: -1px; }
 /* The end of the list, while a row is dragged: the one way out below a folder that ends the list. */
 .pd-rundown .pd-drop-end {
   flex: none;
@@ -3284,10 +3288,10 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-folder-editor .pd-folder-where-cue { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-folder-editor .pd-folder-where .pd-cue-layer { flex: none; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
 /* Each child's outcome (C6): the tags sit beside its address; why a Take missed it takes its own
-   line under the name, and a collision on one address reads in the clash amber of the rundown. */
+   line under the name, and a collision on one address reads in amber. */
 .pd-folder-editor .pd-folder-where li { flex-wrap: wrap; }
 .pd-folder-editor .pd-folder-where .pd-tag { flex: none; }
-.pd-folder-editor .pd-folder-where .pd-cue-layer.clash { color: var(--amber); }
+.pd-folder-editor .pd-folder-where .pd-cue-layer.clash { color: var(--amber); font-weight: 600; }
 .pd-folder-editor .pd-folder-where-why { flex: 1 0 100%; padding-left: 26px; font-size: 11px; }
 .pd-add-field { display: flex; gap: 6px; align-items: center; }
 .pd-add-field input { flex: 1; min-width: 0; }
@@ -3361,12 +3365,32 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 
 /* Route accents stay quiet. Tally, selection and error borders remain stronger than custom color.
    Badges use a separate variable: a cue highlight never communicates a routing change. */
-.pd-rundown .pd-cue:not(.selected):not(.on-air):not(.on-pvw):not(.up-here) { border-left: 3px solid var(--pd-cue-accent, var(--border)); }
+.pd-rundown .pd-cue:not(.selected):not(.on-air):not(.on-pvw):not(.up-here):not(.up-off) { border-left: 3px solid var(--pd-cue-accent, var(--border)); }
 .pd-rundown .pd-cue { background-image: linear-gradient(color-mix(in srgb, var(--pd-cue-accent, #8fbfff) 26%, transparent), color-mix(in srgb, var(--pd-cue-accent, #8fbfff) 26%, transparent)); }
-.pd-rundown .pd-cue:is(.on-air, .on-pvw, .selected, .up-here) { outline: 1px solid currentColor; outline-offset: -1px; }
+/* ON AIR IS THE ONE ROW WITH A SOLID RED FILL (#4542), whatever colour the cue has: its colour wash goes
+   while it is on air, and the shift-click range still washes over the red. Dark enough that the
+   name, the marks and the amber badge read on it; the tag turns white, so the words stand out too.
+   Nothing here draws an outline: that is the selected row's alone. */
+.pd-rundown .pd-cue.on-air, .pd-rundown .pd-folder.on-air { border-color: #ef4444; background-color: #7f1d1d; }
+.pd-rundown .pd-cue.on-air:not(.in-range) { background-image: none; }
+.pd-rundown :is(.pd-cue, .pd-folder).on-air :is(.pd-cue-no, .pd-cue-type, .pd-cue-sum, .pd-cue-len, .pd-folder-count),
+.pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-cue-mark:not(.status-warn),
+.pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-cue-layer:not(.meets) { color: #fbd5d5; }
+.pd-rundown :is(.pd-cue, .pd-folder).on-air .pd-tag:is(.air, .part) { color: #991b1b; background: #fff; box-shadow: none; }
+/* Red dashes: in PROGRAM on this page only, thick enough to find at a glance, with the row's contents
+   where they were. Grey ones where the output does not show it. */
+.pd-rundown :is(.pd-cue, .pd-folder).up-here { border: 2px dashed #ef4444; padding: 0 5px 0 6px; }
+.pd-rundown .pd-folder.up-off { border: 1px dashed var(--text-dim); }
+/* ONE CURSOR: the ring is the selected row's, outside its border so it hides no tally. Keyboard focus
+   on that row is the same ring, whiter, never a second frame inside it. */
+.pd-rundown :is(.pd-cue, .pd-folder).selected { outline: 2px solid #cfd8e6; outline-offset: 0; }
+.pd-rundown :is(.pd-cue, .pd-folder).selected:has(> .pd-cue-label:focus-visible) { outline-color: #fff; }
+.pd-rundown :is(.pd-cue, .pd-folder).selected > .pd-cue-label:focus-visible { outline: none; box-shadow: none; }
+/* Nor does the pointer draw a box inside the row. */
+.pd-rundown .pd-cue-label:hover { background: none; }
 .pd-cue-hotkey { flex: none; padding: 1px 4px; font: 10px/1.2 monospace; color: #fff; border: 1px solid #a9b4c4; border-radius: 3px; }
 .pd-cue-type { flex: 0 100 auto; max-width: 96px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font-size: 10px; }
-.pd-cue-layer[data-ch]:not(.clash) { border-left: 2px solid var(--pd-ch); padding-left: 4px; }
+.pd-cue-layer[data-ch]:not(.shared) { border-left: 2px solid var(--pd-ch); padding-left: 4px; }
 .pd-cue-highlight-control { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
 .pd-cue-highlight-control label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .pd-cue-highlight-control input[type=color] { width: 34px; height: 26px; padding: 2px; cursor: pointer; }
@@ -3436,3 +3460,17 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
   font-size: 13px;
 }
 .panel-fault button { flex: none; margin-left: auto; }
+
+/* THE PICTURE TO TYPE ON (components/home/PictureEditor.tsx): the graphic, and a box over each value that
+   shows only the graphic until it is entered. No wider than a monitor above it, except where that is too
+   small to type on: a monitor's width is a share of the column or follows its height. */
+.pic-editor[hidden] { display: block; visibility: hidden; margin: 0; }
+.pic-editor { position: relative; overflow: hidden; max-width: clamp(480px, min(42%, var(--pd-monitor-h) * 16 / 9), 720px); margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
+.pic-editor iframe { position: absolute; left: 50%; top: 50%; border: 0; transform-origin: center; pointer-events: none; }
+.pic-editor input { position: absolute; width: var(--wide); padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: transparent; font-size: var(--size); line-height: 1; cursor: text; }
+.pic-editor input:read-only { border-style: dashed; color: var(--text-dim); cursor: not-allowed; }
+.pic-editor input[type='number'] { appearance: textfield; }
+.pic-editor input:hover { border-color: var(--accent); background: rgb(0 0 0 / 15%); }
+.pic-editor input:focus { z-index: 2; border-color: var(--accent); background: var(--bg); color: var(--text); font-size: min(var(--size), 26px); width: max(var(--wide), var(--typed)); }
+.pic-going { position: absolute; z-index: 3; left: 10px; bottom: 8px; padding: 3px 9px; border-radius: 6px; background: var(--bg); color: var(--accent); font-size: 12px; }
+.typing-gone { position: fixed; left: 50%; bottom: 24px; z-index: 40; width: 30ch; transform: translateX(-50%); border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); color: var(--text-dim); text-align: center; }

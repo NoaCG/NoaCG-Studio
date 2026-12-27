@@ -5,7 +5,7 @@
 import { BridgeClient, type BridgeInspection } from '../bridgeClient.js';
 import { EXIT_OK, flagString, refuseBareFlags, refuseStrayArgs, table, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { describeRundown, readRundown } from '../rundown.js';
-import { readPackageInput } from '../workspace.js';
+import { GRAPHIC_NEEDS_PACK, isPackFile, packTemplates, readPackageInput } from '../workspace.js';
 
 const labelOf = (descriptors: BridgeInspection['descriptors']) => (key: string) => descriptors.find((d) => d.key === key)?.label || key;
 
@@ -80,10 +80,26 @@ function describePanel(descriptors: BridgeInspection['descriptors'], panel: NonN
   ];
 }
 
+/** Every graphic of a pack file, or the one named. */
+async function inspectPack(input: string, only: string | undefined, rundown: Awaited<ReturnType<typeof readRundown>> | undefined, out: Out): Promise<number> {
+  const bridge = await BridgeClient.connect();
+  try {
+    const graphics: { name: string; inspection: BridgeInspection }[] = [];
+    for (const template of await packTemplates(input, only, bridge)) graphics.push({ name: template.name, inspection: await bridge.inspect({ template }) });
+    out.result({ ok: true, kind: 'pack', graphics, ...(rundown ? { rundown } : {}) });
+    out.say(graphics.map((g) => `${g.name}\n\n${describeInspection(g.inspection)}`).join('\n\n\n'));
+    if (rundown) out.say(`\n${describeRundown(rundown)}`);
+    return EXIT_OK;
+  } finally {
+    await bridge.close();
+  }
+}
+
 export async function runInspect(args: ParsedArgs, out: Out): Promise<number> {
   const input = args._[1];
   const rundownFile = flagString(args, 'rundown');
-  refuseBareFlags(args, ['rundown']);
+  const only = flagString(args, 'graphic');
+  refuseBareFlags(args, ['rundown', 'graphic']);
   refuseStrayArgs(args, 1, 'noacg inspect "./My graphic"');
   // The rundown as the operator will meet it: its rows, folders and pins. It needs no browser.
   const rundown = rundownFile ? await readRundown(rundownFile) : undefined;
@@ -92,7 +108,9 @@ export async function runInspect(args: ParsedArgs, out: Out): Promise<number> {
     out.say(describeRundown(rundown));
     return EXIT_OK;
   }
-  if (!input) throw new UsageError('inspect needs a package directory or .zip, or --rundown <cues.json>.');
+  if (!input) throw new UsageError('inspect needs a package directory, a .zip or a .noacgpack.json, or --rundown <cues.json>.');
+  if (isPackFile(input)) return inspectPack(input, only, rundown, out);
+  if (only) throw new UsageError(GRAPHIC_NEEDS_PACK);
   const { bytes, fileName } = await readPackageInput(input);
   const bridge = await BridgeClient.connect();
   try {

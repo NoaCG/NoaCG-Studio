@@ -1,0 +1,41 @@
+/* Shared by every graphic in the set (parts/assemble.mjs copies it in). */
+@font-face { font-family: 'Dela Gothic One'; src: url("fonts/dela-cyrillic.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Dela Gothic One'; src: url("fonts/dela-latin-ext.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Dela Gothic One'; src: url("fonts/dela-latin.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Fira Sans Condensed'; src: url("fonts/fira-cyrillic-600.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Fira Sans Condensed'; src: url("fonts/fira-latin-ext-600.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0100-017F, U+0192, U+01CD-01DC, U+0218-021B, U+02BD-02C5, U+02C7-02CC, U+02D8-02DB, U+02DD, U+1E80-1E85, U+1E9E, U+1EA0-1EF9, U+20A0-20AB, U+20AD-20C4; }
+@font-face { font-family: 'Fira Sans Condensed'; src: url("fonts/fira-latin-600.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Fira Sans Condensed'; src: url("fonts/fira-cyrillic-800.woff2") format("woff2"); font-weight: 800; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Fira Sans Condensed'; src: url("fonts/fira-latin-ext-800.woff2") format("woff2"); font-weight: 800; font-display: swap; unicode-range: U+0100-017F, U+0192, U+01CD-01DC, U+0218-021B, U+02BD-02C5, U+02C7-02CC, U+02D8-02DB, U+02DD, U+1E80-1E85, U+1E9E, U+1EA0-1EF9, U+20A0-20AB, U+20AD-20C4; }
+@font-face { font-family: 'Fira Sans Condensed'; src: url("fonts/fira-latin-800.woff2") format("woff2"); font-weight: 800; font-display: swap; unicode-range: U+0-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  --ink: #1d1a16;
+  --paper: #f5ebd7;
+  --shade: #e9dabd;
+  --dim: #7b6d57;
+  --scale: 1;
+  --font-heading: 'Dela Gothic One', 'Arial Black', sans-serif;
+  --font-body: 'Fira Sans Condensed', 'Arial Narrow', sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+#root {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden;
+  opacity: 0; visibility: hidden;
+  font-family: var(--font-body); font-weight: 800; color: var(--ink); line-height: 1;
+}
+.holder { display: none; }
+.sheet { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.sheet.full { background: var(--paper); }
+.sheet > svg { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+/* The padding keeps accents and descenders inside the box that clips a long line; the margin gives the room back. */
+.line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 0.2em; margin-top: -0.2em; padding-bottom: 0.2em; margin-bottom: -0.2em; }
+/* Printed letters: the black plate over a colour plate that is a little out of place. */
+.press { display: inline-block; font-family: var(--font-heading); font-weight: 400; font-synthesis: none; white-space: nowrap; text-shadow: 0.055em 0.055em 0 var(--g, transparent); }
+/* A disc like a table-football player's base: the kit round the edge, the number in the middle. */
+.disc { position: relative; flex: none; border-radius: 50%; border: solid var(--ink); }
+.disc .in { position: absolute; border-radius: 50%; background: var(--b); color: var(--t); display: flex; align-items: center; justify-content: center; font-family: var(--font-heading); font-weight: 400; line-height: 1; }
+.tick { position: relative; }
+.tick > svg.stub { position: absolute; left: 0; top: 0; z-index: -1; overflow: visible; }
+.tick { z-index: 0; }

@@ -841,7 +841,8 @@ export type ControlMessage =
   // stage draws its Take settled.
   | { t: 'play'; settled?: true }
   | { t: 'stop'; sound?: false }
-  | { t: 'next' }
+  // `after` is the rebuild's own, never on the wire (./outputRecovery.ts `stepsBack`).
+  | { t: 'next'; after?: number }
   // `step` (#1775, migration 0166): one step of an imported OGraf package, Back, a Goto or a step that
   // skips its animation (./ografSteps.ts). The output judges it against the package's own last answer;
   // a NoaCG graphic has a state machine, not steps, and every renderer of one reads past it.

@@ -18,7 +18,10 @@ export interface HandoverFolder {
   mode?: HandoverMode;
 }
 
-export type HandoverPin = { cue: string } | { folder: string };
+export type HandoverPin = { cue: string } | { folder: string } | { graphic: string };
+
+/** What a pin names. */
+export const pinTarget = (p: HandoverPin): string => ('cue' in p ? p.cue : 'folder' in p ? p.folder : p.graphic);
 
 export interface Handover {
   folders?: HandoverFolder[];
@@ -35,7 +38,7 @@ export interface HandoverRow {
 /** A handover resolved to the built rows: each folder's rows (in rundown order) and each pin. */
 export interface ResolvedHandover {
   folders: Array<{ name: string; mode: HandoverMode; rows: number[] }>;
-  pins: Array<{ kind: 'cue'; row: number } | { kind: 'folder'; folder: number }>;
+  pins: Array<{ kind: 'cue'; row: number } | { kind: 'folder'; folder: number } | { kind: 'graphic'; graphic: string }>;
 }
 
 /** The most folders and pins one handover carries (a pack carries at most 400 cues). */
@@ -74,17 +77,18 @@ export function readHandover(raw: { folders?: unknown; pins?: unknown }): Handov
     if (folders.length) out.folders = folders;
   }
   if (raw.pins !== undefined) {
-    const bad = '`pins` must be a list of { cue: "<label>" } or { folder: "<name>" }.';
+    const bad = '`pins` must be a list of { cue: "<label>" }, { folder: "<name>" } or { graphic: "<name>" }.';
     if (!Array.isArray(raw.pins)) return bad;
     if (raw.pins.length > HANDOVER_LIMITS.pins) return `At most ${HANDOVER_LIMITS.pins} pins.`;
     const pins: HandoverPin[] = [];
     const seen = new Set<string>();
     for (const p of raw.pins) {
-      if (!isRecord(p) || ('cue' in p) === ('folder' in p)) return bad;
-      const pin: HandoverPin = 'cue' in p ? { cue: text(p.cue) } : { folder: text(p.folder) };
-      const target = 'cue' in pin ? pin.cue : pin.folder;
+      const kinds = isRecord(p) ? (['cue', 'folder', 'graphic'] as const).filter((k) => k in p) : [];
+      if (!isRecord(p) || kinds.length !== 1) return bad;
+      const target = text(p[kinds[0]]);
       if (!target) return bad;
-      const key = `${'cue' in pin ? 'cue' : 'folder'}:${target}`;
+      const pin = { [kinds[0]]: target } as HandoverPin;
+      const key = `${kinds[0]}:${target}`;
       if (seen.has(key)) continue;
       seen.add(key);
       pins.push(pin);
@@ -145,6 +149,9 @@ export function resolveHandover(rows: readonly HandoverRow[], h: Handover): Reso
       const row = rowOf(p.cue, 'A pin');
       if (typeof row === 'string') return row;
       pins.push({ kind: 'cue', row });
+    } else if ('graphic' in p) {
+      if (!rows.some((r) => r.graphic === p.graphic)) return `A pin names the graphic ${quoted(p.graphic)}, and no graphic is named that.`;
+      pins.push({ kind: 'graphic', graphic: p.graphic });
     } else {
       const folder = folders.findIndex((f) => f.name === p.folder);
       if (folder < 0) return `A pin names the folder ${quoted(p.folder)}, and no folder is named that.`;

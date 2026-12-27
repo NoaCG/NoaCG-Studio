@@ -47,7 +47,7 @@ const ships = (file) => CODE.test(file) && !TEST.test(file);
 
 // ── What a cleanup takes, and who names it ───────────────────────────────────────────────────────
 //
-// `takes` is a list of `{ kind: 'function' | 'table' | 'column' | 'topic', name, table?, gone }`
+// `takes` is a list of `{ kind: 'function' | 'table' | 'column' | 'topic' | 'path', name, table?, gone }`
 // (liveKindNeeds in db-push.mjs), or null when the file does something no name can be read from.
 // `gone` is false where the thing stays and only loses something (a privilege, a policy, an overload).
 
@@ -57,10 +57,15 @@ export const describeTaken = (t) => (t.kind === 'column' ? `${t.table}.${t.name}
  *  (docs/CLOUD_PLAYOUT.md). They report nothing and no wait covers a file, so these always hold. */
 const EXPORTED = ['control_show_by_slug', 'control_tail', 'control_report'];
 
+/** Whether `text` asks for the site path `path`, and not for a longer one that starts the same. */
+const namesPath = (text, path) => text.split(path).slice(1).some((after) => !/^[\w.-]/.test(after));
+
 /** Whether a string literal may name `t`: in full, as a template that can spell it (`${x}_v2`, or the
  *  end of a path), or as the start of a name put together (`'control_' + x`). */
 function literalNames(s, t) {
   if (t.kind === 'topic') return s.value === t.name;
+  // A template counts when it can spell the path (`/api/data/${verb}`), not when it is all holes.
+  if (t.kind === 'path') return namesPath(s.value, t.name) || (/\w/.test(s.value) && Boolean(s.pattern) && new RegExp(`^${s.pattern}$`).test(t.name));
   if (new RegExp(`(?<![\\w$])${t.name}(?![\\w$])`).test(s.value)) return true;
   if (!s.pattern) return /^[a-z][a-z0-9_]*_$/.test(s.value) && t.name.startsWith(s.value);
   const [value, pattern] = [s.value, s.pattern].map((x) => x.split('/').pop());
@@ -174,6 +179,8 @@ export function repository(root = ROOT, main = 'origin/main') {
     },
     migrationsOnMain: () => lines(git(['ls-tree', '--name-only', main, 'supabase/migrations/'])).map((f) => f.split('/').pop()),
     isAncestor: once((a, b) => git(['merge-base', '--is-ancestor', a, b], { ok: [0, 1] }).status === 0),
+    /** `ids` by commit date, the newest first. */
+    newestFirst: (ids) => (ids.length ? lines(git(['rev-list', '--no-walk=sorted', '--stdin'], { input: `${ids.join('\n')}\n` })) : []),
     checkout: () => checkoutTree(root),
     /** The tree at `rev`, under `dirs`. */
     tree: (rev, dirs = SHIPPED_SOURCE) => {
@@ -233,7 +240,8 @@ select jsonb_build_object(
                                                            'seen', extract(epoch from r.last_seen_at))), '[]'::jsonb)
                 from public.control_running_clients(interval '${PROOF_DAYS} days') r),
   'sends', (select coalesce(jsonb_agg(to_jsonb(s)), '[]'::jsonb) from (
-              select e.show_id as show, e.msg ? 'snd' as stamped, e.msg->'snd'->>'b' as build, extract(epoch from max(e.created_at)) as at
+              select e.show_id as show, e.msg ? 'snd' as stamped,
+                     case when e.msg->'snd'->>'b' ~ '^[0-9a-f]{7,40}$' then e.msg->'snd'->>'b' else 'unknown' end as build, extract(epoch from max(e.created_at)) as at
                 from public.control_events e
                where e.created_at > now() - interval '${PROOF_DAYS} days'
                  and not (e.msg ? 'src') and coalesce(e.msg->>'t', '') <> 'live'
@@ -430,6 +438,62 @@ export function cleanupProof(cleanup, { repo, running, serving }) {
   });
   const problems = [...early, ...read(CHECKS.registry, registryProblems), ...read(CHECKS.health, healthProblems)];
   return problems.length ? problems : attempt(CHECKS.history, () => historyProblems({ repo, takes: cleanup.takes, since }));
+}
+
+/**
+ * The same question for a site path or `/api` route (L11), which goes the moment its pull request
+ * lands, so CI asks it before that. CI holds no key to the database: `row` is the public
+ * `running_versions` row (0199) or `{ error }`, a list of versions with no production behind them.
+ */
+export function pathProof({ path, since: named }, { repo, row, serving, now = Date.now() / 1000 }) {
+  const takes = [{ kind: 'path', name: path, gone: true }];
+  const problems = newCleanupProblems({ since: named, takes }, repo, now);
+  const since = problems.some((p) => p.check === CHECKS.history) ? null : repo.commit(named);
+  if (!since) return problems;
+  return [
+    ...problems,
+    ...attempt(CHECKS.registry, () => {
+      if (row.error) throw new Error(row.error);
+      const web = buildJudge(repo, since);
+      const program = programJudge(repo, takes);
+      const served = serving.error ? `what the site serves now could not be read (${serving.error})` : web(serving.commit) && `the site serves a page ${web(serving.commit)}`;
+      const open = [...row.builds.map(web), ...row.bridges.map((v) => program('bridge', v)), ...row.panels.map((v) => program('panel', v))].filter(Boolean);
+      return [...(open.length ? [`${open.length} version(s) still running: ${open.slice(0, 5).join('; ')}${open.length > 5 ? `; and ${open.length - 5} more` : ''}`] : []), ...(served ? [served] : [])];
+    }),
+    ...attempt(CHECKS.health, () => {
+      if (row.error) throw new Error(row.error);
+      const stale = staleRow(row, now);
+      return [
+        ...(row.complete === true ? [] : ['the record of running pages is not whole']),
+        ...(stale ? [stale] : []),
+      ];
+    }),
+  ];
+}
+
+/** The row is written once a day; two hours of slack for a late job. */
+const ROW_MAX_AGE_S = 26 * 3600;
+
+/** Why the public row is too old to prove anything (0199 rewrites it daily), or null. `now` in seconds. */
+export function staleRow(row, now) {
+  return now - Date.parse(row.as_of) / 1000 <= ROW_MAX_AGE_S ? null : `the list of running versions was written ${row.as_of}, more than ${ROW_MAX_AGE_S / 3600} hours ago`;
+}
+
+/** The public row, read as anyone may: the site's /panel.json names the backend and its public key. */
+export async function readRunningVersions(site = 'https://noacg.studio') {
+  try {
+    const get = async (url, headers = {}) => {
+      const response = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) throw new Error(`${new URL(url).pathname} answered ${response.status}`);
+      return response.json();
+    };
+    const { supabaseUrl, supabaseKey } = await get(`${site}/panel.json`);
+    const [row] = await get(`${supabaseUrl}/rest/v1/running_versions?select=as_of,builds,bridges,panels,complete`, { apikey: supabaseKey });
+    if (![row?.builds, row?.bridges, row?.panels].every(Array.isArray) || Number.isNaN(Date.parse(row.as_of))) throw new Error('unexpected answer shape');
+    return row;
+  } catch (error) {
+    return { error: error?.message || String(error) };
+  }
 }
 
 /** After a cleanup, an older deployment could call what is gone: the oldest commits production may

@@ -72,12 +72,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, '..', 'dist', 'index.js');
 
 /** The verbs the one tool speaks, in the order the loop uses them. */
-const EXPECTED_COMMANDS = ['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'];
+const EXPECTED_COMMANDS = ['types', 'scaffold', 'picture', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'];
 
 /** Every argument the tool promises, and the verbs that read it - what each description must
  *  open with. Only `command` is required at the schema level; each verb checks its own. */
 const EXPECTED_ARGUMENTS = {
-  path: ['validate', 'inspect', 'screenshot', 'save'],
+  path: ['picture', 'validate', 'inspect', 'screenshot', 'save'],
+  file: ['picture'],
   paths: ['save', 'pack'],
   out: ['scaffold', 'pack'],
   type: ['types', 'scaffold'],
@@ -87,6 +88,7 @@ const EXPECTED_ARGUMENTS = {
   values: ['scaffold'],
   palette: ['scaffold'],
   font: ['scaffold'],
+  resolution: ['scaffold'],
   zone: ['scaffold'],
   bench: ['validate', 'save', 'pack'],
   houseContract: ['validate', 'save', 'pack'],
@@ -151,6 +153,7 @@ test('caspar is not a verb: it drives live playout hardware, which is not an aut
 const TERMINAL_ONLY = {
   doctor: 'checks the machine the terminal runs on',
   mcp: 'is the server itself',
+  skill: 'writes into the settings of another program on this computer',
   login: 'stores a key: a person does that once, in a terminal',
   logout: 'removes that key',
   whoami: 'reports that key',
@@ -161,11 +164,12 @@ const TERMINAL_ONLY = {
   coverage: 'writes a folder of frames for a host to collect; an answer cannot carry them',
   record: 'writes hand-in files for a host to collect; save is the door into the library',
   preview: 'serves a page for a person to watch in a browser; an answer cannot carry a playing graphic',
-  // Decided 2026-12-07 (#769 item 6): the schema sits at its ceiling (3,394 of 3,400 characters),
-  // which every MCP session pays whether or not it touches a font, and adding a font is a
-  // once-per-brand step the skill runs in a terminal.
+  // Decided 2026-12-07 (#769 item 6): the schema sits at its ceiling, which every MCP session pays
+  // whether or not it touches a font, and adding a font is a once-per-brand step the skill runs in a
+  // terminal. A server started with --root offers it (mcp-root.test.mjs): its agent may have none.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
   productions: 'reads the logged-in account for an agent with a terminal, as profile does; the schema is at its ceiling',
+  sheet: 'writes a spreadsheet for a person to fill in, once per graphic; the schema is at its ceiling',
   operate: 'needs a person at the open production page to allow it, and remembers what was read between presses; the schema is at its ceiling',
   profile: "reads the logged-in key's account once per session, in the terminal beside whoami; the schema is at its ceiling",
 };
@@ -221,6 +225,17 @@ test('save takes one "path" or several "paths" as one delivery, and refuses a mi
     const unkeyed = await call(client, { command: 'save', paths: ['a', 'b'] });
     assert.equal(unkeyed.isError, true);
     assert.match(unkeyed.content[0].text, /noacg login/);
+  });
+});
+
+test('scaffold checks "resolution" as the terminal does, and an argument the tool does not have is refused by name', async () => {
+  await withServer(async (client) => {
+    const size = await call(client, { command: 'scaffold', type: 'lower-third', out: path.join(os.tmpdir(), 'noacg-never-made'), resolution: 'upright' });
+    assert.equal(size.isError, true);
+    assert.match(size.content[0].text, /--resolution expects WIDTHxHEIGHT, as 1080x1920, got "upright"/);
+    const unknown = await call(client, { command: 'docs', topic: 'contract', aspect: '9:16' });
+    assert.equal(unknown.isError, true);
+    assert.match(unknown.content[0].text, /aspect/);
   });
 });
 

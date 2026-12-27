@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   answerKeys, answerProblems, assertLocal, buildCalls, callProblems, decide, inputArgs, joinProblems, keyPaths, kindProblems,
-  resultColumns, surfaceChanges, topLevelKeys,
+  onlyAdds, openVersions, resultColumns, sharedProblems, surfaceChanges, topLevelKeys,
 } from './surface-legs.mjs';
+import { staleRow } from './cleanup-proof.mjs';
 import { scanSource } from './live-surface.mjs';
 
 const fn = (name, over = {}) => ({ name, identity: 'p_slug text', args: 'p_slug text', result: 'jsonb', acl: ['anon:EXECUTE'], definer: true, config: '', body: "select jsonb_build_object('ok', true)", ...over });
@@ -163,6 +164,33 @@ test('a build\'s use of a function: a call through a helper is counted, a commen
   assert.deepEqual(run(literal, `start(); // ${literal}`), lacks);
 });
 
+test('the versions still open: commits of main and released modules, each once, and a bound', () => {
+  const ids = { aaaaaaa: 'a1', bbbbbbb: 'b1', ccccccc: 'c1', ddddddd: 'd1', eeeeeee: 'e1', 'refs/tags/companion-v0.3.0': 't1', 'refs/tags/companion-v0.4.1': 't2' };
+  const repo = { main: () => 'm', commit: (r) => ids[r] ?? null, isAncestor: (id) => id !== 'd1', newestFirst: (list) => [...list].sort().reverse() };
+  const row = { builds: ['aaaaaaa', 'bbbbbbb', 'ccccccc', 'ddddddd', 'fffffff', 'unknown'], panels: ['0.3.0', '0.4.1', '9.9.9', 'unknown'] };
+  const ask = (over) => openVersions(row, { repo, production: 'ccccccc', newestCompanion: 'companion-v0.4.1', ...over });
+  assert.deepEqual(ask(), {
+    builds: ['b1', 'a1'], companions: ['companion-v0.3.0'],
+    skipped: ['build ddddddd', 'build fffffff', 'build unknown', 'Companion 9.9.9', 'Companion unknown'],
+  });
+  assert.deepEqual(ask({ max: 1 }).builds, ['b1']);
+  assert.ok(ask({ max: 1 }).skipped.includes('1 older builds past the first 1'));
+});
+
+test('a list of running versions older than its daily rewrite is refused', () => {
+  const at = Date.parse('2026-12-25T04:08:00Z') / 1000;
+  const row = { as_of: '2026-12-25T04:08:00Z' };
+  assert.equal(staleRow(row, at + 26 * 3600), null);
+  assert.match(staleRow(row, at + 26 * 3600 + 1), /more than 26 hours ago/);
+});
+
+test('older builds are read only when something they could use changed, and a shared problem is said once', () => {
+  assert.ok(onlyAdds(base, snap([...base.functions, fn('control_new')], base.tables)));
+  assert.ok(!onlyAdds(base, snap([fn('control_send', { body: 'select null' })], base.tables)));
+  assert.ok(!onlyAdds(base, snap(base.functions, [])));
+  assert.deepEqual(sharedProblems([['a', ['x']], ['b', ['x', 'y']], ['c', []]]), ['x (2 still open: a, b)', 'y (1 still open: b)']);
+});
+
 test('answers: a call that fails now, or a key path the client reads that went', () => {
   assert.deepEqual([...keyPaths({ ok: true, rows: [{ id: 1 }] })], ['ok', 'rows', 'rows[].id']);
   const a0 = { panel_hello: { data: { ok: true, feedback_topic: 'pfb-x', extra: 1 } }, panel_seen: { data: { ok: true } } };
@@ -256,7 +284,7 @@ test('ci.yml: the legs job runs on the flag, reads no hosted secret and takes it
 
 test('ci.yml: the gate needs the legs when the plan asked for them, and only a skip when it did not', () => {
   const gate = step('Require every gate');
-  const green = { BUILD_RESULT: 'success', PLAN_RESULT: 'success', E2E_RESULT: 'skipped', RETRY_RESULT: 'skipped', CATALOG_RESULT: 'skipped', FACTORY_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', TOOLKIT_FLAG: 'false', TOOLKIT_RESULT: 'skipped', CAPACITY_RESULT: '', CAPACITY_REASON: '', EVENT: 'pull_request', CONFIGURED_FLAG: 'false', CONFIGURED_RESULT: 'skipped', CONFIGURED_VERDICT: 'skipped' };
+  const green = { BUILD_RESULT: 'success', PLAN_RESULT: 'success', E2E_RESULT: 'skipped', RETRY_RESULT: 'skipped', CATALOG_RESULT: 'skipped', FACTORY_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', TOOLKIT_FLAG: 'false', TOOLKIT_RESULT: 'skipped', CREATOR_FLAG: 'false', CREATOR_RESULT: 'skipped', CAPACITY_RESULT: '', CAPACITY_REASON: '', EVENT: 'pull_request', CONFIGURED_FLAG: 'false', CONFIGURED_RESULT: 'skipped', CONFIGURED_VERDICT: 'skipped' };
   const run = (env) => bash(gate, { ...green, ...env }).code;
   assert.equal(run({ SURFACE_FLAG: 'true', SURFACE_RESULT: 'success' }), 0);
   assert.equal(run({ SURFACE_FLAG: 'false', SURFACE_RESULT: 'skipped' }), 0);

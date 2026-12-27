@@ -1,4 +1,4 @@
-// guards: src/control/fileSource.ts, src/control/xlsxFile.ts, src/model/decodeText.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
+// guards: src/control/fileSource.ts, src/control/xlsxFile.ts, src/control/contentFormats.ts, src/model/decodeText.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
 //
 // A LOCAL FILE AS A SOURCE (issue #2184), run in Node against the real module with fake file
 // handles, a fake clock and lease storage.
@@ -24,6 +24,7 @@ import './lib/tsResolve.mjs';
 const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, FILE_SETTLE_MS, createFileReader, fileAsk, fileChoice, fileFormatOf, fileHandleKey, fileNameOf, fileRead, parseCsvFile, parseXlsx, readCsvFile, readTextFile } = await import('../src/control/fileSource.ts');
 const { cellNames, offeredValues, sheetContent, SHEET_READ_MS } = await import('../src/control/sheetSource.ts');
 const { columnsFor, connectorPlan, jsonOffers, needsRepair, proposeConnector } = await import('../src/control/connectorReview.ts');
+const { dataSheetRows, numberCells, valueFor } = await import('../src/control/contentFormats.ts');
 const { xlsxFile } = await import('../src/control/xlsxFile.ts');
 const { readExternalRegistration, readFileSettings } = await import('../src/control/externalSource.ts');
 const { projectJson } = await import('../src/control/jsonSource.ts');
@@ -114,6 +115,8 @@ async function workbook(sheetRows, { shared = [], styles = null, date1904 = fals
 }
 
 const signal = () => new AbortController().signal;
+/** How long a file that is not there is looked for before the line says so. */
+const FILE_AWAY_MS = 5 * FILE_SETTLE_MS;
 
 // ── Parsing ───────────────────────────────────────────────────────────────────
 
@@ -321,12 +324,235 @@ test('a computer without the file, or a file gone from its folder, says so and k
   await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 1);
   handle.missing = true;
-  await r.clock.advance(SHEET_READ_MS);
+  await r.clock.advance(SHEET_READ_MS + FILE_AWAY_MS);
   assert.match(r.status().error, /can’t find the file/);
   // Choosing it again under the same source keeps every connection.
   assert.equal(fileAsk(r.status().error), 'choose');
   assert.equal(r.writes.length, 1);
   r.reader.stop();
+});
+
+/** Have the next looks at the file fail, as `fails` names them; null is a look that finds it. */
+function failNext(handle, fails) {
+  const real = handle.getFile;
+  handle.getFile = async () => {
+    const name = fails.length > 0 ? fails.shift() : null;
+    if (name) throw Object.assign(new Error('away'), { name });
+    return real();
+  };
+}
+
+test('a save that takes the file away for a moment says nothing, and the new content arrives once (#4595)', async () => {
+  // Away as the page asks whether it can read, at the first look, between two looks and after the bytes.
+  const GONE = 'NotFoundError';
+  for (const looks of [[GONE], [null, GONE], [null, null, GONE], [null, null, null, GONE], [GONE, GONE, GONE, GONE, GONE], [null, 'NotReadableError', GONE], [null, GONE, null, GONE, null, GONE]]) {
+    const handle = fakeHandle('ticker.csv', 'One\n');
+    const leases = new Map();
+    const r = reader(handle, { leases });
+    await r.clock.advance(FILE_SETTLE_MS);
+    handle.save('Two\n');
+    failNext(handle, [...looks]);
+    await r.clock.advance(2 * SHEET_READ_MS);
+    assert.deepEqual(r.writes.map((w) => w.file.f1.lines), ['One', 'Two'], looks.join());
+    assert.deepEqual([...new Set(r.statuses.map((s) => s.state))], ['ok'], looks.join());
+    assert.equal(r.reader.holds(), true);
+    r.reader.stop();
+  }
+});
+
+test('a file that stays away is said to be gone after 2.5 seconds, goes stale as before, and is found again', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\n');
+  const r = reader(handle);
+  await r.clock.advance(FILE_SETTLE_MS);
+  handle.missing = true;
+  await r.clock.advance(SHEET_READ_MS - FILE_SETTLE_MS + FILE_AWAY_MS - 1);
+  assert.equal(r.status().state, 'ok');
+  await r.clock.advance(1);
+  assert.equal(fileAsk(r.status().error), 'choose');
+  assert.equal(r.reader.holds(), false, 'another computer may read it');
+  // Not waited for again: the third miss comes two reads after the first look that missed.
+  await r.clock.advance(2 * SHEET_READ_MS - FILE_AWAY_MS);
+  assert.equal(r.status().stale, true);
+  handle.missing = false;
+  handle.save('Two\n');
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  assert.equal(r.status().state, 'ok');
+  assert.deepEqual(r.writes.map((w) => w.file.f1.lines), ['One', 'Two']);
+  // Found once, so the next save may take its moment again.
+  handle.save('Three\n');
+  failNext(handle, ['NotFoundError', 'NotFoundError']);
+  const said = r.statuses.length;
+  await r.clock.advance(SHEET_READ_MS + 3 * FILE_SETTLE_MS);
+  assert.equal(r.statuses.slice(said).some((s) => s.state === 'failing'), false);
+  assert.equal(r.writes.length, 3);
+  r.reader.stop();
+});
+
+test('a file another program holds is waited for as long, and refusals that waiting cannot help are said at once', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\n');
+  const waits = [];
+  const look = fileRead({ handle: async () => handle, format: 'csv', wait: async (ms) => void waits.push(ms) });
+  assert.equal((await look.read(signal())).ok, true);
+  const away = async (name, count = 99) => {
+    waits.length = 0;
+    const real = handle.getFile;
+    failNext(handle, Array(count).fill(name));
+    const read = await look.read(signal());
+    handle.getFile = real;
+    return [read.ok ? 'ok' : read.error, waits.length];
+  };
+  // Three looks for it, and one for it to settle: it may be a new file.
+  assert.deepEqual(await away('NotReadableError', 3), ['ok', 4]);
+  assert.deepEqual(await away('NotReadableError'), ['can’t read the file just now', 5]);
+  assert.deepEqual(await away('NotReadableError'), ['can’t read the file just now', 0]);
+  assert.equal((await look.read(signal())).ok, true);
+  assert.deepEqual(await away('NotAllowedError'), [FILE_PERMISSION, 0]);
+  handle.size = FILE_MAX_BYTES + 1;
+  assert.deepEqual(await away(null), ['the file is larger than 1 MB', 0]);
+});
+
+test('an empty file that was away must be found empty twice again before it clears', async () => {
+  for (const away of ['a moment', 'reported']) {
+    const handle = fakeHandle('ticker.csv', 'One\n');
+    const r = reader(handle);
+    await r.clock.advance(FILE_SETTLE_MS);
+    handle.save('');
+    await r.clock.advance(SHEET_READ_MS);
+    assert.match(r.status().error, /the file is empty/);
+    if (away === 'reported') {
+      handle.missing = true;
+      await r.clock.advance(SHEET_READ_MS + FILE_AWAY_MS);
+      assert.match(r.status().error, /can’t find the file/);
+      handle.missing = false;
+      await r.clock.advance(SHEET_READ_MS - FILE_AWAY_MS + FILE_SETTLE_MS);
+    } else {
+      failNext(handle, ['NotFoundError']);
+      await r.clock.advance(SHEET_READ_MS + 2 * FILE_SETTLE_MS);
+    }
+    assert.match(r.status().error, /the file is empty/, away);
+    assert.equal(r.writes.length, 1, away);
+    await r.clock.advance(SHEET_READ_MS);
+    assert.equal(r.writes.length, 2, away);
+    r.reader.stop();
+  }
+});
+
+test('a gap at any point of a read ends what was known of the file, though its size and time are the same', async () => {
+  // Each look of the read that would believe the empty file, and its bytes.
+  for (const at of ['look', 'bytes', 'after']) {
+    const handle = fakeHandle('ticker.csv', '');
+    const look = fileRead({ handle: async () => handle, format: 'csv', wait: async () => {} });
+    assert.equal((await look.read(signal())).ok, false);
+    if (at === 'bytes') {
+      const real = handle.getFile;
+      handle.getFile = async () => {
+        const file = await real();
+        handle.getFile = real;
+        return { ...file, arrayBuffer: async () => Promise.reject(Object.assign(new Error('away'), { name: 'NotFoundError' })) };
+      };
+    } else {
+      // A new stamp means a second look, and one after the bytes.
+      failNext(handle, at === 'look' ? ['NotFoundError'] : [null, null, 'NotFoundError']);
+    }
+    if (at === 'after') handle.lastModified += 1000;
+    assert.equal((await look.read(signal())).ok, false, at);
+    assert.equal((await look.read(signal())).ok, true, at);
+  }
+  // Another content under the same size and time, as on a drive that keeps coarse times.
+  for (const at of [[null, null, 'NotFoundError'], ['NotFoundError']]) {
+    const file = fakeHandle('ticker.csv', '0-0\n');
+    const reads = fileRead({ handle: async () => file, format: 'csv', wait: async () => {} });
+    if (at.length === 1) await reads.read(signal());
+    const real = file.getFile;
+    file.getFile = async () => {
+      const name = at.shift();
+      if (!name) return real();
+      file.body = '1-0\n';
+      throw Object.assign(new Error('away'), { name });
+    };
+    assert.deepEqual((await reads.read(signal())).rows, [['1-0']]);
+  }
+  // Away between the two looks: the new file has not settled yet.
+  const swapped = fakeHandle('ticker.csv', '0-0\n');
+  let settling = 0;
+  const swap = fileRead({ handle: async () => swapped, format: 'csv', wait: async () => void (settling += 1) });
+  failNext(swapped, [null, 'NotFoundError']);
+  assert.equal((await swap.read(signal())).ok, true);
+  assert.equal(settling, 3, 'one before the look that missed, one before it is found, one to settle');
+  // Then written a row at a time: it is not taken half way, however small it starts beside the old one.
+  for (const fails of [[null, 'NotFoundError'], [null, null, 'NotFoundError']]) {
+    const slow = fakeHandle('ticker.csv', 'an old file that was longer\n');
+    const rows = ['A\n', 'B\n', 'C\n', 'D\n', 'E\n'];
+    let gone = false;
+    const written = fileRead({ handle: async () => slow, format: 'csv', wait: async () => {
+      if (gone && rows.length > 0) slow.save((slow.body.startsWith('an old') ? '' : slow.body) + rows.shift());
+    } });
+    const real = slow.getFile;
+    slow.getFile = async () => {
+      const name = fails.shift();
+      if (!name) return real();
+      gone = true;
+      throw Object.assign(new Error('away'), { name });
+    };
+    assert.deepEqual((await written.read(signal())).rows, [['A'], ['B'], ['C'], ['D'], ['E']]);
+  }
+  // Known from the read before, its bytes refused once, then away: what comes back is not known.
+  const busy = fakeHandle('ticker.csv', 'One\n');
+  let looks = 0;
+  const known = fileRead({ handle: async () => busy, format: 'csv', wait: async () => void (looks += 1) });
+  const open = busy.getFile;
+  let refuse = 99;
+  busy.getFile = async () => {
+    const file = await open();
+    return refuse-- > 0 ? { ...file, arrayBuffer: async () => Promise.reject(new Error('changed')) } : file;
+  };
+  assert.equal((await known.read(signal())).ok, false);
+  refuse = 1;
+  failNext(busy, [null, null, 'NotFoundError']);
+  looks = 0;
+  assert.equal((await known.read(signal())).ok, true);
+  assert.equal(looks, 3);
+  // Gone while it settles, and back as it was: it settles again before it is used.
+  const handle = fakeHandle('ticker.csv', 'One\n');
+  let waits = 0;
+  const look = fileRead({ handle: async () => handle, format: 'csv', wait: async () => void (waits += 1) });
+  failNext(handle, [null, ...Array(6).fill('NotFoundError')]);
+  assert.match((await look.read(signal())).error, /can’t find the file/);
+  waits = 0;
+  assert.equal((await look.read(signal())).ok, true);
+  assert.equal(waits, 1);
+  // Seen half written, then away as the page asks whether it can read.
+  handle.save('Tw');
+  const real = handle.getFile;
+  handle.getFile = async () => ({ ...(await real()), arrayBuffer: async () => Promise.reject(new Error('changed')) });
+  assert.equal((await look.read(signal())).ok, false);
+  handle.getFile = real;
+  failNext(handle, ['NotFoundError']);
+  assert.equal(await look.canRead(signal()), null);
+  waits = 0;
+  assert.equal((await look.read(signal())).ok, true);
+  assert.equal(waits, 1);
+});
+
+test('a slow folder without the file says it is gone, not that it opens slowly, and a stop ends the wait', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\n');
+  const r = reader(handle);
+  await r.clock.advance(FILE_SETTLE_MS);
+  handle.getFile = () => new Promise((_, reject) => void r.clock.setTimer(() => reject(Object.assign(new Error('gone'), { name: 'NotFoundError' })), 3000));
+  await r.clock.advance(SHEET_READ_MS + 10_000);
+  assert.match(r.status().error, /can’t find the file/);
+  r.reader.stop();
+
+  const other = fakeHandle('ticker.csv', 'One\n');
+  const s = reader(other);
+  await s.clock.advance(FILE_SETTLE_MS);
+  other.missing = true;
+  await s.clock.advance(SHEET_READ_MS);
+  s.reader.stop();
+  const said = s.statuses.length;
+  await s.clock.advance(4 * SHEET_READ_MS);
+  assert.equal(s.statuses.length, said);
+  assert.equal(s.writes.length, 1);
 });
 
 test('a page that cannot read the file never holds the lease, so the page that can reads it', async () => {
@@ -1053,6 +1279,13 @@ test('through the Bridge a file is followed, held while the Bridge is stopped, a
   assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: 'Järvi\nLahti' } } });
   assert.equal(bridge.sent, 2);
 
+  // A save in Excel, met half way.
+  const { ask } = bridge;
+  let missed = 0;
+  const away = bridgeFileHandle(ref, 'ticker.csv', async (...a) => (missed++ < 2 ? { body: { problem: { code: 'missing', detail: 'a reason' } } } : ask(...a)));
+  const once = await fileRead({ handle: async () => away, format: 'csv', wait: async () => {} }).read(signal());
+  assert.equal(once.ok, true);
+
   bridge.running = false;
   bridge.save('Oulu\n');
   await r.clock.advance(4 * SHEET_READ_MS);
@@ -1107,8 +1340,34 @@ test('a starter workbook is read back exactly as it was written, and stays text 
   assert.equal((sheet.match(/<col /g) ?? []).length, 27);
   assert.equal((sheet.match(/ style="1"/g) ?? []).length, 27);
   assert.match(await zip.file('xl/styles.xml').async('string'), /<xf numFmtId="49"/);
+  // Its numbers are text on purpose, so Excel is told not to mark them, typed ones included.
+  assert.match(sheet, /<\/sheetData><ignoredErrors><ignoredError sqref="A1:AA1048576" twoDigitTextYear="1" numberStoredAsText="1"\/><\/ignoredErrors><\/worksheet>$/);
 
   // A control character would make the file unreadable; an empty graphic still gives a file.
   assert.deepEqual((await parseXlsx(await xlsxFile([['a\u0007b']]))).rows, [['ab']]);
   assert.deepEqual((await parseXlsx(await xlsxFile([]))).rows, []);
+});
+
+test('the cells of number fields are numbers in Excel, and everything reads back as it was written', async () => {
+  const kinds = { name: 'text', score: 'number' };
+  const written = { 'P 1': ['Serral', '3'], 'P 2': ['007', ''], 'P 3': ['2-1', '2.5'], 'P 4': ['4', '-1'], 'P 5': ['x', '007'], 'P 6': ['x', '10+'], 'P 7': ['x', '2-1'], 'P 8': ['x', '2,5'], 'P 9': ['x', '1234567890123456'] };
+  const fields = Object.keys(written).flatMap((p) => ['name', 'score'].map((what) => ({ key: `${p} ${what}`, label: `${p}: ${what}`, kind: kinds[what], defaultValue: '' })));
+  const values = Object.fromEntries(Object.entries(written).flatMap(([p, [name, score]]) => [[`${p} name`, name], [`${p} score`, score]]));
+  const rows = dataSheetRows(fields, values);
+  assert.deepEqual(rows[0], ['NoaCG table', 'Name', 'Score']);
+  const bytes = await xlsxFile(rows, numberCells(fields));
+  assert.deepEqual((await parseXlsx(bytes)).rows, rows);
+  const zip = await JSZip.loadAsync(bytes);
+  const sheet = await zip.file('xl/worksheets/sheet1.xml').async('string');
+  // Excel marks a number that is typed into a text cell, whatever the file says of the marks. An empty
+  // score has to be a number cell too, since that is where one is typed.
+  assert.deepEqual([...sheet.matchAll(/<c r="(\w+)" s="2"(?:\/>|><v>([^<]*)<\/v>)/g)].map(([, name, v]) => [name, v]), [['C2', '3'], ['C3', undefined], ['C5', '-1']]);
+  assert.match(await zip.file('xl/styles.xml').async('string'), /<cellXfs count="3">.*<xf numFmtId="0"[^>]*><alignment horizontal="left"\/><\/xf><\/cellXfs>/);
+  // Without a table of its own, the values stand in the data template.
+  const plain = [{ key: 'f0', label: 'Name', kind: 'text', defaultValue: '' }, { key: 'f1', label: 'Points', kind: 'number', defaultValue: 0 }];
+  assert.deepEqual([...numberCells(plain)], ['2:2']);
+  // A field with decimals stays text: a Finnish Excel makes a typed "2.1" a date.
+  assert.deepEqual([...numberCells([{ ...plain[1], defaultValue: '2.5' }, { ...plain[1], step: 0.1 }])], []);
+  // What Excel makes a date in such a cell never reaches the graphic.
+  assert.equal(valueFor(plain[1], '2026-02-01'), null);
 });

@@ -11,6 +11,7 @@
 // focus
 
 import { test, expect } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 import { quietRpcBody } from './_quietLog';
@@ -42,10 +43,7 @@ test('a browser production ignores a paired Bridge and old outputs, while Caspar
   // READY memory is enabled only for a configured production. Stand in the backend on the
   // network like output-ready.spec.ts; no remote project or authenticated data is involved.
   const backend = 'https://health.supabase.test';
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: `
-    export function loadBackendConfig() { return { url: '${backend}', anonKey: 'anon-test-key' }; }
-    export function isBackendConfigured(cfg = loadBackendConfig()) { return Boolean(cfg.url && cfg.anonKey); }
-  ` }));
+  await standInBackendConfig(page, backend);
   let publishedFixture: unknown = null;
   await page.route(`${backend}/**`, (route) => route.fulfill({
     status: route.request().method() === 'OPTIONS' ? 204 : 200,

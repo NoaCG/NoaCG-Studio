@@ -390,10 +390,11 @@ The page:
   paints transparent while the frame stays visible to the compositor, so the replay runs at full
   frame rate and is over before air returns.
 - **When to come back is asked, not guessed.** Each document answers `motion` on its ordinary
-  state reply — the summed playhead of its animations — and the renderer waits for two asks in a
+  state reply — the summed playhead of its animations that have an end (endless motion, such as
+  a drifting background, is how a graphic looks at rest) — and the renderer waits for two asks in a
   row that come back ANSWERED with the same number (a document mid-replay answers nothing at
   all, and silence is not stillness). A floor of 1.2 s covers the fonts wait every entrance goes
-  through, and a 6 s ceiling covers a graphic that never stops moving (a ticker, a clock), which
+  through, and a 6 s ceiling covers a very long move with an end (a credits roll), which
   is the one case where a replay can still be seen finishing. `e2e/output-first-paint.spec.ts`
   pins all of it against the real shell.
 - **A MATCH CLOCK is the one value a snapshot cannot rebuild, so it carries its own origin.**
@@ -448,6 +449,18 @@ The page:
   moves the stamp with it, and one to armed holds both clocks; after an Out both clocks are marked
   off air and come back up on what the cue sends.
   `e2e/output-debate-clock.spec.ts` walks that on a real `/output`.
+- **EVERY OTHER CLOCK OF A GRAPHIC DECLARES ITS EVENTS (#769).** The match clock is found by its class
+  and answers to fixed names, so a graphic has one. A further clock (a shot clock, a penalty) names the
+  events that move it on its element: `data-start-on`, `data-stop-on` and `data-reset-on`, each a list,
+  beside its field id, `data-count` and `data-start`. The wire then treats it as a native clock with
+  those verbs (`declaredClocksFromHtml`, `declaredClocksEffect`), on the output, both PROGRAM monitors
+  and the exported pages. One event may move several clocks; one in both the start and the reset list
+  starts the clock over. A Stop or Start the match clock has sent along with a row moves the declared
+  clocks that name it, as the graphic hears it too. A match clock that counts down to 0:00 by itself
+  writes no row, so the clocks that name `clockStop` are held where they stood at that instant by the
+  first event or Update after it (`stoppedAtZero`, #4535; an Update whose row has no time waits until
+  10 seconds past the zero), and Start pressed at 0:00 starts none of
+  them. No catalog design declares one; Home Ice's penalties do (`packs/home-ice`).
 - **THE STAGE IS SENT WHAT THE RENDERER HOLDS FOR A CLOCK FIELD, not what the row carried.** A cue
   stores a plain time forever, so every Take and ✎ Update re-sends it. The template's own resend
   guard can only compare against the value it last RECEIVED, so once a clock has moved away from
@@ -465,7 +478,9 @@ The page:
   srcless field image after its reset, and the renderer restates the data AFTER the snap — which
   is what repairs graphics whose code was published before the interpreter learned the rule.
   `e2e/snap-recovery.spec.ts` is the gate: it drives every image-bearing design through recovery
-  and fails if a snap changes what the fields decided to show. One thing the reset keeps is the
+  and fails if a snap changes what the fields decided to show. The reset keeps what the design
+  placed inline before its first cue, a `style="left:..."` in its markup included
+  (`noacgPutInlineBack`, #4457); a style written later is still cleared. It also keeps the
   `transform` attribute an SVG element is drawn with: GSAP moves such an element through that
   attribute and clearing it takes the attribute too, so the reset notes it while GSAP is not
   holding it and puts it back (`noacgClear`; `scripts/double-stop.test.mjs` is the gate).
@@ -490,6 +505,12 @@ The page:
   for good after a deploy, so after three failures in a row the page reloads itself, but only
   when its own URL answers: a reload during an outage would put the browser's error page on air
   (`e2e/output-boot-resilience.spec.ts`).
+- A page opened while one of its own scripts is refused or lost runs none of its code, so nothing
+  above can help it. A small script in `output.html` notices that `main.ts` never started: 3 s after
+  loading ends, then at growing intervals up to 30 s, it asks for the page and for the scripts the
+  page names now, and reloads once every one of them answers and the page is ours, not a sign-in
+  page that answers 200 (#4503). A page that is itself refused
+  or unreachable when it is opened runs nothing of ours: only the playout program can load it again.
 - A studio page (`/app`) left open across a deploy asks for the old deploy's code
   files when it opens something new, and they answer 404. It reloads itself
   (`src/app/deploySkew.ts`, issue #758), but only with nothing on air or on its way from that page
@@ -648,7 +669,9 @@ Mobile: a phone opens the same production page, in its phone layout (`docs/PLAYO
 (`PlayoutStatusControl.tsx`, `data-testid="production-status"`, `data-started`;
 `docs/work-specs/playout-workflow-simplification`). Before the first publish it is grey and
 reads "Not published" (or "CasparCG ready" when the CasparCG switch is on and the Bridge
-answers), with **Publish** beside it. A publication is not taken down from the page: its links
+answers), with **Publish** beside it. The record's own slugs say so, and they reach the account's
+other devices with the save after the publish; a page that opens a record without them asks the
+server once and takes up the publication it finds (`home/useHeldPublication.ts`). A publication is not taken down from the page: its links
 stay valid, and there is no Go offline. Once published, the colour and short text come from
 `describePlayoutStatus` (`src/control/playoutStatus.ts`), always with words: grey "Not connected"
 while no renderer reports (never an alarm before one has), green "Connected" once a graphics
@@ -923,7 +946,7 @@ busiest minute of 24 December was 5 a second.
 
 | surface | Realtime connections | requests |
 |---|---|---|
-| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192) |
+| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192), 18.5 in a production that does not use the audience (`src/components/home/useAudienceInbox.ts`) |
 | `/output` | 1 | 5 a minute, and 1 per Take or Out |
 | phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 3 a minute while nothing is asked, 12 while a question is live and for 5 minutes after (`JOIN_POLL`, `src/audience/joinSurface.ts`), paused while hidden |
 
@@ -931,7 +954,7 @@ What that carries, a press every 10 s in each show:
 
 | each show has | requests/s per show | held on the local copy | plan for production |
 |---|---|---|---|
-| 2 operator pages, 1 output, no phones | 1.0 | 600 shows | about 300 shows |
+| 2 operator pages, 1 output, no phones | 0.9 | 800 shows | about 400 shows |
 | the same and 30 phones, nothing asked | 2.5 | 300 shows | about 150 shows, 4,500 phones |
 | the same and 30 phones, a question live | 7.0 | 100 shows | about 50 shows, 1,500 phones |
 | 5 operator pages, 2 outputs, 20 phones, a question live | 6.3 | 100 shows | about 50 shows |
@@ -1017,7 +1040,13 @@ publication live, with a working output URL and control page. Five of the ninete
 changes close it:
 
 - **The studio unpublishes on delete** (`ProductionsSection.tsx`): a published production's delete
-  confirm reads "Delete and unpublish?", and it sends the unpublish before the tombstone.
+  confirm reads "Delete and unpublish?", and the publication goes before the tombstone. The delete is
+  refused only while an output is open: one that reported in the last 7.5 minutes, by the server's
+  clock, read at the press (`unpublishForDelete`, #4405). Nobody unpublishes first, and a graphic
+  left on with no output open does not hold it, unlike "Stop publishing" below. Deleting a team takes
+  its productions with it, so it is refused while an output of any of them is open; their publications are left to the sweep. In a
+  browser that is offline, or signed out, a personal production goes with nothing asked, and its
+  publication is left to the sweep too.
 - **A nightly sweep** (migration `0061`, pg_cron `noacg-unpublish-deleted-productions`, 03:41
   UTC) catches the deletes that request missed - made offline, on another device, or in a tab that
   closed. It removes a publication only when its owner's own document for that production is a
@@ -1041,12 +1070,28 @@ so the productions list now helps without taking anything down by itself:
   slug back, so a synced record cannot tell a stop on one device from a republish on another.
 - **The quiet mark.** Unused for 30 days, that line turns amber ("Not used for 45 days"). No
   reminder, no prompt.
-- **Stop publishing**, in the card's menu wherever Delete is offered: one press removes the
-  publication and keeps the addresses, so the next publish gets the same four links. It is refused
-  while the output reported in the last day ("Its output reported in the last day, so it may
-  still be on air."). The heartbeat is read fresh at the press; an output that reports in the one
-  round trip between that read and the delete loses its publication, accepted because the press
-  is the owner's own decision. In a team, only its owner may stop it (0054).
+- **Stop publishing**, in the card's menu wherever Delete is offered, removes the publication and
+  keeps the addresses, so the next publish gets the same four links. In a team, only its owner may
+  (0054). Everything it judges is read from the server at the press (#4387):
+
+  | The server says | The press |
+  | --- | --- |
+  | No output has reported for a day, and nothing is on air | Stops at once |
+  | An output reported in the last 7.5 minutes | Refused: possible once every output has been closed for 8 minutes |
+  | The last report is minutes to a day old, and a graphic is on air | Refused: possible once every graphic is off, or a day after the last report |
+  | The last report is minutes to a day old, and the server gives no time | Refused: minutes are never judged by the browser's clock |
+  | Anything else: nothing on air, no way to tell, no report since the publish, or a graphic still on after a day | Asks, with "Stop anyway" |
+
+  "On air" is any layer with a cue in `live_cue` or any head with `on`, both from
+  `control_show_resolve`. It cannot be told when that read fails, or when an output's report (`live`)
+  names a graphic the heads say nothing about: a republish starts the heads empty while an output can
+  keep its picture. What plays on a CasparCG, vMix, OBS or OGraf server is not on that record, and
+  stopping sends it nothing. The server's time is `at` from `control_cue_arms_for`. The question names
+  the last report and says that an output that lost its connection can still show a graphic: it does
+  not report, and nothing here can know. "Stop anyway" reads everything again, and puts the new
+  question if the answer now reads differently. The delete names the heartbeat it was decided on, so an output that reports in
+  between keeps its publication. 7.5 minutes and not 5, because an output with no command for a day
+  reports only every 5 minutes (`src/output/checkin.ts`).
   (`src/control/publishedUse.ts` holds the rules, `src/control/publishedTidy.ts` the reads.)
 
 **When to revisit.** If `control_shows` passes about 1 GB or 2,000 rows, consider an automatic

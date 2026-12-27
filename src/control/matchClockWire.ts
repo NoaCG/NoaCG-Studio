@@ -66,6 +66,16 @@ export interface ClockSpec {
   /** The other events that take it back to its start, read off the same code: a "Next period" that
    *  resets the clock (#4346). Absent: none. */
   resets?: string[];
+  /** A DECLARED clock's own events (`declaredClocksFromHtml`). Absent: the clock's verbs are its own. */
+  on?: DeclaredEvents;
+}
+
+/** The events that move a declared clock, by what each does. One in both `start` and `reset` takes
+ *  the clock back to its start and runs it from there: a new shot clock. */
+export interface DeclaredEvents {
+  start: string[];
+  stop: string[];
+  reset: string[];
 }
 
 /** What the match clock's three verbs are called on one graphic. */
@@ -107,7 +117,7 @@ export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
   }
   // One with no field id is not on the wire: a readout, or the box a clock sits in (#4115).
   const el = [...doc.body.querySelectorAll<HTMLElement>('[class][id]')].find((node) =>
-    node.id !== '' && [...node.classList].some((c) => c.endsWith('-clock')),
+    node.id !== '' && [...node.classList].some((c) => c.endsWith('-clock')) && !node.matches(DECLARED_CLOCK),
   );
   if (!el) return null;
   const dataStart = el.getAttribute('data-start');
@@ -124,6 +134,37 @@ export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
   // never does, so theirs is exactly the spec it was.
   if (clockOriginOf(dataStart) !== null) return { ...spec, events: IMPORTED_CLOCK_EVENTS, fixedInstant: true };
   return withHolds({ ...spec, events: IMPORTED_CLOCK_EVENTS, startsOnTake: countsDown }, js);
+}
+
+const DECLARED_CLOCK = '[data-start-on], [data-stop-on], [data-reset-on]';
+
+/**
+ * EVERY OTHER CLOCK OF A GRAPHIC (#769). The clock above is found by its class and answers to fixed
+ * names, so there is one. A graphic with several, a match clock beside a shot clock or two penalties,
+ * DECLARES the rest on their elements, as a debate board declares its pair: the events that start,
+ * stop and reset each (`data-start-on="shotStart clockStart"`), beside the field id, `data-count` and
+ * `data-start` every clock has. Each is then a native clock that listens to other names. An element
+ * that declares nothing is what it always was.
+ */
+export function declaredClocksFromHtml(html: string): ClockSpec[] {
+  if (!html || !/data-(start|stop|reset)-on/.test(html)) return [];
+  let doc: Document;
+  try {
+    doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  } catch {
+    return [];
+  }
+  return [...doc.body.querySelectorAll<HTMLElement>(DECLARED_CLOCK)].filter((el) => el.id !== '').map((el) => {
+    const names = (verb: string) => (el.getAttribute(`data-${verb}-on`) ?? '').split(/\s+/).filter(Boolean);
+    const dataStart = el.getAttribute('data-start');
+    return {
+      field: el.id,
+      countsDown: el.getAttribute('data-count') === 'down',
+      seed: dataStart || (el.textContent ?? '').trim(),
+      resetTo: dataStart || '0',
+      on: { start: names('start'), stop: names('stop'), reset: names('reset') },
+    };
+  });
 }
 
 function withHolds(spec: ClockSpec, js: string): ClockSpec {
@@ -446,31 +487,171 @@ export function clockRowEffect(
   held: string | undefined,
   now: number,
 ): ClockEffect | null {
-  return slottedRowEffect(row, clock, held ?? clock.seed, rowInstant(row.created_at, now));
+  const from = held ?? clock.seed;
+  const at = rowInstant(row.created_at, now);
+  return clock.on ? declaredRowEffect(row, clock, clock.on, from, at) : slottedRowEffect(row, clock, from, at);
+}
+
+/** A declared clock: the native clock's decision, with its own events read as the native verbs. It
+ *  sends no press, since a verb here may be another clock's too: its value alone says what it does. */
+function declaredRowEffect(
+  row: Pick<ControlEventRow, 'msg' | 'created_at'>,
+  clock: ClockSpec,
+  on: DeclaredEvents,
+  from: string,
+  at: number,
+): ClockEffect | null {
+  const verb = (event: string, value: string) => slottedRowEffect({ msg: { t: 'event', event } }, clock, value, at);
+  const { msg } = row;
+  if (msg.t !== 'event') {
+    const effect = slottedRowEffect(row, clock, from, at);
+    return effect && { value: effect.value, when: effect.when };
+  }
+  const starts = on.start.includes(msg.event);
+  if (on.reset.includes(msg.event)) {
+    const reset = verb(NATIVE_CLOCK_EVENTS.reset, from);
+    return reset && starts ? verb(NATIVE_CLOCK_EVENTS.start, reset.value) : reset;
+  }
+  if (starts) return verb(NATIVE_CLOCK_EVENTS.start, from);
+  return on.stop.includes(msg.event) ? verb(NATIVE_CLOCK_EVENTS.stop, from) : null;
 }
 
 /**
- * A CLOCK'S WIRE VALUE AFTER A RUN OF LOG ROWS, from `held`, as a renderer applies them
- * (src/output/main.ts `applyCommand`): an Update folded in by `clockValueAfterUpdate`, an event's
- * payload merged as it came, then each row's own clock effect. The program monitor rebuilds an
- * off-air clock from its renderer's report and the rows after it this way (#1906): a report can
- * be older than an Out and an off-air edit, so the report alone is not what air holds.
+ * The press a match clock's effect has sent with the row, on a graphic with declared clocks. A typed
+ * time's own Start or Stop (#4175) only settles that clock's buttons, so one that would also move a
+ * declared clock, a shot clock held on its own say, is not sent: the value alone sets the time.
  */
-export function clockAfterRows(
-  clock: ClockSpec,
-  held: string | undefined,
-  rows: readonly Pick<ControlEventRow, 'msg' | 'created_at'>[],
+export function pressBeside(msg: ControlEventRow['msg'], effect: ClockEffect | null, declared: readonly ClockSpec[] | undefined): string | undefined {
+  const press = effect?.press;
+  if (press === undefined || msg.t !== 'update') return press;
+  const moves = declared?.some(({ on }) => on && [...on.start, ...on.stop, ...on.reset].includes(press));
+  return moves ? undefined : press;
+}
+
+/**
+ * THE MATCH CLOCK ENDS BY ITSELF (#4535). A countdown that reaches 0:00 stops with no row in the log,
+ * and a declared clock that stops with it (a penalty, naming `clockStop`) stopped then too. The wire
+ * counted such a clock through the break, and the next press put that time on air. So the instant of
+ * the zero is read off the match clock's own value, the same on every output, and the first event or
+ * Update from then on holds each such clock where it stood at the zero, before it does anything else.
+ * An imported clock's zero moves no other clock, and a match clock started at 0:00 has none.
+ */
+const stopsWith = (match: ClockSpec | null | undefined, clock: ClockSpec): match is ClockSpec =>
+  !!match && !match.events && match.countsDown && !!clock.on?.stop.includes(NATIVE_CLOCK_EVENTS.stop);
+
+/** When a running countdown reaches 0:00, or null for one that is held or stands there already. */
+function zeroOf(held: string | undefined): number | null {
+  const origin = clockOriginOf(held);
+  const seconds = clockSeconds(held);
+  return origin === null || seconds === 0 ? null : origin + seconds * 1000;
+}
+
+/** Does this message type a new time for the clock, rather than resend what it was last sent? */
+const typesTime = (msg: ControlEventRow['msg'], clock: ClockSpec, held: string | undefined): boolean => {
+  const incoming = msg.t === 'update' ? msg.data?.[clock.field] : undefined;
+  return incoming !== undefined && clockValueAfterUpdate(held, incoming) !== held;
+};
+
+/**
+ * The declared clocks the match clock's zero stopped, as the values to write BEFORE a row is merged or
+ * applied, or null. `held` is every clock's value before the row.
+ *
+ * An Update on the fast road has no server time, so near the zero two outputs could judge it apart. It
+ * then waits until it is clearly past, and an event (always stamped by its row on an output) settles it
+ * sooner. A typed time cannot wait: a new match time takes the zero away, and a declared clock's own
+ * would run on through the break (its sender takes the slow road there, `needsServerInstantAtZero`).
+ */
+export function stoppedAtZero(
+  row: Pick<ControlEventRow, 'msg' | 'created_at'>,
+  match: ClockSpec | null | undefined,
+  declared: readonly ClockSpec[],
+  held: Record<string, string | undefined> | undefined,
   now: number,
-): string | undefined {
-  let value = held;
-  for (const row of rows) {
-    const msg = row.msg;
-    if (msg.t === 'update' && msg.data?.[clock.field] !== undefined) value = clockValueAfterUpdate(value, msg.data[clock.field]);
-    else if (msg.t === 'event' && msg.payload?.[clock.field] !== undefined) value = msg.payload[clock.field];
-    const effect = clockRowEffect(row, clock, value, now);
-    if (effect) value = effect.value;
+): Record<string, string> | null {
+  const { msg } = row;
+  if (!match || (msg.t !== 'event' && msg.t !== 'update')) return null;
+  const linked = declared.filter((clock) => stopsWith(match, clock));
+  const zero = linked.length > 0 ? zeroOf(held?.[match.field]) : null;
+  const at = rowInstant(row.created_at, now);
+  if (zero === null || at < zero) return null;
+  if (msg.t === 'update' && !row.created_at && at - zero < NEAR_ZERO_MS &&
+    ![match, ...linked].some((clock) => typesTime(msg, clock, held?.[clock.field]))) return null;
+  const stopped: Record<string, string> = {};
+  for (const clock of linked) {
+    const value = held?.[clock.field];
+    const origin = clockOriginOf(value);
+    if (origin !== null && origin < zero) stopped[clock.field] = heldNow(clock, value!, zero);
   }
-  return value;
+  return Object.keys(stopped).length > 0 ? stopped : null;
+}
+
+/** A native or declared clock's value as a Stop at `at` leaves it. */
+const heldNow = (clock: ClockSpec, value: string, at: number): string =>
+  slottedRowEffect({ msg: { t: 'event', event: NATIVE_CLOCK_EVENTS.stop } }, clock, value, at)!.value;
+
+/** A time typed for a clock that stops with the match clock, near its zero: whether it runs or waits
+ *  depends on the row's instant, so it takes the slow road as the match clock's own does (#4175). */
+export function needsServerInstantAtZero(
+  match: ClockSpec | undefined,
+  clock: ClockSpec,
+  msg: ControlEventRow['msg'],
+  matchHeld: string | undefined,
+  held: string | undefined,
+  now = Date.now(),
+): boolean {
+  if (!stopsWith(match, clock) || !typesTime(msg, clock, held)) return false;
+  const zero = zeroOf(matchHeld);
+  return zero !== null && Math.abs(now - zero) <= NEAR_ZERO_MS;
+}
+
+/**
+ * What one row does to a graphic's declared clocks, or null: the values to write before the row and
+ * after it. `press` is what the graphic's other clock had sent with the row (`pressBeside`), an
+ * event the graphic hears like any other, so a declared clock that listens to it moves too.
+ *
+ * `match` is the graphic's match clock, its value in `held` as it stood before the row. While it reads
+ * 0:00 its Start starts nothing, so it starts no clock that stops with it: that clock's value goes
+ * after the press, for a graphic that started it all the same. And a start after the zero is stamped
+ * no earlier than the zero, or the part of a second it was held in would read as one from before it.
+ */
+export function declaredClocksEffect(
+  row: Pick<ControlEventRow, 'msg' | 'created_at'>,
+  clocks: readonly ClockSpec[],
+  held: Record<string, string> | undefined,
+  now: number,
+  press?: string,
+  match?: ClockSpec | null,
+): { before: Record<string, string>; after: Record<string, string> } | null {
+  const before: Record<string, string> = {};
+  const after: Record<string, string> = {};
+  const at = rowInstant(row.created_at, now);
+  const matchHeld = match ? held?.[match.field] ?? match.seed : undefined;
+  const zero = zeroOf(matchHeld);
+  for (const clock of clocks) {
+    const linked = stopsWith(match, clock);
+    if (linked && startsWith(row.msg, clock) && clockSeconds(clockValueAt(matchHeld, true, at)) === 0) {
+      const value = held?.[clock.field] ?? clock.seed;
+      if (clockOriginOf(value) === null) after[clock.field] = heldNow(clock, value, at);
+      continue;
+    }
+    const own = clockRowEffect(row, clock, held?.[clock.field], now);
+    if (linked && own && zero !== null && at >= zero) own.value = notBefore(own.value, zero);
+    const pressed = press === undefined ? null : clockRowEffect({ msg: { t: 'event', event: press }, created_at: row.created_at }, clock, own?.value ?? held?.[clock.field], now);
+    if (own) (own.when === 'before' ? before : after)[clock.field] = own.value;
+    if (pressed) after[clock.field] = pressed.value;
+  }
+  return Object.keys(before).length + Object.keys(after).length > 0 ? { before, after } : null;
+}
+
+/** Is this the match clock's Start, which the declared clock starts with? */
+const startsWith = (msg: ControlEventRow['msg'], clock: ClockSpec): boolean =>
+  msg.t === 'event' && msg.event === NATIVE_CLOCK_EVENTS.start && !!clock.on?.start.includes(msg.event);
+
+/** A running value whose origin is no earlier than `zero`. */
+function notBefore(value: string, zero: number): string {
+  const read = durationOf(value);
+  const origin = clockOriginOf(value);
+  return read && origin !== null && origin < zero ? durationValue(read.time, zero, read.length, read.sent) : value;
 }
 
 /**
@@ -710,17 +891,33 @@ function speakingValue(from: string, time: string, origin: number | null): strin
   return origin === null ? time : `${time}@${origin}`;
 }
 
-/** A graphic's fields that hold a running clock: its match clock and both speaking clocks. */
-export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: SpeakingClockPair | null | undefined): string[] {
-  return [clock?.field, pair?.fieldA, pair?.fieldB].filter((field): field is string => !!field);
+/** A graphic's fields that hold a running clock: its match clock, both speaking clocks and every
+ *  declared one. */
+export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: SpeakingClockPair | null | undefined, declared: readonly ClockSpec[] = []): string[] {
+  return [clock?.field, pair?.fieldA, pair?.fieldB, ...declared.map((c) => c.field)].filter((field): field is string => !!field);
 }
+
+/** The field a graphic's countdown takes its length from, or null. Emptied, it would set a count that
+ *  is on air. */
+export const countdownField = (js: string): string | null => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
+
+/** The field of a countdown's start time or deadline, or null. Empty is a value there: the length counts. */
+export const countdownTargetField = (js: string): string | null => /function clockFieldSignature\(\) \{\s*return clockFieldText\('\w+'\) \+ '\|' \+ clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
+
+/** Whether what stands in a box that sets a clock is no time and no number at all: empty, or a lone
+ *  "-" or ":" on the way to one. Every control page keeps the old value under such a box. */
+export const noClockValue = (typed: string): boolean => !/\d/.test(typed);
+
+/** The field a clock of another city takes its UTC offset from, or null. Emptied, the clock would show
+ *  UTC under that city's name. */
+export const zoneField = (js: string): string | null => (js.includes('function paintZoneClock()') ? (/var src = document\.getElementById\('(\w+)'\)/.exec(js.slice(js.indexOf('function paintZoneClock()')))?.[1] ?? null) : null);
 
 /** A renderer's report as the cue holds it: a clock's report is its wire value (its origin, length
  *  and what the cue last sent), the cue the plain time it was typed with. What a page opened on air
  *  judges its unsent changes against. */
 export function reportAsCueHolds(html: string, data: Record<string, string>): Record<string, string> {
   const plain = { ...data };
-  for (const field of clockFieldsOf(clockSpecFromHtml(html), speakingClocksFromHtml(html))) {
+  for (const field of clockFieldsOf(clockSpecFromHtml(html), speakingClocksFromHtml(html), declaredClocksFromHtml(html))) {
     if (data[field] !== undefined) plain[field] = plainClockValue(data[field]);
   }
   return plain;
@@ -864,7 +1061,7 @@ export function speakingClockRowEffect(
  * skew on air; flagging a graphic that has none costs it only the old half-second.
  */
 export function eventsNeedServerTime(template: { html: string; js: string }): boolean {
-  return /-clock|data-speaking/.test(template.html) || /noacgEventAt/.test(template.js);
+  return /-clock|data-speaking|data-(start|stop|reset)-on/.test(template.html) || /noacgEventAt/.test(template.js);
 }
 
 /** The graphics of a PUBLISHED payload whose events may ride the fast road, by wire name - the

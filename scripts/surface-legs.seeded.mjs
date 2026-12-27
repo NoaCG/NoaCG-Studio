@@ -69,7 +69,8 @@ test('a correct add passes every leg', async () => {
       held: [join(dir, '0900_legs_correct_add.sql')],
       branch: { label: 'checkout', tree: checkoutTree() },
       builds: [{ label: 'production', tree: production }],
-      companion: { label: 'released', tree: companion },
+      older: [{ label: 'older', tree: () => { throw new Error('an add cannot break an older build, so none is read'); } }],
+      companions: [{ label: 'released', tree: companion }],
     }));
   } finally {
     psql(stack.db, { sql: "drop function if exists public.control_legs_fixture_ok(text); delete from supabase_migrations.schema_migrations where version = '0900'" });

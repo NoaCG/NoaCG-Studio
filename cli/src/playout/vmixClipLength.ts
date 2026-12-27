@@ -6,18 +6,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { probe } from './audio/analyse.js';
 import { audioTools } from './audio/tools.js';
+import type { ClipLength } from './vmixClipTimer.js';
 import { headerTime } from './vmixMedia.js';
-
-export interface ClipLengthRead {
-  /** The settings fit any file at least this long: a reading that has counted this far may stop. */
-  enoughMs: number;
-  /** Called once the disk has delivered data from the file. */
-  answered: () => void;
-  signal: AbortSignal;
-}
-/** A file's length in milliseconds, or the part of it counted once that is `enoughMs`. Undefined:
- *  it has no length this Bridge can be sure of. */
-export type ClipLength = (file: string, read: ClipLengthRead) => Promise<number | undefined>;
 
 const START_BYTES = 65_536;
 const CHUNK_BYTES = 1 << 20;

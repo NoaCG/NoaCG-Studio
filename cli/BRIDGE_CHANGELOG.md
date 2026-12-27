@@ -17,6 +17,19 @@ usernames, no internal names, nothing about how the program is built.
 
 ## Unreleased
 
+Starting NoaCG Bridge a second time now says that one is most likely already running, instead of a
+technical error.
+
+Run with `--measure <file>`, it now ends with exit code 1 when the file is too short, silent or has no
+sound, so a script can tell that there is no loudness to read. It was 0 before.
+
+## 0.19.0 - 2026-12-26
+
+A cue in the rundown can now change the scene in OBS on this computer, with a stinger or another
+transition you already have in OBS. Add it with + Add, OBS scene change. Set a stinger's file and cut
+point in OBS first. Only such a cue changes a scene. OBS keeps its own transition for the changes you
+make there, and a Take is refused while OBS is still changing scenes. Tried on OBS 32.2.2.
+
 The Bridge window now also says that vMix and OBS on this computer connect by themselves. Before, it
 only told you to enter the address of a CasparCG server.
 

@@ -27,6 +27,13 @@ test('two graphics added from the same base on one layer end up on two layers, t
   assert.deepEqual(lost, []);
 });
 
+test('one page publishing while another takes up the publication is no edit lost', () => {
+  const base = show([graphic('anna', 20)]);
+  const at = (minute, record) => ({ hostedSlug: 'abc', outputSlug: 'def', publishedAt: `2026-09-26T00:0${minute}:00.000Z`, publishedRecord: record });
+  const { doc, lost } = mergeTeamShow(base, show(base.graphics, at(1, '2:mine')), show(base.graphics, at(2, '2:theirs')), AT);
+  assert.deepEqual([doc.publishedAt, doc.publishedRecord, lost], ['2026-09-26T00:02:00.000Z', '2:theirs', []]);
+});
+
 test('the moved graphic skips every layer already in use', () => {
   const base = show([graphic('anna', 20), graphic('dan', 22)]);
   const theirs = show([graphic('anna', 20), graphic('dan', 22), graphic('ben', 21)]);
@@ -596,6 +603,10 @@ test('a cue\'s settings merge beside its text; how it runs goes together', () =>
   const run = both({ auto: { after: 5, then: 'out' }, ...typed({ f1: 'Guest' }) }, { delayMs: 200 });
   assert.deepEqual([run.cue.auto, run.cue.delayMs, run.cue.values.f1], [undefined, 200, 'Guest']);
   assert.deepEqual(run.lost, ['the settings in the cue “Anna”']);
+  // Whose order a list keeps is a setting too (#4568): it never costs the text typed beside it.
+  const byHand = both({ handOrdered: ['f3'] }, typed({ f0: 'Ben' }));
+  assert.deepEqual([byHand.cue.handOrdered, byHand.cue.values.f0, byHand.lost], [['f3'], 'Ben', []]);
+  assert.deepEqual(both({ handOrdered: ['f3'] }, { handOrdered: ['f1'] }).lost, ['the settings in the cue “Anna”']);
   // Text and settings both lost: both are said.
   const all = both({ accentColor: '#111111', ...typed({ f0: 'Ben' }) }, { accentColor: '#222222', ...typed({ f0: 'Cleo' }) });
   assert.deepEqual(all.lost, ['“Title” and the settings in the cue “Anna”']);

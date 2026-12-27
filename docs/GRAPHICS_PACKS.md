@@ -73,7 +73,8 @@ carrying BOTH forms is refused. A pack without the list behaves exactly as befor
 86400, then the graphic goes out by itself (`src/model/cueLength.ts`). A length that cannot be read refuses the
 file. A timed end that takes the next cue is `"ends": { "after": 8, "then": "next" }` instead (or `"out-next"`: Out
 and next cue), never beside `duration`; a build from before it installs that cue as manual. A cue may also carry
-`"delayMs"`, 0 to 10000, its delay in an All together folder. Both are for the top-level rundown only. A file is
+`"delayMs"`, 0 to 10000, its delay in an All together folder, and `"handOrdered"`, the ids of its lists that keep the order they stand in although
+their graphic declares a rule. These are for the top-level rundown only. A file is
 refused when install would put another row after a cue that takes the next one: install adds a row at the end for each
 graphic without a cue, and a folder gathers its cues.
 `noacg pack` and the save door take `duration` only.
@@ -95,8 +96,12 @@ rundown a pack may carry the folders and pins its operator needs, by cue label a
 
 ```jsonc
 "folders": [{ "name": "Breaks", "cues": ["Sponsor", "Halftime"], "mode": "together" }],
-"pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }]
+"pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }, { "graphic": "Scorebug" }]
 ```
+
+A pinned cue or folder is a chip on the pin strip with its own Play and Out. A pinned graphic keeps its
+live controls under the monitors whatever cue is selected (docs/work-specs/pinned-live-controls/spec.md);
+it must be a graphic of the production. A build from before graphic pins refuses the file.
 
 A label names a cue of the production as installed: the rundown's rows by label, then the default
 row (labelled with the graphic's name) of each graphic the rundown never names. A label or folder

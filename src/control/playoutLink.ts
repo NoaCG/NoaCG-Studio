@@ -29,6 +29,7 @@
 
 import { pageName, practised } from '../model/practicePage';
 import { noteBridge } from './clientSeen';
+import type { CueBridge, MidiOutputs } from './bridgeLook';
 import { pretendBridge, PRETEND_ADDRESS, PRETEND_TOKEN } from './pretendBridge';
 import type { ObsSceneAnswer } from './obsTally';
 import type { OgrafPlaceRow, OgrafReading } from './ografTally';
@@ -88,6 +89,8 @@ import {
   type VmixPlayerSlot,
   type VmixStateReply,
   type ObsInfo,
+  type ObsScenesWire,
+  type ObsSceneWire,
   type ObsSetupState,
   type ObsSlot,
   type ObsSlotState,
@@ -210,7 +213,7 @@ function normalized(s: PlayoutSettings): PlayoutSettings {
   return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}) };
 }
 
-/** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/server.ts). */
+/** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/action.ts). */
 export const OBS_NAME_MAX = 256;
 
 function obsName(value: unknown): value is string {
@@ -231,9 +234,9 @@ export function loadPlayoutSettings(): PlayoutSettings {
   try {
     const kept = readPlayoutSettings(localStorage.getItem(STORE_KEY));
     // A practice page works on the studio's channels with a pretend pairing. The real token goes no
-    // further than this line, and nothing waits for the real Bridge. Where no server is set up, the
-    // pretend one stands at the usual address, so clips can be practised at home.
-    return practised === null ? kept : { ...kept, host: kept.host.trim() || PLAYOUT_DEFAULTS.host, agentUrl: PRETEND_ADDRESS, agentToken: PRETEND_TOKEN, studioPending: undefined };
+    // further than this line, and nothing waits for the real Bridge. Where a system is not set up, the
+    // pretend one stands at the usual address, so its cues can be practised at home.
+    return practised === null ? kept : { ...kept, host: kept.host.trim() || PLAYOUT_DEFAULTS.host, obs: kept.obs ?? { scene: 'Practice' }, ograf: kept.ograf ?? { baseUrl: 'http://127.0.0.1:8080' }, agentUrl: PRETEND_ADDRESS, agentToken: PRETEND_TOKEN, studioPending: undefined };
   } catch {
     return { ...PLAYOUT_DEFAULTS };
   }
@@ -546,9 +549,11 @@ interface BridgeReply {
   /** `/companion/look` and `/companion/page`. */
   look?: CompanionLookWire;
   companionPage?: CompanionPageWire;
+  /** `/obs/scenes`. */
+  obsScenes?: ObsScenesWire;
   /** `/companion/press`: where the press went; `/osc`: where the datagram went (and its size); `/midi`: which output took the message; `/http`: where the request went and the
    *  device's status. `repeat`: this answer repeats an earlier send. */
-  sent?: { to: string; bytes?: number; status?: number };
+  sent?: { to: string; bytes?: number; status?: number; already?: true };
   repeat?: true;
   /** An OGraf server's graphic (`/graphic`), places (`/state`) and step (`/act`). */
   manifest?: unknown;
@@ -582,7 +587,7 @@ const bridgePayloadFields = {
   copied: true, listed: true, file: true, bytes: true,
   obs: true, scene: true, onProgram: true, onPreview: true,
   manifest: true, places: true, step: true, ended: true,
-  look: true, companionPage: true,
+  look: true, companionPage: true, obsScenes: true,
 } satisfies Record<BridgePayloadField, true>;
 const knownPayloadFields = Object.keys(bridgePayloadFields) as BridgePayloadField[];
 
@@ -728,18 +733,19 @@ export function forgetBridges(): void {
   currentVmixMediaPairings.clear();
 }
 
-/** `reachBridge`, and what a current Bridge said it understands for CasparCG. */
-async function probeBridge(bridgeUrl: string): Promise<{
+/** `reachBridge`, and what a current Bridge said it understands for CasparCG. `slowIsKnown`: no answer
+ *  in time does not forget the Bridge, so a look at a slow one never makes the next Take ask first. */
+async function probeBridge(bridgeUrl: string, slowIsKnown = false): Promise<{
   unreachable: PlayoutResult | null; features: BridgeFeature[];
 }> {
   const probed = await probeHealth(bridgeUrl);
-  if (probed.unreachable) currentBridges.delete(bridgeUrl);
-  else currentBridges.set(bridgeUrl, probed.features);
+  if (!probed.unreachable) currentBridges.set(bridgeUrl, probed.features);
+  else if (!slowIsKnown || !probed.timedOut) currentBridges.delete(bridgeUrl);
   return probed;
 }
 
 async function probeHealth(bridgeUrl: string): Promise<{
-  unreachable: PlayoutResult | null; features: BridgeFeature[];
+  unreachable: PlayoutResult | null; features: BridgeFeature[]; timedOut?: boolean;
 }> {
   const health = await callBridge(bridgeUrl, '/health', null, BRIDGE_TIMEOUT_MS);
   if ('http' in health) {
@@ -752,7 +758,9 @@ async function probeHealth(bridgeUrl: string): Promise<{
     }
     return { unreachable: { state: 'bridge', detail: `Something is listening on ${bridgeUrl}, but it is not NoaCG Bridge.` }, features: [] };
   }
-  return { unreachable: await unreachableBridge(bridgeUrl, health), features: [] };
+  const unreachable = await unreachableBridge(bridgeUrl, health);
+  // A request held up by the permission prompt says nothing of a slow Bridge.
+  return { unreachable, features: [], timedOut: 'timedOut' in health && unreachable.state !== 'permission' };
 }
 
 function outdatedBridge(bridgeUrl: string, version?: string): PlayoutResult {
@@ -1306,22 +1314,23 @@ export const OSC_TIMEOUT_MS = 2000;
  *  datagram left the Bridge's computer, never that a device acted on it; `uncertain` that the page
  *  stopped waiting after the request may have reached the Bridge. Nothing here ever resends. */
 export type OscSendResult =
-  | { state: 'sent'; to: string; repeat: boolean }
+  | { state: 'sent'; to: string; repeat: boolean; already?: true }
   | { state: 'refused' | 'uncertain' | 'no-bridge'; detail: string };
 
 /** Why a Bridge without this kind of cue cannot send it. MIDI is also missing where a current
  *  Bridge has no MIDI driver for its system, so it does not say "too old". */
-type CueSendKind = 'osc' | 'http' | 'midi' | 'companion';
-const sendName = (kind: CueSendKind) => (kind === 'companion' ? 'Companion' : kind.toUpperCase());
+type CueSendKind = 'osc' | 'http' | 'midi' | 'companion' | 'obs-scenes';
+const sendName = (kind: CueSendKind) => (kind === 'companion' ? 'Companion' : kind === 'obs-scenes' ? 'OBS scene change' : kind.toUpperCase());
 const cannotSend = (kind: CueSendKind) =>
   `This NoaCG Bridge ${kind === 'midi' ? 'cannot send MIDI' : `is too old to send ${sendName(kind)}`} cues. Download the current NoaCG Bridge.`;
 
-/** Whether the paired Bridge can send a control cue of this kind now, for its editor's status line. An unpaired
+/** Whether the paired Bridge can send a control cue of this kind now, for its editor's status line
+ *  (./bridgeLook.ts) and before a reading. An unpaired
  *  browser asks nothing of any local address (docs/work-specs/osc-control-cues/spec.md D5). */
-export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: CueSendKind = 'osc'): Promise<{ ready: boolean; detail: string }> {
+export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: CueSendKind = 'osc'): Promise<CueBridge> {
   if (!bridgePaired(settings)) return { ready: false, detail: `Connect NoaCG Bridge in Playout settings to send ${sendName(kind)} cues.` };
-  const probed = await probeBridge(settings.agentUrl);
-  if (probed.unreachable) return { ready: false, detail: probed.unreachable.detail };
+  const probed = await probeBridge(settings.agentUrl, true);
+  if (probed.unreachable) return { ready: false, detail: probed.unreachable.detail, ...(probed.unreachable.state === 'permission' ? { permission: true } : {}) };
   if (!probed.features.includes(kind)) return { ready: false, detail: cannotSend(kind) };
   return { ready: true, detail: 'NoaCG Bridge ready' };
 }
@@ -1440,7 +1449,7 @@ async function sendCue(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'
     if (call.http === 401) return { state: 'no-bridge', detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
     const body = call.body;
     if (call.bodyKind !== 'object') return uncertain;
-    if (body.ok === true && body.sent && typeof body.sent.to === 'string') return { state: 'sent', to: body.sent.to, repeat: body.repeat === true };
+    if (body.ok === true && body.sent && typeof body.sent.to === 'string') return { state: 'sent', to: body.sent.to, repeat: body.repeat === true, ...(body.sent.already ? { already: true } : {}) };
     const detail = body.error?.detail;
     if (body.ok === false && typeof detail === 'string' && detail) return { state: body.error?.code === 'uncertain' ? 'uncertain' : 'refused', detail };
     return uncertain;
@@ -1449,11 +1458,39 @@ async function sendCue(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'
   }
 }
 
+/** OBS on the Bridge's computer: the Bridge finds its port itself. */
+const obsTarget = { adapter: 'obs' } as const;
+
+/** How long the page waits for `/obs/scene`. The Bridge gives up within 6 s (cli/src/playout/adapters/obsLogic.ts). */
+export const OBS_SCENE_TIMEOUT_MS = 7000;
+
+/** ONE SCENE CHANGE IN OBS THROUGH THE PAIRED BRIDGE, for a cue made for it. `sent`: OBS took it. */
+export const changeObsScene = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: ObsSceneWire): Promise<OscSendResult> =>
+  sendCue(settings, 'obs-scenes', '/obs/scene', { target: obsTarget, ...request }, OBS_SCENE_TIMEOUT_MS);
+
+/** The scenes and transitions OBS has now, or why they cannot be read. */
+export async function readObsScenes(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<{ found: ObsScenesWire } | { detail: string }> {
+  const bridge = await oscBridgeState(settings, 'obs-scenes');
+  if (!bridge.ready) return { detail: bridge.detail };
+  const call = await callBridge(settings.agentUrl, '/obs/scenes', { target: obsTarget }, OBS_SCENE_TIMEOUT_MS, settings.agentToken);
+  if ('http' in call) {
+    if (call.http === 401) return { detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const found = call.bodyKind === 'object' && call.body.ok === true ? call.body.obsScenes : undefined;
+    if (found && Array.isArray(found.scenes) && Array.isArray(found.transitions)) return { found };
+    if (call.body?.error?.detail) return { detail: call.body.error.detail };
+  }
+  return { detail: 'OBS could not be read.' };
+}
+
 /** The MIDI outputs of the Bridge's computer, or why they cannot be read. Asking also starts the
  *  Bridge's MIDI process, so a later Take does not wait for it. */
-export async function readMidiPorts(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<{ ports: string[] } | { detail: string }> {
+export async function readMidiPorts(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<MidiOutputs> {
   const bridge = await oscBridgeState(settings, 'midi');
-  if (!bridge.ready) return { detail: bridge.detail };
+  return bridge.ready ? listMidiPorts(settings) : { detail: bridge.detail };
+}
+
+/** `readMidiPorts` of a Bridge that just said it can send MIDI. */
+export async function listMidiPorts(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<MidiOutputs> {
   const call = await callBridge(settings.agentUrl, '/midi/ports', {}, MIDI_CUE_TIMEOUT_MS, settings.agentToken);
   if ('http' in call) {
     if (call.http === 401) return { detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
@@ -2096,8 +2133,6 @@ export async function actVmixMedia(
 // asks only whether OBS answers (/status, or /connect on a press, which also clears the Bridge's
 // "kicked" latch), what a scene holds (/state), and sends Put on air and Take off (/act). Nothing
 // here sends an /act by itself, and an /act with no clear answer is never sent again.
-
-const obsTarget = { adapter: 'obs' } as const;
 
 export interface ObsConnection {
   /** The paired Bridge has the OBS adapter. False: nothing about OBS is offered. */

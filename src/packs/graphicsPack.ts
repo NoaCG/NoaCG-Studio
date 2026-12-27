@@ -71,10 +71,11 @@ import { AFTER_MAX_S, AFTER_MIN_S, deliveredDuration, DURATION_RULE, outAfter } 
 import { isGraphicCue } from '../model/controlCue';
 import { nextGraphicCue, playsOut, readAuto, takesNext } from '../model/cueEnd';
 import { shortcutRefusal } from '../model/cueShortcuts';
+import { handOrderedMember } from '../model/handOrdered';
 import { readOgrafDeclared, readTypedArgs, typedValuesOf, type TypedArgs, type TypedValues } from '../model/ografTyped';
 import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
-import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
-import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
+import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, pinTarget, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
+import { pinnedGraphicsOf, pinnedItemsOf, withPinnedGraphic, withPinnedItem, type ShowProfile } from '../model/profile';
 
 /** A prepared cue shipped with a pack graphic — label + field values, ready to Take. */
 export interface PackCue {
@@ -182,6 +183,8 @@ export interface RundownCue extends PackCue {
   delayMs?: number;
   /** The cue's keyboard shortcut (`ShowCue.hotkey`), one the shortcut dialog would accept. */
   hotkey?: string;
+  /** The lists whose order is set by hand (`ShowCue.handOrdered`). */
+  handOrdered?: string[];
   /** Its typed OGraf values and its actions' arguments (`ShowCue.typed`, `typedArgs`), whole. A build
    *  from before them installs the cue with its plain `values`. */
   typed?: TypedValues;
@@ -437,6 +440,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
         ...(entry.ends !== undefined ? { ends: endsOf(entry)! } : {}),
         ...(togetherDelayMs(entry) ? { delayMs: togetherDelayMs(entry) } : {}),
         ...(accentColor(entry.accentColor) ? { accentColor: accentColor(entry.accentColor) } : {}),
+        ...handOrderedMember(entry.handOrdered),
         // Each read by `badCue`.
         ...(entry.hotkey !== undefined ? { hotkey: entry.hotkey as string } : {}),
         ...(entry.typed !== undefined ? { typed: entry.typed as TypedValues } : {}),
@@ -790,6 +794,7 @@ export async function installPack(
         ...packCueAuto(cue),
         ...(cue.delayMs ? { delayMs: cue.delayMs } : {}),
         ...(cue.hotkey ? { hotkey: cue.hotkey } : {}),
+        ...handOrderedMember(cue.handOrdered),
         ...(cue.typed ? { typed: cue.typed } : {}),
         ...(cue.typedArgs ? { typedArgs: cue.typedArgs } : {}),
       }));
@@ -896,7 +901,8 @@ function installHandover(pack: GraphicsPack, showId: string): void {
   const show = loadShows().find((s) => s.id === showId);
   const cues = show?.cues ?? [];
   // `setShowCues` wrote the rundown, then a row per graphic it never names, in pool order.
-  const resolved = resolveHandover(handoverRows(pack.rundown ?? [], (show?.graphics ?? []).map((g) => g.name)), pack);
+  const pool = (show?.graphics ?? []).map((g) => g.name);
+  const resolved = resolveHandover(handoverRows(pack.rundown ?? [], pool), pack);
   if (typeof resolved === 'string') throw new Error(resolved);
   const folderIds: string[] = [];
   for (const f of resolved.folders) {
@@ -910,7 +916,9 @@ function installHandover(pack: GraphicsPack, showId: string): void {
   }
   if (!resolved.pins.length) return;
   const profile = resolved.pins.reduce<ShowProfile | undefined>(
-    (p, pin) => withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: cues[pin.row].id } : { kind: 'folder', id: folderIds[pin.folder] }, true),
+    (p, pin) => pin.kind === 'graphic'
+      ? withPinnedGraphic(p, pin.graphic, true, pool)
+      : withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: cues[pin.row].id } : { kind: 'folder', id: folderIds[pin.folder] }, true),
     show?.profile,
   );
   if (profile && setShowProfile(showId, profile).refused) throw new Error('The pack’s pins could not be saved.');
@@ -1031,19 +1039,26 @@ export function packHandover(
       pin = { cue: label };
     }
     if (!pin) continue;
-    const key = 'cue' in pin ? `cue:${pin.cue}` : `folder:${pin.folder}`;
+    const key = `${p.kind}:${pinTarget(pin)}`;
     if (pinned.has(key)) continue;
     pinned.add(key);
     if (pins.length >= HANDOVER_LIMITS.pins) {
-      leftOut.push(`pin “${'cue' in pin ? pin.cue : pin.folder}” (too many pins)`);
+      leftOut.push(`pin “${pinTarget(pin)}” (too many pins)`);
       continue;
     }
     pins.push(pin);
   }
+  // The live controls kept on screen are pinned by their graphic's name, which the pack keeps.
+  const names = new Set(show.graphics.map((g) => g.name));
+  for (const graphic of pinnedGraphicsOf(show.profile)) {
+    if (!names.has(graphic)) continue;
+    if (pins.length < HANDOVER_LIMITS.pins) pins.push({ graphic });
+    else leftOut.push(`pin “${graphic}” (too many pins)`);
+  }
   const handover: Handover = { ...(folders.length ? { folders } : {}), ...(pins.length ? { pins } : {}) };
   // The import's own check, last: should it still refuse, the file carries neither.
   if (hasHandover(handover) && handoverProblem(handover, cues, show.graphics.map((g) => g.name))) {
-    return { handover: {}, leftOut: [...leftOut, ...folders.map((f) => `folder “${f.name}”`), ...pins.map((p) => `pin “${'cue' in p ? p.cue : p.folder}”`)] };
+    return { handover: {}, leftOut: [...leftOut, ...folders.map((f) => `folder “${f.name}”`), ...pins.map((p) => `pin “${pinTarget(p)}”`)] };
   }
   return { handover, leftOut };
 }
@@ -1137,6 +1152,7 @@ export async function buildPack(
       ...timings[i],
       ...(delayMs ? { delayMs } : {}),
       ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
+      ...handOrderedMember(cue.handOrdered),
       ...kept[i],
     };
   });
@@ -1153,7 +1169,7 @@ export async function buildPack(
     // Likewise a recipe whose graphic has gone (its cues went with it).
     ...(collections.length ? { collections } : {}),
   };
-  // Folders and pins (format v1, additive): an older build reads the file without them.
+  // Folders and pins (format v1, additive). A build that knows no graphic pin refuses one.
   const { handover, leftOut } = packHandover(show, cues, exported);
   // Never carried (docs/work-specs/playout-adjustments/spec.md, "Lifecycle").
   if (show.graphics.some((g) => g.adjust !== undefined) || show.cues?.some((c) => c.adjust !== undefined)) leftOut.unshift('the cues’ adjustments');

@@ -87,7 +87,7 @@ test('the hockey scorebug: its clock and goal buttons show without scrolling, ab
   });
   await page.getByRole('button', { name: 'Next →' }).click();
   await page.getByPlaceholder('Untitled production').fill('Hockey night');
-  await page.getByText('Add to the production and go live').click();
+  await page.getByTestId('wz-finish-production-go').click();
   await page.getByRole('button', { name: 'Add it and go there' }).click();
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 15_000 });
 
@@ -125,6 +125,22 @@ test('the hockey scorebug: its clock and goal buttons show without scrolling, ab
   await expect(page.getByTestId('cue-fields-summary')).toContainText('HOME');
   await fold.click();
   await expect(page.getByTestId('cue-field-f0')).toHaveValue('HOME');
+
+  // Folded again, with another graphic on its layer: the row's number unfolds them, to the layer's
+  // own setting (#4552).
+  await fold.click();
+  await page.evaluate(async () => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const show = S.loadShows().find((s) => s.name === 'Hockey night')!;
+    S.addGraphicToShow(show.id, variantsFor('lower-third')[0].create({}));
+    const [bug, strap] = S.loadShows().find((s) => s.id === show.id)!.graphics;
+    S.setShowGraphicLayer(show.id, strap.id, S.graphicLayer(bug));
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  await expect(page.getByTestId('cue-field-f0')).toHaveCount(0);
+  await page.getByTestId('cue-list').locator('.pd-cue').first().getByTestId('cue-layer').click();
+  await expect(page.getByTestId('layer-clash-fix')).toBeFocused();
 });
 
 test('the answer board quiz: every answer action shows without scrolling', async ({ page }) => {

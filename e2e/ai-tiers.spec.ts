@@ -105,7 +105,7 @@ test("the user's own coding agent is the recommended route, first and above the 
   const route = page.getByTestId('ai-agent-route');
   await expect(route).not.toContainText('Recommended');
   // One way in per agent, the same steps the Tools page and the docs show (src/docs/agentRoutes.ts).
-  await expect(route.getByRole('radio')).toHaveCount(3);
+  await expect(route.getByRole('radio')).toHaveCount(4);
   await expect(route.getByRole('radio', { name: 'Claude Code' })).toBeChecked();
   await expect(page.getByTestId('ai-builtin')).toContainText('NoaCG agent');
   const routeFirst = await page.evaluate(() => {
@@ -121,10 +121,12 @@ test("the user's own coding agent is the recommended route, first and above the 
   await expect(body).toContainText('/plugin install noacg --marketplace NoaCG/NoaCG-Studio');
   await expect(body).not.toContainText('codex plugin');
   await route.getByRole('radio', { name: 'Codex' }).check();
-  await expect(body).toContainText('codex plugin marketplace add NoaCG/NoaCG-Studio');
+  await expect(body).toContainText('codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli');
   await expect(body).toContainText('codex plugin add noacg@noacg-studio');
   await expect(body).not.toContainText('/plugin install');
-  // From a plugin route, one click to the paste-in prompt, on the reviewed CLI version.
+  await route.getByRole('radio', { name: 'Antigravity' }).check();
+  await expect(body).toContainText('npx -y @noacg/cli@latest skill install antigravity');
+  // From an installed route, one click to the paste-in prompt, on the reviewed CLI version.
   await route.getByTestId('ai-agent-no-install').click();
   await expect(route.getByRole('radio', { name: 'Other' })).toBeChecked();
   await expect(body.getByTestId('ai-agent-prompt')).toHaveText(AGENT_PROMPT);
@@ -179,7 +181,7 @@ test('each install block copies its lines whole, and says so', async ({ page, co
 
   await page.getByTestId('ai-agent-route').getByRole('radio', { name: 'Codex' }).check();
   await body.getByTestId('ai-agent-cmd-codex-copy').click();
-  expect(await clipboard()).toBe('codex plugin marketplace add NoaCG/NoaCG-Studio\ncodex plugin add noacg@noacg-studio');
+  expect(await clipboard()).toBe('codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli\ncodex plugin add noacg@noacg-studio');
 });
 
 test('the bring-your-own-key picker lists exactly the four providers a user can pay', async ({ page }) => {

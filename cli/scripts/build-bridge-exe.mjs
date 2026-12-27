@@ -1,4 +1,5 @@
 // Build NoaCG-Bridge-<version>.exe: `noacg bridge` as one Windows executable with Node inside
+// (on a Mac or on Linux: NoaCG-Bridge-<version>-<system>.zip or .tar.gz, with the program in it)
 // (docs/BRIDGE.md §6). Run from cli/ after `npm run build`:
 //
 //   node scripts/build-bridge-exe.mjs            # dist-exe/NoaCG-Bridge-<version>.exe + .sha256
@@ -29,6 +30,10 @@
 // Not done here: code signing. The copied node.exe's own signature is invalidated by the
 // injection, and SmartScreen shows "Windows protected your PC" for an unsigned download
 // (More info -> Run anyway). Signing needs an identity the project has to buy.
+//
+// ON A MAC the copy cannot run with a broken signature, so Node's own is taken off before the
+// injection and an ad hoc one, which names nobody, is put on after it. macOS still blocks a copy
+// downloaded in a browser until the person allows it once (docs/BRIDGE.md §6).
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -45,6 +50,7 @@ const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const version = pkg.bridgeVersion;
 if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error(`cli/package.json has no bridgeVersion to build (got ${JSON.stringify(version)})`);
 const midiPackage = path.dirname(require.resolve('@julusian/midi/package.json'));
+const midiDriver = path.join(midiPackage, 'prebuilds', `midi-${process.platform}-${process.arch}`, 'node-napi-v7.node');
 const check = !process.argv.includes('--no-check');
 const flagValue = (name) => {
   const i = process.argv.indexOf(name);
@@ -53,7 +59,13 @@ const flagValue = (name) => {
 const ffmpegDir = flagValue('--ffmpeg-dir') ?? process.env.NOACG_FFMPEG_DIR;
 if (process.argv.includes('--require-ffmpeg') && !ffmpegDir) throw new Error('--require-ffmpeg: set NOACG_FFMPEG_DIR or --ffmpeg-dir to the output of cli/ffmpeg/build.sh');
 const programSuffix = process.platform === 'win32' ? '.exe' : '';
-const exeName = process.platform === 'win32' ? `NoaCG-Bridge-${version}.exe` : 'noacg-bridge';
+// No version in the name on a Mac: Finder would read the end of "0.19.0" as a file extension and not
+// know what opens it. Without one it opens the program in Terminal.
+const exeName = { win32: `NoaCG-Bridge-${version}.exe`, darwin: 'NoaCG-Bridge' }[process.platform] ?? 'noacg-bridge';
+const mac = process.platform === 'darwin';
+// The oldest macOS that Node 24 runs on.
+const MAC_MINIMUM = '13.5';
+if (mac && process.arch !== 'arm64') throw new Error('Node makes no single-file program for Intel Macs: build on Apple silicon.');
 
 function step(name, fn) {
   process.stdout.write(`[bridge-exe] ${name}\n`);
@@ -107,7 +119,7 @@ step('write the single-executable blob', () => {
     writeFileSync(manifest, JSON.stringify({ version: /^FFmpeg (\S+)/.exec(built)?.[1] ?? 'unknown', files }));
     assets['ffmpeg/manifest.json'] = manifest;
   }
-  assets['midi/midi.node'] = path.join(midiPackage, 'prebuilds', `midi-${process.platform}-${process.arch}`, 'node-napi-v7.node');
+  assets['midi/midi.node'] = midiDriver;
   const rtmidi = /Copyright \(c\) [\d-]+ Gary P\. Scavone[\s\S]*?(?=\*\/)/.exec(readFileSync(path.join(midiPackage, 'vendor', 'rtmidi', 'RtMidi.h'), 'utf8'))?.[0];
   if (!rtmidi) throw new Error('RtMidi.h no longer opens with its licence: the exe must carry it');
   assets['midi/LICENSE.txt'] = midiLicense;
@@ -123,6 +135,7 @@ step('write the single-executable blob', () => {
 const exe = path.join(outDir, exeName);
 step(`copy ${path.basename(process.execPath)} and inject the blob`, () => {
   copyFileSync(process.execPath, exe);
+  if (mac) run('/usr/bin/codesign', ['--remove-signature', exe]);
   const postject = require.resolve('postject/dist/cli.js');
   run(process.execPath, [
     postject,
@@ -131,13 +144,35 @@ step(`copy ${path.basename(process.execPath)} and inject the blob`, () => {
     blob,
     '--sentinel-fuse',
     'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
-    ...(process.platform === 'darwin' ? ['--macho-segment-name', 'NODE_SEA'] : []),
+    ...(mac ? ['--macho-segment-name', 'NODE_SEA'] : []),
   ]);
+  if (mac) {
+    run('/usr/bin/codesign', ['--sign', '-', '--identifier', 'studio.noacg.bridge', exe]);
+    run('/usr/bin/codesign', ['--verify', '--strict', exe]);
+  }
 });
 
-// 4. Its checksum, beside it, for the download page.
-const sha = createHash('sha256').update(readFileSync(exe)).digest('hex');
-writeFileSync(`${exe}.sha256`, `${sha}  ${exeName}\n`);
+if (mac) {
+  step(`check that everything in it runs on macOS ${MAC_MINIMUM}`, () => {
+    for (const file of [exe, midiDriver, ...(ffmpegDir ? ['ffmpeg', 'ffprobe'].map((name) => path.resolve(ffmpegDir, name)) : [])]) {
+      const told = spawnSync('/usr/bin/xcrun', ['vtool', '-arch', 'arm64', '-show-build', file], { encoding: 'utf8' });
+      const minimum = /^\s*(?:minos|version) (\d+(?:\.\d+)*)/m.exec(told.stdout ?? '')?.[1];
+      if (!minimum) throw new Error(`${file} does not say which macOS it needs${told.stderr ? `: ${told.stderr}` : ''}`);
+      if (minimum.localeCompare(MAC_MINIMUM, 'en', { numeric: true }) > 0) throw new Error(`${file} needs macOS ${minimum}`);
+      process.stdout.write(`[bridge-exe] ${path.basename(file)}: macOS ${minimum} or later\n`);
+    }
+  });
+}
+
+// 4. What is downloaded, and its checksum beside it for the download page. On Windows that is the exe
+//    itself; a browser drops a bare file's permission to run, so elsewhere it is an archive, which keeps it.
+const system = `${mac ? 'macos' : process.platform}-${process.arch}`;
+const downloadName = process.platform === 'win32' ? exeName : `NoaCG-Bridge-${version}-${system}.${mac ? 'zip' : 'tar.gz'}`;
+const download = path.join(outDir, downloadName);
+if (mac) run('/usr/bin/ditto', ['-c', '-k', '--norsrc', exe, download]);
+else if (download !== exe) run('tar', ['-czf', download, '-C', outDir, exeName]);
+const sha = createHash('sha256').update(readFileSync(download)).digest('hex');
+writeFileSync(`${download}.sha256`, `${sha}  ${downloadName}\n`);
 
 // 5. Prove it starts and answers as itself.
 if (check) {
@@ -213,5 +248,5 @@ if (check) {
 }
 
 for (const f of [bundle, blob, seaConfig, midiLicense, path.join(outDir, 'ffmpeg-manifest.json')]) if (existsSync(f)) rmSync(f);
-const mb = (readFileSync(exe).length / 1024 / 1024).toFixed(1);
-process.stdout.write(`[bridge-exe] ${path.relative(root, exe)} (${mb} MB, sha256 ${sha.slice(0, 12)}…) - NoaCG Bridge ${version}\n`);
+const mb = (readFileSync(download).length / 1024 / 1024).toFixed(1);
+process.stdout.write(`[bridge-exe] ${path.relative(root, download)} (${mb} MB, sha256 ${sha.slice(0, 12)}…) - NoaCG Bridge ${version}\n`);

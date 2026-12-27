@@ -22,6 +22,12 @@ than built: `node scripts/template-previews.mjs --missing` (dev server up) takes
 without one, `--only=<ids>` re-takes designs whose look changed. `scripts/prerender.test.mjs`
 fails while a design has no picture; until then its pages fall back to the landing's on-air shot.
 
+The hub shows over 500 of them, and the host refuses requests that come too fast. So
+`src/hub/template-pictures.js`, inlined on both kinds of page, asks only for the pictures near the
+screen, a few at a time, and asks again for a refused one after a pause. Without JavaScript they are
+ordinary lazy images. `vercel.json` lets a browser keep a picture for a day, so a re-taken picture
+can take that long to reach someone who saw the old one.
+
 Growth-plan backlog item 4 (`docs/GROWTH_EXECUTION_PLAN.md` §2/§9). The problem it solves is
 stated there: the app is a Vite SPA, so every crawler asking for a template gets the same
 empty shell, and a shared link shows nothing until JavaScript runs.

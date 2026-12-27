@@ -46,6 +46,11 @@ export const JOIN_POLL = {
   afterLive: 5 * 60_000,
 } as const;
 
+/** The pace of a phone that has been on the page all along, read from the production's rounds. One
+ *  opened since the last round closed is already at the idle pace. */
+export const waitingPace = (rounds: readonly { closedAt: string | null }[], now = Date.now()): number =>
+  rounds.some((r) => !r.closedAt || now - Date.parse(r.closedAt) < JOIN_POLL.afterLive) ? JOIN_POLL.live : JOIN_POLL.idle;
+
 export interface JoinSurfaceOptions {
   /** Rehearsal: the studio's preview mounts with polling off and refreshes by hand. */
   poll?: boolean;

@@ -1,5 +1,7 @@
 {
   "functions": [
+    "agent_air_allow",
+    "agent_air_look",
     "agent_pass_allow",
     "agent_pass_beat",
     "agent_pass_end",

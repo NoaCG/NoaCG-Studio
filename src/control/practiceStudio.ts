@@ -6,7 +6,7 @@ import { practised } from '../model/practicePage.ts';
 import { loadShows } from '../model/shows.ts';
 import { equipPretendBridge } from './pretendBridge.ts';
 import { cueToSend } from './practiceCues.ts';
-import type { PlayoutAction } from './playoutProtocol';
+import type { PlayoutAction, Target } from './playoutProtocol';
 import { practiceList, serverRows } from './practiceList.ts';
 import { pretendStudio } from './pretendStudio.ts';
 
@@ -24,10 +24,10 @@ export function openPracticeStudio(): void {
   equipPretendBridge(async (route, body) => {
     const answered = await studio.ask(route, body);
     if (route === '/act' && body) {
-      const { target, action } = body as { target?: { host?: string }; action: PlayoutAction };
+      const { target, action } = body as { target: Target; action: PlayoutAction };
       const { reply } = answered;
-      const row = rowOf(target?.host ?? '', action, stored(), 'error' in reply ? reply.error.detail : undefined);
-      if (row) practiceList.add(row);
+      const row = rowOf(target, action, stored(), 'error' in reply ? reply.error.detail : undefined);
+      practiceList.add(row);
     }
     return answered;
   });

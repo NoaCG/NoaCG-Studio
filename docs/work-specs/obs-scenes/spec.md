@@ -840,6 +840,8 @@ Filled in by each phase's pull request.
   - B13. The server tick does not know the pick: it writes nothing under `current` and keeps the
     memory, so `current` holds until a page reads. Brackets, players and ties are written by page
     and tick alike. (Until 0116 applies the tick reads no JSON source at all.)
+    A published page that has not read the production's data yet does the same: its unread pick is
+    not "none", and the match held on air stays held through a reload (#4420).
   - B14. A pick on the source's line writes `<p>.currentMatchId` and asks the reader to read at
     once, so the pick shows within one read. With the OBS scenes switch off and no adapter set,
     nothing new shows.
@@ -864,6 +866,8 @@ Filled in by each phase's pull request.
   - B14 amended. A pick in any tab only writes `currentMatchId`; the tab holding the lease applies it
     at once, any other reader on its next read. A read computed before a pick lands as if read just
     before it; the next read applies the pick. A pick written as data waits for a page.
+    Published, the holder reads the production's data beside each read, since a pick alone sends
+    no row that would tell it (found on a real OBS, `evidence/phase-OS7-cloud.md`).
   - Not taken: blanking a bound bracket, player or tie path the new shape no longer has. OS5a R6
     and `docs/DATA_API.md` keep the last good value of a path a read does not carry, so a cut-off
     feed never blanks air; the line names each such path.
@@ -1161,6 +1165,7 @@ Filled in by each phase's pull request.
     every other graphic's file is today's. A settled file waits for its fonts (and sounds), fills its
     fields, plays and settles, then restates the values, as the output does. Every later play, from
     the panel or the relay too, is settled the same way (OS1a R9 on a scene link).
+    It loads with the scene's first cue of the graphic and its connected values at export.
   - M7 amended: the guide link is
     `https://github.com/NoaCG/NoaCG-Studio/blob/main/docs/OBS_SCENES.md`.
   - Not changed: after an OBS crash, an old Presence entry can sit beside the new one until Realtime

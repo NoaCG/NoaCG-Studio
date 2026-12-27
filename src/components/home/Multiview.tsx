@@ -23,6 +23,8 @@ export interface MultiviewHandle {
   /** Commands as the output applies them, to every card drawing their graphic. Answers the graphics
    *  whose commands reached no card's stage (every card drawing them out of view). */
   apply(items: ControlSendItem[]): string[];
+  /** Whether any card draws this graphic, in view or not. */
+  draws(graphic: string): boolean;
   /** Commands for one card only: its own rebuild. */
   applyTo(cardId: string, items: ControlSendItem[]): void;
 }
@@ -309,6 +311,7 @@ const Multiview = forwardRef<
       apply(items) {
         return deliverItems(cardsRef.current, items, (id) => stages.current.get(id));
       },
+      draws: (graphic) => cardsRef.current.some((card) => card.drawn.includes(graphic)),
       applyTo(cardId, items) {
         stages.current.get(cardId)?.apply(items);
       },

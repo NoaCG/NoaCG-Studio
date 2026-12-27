@@ -1124,7 +1124,7 @@ export function createOutputStage(
         post(graphic, { cmd: 'stop', sound: msg.sound });
         break;
       case 'next':
-        post(graphic, { cmd: 'next' });
+        post(graphic, msg.after ? { cmd: 'next', after: msg.after } : { cmd: 'next' });
         break;
       case 'event': {
         // A TYPED ACTION (E2.1): its arguments reach the graphic as the JSON they are; one this

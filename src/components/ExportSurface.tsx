@@ -136,6 +136,9 @@ export default function ExportSurface({
       const zip = await target.build(template, { sampleData, entries, graphicUsage, onNotice: (line) => notices.add(line) });
       const blob = await packageBlob(zip);
       saveAs(blob, `${slug(template.name)}_${target.id}.zip`);
+      // The target exported to is remembered even when it was already picked, so a later change of
+      // the first target never moves it. Not the one a stranger's package was limited to.
+      if (target.id === targetId) savePrefs({ defaultExportTarget: targetId });
       // The funnel's last step, counted only once the file actually reached the disk - a
       // failed build below is not an export. The target id is the whole payload.
       trackEvent('export', target.id);

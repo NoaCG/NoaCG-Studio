@@ -142,6 +142,41 @@ test('a setup value lands on the field it names, for every type that has one', a
   expect(wrong.bad).toEqual([]);
 });
 
+test('an untouched setup control shows what the design really holds', async ({ page }) => {
+  // The control once showed the TYPE's value: Glass Split marks A and the step said B, so an author
+  // who wanted B saw it already chosen and the reveal marked A.
+  await page.goto('/app');
+  const wrong = await page.evaluate(async () => {
+    const { TYPES } = await __noacgImport('/src/templates/types/registry.ts');
+    const { setupDefaults, setupFields } = await __noacgImport('/src/templates/types/graphicType.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const bad: string[] = [];
+    let covered = 0;
+    for (const type of TYPES) {
+      const setup = setupFields(type);
+      for (const design of setup.length ? type.designs : []) {
+        const variant = variantById(design.id);
+        if (!variant) continue;
+        covered += 1;
+        // Writing back what the controls show must change nothing. Not matched by title: some
+        // designs word a field's title their own way.
+        const held = variant.create({}).fields;
+        const written = variant.create({ content: setupDefaults(type, variant) }).fields;
+        held.forEach((f, i) => {
+          if (written[i].value !== f.value) bad.push(`${design.id} ${f.title}: holds ${f.value}, control shows ${written[i].value}`);
+        });
+      }
+    }
+    return { bad, covered };
+  });
+  expect(wrong.covered).toBeGreaterThan(100);
+  expect(wrong.bad).toEqual([]);
+
+  await toFieldsStep(page, 'Scoreboards', 'Club Scorebug');
+  const hex = page.getByTestId('wz-setup').getByTestId('wz-setup-colourA').locator('..').locator('input.grow');
+  await expect(hex).toHaveValue('#d92b2b');
+});
+
 test('a design with no setup values shows no setup section', async ({ page }) => {
   // A lower third is lines, a logo and nothing else - so the section must not appear at all
   // rather than appear empty. (The mutation half of the test above: a section that rendered

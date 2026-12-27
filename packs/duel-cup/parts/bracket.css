@@ -1,0 +1,22 @@
+.title { position: absolute; left: 400px; right: 400px; top: 62px; text-align: center; line-height: 1.05; }
+#wires { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+#wires path { fill: none; stroke-width: 18; stroke-linejoin: miter; }
+.node { position: absolute; }
+.node .tag { position: absolute; left: 0; right: 0; bottom: 100%; margin: 0; padding-bottom: 0.18em; font-size: 36px; font-weight: 700; color: var(--dim); }
+.node.up .tag { bottom: auto; top: 100%; padding: 8px 0 0; }
+.node.final .tag { font-size: 72px; font-weight: 900; color: var(--paper); text-align: center; }
+.node.now .tag { color: var(--paper); }
+.seat { position: relative; height: 84px; margin-bottom: 6px; display: flex; align-items: center; background: var(--plate); }
+.final .seat { height: 150px; margin-bottom: 8px; }
+.seat .mark { width: 46px; height: 46px; margin: 0 16px 0 18px; }
+.final .seat .mark { width: 80px; height: 80px; margin-left: 20px; }
+.seat .name { flex: 1 1 0; min-width: 0; line-height: 1.12; }
+.seat .pts { flex: none; width: 76px; text-align: center; font-size: 66px; }
+.final .seat .pts { width: 104px; font-size: 124px; }
+.seat.lost { color: #8f8fce; }
+.seat.lost .mark { color: inherit !important; opacity: 0.6; }
+.seat.empty { background: #17184a; }
+.node.now .seat { background: var(--paper); color: var(--ink); }
+.node.now .seat.empty { background: #c9cbe6; }
+#champ { position: absolute; left: 560px; right: 560px; top: 800px; height: 210px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; text-align: center; }
+#champ .mark { width: 190px; height: 190px; }

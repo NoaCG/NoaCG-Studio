@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as history from '../src/model/rundownHistory.ts';
+import * as cuePress from '../src/model/cuePress.ts';
 import * as heldRecords from '../src/model/heldRecords.ts';
 import * as draftSaveOrderModule from '../src/model/draftSaveOrder.ts';
 
@@ -20,10 +21,11 @@ function harness() {
   let shows = [{ id: 'p', version: 2, name: 'Show', graphics: [{ id: 'g', name: 'G', template: {} }],
     cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
   const recovery = deferred();
-  const holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [], unsettled = new Set();
+  const timers = [], holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [], unsettled = new Set();
   /** Store reads: `count` every one, `whole` those of the whole store (`loadShows`), which parse every
    *  production in this browser; `loadEditableShow` reads the page's own production only (#3189).
    *  `slices`: the copies of a rundown the hook asked for. */
+  const restoring = [], pressedInto = [];
   const reads = { count: 0, whole: 0, slices: 0 };
   /** What the held recovery writes once released, as `recoverPersonalCueDraft` answers it. */
   let recover = () => ({ settled: true });
@@ -56,20 +58,28 @@ function harness() {
       restorePersonalRundown: async (_id, expected, replacement) => {
         const { show, refused } = history.replaceRundown(shows[0], expected, replacement);
         if (refused) return { status: 'refused', error: refused };
+        // A held Undo is judged again in its transaction, over what was written meanwhile.
+        const held = restoring.shift();
+        if (held) {
+          await held;
+          if (!history.sameRundown(history.rundownSlice(shows[0]), expected)) return { status: 'failed', error: 'changed' };
+        }
         put([show]); return { status: 'saved' };
       },
     },
     '../../model/rundownHistory': { ...history, rundownSlice: show => { reads.slices += 1; return history.rundownSlice(show); } },
+    '../../model/cuePress': cuePress,
     '../../model/heldRecords': heldRecords,
     '../../model/draftSaveOrder': draftSaveOrderModule,
   };
   const module = { exports: {} }, events = {};
   vm.runInNewContext(outputText, {
     module, exports: module.exports, require: name => stubs[name], structuredClone, Promise, JSON, Set, Map, Error,
+    setTimeout: run => { timers.push(run); },
     window: { addEventListener: (type, run) => { events[type] = run; }, removeEventListener() {} },
   });
   const hook = module.exports.useRundownHistory(shows[0], () => {}, message => notes.push(message), () => null, () => cancelled.push(true),
-    (from, to) => rebases.push([from.id, from.values.name, to.values.name]));
+    (from, to) => rebases.push([from.id, from.values.name, to.values.name]), undefined, undefined, (press, from, to) => pressedInto.push([from.values, to.values]));
   const cue = id => shows[0].cues.find(c => c.id === id);
   /** The checked writer `updateShowCueChecked` stands for: refuses a cue whose text moved. */
   const setName = (id, name) => expected => {
@@ -91,7 +101,21 @@ function harness() {
     const at = value => history.rundownSlice({ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { name: value } } : c) });
     return { settled: true, change: { before: at(base), after: at(name) } };
   }; };
-  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
+  /** A goal of this page: the score is written into cue a outside the history's edits. */
+  const goal = (score, id = 'a') => hook.cuePress(id, { score }, () => {
+    put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { ...c.values, score } } : c) }]);
+    return shows;
+  });
+  /** A checked save that keeps the cue's other values, as the page's does. */
+  const setLabel = (id, label) => () => {
+    put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, label } : c) }]);
+    return { shows, error: null };
+  };
+  const setScore = (id, score, label = cue(id).label) => () => {
+    put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, label, values: { ...c.values, score } } : c) }]);
+    return { shows, error: null };
+  };
+  return { hook, cue, goal, setLabel, setScore, shows: () => shows, restoring, pressedInto, timers, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
     pause: () => events['noacg-account-authoring'](), dataChanged: () => events['spx-data-changed'](), reads, notes, cancelled, rebases, recovery,
     remove: id => () => { put([{ ...shows[0], cues: shows[0].cues.filter(c => c.id !== id) }]); return { shows, error: null }; },
     elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
@@ -419,4 +443,220 @@ test('a change elsewhere is judged without a whole-store read or a copy, with a 
   // The kept slice is what the store holds, so a change to the typed cue is still found.
   assert.deepEqual(judge(show => { show.cues[0].values = { name: 'other' }; return show; }), { copies: 0, read: 1, whole: 0, reported: true });
   assert.equal(h.cancelled.length, 1, 'the typing goes once its text changed elsewhere');
+});
+
+/** What cue a holds, in short. */
+const held = h => `${h.cue('a').label} ${h.cue('a').values.score}`;
+const told = h => h.notes.filter(note => note === history.RUNDOWN_CHANGED).length;
+
+test('a goal of this page keeps the steps, and Undo and Redo never move the score (#4592)', async () => {
+  const h = harness();
+  h.goal('0');
+  assert.equal(await h.hook.write(h.setLabel('a', 'Edited'), 'Edit cue'), true);
+  await h.hook.settle();
+  h.goal('1'); h.dataChanged(); h.goal('2'); h.dataChanged();
+  assert.equal(told(h), 0);
+  assert.equal(await h.hook.restore('undo'), true); assert.equal(held(h), 'A 2');
+  h.goal('3'); h.dataChanged();
+  assert.equal(await h.hook.restore('redo'), true); assert.equal(held(h), 'Edited 3');
+  assert.equal(await h.hook.restore('undo'), true); assert.equal(held(h), 'A 3');
+  assert.equal(told(h), 0);
+});
+
+test('a goal over a typed score leaves no step for it, and one about more keeps the rest (#4592)', async () => {
+  const h = harness();
+  h.goal('0');
+  assert.equal(await h.hook.write(h.setLabel('b', 'Older'), 'Edit cue'), true);
+  assert.equal(await h.hook.write(h.setScore('a', '5'), 'Edit cue'), true);
+  await h.hook.settle();
+  h.goal('6');
+  assert.equal(await h.hook.restore('undo'), true, 'the older edit is next');
+  assert.equal(h.cue('b').label, 'B'); assert.equal(held(h), 'A 6');
+  assert.equal(await h.hook.write(h.setScore('a', '7', 'Named'), 'Edit cue'), true);
+  await h.hook.settle();
+  h.goal('8');
+  assert.equal(await h.hook.restore('undo'), true); assert.equal(held(h), 'A 8');
+  assert.equal(told(h), 0);
+});
+
+test('a goal while a save, or typing in the same or another cue, is under way belongs to it (#4592)', async () => {
+  for (const id of ['a', 'b']) {
+    const h = harness(), stall = deferred();
+    h.goal('0');
+    h.holds.push(stall.promise);
+    h.hook.beginGroup(`${id}:label`, h.cue(id));
+    const typed = h.hook.writeDraft(id, h.setLabel(id, 'Typed'));
+    await tick();
+    h.goal('1');
+    const second = h.hook.writeDraft(id, h.setLabel(id, 'Typed on'));
+    h.goal('2');
+    stall.resolve();
+    assert.deepEqual(await Promise.all([typed, second]), [true, true]);
+    await h.hook.closeGroup(); await h.hook.settle();
+    assert.equal(h.cue(id).label, 'Typed on'); assert.equal(h.cue('a').values.score, '2');
+    assert.equal(h.cancelled.length, 0, 'the typing goes on');
+    assert.equal(await h.hook.restore('undo'), true);
+    assert.equal(h.cue(id).label, id.toUpperCase()); assert.equal(h.cue('a').values.score, '2');
+    assert.equal(told(h), 0);
+    assert.deepEqual(h.pressedInto.at(-1).map(values => values.score), ['1', '2']);
+  }
+});
+
+test('a goal while an Undo is being stored stops nothing: the edit is undone and the score stays (#4592)', async () => {
+  const h = harness(), stall = deferred();
+  h.goal('0');
+  assert.equal(await h.hook.write(h.setLabel('a', 'Edited'), 'Edit cue'), true);
+  await h.hook.settle();
+  h.restoring.push(stall.promise);
+  const undone = h.hook.restore('undo');
+  await tick();
+  h.goal('1');
+  stall.resolve();
+  assert.equal(await undone, true); assert.equal(held(h), 'A 1');
+  assert.equal(await h.hook.restore('redo'), true); assert.equal(held(h), 'Edited 1');
+  assert.equal(told(h), 0);
+});
+
+test('a change made elsewhere before or after a goal is still found, and said once (#4592)', async () => {
+  const theirs = show => { show.cues[1].label = 'Elsewhere'; return show; };
+  for (const first of [true, false]) {
+    const h = harness();
+    h.goal('0');
+    assert.equal(await h.hook.write(h.setLabel('a', 'Edited'), 'Edit cue'), true);
+    await h.hook.settle();
+    if (first) h.elsewhere(theirs);
+    h.goal('1');
+    if (!first) h.elsewhere(theirs);
+    h.dataChanged(); h.dataChanged();
+    assert.equal(told(h), 1);
+    assert.equal(await h.hook.restore('undo'), false);
+    assert.equal(held(h), 'Edited 1'); assert.equal(h.cue('b').label, 'Elsewhere');
+  }
+});
+
+test('a goal that was not stored changes no step (#4592)', async () => {
+  const h = harness();
+  h.goal('0');
+  assert.equal(await h.hook.write(h.setLabel('a', 'Edited'), 'Edit cue'), true);
+  await h.hook.settle();
+  h.hook.cuePress('a', { score: '1' }, () => h.shows());
+  h.dataChanged();
+  assert.equal(await h.hook.restore('undo'), true); assert.equal(held(h), 'A 0');
+  assert.equal(told(h), 0);
+});
+
+test('Undo waits for a goal on its way, for a limited time, and takes only the step it was pressed for (#4592)', async () => {
+  const ready = async () => {
+    const h = harness();
+    h.goal('0');
+    await h.hook.write(h.setLabel('a', 'Older'), 'Edit cue');
+    await h.hook.write(h.setLabel('a', 'Edited'), 'Edit cue');
+    await h.hook.settle(); await tick();
+    return h;
+  };
+  const undo = h => h.hook.press('undo', async () => true);
+  let h = await ready(), landed = h.hook.pressOut();
+  assert.equal(undo(h), true); assert.equal(undo(h), true);
+  await tick(); assert.equal(held(h), 'Edited 0', 'nothing moves before the goal is in');
+  h.goal('1'); landed();
+  await tick(); await tick(); await h.hook.settle();
+  assert.equal(held(h), 'A 1', 'both presses, in their order');
+
+  h = await ready(); landed = h.hook.pressOut();
+  undo(h); h.timers.at(-1)(false);
+  await tick(); assert.equal(held(h), 'Edited 0');
+  assert.ok(h.notes.includes('A value is still on its way. Press Undo again.'));
+  h.goal('1'); landed();
+  undo(h);
+  await tick(); await tick(); await h.hook.settle();
+  assert.equal(held(h), 'Older 1', 'pressed again, it works');
+
+  h = await ready(); landed = h.hook.pressOut();
+  undo(h);
+  await new Promise(done => setTimeout(done, 5));
+  await h.hook.write(h.setLabel('a', 'Newer'), 'Edit cue');
+  h.goal('1'); landed();
+  await tick(); await tick(); await h.hook.settle();
+  assert.equal(held(h), 'Newer 1', 'an edit made since is not the one that was meant');
+});
+
+test('a waiting Undo whose step the goal took does nothing, and the next one takes the step below (#4592)', async () => {
+  // The score typed and saved as a step; and typed with its group still open, its save landed or held.
+  for (const typed of ['step', 'open', 'saving']) {
+    const h = harness(), landed = h.hook.pressOut(), stall = deferred();
+    h.goal('0');
+    await h.hook.write(h.setLabel('b', 'Older'), 'Edit cue');
+    if (typed === 'step') await h.hook.write(h.setScore('a', '5'), 'Edit cue');
+    else {
+      if (typed === 'saving') h.holds.push(stall.promise);
+      h.hook.beginGroup('a:score', h.cue('a'));
+      const saved = h.hook.writeDraft('a', h.setScore('a', '5'));
+      if (typed === 'open') await saved;
+    }
+    await tick();
+    const undo = () => h.hook.press('undo', async () => true);
+    undo(); await tick();
+    h.goal('6'); stall.resolve(); landed();
+    for (let i = 0; i < 4; i++) await tick();
+    await h.hook.settle();
+    assert.deepEqual([h.cue('b').label, h.cue('a').values.score], ['Older', '6'], typed);
+    undo();
+    for (let i = 0; i < 4; i++) await tick();
+    await h.hook.settle();
+    assert.deepEqual([h.cue('b').label, h.cue('a').values.score], ['B', '6'], typed);
+    assert.equal(told(h), 0);
+  }
+});
+
+test('typing begun while an Undo waits is kept, and the Undo asks to be pressed again (#4592)', async () => {
+  // It waits for the goal, or for the write that the goal's turn is behind.
+  for (const wait of ['press', 'write']) {
+    const h = harness(), stall = deferred();
+    h.goal('0');
+    if (wait === 'write') h.holds.push(stall.promise);
+    const edited = h.hook.write(h.setLabel('a', 'Edited'), 'Edit cue');
+    if (wait === 'press') { await edited; await h.hook.settle(); }
+    await tick();
+    const landed = wait === 'press' ? h.hook.pressOut() : () => stall.resolve();
+    h.hook.press('undo', async () => true);
+    await tick(); await new Promise(done => setTimeout(done, 5));
+    h.hook.beginGroup('b:label', h.cue('b'));
+    landed();
+    await tick(); await tick();
+    assert.equal(await h.hook.writeDraft('b', h.setLabel('b', 'Typed')), true);
+    await h.hook.settle();
+    assert.equal(h.cue('b').label, 'Typed'); assert.equal(held(h), 'Edited 0');
+    assert.equal(h.cancelled.length, 0);
+    assert.ok(h.notes.includes('The rundown was edited meanwhile. Press Undo again.'));
+    assert.equal(told(h), 0);
+  }
+});
+
+test('an ordinary Undo still takes an edit asked for before it, however late that is written (#4592)', async () => {
+  const later = () => new Promise(done => setTimeout(done, 5));
+  const finish = async h => { for (let i = 0; i < 4; i++) await tick(); await h.hook.settle(); };
+  // An action that waits for a typed text's save, with a goal on its way or without.
+  for (const goal of [false, true]) {
+    const h = harness(), stall = deferred();
+    h.goal('0');
+    await h.hook.write(h.setLabel('b', 'Older'), 'Edit cue');
+    h.holds.push(stall.promise);
+    h.hook.beginGroup('a:label', h.cue('a'));
+    const at = Date.now(), typed = h.hook.writeDraft('a', h.setLabel('a', 'Typed'));
+    const action = typed.then(() => h.hook.write(h.setLabel('b', 'Action'), 'Edit cue', 'Edit cue', at));
+    await later();
+    const landed = goal && h.hook.pressOut();
+    h.hook.press('undo', async () => { await action; return true; });
+    await later(); stall.resolve(); await action;
+    if (goal) { h.goal('1'); landed(); }
+    await finish(h);
+    assert.deepEqual([h.cue('b').label, h.cue('a').label], ['Older', 'Typed']);
+  }
+  // An edit that the Undo's own flush writes, some milliseconds in.
+  const h = harness();
+  await h.hook.write(h.setLabel('b', 'Older'), 'Edit cue');
+  h.hook.press('undo', () => { const from = Date.now(); while (Date.now() < from + 3); return h.hook.write(h.setLabel('b', 'Flushed'), 'Edit cue'); });
+  await finish(h);
+  assert.equal(h.cue('b').label, 'Older');
+  assert.ok(!h.notes.some(note => note?.includes('edited meanwhile')));
 });

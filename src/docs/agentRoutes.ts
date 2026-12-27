@@ -8,7 +8,8 @@
 // scripts/agent-routes.test.mjs holds them to it.
 //
 // WHAT LEADS (owner, 2026-12-13, on #3407: "Keep the shorter install steps from the proposal"):
-// the plugin for Claude Code and Codex, because it stays installed; the paste-in prompt for any
+// the plugin for Claude Code and Codex, and the skill folder for Antigravity, which has no plugin of
+// ours (#4510), because they stay installed; the paste-in prompt for any
 // other agent, and one click away for anyone who would rather install nothing. A plugin loads in
 // the NEXT session, so step two says to start one. This replaces "the prompt leads" of 2026-10-15.
 //
@@ -16,7 +17,7 @@
 //
 // Plain erasable TypeScript with no imports, so node --test can load it from scripts/.
 
-export type AgentId = 'claude' | 'codex' | 'other';
+export type AgentId = 'claude' | 'codex' | 'antigravity' | 'other';
 
 export interface AgentStep {
   /** The sentence, in plain text. */
@@ -51,14 +52,25 @@ export const AGENT_ROUTES: AgentRoute[] = [
     steps: [
       {
         text: 'In a terminal, run:',
-        commands: ['codex plugin marketplace add NoaCG/NoaCG-Studio', 'codex plugin add noacg@noacg-studio'],
+        commands: ['codex plugin marketplace add NoaCG/NoaCG-Studio --sparse .claude-plugin --sparse cli', 'codex plugin add noacg@noacg-studio'],
       },
       { text: 'Start a new Codex session and describe the graphic you want.' },
     ],
   },
   {
+    id: 'antigravity',
+    label: 'Antigravity',
+    steps: [
+      {
+        text: 'In a terminal, run:',
+        commands: ['npx -y @noacg/cli@latest skill install antigravity'],
+      },
+      { text: 'Start a new chat and describe the graphic you want.' },
+    ],
+  },
+  {
     id: 'other',
-    label: 'Antigravity, other',
+    label: 'Other',
     steps: [
       { text: 'Paste this prompt into your agent. It needs nothing installed.', prompt: true },
       { text: 'Describe the graphic you want.' },

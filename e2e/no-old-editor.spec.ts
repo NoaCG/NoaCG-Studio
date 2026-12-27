@@ -166,14 +166,14 @@ test('Settings has no Advanced mode switch', async ({ page }) => {
 // + New graphic, the one door on Home, which must lead to the wizard, never an editor. It names all three ways to
 // start (the same three the wizard's Entry step offers) and sends the reader to the Tools page for
 // the CLI and the Bridge, since the CLI way needs the CLI installed first (PR #487).
-test('an empty library\'s hint names the three ways in, links the Tools page and opens the wizard', async ({ page }) => {
+test('an empty library\'s hint names the three ways in, links the Products page and opens the wizard', async ({ page }) => {
   await page.goto('/app#/home');
   await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
   const hint = page.locator('.panel-section', { has: page.getByRole('heading', { name: 'Nothing saved yet' }) });
   await expect(hint).toBeVisible();
   await expect(hint).toContainText('Start from a template, import your own SVG, or use your AI coding agent with the NoaCG CLI.');
-  await expect(hint).toContainText('Get the NoaCG CLI and NoaCG Bridge from the Tools page.');
-  await expect(hint.getByRole('link', { name: 'Tools' })).toHaveAttribute('href', '/tools');
+  await expect(hint).toContainText('Get the NoaCG CLI and NoaCG Bridge from the Products page.');
+  await expect(hint.getByRole('link', { name: 'Products' })).toHaveAttribute('href', '/tools');
 
   await expect(hint.getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '+ New graphic', exact: true })).toHaveCount(1);

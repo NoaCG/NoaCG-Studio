@@ -36,13 +36,18 @@ import {
   clockRowEffect,
   clockSpecFromHtml,
   clockValueAfterUpdate,
+  declaredClocksEffect,
+  declaredClocksFromHtml,
+  pressBeside,
   rowInstant,
   speakingClockAfterUpdate,
   speakingClockRowEffect,
   speakingClocksFromHtml,
+  stoppedAtZero,
   type ClockSpec,
   type SpeakingClockPair,
 } from '../control/matchClockWire';
+import { atRest, followCommand, machineToFollow, type FollowedMachine, type StandsIn } from '../control/machineFollow';
 import { createAppliedOnce } from '../control/commandRoads';
 import {
   LIVE_BUILD,
@@ -65,9 +70,11 @@ import {
   MAX_CATCH_UP_PAGES,
   planOutputRecovery,
   reportedSnap,
+  reportedSteps,
   reportedTyped,
   seqBaselines,
   stepsAfter,
+  stepsBack,
   unreportedPages,
   unreportedRows,
 } from '../control/outputRecovery';
@@ -366,7 +373,7 @@ async function boot(): Promise<void> {
     design: (graphic) => swapper.design(graphic),
     placeOn: (graphic, look, values) => {
       const design = swapper.design(graphic);
-      const clocks = clockFieldsOf(clockSpecs.get(graphic), speakingClocks.get(graphic));
+      const clocks = clockFieldsOf(clockSpecs.get(graphic), speakingClocks.get(graphic), declaredClocks.get(graphic));
       return placeOnDesign(look, design, Object.keys(values).length > 0 ? values : (heldData(graphic) ?? {}), boxed.get(graphic)?.[design] ?? [], clocks);
     },
     // A scene link draws every Take settled (OS1a R9): no entrance frame on OBS preview or program.
@@ -423,7 +430,7 @@ async function boot(): Promise<void> {
   /** …and the envelope that carried them, as it came: what a report banks as the graphic's typed
    *  baseline (E1.2b, control/outputRecovery.ts `reportedTyped`). */
   const typedEnvelope = new Map<string, unknown>();
-  /** Per graphic, the steps since its entrance (`stepsAfter`): what a typed graphic with no pose is
+  /** Per graphic, the steps since its entrance (`stepsAfter`): what a graphic with no pose is
    *  stepped back to on a reboot. */
   const stepsSince = new Map<string, number>();
   /** What a graphic holds now: its typed values while it airs them, else its native ones. The
@@ -547,6 +554,11 @@ async function boot(): Promise<void> {
   const presence = joinLivePresence({
     showId: resolved.id,
     entry,
+    // Its first word says its graphics are ready, not that they are loading (#4419).
+    ready: () => {
+      const { n, of } = readiness();
+      return n === of;
+    },
     // PREPARE FOR LIVE's request rides the production page's own entry (R4): acted on once, in its
     // turn, and only ever onto what the server holds (./prepare.ts).
     onPeers: (peers) => {
@@ -668,6 +680,7 @@ async function boot(): Promise<void> {
       checks.set(graphic, check);
       released.add(graphic);
       learnClocks(spec);
+      if (failures.has(graphic)) standsIn.delete(graphic); // as `fail` says
       // A held Take whose frame a prepared, loaded one replaced: that frame runs it now (no
       // onLoaded follows an adopted frame). Released as before, so what airs does not change.
       const heldNow = holds.has(graphic) && ready(graphic);
@@ -701,7 +714,7 @@ async function boot(): Promise<void> {
       offAirFrom.delete(graphic);
       bootUnloaded.delete(graphic);
       if (bootHidden.has(graphic)) flagWithoutFrame.add(graphic);
-      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed] as Map<string, unknown>[]) map.delete(graphic);
+      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, declaredClocks, machines, standsIn, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed] as Map<string, unknown>[]) map.delete(graphic);
       for (const set of [released, touched, liveGraphics, commanded, forcedReports, changedReports]) set.delete(graphic);
       clearTimeout(reportTimers.get(graphic));
       reportTimers.delete(graphic);
@@ -988,7 +1001,12 @@ async function boot(): Promise<void> {
           // The design it was sent for goes with it, for a restart on a newer one (`replaced`).
           const design = look?.from ? placedOn.get(graphic) : '';
           const withLook = look ? { ...(machine ?? {}), appearance: look, ...(design ? { design } : {}) } : machine;
-          const typedState = airingTyped ? { ...(withLook ?? {}), typed: typedEnvelope.get(graphic), steps: stepsSince.get(graphic) ?? 0, on: liveGraphics.has(graphic) } : withLook;
+          // WITH NO POSE, THE STEPS SINCE ITS ENTRANCE ARE WHERE IT STANDS: a graphic with no state
+          // machine (a hand-written template) reports them, native or typed, and a boot steps it back
+          // there (`onWithoutPose`). An imported package answers for its own step (`ograf`).
+          const steps = stepsSince.get(graphic);
+          const stepped = !machine?.groups && steps !== undefined && !packages.has(graphic) ? { ...(withLook ?? {}), steps } : withLook;
+          const typedState = airingTyped ? { ...(withLook ?? {}), typed: typedEnvelope.get(graphic), steps: stepsSince.get(graphic) ?? 0, on: liveGraphics.has(graphic) } : stepped;
           // AN IMPORTED OGRAF PACKAGE reports what its Graphic answered (E3.2a, control/ografOutcome.ts):
           // the instance, its last call and where it is. This is the output's word, the only one the
           // production page shows as confirmed.
@@ -1088,6 +1106,23 @@ async function boot(): Promise<void> {
   // replay and came back at the allowance. Which of the two is running is not asked of the
   // machine; the stamp itself carries it (control/matchClockWire.ts).
   const speakingClocks = new Map<string, SpeakingClockPair>();
+  // …and every other clock the graphic declares (#769), each with events of its own.
+  const declaredClocks = new Map<string, ClockSpec[]>();
+  // …and WHICH PRESSES IT TAKES (#4546, control/machineFollow.ts): the state machine of a graphic with a
+  // clock, and the states it could stand in after what was applied here. No entry: any of them.
+  const machines = new Map<string, FollowedMachine>();
+  const standsIn = new Map<string, StandsIn>();
+  const nowStands = (graphic: string, stands: StandsIn | undefined) => {
+    if (stands) standsIn.set(graphic, stands);
+    else standsIn.delete(graphic);
+  };
+  /** The same for a Take, and for what the boot recovery puts on the stage itself, once the graphic
+   *  holds its data. */
+  const followHeld = (graphic: string, msg: ControlMessage) => {
+    const clock = clockSpecs.get(graphic);
+    const held = clock ? { spec: clock, value: mergedData.get(graphic)?.[clock.field] } : null;
+    nowStands(graphic, followCommand(machines.get(graphic), standsIn.get(graphic), msg, held, Date.now()).after(undefined, held?.value));
+  };
   /** What clocks a graphic's body runs: read again whenever a new body takes over. */
   function learnClocks(spec: { key: string; html: string; js: string }): void {
     const clock = clockSpecFromHtml(spec.html, spec.js);
@@ -1096,6 +1131,14 @@ async function boot(): Promise<void> {
     const speaking = speakingClocksFromHtml(spec.html);
     if (speaking) speakingClocks.set(spec.key, speaking);
     else speakingClocks.delete(spec.key);
+    const declared = declaredClocksFromHtml(spec.html);
+    if (declared.length > 0) declaredClocks.set(spec.key, declared);
+    else declaredClocks.delete(spec.key);
+    // A body that has just loaded rests at its start.
+    const machine = clock || declared.length > 0 ? machineToFollow(spec.js) : null;
+    if (machine) machines.set(spec.key, machine);
+    else machines.delete(spec.key);
+    nowStands(spec.key, machine ? atRest(machine) : undefined);
   }
   for (const spec of payload.graphics) learnClocks(spec);
   // WHICH row moves the clock, to what, and in which order is `clockRowEffect` — pure, in
@@ -1196,6 +1239,19 @@ async function boot(): Promise<void> {
       const first = clockHeldBeforeRow(clock, before, onAirHere(graphic));
       if (first !== undefined && first !== before) mergedData.set(graphic, { ...mergedData.get(graphic), [clock.field]: first });
     }
+    // ONE "now" for the row: a row with no server time gives its clock stamps and its event the
+    // same instant, which is how the debate engine tells a penalty the wire has docked (#2914).
+    const rowNow = Date.now();
+    // A match clock that ran out by itself stopped the clocks that stop with it (#4535): they are
+    // held where they stood then before this row is merged, whatever it does.
+    const declared = declaredClocks.get(graphic);
+    const stopped = declared ? stoppedAtZero(row, clock, declared, mergedData.get(graphic), rowNow) : null;
+    if (stopped) applyClock(graphic, stopped);
+    // A press the graphic refuses changes nothing here (#4546): `counts` is what this row does to the
+    // record, null for nothing. The row itself still goes to the graphic, which says what it draws.
+    const held = clock ? { spec: clock, value: mergedData.get(graphic)?.[clock.field] } : null;
+    const told = followCommand(machines.get(graphic), standsIn.get(graphic), row.msg, held, rowNow);
+    const counts = told.msg && { ...row, msg: told.msg };
     // `let`, because an update row's CLOCK fields are forwarded as this renderer HOLDS them
     // rather than as the row carried them — see the rewrite in the update branch below.
     let msg = row.msg;
@@ -1216,6 +1272,7 @@ async function boot(): Promise<void> {
       // every Take mid-debate re-sends "05:00" over a speech that has moved on (#2161).
       const pair = speakingClocks.get(row.graphic);
       if (pair) { keepOrigin(pair.fieldA, speakingClockAfterUpdate); keepOrigin(pair.fieldB, speakingClockAfterUpdate); }
+      for (const other of declared ?? []) keepOrigin(other.field);
       mergedData.set(row.graphic, merged);
       // AND THE STAGE IS SENT WHAT WE NOW HOLD, not what the row carried. The template runs its
       // own guard against a resend, but it can only compare the value it last RECEIVED — and
@@ -1231,8 +1288,8 @@ async function boot(): Promise<void> {
         }
         msg = { ...msg, data: forwarded };
       }
-    } else if (msg.t === 'event' && msg.payload) {
-      mergedData.set(row.graphic, { ...mergedData.get(row.graphic), ...msg.payload });
+    } else if (msg.t === 'event') {
+      if (counts?.msg.t === 'event' && counts.msg.payload) mergedData.set(row.graphic, { ...mergedData.get(row.graphic), ...counts.msg.payload });
     } else if (msg.t === 'play' || msg.t === 'snap') {
       liveGraphics.add(row.graphic);
       commanded.add(row.graphic);
@@ -1241,17 +1298,17 @@ async function boot(): Promise<void> {
       commanded.add(row.graphic);
     }
     const speaking = speakingClocks.get(row.graphic);
-    // ONE "now" for the row: a row with no server time gives its clock stamps and its event the
-    // same instant, which is how the debate engine tells a penalty the wire has docked (#2914).
-    const rowNow = Date.now();
     // A graphic carries one kind of clock or the other, never both: the match clock is read from
     // `.<prefix>-clock` and the speaking pair from `data-speaking`, and no design draws both.
-    const effect = clock
-      ? clockRowEffect(row, clock, mergedData.get(row.graphic)?.[clock.field], rowNow)
+    const effect = clock && counts
+      ? clockRowEffect(counts, clock, mergedData.get(row.graphic)?.[clock.field], rowNow)
       : null;
     const pairEffect = speaking
       ? speakingClockRowEffect(row, speaking, mergedData.get(row.graphic), rowNow)
       : null;
+    const press = told.press ?? (counts ? pressBeside(counts.msg, effect, declared) : undefined);
+    const declaredEffect = declared && counts ? declaredClocksEffect(counts, declared, mergedData.get(row.graphic), rowNow, press, clock) : null;
+    if (declaredEffect && Object.keys(declaredEffect.before).length > 0) applyClock(row.graphic, declaredEffect.before);
     if (clock && effect?.when === 'before') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'before') applyClock(row.graphic, pairEffect.values);
     // An EVENT carries WHEN it happened, from the row's own server time — the same instant every
@@ -1267,7 +1324,7 @@ async function boot(): Promise<void> {
       // hands it the values held above, and this play is its entrance.
       if (msg.t === 'play') swapper.beforePlay(row.graphic);
       stage.apply(row.graphic, msg.t === 'event' ? { ...msg, at: rowInstant(row.created_at, rowNow) } : msg, at);
-      if (effect?.press) stage.apply(row.graphic, { t: 'event', event: effect.press }, at);
+      if (press) stage.apply(row.graphic, { t: 'event', event: press }, at);
       if (msg.t === 'play') countPlay();
       if (msg.t === 'stop') countStop();
     }
@@ -1276,6 +1333,12 @@ async function boot(): Promise<void> {
     if (road) live.applied(road, incoming, receivedAt);
     if (clock && effect?.when === 'after') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'after') applyClock(row.graphic, pairEffect.values);
+    if (declaredEffect && Object.keys(declaredEffect.after).length > 0) applyClock(row.graphic, declaredEffect.after);
+    // Last, since a Take leaves the clock's group where the clock now stands, and may have put up a
+    // newer body (`beforePlay`), which is followed by its own machine and clock. A row applied with no
+    // stage counts too: it is what air did.
+    if (msg.t === 'play') followHeld(graphic, msg);
+    else nowStands(graphic, told.after(press, clock ? mergedData.get(graphic)?.[clock.field] : undefined));
   };
 
 
@@ -1399,6 +1462,9 @@ async function boot(): Promise<void> {
   const unreportedRun = new Set<string>();
   /** Graphics shown late without their entrance in the last minute: the page's panel names them. */
   const lateNotes = new Map<string, { ms: number; until: number }>();
+  /** Graphics released late: they stay `late` in the report until they show and
+   *  their queue has run, because a page may keep its light green over a `placing` wait (#4447). */
+  const releasedLate = new Set<string>();
   const heldCount = () => {
     let n = 0;
     holds.forEach((hold) => (n += hold.rows.length));
@@ -1446,6 +1512,8 @@ async function boot(): Promise<void> {
     if (!hold) return;
     holds.delete(graphic);
     failures.set(graphic, { from: hold.from, why });
+    // The commands it never ran did run on the other outputs: where it stands is not known.
+    standsIn.delete(graphic);
     console.warn(`output: "${graphic}" did not play here (${why}); its held commands are dropped.`);
     readyChanged();
   };
@@ -1492,6 +1560,7 @@ async function boot(): Promise<void> {
     if (mode === 'late') {
       stage.hide(graphic, true);
       bootHidden.add(graphic);
+      if (!isCancelled(hold.rows)) releasedLate.add(graphic);
       // Its flag hides this frame now.
       flagWithoutFrame.delete(graphic);
       const take = hold.rows.filter((row) => isTake(row.msg.t)).pop();
@@ -1619,7 +1688,7 @@ async function boot(): Promise<void> {
       if (hold.rows.length > HELD_PER_GRAPHIC || excess > 0) {
         // Within both limits: this graphic's own, and what the output's total leaves it.
         const limit = excess > 0 ? Math.min(HELD_PER_GRAPHIC, hold.rows.length - excess) : HELD_PER_GRAPHIC;
-        const room = compact(hold.rows, Math.max(0, limit), clockSpecs.has(graphic) || speakingClocks.has(graphic));
+        const room = compact(hold.rows, Math.max(0, limit), clockSpecs.has(graphic) || speakingClocks.has(graphic) || declaredClocks.has(graphic));
         if (room) hold.rows = room;
         else giveUpOn(graphic, 'limit');
       }
@@ -1709,6 +1778,10 @@ async function boot(): Promise<void> {
   const runHeld = (): RunReport => {
     const now = Date.now();
     const h: Record<string, HeldEntry> = {};
+    releasedLate.forEach((graphic) => {
+      if (!bootHidden.has(graphic) && stage.waitingFor(graphic) === null) releasedLate.delete(graphic);
+    });
+    const unsettledKind = (graphic: string) => (releasedLate.has(graphic) ? 'late' : 'placing');
     holds.forEach((hold, graphic) => {
       h[graphic] = [hold.from, heldLate(hold.rows, now) ? 'late' : 'loading'];
     });
@@ -1720,12 +1793,12 @@ async function boot(): Promise<void> {
     });
     for (const graphic of stage.graphics.concat([...packages])) {
       const waiting = stage.waitingFor(graphic);
-      if (waiting !== null && !h[graphic]) h[graphic] = [waiting, 'placing'];
+      if (waiting !== null && !h[graphic]) h[graphic] = [waiting, unsettledKind(graphic)];
     }
     // Replayed off air by a restart: run only once it is back on air (G2 section 4, #2604).
     offAirFrom.forEach((from, graphic) => {
       const held = h[graphic];
-      if (!held) h[graphic] = [from, 'placing'];
+      if (!held) h[graphic] = [from, unsettledKind(graphic)];
       else if (from < held[0]) h[graphic] = [from, held[1], held[2]].filter((x) => x !== undefined) as HeldEntry;
     });
     // Work owed from before a republish reads from 0 in the new log until it settles (G2 section 4).
@@ -2050,6 +2123,8 @@ async function boot(): Promise<void> {
       }
     } else {
       if (look) stage.apply(key, { t: 'update', data: {}, appearance: look });
+      const steps = reportedSteps(mine);
+      if (steps !== undefined && onWithoutPose.includes(key)) stepsSince.set(key, steps);
       if (mine.data) {
         mergedData.set(key, { ...mine.data });
         // A held credits list goes in first, so the take the pose replays takes it; the newest
@@ -2068,6 +2143,7 @@ async function boot(): Promise<void> {
     const pose = reportedSnap(mine);
     if (pose && !typedRefused.has(key)) {
       stage.apply(key, pose);
+      followHeld(key, pose);
       liveGraphics.add(key);
       // …and the data half AGAIN. Snap resets the graphic before composing the pose, which
       // clears every inline style — including ones the DATA layer owns, like the display:none
@@ -2081,12 +2157,16 @@ async function boot(): Promise<void> {
     // A held graphic is not played again: its entrance would air the previous cue's values.
     if (typedRefused.has(key)) continue;
     stage.apply(key, { t: 'play' });
+    followHeld(key, { t: 'play' });
     // Played with a held credits list, the newest follows the entrance and waits (#2075).
     const newest = heldRestates.get(key);
     if (newest) stage.apply(key, newest);
-    // A typed graphic with no pose steps back to where its report says it stood (E1.2b).
+    // With no pose to snap to, it steps back to where its report says it stood (`reportedSteps`).
     const steps = stepsSince.get(key) ?? 0;
-    for (let step = 0; step < steps; step += 1) stage.apply(key, { t: 'next' });
+    for (const step of stepsBack(steps)) {
+      stage.apply(key, step);
+      followHeld(key, step);
+    }
     stepsSince.set(key, steps);
     liveGraphics.add(key);
     commanded.add(key);
@@ -2364,4 +2444,6 @@ async function boot(): Promise<void> {
   });
 }
 
+// This code runs, so output.html stops watching for a page whose scripts were refused.
+(window as unknown as { __outputStarted?: (() => void) | null }).__outputStarted?.();
 void boot();

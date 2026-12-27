@@ -4,16 +4,23 @@
  * A publication stays up until its owner takes it down (docs/CLOUD_PLAYOUT.md, "Publication
  * lifecycle"), so the productions list says when each one was last used and marks the ones nobody
  * has used for a month. Nothing here takes anything down: "Stop publishing" is a press, and it is
- * refused while an output may still be on air.
+ * refused while an output may still be on air, or asked about once when nothing says one is (#4387).
  *
- * Pure, so the three rules are proven in Node (scripts/published-use.test.mjs).
+ * Pure, so the rules are proven in Node (scripts/published-use.test.mjs).
  */
+
+import { readLiveCue } from './liveCue.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Unused this long, a published production gets its quiet mark. */
 export const UNUSED_DAYS = 30;
-/** An output that reported this recently may be on air: Stop publishing is refused. */
+/** With no report for this long and nothing on air, Stop publishing goes ahead without a question. */
 export const ON_AIR_WINDOW_MS = DAY_MS;
+/** With no report for this long, no output is reporting. An output beats every minute, and only every
+ *  5 minutes once it has had no command for a day (output/checkin.ts): at five minutes flat a
+ *  connected, waiting output would read as gone between two beats. The longest gap of a healthy one
+ *  is 6 min 20 s, and this is livePath.ts OUTPUT_FRESH_MS. */
+export const OUTPUT_SILENT_MS = 7.5 * 60_000;
 
 /** What says a published production was used: the output's heartbeat (`output_seen_at`), the
  *  newest row of its command log, and its last publication. */
@@ -69,11 +76,107 @@ export function isUnused(last: string | null | undefined, now: number): boolean 
   return days !== null && days >= UNUSED_DAYS;
 }
 
-/** Why Stop publishing is refused, or null when it may go ahead. */
-export function stopRefusal(outputSeenAt: string | null | undefined, now: number): string | null {
-  const t = time(outputSeenAt);
-  if (t === null || now - t >= ON_AIR_WINDOW_MS) return null;
-  return 'Its output reported in the last day, so it may still be on air.';
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * The graphics on air as `control_show_resolve` answered, or null when that cannot be told.
+ * `live_cue` holds the cue on each layer of the output; `graphics` holds the heads, whose `on` also
+ * covers a graphic played with no cue. `live` holds the output's own reports: one for a graphic the
+ * heads say nothing about can be a picture kept up across a republish, which starts the heads
+ * empty, or only typed text, so it makes the answer null. So does any shape this cannot read.
+ * What plays on a CasparCG, vMix, OBS or OGraf server is not on this record at all, and stopping
+ * sends it nothing.
+ */
+export function onAirFrom(answer: unknown): string[] | null {
+  if (!isObject(answer)) return null;
+  const { live_cue: cue, graphics: heads, live } = answer;
+  // An instance with no command sequence yet keeps no heads, and one with no cue taken sends null.
+  if (!isObject(heads) || cue === undefined || (cue !== null && !isObject(cue))) return null;
+  if (isObject(cue) && typeof cue.v === 'number' && cue.v >= 2 && !isObject(cue.layers)) return null;
+  const said = (name: string): boolean | undefined => {
+    const head = heads[name];
+    return isObject(head) && typeof head.on === 'boolean' ? head.on : undefined;
+  };
+  const on = [...new Set([...Object.keys(readLiveCue(cue)), ...Object.keys(heads).filter((name) => said(name))])];
+  if (on.length) return on;
+  return isObject(live) && Object.keys(live).some((name) => said(name) === undefined) ? null : [];
+}
+
+/** What the server said at the press. */
+export interface StopFacts {
+  outputSeenAt: string | null | undefined;
+  /** `onAirFrom`: the graphics on air, or null when that is not known. */
+  onAir: string[] | null;
+  /** The server's clock, or null when it did not answer. The heartbeat is the server's time, so a
+   *  silence of minutes is never judged by this computer's clock, which may be wrong. */
+  serverNow: number | null;
+}
+
+/** `ask`: the person decides, on what `message` says. */
+export type StopVerdict = { kind: 'go' } | { kind: 'refused' | 'ask'; message: string };
+
+/** "14:05", "yesterday at 14:05", or the date and time when it is further away. */
+function clockText(at: number, now: number): string {
+  const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const start = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+  const days = Math.round((start(at) - start(now)) / DAY_MS);
+  if (days === 0) return time;
+  return `${days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : new Date(at).toLocaleDateString()} at ${time}`;
+}
+
+/** "Bug", or "Bug", "Logo" and 2 more. */
+function namesText(names: string[]): string {
+  const shown = names.slice(0, 3).map((n) => `"${n}"`);
+  if (names.length > 3) return `${shown.join(', ')} and ${names.length - 3} more`;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0];
+}
+
+/** Whether Stop publishing goes ahead, is refused, or is asked about. Every refusal says when
+ *  stopping becomes possible. `localNow` decides the one-day rule only where the server gave no time. */
+export function stopVerdict({ outputSeenAt, onAir, serverNow }: StopFacts, localNow: number): StopVerdict {
+  const seen = time(outputSeenAt);
+  const now = serverNow ?? localNow;
+  const dayQuiet = seen !== null && now - seen >= ON_AIR_WINDOW_MS;
+  if (dayQuiet && onAir?.length === 0) return { kind: 'go' };
+  if (seen !== null && !dayQuiet) {
+    const free = clockText(seen + ON_AIR_WINDOW_MS, now);
+    if (serverNow === null) {
+      return { kind: 'refused', message: `Could not check whether an output is still open. Try again. If that keeps failing, you can stop publishing from ${free}, a day after the last report.` };
+    }
+    if (now - seen < OUTPUT_SILENT_MS) {
+      return { kind: 'refused', message: `Its output may be on air: last report ${clockText(seen, now)}. You can stop publishing once every output has been closed for ${Math.ceil(OUTPUT_SILENT_MS / 60_000)} minutes.` };
+    }
+    if (onAir?.length) {
+      return { kind: 'refused', message: `NoaCG has ${namesText(onAir)} on air. Take every graphic off in the production, OBS scene graphics included, and then you can stop publishing. Otherwise you can from ${free}.` };
+    }
+  }
+  const quiet = seen === null ? 'No output has reported since it was published' : `No output has reported since ${clockText(seen, now)}`;
+  const known = !onAir
+    ? 'but NoaCG cannot tell whether a graphic is on air.'
+    : onAir.length ? `but NoaCG still has ${namesText(onAir)} on air.` : 'and NoaCG has no graphic on air.';
+  return {
+    kind: 'ask',
+    message:
+      `${quiet}, ${known} Playout servers such as CasparCG are not checked. ` +
+      'An output that lost its connection can still show a graphic, and after this you cannot take it off from NoaCG. ' +
+      'The output, join and presenter links stop working until you publish again.',
+  };
+}
+
+/** Why deleting is refused, or null when it may go ahead (#4405): only while an output is open, by the
+ *  same silence as `stopVerdict`. A production left published, or with a graphic left on long ago,
+ *  is deleted all the same: nobody unpublishes first. `name` says which production, where the press
+ *  deletes several. */
+export function deleteRefusal({ outputSeenAt, serverNow }: Omit<StopFacts, 'onAir'>, localNow: number, name?: string): string | null {
+  const seen = time(outputSeenAt);
+  const now = serverNow ?? localNow;
+  if (seen === null || now - seen >= ON_AIR_WINDOW_MS) return null;
+  const its = name ? `the output of "${name}"` : 'its output';
+  if (serverNow === null) {
+    return `Could not check whether ${its} is still open. Try again. If that keeps failing, you can delete from ${clockText(seen + ON_AIR_WINDOW_MS, now)}, a day after the last report.`;
+  }
+  if (now - seen >= OUTPUT_SILENT_MS) return null;
+  return `${its[0].toUpperCase()}${its.slice(1)} may still be open: last report ${clockText(seen, now)}. You can delete once every output has been closed for ${Math.ceil(OUTPUT_SILENT_MS / 60_000)} minutes.`;
 }
 
 /** Calendar days between `iso` and `now` in this browser's time zone: yesterday at 23:00 is

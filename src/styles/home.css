@@ -197,6 +197,9 @@ h2 + .lib-row,
    quiet mark, never a prompt, because nothing is taken down by itself. */
 .prod-card-use { margin: 0; font-size: 12px; color: var(--text-dim); }
 .prod-card-use.unused { color: var(--amber); }
+/* "Stop anyway": what stopping does, before it is done. */
+.prod-card-stop { display: flex; flex-wrap: wrap; gap: 6px; }
+.prod-card-stop p { flex: 1 0 100%; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 /* The graphics themselves, small. A production is judged by what is in it. */
 .prod-card-strip { display: flex; gap: 6px; align-items: center; overflow: hidden; }
 .prod-card-strip > * { flex: 0 0 auto; }

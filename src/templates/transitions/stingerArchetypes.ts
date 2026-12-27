@@ -10,11 +10,11 @@
 // restores the authored geometry after the out, and the transition TYPE's timer machine does
 // the clearing.
 //
-// Centre-anchored surfaces (the discs and rotors) size themselves in vmax, not px: the frame
-// diagonal is ~114.7vmax at 16:9, so a 125vmax disc covers every corner at any resolution —
-// a fixed px disc drawn for 1080p would leave 4K corners bare.
+// Centre-anchored surfaces (the discs and rotors) size themselves in vmax, not px: a fixed px
+// disc drawn for 1080p would leave 4K corners bare. See coveringDisc() for how large.
 
 import { archetype, panelBase } from './premiumArchetypes';
+import { cover } from './shared';
 import type { TemplateVariant } from '../../model/wizard';
 
 /** Label base for designs that do not use panelBase (their covers are shaped, not full-rect). */
@@ -38,7 +38,15 @@ ${extra}}
 .transition-label:empty { display: none; }`;
 }
 
-/** A centre-anchored covering disc: large enough for the frame diagonal at every resolution. */
+/** How wide a disc must be to cover every corner, in vmax. The diagonal is ~114.7vmax at 16:9
+ *  and ~141.4vmax for a square frame; the drawings are made for the 16:9 disc. */
+const WIDE_DISC = 125;
+function coveringDisc({ width, height }: { width: number; height: number }): number {
+  const diagonal = (Math.hypot(width, height) / Math.max(width, height)) * 100;
+  return Math.max(WIDE_DISC, Math.ceil(diagonal * 1.06));
+}
+
+/** A centre-anchored disc. One that must cover the frame takes its size from coveringDisc(). */
 function discCss(selector: string, size: string, background: string): string {
   return `${selector} {
   left: 50%;                       /* centre-anchored… */
@@ -62,7 +70,8 @@ const orbit = archetype({
   fontId: 'archivo',
   sample: 'UP NEXT',
   presets: ['transition-iris', 'transition-spin', 'transition-sweep'],
-  design: () => ({
+  design: (o) => ({
+    backing: 'var(--accent)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel orbit-a"></div>
       <div class="transition-panel transition-premium-panel orbit-b"></div>
@@ -73,10 +82,20 @@ const orbit = archetype({
     </div>`,
     css: `/* Three flat discs, largest underneath: at rest the big one covers the frame and the
    smaller two read as concentric rings — the whole design is circles and one accent. */
-${discCss('.orbit-a', '125vmax', 'var(--accent)')}
-${discCss('.orbit-b', '78vmax', 'var(--panel-bg)')}
-${discCss('.orbit-c', '42vmax', 'color-mix(in srgb, var(--accent) 22%, var(--panel-bg))')}
-.orbit-c {
+${discCss('.orbit-a, .orbit-b, .orbit-c', `${coveringDisc(o.resolution)}vmax`, 'transparent')}
+.orbit-a { ${cover('var(--accent)')} }
+/* The two smaller discs are drawn inside frame-sized panels: the motion moves a panel by its
+   own size, so a small one would not travel clear of the picture. */
+.orbit-b::before,
+.orbit-c::before {
+  content: '';
+  position: absolute;
+}
+${discCss('.orbit-b::before', '78vmax', 'transparent')}
+${discCss('.orbit-c::before', '42vmax', 'transparent')}
+.orbit-b::before { ${cover('var(--panel-bg)')} }
+.orbit-c::before {
+  ${cover('color-mix(in srgb, var(--accent) 22%, var(--panel-bg))')}
   /* The innermost disc holds the lockup, so it gets the one drawn edge. */
   box-shadow: inset 0 0 0 calc(2px * var(--scale)) color-mix(in srgb, var(--text-color) 24%, transparent);
 }
@@ -94,7 +113,11 @@ const kaleido = archetype({
   fontId: 'saira',
   sample: 'ROUND TWO',
   presets: ['transition-spin', 'transition-iris', 'transition-slam'],
-  design: () => ({
+  design: (o) => {
+    const disc = coveringDisc(o.resolution);
+    const drawn = Math.round((WIDE_DISC / disc) * 10000) / 100; // the drawing's share of its disc
+    return {
+    backing: '#050604',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel kaleido-base"></div>
       <div class="transition-panel transition-premium-panel kaleido-rotor">
@@ -114,13 +137,13 @@ const kaleido = archetype({
     </div>`,
     css: `/* A dark base disc covers; the rotor disc above it carries the ring drawing. Both are
    radially symmetric, so the spin preset can never bare a corner mid-rotation. */
-${discCss('.kaleido-base', '125vmax', 'radial-gradient(circle, #14170f 0%, #0a0c07 62%, #050604 100%)')}
-${discCss('.kaleido-rotor', '125vmax', 'transparent')}
+${discCss('.kaleido-base', `${disc}vmax`, 'radial-gradient(circle, #14170f 0%, #0a0c07 62%, #050604 100%)')}
+${discCss('.kaleido-rotor', `${disc}vmax`, 'transparent')}
 .kaleido-rings {
   position: absolute;
-  inset: 0;                        /* the SVG fills its rotor disc */
-  width: 100%;
-  height: 100%;
+  inset: ${drawn === 100 ? '0' : `${(100 - drawn) / 2}%`};                        /* the SVG fills its rotor disc */
+  width: ${drawn}%;
+  height: ${drawn}%;
 }
 .kaleido-rings circle,
 .kaleido-rings polygon {
@@ -140,7 +163,8 @@ ${labelCss(`  padding: calc(14px * var(--scale)) calc(34px * var(--scale));
   color: var(--accent-ink);
   transform: skewX(-8deg);         /* the family lean — static, so GSAP never fights it */
 `)}`,
-  }),
+    };
+  },
 });
 
 // ── tr13 · Bloom Roll — organic covers roll up over the frame ───────────────────────────────
@@ -154,6 +178,7 @@ const bloom = archetype({
   sample: 'WELCOME BACK',
   presets: ['transition-sweep', 'transition-iris'],
   design: () => ({
+    backing: 'color-mix(in srgb, var(--accent) 46%, var(--panel-bg))',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel bloom-back"></div>
       <div class="transition-panel transition-premium-panel bloom-front">
@@ -177,15 +202,15 @@ const bloom = archetype({
 }
 .bloom-back {
   border-radius: 52% 48% 0 0 / 16% 12% 0 0;   /* the organic crown — shallow, corner-safe */
-  background: linear-gradient(120deg,
+  ${cover(`linear-gradient(120deg,
     color-mix(in srgb, var(--accent) 55%, var(--panel-bg)) 0%,
-    var(--panel-bg) 78%);
+    var(--panel-bg) 78%)`)}
 }
 .bloom-front {
   border-radius: 44% 56% 0 0 / 10% 15% 0 0;   /* a different crown, so the layers read */
-  background: linear-gradient(135deg,
+  ${cover(`linear-gradient(135deg,
     var(--accent) 0%,
-    color-mix(in srgb, var(--accent) 46%, var(--panel-bg)) 100%);
+    color-mix(in srgb, var(--accent) 46%, var(--panel-bg)) 100%)`)}
 }
 /* Three pearls float on the front cover — the one decorative dose. */
 .bloom-pearl {
@@ -216,6 +241,7 @@ const signalGrid = archetype({
   sample: 'LIVE SIGNAL',
   presets: ['transition-wipe', 'transition-slam', 'transition-sweep'],
   design: () => ({
+    backing: '#0a0e14',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel">
         <div class="grid-band grid-band-top"></div>
@@ -271,6 +297,7 @@ const chevron = archetype({
   sample: 'HIGHLIGHTS',
   presets: ['transition-slam', 'transition-wipe'],
   design: () => ({
+    backing: 'var(--accent)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel chev chev-lead"></div>
       <div class="transition-panel transition-premium-panel chev chev-2"></div>
@@ -283,22 +310,32 @@ const chevron = archetype({
     </div>`,
     css: `/* Five over-tall chevron slabs. Each one's arrow tip overlaps the next one's notch, so
    the resting train is a sealed cover; the lead slab has no notch, because a notch on the
-   frame's own left edge would be a hole in the cut point. */
+   frame's own left edge would be a hole in the cut point.
+   Each panel is wider than the frame and draws its chevron inside itself: the motion moves a
+   panel by its own size, so a chevron-sized panel would not travel clear of the picture. */
 .chev {
   top: -5%;
   height: 110%;
-  width: 38%;
+  left: -2%;
+  width: 120%;
+}
+.chev::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 31.67%;
   clip-path: polygon(0 0, 78% 0, 100% 50%, 78% 100%, 0 100%, 22% 50%);
 }
-.chev-lead {
+.chev-lead::before {
   clip-path: polygon(0 0, 78% 0, 100% 50%, 78% 100%, 0 100%);   /* flat back, arrow front */
-  left: -2%;
-  background: var(--accent);
+  left: 0;
+  ${cover('var(--accent)')}
 }
-.chev-2 { left: 20%; background: #10090b; }
-.chev-3 { left: 42%; background: color-mix(in srgb, var(--accent) 82%, #10090b); }
-.chev-4 { left: 64%; background: #10090b; }
-.chev-5 { left: 86%; width: 40%; background: var(--accent); }
+.chev-2::before { left: 18.33%; background: #10090b; }
+.chev-3::before { left: 36.67%; ${cover('color-mix(in srgb, var(--accent) 82%, #10090b)')} }
+.chev-4::before { left: 55%; background: #10090b; }
+.chev-5::before { left: 73.33%; width: 33.33%; ${cover('var(--accent)')} }
 ${labelCss(`  padding: calc(12px * var(--scale)) calc(30px * var(--scale));
   background: #10090b;             /* the train is loud, so the lockup sits on quiet ink */
 `)}`,
@@ -328,7 +365,7 @@ const wordSlam = archetype({
    then the word — three beats from two surfaces and a mark. */
 .word-page {
   inset: 0;
-  background: var(--panel-bg);
+  ${cover('var(--panel-bg)')}
 }
 /* Hairline folio rules, drawn on the page so they travel with it. */
 .word-page::before,
@@ -347,7 +384,7 @@ const wordSlam = archetype({
   width: 104%;
   top: 33%;
   height: 34%;
-  background: var(--accent);
+  ${cover('var(--accent)')}
 }
 ${labelCss(`  font-size: calc(168px * var(--scale) * var(--type-scale));
   letter-spacing: -0.01em;         /* display size tightens, the editorial way */
@@ -368,6 +405,7 @@ const gradientDrift = archetype({
   sample: 'COMING UP',
   presets: ['transition-sweep', 'transition-iris'],
   design: () => ({
+    backing: 'color-mix(in srgb, var(--accent) 42%, #eef2ef)',
     html: `    <div class="transition-box">
       <div class="transition-panel transition-premium-panel drift-field">
         <span class="drift-ring drift-ring-a"></span>
@@ -384,10 +422,10 @@ const gradientDrift = archetype({
    hairline rings, not confetti: two rings and one dot. */
 .drift-field {
   inset: -4%;                      /* over-cover: blur travel must never show an edge */
-  background: linear-gradient(118deg,
+  ${cover(`linear-gradient(118deg,
     color-mix(in srgb, var(--accent) 20%, #f4f6f4) 0%,
     color-mix(in srgb, var(--accent) 42%, #eef2ef) 52%,
-    color-mix(in srgb, var(--accent) 72%, #dde7e0) 100%);
+    color-mix(in srgb, var(--accent) 72%, #dde7e0) 100%)`)}
 }
 .drift-ring {
   position: absolute;
@@ -437,9 +475,9 @@ const flashFrame = archetype({
    leaves the flash saying nothing — the traditional form. */
 .flash-field {
   inset: -4%;                      /* over-cover: the sweep's blur must never show an edge */
-  background: radial-gradient(circle at 50% 46%,
+  ${cover(`radial-gradient(circle at 50% 46%,
     var(--panel-bg) 0%,
-    color-mix(in srgb, var(--panel-bg) 88%, var(--accent)) 100%);
+    color-mix(in srgb, var(--panel-bg) 88%, var(--accent)) 100%)`)}
 }
 .flash-flare {
   position: absolute;

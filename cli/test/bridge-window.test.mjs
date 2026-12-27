@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { connectStep } from '../dist/commands/bridge.js';
 import { stopper } from '../dist/playout/stopServer.js';
 
 const ENTRY = fileURLToPath(new URL('../dist/playoutEntry.js', import.meta.url));
@@ -34,7 +35,7 @@ const freePort = () =>
 
 /**
  * Start the Bridge until it is listening, on a fresh port each time the one picked was taken
- * before it bound (run 37118148332: EADDRINUSE, and the window never said "Press Ctrl+C").
+ * before it bound (run 37118148332: the port was in use, and the window never said "Press Ctrl+C").
  * Any other refusal to start fails the test with the window's own words.
  */
 async function startBridge(opts, attempts = 5) {
@@ -42,7 +43,7 @@ async function startBridge(opts, attempts = 5) {
     const bridge = await launchBridge(opts, await freePort());
     const started = await bridge.settled();
     if (started) return bridge;
-    const taken = /EADDRINUSE/.test(bridge.text());
+    const taken = /already uses port/.test(bridge.text());
     await bridge.stop();
     if (!taken || attempt >= attempts) assert.fail(`the Bridge did not start (attempt ${attempt}):\n${bridge.text()}`);
   }
@@ -54,7 +55,7 @@ async function launchBridge({ keyboard }, port) {
   // The test's stdin is a pipe; `keyboard` makes the Bridge see it as the window's keyboard.
   const args = [...(keyboard ? ['--import', 'data:text/javascript,process.stdin.isTTY=true'] : []), ENTRY, '--port', String(port), '--no-open'];
   const child = spawn(process.execPath, args, {
-    env: { ...process.env, APPDATA: dir, XDG_CONFIG_HOME: dir, NOACG_URL: 'https://noacg.studio' },
+    env: { ...process.env, APPDATA: dir, HOME: dir, XDG_CONFIG_HOME: dir, NOACG_URL: 'https://noacg.studio' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const exited = new Promise((r) => child.once('exit', r));
@@ -92,7 +93,7 @@ test('the window says one line per step, and Enter prints a new link that pairs 
     const window = bridge.text();
     assert.match(window, /1\. Pair your browser with this link\. It works once, within two minutes\./);
     assert.match(window, /To pair another browser, copy the link into it, or press Enter here for a new one\./);
-    assert.match(window, /2\. vMix and OBS on this computer connect by themselves\. For CasparCG, enter\s+the IP address of your server on that page\./);
+    assert.ok(window.replaceAll('\r', '').includes(connectStep().join('\n')), window);
     assert.doesNotMatch(window, /—/, 'no em dash in what an operator reads');
     const first = window.match(/app\?bridge=\d+&code=([0-9a-f]+)/)[1];
 
@@ -105,6 +106,25 @@ test('the window says one line per step, and Enter prints a new link that pairs 
     assert.equal(await pair(bridge.port, first), 200);
     assert.equal(await pair(bridge.port, second), 401, 'and each works once');
   } finally {
+    await bridge.stop();
+  }
+});
+
+test('the second step names vMix on Windows only, where it runs', () => {
+  assert.deepEqual(connectStep('win32'), ['  2. vMix and OBS on this computer connect by themselves. For CasparCG, enter', '     the IP address of your server on that page.']);
+  for (const platform of ['darwin', 'linux']) assert.equal(connectStep(platform).join(' ').replace(/\s+/g, ' ').trim(), '2. OBS on this computer connects by itself. For CasparCG, enter the IP address of your server on that page.');
+});
+
+test('a Bridge that cannot start says why, and promises only what its window does', { skip: process.platform === 'win32' && 'the window is held open there' }, async () => {
+  const bridge = await startBridge({ keyboard: false });
+  const second = await launchBridge({ keyboard: false }, bridge.port);
+  try {
+    assert.equal(await Promise.race([second.exited, new Promise((r) => setTimeout(r, 10_000, 'still running').unref())]), 2);
+    assert.match(second.text(), /could not start: another program on this computer already uses port \d+, most likely a NoaCG Bridge that is already running\./);
+    assert.doesNotMatch(second.text(), /window closes/);
+    assert.equal((await fetch(`http://127.0.0.1:${bridge.port}/health`)).ok, true, 'and the first goes on');
+  } finally {
+    await second.stop();
     await bridge.stop();
   }
 });
@@ -164,6 +184,65 @@ test('a Bridge stopped while a server does not answer finishes that answer first
     await bridge.stop();
   }
 });
+
+// Runs a program in a terminal of its own (its arguments), passes on what it prints, closes the
+// terminal at the first line it is sent, and says how the program ended.
+const TERMINAL = `
+import os, pty, select, sys
+pid, fd = pty.fork()
+if pid == 0: os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    ready = select.select([fd, 0], [], [])[0]
+    if 0 in ready: break
+    os.write(1, os.read(fd, 65536))
+os.close(fd)
+print('ended', os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), flush=True)
+`;
+
+for (const [what, program] of [['the one-file Bridge', [ENTRY]], ['noacg bridge', [fileURLToPath(new URL('../dist/index.js', import.meta.url)), 'bridge']]]) {
+  test(`closing the terminal window lets every action in progress finish, then stops ${what}`, { skip: process.platform === 'win32' && 'Windows ends the program with its window' }, async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'noacg-terminal-'));
+    const token = 'terminal-test-token-0123456789abcdef';
+    const sockets = [];
+    const slow = createServer((socket) => { socket.on('error', () => {}); sockets.push(socket); });
+    await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+    const port = await freePort();
+    const terminal = spawn('python3', ['-c', TERMINAL, process.execPath, ...program, '--no-open', '--port', String(port), '--token', token], {
+      env: { ...process.env, HOME: dir, XDG_CONFIG_HOME: dir, NOACG_URL: 'https://noacg.studio' },
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    let text = '';
+    terminal.stdout.on('data', (b) => (text += b.toString()));
+    const until = async (what, done) => {
+      for (let i = 0; i < 200 && !done(); i += 1) await new Promise((r) => setTimeout(r, 50));
+      assert.ok(done(), `${what}:\n${text}`);
+    };
+    try {
+      await until('started', () => READY.test(text));
+      const ask = () => fetch(`http://127.0.0.1:${port}/amcp`, {
+        method: 'POST',
+        headers: { Origin: 'https://noacg.studio', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ target: { adapter: 'casparcg', host: '127.0.0.1', port: slow.address().port }, command: 'VERSION' }),
+      }).then(async (r) => (await r.json()).ok, () => 'cut');
+      const replies = [ask(), ask()];
+      await until('both reached the server', () => sockets.length === 2);
+      terminal.stdin.write('close\n');
+      // One after the other: the first answer is logged to a window that is gone.
+      for (const socket of sockets) {
+        await new Promise((r) => setTimeout(r, 400));
+        socket.write('201 VERSION OK\r\n2.5.0\r\n');
+      }
+      assert.deepEqual(await Promise.all(replies), [true, true]);
+      await until('ended', () => /ended/.test(text));
+      assert.match(text, /ended 0/);
+    } finally {
+      terminal.kill('SIGKILL');
+      for (const socket of sockets) socket.destroy();
+      slow.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 test('a stop lets an answer finish, and does not wait for one that never comes', async () => {
   for (const [graceMs, answers] of [[10_000, true], [50, false]]) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { ZONES, type AdjustPatch, type AdjustRow, type FontRef, type Zone9 } from '../../model/adjust';
 import { formatCssColor, parseCssColor, pickerHex } from '../../model/cssVars';
 import { styleTerm } from '../../model/styleVocabulary';
@@ -20,6 +20,7 @@ import { useDeferredEdits, type DeferredEdits } from './useDeferredEdits';
  * Nothing here reaches air: Take or ✎ Update carries it.
  */
 export default function CueAdjust({
+  cueId,
   graphicName,
   cueCount,
   kept,
@@ -40,6 +41,8 @@ export default function CueAdjust({
   style = null,
   measures = true,
 }: {
+  /** The cue it adjusts. What somebody types or steps for one never reaches the next (#4574). */
+  cueId: string;
   graphicName: string;
   /** How many cues the graphic has. */
   cueCount: number;
@@ -117,6 +120,25 @@ export default function CueAdjust({
   const resize = (by: number) => {
     if (!sizeOff) step({ scale: by });
   };
+  // A button in focus was pressed for its own cue. When the editor turns to another, the block takes the
+  // focus from it: arrows then reach neither that cue nor the rundown, and Space stays the Take key.
+  const body = useRef<HTMLDivElement>(null);
+  const focused = useRef<EventTarget | null>(null);
+  const shownFor = useRef(cueId);
+  useLayoutEffect(() => {
+    const turned = shownFor.current !== cueId;
+    shownFor.current = cueId;
+    const button = focused.current;
+    if (!body.current || !(button instanceof HTMLButtonElement)) return;
+    if (!turned) {
+      // Its own press took it away: its person has left the block.
+      if (!button.isConnected || button.disabled) focused.current = null;
+      return;
+    }
+    if (document.activeElement !== button && document.activeElement !== document.body) return;
+    body.current.tabIndex = -1;
+    body.current.focus({ preventScroll: true });
+  });
   /** Arrow keys nudge while focus is inside the block, and only there (never in a typed box or
    *  the typeface select, whose arrows choose a face). */
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -128,7 +150,7 @@ export default function CueAdjust({
     if (!d) return;
     e.preventDefault();
     e.stopPropagation();
-    nudge(d[0], d[1]);
+    if (e.target !== e.currentTarget) nudge(d[0], d[1]);
   };
   const why = whyWords(limit, m, fresh, measures);
   const canReset = (scopes.place === 'graphic' || scopes.style === 'graphic') && graphicAdjusted && !locked;
@@ -140,12 +162,19 @@ export default function CueAdjust({
       : `${where} · ${words || 'as designed'}${keptSum} · ${whereOf(scopes.style)}: ${styleSum || 'as designed'}${styleKeptSum}`;
   const scopeRow = (row: AdjustRow) =>
     cueCount > 1 && <ScopeRow row={row} scopes={scopes} cueCount={cueCount} graphicName={graphicName} locked={locked} setOnlyThisCue={setOnlyThisCue} promote={promote} stop={stop} />;
-  // A typed x, y or size is one write when the edit is over (Enter or leaving the box, never a pause:
-  // 8 on the way to 84 would size the graphic), and a second operator's change to the same record
-  // never replaces what is being typed (./useDeferredEdits.ts).
+  // A typed x, y or size is one write when the edit is over (Enter or leaving the box, never a pause or
+  // the editor turning to another cue: 8 on the way to 84 would size the graphic), and a second operator's
+  // change to the same record never replaces what is being typed (./useDeferredEdits.ts).
   const shown: Record<string, number> = { x, y, size: Math.round(s * 100) };
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true); // before the hook below writes what is left
+  }, []);
   const edits = useDeferredEdits(
-    (key, text) => {
+    (box, text) => {
+      const [key, of] = box.split(' ');
+      if (gone.current || of !== cueId) return;
       const n = Number(text.replace('−', '-'));
       if (text.trim() === '' || !Number.isFinite(n) || n === shown[key]) return;
       if (key === 'size') {
@@ -154,6 +183,8 @@ export default function CueAdjust({
     },
     { settle: false },
   );
+  const { flush } = edits;
+  useEffect(() => flush(), [cueId, flush]); // drops what was typed for the cue before
 
   return (
     <div className="pd-adjust" data-testid="cue-adjust">
@@ -171,7 +202,18 @@ export default function CueAdjust({
         </span>
       </button>
       {open && (
-        <div className="pd-adjust-body" onKeyDown={onKey} data-testid="cue-adjust-body">
+        <div
+          ref={body}
+          className="pd-adjust-body"
+          onKeyDown={onKey}
+          onFocus={(e) => void (focused.current = e.target)}
+          onBlur={(e) => {
+            if (!document.hasFocus()) return; // another window in front: the focus comes back
+            focused.current = null;
+            if (e.target === e.currentTarget) e.currentTarget.removeAttribute('tabindex');
+          }}
+          data-testid="cue-adjust-body"
+        >
           {locked && <p className="status-warn">Set by a later version of NoaCG: read-only here.</p>}
           {scopeRow('place')}
           <div className="pd-adjust-row">
@@ -213,8 +255,8 @@ export default function CueAdjust({
                 </button>
               ))}
             </span>
-            <NumberBox label="x" edits={edits} name="x" value={x} disabled={locked || limit === 'spans'} testId="adjust-x" />
-            <NumberBox label="y" edits={edits} name="y" value={y} disabled={locked} testId="adjust-y" />
+            <NumberBox label="x" key={`x ${cueId}`} edits={edits} name={`x ${cueId}`} value={x} disabled={locked || limit === 'spans'} testId="adjust-x" />
+            <NumberBox label="y" key={`y ${cueId}`} edits={edits} name={`y ${cueId}`} value={y} disabled={locked} testId="adjust-y" />
             <span className="muted">px</span>
             {why && (
               <span className="muted pd-adjust-why" data-testid="adjust-why">
@@ -227,7 +269,7 @@ export default function CueAdjust({
             <button type="button" aria-label="Smaller" title="5 %, Shift 1 %" disabled={sizeOff} onClick={(e) => resize(e.shiftKey ? -0.01 : -0.05)} data-testid="adjust-smaller">
               −
             </button>
-            <NumberBox label="" edits={edits} name="size" value={Math.round(s * 100)} disabled={sizeOff} testId="adjust-size" />
+            <NumberBox label="" key={`size ${cueId}`} edits={edits} name={`size ${cueId}`} value={Math.round(s * 100)} disabled={sizeOff} testId="adjust-size" />
             <span className="muted">%</span>
             <button type="button" aria-label="Larger" title="5 %, Shift 1 %" disabled={sizeOff} onClick={(e) => resize(e.shiftKey ? 0.01 : 0.05)} data-testid="adjust-larger">
               +
@@ -238,7 +280,7 @@ export default function CueAdjust({
               </span>
             )}
           </div>
-          {style && <StyleRows style={style} vars={eff.vars ?? {}} font={eff.font} locked={locked} write={(patch) => write(patch, 'style')} scopeRow={scopeRow('style')} />}
+          {style && <StyleRows cueId={cueId} style={style} vars={eff.vars ?? {}} font={eff.font} locked={locked} write={(patch) => write(patch, 'style')} scopeRow={scopeRow('style')} />}
           {(canReset || (cueCount === 1 && ownCue)) && (
             <div className="pd-adjust-row">
               {cueCount === 1 && ownCue && (
@@ -340,6 +382,7 @@ const WEIGHT_WORD: Record<string, string> = { '400': 'Regular', '500': 'Medium',
  * design that paints none says so in one line.
  */
 function StyleRows({
+  cueId,
   style,
   vars,
   font,
@@ -347,6 +390,7 @@ function StyleRows({
   write,
   scopeRow,
 }: {
+  cueId: string;
   style: NonNullable<Parameters<typeof CueAdjust>[0]['style']>;
   vars: Record<string, string>;
   font: FontRef | 'designed' | undefined;
@@ -380,7 +424,7 @@ function StyleRows({
         <div className="pd-adjust-row" data-testid="adjust-type">
           <span className="pd-adjust-label">Type</span>
           {reach.family && (
-            <select aria-label="Typeface" value={chosen} disabled={locked} onChange={(e) => pickFace(e.target.value)} data-testid="adjust-typeface">
+            <select key={cueId} aria-label="Typeface" value={chosen} disabled={locked} onChange={(e) => pickFace(e.target.value)} data-testid="adjust-typeface">
               <option value="">As designed</option>
               {style.bundled.map((b) => (
                 <option key={b.id} value={`b:${b.id}`}>
@@ -420,7 +464,7 @@ function StyleRows({
           <span className="pd-adjust-label">Colour</span>
           {reach.colours.map((k) => (
             <Swatch
-              key={k}
+              key={`${k} ${cueId}`}
               label={styleTerm(k).label}
               value={vars[k] || style.design[k] || '#000000'}
               disabled={locked}

@@ -5,59 +5,26 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { powershell, windowsDialog } from './powershell.js';
 import { VMIX_INPUT_KEY, vmixMediaKind, type ListItem, type VmixPlayer } from './protocol.js';
+import {
+  addingMarked, levelKept, playerKept, safePart, VmixDeadline, VmixMediaError, vmixMediaName, VmixOutsideFolder, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia, type VmixPortSetup,
+} from './vmixMediaRules.js';
+
+export * from './vmixMediaRules.js';
 export { vmixMediaKind } from './protocol.js';
 
 const WINDOWS = process.platform === 'win32';
 const VIDEOS = path.join(homedir(), 'Videos');
-export const VMIX_PLAYERS: readonly VmixPlayer[] = ['clips', 'audio'];
-export const VMIX_PLAYER_TITLE: Record<VmixPlayer, string> = { clips: 'NoaCG Clips', audio: 'NoaCG Audio' };
-
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code;
 const missing = (error: unknown) => errorCode(error) === 'ENOENT';
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-export class VmixMediaError extends Error {}
-class VmixOutsideFolder extends VmixMediaError {}
-
-export class VmixDeadline extends VmixMediaError {}
-export class VmixPublicationUncertain extends VmixMediaError {}
-
-const lookupTimeout = () => new VmixDeadline('Bridge could not finish checking the vMix media files within the action deadline.');
 const writeTimeout = () => new VmixDeadline('Bridge could not publish the vMix setup within the request deadline.');
 const publicationUncertain = () => new VmixPublicationUncertain('Bridge could not confirm the saved vMix setup. Wait for the save to finish, then check the setup before trying again.');
-
-export async function withinVmixDeadline<T>(until: number, read: () => Promise<T>, expired: () => Error = lookupTimeout): Promise<T> {
-  if (until === Infinity) return read();
-  const remaining = until - Date.now();
-  if (remaining <= 0) throw expired();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(expired()), remaining);
-    });
-    const result = await Promise.race([read(), timeout]);
-    if (Date.now() >= until) throw expired();
-    return result;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 const badPath = () => new VmixOutsideFolder('Use a path inside the vMix media folder.');
 const unavailable = () => new VmixMediaError('NoaCG Bridge could not read or keep its vMix setup. Check vmix-setup.json.');
 
-function safePart(part: string): boolean {
-  return !!part && !/[<>:"\\|?*\p{Cc}\p{Cs}]/u.test(part) && !/[. ]$/.test(part) &&
-    !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\s*\.|$)/i.test(part);
-}
-
-export function vmixMediaName(name: string): boolean {
-  return name.split('/').every(safePart);
-}
-
-export function sameVmixPath(a: string, b: string): boolean {
-  return path.normalize(a) === path.normalize(b);
-}
+export const sameVmixPath = (a: string, b: string): boolean => path.normalize(a) === path.normalize(b);
 
 function relativeName(root: string, file: string): string | undefined {
   if (!path.isAbsolute(file)) return;
@@ -69,31 +36,20 @@ function relativeName(root: string, file: string): string | undefined {
   if (vmixMediaName(name)) return name;
 }
 
-interface VmixPlayerSetup {
-  key: string;
-  ready: boolean;
-  /** This Bridge moved the player's volume or gain away from unity: the next Take resets it. */
-  levelTouched?: true;
-}
-interface PortSetup {
-  root?: string;
-  players: Partial<Record<VmixPlayer, VmixPlayerSetup>>;
-  adding: Partial<Record<VmixPlayer, true | string>>;
-}
-type Setup = Record<string, PortSetup>;
+type Setup = Record<string, VmixPortSetup>;
 
 interface SetupPublication {
   port: number;
   /** `level`: only a note that a player's level was moved. No key or folder changes with it, so it
    *  leaves every reading sure. */
   scope: 'root' | 'level' | VmixPlayer;
-  before: PortSetup;
-  after: PortSetup;
+  before: VmixPortSetup;
+  after: VmixPortSetup;
   /** The whole setup being saved. */
   data: Setup;
 }
 
-function emptyPort(): PortSetup {
+function emptyPort(): VmixPortSetup {
   return { players: {}, adding: {} };
 }
 
@@ -160,7 +116,7 @@ export function createVmixMedia(options: {
   ownershipProblem?: () => string | undefined;
   defaultFolder?: () => Promise<string>;
   picker?: (initial: string, signal?: AbortSignal) => Promise<string | undefined>;
-} = {}) {
+} = {}): VmixMedia {
   const { file, ownershipProblem } = options;
   let memory: Setup = {};
   let writes: Promise<unknown> = Promise.resolve();
@@ -184,7 +140,7 @@ export function createVmixMedia(options: {
   /** The save under way that leaves this port's folder or player keys unsure. */
   const unsure = (port: number) => publishing?.port === port && publishing.scope !== 'level' ? publishing : undefined;
 
-  async function setup(port: number): Promise<PortSetup> {
+  async function setup(port: number): Promise<VmixPortSetup> {
     if (unsure(port)) throw publicationUncertain();
     const current = (await setups())[port] ?? emptyPort();
     if (unsure(port)) throw publicationUncertain();
@@ -192,7 +148,7 @@ export function createVmixMedia(options: {
   }
 
   function update(
-    port: number, scope: SetupPublication['scope'], until: number, change: (previous: PortSetup) => PortSetup,
+    port: number, scope: SetupPublication['scope'], until: number, change: (previous: VmixPortSetup) => VmixPortSetup,
     signal?: AbortSignal,
   ): Promise<void> {
     let submitted = false;
@@ -271,9 +227,10 @@ export function createVmixMedia(options: {
   }
 
   return {
+    samePath: sameVmixPath,
     setup,
     folder,
-    async playerSetups(port: number, player: VmixPlayer, recovery: boolean): Promise<readonly [PortSetup, PortSetup?]> {
+    async playerSetups(port: number, player: VmixPlayer, recovery: boolean): Promise<readonly [VmixPortSetup, VmixPortSetup?]> {
       const pending = unsure(port);
       if (pending) {
         if (!recovery && (pending.scope === 'root' || pending.scope === player)) throw publicationUncertain();
@@ -287,39 +244,9 @@ export function createVmixMedia(options: {
       pickerController?.abort();
     },
 
-    markAdding(port: number, player: VmixPlayer, attempt: string, adding: boolean, until: number) {
-      return update(port, player, until, previous => {
-        const pending = { ...previous.adding };
-        if (adding) {
-          if (pending[player]) throw new VmixMediaError('A vMix player creation is already recorded. Check the input in vMix.');
-          pending[player] = attempt;
-        } else {
-          if (pending[player] !== attempt) return previous;
-          delete pending[player];
-        }
-        return { ...previous, adding: pending };
-      });
-    },
-
-    keepPlayer(port: number, player: VmixPlayer, key: string, ready: boolean, until = Infinity) {
-      return update(port, player, until, previous => {
-        const adding = { ...previous.adding };
-        delete adding[player];
-        const kept = previous.players[player];
-        const levelTouched = kept?.key === key && kept.levelTouched;
-        return { ...previous, adding, players: { ...previous.players, [player]: { key, ready, ...(levelTouched ? { levelTouched } : {}) } } };
-      });
-    },
-
-    /** Kept on disk, so a restarted Bridge still knows to reset the level. */
-    keepLevelTouched(port: number, player: VmixPlayer, touched: boolean, until: number) {
-      return update(port, 'level', until, previous => {
-        const kept = previous.players[player];
-        if (!kept || !!kept.levelTouched === touched) return previous;
-        const { key, ready } = kept;
-        return { ...previous, players: { ...previous.players, [player]: { key, ready, ...(touched ? { levelTouched: true as const } : {}) } } };
-      });
-    },
+    markAdding: (port, player, attempt, adding, until) => update(port, player, until, addingMarked(player, attempt, adding)),
+    keepPlayer: (port, player, key, ready, until = Infinity) => update(port, player, until, playerKept(player, key, ready)),
+    keepLevelTouched: (port, player, touched, until) => update(port, 'level', until, levelKept(player, touched)),
 
     async chooseFolder(
       port: number, publish: (save: (until: number) => Promise<string>) => Promise<string> = save => save(Infinity),
@@ -434,7 +361,6 @@ export function createVmixMedia(options: {
   };
 }
 
-export type VmixMedia = ReturnType<typeof createVmixMedia>;
 type MediaTime = Pick<ListItem, 'frames' | 'fps'>;
 const MAX_HEADERS = 2048;
 

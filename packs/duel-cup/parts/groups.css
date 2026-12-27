@@ -1,0 +1,16 @@
+.title { position: absolute; left: 90px; top: 58px; width: 1740px; line-height: 1.05; }
+#tables { position: absolute; left: 90px; top: 230px; width: 1740px; height: 780px; display: flex; gap: 36px; }
+.group { flex: 1 1 0; min-width: 0; position: relative; }
+.group .letter { height: 118px; font-size: 118px; line-height: 0.9; }
+.player { position: relative; height: 154px; margin-bottom: 10px; background: var(--plate); display: flex; align-items: center; }
+.player .mark { width: 74px; height: 74px; margin: 0 18px 0 22px; }
+.player .mid { flex: 1 1 0; min-width: 0; }
+.player .name { line-height: 1.1; }
+.player .rec { font-size: 36px; font-weight: 700; line-height: 1.15; }
+.player .big { flex: none; padding: 0 26px 0 16px; font-size: 96px; text-align: right; }
+.four .player .mid { align-self: flex-start; padding-top: 18px; }
+.four .player .name { padding-right: 14px; }
+.four .player .rec { position: absolute; bottom: 16px; }
+.four .player .mark { width: 54px; height: 54px; margin: 0 14px 0 16px; }
+.four .player .big { position: absolute; right: 16px; bottom: 8px; padding: 0; font-size: 62px; }
+.wide .player .name { font-size: 84px; }

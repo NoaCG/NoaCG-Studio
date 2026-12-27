@@ -7,7 +7,7 @@
 // source loaded - the whole output flashing on load, reported by the owner on 2026-09-22.
 //
 // So the renderer asks. Each document answers `motion` on its ordinary state reply
-// (preview/previewProtocol.ts) - the summed playhead of everything GSAP is holding - and this
+// (preview/previewProtocol.ts) - the summed playhead of every animation with an end - and this
 // walk waits for two asks in a row that come back ANSWERED with the same number from every
 // graphic. It lives here, out of main.ts, because it is the one part of the boot a spec can
 // drive without a backend (e2e/output-first-paint.spec.ts).
@@ -31,8 +31,9 @@ export interface CatchUpTiming {
    *  live-control `waitFonts`, capped at 400 ms), so a graphic whose entrance has not started
    *  yet is never read as one that has finished. */
   floorMs: number;
-  /** And no later than this. A graphic that never stops moving - a ticker, a clock - would hold
-   *  a renderer off air for ever otherwise. Reaching it is the old fixed-timer behaviour, and
+  /** And no later than this. Endless motion does not count (a graphic's own drift), but a very long
+   *  move with an end - a credits roll, a countdown bar, moves that keep starting the next - would hold a renderer off air until it
+   *  was over otherwise. Reaching it is the old fixed-timer behaviour, and
    *  the only case where a replay can still be seen finishing. */
   capMs: number;
   /** How often to ask. */

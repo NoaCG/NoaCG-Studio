@@ -90,8 +90,9 @@ function studio(script = {}) {
     },
     addGraphicToShow: (showId, template, options) => {
       log.push(`pool ${showId} ${template.name} ${options.graphicId}`);
-      return { error: script.poolError ?? null };
+      return { cueId: script.poolError ? null : 'cue-1', error: script.poolError ?? null };
     },
+    openOnCue: (showId, cueId) => log.push(`openOn ${showId} ${cueId}`),
     setShowLook: (id) => log.push(`setLook ${id}`),
     captureLookFromTemplate: (template) => {
       log.push(`captureLook ${template.name}`);
@@ -149,6 +150,7 @@ test('production door, every mode: build, save, gate, create, pool, look, then l
       'captureLook Built',
       'setLook new-1',
       'noteMade Guest Strap Evening News production',
+      'openOn new-1 cue-1',
       'closeGallery',
       'replace production new-1',
     ], mode);
@@ -165,6 +167,7 @@ test('production door into an existing production: looked up by id, its look kep
     'pool show-1 Built g-1',
     'commit pool',
     'noteMade Guest Strap Evening News production',
+    'openOn show-1 cue-1',
     'closeGallery',
     'replace production show-1',
   ]);
@@ -196,7 +199,7 @@ test('production door, late: the library record lands first, and nothing moves u
     assert.equal(s.io.productionPress.current, true, `${mode}: still pressed`);
     pool.resolve(null);
     await pressed;
-    assert.deepEqual(s.log.slice(-3), ['noteMade Guest Strap Evening News production', 'closeGallery', 'replace production show-1']);
+    assert.deepEqual(s.log.slice(-4), ['noteMade Guest Strap Evening News production', 'openOn show-1 cue-1', 'closeGallery', 'replace production show-1']);
     assert.equal(s.io.productionPress.current, false, mode);
   }
 });

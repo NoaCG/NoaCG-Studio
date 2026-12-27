@@ -48,12 +48,25 @@ const NAME_TITLE = /\b(name|player|guest|speaker|presenter|host|contestant|athle
  *  for a value that cannot occur. */
 const NOT_A_NAME = /\b(tag|code|abbr\w*|short|role|colou?r|logo|crest|show|service)\b|[(:|]/i;
 
+/** The long real name a title asks for, or null when it names no person or team. A table's field is
+ *  titled "row: column", with a remark in brackets at the end or none ("Final, upper: name (winner of
+ *  semi-final 1)"), split as `readTitle` in control/fieldTable.ts does: the column alone says what the
+ *  value is, so the row and the remark never exclude it (#4584). */
+function longNameFor(title: string): string | null {
+  const said = title.trim().replace(/\s+\([^()]*\)$/, '');
+  const at = said.lastIndexOf(': ');
+  const [row, column] = at > 0 ? [said.slice(0, at), said.slice(at + 2).trim()] : ['', title];
+  if (NOT_A_NAME.test(column)) return null;
+  // "Home: name" is a team's name, "Home, player 1: name" and "Place 1: name" a person's.
+  if (TEAM_TITLE.test(column) || (/^name$/i.test(column) && TEAM_TITLE.test(row) && !NAME_TITLE.test(row))) return LONG_TEAM;
+  return NAME_TITLE.test(column) ? LONG_PERSON : null;
+}
+
 /** A text field's stress value: its own words twice, or, for a name-shaped field whose doubled
  *  default is empty or still shorter than a long real name, that name in the default's case. */
 function stressTextField(title: string, value: string): string {
   const doubled = value ? stressText(value) : 'Stress value stress value';
-  if (NOT_A_NAME.test(title)) return doubled;
-  const long = TEAM_TITLE.test(title) ? LONG_TEAM : NAME_TITLE.test(title) ? LONG_PERSON : null;
+  const long = longNameFor(title);
   // An empty name field gets the name, not the generic placeholder.
   if (!long || (value && doubled.length >= long.length)) return doubled;
   return value && value === value.toUpperCase() && value !== value.toLowerCase() ? long.toUpperCase() : long;

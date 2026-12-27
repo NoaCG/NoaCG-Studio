@@ -54,6 +54,51 @@ test('types lists the registry', { skip }, async () => {
   assert.ok(json.types.some((t) => t.id === 'scoreboard'));
 });
 
+test('sheet writes a table, reads it back, and names what does not arrive', { skip }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-values-'));
+  try {
+    const pkg = path.join(dir, 'pkg');
+    const fields = ['Title:text=Playoffs', ...[1, 2, 3].flatMap((n) => [`Player ${n} name:text=P${n}`, `Player ${n} score:number=${n}`])].join(',');
+    assert.equal((await run(['scaffold', '--fields', fields, '--name', 'Bracket', '--out', pkg])).code, 0);
+    for (const ext of ['xlsx', 'csv']) {
+      const file = path.join(dir, `values.${ext}`);
+      const made = await run(['sheet', pkg, '--out', file, '--json']);
+      assert.equal(made.code, 0, made.stderr);
+      const { bindings, sheets } = JSON.parse(made.stdout);
+      assert.equal(sheets[0].shape, 'values');
+      assert.equal(Object.keys(bindings.Bracket).length, 7);
+      const read = await run(['sheet', pkg, '--check', file, '--json']);
+      assert.equal(read.code, 0, read.stdout + read.stderr);
+      assert.deepEqual(JSON.parse(read.stdout).fields.map((f) => f.value), ['Playoffs', 'P1', '1', 'P2', '2', 'P3', '3']);
+      assert.equal((await run(['sheet', pkg, '--out', file])).code, 2, 'a sheet somebody may have filled in was replaced');
+    }
+    const csv = path.join(dir, 'values.csv');
+    await fs.writeFile(csv, (await fs.readFile(csv, 'utf8')).replace('Player 2,P2,2', 'Player 2,P2,many').replace('Player 3,', 'Somebody,'));
+    const wrong = await run(['sheet', pkg, '--check', csv]);
+    assert.equal(wrong.code, 1, wrong.stdout);
+    assert.match(wrong.stdout, /Player 2 score +NOTHING: it cannot hold "many"[^]*Not found in the sheet: Player 3 name, Player 3 score\./);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('sheet checks a whole set against the right sheet of its workbook, and inspect describes it', { skip }, async () => {
+  const pack = path.join(here, '../..', 'public/packs/duel-cup.noacgpack.json');
+  const book = path.join(here, '../..', 'packs/duel-cup/cup-sheet-example.xlsx');
+  const all = await run(['sheet', pack, '--check', book, '--json']);
+  assert.equal(all.code, 0, all.stdout + all.stderr);
+  const { graphics, bindings } = JSON.parse(all.stdout);
+  assert.equal(graphics.length, 6);
+  for (const g of graphics) assert.equal(g.workbook.sheet, 'NoaCG', `${g.name} was read from the wrong sheet`);
+  assert.equal(Object.keys(bindings).length, 6);
+  const [{ name }] = graphics;
+  const first = await run(['sheet', pack, '--check', book, '--graphic', name, '--tab', graphics[0].workbook.sheets[0]]);
+  assert.equal(first.code, 1, 'the instructions fill nothing');
+  assert.equal((await run(['sheet', pack, '--check', book, '--graphic', 'Nobody'])).code, 2);
+  const seen = await run(['inspect', pack, '--graphic', name, '--json']);
+  assert.deepEqual(JSON.parse(seen.stdout).graphics.map((g) => g.name), [name]);
+});
+
 test('types --sheet refuses what it cannot draw before it opens a browser', async () => {
   for (const [args, said] of [
     [['types', '--sheet', 'designs.jpg'], /designs of one type/],
@@ -265,6 +310,37 @@ test('pack reads a spreadsheet rundown with the studio\'s own import', { skip },
   const wrong = JSON.parse((await pack()).stdout);
   assert.equal(wrong.reason, 'bad-rundown');
   assert.match(wrong.error, /^guests\.csv: The first row must name columns/);
+});
+
+test('pack --for spx writes the graphics and an SPX project with the rundown', { skip }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
+  const [strap, bug] = ['strap', 'bug'].map((name) => path.join(dir, name));
+  assert.equal((await run(['scaffold', '--fields', 'Name:text=Guest', '--name', 'Guest strap', '--out', strap, '--json'])).code, 0);
+  assert.equal((await run(['scaffold', '--fields', 'Word:text=LIVE', '--name', 'Bug', '--out', bug, '--json'])).code, 0);
+  // The bug follows a CSV file; the strap follows one its package does not have.
+  for (const [folder, name] of [[bug, 'word.csv'], [strap, 'guest.csv']]) {
+    const html = path.join(folder, (await fs.readdir(folder)).find((f) => f.endsWith('.html') && f !== 'controlpanel.html'));
+    await fs.writeFile(html, (await fs.readFile(html, 'utf8')).replace('</head>', `<meta name="noacg-data-file" content="${name}" data-rows="f0">\n</head>`));
+  }
+  await fs.writeFile(path.join(bug, 'word.csv'), 'Word\nLIVE\n');
+  const cues = path.join(dir, 'cues.json');
+  await fs.writeFile(cues, JSON.stringify([{ graphic: 'Bug', label: 'On air' }, { graphic: 'Guest strap', label: 'Host', values: { f0: 'Änna' } }, { graphic: 'Guest strap', label: 'Guest', values: { f0: 'Bo' } }]));
+  const unnamed = await run(['pack', strap, '--name', 'Talk', '--for', 'spx', '--out', path.join(dir, 'folder'), '--json']);
+  assert.notEqual(unnamed.code, 0);
+  assert.match(unnamed.stdout + unnamed.stderr, /--for spx needs --out <file\.zip>/);
+  const file = path.join(dir, 'talk.zip');
+  const wrote = await run(['pack', strap, bug, '--name', 'Evening talk', '--rundown', cues, '--for', 'spx', '--out', file, '--json']);
+  assert.equal(wrote.code, 0, wrote.stdout + wrote.stderr);
+  assert.equal(JSON.parse(wrote.stdout).spx, file);
+  const zip = await JSZip.loadAsync(await fs.readFile(file));
+  const read = async (name) => JSON.parse(await zip.file(`evening_talk/DATAROOT/evening_talk/${name}`).async('string')).templates;
+  const profile = await read('profile.json');
+  assert.equal(await zip.file('evening_talk/bug/word.csv').async('string'), 'Word\nLIVE\n');
+  assert.match(JSON.parse(wrote.stdout).notices.join('\n'), /guest_strap\/guest\.csv, which is not in the zip/);
+  assert.deepEqual(profile.map((t) => t.relpath), ['/evening_talk/guest_strap/guest_strap.html', '/evening_talk/bug/bug.html']);
+  for (const { relpath } of profile) assert.ok(zip.file(relpath.slice(1)), relpath);
+  assert.equal(new Set(profile.map((t) => t.webplayout)).size, 2, 'each has a layer of its own');
+  assert.deepEqual((await read('data/rundown.json')).map((t) => [t.description, t.DataFields[0].value]), [['On air', 'LIVE'], ['Host', 'Änna'], ['Guest', 'Bo']]);
 });
 
 test('pack --out <folder> goes on air from this computer: the folder\'s own launcher, page and addresses', { skip }, async () => {

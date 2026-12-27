@@ -54,7 +54,7 @@ export default function SignInDialog() {
   // render — a manual toggle inside an open dialog must stick.
   useEffect(() => {
     if (!open) return;
-    setMode(intent === 'resume' ? 'signin' : intent);
+    setMode(intent === 'signup' ? 'signup' : 'signin');
     setError(null);
     setNote(null);
   }, [open, intent]);
@@ -168,7 +168,7 @@ export default function SignInDialog() {
         <p className="muted auth-sub" data-testid="auth-account-for">
           {throughDoor && !isResumeSignIn ? `${ACCOUNT_IS_FOR} ${NO_ACCOUNT_NEEDED}` : NO_ACCOUNT_NEEDED}
         </p>
-        {!isResumeSignIn && <p className="muted auth-sub">Your account opens a separate cloud workspace. Local work stays on this browser; use export and import to transfer it deliberately.</p>}
+        {!isResumeSignIn && <p className="muted auth-sub">Your account opens a separate cloud workspace. {intent === 'bring' ? 'Your other local' : 'Local'} work stays on this browser; use export and import to transfer it deliberately.</p>}
 
         {mode === 'signup' && (
           <p className="auth-legal">

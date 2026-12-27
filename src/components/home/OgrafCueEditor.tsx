@@ -5,6 +5,7 @@ import type { ServerLive } from '../../control/serverPlayout';
 import { ografAirWords } from '../../control/ografCues';
 import { firstFreeOgrafPlace, ografPlaceOn, ografTargets } from '../../control/ografSetup';
 import { typedErrorsByPath } from '../../control/ografForm';
+import { said } from '../../control/practiceWords';
 import { completePlace, ografGraphicName, ografPlaceName, type OgrafItemData, type OgrafPlace } from '../../model/ografItem';
 import { canonicalJson } from '../../model/ografTyped';
 import type { JsonValue } from '../../model/productionData';
@@ -104,7 +105,7 @@ export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings,
     <div className={`pd-editor${live ? (sure ? ' live' : ' up') : ''}`} data-testid="ograf-cue-editor">
       <div className="pd-editor-head" inert={!authoringAllowed}>
         <span className="pd-editor-kicker">
-          OGRAF GRAPHIC{words ? ` · ${words}` : ''}{cueNo > 0 ? ` · ${cueNo}` : ''}
+          OGRAF GRAPHIC{words ? ` · ${said(words)}` : ''}{cueNo > 0 ? ` · ${cueNo}` : ''}
         </span>
         <input
           className="pd-cue-title"

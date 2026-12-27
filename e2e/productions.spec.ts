@@ -829,21 +829,21 @@ test('every graphic gets its own playout layer, typed, and it is what the output
   await page.getByTestId('graphic-layer').fill('30');
   await expect.poll(() => layerOf('Bug')).toBe(30);
   await expect(rowLayers.nth(0)).toHaveText('G30');
-  // No clash, so no warning colour anywhere in the rundown.
-  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].clash')).toHaveCount(0);
+  // No shared layer, so no mark anywhere in the rundown.
+  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(0);
 
   // A DUPLICATE can still be typed, and then the surface says so rather than letting it be
   // found on air — with the next free number one click away.
   await page.getByTestId('graphic-layer').fill('21');
   await expect(page.getByTestId('layer-clash')).toContainText('share layer 21');
-  await expect(page.getByTestId('layer-clash')).toContainText('replace each other');
-  // BOTH rundown rows wear the warning colour, not only the one being edited — the operator has
-  // to see which two graphics are about to replace each other.
-  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].clash')).toHaveCount(2);
+  await expect(page.getByTestId('layer-clash')).toContainText(/A Take of it takes .+ off air/);
+  // BOTH rundown rows wear the mark, not only the one being edited — the operator has
+  // to see which two graphics are about to cover each other.
+  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(2);
   await expect(rowLayers.nth(0)).toHaveAttribute('title', /Shares layer 21 with Anchor L3/);
   await page.getByTestId('layer-clash-fix').click();
   await expect(page.getByTestId('layer-clash')).toHaveCount(0);
-  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].clash')).toHaveCount(0);
+  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(0);
   expect(await layerOf('Bug')).toBe(20);
 
   // That number is what the PUBLISHED payload carries, and the payload's layer is what the
@@ -1385,7 +1385,7 @@ test('pictures upload straight into the rundown: one cue each, one layer, and th
   const rowLayers = page.getByTestId('cue-list').locator('[data-testid="cue-layer"]');
   await expect(rowLayers.nth(0)).toHaveText('G20');
   await expect(rowLayers.nth(1)).toHaveText('G20');
-  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].clash')).toHaveCount(0);
+  await expect(page.getByTestId('cue-list').locator('[data-testid="cue-layer"].shared')).toHaveCount(0);
 
   // A third upload joins the SAME graphic rather than minting a second picture layer.
   await page.getByTestId('add-pictures-input').setInputFiles([pictureFile('Closing card.png')]);

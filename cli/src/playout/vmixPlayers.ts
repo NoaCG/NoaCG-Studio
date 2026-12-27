@@ -1,16 +1,16 @@
-import { randomUUID } from 'node:crypto';
+// The two players of the vMix adapter: what a verb on a clip sends, and what this Bridge times itself. Nothing here
+// may import Node: a practice page plays by this same file (docs/BRIDGE.md, "The files a practice page runs").
+
 import type { VmixAction } from './action.js';
-import type { ActResult, AdapterResult } from './adapters/casparcg.js';
-import type { AgentError, MediaPlayback, PlayoutAction, SequenceEntry, SlotState, VmixInput, VmixPlayer } from './protocol.js';
-import { sameVmixPath, VMIX_PLAYERS, VMIX_PLAYER_TITLE, vmixMediaKind, vmixMediaName, VmixDeadline, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia } from './vmixMedia.js';
-import type { ClipLength } from './vmixClipLength.js';
-import type { VmixVideoList, VmixXml } from './vmixTcp.js';
-import { alphaAt, clipSegment, lengthNeeded, lengthProblem, vmixClock, vmixLevel, VMIX_FADE_STEP_MS, VMIX_FRAME_MS, VMIX_WATCH_MS, type AlphaRamp, type VmixClock } from './vmixClipTimer.js';
+import type { ActResult, AdapterResult } from './adapters/casparcgLogic.js';
+import { vmixMediaKind, type AgentError, type MediaPlayback, type PlayoutAction, type SequenceEntry, type SlotState, type VmixInput, type VmixPlayer } from './protocol.js';
+import { VMIX_PLAYERS, VMIX_PLAYER_TITLE, vmixMediaName, VmixDeadline, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia, type VmixPortSetup } from './vmixMediaRules.js';
+import type { VmixVideoList, VmixXml } from './vmixState.js';
+import { alphaAt, clipSegment, lengthNeeded, lengthProblem, vmixClock, vmixLevel, VMIX_FADE_STEP_MS, VMIX_FRAME_MS, VMIX_WATCH_MS, type AlphaRamp, type ClipLength, type VmixClock } from './vmixClipTimer.js';
 
 type Failure = { ok: false; error: AgentError };
 type PlayerMatch = PlayerInput | (Failure & { foreign?: true }) | undefined;
 export type VmixActResult = ActResult & { generation?: number; instance?: string };
-type Setup = Awaited<ReturnType<VmixMedia['setup']>>;
 
 interface Mixer {
   before: VmixXml;
@@ -217,7 +217,7 @@ function playbackList(xml: VmixXml, key: string): VmixVideoList | undefined {
   return list && readablePlayback(list) ? list : undefined;
 }
 
-function matchPlayer(xml: VmixXml, setup: Setup, player: VmixPlayer): PlayerMatch {
+function matchPlayer(xml: VmixXml, setup: VmixPortSetup, player: VmixPlayer): PlayerMatch {
   const label = VMIX_PLAYER_TITLE[player];
   const saved = setup.players[player]?.key.toLowerCase();
   const other = setup.players[otherPlayer(player)]?.key.toLowerCase();
@@ -237,14 +237,6 @@ function matchPlayer(xml: VmixXml, setup: Setup, player: VmixPlayer): PlayerMatc
     return refused('vMix did not report the list state for ' + label + '. Check the input in vMix.');
   }
   return { input, list };
-}
-
-function sameItems(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((file, i) => sameVmixPath(file, b[i]));
-}
-
-function sameSelection(a: VmixVideoList, b: VmixVideoList): boolean {
-  return a.selected === b.selected && sameItems(a.items, b.items);
 }
 
 function rememberSelection(take: TakeIdentity, list: VmixVideoList): void {
@@ -312,6 +304,15 @@ export function createVmixPlayers(media: VmixMedia, options: {
   turn?: VmixTurn; clock?: VmixClock; log?: (line: string) => void;
   clipLength?: ClipLength;
 } = {}) {
+  const sameVmixPath = media.samePath;
+  function sameItems(a: readonly string[], b: readonly string[]): boolean {
+    return a.length === b.length && a.every((file, i) => sameVmixPath(file, b[i]));
+  }
+
+  function sameSelection(a: VmixVideoList, b: VmixVideoList): boolean {
+    return a.selected === b.selected && sameItems(a.items, b.items);
+  }
+
   const memories = new Map<string, PlayerMemory>();
   const clock = options.clock ?? vmixClock;
   const log = options.log ?? (() => {});
@@ -851,7 +852,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
   }
 
   async function readyPlayer(
-    port: number, player: VmixPlayer, current: PlayerInput | undefined, setup: Setup, mixer: Mixer, saved: PlayerMemory,
+    port: number, player: VmixPlayer, current: PlayerInput | undefined, setup: VmixPortSetup, mixer: Mixer, saved: PlayerMemory,
   ): Promise<{ key: string; list: VmixVideoList } | Failure> {
     const title = VMIX_PLAYER_TITLE[player];
     let input = current?.input;
@@ -859,7 +860,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
     const reuse = current && kept?.key.toLowerCase() === current.input.key && kept.ready;
     if (!input) {
       if (setup.adding[player]) return refused('Bridge could not identify a previous ' + title + ' creation. Check the Video Lists in vMix and name the intended input ' + title + ' before trying again.');
-      const attempt = randomUUID();
+      const attempt = crypto.randomUUID();
       await media.markAdding(port, player, attempt, true, mixer.until);
       const result = await mixer.send('AddInput', { Value: 'VideoList|' });
       if (!result.ok) {
@@ -914,7 +915,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
 
   /** A Take that hid and paused the player and then failed before Play says so. */
   async function take(
-    port: number, player: VmixPlayer, current: PlayerInput | undefined, setup: Setup, mixer: Mixer,
+    port: number, player: VmixPlayer, current: PlayerInput | undefined, setup: VmixPortSetup, mixer: Mixer,
     action: Extract<PlayoutAction, { verb: 'take' }>, saved: PlayerMemory, run?: SequenceStart,
   ): Promise<VmixActResult> {
     const progress: Progress = { hidden: false, playing: false };
@@ -925,7 +926,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
   }
 
   async function takeSteps(
-    port: number, player: VmixPlayer, current: PlayerInput | undefined, setup: Setup, mixer: Mixer,
+    port: number, player: VmixPlayer, current: PlayerInput | undefined, setup: VmixPortSetup, mixer: Mixer,
     action: Extract<PlayoutAction, { verb: 'take' }>, saved: PlayerMemory, progress: Progress,
     run?: SequenceStart,
   ): Promise<VmixActResult> {
@@ -1038,7 +1039,7 @@ export function createVmixPlayers(media: VmixMedia, options: {
     const playing = await observe(port, player, mixer, key, list => selected(list) && list.state === 'Running');
     if (playing && 'error' in playing) return playing;
     if (!playing || !readyForPlayback(player, playing)) return uncertain('playing the file');
-    const instance = run?.instance ?? (mixer.session ? mixer.session + '.' : '') + randomUUID();
+    const instance = run?.instance ?? (mixer.session ? mixer.session + '.' : '') + crypto.randomUUID();
     const timing: Timing = {
       inMs: segment.inMs, trimmed, end, alpha: fadeInMs > 0 && player === 'clips' ? 0 : 255, ...(sendLevel ? { fader: level.fader } : {}), endWatch: 0, rampWatch: 0,
       ...(trim?.out !== undefined ? { outMs: segment.outMs } : {}),

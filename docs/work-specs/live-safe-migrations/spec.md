@@ -221,11 +221,10 @@ show." So:
   subset runs against the new schema with the build production serves (its `version.json`
   commit) and with each other distinct build L5's floor read lists for the window, and the
   branch's build runs against the old schema. A call to a function the old schema lacks passes
-  that last leg only when every old build checked already makes it with the same argument names:
+  that last leg only when production's build already makes it with the same argument names:
   production runs that code against that schema today, so the branch adds no risk and may be the
   one bringing the function. The old-build leg includes the Companion module and
-  Bridge versions the floor read lists, sends the old build's `/api` requests to the branch's
-  routes (L11), and joins and broadcasts on each topic prefix as an old client. After landing, a
+  Bridge versions the floor read lists, and joins and broadcasts on each topic prefix as an old client. After landing, a
   surface file goes to staging first; db-push compares staging's real surface diff with the
   declared kind, measures the stall (L3), calls each surface RPC with the argument shapes recorded
   per live protocol, and joins each topic prefix. Any failure holds that file on production with
@@ -233,6 +232,13 @@ show." So:
   chained hold keeps every later file that touches their objects with them, which is what lets a
   later proof on staging stand for production. Ordinary files keep today's order (production,
   then staging). Revert: drop the CI legs and push production first again.
+  **The old builds as built (`scripts/surface-legs.mjs`).** They are production's build and every
+  other commit of `main` on the public list (0199), the newest 300 at most, and each Companion version
+  on it. The older ones are read only when the branch changes an object that was already there: a new
+  one cannot break them, and reading takes about a second a build. What the list calls unknown cannot
+  be read and is only reported; a list more than 26 hours old fails the check. NoaCG Bridge calls no database function itself, so there is nothing of
+  it to check here; older pages' `/api` requests are checked apart (L11).
+  Installed command line tools ask `/api/me`, and are checked there too (L11).
 - **L5. Running clients are known durably, and absence must be shown, not assumed.** A client
   registry (`control_clients`) records each renderer, operator page, hosted control page, Bridge
   and paired panel by instance, with its role, build (or Bridge or module version), live protocol,
@@ -308,8 +314,28 @@ show." So:
     proven drop still waits for `--allow`. Whether a proven cleanup may pass that guard is the
     owner's decision, due with the first removal.
 
-  Still to build: the anonymous floor read (for CI), and AC-7's run against an open renderer on the
-  staging project (AC-5's environment).
+  **The floor read as built (0199).** One public row, `running_versions`, written once a day by a
+  scheduled job and read by anyone with a plain select. A row, not a function that works it out when
+  asked, so a stranger's request costs one row. It names no user or production, but a page runs the
+  build the site served when it was opened, so a listed commit says that somebody opened a page in about
+  that time, the day it leaves the list says when one was last used, and the list's length is roughly
+  the least number of pages opened. Where it differs from the text
+  above:
+  - It lists the distinct versions, not which is the oldest: that needs the repository, so the reader
+    works it out, and with it check 3. `complete` answers the rest of check 4, the same way the
+    dependency proof does.
+  - `builds` holds the web builds of check 3 and the sender builds of check 4 together, since both
+    must descend from the commit.
+  - Text without the shape of a commit id or a release number, and a list past its cap, read
+    `unknown`, which depends on everything: the reports are free text from anyone holding a slug.
+    A false report can hold a cleanup. Somebody holding a production's slug can also report for it and
+    so hide that its own pages are silent; the dependency proof shares that limit.
+  - A listed build is a claim. A reader never fetches or runs one that is not a commit of `main`, and
+    L4's legs run a bounded number of them; the rest count as unknown.
+  - It is up to a day old. A reader holds on a row older than that, and adds the build the site
+    serves now, as check 3 does.
+
+  Still to build: AC-7's run against an open renderer on the staging project (AC-5's environment).
 - **L6. No gate reads activity.** Verified quiet is retired, by the owner's ruling of 2026-10-03.
   No db-push decision reads heartbeats, commands, what is on air or what is due, and no person is
   asked to say when. An *add* applies on landing; a *change* or *cleanup* applies when its proof
@@ -369,6 +395,20 @@ Sources for each platform claim are listed under "Sources" below, with the date 
   change only to new deployments, so a pinned old route would keep a rotated secret and keep calling
   the database surface for as long as the deployment lives. The build derives the paths and routes
   the live-client source fetches, as L1 does for RPCs. Revert: no route rule.
+  **As built (`scripts/live-paths.mjs`).** `scripts/live-paths.json` records every path and route a
+  live page has asked for, and every font file. The build refuses a branch that stops answering one.
+  A removal is declared there with its `unusedSince` commit, and the build then asks the same four
+  checks as a cleanup migration, with the floor in place of the registry.
+  `scripts/live-requests.json` records each request an open page sends to an `/api` route and what it
+  reads in the answer. The build sends every one to the branch's own routes, with the database
+  stubbed, and refuses a branch that answers one differently, edits an entry main holds, or sends a
+  new kind of request without recording it. So requests of older builds stay covered without running
+  those builds, in under a second.
+  `scripts/live-tool-requests.json` does the same for the installed command line tool: each request the
+  released versions send to `/api/me`, from 0.2.0 on, `noacg operate`'s for a rehearsal and on air among them.
+  Nothing says which versions are still installed, so its entries never leave. The tool's own test
+  (`cli/test/live-requests.test.mjs`) refuses a request of today's commands that is not recorded.
+  Ad measurement runs only on public pages and is not covered.
 - **L12. No update makes an output reload, and an output never reloads itself on air.** No live page
   checks for a new deploy. The output renderer reloads itself in exactly two cases: at boot, before
   it has shown anything, after three failed resolves (`src/output/main.ts:135-188`), and for Prepare
@@ -552,7 +592,7 @@ leg holds: a fixture *add* that is really an overload fails the snapshot compari
 *change* that drops a result column the production build reads fails the old-build leg; a fixture
 that narrows `panel_hello`'s answer fails the released Companion leg; a fixture policy that
 refuses an old client's join on `log-` fails the join check; branch code that needs its own new
-RPC to exist fails the old-schema leg, unless the old builds already make the same call; a
+RPC to exist fails the old-schema leg, unless production's build already makes the same call; a
 fixture *change* that an older build listed by the floor read cannot use, but the production
 build can, fails the old-build leg for that build. A branch with no surface migration does not
 run the legs.
@@ -638,8 +678,8 @@ The build prints the unhashed paths and `/api` routes the live-client source fet
 deletes or renames a file under `public/fonts/` fails. A branch that removes `/panel.json` or stops
 accepting a field a live page sends to `/api/data/patch` fails unless it is a declared cleanup, and
 its CI refuses it while the floor read (L5) names a build older than its `unused since` commit. The
-old-build leg (AC-4) sends the production build's `/api` requests to the branch's routes and gets
-the same answers.
+build sends every `/api` request recorded from a live page to the branch's routes and gets the same
+answers.
 
 ### AC-15: No deploy reloads an output, and an output never reloads itself on air
 
@@ -696,7 +736,7 @@ replaces the process.
 - Offline gates in `npm run build`: AC-1, AC-2, the static half of AC-3, AC-8's first sentence,
   AC-9's hold and chain decisions as pure functions over fixture plans, AC-14's path and route
   checks, AC-15's call-site list and AC-16's static half.
-- CI legs on the branch for AC-4, AC-14's route leg and AC-16's Bridge leg, with the seeded
+- CI legs on the branch for AC-4, AC-16's Bridge leg, with the seeded
   failures in the receipt.
 - Staging only, never production, for AC-3's measurement, AC-5 to AC-9, AC-11 and AC-15; the
   receipt gives run ids and the figures. Production evidence is the first real surface landing

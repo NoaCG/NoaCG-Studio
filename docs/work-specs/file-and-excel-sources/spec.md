@@ -120,6 +120,10 @@ Landed in #4069. Issue #4059. A repair of what is live, separate from the approv
   later and used when its size and time are the same. One that keeps changing is used between two writes,
   so a file written all the time keeps updating the graphic; one that only grows gets about 2.5 seconds
   first. A file found empty must still be so at the next read before it clears anything.
+- **A file that is away for a moment (#4595):** Excel saves by deleting the old file and giving a new one its
+  name. A file that is not there, or that another program holds, is looked for every half second for 2.5
+  seconds before the line says so. After that it is not waited for again until it has been found once. It
+  writes and clears nothing meanwhile, and an empty file that was away must be found empty twice again.
 - **Excel cells:** an error cell has no value. Neither has a formula whose result is missing or empty,
   unless Excel marked the result as text: that is a real blank, and clears. (An untyped one reads as `0`
   today.) A keyed field without a value holds. In a list the cell is left empty and the other rows go on
@@ -191,6 +195,12 @@ the graphic shows it. Record the median, the slowest and any edit that never arr
   as a question, with the figures.
 
 Criterion: AC-9. The 60 s is derived: it is what a Google Sheet takes with every page closed.
+
+**Measured on 25 December 2026** ([the record](evidence/onedrive-latency.md)): desktop Excel with Ctrl+S
+took 4 to 6 seconds. AutoSave through OneDrive took 105 to 132 seconds, 20 of 20 arrived. Of five edits in
+Excel for the web none arrived within three minutes, so that part stopped there. The second outcome above
+applies: the documentation and the Connect dialog say so, and Excel for the web is not offered as a live
+source. There is still no Microsoft sign-in (D10); the figures go to the owner, who can reopen that.
 
 ## Microsoft sign-in: what it would take
 
@@ -285,7 +295,7 @@ holds and follows again with no new choice. An unchanged file sends no bytes. La
 fake Bridge; the journey with file access removed.
 
 ### AC-9: Excel Online has a measured answer
-The forty timed edits are in `evidence/onedrive-latency.md`, and the documentation says what they showed.
+The timed edits (twenty from desktop Excel, and from the web until five in a row had not arrived) are in `evidence/onedrive-latency.md`, and the documentation says what they showed.
 Layer: the record; the owner's computer.
 
 ## Sources
@@ -309,3 +319,8 @@ measurement.
 ## Phase notes
 
 - 2026-12-24: phase 1 landed (#4069). Phases 2 to 4 approved.
+- 2026-12-24: phases 2 (#4202), 3 (#4257, #4263) and 4 (#4275) landed.
+- 2026-12-25: the timing test is done. In the same session a linked workbook was open and saved in desktop
+  Excel through Chrome with no fault. A workbook already open in Excel cannot be chosen: Windows' file
+  window refuses it, and a page cannot change that, so the dialog says what to do. Not checked: the
+  Bridge's own file window, and a file on a network share.

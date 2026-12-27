@@ -89,6 +89,12 @@ async function selectCue(page: Page, label: string): Promise<void> {
 /** The cue editor's first text box: the cue's main text. */
 const textBox = (page: Page) => page.getByTestId('cue-editor').locator('input[type="text"][data-testid^="cue-field-"]').first();
 
+/** Select a cue and type its main text, as an editor does. */
+export async function typeCue(page: Page, label: string, text: string): Promise<void> {
+  await selectCue(page, label);
+  await textBox(page).fill(text);
+}
+
 /**
  * The owner builds the production: `takes` plain lower thirds for the taker, one per editor, and
  * a House Score whose home score is bound to the production's data; moves it into a new team and

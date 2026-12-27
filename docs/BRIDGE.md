@@ -313,8 +313,17 @@ In the production's Playout panel the OBS row reads that source every three seco
   scene is on program. Otherwise it says **Off**, **Another page**, **Scene not on program** or
   **Not answering**.
 
-Neither press changes the program or preview scene, a transition or anything else in OBS: you cut
-scenes in OBS.
+Neither press changes the program or preview scene, a transition or anything else in OBS.
+
+**An OBS scene change** in the rundown is the one cue that changes the scene in OBS, from Bridge 0.19.0
+(**+ Add** menu, `docs/work-specs/obs-scene-cues/spec.md`). It names a scene, and a transition you already have in OBS:
+a stinger whose file and cut point you set there once, Cut, Fade, or **As set in OBS**. Take changes the
+scene on program, in normal and Studio Mode. The transition is used for that one change, and OBS keeps its own
+for the changes you make there. A fade takes the duration OBS shows for its own selected transition, or 300 ms
+while that one has none. In Studio Mode the preview follows as after OBS's own Transition button.
+While OBS is still changing scenes the Take is refused, because a second
+change then leaves OBS showing another scene than it says. The row warns when OBS does not answer, or no
+longer has the scene or the transition. An All together folder takes one such cue at most.
 
 An exported HTML overlay that already sits in that scene can be cued in the rundown (**From OBS…** in
 its **+ Add** menu). While the rundown has such a cue, the page reads its scene every three seconds,
@@ -503,6 +512,8 @@ Routes, all JSON:
 | `POST /http` | yes | From 0.15.0: `{ sendId, method, url, body? }` -> `{ sent: { to, status } }`, one HTTP request for an HTTP cue (issue #3151); no target, no adapter. `method` is GET, POST, PUT, PATCH or DELETE; no body on GET; URL http or https, at most 2048 characters, no user name or password; body at most 8192 bytes, sent as `application/json` when it reads as a JSON object or list, else `text/plain`. The host is resolved once and the request goes to that checked address (the OSC destination rule, plus `169.254.169.254` refused; public only with `--allow-public-osc`); no redirect is followed. A 2xx answer is `sent`; any other status is an error with hop `target`, code `refused` and the status line as `raw`. Nothing connected is `unreachable` (not sent); a connection that opened and then gave no answer within 3 s is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC and HTTP sends share one rate limit. Loopback is allowed, so a cue can reach a program's web API on this computer directly (vMix's included), outside the Bridge's vMix checks |
 | `POST /companion/press` | yes | From 0.18.0: `{ sendId, address, page, row, column, pageName, name? }` -> `{ sent: { to } }`, one press of a Bitfocus Companion button for a Companion cue (issue #4218); no target, no adapter. `address` is Companion's HTTP address, `host:port`. The Bridge first reads what is at that place and presses nothing unless a button is there, with the text `name` (absent: any text), on a page called `pageName`; that look and finding the address have 0.7 s together. A look that fails is an error of code `refused` or `unreachable` (not pressed); a press with no answer is `uncertain`. The OSC destination rules, send ids and rate limit hold |
 | `POST /companion/look`, `POST /companion/page` | yes | From 0.18.0: what is at `{ address, places }` now (`look`), or one whole page for a picker `{ address, page }` (`companionPage`), with the buttons' pictures when Companion's setting "Enable Button Subscriptions API" is on. They press nothing and spend nothing of the rate limit |
+| `POST /obs/scene` | yes | From 0.19.0: `{ target, sendId, scene, transition? }` -> `{ sent: { to, already? } }`, one change of the program scene in OBS for a cue made for it (`docs/work-specs/obs-scene-cues/spec.md`), with a transition OBS already has. `already`: the scene was on program and nothing was sent. A missing scene or transition is `not-found`, a change while OBS is still changing scenes `refused`; a change with no answer is `uncertain`. The send ids and the rate limit of the cues above hold. Listed as `obs-scenes` |
+| `POST /obs/scenes` | yes | From 0.19.0: `{ target }` -> `obsScenes`, the scene on program, the scenes and the transitions in OBS now, a stinger marked. Not logged, since the page asks every three seconds |
 | `POST /midi` | yes | From 0.17.0: `{ sendId, port, message }` -> `{ sent: { to, bytes } }`, one MIDI message for a MIDI cue (issue #3151); no target, no adapter. `port` is a name from `/midi/ports`. `message` is `{ type: 'note-on' \| 'note-off' \| 'control', channel, data1, data2 }`, `{ type: 'program', channel, data1 }`, or a MIDI Show Control command `{ type: 'show', device, format, command, cue, list }`; channel 1 to 16, data 0 to 127. `sent` means the MIDI driver took it: MIDI has no receipt. An output that is missing, busy or refuses it is `refused` (not sent); a driver that took the message and did not answer is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC, HTTP and MIDI sends share one rate limit. Listed as `midi` only by a Bridge that carries a MIDI driver for its system |
 | `POST /midi/ports` | yes | From 0.17.0: `{}` -> `{ ports }`, the MIDI outputs of the Bridge's computer now, by name |
 
@@ -724,6 +735,7 @@ only goes off. Only the HTML overlay export writes the meta, right after
 | clear | as out, but a graphic is hidden after the stop event |
 | list template | `GetInputList` (browser sources), then `GetInputSettings` for each |
 | state | `GetSceneList`, `GetSceneItemList`, `GetInputSettings` for each browser source |
+| `/obs/scene` (not a verb) | `GetSceneList`, `GetSceneTransitionList`, `GetSceneSceneTransitionOverride`, `GetCurrentSceneTransitionCursor`, `GetCurrentSceneTransition`; then `SetSceneSceneTransitionOverride` with the cue's transition, `SetCurrentProgramScene`, and `SetSceneSceneTransitionOverride` with what the scene had. Without a transition only `SetCurrentProgramScene` |
 
 The `noacg` event is one request, `CallVendorRequest` with `vendorName: 'obs-browser'`,
 `requestType: 'emit_event'` and `requestData: { event_name: 'noacg', event_data: { v: 1, graphic,
@@ -731,8 +743,8 @@ msgs } }`. obs-browser hands it to every browser source page, and each graphic k
 A take sends the event before it shows the source, so a hidden graphic that comes on program is
 already under the operator's command.
 
-What it never sends: a change of the program or preview scene, a transition, a scene collection,
-profile, output or obs-websocket settings request, a remove, or obs-browser's `refreshnocache`.
+No verb changes a scene or a transition: only `/obs/scene` does, for a cue made for it. What the Bridge
+never sends: a change of the preview scene or of OBS's selected transition, a scene collection, profile, output or obs-websocket settings request, a remove, or obs-browser's `refreshnocache`.
 
 Each request waits at most 3 s and each verb 7 s in all (`/list` 10 s). A scene that is not there
 is `not-found` for every verb. For the source:
@@ -754,8 +766,8 @@ page's polling would write thousands an hour. The first request that needs it op
 next request after it is lost opens it again, at most once a second. It has no timer of its own:
 the Bridge talks to OBS only when the page asks. A reconnect sends the handshake and nothing else,
 and no request is ever sent twice: a request that changes something and gets no answer is
-`uncertain`, a read is `unreachable`. It subscribes only to OBS's General and Config events (OBS
-exiting, a scene collection switch). The password is read from OBS's config at every open and used
+`uncertain`, a read is `unreachable`. It subscribes only to OBS's General, Config and Transitions events (OBS
+exiting, a scene collection switch, a scene change that is still running). The password is read from OBS's config at every open and used
 for the handshake only; no reply, error or log line carries it.
 
 **Setup states.** When OBS cannot be reached the error carries `setup` and the sentence the page
@@ -913,15 +925,19 @@ files of their own, apart from the sockets, the MIDI driver and Node:
 
 | The rules, shared | What only the Bridge has |
 | --- | --- |
-| `action.ts`, `act.ts`, `slots.ts`, `runner.ts` | `server.ts` |
+| `action.ts`, `act.ts`, `readings.ts`, `slots.ts`, `runner.ts` | `server.ts` |
 | `adapters/casparcgLogic.ts`, `info.ts`, `amcpText.ts` | `adapters/casparcg.ts`, `amcp.ts` |
-| `oscMessage.ts`, `httpCueMessage.ts`, `midiSending.ts`, `companionRequest.ts`, `cueAnswers.ts` | `osc.ts`, `httpCue.ts`, `midi.ts`, `companion.ts` |
+| `adapters/vmixLogic.ts`, `vmixPlayers.ts`, `vmixClipTimer.ts`, `vmixMediaRules.ts`, `vmixState.ts` | `adapters/vmix.ts`, `vmixTcp.ts`, `vmixMedia.ts`, `vmixOutputs.ts`, `vmixClipLength.ts` |
+| `adapters/obsLogic.ts` | `adapters/obs.ts`, `obsSocket.ts`, `obsSettings.ts` |
+| `adapters/ografLogic.ts` | `adapters/ograf.ts` |
+| `oscMessage.ts`, `httpCueMessage.ts`, `midiSending.ts`, `companionRequest.ts`, `obsScene.ts`, `cueAnswers.ts` | `osc.ts`, `httpCue.ts`, `midi.ts`, `companion.ts` |
 
 - A shared file imports nothing from Node, uses no `Buffer` or `process`, and has no TypeScript parameter
   properties, because the site's tests load it as it is.
 - The site's bundle holds these files, so a change to one builds the site:
   `DEPLOYED_BRIDGE_FILES` in `scripts/deploy-affecting-paths.mjs`, whose test walks the imports.
-- `src/control/pretendStudio.ts` puts them over `src/control/pretendCaspar.ts` and pretend devices.
+- `src/control/pretendStudio.ts` puts them over a pretend CasparCG, vMix, OBS and OGraf server (`pretendCaspar.ts` and
+  the files beside it) and pretend devices.
   `cli/test/practice.test.mjs` puts one table of requests to it and to the real Bridge, and the answers
   and what would leave the computer must agree. A new route or refusal gets a row there.
 
@@ -1183,32 +1199,40 @@ Bridge".
 ---
 
 
-### What a macOS or Linux download would need
+### The macOS and Linux programs
 
-Not scheduled. Looked into on 2026-12-24 so a decision has the facts. Until then
-`npx -y @noacg/cli bridge` runs the same Bridge on both, and needs Node.
+Not offered for download. A rehearsal of `release-bridge.yml` (Run workflow, dry run) builds them
+beside the exe and keeps them for 14 days as artifacts, which anyone signed in to GitHub can fetch; no
+release waits for them or carries them. Until they are offered, `npx -y @noacg/cli bridge` runs the same Bridge on
+both, and needs Node.
 
-- **Linux builds today.** The unchanged script made a 118.6 MB x64 program on Ubuntu which started,
-  answered `/health` and loaded its MIDI driver (that machine has no MIDI). It carried no audio
-  reader; `cli/ffmpeg/build.sh linux` already builds one. Left: a release job, a build for arm64 if
-  wanted, a file the desktop can start (a double-click opens no terminal window), and a test on a
-  desktop Linux. No signing and no fee.
-- **macOS on Apple silicon** needs a build on a Mac runner. The script already names the macOS
-  segment, but it must also remove Node's signature before the injection and sign again after it.
-  `cli/ffmpeg/build.sh` has no macOS target. The MIDI driver has one. **Intel Macs** are not covered:
-  Node 24's documentation says it does not support single-file programs on macOS x64.
-- **macOS signing.** A download that opens normally needs a Developer ID signature and Apple's
+- **One script.** `build-bridge-exe.mjs` builds for the system it runs on and proves the same things
+  there: it starts, answers `/health`, loads its MIDI driver and measures the tone. The download is
+  `NoaCG-Bridge-<version>-macos-arm64.zip` or `-linux-x64.tar.gz`, because a browser drops a bare file's permission to run.
+- **macOS on Apple silicon, 13.5 or later**, the oldest Node 24 runs on. The build reads the minimum
+  version of all four programs and libraries in it and refuses a newer one. Node's signature is
+  removed before the injection and an ad hoc one, which names nobody, is put on after it. **Intel Macs**
+  are not covered: Node 24's documentation says it does not support single-file programs on macOS x64.
+- **It is a program in Terminal, not an app.** Finder opens it in Terminal, and the program inside the
+  archive has no version in its name because Finder would take `.0` for a file extension. macOS 15 and later ask
+  before a program may reach the local network, except one started from Terminal
+  ([Apple TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)).
+  A Bridge started by another program may need that permission, and without it a server on another computer does not answer.
+- **Closing the terminal window** stops the Bridge as Ctrl+C does, on macOS and Linux: an action in
+  progress may finish. Windows ends a program whose window is closed, and the Bridge does nothing about it.
+- **First start on macOS.** A copy downloaded in a browser is blocked once: open it, then System
+  Settings, Privacy & Security, Open Anyway. A download that opens normally needs a Developer ID signature and Apple's
   notarization, which need a paid Apple Developer Program membership, about 99 US dollars a year.
-  The signing certificate becomes a release secret. Notarization also asks for the hardened runtime,
-  so Node will probably need permission for its compiler, and the MIDI driver and audio reader the
-  Bridge unpacks need signing too. None of this was tried. Without it macOS blocks the file until the user
-  allows it by hand.
-- **What each system gets.** CasparCG, OGraf servers, OSC, HTTP, Companion and OBS use code that is
-  the same everywhere. vMix runs only on Windows. Linking a local file needs a file window, which
-  the Bridge only has for Windows.
-- **Testing.** Per system: start, pair in Chrome and Firefox, connect a CasparCG server and an OBS,
-  link a file, send MIDI, and update over an older version. A real Mac and a real Linux desktop are
-  needed once each. Safari cannot reach the Bridge (§1b), so a Mac operator uses Chrome or Edge, or Firefox.
+  Notarization also asks for the hardened runtime, so Node will probably need permission for its
+  compiler, and the MIDI driver and audio reader the Bridge unpacks need signing too. None of that was tried.
+- **What each system gets.** CasparCG, OGraf servers, OSC, HTTP, MIDI, Companion and OBS use code that is
+  the same everywhere. vMix runs only on Windows, and the Bridge has to be on the same computer. Linking
+  a local file needs a file window, which the Bridge only has for Windows.
+- **Not checked yet:** a real Mac and a real Linux desktop, once each: start, pair in Chrome and
+  Firefox, a CasparCG server on another computer, OBS, a media folder under `/Volumes`, a long run with the
+  window hidden, and an update over an older version. A Linux desktop also needs a file it can start,
+  because a double-click there opens no terminal window. Safari cannot reach the Bridge (§1b), so a Mac
+  operator uses Chrome, Edge or Firefox.
 - **The Tools page** resolves one file per release now. It would offer the file for the visitor's
   system, with the others beside it.
 
@@ -1225,7 +1249,7 @@ changed file is rewritten from the exe. Each Release carries the licence text, `
 commit and configure line), the recipe and the exact source archive. Outside the exe,
 `NOACG_FFMPEG_DIR` names a folder with the same two programs; CI builds the Linux variant from the
 same recipe for the CLI tests. `--measure <file> [--in s] [--out s]` prints the reading Normalize
-uses, for checking a recording in the studio.
+uses, for checking a recording in the studio; it exits 1 when the file is too short, silent or has no sound.
 
 
 ### The MIDI driver inside the exe
@@ -1254,7 +1278,7 @@ so a message the system refused can still read as sent. On Windows the driver re
 
 Checked by `.github/workflows/midi-proof.yml`: every kind of message, byte for byte, as a MIDI output
 receives it - from the Windows exe through Windows' own MIDI system to a test driver, and from the npm
-Bridge on macOS to a virtual port - two outputs of one name, and an exe whose driver cannot load. Not
+Bridge and the one-file program on macOS to a virtual port - two outputs of one name, and a one-file program whose driver cannot load. Not
 checked: a real MIDI device, a virtual cable such as loopMIDI, a desk's answer to Show Control, and a
 send on Linux.
 
@@ -1273,7 +1297,8 @@ share, and each is answered within four seconds, so a network share that has gon
 playout nor the files elsewhere.
 
 Checked in `cli/test/data-file.test.mjs` with a stand-in for the file window. Not checked: the real
-window, a workbook open in Excel, and a file on a network share.
+window, a workbook open in Excel, and a file on a network share. Windows' own window in Chrome refuses a
+workbook that is open in Excel, so expect the same here.
 
 ### The server's media folder and the audio jobs
 
@@ -1299,6 +1324,12 @@ the folder is not linked, when the folder leads out of the share, and for a name
 plain ASCII file name or that Windows reserves. The bytes go to a `.noacg-part` file first and take
 the new name only when complete, so the server never lists half a file. `/health` lists
 `media-copy` when the Bridge has its CasparCG adapter.
+
+Checked by `.github/workflows/media-share-proof.yml`, by hand: the Windows exe copies through real
+Windows shares, by address and by drive letter, on a disk with hard links and on one without (there it
+renames), and a user who may only read is refused in words and leaves nothing behind. Not checked: a
+share on another computer or a network storage box, and Windows other than the build machine's Server.
+
 ## 7. Diagnosing it - the hops, never one generic red
 
 The panel never says "failed". It says which hop failed, because the hops have nothing to do

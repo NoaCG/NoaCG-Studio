@@ -1,4 +1,3 @@
-// runs on: dev server - the sharing walk swaps src/backend/config.ts over the network, to stand in a cloud
 // covers: src/backend/**
 //
 // Which account's library the page shows: the key naming (model/accountScope.ts) and every
@@ -23,6 +22,7 @@
 // focus
 
 import { test, expect, type Page } from '@playwright/test';
+import { standInBackendConfig } from './_backend';
 import { conditionalUpdate } from './_cloudDocuments';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 
@@ -132,7 +132,7 @@ test('one graphic is shared with NoaCG on purpose, after saying what is copied, 
   const shares = new Map<string, { note: string }>();
   let refuse = false;
   let refuseSaves = false;
-  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
+  await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.addInitScript(({ user, token, expires }) => {
     if (window.top !== window) return;
     localStorage.setItem('spx-gfx-account', user.id);

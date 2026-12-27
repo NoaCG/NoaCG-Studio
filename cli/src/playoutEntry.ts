@@ -1,4 +1,4 @@
-// The entry of NoaCG-Bridge-<version>.exe: `noacg bridge` and nothing else, with Node inside.
+// The entry of NoaCG-Bridge-<version>.exe, and of the same program built for macOS and Linux: `noacg bridge` and nothing else, with Node inside.
 //
 // cli/scripts/build-bridge-exe.mjs bundles THIS file (never index.ts) into the single-file
 // executable, so the exe carries the playout agent and its few dependencies and none of the
@@ -13,7 +13,7 @@ import { runBridge } from './commands/bridge.js';
 import { measure } from './playout/audio/analyse.js';
 import { audioTools } from './playout/audio/tools.js';
 import { runMidiWorker } from './playout/midiWorker.js';
-import { EXIT_OK, EXIT_USAGE, Out, parseArgs } from './output.js';
+import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, Out, parseArgs } from './output.js';
 
 async function main(): Promise<number> {
   // This exe started again by its own Bridge to run the MIDI driver (./playout/midiWorker.ts).
@@ -32,7 +32,8 @@ async function main(): Promise<number> {
 
 /**
  * `--measure <file>`: the integrated loudness and true peak this Bridge reads, the same reading
- * Normalize uses. For checking a recording of the programme in the studio.
+ * Normalize uses. For checking a recording of the programme in the studio. Exit code 1 when the file
+ * gives no loudness: too short, silent or without sound.
  */
 async function measureFile(file: string, from: unknown, to: unknown): Promise<number> {
   const tools = await audioTools();
@@ -45,7 +46,7 @@ async function measureFile(file: string, from: unknown, to: unknown): Promise<nu
   if (r.kind === 'measured') process.stdout.write(`${r.integrated.toFixed(1)} LUFS integrated, ${r.truePeak.toFixed(1)} dBTP true peak, ${r.seconds.toFixed(2)} s (stereo programme)\n`);
   else if (r.kind === 'no-audio') process.stdout.write('No sound in this file.\n');
   else process.stdout.write(r.kind === 'silent' ? 'Silent: nothing above -70 LUFS.\n' : `Too short to measure: ${r.seconds.toFixed(2)} s (at least 0.4 s).\n`);
-  return 0;
+  return r.kind === 'measured' ? EXIT_OK : EXIT_FINDINGS;
 }
 
 main().then(
@@ -54,6 +55,8 @@ main().then(
   },
   (e) => {
     process.stderr.write(`\nNoaCG Bridge could not start: ${e instanceof Error ? e.message : String(e)}\n`);
+    // On macOS and Linux it runs in a terminal, which keeps the window of a program that has ended.
+    if (process.platform !== 'win32') return process.exit(EXIT_USAGE);
     process.stderr.write('This window closes in 30 seconds.\n');
     setTimeout(() => process.exit(EXIT_USAGE), 30_000);
   },

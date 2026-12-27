@@ -1,7 +1,7 @@
-// covers: src/components/wizard/steps/{RequestRow,RequestStep,RequestList}.tsx, src/community/requests.ts, supabase/migrations/0196_pack_requests.sql
+// covers: src/components/wizard/steps/{RequestRow,RequestStep,RequestList}.tsx, src/community/requests.ts, supabase/migrations/{0196_pack_requests,0202_pack_request_wish_list}.sql
 //
 // REQUEST GRAPHICS (docs/work-specs/pack-requests/spec.md): closed, an ordinary account is offered
-// nothing and the server refuses a send. An admin opens it; the user answers the four questions,
+// nothing and the server refuses a send. An admin opens it; the user says what they need,
 // takes the request back, sends again, and the server refuses a third in the week. The admin
 // declines one and answers the other with a live pack, which the user's row then opens.
 // Needs the service_role key to mint the two accounts and grant the admin role.
@@ -16,15 +16,18 @@ const ADMIN_EMAIL = 'e2e-request-admin@example.test';
 const USER_EMAIL = 'e2e-request-user@example.test';
 const PASSWORD = 'e2e-pack-requests-pw-1';
 const PACK = `E2E requested ${Date.now()}`;
+const ASK = 'A tournament bracket with eight teams, and a scoreboard with a clock.';
 /** Frames for a person to look at, off by default: `NOACG_SHOTS=<dir>` writes them. */
 const SHOTS = process.env.NOACG_SHOTS ?? '';
 
 const row = (page: Page) => page.getByTestId('wz-request');
 
 async function openEntry(page: Page): Promise<void> {
-  // A reload, so the row reads the server again whatever the page showed before.
+  // In through Home, so the wizard mounts afresh and the row reads the server again. Never a
+  // reload: each one fetches the whole unbundled app, and a dozen of them were most of this test.
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible();
   await page.goto('/app#/new');
-  await page.reload();
   await expect(page.locator('[data-entry="video"]')).toBeVisible();
   const consent = page.getByTestId('analytics-consent');
   if (await consent.isVisible()) await consent.getByRole('button', { name: 'No thanks' }).click();
@@ -41,9 +44,7 @@ async function fill(page: Page, content: string): Promise<void> {
   await row(page).getByRole('button', { name: 'Request graphics' }).click();
   const form = page.getByTestId('request-form');
   await form.getByLabel('What is the show?').fill('A weekly floorball stream from a school gym.');
-  await form.getByRole('button', { name: 'Scoreboard' }).click();
-  await form.getByRole('button', { name: 'Starting screen' }).click();
-  await form.getByLabel('What should they show?').fill(content);
+  await form.getByLabel('Which graphics do you need').fill(content);
   await form.getByLabel('How should they look?').fill('Dark blue and white, simple, easy to read on a phone.');
   await expect(form.getByRole('button', { name: 'Send request' })).toBeDisabled();
   await form.getByLabel('I understand that the finished graphics are public.').check();
@@ -79,9 +80,8 @@ test.describe('request graphics (configured)', () => {
 
     // OFF: nothing on the first page, and the server refuses a send that skips it.
     await signInOnHome(page, USER_EMAIL, PASSWORD);
-    await openEntry(page);
     const state = page.waitForResponse('**/rpc/pack_request_state');
-    await page.reload();
+    await openEntry(page);
     expect(await (await state).json()).toEqual({ refusal: 'closed', request: null });
     await expect(row(page)).toHaveCount(0);
     expect((await user.rpc('pack_request_send', ask)).error?.message).toBe('Requests are closed right now.');
@@ -96,6 +96,8 @@ test.describe('request graphics (configured)', () => {
     const list = desk.getByTestId('pack-requests');
     await list.getByLabel('Open to users').click();
     await expect(list.getByLabel('Open to users')).toBeChecked();
+    // Ten started ended the first trial. The wish list goes on.
+    await admin.from('pack_request_settings').update({ started: 10 }).eq('singleton', true);
 
     // Signed out, the row is there and asks for an account.
     const visitor = await browser.newPage({ viewport: { width: 1366, height: 768 } });
@@ -114,9 +116,9 @@ test.describe('request graphics (configured)', () => {
     await expect(page.getByRole('alert')).toHaveText('Leave out links. Describe it in words.');
     await expect(page.getByRole('button', { name: 'Send request' })).toBeDisabled();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/request-form.png`, fullPage: true });
-    await page.getByLabel('What should they show?').fill('Team names, score, period and clock.');
+    await page.getByLabel('Which graphics do you need').fill(ASK);
     await page.getByRole('button', { name: 'Send request' }).click();
-    await expect(row(page)).toContainText('Sent. We aim to answer within two days.');
+    await expect(row(page)).toContainText('Sent. We read every request');
     expect((await user.rpc('pack_request_send', ask)).error?.message).toBe('You already have an open request.');
 
     // CANCEL deletes the answers at once, and still counts towards the two a week.
@@ -124,14 +126,14 @@ test.describe('request graphics (configured)', () => {
     await expect(row(page)).toContainText('Need something we don’t have?');
     const { data: kept } = await admin.from('pack_requests').select('state, show_about, kinds, content, look').eq('user_id', ids[1]);
     expect(kept).toEqual([{ state: 'cancelled', show_about: null, kinds: null, content: null, look: null }]);
-    await fill(page, 'Team names, score, period and clock.');
+    await fill(page, ASK);
     await page.getByRole('button', { name: 'Send request' }).click();
     await expect(row(page)).toContainText('Sent.');
 
     // DECLINE: the reason picked is the sentence the user reads.
     await openShelf(desk);
     const waiting = list.locator('[data-pack-request="waiting"]');
-    await expect(waiting).toContainText('Scoreboard, Starting screen');
+    await expect(waiting).toContainText(ASK);
     if (SHOTS) await desk.screenshot({ path: `${SHOTS}/request-list.png` });
     await waiting.getByRole('button', { name: 'Decline' }).click();
     await waiting.getByLabel('Why').selectOption('own_brand');
@@ -160,10 +162,10 @@ test.describe('request graphics (configured)', () => {
     await openShelf(desk);
     await waiting.getByRole('button', { name: 'Start' }).click();
     const started = list.locator('[data-pack-request="started"]');
-    await expect(started.getByRole('button', { name: 'Copy brief' })).toBeVisible();
-    await expect(list).toContainText('1 of 10 started');
+    await expect(started.getByRole('button', { name: 'Mark ready' })).toBeVisible();
+    await expect(list).toContainText('0 waiting');
     await openEntry(page);
-    await expect(row(page)).toContainText('We are making your graphics.');
+    await expect(row(page)).toContainText('We picked your request and are making it.');
     await expect(row(page).getByRole('button')).toHaveCount(0);
 
     // READY needs a pack on the shelf, and the user's row opens the shelf on it.
@@ -172,7 +174,7 @@ test.describe('request graphics (configured)', () => {
     await started.getByRole('button', { name: 'Mark ready' }).click();
     await expect(list.locator('[data-pack-request="ready"]')).toContainText(PACK);
     await openEntry(page);
-    await expect(row(page)).toContainText('Ready. Your graphics are in Community packs.');
+    await expect(row(page)).toContainText('Ready. We made it as a community pack.');
     await row(page).getByRole('button', { name: 'Show me' }).click();
     await expect(page.locator('.wz-community-card')).toHaveCount(1);
     await expect(page.locator('.wz-community-card')).toContainText(PACK);

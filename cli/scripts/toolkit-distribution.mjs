@@ -228,7 +228,11 @@ export function assemble(root = ROOT, commit = execFileSync('git', ['rev-parse',
   const codexMcp = new Map([...mcp].filter(([p]) => p !== '.mcp.json'));
   const packages = { claude, codex, 'claude-mcp': claudeMcp, 'codex-mcp-local': codexMcp };
   for (const [kind, files] of Object.entries(packages)) validatePackage(files, { host: kind.startsWith('claude') ? 'claude' : 'codex', name: kind.includes('mcp') ? 'noacg-mcp' : 'noacg', version: pkg.version });
+  // Vercel watches this repository and reads vercel.json from the commit it is given. Without one it
+  // tries to build the plugin files as a website, fails and emails the owner on every release.
+  // Exit 0 skips the build, as scripts/vercel-ignore-build.mjs does for the other branches.
   const repository = new Map([
+    ['vercel.json', json({ ignoreCommand: 'exit 0' })],
     ['.claude-plugin/marketplace.json', json(marketplace)], ['LICENSE', shared.get('LICENSE')], ['NOTICE', shared.get('NOTICE')], ['PROVENANCE.json', provenance],
     ['README.md', Buffer.from(`# NoaCG Agent Toolkit distribution\n\nGenerated from ${commit} in [NoaCG-Studio](https://github.com/NoaCG/NoaCG-Studio/tree/${commit}).\nCLI dependency: @noacg/cli@${pkg.version}. Apache-2.0; see LICENSE and NOTICE.\n\nInstall from this marketplace with Claude Code or local Codex. The main noacg plugin is lazy;\nnoacg-mcp is the optional local server. Ordinary Claude Chat cannot run the local CLI.\nRead each plugin README and the main skill's setup reference. Node, browser and account consent\nremain separate setup. Local validation is not directory submission, approval or publication.\n\nClaude directory source: NoaCG/NoaCG-Studio, branch agent-toolkit-dist, folder plugins/noacg\n(or separately plugins/noacg-mcp). OpenAI upload: the generated Codex skills-only ZIP.\nThe local MCP ZIP is not a hosted directory submission.\n\nNever edit this branch by hand. The source release workflow generates these files and replaces\nthis branch after npm and MCP Registry publication succeed. Source-commit hashes are recorded in\nPROVENANCE.json. Report changes in the source repository.\n`)],
   ]);
