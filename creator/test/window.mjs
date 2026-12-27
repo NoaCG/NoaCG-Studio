@@ -61,6 +61,15 @@ async function ranking() {
   await until(shown('#f1'), 'Ash | 5 | 15 Elm | 4 | 12');
   assert.deepEqual([await box(0, 0).inputValue(), await itself.isChecked()], ['Ash', true]);
   await see('6d a ranking on air');
+  // The scores that were typed are in the cue that goes to Studio.
+  await window.click('#tostudio');
+  await window.fill('#production', 'Points night');
+  await window.press('#production', 'Enter');
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("press “Publish”")');
+  const { cues } = JSON.parse(fs.readFileSync(path.join(root, 'studio.json'), 'utf8'));
+  assert.equal(cues.find(({ graphic }) => graphic === 'Table').values.f1.replaceAll(' ', ''), 'Ash|5|15\nElm|4|12');
+  await window.keyboard.press('Escape');
 }
 
 let app; let window; let step = 'start';
@@ -338,11 +347,19 @@ async function press(selector) {
   // answered, so it has to stay the same page for a moment first.
   let at = null;
   await until(async () => {
-    const page = () => graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); const middle = [x + width / 2, y + height / 2]; return [...middle, innerWidth, performance.timeOrigin, element.contains(document.elementFromPoint(...middle))]; });
+    const page = () => graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); const middle = [x + width / 2, y + height / 2]; return [...middle, innerWidth, performance.timeOrigin, element.contains(document.elementFromPoint(...middle)) && element.checkVisibility({ opacityProperty: true, visibilityProperty: true })]; });
     const before = await page();
     await window.waitForTimeout(400);
+    // On a slow machine that can be one drawn picture of the way in, so a few have to be drawn too.
+    // A window that is covered draws none: then it tries again, and names the step when the time is up.
+    const drawn = await graphicFrame().locator(selector).evaluate(() => Promise.race([
+      (async () => { for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame); return true; })(),
+      new Promise((resolve) => { setTimeout(resolve, 5000, false); }),
+    ]));
+    if (!drawn) return 'nothing is drawn';
     at = await page();
-    // And it stands still, with nothing over it: the part can still be on its way in.
+    // And it is seen and stands still, with nothing over it. Just after loading it already has its place, but it
+    // comes in from there only a moment later, and a click then meets what is behind it.
     return at.at(-1) && at.every((value, i) => value === before[i]);
   }, true);
   const box = await window.locator('#picture').boundingBox();
@@ -487,11 +504,26 @@ async function studio() {
   await panel.locator('.field[data-key="f0"] input').fill('Only on air');
   await panel.locator('.actions button:has-text("Update")').click();
   await until(() => window.frameLocator('#picture iframe[title="Strap"]').locator('#f0').innerText(), 'Only on air');
-  // Such words do not go along, and the summary says so.
+  // Such words cannot go to a graphic that is there already, and the summary says so.
   await window.click('#tostudio');
   await window.click('#studioplan button:has-text("Add to Studio")');
   await window.waitForSelector('#studioplan:has-text("What you typed under the picture of “Strap” does not go along")');
   await see('5f1 only typed');
+  // They go along to a new production, also from a graphic that is not on the screen any more.
+  await window.keyboard.press('Escape');
+  // The other graphic is chosen in the same moment, before the panel's own look every quarter of a second.
+  await panel.locator('.field[data-key="f0"] input').evaluate((input) => { input.value = 'Typed last'; input.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('.actions button')].find((one) => one.textContent.includes('Update')).click(); });
+  await window.locator('#strip button:has-text("Reporter")').evaluate((button) => button.click());
+  await until(() => window.locator('#picture iframe').getAttribute('title'), 'Reporter');
+  await window.click('#tostudio');
+  await window.fill('#production', 'Quiz three');
+  await window.press('#production', 'Enter');
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("press “Publish”")');
+  assert.deepEqual(JSON.parse(fs.readFileSync(added, 'utf8')).cues.map(({ graphic, values }) => [graphic, values?.f0]), [['Strap', 'Typed last'], ['Reporter', undefined]]);
+  await window.keyboard.press('Escape');
+  await window.click('#strip button:has-text("Strap")');
+  await until(() => window.frameLocator('#picture iframe[title="Strap"]').locator('#f0').innerText(), 'Typed last');
   await window.keyboard.press('Escape');
   const still = path.join(root, 'strap.png');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
@@ -621,7 +653,7 @@ async function own() {
   await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
   await window.fill('#message', '');
   await window.click('#tostudio');
-  await window.waitForSelector('#openstudio:has-text("Late show")');
+  await window.waitForSelector('#openstudio:has-text("Quiz three")');
   await window.keyboard.press('Escape');
   assert.equal((await view()).project?.name, 'Evening news');
 

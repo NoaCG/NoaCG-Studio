@@ -317,3 +317,23 @@ test('the spreadsheet of a set passes a template from elsewhere by', async () =>
   // Nothing in it is for another graphic, so it is a table.
   assert.deepEqual([bench.project.sheets, (await bench.view()).tables.map(({ label }) => label)], [undefined, ['All.csv']]);
 });
+
+test('a set is refreshed also when a template from elsewhere has the name of one of its graphics', async () => {
+  const at = path.join(root, 'from', 'All.csv');
+  fs.mkdirSync(path.dirname(at), { recursive: true });
+  fs.writeFileSync(at, 'Name,Value\nName,Lee\n');
+  own('tower');
+  const page = path.join(project, 'tower', 'index.html');
+  fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('"DataFields":[]', '"DataFields":[{"field":"f0","ftype":"textfield","title":"Name","value":"1"}]'));
+  await bench.own.add([await zip('strap.zip', PACK)]);
+  await bench.settled();
+  const sheet = { file: at, label: 'All.csv', without: [] };
+  await bench.remember({ sheets: { tower: sheet, 'name-strap': sheet } });
+  await notice();
+  const before = fs.readFileSync(path.join(project, 'name-strap', 'strap.html'), 'utf8');
+  await bench.own.refreshFrom('tower');
+  await bench.settled();
+  assert.equal(await notice(), null);
+  assert.match(fs.readFileSync(page, 'utf8'), /Lee/);
+  assert.equal(fs.readFileSync(path.join(project, 'name-strap', 'strap.html'), 'utf8'), before);
+});

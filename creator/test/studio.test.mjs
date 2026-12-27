@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { keepSignInIn } from '../src/agents.mjs';
-import { besides, readRundown, renamed, replaced, RUNDOWN, writeRundown } from '../src/show.mjs';
+import { besides, readRundown, renamed, replaced, rewritten, RUNDOWN, withTyped, writeRundown } from '../src/show.mjs';
 import { ADDED, answerOf, CHANGED, Studio } from '../src/studio.mjs';
 
 let root; let project; let asked; let answers;
@@ -538,4 +538,36 @@ test('one that was added before and deleted there since is not said to be added'
   assert.deepEqual(told, { ok: false, reason: 'deleted' });
   assert.match(error, /deleted in NoaCG Studio since/);
   assert.deepEqual(left(), []);
+});
+
+test('what was typed below a picture goes into the only cue of that graphic', () => {
+  const titles = ['Strap', 'Table'];
+  const typed = { Table: { f1: '95' } };
+  assert.equal(withTyped(null, titles), null);
+  assert.deepEqual(withTyped(null, titles, typed), { cues: [{ graphic: 'Strap', label: 'Strap' }, { graphic: 'Table', label: 'Table', values: { f1: '95' } }] });
+  const one = { graphic: 'Table', label: 'Final', values: { f1: '92', f2: '87' } };
+  assert.deepEqual(withTyped({ cues: [one], pins: [] }, ['Table'], typed), { cues: [{ ...one, values: { f1: '95', f2: '87' } }], pins: [] });
+  assert.deepEqual(withTyped({ cues: [one, { ...one, label: 'Later' }] }, ['Table'], typed).cues, [one, { ...one, label: 'Later' }]);
+  // A text that was changed on the picture is in the files, and the cue that said the old one says the new one.
+  const [old, now] = [{ f1: '92', f2: '80' }, { f1: '95', f2: '81' }];
+  assert.deepEqual(rewritten({ cues: [one, LIGHT] }, 'Table', old, now).cues, [{ ...one, values: { f1: '95', f2: '87' } }, LIGHT]);
+  assert.deepEqual(rewritten({ cues: [one, one] }, 'Table', old, now).cues, [one, one]);
+});
+
+test('typed values are sent in the cues, and what is remembered and shown is the running order of the file', async () => {
+  await writeRundown(project, SHOW);
+  const typed = { Clock: { f0: '3' } };
+  answers = [PLANNED, PLANNED, DONE];
+  const one = studio((asking) => { const next = answers.shift(); return typeof next === 'function' ? next(asking) : next; });
+  const plan = await one.plan(whole({ typed }));
+  assert.equal(plan.error, undefined);
+  const { about } = await one.add(plan.id);
+  assert.deepEqual(asked.at(-1).rundown, { ...SHOW, cues: [SHOW.cues[0], LIGHT, { ...SHOW.cues[2], values: { f0: '3' } }] });
+  assert.deepEqual(about.sent.rundown.cues, SHOW.cues);
+  // Without a running order the cues are made for it, and none of a graphic that is there is missed.
+  fs.rmSync(path.join(project, RUNDOWN));
+  const there = { ok: true, plan: { production: { id: 'p1', isNew: false, name: 'News' }, cuesLeftOut: 1, graphics: [{ name: 'Strap', poolName: 'Strap', action: 'keep' }, { name: 'Clock', poolName: 'Clock', action: 'add' }], cues: [{ graphic: 'Clock', label: 'Clock' }] } };
+  answers = [there];
+  assert.equal((await studio().plan({ ...what(), repeat: 'update', typed })).plan.cuesLeftOut, 0);
+  assert.deepEqual(asked.at(-1).rundown.cues, [{ graphic: 'Strap', label: 'Strap' }, { graphic: 'Clock', label: 'Clock', values: { f0: '3' } }]);
 });

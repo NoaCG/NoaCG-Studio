@@ -83,6 +83,29 @@ export function replaced(rundown, original, kept) {
   return plain(original) ? besides(rundown, [original]) : renamed(rundown, original, kept);
 }
 
+const cuesFor = (rundown, title) => (rundown?.cues ?? []).filter((row) => titleOf(row) === text(title));
+/** Whether a graphic has no more than one cue, so that it is known which one is meant. */
+export const isOnly = (rundown, title) => cuesFor(rundown, title).length < 2;
+
+/** The rundown with the values that a person typed below a picture, in the cue of that graphic. With several
+ *  cues nobody can tell which one is meant, so they stay as they are. A graphic without a cue gets the one that
+ *  Studio would make, at the end.
+ *  @param {string[]} titles the graphics that go, in their order
+ *  @param {Record<string, Record<string, string>>} [typed] by the title of the graphic, then by field */
+export function withTyped(rundown, titles, typed = {}) {
+  if (!Object.keys(typed).length) return rundown;
+  const own = titles.filter((title) => !cuesFor(rundown, title).length).map((title) => ({ graphic: text(title), label: text(title) }));
+  const values = new Map(Object.entries(typed).filter(([title]) => isOnly(rundown, title)).map(([title, all]) => [text(title), all]));
+  return { ...rundown, cues: [...rundown?.cues ?? [], ...own].map((row) => (values.has(titleOf(row)) ? { ...row, values: { ...row.values, ...values.get(titleOf(row)) } } : row)) };
+}
+
+/** After the words in a graphic's files changed: its only cue says the new ones too, where it said the old. */
+export function rewritten(rundown, title, was, is) {
+  if (!isOnly(rundown, title)) return rundown;
+  const said = (values) => Object.fromEntries(Object.entries(values).map(([field, value]) => [field, field in is && value === String(was[field] ?? '') ? String(is[field] ?? '') : value]));
+  return { ...rundown, cues: rundown.cues.map((row) => (titleOf(row) === text(title) && isRecord(row.values) ? { ...row, values: said(row.values) } : row)) };
+}
+
 /** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
  *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */
 export async function follow(project, change) {

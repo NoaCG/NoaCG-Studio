@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { noacgUrl } from '@noacg/cli/dist/config.js';
 import { agentEnv, noacgEntry } from '../src/agents.mjs';
@@ -28,7 +29,15 @@ const nowhere = 'http://127.0.0.1:47';
 /** The copy, for the address that the command is told. */
 async function keep() {
   const folder = path.join(root, `page-${randomUUID()}`);
-  const { commit } = await getPage({ fetch, to: folder });
+  // For some seconds after a new version comes out, the site answers with files of both, which `getPage`
+  // refuses. Then the page is taken again as a whole. A page that stays mixed still fails.
+  const page = (left) => getPage({ fetch, to: folder }).catch(async (error) => {
+    if (!left || !/ is not the file in the list$| was answered with 404$/.test(error.message)) throw error;
+    console.log(`The site is between two versions: ${error.message}`);
+    await wait(10_000);
+    return page(left - 1);
+  });
+  const { commit } = await page(3);
   const file = path.join(folder, commit, 'kept.json');
   if (!off) fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), from: nowhere }));
   return { commit, env: { ...env, NOACG_KEPT_PAGE: folder, ...(!off && { NOACG_URL: nowhere }) } };

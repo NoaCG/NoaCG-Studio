@@ -12,7 +12,7 @@ import { writeWhole } from './history.mjs';
 import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { Projects } from './projects.mjs';
-import { besides, count as made, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, RUNDOWN, strip } from './show.mjs';
+import { besides, count as made, doubles, follow, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
 import { nameOf, tune, tuned } from './tune.mjs';
@@ -35,6 +35,8 @@ const CHECKS = 200;
 /** The picture follows what an agent writes within this time. */
 const LOOK_AFTER = 150;
 
+const STARTING = 'Starting. The first time can take a minute';
+
 export class Workbench {
   /** The project on the screen. */
   #open = null;
@@ -43,6 +45,8 @@ export class Workbench {
   /** By id: what came of the work in a project that nobody has looked at since. */
   #ended = new Map();
   #agents = [];
+  #newest = new Map(); // what the newest look found for each agent
+  #looks = 0;
   #agent = null;
   /** Told when no project is open. */
   #notice = null;
@@ -54,6 +58,8 @@ export class Workbench {
   #signing = null;
   /** The agents that are being asked now for the first time whether they are signed in. */
   #asking = new Set();
+  /** After so many milliseconds the agents that were found are shown, while others still start. */
+  startsWithin = 4000;
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
@@ -205,17 +211,34 @@ export class Workbench {
       this.#choices = { ...this.#choices, ...said, pays: { ...Object.fromEntries(Object.entries(keys).filter(([, yes]) => yes).map(([id]) => [id, 'key'])), ...said.pays } };
     }).catch(() => { /* nothing chosen yet */ });
     await this.#read;
-    this.#agents = await Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+    // Two looks can run at the same time, as after a return to the window. For each agent the newest look counts.
+    const look = this.#looks += 1;
+    const show = () => { this.#agents = this.agents.map(({ id, name }) => this.#newest.get(id)?.one ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', part: false, missing: false, starting: true }); };
+    // One program that is slow to start does not keep the person from the others: after a while each one shows as
+    // soon as it is found.
+    let late = false;
+    const soon = setTimeout(() => { late = true; show(); this.#takeFound(); }, this.startsWithin);
+    await Promise.all(this.agents.map(async (agent) => {
+      const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      if (this.#newest.get(agent.id)?.look > look) return;
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      return { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing };
-    }));
+      this.#newest.set(agent.id, { look, one: { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing, starting } });
+      if (late) { show(); this.#takeFound(); }
+    })).finally(() => clearTimeout(soon));
+    show();
     // A list from an earlier build does not say what each model is for, so it is asked for again.
     this.#models = await fs.readFile(this.#modelsFile, 'utf8').then((text) => Object.fromEntries(Object.entries(JSON.parse(text)).filter(([, { choices }]) => choices.every(({ about }) => about !== undefined)))).catch(() => ({}));
-    this.#take(this.#usable(this.#open?.project.agent) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
+    this.#takeFound();
+  }
+
+  /** The one that works in a project, also while it still starts: no other one takes its place unasked. */
+  #agentOf(project) { return this.#agents.find(({ id, problem, starting }) => id === project?.agent && (!problem || starting))?.id ?? null; }
+
+  #takeFound() {
+    this.#take(this.#agentOf(this.#open?.project) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
     this.#takeSignedIn();
     this.onChange();
   }
@@ -502,7 +525,7 @@ export class Workbench {
   #show(open) {
     this.#open = open;
     this.own.enter(open.project.id);
-    this.#take(this.#usable(open.project.agent) ?? this.#agent);
+    this.#take(this.#agentOf(open.project) ?? this.#agent);
     this.onChange();
   }
 
@@ -567,7 +590,7 @@ export class Workbench {
   async askModels() {
     const open = this.#need();
     const agent = this.#about();
-    if (!agent || this.#models[agent.id] || open.talk.state !== 'idle' || open.sending) return;
+    if (!agent || !this.#usable(agent.id) || this.#models[agent.id] || open.talk.state !== 'idle' || open.sending) return;
     await this.#job(open, async () => {
       await open.talk.prepare(agent, this.#autoOf(open));
       await this.#sendLater(open);
@@ -633,13 +656,19 @@ export class Workbench {
     this.onChange();
   }
 
+  #mustWork({ agent }) {
+    if (this.#usable(agent)) return;
+    const one = this.#agents.find(({ id }) => id === agent);
+    throw new Error(!one?.starting ? 'No agent can be used yet.' : one.problem === STARTING ? `${one.name} is still starting. Send it again in a moment, or choose another agent.` : `${one.name} did not start in time. Press “Look again” in the settings, or choose another agent.`);
+  }
+
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
    *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
    *  @param {boolean|{ agent: string, model?: string }[]} versions three versions to choose from, and who makes each when that was chosen
    *  @param {{ fresh?: boolean, on?: string | null }} [canvas] whether it is for a new graphic, or which one is on the picture */
   async send(text, points = [], versions = false, { fresh = false, on = null } = {}) {
     const open = this.#need();
-    if (!this.#usable(open.agent)) throw new Error('No agent can be used yet.');
+    this.#mustWork(open);
     if (!text.trim()) return;
     const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
     if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
@@ -671,7 +700,7 @@ export class Workbench {
   /** Sends a waiting message now, as after a stop. */
   async sendWaiting(id) {
     const open = this.#need();
-    if (!this.#usable(open.agent)) throw new Error('No agent can be used yet.');
+    this.#mustWork(open);
     const message = open.project.later?.find((one) => one.id === id);
     if (!message || open.sending || open.talk.state !== 'idle') return;
     await this.#job(open, async () => {
@@ -808,7 +837,13 @@ export class Workbench {
   }
 
   setText({ graphic, selector, text }) {
-    return this.#edit(graphic, `Text: ${text}`, (folder, { project }) => this.own.byHand(project, graphic, () => setText(folder, this.#entry(graphic), selector, text)));
+    return this.#edit(graphic, `Text: ${text}`, async (folder, { project }) => {
+      const [title] = this.#titlesOnlyOf([graphic]);
+      const was = await valuesOf(folder, this.#entry(graphic));
+      await this.own.byHand(project, graphic, () => setText(folder, this.#entry(graphic), selector, text));
+      const is = await valuesOf(folder, this.#entry(graphic));
+      if (title) await follow(project.folder, (rundown) => rewritten(rundown, title, was, is));
+    });
   }
 
   setTypeface({ graphic, selector, family }) {

@@ -26,6 +26,7 @@ import { outputsPresent, type SelfClearSpecs } from '../../control/selfClear';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { loadShows, type Show } from '../../model/shows';
+import { dataChangeCount } from '../../model/dataChanges';
 import { teamShowsStatus } from '../../model/teamShows';
 import SignInPrompt from '../auth/SignInPrompt';
 import { useAuthState } from '../auth/useAuthState';
@@ -83,12 +84,14 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
 
 export default function MultiviewPage({ id }: { id: string }) {
   const { needsSignIn, backendConfigured, status: authStatus } = useAuthState();
+  const [readAt] = useState(dataChangeCount);
   const [shows, setShows] = useState<Show[]>(() => loadShows());
   useEffect(() => {
     const changed = () => setShows(loadShows());
     window.addEventListener('spx-data-changed', changed);
+    if (dataChangeCount() !== readAt) changed(); // saved by the page left as this one opened (#4609)
     return () => window.removeEventListener('spx-data-changed', changed);
-  }, []);
+  }, [readAt]);
   const show = shows.find((s) => s.id === id) ?? null;
   usePageTitle(`${show?.name || 'Production'} multiview`);
   const [lookup, setLookup] = useState<'looking' | 'unknown' | 'needs-sign-in'>(() => (backendConfigured ? 'looking' : 'unknown'));
