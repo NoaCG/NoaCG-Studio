@@ -430,7 +430,7 @@ export interface ReadySummary {
   /** Where it came from: READY entries, or Step 1's health line underneath. */
   source: 'ready' | OutputHealth['source'];
   /** READY's own deciding words, without the dot or the count ("Behind: showing v12", "Preparing 3
-   *  of 8"); absent on Step 1's line. What the production page's status reads, never the label. */
+   *  of 8"); on Step 1's line only when it is amber. What the production page's status reads, never the label. */
   lead?: string;
   /** The outputs are still loading their graphics. */
   preparing?: boolean;

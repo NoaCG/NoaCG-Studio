@@ -823,6 +823,10 @@ export interface OutputHealth {
   source: 'presence' | 'heartbeat' | 'none';
   /** Show the line at all. False until there is an output to ask about. */
   show: boolean;
+  /** An amber line's words for the production page's status, which reads these and never the label
+   *  (`ReadySummary.lead`): without them its button is a triangle that says nothing. */
+  lead?: string;
+  leadShort?: string;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -914,6 +918,8 @@ export function describeOutputHealth(input: {
         outputs: outputs.length,
         source: 'presence',
         show: true,
+        lead: `C${late.slice(1)}`,
+        leadShort: 'Commands slow',
       };
     }
     return {
@@ -941,6 +947,8 @@ export function describeOutputHealth(input: {
         outputs: 1,
         source: 'heartbeat',
         show: true,
+        lead: 'An output closed or left the live channel. If it is still open, commands may arrive up to 30 s late',
+        leadShort: 'Commands slow',
       };
     }
     return {
