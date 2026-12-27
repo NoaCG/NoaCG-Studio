@@ -26,6 +26,7 @@ export class MediaFileError extends Error {
 function folderProblem(e: unknown, folder: string): MediaFileError {
   const code = (e as NodeJS.ErrnoException | undefined)?.code ?? '';
   if (code === 'EACCES' || code === 'EPERM') {
+    if (process.platform !== 'win32') return new MediaFileError('access-denied', `This computer was refused access to ${folder}. Connect to the share as a user who may open it, then try again.`);
     return new MediaFileError('access-denied', `Windows refused this user access to ${folder}. Sign in to the share as this Windows user, then try again.`);
   }
   return new MediaFileError('offline', `${folder} cannot be reached. Check that the playout computer is on and the share is available.`);

@@ -55,7 +55,7 @@ function writeProblem(e: unknown, dir: string): MediaCopyError {
   if (e instanceof MediaCopyError) return e;
   const code = (e as NodeJS.ErrnoException | undefined)?.code ?? '';
   if (code === 'EEXIST') return new MediaCopyError('exists', `Another file of that name appeared in ${dir} while copying. Refresh the list and choose again.`);
-  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return new MediaCopyError('write-denied', `Windows refused this user writing to ${dir}. Sign in to the share as a user who may change it, then try again.`);
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return new MediaCopyError('write-denied', `${process.platform === 'win32' ? 'Windows refused this user' : 'This computer was refused'} writing to ${dir}. Sign in to the share as a user who may change it, then try again.`);
   if (code === 'ENOSPC') return new MediaCopyError('no-space', `The disk holding ${dir} is full. Free some space, then try again.`);
   return new MediaCopyError('failed', `The copy in ${dir} failed: ${(e as Error)?.message ?? String(e)}`);
 }
@@ -78,7 +78,7 @@ export async function copyMediaFile(folder: string, source: ResolvedFile, to: st
   const part = path.join(dir, partName(to));
   const taken = async () => {
     const names = await fs.readdir(dir).catch((e) => {
-      throw new MediaCopyError('access-denied', `NoaCG Bridge could not read ${dir}: ${(e as Error).message}. Check that this Windows user may open the share.`);
+      throw new MediaCopyError('access-denied', `NoaCG Bridge could not read ${dir}: ${(e as Error).message}. Check that this ${process.platform === 'win32' ? 'Windows ' : ''}user may open the share.`);
     });
     const clash = names.find((n) => !n.endsWith(PART_SUFFIX) && (lower(stem(n)) === lower(to) || lower(n) === lower(to)));
     if (clash) throw new MediaCopyError('exists', `${clash} is already in ${dir}, so nothing was copied. Refresh the list: the server may list it.`);

@@ -28,6 +28,8 @@ internal names.
 
 - **Your agent does not make up facts.** The skill now says never to invent an episode, topic, date, time or place
   you did not give, and to look at the graphic with a cleared field too.
+- **Closing the terminal window on macOS or Linux no longer cuts an action short.** `noacg bridge` now stops as it does
+  for Ctrl+C, so a Take in progress can finish. Its window there also no longer says that vMix connects by itself: vMix runs only on Windows.
 - **A show you hand over can keep a scoreboard's buttons on screen.** `"pins"` in a rundown takes
   `{ "graphic": "Scorebug" }` beside cues and folders: that graphic's live controls stay under the monitors
   whatever the operator selects. It works for `noacg save --production` and `noacg pack`.
@@ -40,6 +42,8 @@ internal names.
   of `--card-bg`. Point at a name for the full comment, and long names take two lines instead of being cut off.
 - **A blocked first check no longer reads as something missing.** When your agent's own sandbox stops
   `noacg doctor`, the skill has it ask for permission and check again before it tells you to install anything.
+- **Stop leaves an empty picture in the preview.** The dashed line of the part under the mouse stayed on the picture
+  after Stop. Now no line is drawn off air, and the line of what you selected comes back with Play.
 
 ## 0.21.0 - 2026-12-26
 

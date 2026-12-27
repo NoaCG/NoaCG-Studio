@@ -439,6 +439,26 @@ test.describe('runtime bench detection fixtures', () => {
     expect(stress(rows)).toContain('once the earlier parts of each list line are doubled too');
   });
 
+  test('eight rows titled "Place 1: name" that long names push out of the frame trip bench-stress (#4584)', async ({ page }) => {
+    await toApp(page);
+    const res = await page.evaluate(`(async () => { ${HELPERS}
+      const places = [1, 2, 3, 4, 5, 6, 7, 8];
+      const board = (width, column) => bench(fixture({
+        html: doc('<div class="fx"><div style="position:absolute;left:200px;top:120px;width:' + width + 'px;font-size:60px;line-height:1.1;color:#fff">' +
+          places.map((n) => '<div id="f' + (n - 1) + '" style="padding:8px 0">Kalle Virta</div>').join('') + '</div></div>'),
+        js: FIXTURE_JS,
+        fields: places.map((n) => ({ field: 'f' + (n - 1), ftype: 'textfield', title: 'Place ' + n + ': ' + column, value: 'Kalle Virta' })),
+      }), { houseContract: false });
+      return { narrow: await board(720, 'name'), wide: await board(1500, 'name'), other: await board(720, 'note') };
+    })()`);
+    type Found = { errors: { rule: string }[]; warnings: { rule: string }[] };
+    const { narrow, wide, other } = res as Record<string, Found>;
+    expect(rules([...narrow.errors, ...narrow.warnings])).toContain('bench-stress');
+    expect(rules([...wide.errors, ...wide.warnings])).not.toContain('bench-stress');
+    // Doubled alone, the same rows still fit: it is the long name that finds the lost one.
+    expect(rules([...other.errors, ...other.warnings])).not.toContain('bench-stress');
+  });
+
   test('a clip-path the text fits inside does not trip bench-overflow', async ({ page }) => {
     await toApp(page);
     // Same 240px clip, a 232px name - a near miss, so the detector must not fire.
