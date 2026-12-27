@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -279,6 +280,28 @@ test('what must not be served is refused: paths that climb out, hidden files, sy
     return t.diagnostic(`symlink refusal not exercised here: ${e.code} (Windows needs a privilege to make one)`);
   }
   assert.equal((await raw(port, '/link.txt')).status, 404);
+});
+
+test('a port the system holds back, for the page or for its graphic, gives way to a free one', async () => {
+  // Windows answers EACCES for the ports it keeps for itself; Linux cannot be asked to, so say it here.
+  const { listen } = net.Server.prototype;
+  const wanted = 47310;
+  for (const held of [wanted, wanted + 1]) {
+    net.Server.prototype.listen = function (port, ...rest) {
+      if (port !== held) return listen.call(this, port, ...rest);
+      process.nextTick(() => this.emit('error', Object.assign(new Error(`listen EACCES: permission denied 127.0.0.1:${held}`), { code: 'EACCES' })));
+      return this;
+    };
+    try {
+      const running = await preview(await writePackage(), { port: wanted });
+      assert.notEqual(running.record.port, held);
+      assert.notEqual(running.record.contentPort, held);
+      assert.equal((await fetch(running.url)).status, 200);
+      assert.equal((await fetch(`${running.contentUrl}mini.html`)).status, 200);
+    } finally {
+      net.Server.prototype.listen = listen;
+    }
+  }
 });
 
 test('a foreign Host or Origin is refused on both ports, and stopping needs the token', async () => {

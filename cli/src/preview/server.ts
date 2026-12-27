@@ -406,7 +406,9 @@ async function listen(server: http.Server, preferred: number | undefined): Promi
   try {
     return await attempt(preferred);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
+    // Windows holds ranges of ports back (for Hyper-V and Docker, say) and answers EACCES for those.
+    const { code } = e as NodeJS.ErrnoException;
+    if (code !== 'EADDRINUSE' && code !== 'EACCES') throw e;
     return attempt(0);
   }
 }
@@ -414,7 +416,8 @@ async function listen(server: http.Server, preferred: number | undefined): Promi
 export interface PreviewOptions {
   /** The package folder, or several: one page then shows them all, listed back to front. */
   dir: string | string[];
-  /** The page's port. Unset: DEFAULT_PREVIEW_PORT, or any free port when that one is taken. */
+  /** The page's port. Unset: DEFAULT_PREVIEW_PORT, or any free port when that one
+   *  is taken or held back by the system. */
   port?: number;
   idleMs?: number;
   /** Where the registry file goes (a test's own folder). */
