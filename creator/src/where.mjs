@@ -5,6 +5,9 @@
 /** Names as Studio compares them. */
 export const sameName = (a, b) => [a, b].map((name) => String(name).trim().replace(/\s+/g, ' ').toLowerCase()).every((name, _, [first]) => name === first);
 
+/** Whether the first is the second one, of which no id is known. */
+const isNamed = (one, { name, upright }) => !one.id && one.upright === upright && sameName(one.name, name);
+
 /** Every rundown that got something from this project, the last one of each shape first. An older Creator kept
  *  only that last one, and an even older one only its name.
  *  @returns {{ id: string | null, name: string, page?: string, upright: boolean, at?: string, graphics: Record<string, { id: string, title: string, version: string }> }[]} */
@@ -14,9 +17,11 @@ export function rundownsOf(project) {
     return production ? [{ id: added?.id ?? null, name: production, page, upright, at: added?.at, graphics: added?.graphics ?? {} }] : [];
   });
   const kept = Object.entries(project?.rundowns ?? {}).map(([id, one]) => ({ ...one, id }));
+  const named = (project?.named ?? []).map((one) => ({ ...one, id: null, graphics: {} }));
   return [
     ...last.map((one) => { const same = kept.find(({ id }) => id === one.id); return same ? { ...one, graphics: { ...same.graphics, ...one.graphics } } : one; }),
     ...kept.filter(({ id }) => !last.some((one) => one.id === id)),
+    ...named.filter((one) => !last.some((other) => isNamed(other, one))),
   ];
 }
 
@@ -32,6 +37,8 @@ export function wentTo(project, upright, went, graphics, at) {
   const to = { production: went.name, page: went.url, added };
   return {
     ...(upright ? { upright: to } : to),
+    // Without an id a rundown stays known by its name, until one of that name has its id.
+    named: rundownsOf(project).filter((one) => !one.id && !isNamed(one, { name: went.name, upright })).map(({ name, page, upright: tall }) => ({ name, page, upright: tall })),
     rundowns: { ...Object.fromEntries(rundownsOf(project).filter(({ id }) => id).map(({ id, ...one }) => [id, one])), ...(added && { [went.id]: { name: went.name, page: went.url, upright, at, graphics: added.graphics } }) },
   };
 }

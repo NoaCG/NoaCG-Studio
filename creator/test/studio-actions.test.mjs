@@ -149,7 +149,7 @@ test('a graphic that is the project itself or lies deeper in it is found, and it
   await assert.rejects(actions.addtostudio('a1'), /Look at what/, 'a plan belongs to its project');
   done();
   await adding;
-  assert.deepEqual([kept, own.project.production], [[['one', { production: 'News', page: 'https://noacg.studio', added: null, rundowns: {} }]], undefined]);
+  assert.deepEqual([kept, own.project.production], [[['one', { production: 'News', page: 'https://noacg.studio', added: null, named: [], rundowns: {} }]], undefined]);
 });
 
 test('wide and upright graphics go to a production each', async () => {

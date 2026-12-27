@@ -30,6 +30,8 @@ export const REMEMBERED = {
   /** Every production that got something, by its id, and every graphic among the person's own: see where.mjs. */
   rundowns: 'rundowns',
   library: 'library',
+  /** The ones that only their name is known of. */
+  named: 'named',
   /** The operations of the command whose end is known, for as long as it knows them itself. */
   ended: 'ended',
 };

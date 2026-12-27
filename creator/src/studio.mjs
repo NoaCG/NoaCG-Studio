@@ -359,8 +359,9 @@ export class Studio {
       void keep({ ...sending, operation }).catch(() => { /* the command knows it for a day by itself */ });
     };
     const result = await this.#save(what, copy, rundown, [], heard);
-    // The command found an adding of before again, so nothing came now: what the person was shown is one more.
-    if (result.ok && what.repeat !== 'update' && ended.includes(operation)) {
+    // The command found an adding of before again, so nothing came now: what the person was shown is one more. That it
+    // ended can be a person's word alone. Then this can be the first time that it lands, and the command says so.
+    if (result.ok && result.replayed && what.repeat !== 'update' && ended.includes(operation)) {
       const { operation: _, ...next } = { ...sending, what: { ...what, repeat: 'add' } };
       await keep(next);
       return this.#send(next, copy, rundown, keep, ended.filter((one) => one !== operation));
@@ -470,10 +471,10 @@ export class Studio {
       await this.forget(sending);
       return { ok: true, message: IN_LIBRARY, notes: [], about: aboutOf(sending, undefined, sending.graphics) };
     }
-    const { productions = [] } = await this.answer(['productions']);
     // One that was there went by its id. Only a new one is known by its name. Which rundown it is can stay unknown,
     // but the graphics are the person's now.
-    const [one, ...more] = productions.filter(({ id, name }) => (sending.isNew ? sameName(name, sending.called) : sending.what.production === id));
+    const { productions = [] } = sending.isNew ? await this.answer(['productions']) : { productions: [{ id: sending.what.production, name: sending.called, url: sending.url }] };
+    const [one, ...more] = productions.filter(({ name }) => sameName(name, sending.called));
     await this.forget(sending);
     return { ok: true, message: ADDED, notes: [], ...(sending.leftToDo && { leftToDo: sending.leftToDo }), ...(one?.id && !more.length ? { production: one.name, url: one.url, about: aboutOf(sending, one, sending.graphics) } : { production: sending.called, about: aboutOf(sending, { name: sending.called }, sending.graphics) }) };
   }

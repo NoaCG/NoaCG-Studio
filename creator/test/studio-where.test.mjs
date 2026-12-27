@@ -88,7 +88,7 @@ function model() {
     if (gone) { it.journal.delete(print); return { ok: false, reason: 'deleted', error: 'gone', receipt: receipt(it.operations.get(operation)), production: { id: production, name: wanted, url: url(production) } }; }
     const of = (action) => ids.filter((one) => one.action === action);
     // What was found again has the wanted name, also when that was an id.
-    return { ok: true, graphics: of('add'), updated: of('update'), kept: of('keep'), ...(production && { production: { id: production, name: known ? wanted : it.productions.find(({ id }) => id === production).name, url: url(production), ...(added && { added: true }) } }) };
+    return { ok: true, replayed: Boolean(known), graphics: of('add'), updated: of('update'), kept: of('keep'), ...(production && { production: { id: production, name: known ? wanted : it.productions.find(({ id }) => id === production).name, url: url(production), ...(added && { added: true }) } }) };
   };
   return it;
 }
@@ -491,6 +491,59 @@ test('graphics that the person saw there are known, also when nobody can say in 
   assert.deepEqual((await one.plan(LIBRARY)).library.map(({ title, state }) => [title, state]), [['Strap', 'there'], ['Clock', 'there'], ['Phone', 'new']]);
 });
 
+test('what a person saw by mistake lands once when they add it again', async () => {
+  for (const where of [LIBRARY, 'rundown']) {
+    const studio = model();
+    const one = creator(studio);
+    const to = where === LIBRARY ? where : THERE(studio.make('News'));
+    if (where !== LIBRARY) await one.actions.rundowns(false);
+    await one.add(to);
+    const before = studio.library.length;
+    const { id } = await one.plan(to, { repeat: 'add' });
+    studio.lose = 'before';
+    await one.actions.addtostudio(id);
+    assert.equal((await one.actions.settle()).unconfirmed.asks, true);
+    // The copies of before are taken for the new ones.
+    await one.actions.looked(true);
+    assert.equal(studio.library.length, before);
+    assert.equal((await one.add(to, { repeat: 'add' })).ok, true);
+    assert.equal(studio.library.length, 2 * before);
+  }
+});
+
+test('a rundown that was chosen keeps its id when only the person saw that it got them', async () => {
+  const studio = model();
+  const [first] = [studio.make('Morning'), studio.make('Morning')];
+  const one = creator(studio);
+  await one.actions.rundowns(false);
+  const { id } = await one.plan(THERE(first));
+  studio.lose = 'after';
+  await one.actions.addtostudio(id);
+  [studio.key, studio.may] = ['k2', false];
+  assert.equal((await one.actions.settle()).unconfirmed.asks, true);
+  await one.actions.looked(true);
+  assert.equal(one.actions.wentlast().last.id, first.id);
+  first.name = 'Midday';
+  assert.match((await one.plan(THERE(first), {}, true)).error, /holds the wide graphics/);
+});
+
+test('a rundown of which only the name is known stays known when others follow', async () => {
+  const studio = model();
+  const news = studio.make('News');
+  const one = creator(studio, { production: 'News', page: 'https://studio/x' });
+  await one.add(NEW('Late'));
+  await one.add(NEW('Quiz'));
+  await one.actions.rundowns(true);
+  assert.match((await one.plan(THERE(news), {}, true)).error, /holds the wide graphics/);
+  // Once it has its id, a name says nothing any more.
+  await one.add(THERE(news));
+  news.name = 'Evening';
+  const other = studio.make('News');
+  await one.actions.rundowns(true);
+  assert.equal((await one.add(THERE(other), {}, true)).ok, true);
+  assert.match((await one.plan(THERE(news), {}, true)).error, /holds the wide graphics/);
+});
+
 test('hidden characters in a name from Studio are seen in the plan too', async () => {
   const studio = model();
   const one = creator(studio);
@@ -508,6 +561,7 @@ async function walk(seed, seenKinds) {
     // Every third project comes from a Creator that kept only a name.
     const one = creator(studio, run % 3 === 0 ? { production: 'News', page: 'https://studio/x' } : {});
     const shapes = new Map(); // what each rundown got, by its id
+    const onlyNamed = new Set(); // those that the project can know by their names alone
     let version = 0;
     const settle = async () => {
       const { unconfirmed } = one.actions.wentlast();
@@ -521,9 +575,9 @@ async function walk(seed, seenKinds) {
       if (told.unconfirmed?.asks) {
         assert.deepEqual(studio.productions.map(({ id, graphics }) => [id, graphics.length]), before, 'nothing is sent while nobody knows');
         idFree(await one.actions.looked(pending.landed()));
-        // Studio gave it another name, or another one has the same: nobody can say which one it is.
-        const named = studio.mine().filter(({ name }) => sameName(name, pending.name ?? ''));
-        if (pending.isNew && !(named.length === 1 && named[0].id === pending.into())) shapes.delete(pending.into());
+        // With another name in Studio nobody can say which one it is. By its name it stays known.
+        const into = studio.productions.find(({ id }) => id === pending.into());
+        if (into && pending.isNew) { if (sameName(into.name, pending.name)) onlyNamed.add(into.id); else shapes.delete(into.id); }
       }
     };
     let pending = null;
@@ -532,7 +586,7 @@ async function walk(seed, seenKinds) {
       const does = random(12);
       if (does === 0) { one.restart(); continue; }
       if (does === 1) { one.write(pick(['strap', 'clock', 'phone']), `v${version += 1}`); continue; }
-      if (does === 2 && studio.productions.length) { pick(studio.productions).name = pick(['News', 'Late', 'Quiz']); continue; }
+      if (does === 2 && studio.productions.length) { const one = pick(studio.productions); one.name = pick(['News', 'Late', 'Quiz']); if (onlyNamed.has(one.id)) shapes.delete(one.id); continue; }
       if (does === 3) { studio.make(pick(['News', 'Quiz', 'Other'])); continue; }
       if (does === 4 && studio.productions.length) { studio.productions.splice(random(studio.productions.length), 1); continue; }
       if (does === 5) { studio.key = pick(['k1', 'k2']); studio.account = pick(['anna', 'anna', 'bo']); one.actions.signinstudio(); continue; }
