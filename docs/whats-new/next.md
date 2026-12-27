@@ -10,6 +10,7 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 - A ready sheet: Data template gives the same table for Excel or Google Sheets, and Connect data finds every value by its name.
 
 - Rankings in exported pages: The control panel and the controller in an export now order a league table by its points as you change it, and you can sort and move the rows of any list. Export your graphics again to get it.
+- Safer clocks: Empty a clock, a countdown's minutes or a time zone by mistake and the old value comes back, so the clock on air keeps its time. In an exported control panel with Live on, a new time now goes out when you press Enter or leave the box. Export your graphics again to get it there.
 
 ## The website
 
