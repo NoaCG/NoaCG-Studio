@@ -40,6 +40,7 @@ export class Templates {
   constructor(options) { Object.assign(this, options); }
 
   follow(graphics) {
+    for (const [origin, { leaving }] of this.#all) if (!graphics.some((one) => one.origin === origin)) clearTimeout(leaving);
     for (const all of [this.#all, this.#tries]) for (const origin of all.keys()) if (!graphics.some((one) => one.origin === origin)) all.delete(origin);
   }
 
@@ -81,7 +82,6 @@ export class Templates {
     if (!frame || !one.controls) return;
     const what = Object.hasOwn(BUTTONS, button) ? BUTTONS[button] : one.controls.actions.some((own) => own.key === key) ? 'action' : null;
     if (!what) return;
-    if (what === 'play' || what === 'stop') one.on = what === 'play';
     await this.#press(frame, one, what, valuesFor(elsewhere, one.controls, one.typed), key);
   }
 
@@ -93,6 +93,12 @@ export class Templates {
   }
 
   async #press(frame, one, what, values, key) {
+    if (what === 'play' || what === 'stop') {
+      one.on = what === 'play';
+      clearTimeout(one.leaving);
+      // A server takes it off by itself after the time that its definition says, and so does this one.
+      if (one.on && one.controls.leaves) one.leaving = setTimeout(() => { void this.#press(frame, one, 'stop', {}).catch(() => { /* it is gone */ }); }, one.controls.leaves);
+    }
     await ask(frame, presses(what, values, key));
     await this.#hear(frame, one);
     void later(LATER).then(() => this.#hear(frame, one)).catch(() => { /* it is gone */ });

@@ -41,6 +41,42 @@ test('a definition is read however it is written, and its values go as SPX sends
   assert.deepEqual(calls.map(([what]) => what), ['update', 'play', 'update', 'next', 'stop', 'goal']);
 });
 
+test('a template with a time of its own goes off after it, and only once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rest = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+  const made = (out) => {
+    const one = page(`${HEARS} window.document = { readyState: 'complete' }; window.SPXGCTemplateDefinition = { out: ${JSON.stringify(out)}, DataFields: [] };`);
+    const graphic = { name: 'a', origin: `http://${out}`, changes: 0, elsewhere: { format: 'spx', came: 'a.zip', out: [] }, missing: () => [] };
+    const templates = new Templates({ frame: () => ({ executeJavaScript: async (code) => structuredClone(await one.run(code)) }), window() {}, folder: '', onChange() {} });
+    return { templates, graphic, on: () => templates.of(graphic).on, whats: () => one.calls.map(([what]) => what).filter((what) => what !== 'update') };
+  };
+  const { templates, graphic, on, whats } = made('4000');
+  const tick = async (ms) => { t.mock.timers.tick(ms); await rest(); };
+  await templates.loaded(graphic);
+  await tick(3000);
+  // Played again, the time begins again.
+  await templates.press(graphic, 'Play');
+  await tick(3999);
+  assert.deepEqual([whats(), on()], [['play', 'play'], true]);
+  await tick(1);
+  assert.deepEqual([whats(), on()], [['play', 'play', 'stop'], false]);
+  await templates.press(graphic, 'Play');
+  await templates.press(graphic, 'Stop');
+  await tick(9000);
+  assert.deepEqual(whats(), ['play', 'play', 'stop', 'play', 'stop']);
+  // One that is no longer open gets nothing any more.
+  await templates.press(graphic, 'Play');
+  templates.follow([]);
+  await tick(9000);
+  assert.equal(whats().at(-1), 'play');
+  for (const out of ['manual', 'none', '', '0', '-5', '4 s']) {
+    const other = made(out);
+    await other.templates.loaded(other.graphic);
+    await tick(1e7);
+    assert.deepEqual([other.whats(), other.on()], [['play'], true], out);
+  }
+});
+
 test('a template that asks the page around it for its server finds the stand-in', async () => {
   const { run, calls, controls } = page(`window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", ftype: "textfield", value: "Maya" }] };
     if (window.top && window.top.spxRenderer) { window.top.spxRenderer.on('play', () => calls.push(['play', spxData.f0])); window.parent.spxRenderer.on('continue', () => calls.push(['next'])); top.spxRenderer.on('stop', () => calls.push(['stop'])); }`);
@@ -128,6 +164,10 @@ test('the fields of an OGraf graphic come from its manifest', () => {
   assert.deepEqual([about.more, about.steps, about.actions, about.others, about.fields[4].items], [2, 3, [{ key: 'goal', title: 'Goal' }], ['Card'], [{ title: 'One', value: '1' }, { title: '2', value: '2' }]]);
   assert.deepEqual(valuesFor({ format: 'ograf', manifest }, about, { name: 'Lee', size: '7', kind: '1', on: false }), { name: 'Lee', about: '', size: 7, on: false, kind: 1, tint: '#ff0000', rows: [{ a: 1 }], deep: { x: 3 }, secret: 's' });
   assert.equal(valuesFor({ format: 'ograf', manifest }, about, { size: 'seven' }).size, 4);
+  // A list without a first choice begins with its first one, on the screen and in what the graphic gets.
+  const bare = { schema: { properties: { size: { type: 'string', enum: ['s', 'm'] }, count: { type: 'number', enum: [5, 6] }, side: { enum: [null, 'left'] }, deep: { type: 'object', properties: { x: { type: 'string', enum: ['p', 'q'] } } } } } };
+  assert.deepEqual(ografControls(bare).fields.map(({ key, value }) => [key, value]), [['size', 's'], ['count', '5'], ['side', 'left']]);
+  assert.deepEqual(valuesFor({ format: 'ograf', manifest: bare }, ografControls(bare), {}), { size: 's', count: 5, side: 'left', deep: { x: 'p' } });
   assert.deepEqual(ografControls({ schema: 5, customActions: 'x', stepCount: -1 }), { fields: [], more: 0, steps: -1, actions: [], others: [] });
 });
 

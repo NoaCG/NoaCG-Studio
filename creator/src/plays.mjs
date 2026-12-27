@@ -75,7 +75,7 @@ function asSpx({ offer, short }, most, choices) {
         if (!definition()) return { none: true };
         const all = fields();
         const read = (one) => { try { return { field: one.field === undefined ? null : short(one.field), ftype: short(one.ftype), title: short(one.title ?? ''), value: String(one.value ?? '').slice(0, 10_000), items: Array.isArray(one.items) ? one.items.slice(0, choices).map((item) => ({ text: short(item?.text ?? ''), value: short(item?.value ?? '') })) : null }; } catch { return null; } };
-        return { steps: Number(definition().steps), count: all.length, fields: all.slice(0, most).map(read) };
+        return { steps: Number(definition().steps), out: short(definition().out), count: all.length, fields: all.slice(0, most).map(read) };
       } catch (error) { return { wrong: short(error?.message ?? error) }; }
     },
   });
@@ -128,7 +128,8 @@ const typed = (value) => text(value, VALUE).replace(/<br\s*\/?>/gi, '\n');
 const KINDS = { textfield: 'text', textarea: 'lines', dropdown: 'choice', number: 'number', checkbox: 'check', color: 'color', filelist: 'text', caption: 'note', instruction: 'note' };
 
 /** The controls of an SPX template, from what its page said about its definition.
- *  @returns {{ fields: object[], more: number, steps: number, actions: object[], others: string[], wrong?: string }} */
+ *  @returns {{ fields: object[], more: number, steps: number, actions: object[], others: string[], leaves?: number, wrong?: string }}
+ *   `leaves`: after how many milliseconds a server takes it off by itself */
 export function spxControls(said) {
   const none = { fields: [], more: 0, steps: 1, actions: [], others: [] };
   if (!said || typeof said !== 'object' || !Array.isArray(said.fields)) return { ...none, wrong: said?.none ? 'Its definition is missing' : `Its definition cannot be read${typeof said?.wrong === 'string' ? `: ${JSON.stringify(line(said.wrong))}` : ''}` };
@@ -149,14 +150,17 @@ export function spxControls(said) {
     const value = type === 'choice' ? text(one.value, 200) : typed(one.value);
     fields.push({ key, type: type === 'choice' && !items?.length ? 'text' : type === 'text' && value.includes('\n') ? 'lines' : type, title: title || key, value: type === 'check' ? value === '1' : value, ...(items?.length && { items }) });
   }
-  return { fields, more, steps: Number.isInteger(said.steps) && said.steps > 1 ? said.steps : 1, actions, others: [] };
+  const leaves = typeof said.out === 'string' && /^\s*[1-9]\d{0,8}\s*$/.test(said.out) && Number(said.out);
+  return { fields, more, steps: Number.isInteger(said.steps) && said.steps > 1 ? said.steps : 1, actions, others: [], ...(leaves && { leaves }) };
 }
 
 const record = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 /** What a schema starts with, also for the parts that Creator has no field for. */
 const startOf = (schema) => {
-  const { type, default: start, properties } = record(schema);
+  const { type, default: start, properties, enum: allowed } = record(schema);
   if (start !== undefined) return start;
+  // Nothing else than one of these is right, and the list on the screen begins with the same one.
+  if (Array.isArray(allowed) && allowed.length) return allowed.find((one) => ['string', 'number'].includes(typeof one)) ?? allowed[0];
   if (properties) return Object.fromEntries(Object.entries(record(properties)).map(([key, one]) => [key, startOf(one)]).filter(([, value]) => value !== undefined));
   return { string: '', number: 0, integer: 0, boolean: false, array: [] }[type];
 };
