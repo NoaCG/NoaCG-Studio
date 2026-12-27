@@ -59,6 +59,9 @@ when the picture behind changed (`cli/scripts/stinger-proof/prove.mjs`).
 - For CasparCG on an interlaced channel the number is doubled. `--video` says that it is one.
 - An ATEM and a vMix are told the frame as their manuals write it. Nobody has measured one.
 
+With the printed setup, on Windows on 2026-12-27: OBS at the four rates and CasparCG at the four and at
+1080i50 changed the picture on exactly the wanted frame, 54 times of 54, and showed every frame.
+
 ## What is refused, and nothing written
 
 A first frame that already shows something; a picture never fully covered, down to one pixel inside it;
