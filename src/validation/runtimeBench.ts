@@ -148,6 +148,13 @@ const OFF_AIR_BUDGET_MS = 2_000;
 export const MAX_BENCH_ARROWS = 24;
 /** How long a finding on the long values may take to fit itself away. */
 const LATE_FIT_MS = 600;
+/** How long the bench waits, in real time, for the motion one press started: 8 s of animation. */
+const PRESS_MOTION_MS = 400;
+/** What all presses of one run may wait together, so a graphic with many slow arrows still
+ *  finishes inside DEFAULT_TIMEOUT_MS. After it, a press is measured where it then stands. */
+const ALL_MOTION_MS = 3_000;
+/** How often a frame is read while a press still moves. */
+const MOTION_READ_MS = 40;
 /** The start of a finding that says a box cuts its text: what is cut, and by what. '' for others. */
 const cutBy = (message: string) => /^.+? is (?:cut off by its mask|clipped by) \S+/.exec(message)?.[0] ?? '';
 /** What a layout finding is about, without the state it was found in or its measurements. */
@@ -363,6 +370,48 @@ function finishStarted(win: Window, waiting: Set<Animation>): void {
   }
 }
 
+type Playing = {
+  totalDuration(): number; totalTime(): number; timeScale(): number; startTime(): number; time(): number;
+  paused(): boolean; reversed(): boolean;
+};
+
+/**
+ * Real time, in ms, until every GSAP timeline that ends by itself has ended (`timelinesEndIn` in
+ * cli/src/screenshot.ts asks the same of a picture). An endless loop has no end to wait for, and a
+ * delayed call is a timer, such as an auto-out: waiting for it would measure what comes after it.
+ * One with more left than a press may wait for (a clock's minutes) is no transition, so it is left out.
+ */
+function motionEndsIn(g: TemplateGlobals): number {
+  let end = 0;
+  try {
+    const root = g.gsap?.globalTimeline as unknown as Playing & { getChildren?(nested: boolean, tweens: boolean, timelines: boolean): Playing[] };
+    const speed = root?.timeScale() || 1;
+    for (const kid of root?.getChildren?.(false, true, true) ?? []) {
+      const scale = Math.abs(kid.timeScale());
+      const total = kid.totalDuration();
+      if (kid.paused() || !scale || total === 0) continue;
+      const left = Math.max(0, kid.startTime() - root.time()) + (kid.reversed() ? kid.totalTime() : total - kid.totalTime()) / scale;
+      const ms = (left * 1000) / speed;
+      if (ms <= PRESS_MOTION_MS) end = Math.max(end, ms);
+    }
+  } catch {
+    /* no GSAP, or a replaced one: the fixed waits still apply */
+  }
+  return end;
+}
+
+/** Where a leaf stands and what shows of it, by itself and every box around it: two equal readings
+ *  mean that nothing about it moved, a mask or a clip-path that opens over it included. */
+function poseOf(el: Element, win: Window): string {
+  let pose = '';
+  for (let node: Element | null = el; node && node !== win.document.body; node = node.parentElement) {
+    const r = node.getBoundingClientRect();
+    const cs = win.getComputedStyle(node);
+    pose += `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)},${cs.opacity},${cs.clipPath};`;
+  }
+  return pose;
+}
+
 /** A figure without spaces ("188", "1,250", "10:45") that the layout broke onto several lines: its
  *  box is wide enough for some of the digits, so nothing is cut and no other check sees it. */
 function brokenFigureIssues(leaves: Element[], exempt: Element[], phase: string): FrameIssues {
@@ -425,6 +474,12 @@ function visibleDrawings(win: Window): Element[] {
  * at its defaults, a viewer sees its surfaces as well as its drawings.
  */
 function visibleSurfaces(win: Window): Element[] {
+  return [...win.document.body.querySelectorAll('*')]
+    .filter((el) => !el.closest('svg') && isVisible(el, win) && surfacePaints(win.getComputedStyle(el)));
+}
+
+/** Whether a style paints a background, a border or a shadow. */
+function surfacePaints(cs: CSSStyleDeclaration): boolean {
   const paints = (color: string) => !/^(transparent|rgba\(.*,\s*0\)|rgb\(.*\/\s*0\))$/.test(color.trim());
   // A shadow or gradient paints only through its colours: one made of transparent stops is
   // declared but draws nothing. An image (url) paints; colours this cannot read count as paint.
@@ -434,15 +489,9 @@ function visibleSurfaces(win: Window): Element[] {
     const colors = value.match(/rgba?\([^)]*\)|\btransparent\b/g);
     return !colors || colors.some(paints);
   };
-  return [...win.document.body.querySelectorAll('*')].filter((el) => {
-    if (el.closest('svg') || !isVisible(el, win)) return false;
-    const cs = win.getComputedStyle(el);
-    const border = ['Top', 'Right', 'Bottom', 'Left'].some((side) => {
-      const s = side as 'Top' | 'Right' | 'Bottom' | 'Left';
-      return cs[`border${s}Style`] !== 'none' && parseFloat(cs[`border${s}Width`]) > 0 && paints(cs[`border${s}Color`]);
-    });
-    return paints(cs.backgroundColor) || layerPaints(cs.backgroundImage) || layerPaints(cs.boxShadow) || border;
-  });
+  const border = (['Top', 'Right', 'Bottom', 'Left'] as const).some((side) =>
+    cs[`border${side}Style`] !== 'none' && parseFloat(cs[`border${side}Width`]) > 0 && paints(cs[`border${side}Color`]));
+  return paints(cs.backgroundColor) || layerPaints(cs.backgroundImage) || layerPaints(cs.boxShadow) || border;
 }
 
 function drawsNoTextOrImage(win: Window): boolean {
@@ -539,23 +588,68 @@ function occlusionIssues(
   return { errors, warnings };
 }
 
+/**
+ * The box a layout check holds a leaf to: what it paints. Clear padding paints nothing: a design
+ * gives a line some so that a slanted or outlined letter is not cut, and takes the room back with
+ * a negative margin. Such a line is measured by its content box and its letters, wherever they are.
+ * One that paints something of its own (a chip, a rule under a name), an image, an SVG text and a
+ * line that is turned or in perspective keep the whole box.
+ */
+export function paintedBox(el: Element, win: Window): DOMRect {
+  const box = el.getBoundingClientRect();
+  const { offsetWidth, offsetHeight } = el as HTMLElement;
+  if (el.tagName === 'IMG' || !offsetWidth || !offsetHeight) return box;
+  const cs = win.getComputedStyle(el);
+  const pad = [cs.paddingLeft, cs.paddingTop, cs.paddingRight, cs.paddingBottom].map((p) => parseFloat(p) || 0);
+  if (!pad.some((p) => p > 0) || paintsOwnBox(el, win)) return box;
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const s = win.getComputedStyle(node);
+    if ((s.rotate && s.rotate !== 'none') || (s.transform !== 'none' && !/^matrix\([^,]+, 0, 0, /.test(s.transform))) return box;
+  }
+  const x = box.width / offsetWidth;
+  const y = box.height / offsetHeight;
+  const words = el.ownerDocument.createRange();
+  words.selectNodeContents(el);
+  const ink = words.getBoundingClientRect();
+  // Up and down by the letters' body: a line's own box is the font's ascent and descent, which most
+  // letters never fill (see bodyExtent).
+  const body = bodyExtent(el, el, win);
+  const left = Math.max(box.left, Math.min(box.left + pad[0] * x, ink.width ? ink.left : Infinity));
+  const top = Math.max(box.top, Math.min(box.top + pad[1] * y, body?.top ?? Infinity));
+  const right = Math.min(box.right, Math.max(box.right - pad[2] * x, ink.width ? ink.right : -Infinity));
+  const bottom = Math.min(box.bottom, Math.max(box.bottom - pad[3] * y, body?.bottom ?? -Infinity));
+  return right > left && bottom > top ? new DOMRect(left, top, right - left, bottom - top) : box;
+}
+
+/** Whether an element, or a layer it hangs on itself, paints more than its letters. */
+function paintsOwnBox(el: Element, win: Window): boolean {
+  const cs = win.getComputedStyle(el);
+  if (cs.backgroundClip !== 'text' && surfacePaints(cs)) return true;
+  return ['::before', '::after'].some((pseudo) => {
+    const ps = win.getComputedStyle(el, pseudo);
+    return Boolean(ps.content) && ps.content !== 'none';
+  });
+}
+
 /** Pairwise overlap among leaves (ancestor/descendant pairs excluded - text on its own
  *  panel is design, two unrelated texts on top of each other is the #1 broadcast defect). */
 function overlapIssues(
+  win: Window,
   leaves: Element[],
   exempt: Element[],
   phase: string,
 ): { errors: ValidationIssue[]; warnings: ValidationIssue[] } {
   const errors: ValidationIssue[] = [];
   const warnings: ValidationIssue[] = [];
+  const boxes = leaves.map((el) => paintedBox(el, win));
   for (let i = 0; i < leaves.length; i++) {
     for (let j = i + 1; j < leaves.length; j++) {
       const a = leaves[i];
       const b = leaves[j];
       if (a.contains(b) || b.contains(a)) continue;
       if (isExempt(a, exempt) || isExempt(b, exempt)) continue;
-      const ra = a.getBoundingClientRect();
-      const rb = b.getBoundingClientRect();
+      const ra = boxes[i];
+      const rb = boxes[j];
       const inter = intersection(ra, rb);
       if (inter < 4) continue;
       if (isDeliberateLayer(a, b, ra, rb, inter)) continue;
@@ -775,7 +869,7 @@ function overflowIssues(
   };
   for (const el of leaves) {
     if (isExempt(el, exempt)) continue;
-    const rect = el.getBoundingClientRect();
+    const rect = paintedBox(el, win);
     const area = rect.width * rect.height;
     if (area <= 0) continue;
 
@@ -1243,21 +1337,68 @@ export async function benchTemplateRuntime(
     const moving = [...exempt, ...loopRoots(template, win)];
     const firstTake = visibleLeaves(win, moving, canvasRect);
 
+    let motionLeft = ALL_MOTION_MS;
+    /**
+     * Wait 80 ms after a press, and on until the motion it started has ended, so a frame is judged
+     * where it comes to rest: texts that pass each other on the way are no collision. A graphic can
+     * also show something, hold it and take it away again in that one motion (a goal banner), so
+     * the frames on the way are read too, for the leaves that stand still in them. A leaf that such
+     * a moment covers with its own panel is left out: nobody sees it, and it comes back. Returns
+     * what was wrong with the rest.
+     */
+    const pressSettles = async (check?: (leaves: Element[]) => FrameIssues[]): Promise<FrameIssues[]> => {
+      const poses = () => new Map(collectLeaves(win).map((el) => [el, poseOf(el, win)]));
+      await wait(80 - MOTION_READ_MS);
+      let before = check && motionEndsIn(g) > MOTION_READ_MS ? poses() : null;
+      await wait(MOTION_READ_MS);
+      const stood = new Map<string, FrameIssues>();
+      let left = Math.min(PRESS_MOTION_MS, motionLeft);
+      for (let ends = motionEndsIn(g); ends > 0 && left > 0; ends = motionEndsIn(g)) {
+        if (check) {
+          const now = poses();
+          const still = [...now].filter(([el, pose]) => before?.get(el) === pose).map(([el]) => el);
+          before = now;
+          const covered = new Set(measureOcclusion(win, still, exempt, { solidGradients: true }).filter((o) => o.coveredShare >= OCCLUSION_ERROR).map((o) => o.leaf));
+          for (const { errors: bad, warnings: poor } of check(still.filter((el) => !covered.has(el)))) {
+            for (const one of bad) stood.set(subject(one.message), { errors: [one], warnings: [] });
+            for (const one of poor) if (!stood.has(subject(one.message))) stood.set(subject(one.message), { errors: [], warnings: [one] });
+          }
+        }
+        const step = Math.min(MOTION_READ_MS, Math.ceil(ends) + 5, left);
+        await wait(step);
+        left -= step;
+        motionLeft -= step;
+      }
+      return [...stood.values()];
+    };
+    /** Record a frame at rest, and what stood wrong on the way there and is gone from it. */
+    const recordRest = (rest: FrameIssues[], onTheWay: FrameIssues[], where: string, rule?: string) => {
+      const known = new Set(rest.flatMap((f) => [...f.errors, ...f.warnings].map((i) => subject(i.message))));
+      for (const found of rest) recordLayout(found, where, rule);
+      for (const found of onTheWay) {
+        if (![...found.errors, ...found.warnings].some((i) => known.has(subject(i.message)))) recordLayout(found, where, rule);
+      }
+    };
+    const recordLayout = layoutRecorder(errors, warnings);
+    const atRest = 'with the default field values';
+    const restIssues = (frame: Element[]) => [
+      overlapIssues(win, frame, exempt, atRest),
+      overflowIssues(frame, exempt, win, { width, height }, atRest),
+      brokenFigureIssues(frame, exempt, atRest),
+      occlusionIssues(win, frame, exempt, atRest),
+    ];
+
     const presses = Math.max(0, (parseInt(template.settings.steps, 10) || 1) - 1);
     phase = 'next';
+    let onTheWay: FrameIssues[] = [];
     for (let i = 0; i < presses; i++) {
       call('next');
-      await wait(80);
+      // Only the last step is judged, as it always was; the ones before it just get their time.
+      onTheWay = await pressSettles(i === presses - 1 ? restIssues : undefined);
     }
 
     phase = 'settled (default data)';
-    const leaves = collectLeaves(win);
-    const recordLayout = layoutRecorder(errors, warnings);
-    const atRest = 'with the default field values';
-    recordLayout(overlapIssues(leaves, exempt, atRest), atRest);
-    recordLayout(overflowIssues(leaves, exempt, win, { width, height }, atRest), atRest);
-    recordLayout(brokenFigureIssues(leaves, exempt, atRest), atRest);
-    recordLayout(occlusionIssues(win, leaves, exempt, atRest), atRest);
+    recordRest(restIssues(collectLeaves(win)), onTheWay, atRest);
 
     // ── The design rules, as plain-language warnings (R4: warn-first, never blocking) ──
     // Measured here, on the settled default look with the whole path walked - the frame
@@ -1377,12 +1518,14 @@ export async function benchTemplateRuntime(
         }
 
         machineWin.noacgDispatch?.(arrow.event);
-        await wait(80);
-        const branchLeaves = collectLeaves(win);
         const where = `after the "${arrow.event}" event from ${at}`;
-        recordLayout(overlapIssues(branchLeaves, exempt, where), where);
-        recordLayout(overflowIssues(branchLeaves, exempt, win, { width, height }, where), where);
-        recordLayout(brokenFigureIssues(branchLeaves, exempt, where), where);
+        const branchIssues = (frame: Element[]) => [
+          overlapIssues(win, frame, exempt, where),
+          overflowIssues(frame, exempt, win, { width, height }, where),
+          brokenFigureIssues(frame, exempt, where),
+        ];
+        const passed = await pressSettles(branchIssues);
+        recordRest(branchIssues(collectLeaves(win)), passed, where);
       }
       if (unpressed.length > 0) {
         warnings.push(
@@ -1461,21 +1604,15 @@ export async function benchTemplateRuntime(
     call('update', JSON.stringify(benchValues(template, 'stress')));
     await wait(120);
     finishStarted(win, waitingBefore);
-    for (let i = 0; i < presses; i++) {
-      call('next');
-      await wait(80);
-    }
-    await wait(80);
     const doubled = 'once every text value is doubled in length';
     // A panel grown by long text is the likeliest way a graphic comes to cover its own line, so
     // the occlusion check belongs here as much as in the settled frame. All of them are remapped
     // to `bench-stress`, because what failed is the doubled value, not the design at rest.
-    const judge = (phrase: string) => {
-      const leaves = collectLeaves(win);
+    const judge = (phrase: string, leaves = collectLeaves(win)) => {
       return {
         words: wordsOnScreen(leaves),
         found: [
-          overlapIssues(leaves, exempt, phrase),
+          overlapIssues(win, leaves, exempt, phrase),
           overflowIssues(leaves, exempt, win, { width, height }, phrase),
           occlusionIssues(win, leaves, exempt, phrase),
           brokenFigureIssues(leaves, exempt, phrase),
@@ -1501,8 +1638,21 @@ export async function benchTemplateRuntime(
       g.gsap?.globalTimeline?.timeScale(TIME_SCALE);
       return now;
     };
+    let wordsOnTheWay = '';
+    let stressedOnTheWay: FrameIssues[] = [];
+    for (let i = 0; i < presses; i++) {
+      call('next');
+      stressedOnTheWay = await pressSettles(i < presses - 1 ? undefined : (frame) => {
+        const found = judge(doubled, frame).found;
+        if (messages(found).length) wordsOnTheWay = wordsOnScreen(collectLeaves(win));
+        return found;
+      });
+    }
+    await wait(80);
     const stressed = await judgeSettled(doubled);
-    for (const found of stressed.found) recordLayout(found, doubled, 'bench-stress');
+    // The same words at rest and whole: the graphic fitted them on the way.
+    if (stressed.words === wordsOnTheWay) stressedOnTheWay = [];
+    recordRest(stressed.found, stressedOnTheWay, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the
     // list, and the pass above then judged a frame with no rows. The doubled text is judged with
@@ -1551,7 +1701,7 @@ export async function benchTemplateRuntime(
         await wait(SETTLE_MS);
         for (let i = 0; i < presses; i++) {
           call('next');
-          await wait(80);
+          await pressSettles();
         }
         await wait(80);
         // A mask is not measured while its line still moves, so a slow entrance would read as whole.

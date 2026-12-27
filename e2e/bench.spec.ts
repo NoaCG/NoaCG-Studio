@@ -487,6 +487,81 @@ test.describe('runtime bench detection fixtures', () => {
     expect(rules((res as { errors: { rule: string }[] }).errors)).toContain('bench-overflow');
   });
 
+  // What the layout checks hold a line to, and when (#4640). Each pair differs in one thing only:
+  // whether a viewer can see the fault.
+  const line = (id: string, style: string, text: string) =>
+    `<div id="${id}" style="position:absolute;white-space:nowrap;font-size:48px;line-height:1.1;color:#fff;${style}">${text}</div>`;
+  const measure = (body: string) => `(async () => { ${HELPERS}
+    return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(body)} + '</div>'), js: FIXTURE_JS }), { houseContract: false });
+  })()`;
+  type Found = { ok: boolean; errors: { rule: string; message: string }[]; warnings: { rule: string; message: string }[] };
+
+  test('clear padding is not text, and everything a line does paint is still measured (#4640)', async ({ page }) => {
+    await toApp(page);
+    const run = async (body: string) => {
+      const res = await page.evaluate(measure(body)) as Found;
+      return rules(res.errors);
+    };
+    const under = line('b', 'left:200px;top:300px', 'Second line of text');
+    // 40 px of clear padding reaches over the next line; the letters stand clear of it.
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px', 'First line of text') + under), 'clear padding').toEqual([]);
+    // The same line, where a viewer sees the collision.
+    expect(await run(line('a', 'left:200px;top:280px;padding-bottom:40px', 'First line of text') + under), 'the letters meet').toContain('bench-overlap');
+    for (const [what, style] of [
+      ['a panel', 'background:#c00'],
+      ['a gradient', 'background:linear-gradient(90deg,#c00,#00c)'],
+      ['a border', 'border-bottom:4px solid #fff'],
+      ['a shadow', 'box-shadow:0 0 0 4px #c00'],
+    ]) {
+      expect(await run(line('a', `left:200px;top:230px;padding-bottom:40px;${style}`, 'First line of text') + under), what).toContain('bench-overlap');
+    }
+    // Letters that run out of their content box, into the padding and on, are still letters.
+    expect(await run(line('a', 'left:200px;top:300px;width:100px;padding-right:400px', 'A long first line of text')
+      + line('b', 'left:420px;top:300px', 'Second')), 'words past the content box').toContain('bench-overlap');
+    // Tall letters over a tight line height, in a box with padding.
+    expect(await run(line('a', 'left:200px;top:260px;height:10px;line-height:1.1;padding-bottom:60px', 'First line of text') + under), 'letters below a low box').toContain('bench-overlap');
+    // Off the frame: by padding alone, and by letters.
+    expect(await run(line('a', 'left:1500px;top:300px;width:300px;padding-right:300px', 'Near the edge')), 'padding off the frame').not.toContain('bench-overflow');
+    expect(await run(line('a', 'left:1800px;top:300px;padding-right:60px', 'Past the edge')), 'letters off the frame').toContain('bench-overflow');
+    // Cut by a box that hides overflow: by padding alone, and by letters.
+    const cut = (left: number) => `<div style="position:absolute;left:200px;top:300px;width:500px;height:120px;overflow:hidden">${line('a', `left:${left}px;top:20px;padding-right:260px`, 'Cut or whole')}</div>`;
+    expect(await run(cut(20)), 'padding cut').not.toContain('bench-overflow');
+    expect(await run(cut(380)), 'letters cut').toContain('bench-overflow');
+    // Turned, the padding cannot be told from the box, so the whole box counts as before.
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px;transform:rotate(1deg)', 'First line of text') + under), 'a turned line').toContain('bench-overlap');
+  });
+
+  test('a press is judged where its motion ends, and what stands wrong on the way is still found (#4640)', async ({ page }) => {
+    await toApp(page);
+    const pressed = (body: string, next: string) => `(async () => { ${HELPERS}
+      return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(body)} + '</div>'),
+        js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${next} };`)}),
+        settings: { steps: '2' } }), { houseContract: false });
+    })()`;
+    const found = async (body: string, next: string) => {
+      const res = await page.evaluate(pressed(body, next)) as Found;
+      return res.errors.filter((e) => /default field values/.test(e.message)).map((e) => e.rule);
+    };
+    const rest = line('b', 'left:200px;top:300px', 'Second line of text');
+    const mover = line('a', 'left:200px;top:100px', 'First line of text');
+    // Across the other line in 4 s, to a clear place: nobody calls that a collision.
+    expect(await found(mover + rest, "gsap.to('#a', { y: 400, duration: 4, ease: 'none' });"), 'passes by').toEqual([]);
+    // 4 s to a place on top of the other line: it was still on its way after 80 ms.
+    expect(await found(mover + rest, "gsap.to('#a', { y: 200, duration: 4, ease: 'none' });"), 'ends on it').toContain('bench-overlap');
+    // Lands on it, stands there for 4 s and leaves: seen, though nothing is left of it at rest.
+    const visit = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 0.2 }, 4.2);";
+    expect(await found(mover + rest, visit), 'stands on it and leaves').toContain('bench-overlap');
+    // The same visit on a panel that covers the line: one text at a time is read.
+    const panel = '<div id="a" style="position:absolute;left:180px;top:80px;width:700px;height:100px;background:#c00">'
+      + line('t', 'left:20px;top:20px', 'First line of text') + '</div>';
+    expect(await found(rest + panel, visit), 'a panel covers the line').toEqual([]);
+    // Under a clear panel both are read, and that is a collision.
+    expect(await found(rest + panel.replace('#c00', 'rgba(200,0,0,0.3)'), visit), 'a clear panel does not').toContain('bench-overlap');
+    // An endless loop never ends: it is measured where it stands, as before.
+    const loops = "gsap.set('#a', { y: 200 }); gsap.to('#a', { x: 4, duration: 1, yoyo: true, repeat: -1 });";
+    expect(await found(mover + rest, loops), 'an endless loop').toContain('bench-overlap');
+  });
+
   test('a graphic that never hides on stop trips bench-hidden', async ({ page }) => {
     await toApp(page);
     const res = await page.evaluate(`(async () => { ${HELPERS}
