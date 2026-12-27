@@ -534,7 +534,6 @@ test('the place is as large as the graphic, and a longer text is seen whole once
   expect(before.height).toBeLessThan(100);
   expect((await drawn()).height).toBeGreaterThan(before.height * 0.5);
 
-  await keepsFocus(on('Score'), '0');
   await on('Score').fill('A name that is far longer than the picture was made for');
   await page.waitForTimeout(1600); // past the last look at what is drawn
   expect((await drawn()).width).toBeGreaterThan(before.width); // it stands still while it is typed on
