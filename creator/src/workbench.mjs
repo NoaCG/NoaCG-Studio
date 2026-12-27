@@ -54,6 +54,8 @@ export class Workbench {
   #signing = null;
   /** The agents that are being asked now for the first time whether they are signed in. */
   #asking = new Set();
+  /** After so many milliseconds the agents that were found are shown, while others still start. */
+  startsWithin = 4000;
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
   /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
@@ -164,16 +166,29 @@ export class Workbench {
       this.#choices = { ...this.#choices, ...said, pays: { ...Object.fromEntries(Object.entries(keys).filter(([, yes]) => yes).map(([id]) => [id, 'key'])), ...said.pays } };
     }).catch(() => { /* nothing chosen yet */ });
     await this.#read;
-    this.#agents = await Promise.all(this.agents.map(async (agent) => {
+    const seen = new Map(this.#agents.map((one) => [one.id, one]));
+    const all = Promise.all(this.agents.map(async (agent) => {
       const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      return { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing };
+      const one = { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing };
+      seen.set(agent.id, one);
+      return one;
     }));
+    // One program that is slow to start does not keep the person from the others.
+    const soon = setTimeout(() => {
+      this.#agents = this.agents.map(({ id, name }) => seen.get(id) ?? { id, name, version: null, problem: 'Starting. The first time can take a minute', note: null, hasKey: false, help: '', part: false, missing: false });
+      this.#takeFound();
+    }, this.startsWithin);
+    this.#agents = await all.finally(() => clearTimeout(soon));
     // A list from an earlier build does not say what each model is for, so it is asked for again.
     this.#models = await fs.readFile(this.#modelsFile, 'utf8').then((text) => Object.fromEntries(Object.entries(JSON.parse(text)).filter(([, { choices }]) => choices.every(({ about }) => about !== undefined)))).catch(() => ({}));
+    this.#takeFound();
+  }
+
+  #takeFound() {
     this.#take(this.#usable(this.#open?.project.agent) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
     this.#takeSignedIn();
     this.onChange();

@@ -950,6 +950,19 @@ test('an agent that is slow to be found does not undo the choice', async () => {
   assert.equal((await bench.view()).agent, 'other');
 });
 
+test('an agent that is slow to start does not keep the person from the others', async () => {
+  const slow = Promise.withResolvers();
+  bench = make({ agents: [{ ...agent, id: 'other', name: 'Other' }, agent], startsWithin: 20, look: async ({ id }) => { if (id === 'other') await slow.promise; return { version: '1', problem: null, help: '' }; } });
+  const found = bench.findAgents();
+  const agents = async () => (await bench.view()).agents.map(({ id, problem }) => [id, problem]);
+  await until(async () => (await agents()).length === 2);
+  assert.match((await agents())[0][1], /^Starting/);
+  assert.deepEqual([(await agents())[1], (await bench.view()).agent], [['stand-in', null], 'stand-in']);
+  slow.resolve();
+  await found;
+  assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', null], ['stand-in', null]], 'stand-in']);
+});
+
 test('an agent without its auto mode here says so in every project, also after a restart', async () => {
   let version = '1';
   let modes = 'no-review';
