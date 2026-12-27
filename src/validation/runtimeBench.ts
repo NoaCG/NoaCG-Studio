@@ -403,11 +403,11 @@ function motionEndsIn(g: TemplateGlobals): number {
   return end;
 }
 
-type Pose = { boxes: DOMRect[]; opacity: number; clips: string };
+type Pose = { boxes: DOMRect[]; opacity: number; clips: string; open: number };
 
 /** Where a leaf stands and what shows of it: its own box and every box around it. */
 function poseOf(el: Element, win: Window): Pose {
-  const pose: Pose = { boxes: [], opacity: effectiveOpacity(el, win), clips: '' };
+  const pose: Pose = { boxes: [], opacity: effectiveOpacity(el, win), clips: '', open: openShare(el, win, 8, 3) };
   for (let node: Element | null = el; node && node !== win.document.body; node = node.parentElement) {
     pose.boxes.push(node.getBoundingClientRect());
     pose.clips += `${win.getComputedStyle(node).clipPath};`;
@@ -416,18 +416,19 @@ function poseOf(el: Element, win: Window): Pose {
 }
 
 /** Whether a leaf stands still for a viewer, `seconds` of its animation apart: a slow drift or a
- *  pulse during a hold is still, a line on its way in, a mask that opens and a cross-fade are not. */
+ *  pulse during a hold is still; a line on its way in, a mask that opens, a panel that slides off it
+ *  and a cross-fade are not. */
 function standsStill(a: Pose, b: Pose, seconds: number): boolean {
   const drift = 1 + STILL_PX_PER_S * seconds;
-  return a.clips === b.clips && Math.abs(a.opacity - b.opacity) <= 0.01 + STILL_OPACITY_PER_S * seconds
+  return a.clips === b.clips && Math.abs(a.open - b.open) <= 0.05 && Math.abs(a.opacity - b.opacity) <= 0.01 + STILL_OPACITY_PER_S * seconds
     && a.boxes.length === b.boxes.length
     && a.boxes.every((r, i) => (['left', 'top', 'right', 'bottom'] as const).every((edge) => Math.abs(r[edge] - b.boxes[i][edge]) <= drift));
 }
 
-/** Whether something solid stands in front of all of a leaf, so that nothing of it can be seen. Any
- *  doubt (glass, a picture, a colour that lets some light through, one point left open) is a no. A
- *  leaf that the masks around it cut off whole cannot be seen either. */
-function hiddenBehind(el: Element, win: Window): boolean {
+/** The share of a leaf that nothing solid stands in front of, looked at in `across` times `down`
+ *  points of what shows of it: 0 when nobody can see it, which includes one that the masks around it
+ *  cut off whole. Any doubt (glass, a picture, a colour that lets some light through) is open. */
+function openShare(el: Element, win: Window, across: number, down: number): number {
   const solid = (hit: Element) => {
     const cs = win.getComputedStyle(hit);
     if (effectiveOpacity(hit, win) < 0.99 || cs.backgroundClip === 'text' || cs.mixBlendMode !== 'normal'
@@ -439,10 +440,9 @@ function hiddenBehind(el: Element, win: Window): boolean {
       && Boolean(colors) && colors!.every((c) => alphaOf(c) >= 0.99);
   };
   const box = shownBox(el, win);
-  if (!box) return true;
-  const across = Math.max(8, Math.ceil(box.width / 16));
-  const down = Math.max(5, Math.ceil(box.height / 10));
+  if (!box) return 0;
   let looked = 0;
+  let open = 0;
   for (let i = 0; i < across; i++) {
     for (let j = 0; j < down; j++) {
       const x = box.left + ((i + 0.5) * box.width) / across;
@@ -451,10 +451,17 @@ function hiddenBehind(el: Element, win: Window): boolean {
       looked += 1;
       const stack = win.document.elementsFromPoint(x, y);
       const own = stack.findIndex((hit) => hit === el || el.contains(hit) || hit.contains(el));
-      if (!stack.slice(0, own < 0 ? stack.length : own).some(solid)) return false;
+      if (!stack.slice(0, own < 0 ? stack.length : own).some(solid)) open += 1;
     }
   }
-  return looked > 0;
+  return looked ? open / looked : 1;
+}
+
+/** Whether something solid stands in front of all of a leaf: a rough look, then a fine one. */
+function hiddenBehind(el: Element, win: Window): boolean {
+  if (openShare(el, win, 8, 3) > 0) return false;
+  const box = el.getBoundingClientRect();
+  return openShare(el, win, Math.max(8, Math.ceil(box.width / 16)), Math.max(5, Math.ceil(box.height / 10))) === 0;
 }
 
 /** A figure without spaces ("188", "1,250", "10:45") that the layout broke onto several lines: its
@@ -1458,12 +1465,14 @@ export async function benchTemplateRuntime(
     const stillLeaves = async (): Promise<Element[]> => {
       const clock = g.gsap?.globalTimeline as unknown as Playing;
       const from = clock.time();
+      let release = hitEverything(doc);
       const first = new Map(collectLeaves(win).map((el) => [el, poseOf(el, win)]));
+      release();
       await waitFor(() => clock.time() > from, MOTION_READ_MS, 4);
       const seconds = clock.time() - from;
       // No frame was drawn in between, so nothing says what stands still.
       if (!(seconds > 0)) return [];
-      const release = hitEverything(doc);
+      release = hitEverything(doc);
       try {
         return collectLeaves(win).filter((el) => {
           const was = first.get(el);
