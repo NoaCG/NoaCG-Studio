@@ -51,8 +51,7 @@ test('a graphic that shows a change already does not load again, and the next ch
   t.after(() => stage.close());
   await stage.follow(['strap']);
   const now = () => { const [{ stamp, changes }] = stage.graphics; return { stamp, changes }; };
-  await tune(folder, SIZE, { speed: 2 });
-  stage.shows('strap');
+  await stage.shownAlready('strap', () => tune(folder, SIZE, { speed: 2 }));
   await new Promise((resolve) => setTimeout(resolve, 1500));
   assert.deepEqual(now(), { stamp: 0, changes: 1 });
   fs.appendFileSync(path.join(folder, 'css', 'template.css'), 'b { color: red }\n');

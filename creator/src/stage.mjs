@@ -32,13 +32,22 @@ export class Stage {
   /** The graphics that could not be shown at the last look. While an agent writes that can be for a moment. */
   get failed() { return [...this.#failed].map(([name, why]) => ({ name, why })); }
 
-  /** The picture shows what is in the files of this graphic already, so it does not load again for it. */
-  shows(name) {
+  /** Work on the files of a graphic whose picture shows the outcome already, so it does not load again for it:
+   *  not when the preview tells of the change while the work still writes, and not after it. */
+  async shownAlready(name, work) {
     const one = this.#shown.get(name);
-    if (!one) return;
-    one.seen.graphic = marks(path.join(this.project, name)).graphic;
-    one.about.changes += 1;
-    this.onChange();
+    if (!one) return work();
+    one.waiting = true;
+    try {
+      await work();
+      one.seen.graphic = marks(path.join(this.project, name)).graphic;
+      one.about.changes += 1;
+      this.onChange();
+    } finally {
+      one.waiting = false;
+      // What was held back when the work failed is looked at now.
+      if (this.#shown.get(name) === one) this.#lookLater(name, one);
+    }
   }
 
   /** Follows the graphics that are in the project now. One that cannot be shown does not stop the others. */
@@ -121,6 +130,7 @@ export class Stage {
    *  tells of a change after Creator saw it by itself, and that is not a second one. */
   async #renew(one, dir) {
     const now = marks(dir);
+    if (one.waiting) now.graphic = one.seen.graphic;
     const [graphic, panel] = [now.graphic !== one.seen.graphic, now.panel !== one.seen.panel];
     one.seen = now;
     // Half written: what was known stays.

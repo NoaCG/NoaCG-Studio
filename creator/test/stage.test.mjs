@@ -84,12 +84,19 @@ test('a change that is told late, or twice, loads the picture once', async (t) =
   fs.writeFileSync(page, '<title>Big clock</title>');
   assert.deepEqual(await told(), [1, 0, 'Big clock']);
   assert.deepEqual(await told(), [1, 0, 'Big clock']);
-  // The picture shows this one already.
-  fs.writeFileSync(page, '<title>Small clock</title>');
-  stage.shows('clock');
+  // The picture shows this one already, also when the preview tells of it before all of it is written.
+  await stage.shownAlready('clock', async () => {
+    fs.writeFileSync(page, '<title>Smaller clock</title>');
+    assert.deepEqual(await told(), [1, 0, 'Smaller clock']);
+    fs.writeFileSync(page, '<title>Small clock</title>');
+  });
   assert.deepEqual(await told(), [1, 0, 'Small clock']);
   fs.writeFileSync(path.join(project, 'clock', 'controlpanel.html'), 'panel');
   assert.deepEqual(await told(), [1, 1, 'Small clock']);
   fs.writeFileSync(page, '<title>Clock</title>');
   assert.deepEqual(await told(), [2, 1, 'Clock']);
+  // Work that fails halfway is seen a moment later.
+  await assert.rejects(stage.shownAlready('clock', () => { fs.writeFileSync(page, '<title>Half a clock</title>'); throw new Error('full'); }), /full/);
+  while (stage.graphics[0].stamp === 2) await new Promise((next) => { setTimeout(next, 20); });
+  assert.deepEqual([stage.graphics[0].stamp, stage.graphics[0].title], [3, 'Half a clock']);
 });

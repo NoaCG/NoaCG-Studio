@@ -732,10 +732,10 @@ export class Workbench {
   /** One such change, as the rows of the preview tell it. */
   async tune(graphic, change) {
     const label = await nameOf(this.#folder(graphic), this.#shape(graphic), change);
-    return this.#edit(graphic, label, async (folder, { stage }) => {
-      await tune(folder, this.#shape(graphic), change);
+    return this.#edit(graphic, label, (folder, { stage }) => {
+      const work = () => tune(folder, this.#shape(graphic), change);
       // The picture shows it already. Only another animation needs a new start.
-      if (!('phase' in change)) stage.shows(graphic);
+      return 'phase' in change ? work() : stage.shownAlready(graphic, work);
     });
   }
 
