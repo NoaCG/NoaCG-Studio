@@ -142,6 +142,8 @@ test('the file is saved, typed in and read: only the press on the list changes c
 
 test('a list that is out of date, a save that fails and a new file over unread words change nothing', async ({ page }) => {
   const { show, title } = await talkShow(page);
+  // Ben is the cue in the editor all along.
+  await page.getByTestId('select-cue').filter({ hasText: 'Ben' }).click();
   await makeFile(page);
   await typeInFile(page, { Ben: { Title: 'Cook' } });
 
@@ -177,6 +179,7 @@ test('a list that is out of date, a save that fails and a new file over unread w
   await page.getByTestId('cue-book-change').click();
   await expect(page.getByTestId('cue-book')).toBeHidden();
   expect(await cues(page, show, title)).toEqual(['Anna: Host', 'Ben: Cook', 'Cleo: Singer']);
+  await expect(page.getByTestId('cue-editor').getByLabel('Title')).toHaveValue('Cook');
 });
 
 test('without the browser’s file windows the file is downloaded and chosen, and another production’s is refused', async ({ page }) => {
