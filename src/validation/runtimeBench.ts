@@ -155,8 +155,8 @@ const PRESS_MOTION_MS = 400;
 const ALL_MOTION_MS = 3_000;
 /** How often a frame is read while a press still moves. */
 const MOTION_READ_MS = 40;
-/** Two frames of the page, in which GSAP's clock takes up the time that has passed. */
-const FRAMES_MS = 34;
+/** One frame of the page. */
+const FRAME_MS = 17;
 /** What still counts as standing still, in the graphic's own seconds: a slow zoom or drift. */
 const STILL_PX_PER_S = 25;
 const STILL_OPACITY_PER_S = 0.5;
@@ -176,7 +176,7 @@ interface TemplateGlobals {
   stop?: () => void;
   update?: (data: string) => void;
   next?: () => void;
-  gsap?: { globalTimeline?: { timeScale: (v: number) => void } };
+  gsap?: { globalTimeline?: { timeScale: (v: number) => void }; ticker?: { lagSmoothing(threshold: number, adjusted: number): void } };
 }
 
 /** The machine engine's globals (src/templates/shared/animRuntime.ts). All optional: a template
@@ -1510,35 +1510,34 @@ export async function benchTemplateRuntime(
      * wrong with those. `moving` is called once when a motion is still under way after the 80 ms.
      */
     const pressSettles = async (check?: (leaves: Element[]) => FrameIssues[], moving?: () => void): Promise<FrameIssues[]> => {
-      await wait(80);
-      if (moving && motionEndsIn(g) > 0) {
-        // Reading the looks takes about a second of the animation, so that stands still meanwhile,
-        // and until GSAP has seen that the time went by.
-        const root = g.gsap!.globalTimeline as unknown as Playing & { timeScale(to: number): void };
-        const speed = root.timeScale();
-        root.timeScale(0);
-        try {
-          moving();
-          await wait(FRAMES_MS);
-        } finally {
-          root.timeScale(speed);
-        }
-      }
-      const stood = new Map<string, FrameIssues>();
-      const started = Date.now();
-      const most = Math.min(PRESS_MOTION_MS, motionLeft);
-      while (motionEndsIn(g) > 0 && Date.now() - started < most) {
-        const read = Date.now();
-        if (check) {
-          for (const { errors: bad, warnings: poor } of check(await stillLeaves())) {
-            for (const one of bad) stood.set(subject(one.message), { errors: [one], warnings: [] });
-            for (const one of poor) if (!stood.has(subject(one.message))) stood.set(subject(one.message), { errors: [], warnings: [one] });
+      // Reading a frame takes time, and a busy machine takes more: GSAP counts such a gap as one
+      // frame, so what holds for a while is not over before it was looked at.
+      g.gsap?.ticker?.lagSmoothing(2 * FRAME_MS, FRAME_MS);
+      try {
+        await wait(80);
+        if (moving && motionEndsIn(g) > 0) moving();
+        const stood = new Map<string, FrameIssues>();
+        const clock = g.gsap?.globalTimeline as unknown as Playing;
+        const speed = clock?.timeScale() || 1;
+        /** The time of the animation, as the milliseconds it takes at the bench's speed. */
+        const now = () => (clock.time() * 1000) / speed;
+        const started = motionEndsIn(g) > 0 ? now() : 0;
+        const most = Math.min(PRESS_MOTION_MS, motionLeft);
+        while (motionEndsIn(g) > 0 && now() - started < most) {
+          const read = now();
+          if (check) {
+            for (const { errors: bad, warnings: poor } of check(await stillLeaves())) {
+              for (const one of bad) stood.set(subject(one.message), { errors: [one], warnings: [] });
+              for (const one of poor) if (!stood.has(subject(one.message))) stood.set(subject(one.message), { errors: [], warnings: [one] });
+            }
           }
+          await waitFor(() => now() - read >= MOTION_READ_MS || motionEndsIn(g) <= 0, PRESS_MOTION_MS, 5);
         }
-        await wait(Math.max(5, Math.min(MOTION_READ_MS - (Date.now() - read), Math.ceil(motionEndsIn(g)) + 5)));
+        if (started) motionLeft -= now() - started;
+        return [...stood.values()];
+      } finally {
+        g.gsap?.ticker?.lagSmoothing(500, 33);
       }
-      motionLeft -= Date.now() - started;
-      return [...stood.values()];
     };
     /** Record a frame at rest, and what stood wrong on the way there and is gone from it, or is less
      *  wrong in it: of the same fault the error is kept, not the warning. */
@@ -1822,17 +1821,17 @@ export async function benchTemplateRuntime(
       g.gsap?.globalTimeline?.timeScale(TIME_SCALE);
       return now;
     };
-    /** How a leaf is moved, by itself and by every box around it. Fitting a text changes its layout. */
+    /** How a leaf is moved and cut, by itself and by every box around it. Fitting a text changes its layout. */
     const movedBy = (el: Element) => {
       let by = '';
       for (let node: Element | null = el; node; node = node.parentElement) {
         const cs = win.getComputedStyle(node);
         by += `${cs.transform} ${cs.translate} ${cs.scale} ${cs.left} ${cs.top};`;
       }
-      return by;
+      return `${by} ${placeOf(el, win).clips}`;
     };
-    /** The same for what covers a text, which can also fade or be wiped off it. */
-    const uncoveredBy = (el: Element) => `${movedBy(el)} ${effectiveOpacity(el, win)} ${placeOf(el, win).clips}`;
+    /** The same for what covers a text, which can also fade. */
+    const uncoveredBy = (el: Element) => `${movedBy(el)} ${effectiveOpacity(el, win)}`;
     /** For each fault found on the way, whether everything still stands as it did in each frame that
      *  showed the fault: the same words, moved by nothing since, under the same covers. */
     const stoodAs = new Map<string, Array<() => boolean>>();
