@@ -12,7 +12,7 @@ internal names.
 
 ## 0.24.0 - 2026-12-27
 
-This version turns a transition graphic into the file a mixer plays, and stops when the connection breaks off under a check.
+This version turns a transition graphic into the file a mixer plays, and makes tables that put themselves in order.
 Nothing to do besides updating.
 
 - **`noacg stinger` makes a transparent transition a mixer can play over a cut.** `noacg stinger ./my-stinger
@@ -26,6 +26,10 @@ Nothing to do besides updating.
   a graphic is checked. When one was lost on the way, the graphic was judged, or written, without it, and nothing
   said so. Now the command stops with "could not be reached" and writes nothing that was made without it. Run it
   again.
+- **Your agent can make a table that puts itself in order.** The skill now shows how a league table, a leaderboard or
+  a race says what decides, such as points, then goal difference. The operator then has "Order by itself" beside the
+  table: type a win, and the points follow and the team moves. `noacg validate` warns with `list-order` when that
+  rule cannot be read, and says why.
 - **A program that keeps a copy of NoaCG's page can have graphics checked while the site cannot be reached.** It is
   off unless `NOACG_KEPT_PAGE` is set, and saving always needs the site.
 - **The preview opens on every Windows computer.** Windows can hold the preview's usual port back, for
