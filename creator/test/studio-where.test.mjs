@@ -592,10 +592,11 @@ async function walk(seed, seenKinds) {
     const one = creator(studio, run % 3 === 0 ? { production: 'News', page: 'https://studio/x' } : {});
     const shapes = new Map(); // what each rundown got, by its id
     const onlyNamed = new Set(); // those that the project can know by their names alone
+    const forgets = (id) => { if (!one.bench.project.rundowns?.[id]) shapes.delete(id); }; // what goes by its id is known for good
     // Once another one of the same name and shape has its id, the name is taken for that one.
     const nameGoesTo = (id) => {
       const { name } = studio.productions.find((now) => now.id === id) ?? {};
-      for (const other of studio.productions) if (name && other.id !== id && onlyNamed.has(other.id) && sameName(other.name, name) && shapes.get(other.id) === shapes.get(id)) shapes.delete(other.id);
+      for (const other of studio.productions) if (name && other.id !== id && onlyNamed.has(other.id) && sameName(other.name, name) && shapes.get(other.id) === shapes.get(id)) forgets(other.id);
     };
     let version = 0;
     const settle = async () => {
@@ -612,7 +613,7 @@ async function walk(seed, seenKinds) {
         idFree(await one.actions.looked(pending.landed()));
         // With another name in Studio nobody can say which one it is. By its name it stays known.
         const into = studio.productions.find(({ id }) => id === pending.into());
-        if (into && pending.isNew) { if (sameName(into.name, pending.name)) onlyNamed.add(into.id); else shapes.delete(into.id); }
+        if (into && pending.isNew) { if (sameName(into.name, pending.name)) onlyNamed.add(into.id); else forgets(into.id); }
       }
     };
     let pending = null;
@@ -621,7 +622,7 @@ async function walk(seed, seenKinds) {
       const does = random(12);
       if (does === 0) { one.restart(); continue; }
       if (does === 1) { one.write(pick(['strap', 'clock', 'phone']), `v${version += 1}`); continue; }
-      if (does === 2 && studio.productions.length) { const one = pick(studio.productions); one.name = pick(['News', 'Late', 'Quiz']); if (onlyNamed.has(one.id)) shapes.delete(one.id); continue; }
+      if (does === 2 && studio.productions.length) { const one = pick(studio.productions); one.name = pick(['News', 'Late', 'Quiz']); if (onlyNamed.has(one.id)) forgets(one.id); continue; }
       if (does === 3) { studio.make(pick(['News', 'Quiz', 'Other'])); continue; }
       if (does === 4 && studio.productions.length) { studio.productions.splice(random(studio.productions.length), 1); continue; }
       if (does === 5) { studio.key = pick(['k1', 'k2']); studio.account = pick(['anna', 'anna', 'bo']); one.actions.signinstudio(); continue; }
