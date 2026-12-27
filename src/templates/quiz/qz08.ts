@@ -102,6 +102,7 @@ export const qz08: TemplateVariant = defineQuizVariant(
   width: 1px;                      /* a true keyline */
   background: rgba(255, 255, 255, 0.10);  /* a quiet hairline */
 }
+.quiz-option-end::before { display: none; }  /* and not after the last answer in use */
 
 /* The letter — a small accent glyph in a thin keyline ring. */
 .quiz-letter {
