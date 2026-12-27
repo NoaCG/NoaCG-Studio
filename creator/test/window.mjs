@@ -274,7 +274,12 @@ async function press(selector) {
     const before = await page();
     await window.waitForTimeout(400);
     // On a slow machine that can be one drawn picture of the way in, so a few have to be drawn too.
-    await graphicFrame().locator(selector).evaluate(async () => { for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame); });
+    // A window that is covered draws none: then it tries again, and names the step when the time is up.
+    const drawn = await graphicFrame().locator(selector).evaluate(() => Promise.race([
+      (async () => { for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame); return true; })(),
+      new Promise((resolve) => { setTimeout(resolve, 5000, false); }),
+    ]));
+    if (!drawn) return 'nothing is drawn';
     at = await page();
     // And it is seen and stands still, with nothing over it. Just after loading it already has its place, but it
     // comes in from there only a moment later, and a click then meets what is behind it.
