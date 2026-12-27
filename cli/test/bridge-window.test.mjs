@@ -110,8 +110,8 @@ test('the window says one line per step, and Enter prints a new link that pairs 
   }
 });
 
-test('the second step sends the person to the page, which asks what to connect, and names no system', () => {
-  assert.doesNotMatch(CONNECT_STEP.join(' '), /CasparCG|vMix|OBS|IP address/);
+test('the second step sends the person to the page, which says what it found, and names no system', () => {
+  assert.doesNotMatch(CONNECT_STEP.join(' '), /CasparCG|vMix|OBS/);
 });
 
 test('a Bridge that cannot start says why, and promises only what its window does', { skip: process.platform === 'win32' && 'the window is held open there' }, async () => {

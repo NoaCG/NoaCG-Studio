@@ -396,11 +396,54 @@ window.addEventListener('unhandledrejection', function (ev) {
   function drain() {
     while (!waiting && backlog.length > 0) {
       var next = backlog.shift();
+      if (next.cmd === 'late') { lateRows(next); continue; }
       /* A hidden page's animations stand still: they are brought to this command's own time first. */
       bringUp(next.arrived);
       inItsTime(function () { run(next); });
     }
     holdStill();
+  }
+  /* COMMANDS READ FROM THE LOG AFTER THEIR TIME (previewProtocol.ts 'late', #4619): all of one read
+     in one task, so nothing between them is drawn. Only the fonts are waited for in real time, and
+     before any of it. */
+  var together = false;
+  /* The faces the last style among them names are loaded first, beside the ones in use, or the first
+     picture would be in the fallback face. applyStyle then takes that sheet over. Not where they end
+     in an Out: nothing is drawn, and what is off air must not wait. */
+  var ahead = null;
+  function lookAhead(items) {
+    var faces = '';
+    var out = false;
+    for (var i = 0; i < items.length; i++) {
+      var cmd = items[i].cmd;
+      if (cmd.cmd === 'style') faces = cmd.faces || '';
+      else if (cmd.cmd === 'play' || cmd.cmd === 'stop') out = cmd.cmd === 'stop';
+    }
+    var sheet = document.getElementById('noacg-appearance-faces');
+    if (ahead) { ahead.remove(); ahead = null; }
+    if (out || !faces || (sheet && sheet.textContent === faces) || !document.fonts) return;
+    var had = [];
+    document.fonts.forEach(function (face) { had.push(face); });
+    ahead = document.createElement('style');
+    ahead.textContent = faces;
+    (document.head || document.documentElement).appendChild(ahead);
+    document.fonts.forEach(function (face) { if (had.indexOf(face) < 0) face.load().then(null, function () {}); });
+  }
+  function lateRows(msg) {
+    function go() {
+      together = true;
+      var rest;
+      try { rest = runLate(msg.items, function (item) { run(item.cmd); }, function () { return waiting; }); } finally { together = false; }
+      if (rest.length) backlog.unshift({ cmd: 'late', items: rest });
+    }
+    lookAhead(msg.items);
+    if (!document.fonts || document.fonts.status !== 'loading') return go();
+    waiting = true;
+    var done = false;
+    function on() { if (done) return; done = true; queueWait = null; waiting = false; go(); drain(); }
+    waitUntil(Date.now() + 400, on);
+    document.fonts.ready.then(on, on);
+    setTimeout(on, 400);
   }
   /* The page is hidden, or back (#4619, preview/hiddenTime.ts). Its own event, heard before its first
      new frame: what still waits runs now, each command at the time it came, and the animations come
@@ -648,6 +691,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     } catch (e) {}
   }
   function afterFonts(cb) {
+    if (together) return cb();
     waiting = true;
     waitFonts(function () {
       /* finally: a callback that throws must never leave every later command stuck behind it. */
@@ -780,6 +824,12 @@ window.addEventListener('unhandledrejection', function (ev) {
     }
     var sheet = document.getElementById('noacg-appearance-faces');
     if (msg.faces) {
+      if (ahead && ahead.textContent === msg.faces) {
+        if (sheet) sheet.remove();
+        sheet = ahead;
+        sheet.id = 'noacg-appearance-faces';
+        ahead = null;
+      }
       if (!sheet) {
         sheet = document.createElement('style');
         sheet.id = 'noacg-appearance-faces';
@@ -799,8 +849,8 @@ window.addEventListener('unhandledrejection', function (ev) {
         else if (face.status === 'loading' && face.loaded) loads.push(face.loaded.then(null, function () {}));
       });
     }
-    waiting = true;
-    var released = false;
+    waiting = !together;
+    var released = together;
     function release() {
       if (released) return;
       released = true;
@@ -808,12 +858,14 @@ window.addEventListener('unhandledrejection', function (ev) {
       waiting = false;
       drain();
     }
-    waitUntil(Date.now() + 400, release);
-    setTimeout(release, 400);
+    if (!released) {
+      waitUntil(Date.now() + 400, release);
+      setTimeout(release, 400);
+    }
     Promise.all(loads).then(function () {
       if (seq !== styleSeq) return release();
       styleOwed = false;
-      var late = released;
+      var late = released && loads.length > 0;
       /* THE REFIT is the template's own update(), never its font-ready callbacks: a staged
          design's (templates/shared/stageFit.ts, 312 of the 325 that have one) is a one-time
          calibration that, run again, keeps one row of each reserve, and a credits roll's

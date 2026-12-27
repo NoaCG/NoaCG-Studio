@@ -64,6 +64,8 @@ function pluginCliVersion(plugins: InstalledPlugin[]): string | null {
   return versions.reduce<string | null>((a, b) => (a === null || isBehind(a, b) ? b : a), null);
 }
 
+const bridgeIsKept = (report: Record<string, unknown>) => (report.page as { from?: string } | undefined)?.from === 'kept';
+
 export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   refuseStrayArgs(args, 0);
   const cli = cliVersion();
@@ -93,6 +95,7 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
     try {
       const bridge = await BridgeClient.connect();
       report.bridge = bridge.hello;
+      if (bridge.source) report.page = bridge.source;
       await bridge.close();
     } catch (e) {
       report.bridge = null;
@@ -106,7 +109,7 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   out.say(`browser      ${report.browser ?? `NONE - ${report.browserError}`}`);
   if (report.bridge) {
     const h = report.bridge as { v: number; app: { commit: string; ref: string } | null };
-    out.say(`bridge       v${h.v}${h.app ? ` (${h.app.ref}@${h.app.commit.slice(0, 10)})` : ' (dev server, no version marker)'}`);
+    out.say(`bridge       v${h.v}${h.app ? ` (${h.app.ref}@${h.app.commit.slice(0, 10)})` : ' (dev server, no version marker)'}${bridgeIsKept(report) ? `, a kept copy: ${report.url} could not be reached` : ''}`);
   } else if (report.browser) {
     out.say(`bridge       NONE - ${report.bridgeError}`);
   }

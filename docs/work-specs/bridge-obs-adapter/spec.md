@@ -235,7 +235,7 @@ line.
 After pairing with OBS running and its server on, the pairing page says it is connected to that
 OBS version with no further press and Settings > Playout names OBS and the program scene; with the
 server off it says the `server-off` sentence and connects on **Try again** once it is ticked. Since #4616 that
-sentence shows when OBS is chosen on the page or was set up before.
+sentence shows when OBS was set up before, or when no other playout program was found.
 
 ### AC-3: Put on air and Take off drive the production output in OBS
 

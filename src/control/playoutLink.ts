@@ -40,7 +40,7 @@ import { isOgrafItem, ografManifestRefusal, ografPlaceOf, type OgrafItemData } f
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
 import { throughPlayer } from '../model/showFolders';
-import { keptUses, type BridgeOffer, type BridgeUse } from './bridgeUses';
+import type { BridgeOffer } from './bridgeOffer';
 import { DEFAULT_STUDIO, defaultChannelName, sameServer, sameStudio, studioFields, studioOf, studioStep } from './studioSetup';
 import {
   MAX_VMIX_OVERLAYS,
@@ -159,9 +159,6 @@ export interface PlayoutSettings {
   /** The studio's OGraf server (docs/work-specs/bridge-ograf-cues D2): the address of its Server API,
    *  and the renderer a new graphic starts on. This browser only, never published. Absent = none. */
   ograf?: { baseUrl: string; rendererId?: string };
-  /** What the person said they use NoaCG with, for the pairing page alone (./bridgeUses.ts). Absent =
-   *  never asked. */
-  uses?: BridgeUse[];
 }
 
 /** One CasparCG channel as the studio names it. */
@@ -214,7 +211,7 @@ function normalized(s: PlayoutSettings): PlayoutSettings {
   const address = typeof s.ograf?.baseUrl === 'string' ? s.ograf.baseUrl.trim() : '';
   const renderer = typeof s.ograf?.rendererId === 'string' ? s.ograf.rendererId.trim() : '';
   const ograf = address ? { baseUrl: address, ...(renderer ? { rendererId: renderer } : {}) } : undefined;
-  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}), ...(s.uses !== undefined ? { uses: keptUses(s.uses) } : {}) };
+  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}) };
 }
 
 /** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/action.ts). */
@@ -1617,6 +1614,8 @@ export interface VmixConnection {
   media?: boolean;
   result?: PlayoutResult;
   info?: VmixInfo;
+  /** Why vMix could not be reached, when the Bridge named it. */
+  setup?: AgentError['setup'];
 }
 
 const vmixCapabilityProblem: PlayoutResult = { state: 'bridge', detail: 'NoaCG Bridge did not return a valid playout capability response. Try again.' };
@@ -1854,7 +1853,7 @@ export async function testVmix(settings: PlayoutSettings, reconnect = false): Pr
       const { result, body } = readVmixReply(settings, call, route);
       return {
         supported: true, keyed: features.includes('vmix-output-key'), media: features.includes('vmix-media'),
-        result: { ...result, features }, info: result.state === 'ok' ? body?.vmix : undefined,
+        result: { ...result, features }, info: result.state === 'ok' ? body?.vmix : undefined, setup: body?.error?.setup,
       };
     }
   }

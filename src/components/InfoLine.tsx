@@ -23,7 +23,7 @@ export default function InfoLine({
   /** What the button is about, for a screen reader: "About pairing". */
   label: string;
   /** A heading when the line is what the step asks for. */
-  as?: 'p' | 'h1';
+  as?: 'p' | 'h1' | 'h2';
   className?: string;
   testId?: string;
 }) {

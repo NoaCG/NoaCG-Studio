@@ -15,6 +15,13 @@ export function noacgUrl(): string {
   return raw.replace(/\/+$/, '');
 }
 
+/** The folder with kept copies of the site's /bridge page, for when the site cannot be reached
+ *  (keptPage.ts). Unset for everybody but a program that keeps them. */
+export function keptPageFolder(): string | undefined {
+  const raw = process.env.NOACG_KEPT_PAGE?.trim();
+  return raw ? path.resolve(raw) : undefined;
+}
+
 /** A Chromium executable to use instead of the system Chrome/Edge channel, when set. */
 export function browserExecutable(): string | undefined {
   const raw = process.env.NOACG_BROWSER?.trim();

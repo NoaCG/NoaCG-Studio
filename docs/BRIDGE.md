@@ -198,17 +198,21 @@ that needs no browser at all (`noacg caspar play`, §4).
    is also where Chrome asks whether the site may reach your local network, and the page says so
    first. In Safari, which cannot reach the Bridge from the hosted studio (§1b), the page says so at
    once and gives the link for another browser.
-   **The same page then asks "What do you want to use NoaCG with?"** (#4616) and walks through only
-   what is chosen. The list holds what this Bridge can do (`usesOffered`, `src/control/bridgeUses.ts`),
-   what answers already is marked, and the choice stays in this browser's playout settings (`uses`)
-   and can be changed there on the page. It decides what the page SHOWS and nothing else: OBS, vMix
-   and the last CasparCG server are looked for whatever was chosen, and a studio that already used
-   CasparCG is not asked.
+   **The same page then says what NoaCG Bridge found** and asks nothing, because everything the Bridge
+   can do works without being chosen: OBS, vMix (Windows) and Companion on this computer, the OGraf
+   server set up in this browser, and CasparCG. Each is asked what it is and nothing more. A program that
+   is not running is not a fault. One that runs and cannot be used, such as an OBS with its server off,
+   is said while nothing else plays, and always to a browser that had it before. An address on another computer, which
+   nothing can find, waits behind one line, **Is something on another computer?**, and that line opens
+   by itself when a server used before does not answer. Companion's look reads its first
+   page's name and first button on port 8000 and presses nothing; CasparCG's is a `VERSION` on
+   `127.0.0.1:5250`. A CasparCG found that way is shown, not connected, so the Bridge does not remember
+   a server nobody chose.
    **For CasparCG it connects to the server** (0.7.0, owner decisions of 2026-09-30,
    docs/work-specs/bridge-casparcg-connect/spec.md). The Bridge remembers the servers the page
    CONNECTED to (`caspar-servers.json` beside its token, host and port, most recent first, at most
    eight), so the page asks it for them, tries the last one at once and, when it answers, just says
-   "Connected to CasparCG <version> at <address>". Otherwise the address is filled in and every
+   which CasparCG it is and where. Otherwise the address is filled in and every
    server used before is one click. Connecting is a `VERSION` and nothing else, so it may happen by
    itself; putting the output on air never does. A browser that forgets its storage every session
    (Firefox set to forget on close) therefore re-pairs but never retypes the server. With a Bridge
