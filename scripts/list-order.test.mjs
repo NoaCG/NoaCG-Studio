@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const { listOrdering, LIST_ORDER_PAGE_JS, orderRuleOf, readOrderRule } = await import('../src/control/listOrder.ts');
+const { listOrdering, LIST_ORDER_PAGE_JS, orderRuleOf, orderRuleProblems, readOrderRule } = await import('../src/control/listOrder.ts');
 const page = (js) => {
   const context = vm.createContext({});
   vm.runInContext(js, context);
@@ -239,4 +239,18 @@ test('a row under another place is the same row', () => {
   const by = rule({ by: [{ column: 'Pts', top: 'high' }], place: 'Pos' }, columns);
   assert.equal(unplaced('1 | Ann | 9', columns, by), unplaced('12|Ann | 9', columns, by));
   assert.notEqual(unplaced('1 | Ann | 9', columns, by), unplaced('1 | Ann | 8', columns, by));
+});
+
+nodeTest('a rule that cannot be read is said, with what is wrong with it', () => {
+  const columns = new Map([['f0', null], ['f2', ['Team', 'Won', 'Points']]]);
+  const said = (rule, id = 'f2') => orderRuleProblems(`<div id="${id}" data-order='${typeof rule === 'string' ? rule : JSON.stringify(rule)}'></div>`, columns);
+  const points = { by: [{ column: 'Points', top: 'high' }] };
+  assert.deepEqual(said({ ...points, count: { points: { won: 3 } }, place: 'Team' }), []);
+  assert.deepEqual(said('3'), [], 'a number of somebody else');
+  assert.match(said(points, 'rows').join(), /stands on "rows", which is no list field/);
+  assert.match(said(points, 'f0').join(), /data-order of f0: the title of its field names no columns/);
+  assert.match(said('{by:[]}').join(), /it is no JSON/);
+  assert.match(said({ by: [{ column: 'Pts', top: 'high' }], count: { Points: { Drawn: 1 } } }).join(), /names "Pts" and "Drawn", and the columns are Team \| Won \| Points/);
+  for (const by of [undefined, [], [{ column: 'Points' }], [{ column: 'Points', top: 'highest' }], [{ top: 'high' }], [{ sum: { Won: '3' }, top: 'high' }]]) assert.match(said({ by }).join(), /"top": "high" or "low"/);
+  assert.match(said({ ...points, count: { Points: { Won: '3' } } }).join(), /are numbers/);
 });

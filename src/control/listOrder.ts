@@ -102,6 +102,44 @@ export function orderRuleOf(html: string, field: string, columns: readonly strin
   return null;
 }
 
+/** What is wrong with the rules that a graphic declares, a sentence each. Where a rule cannot be read the
+ *  operator sees no "Order by itself" and nothing says why, so `noacg validate` does. `columns`: those of
+ *  each list field, null for a field that is no table. */
+export function orderRuleProblems(html: string, columns: ReadonlyMap<string, string[] | null>): string[] {
+  if (!html.includes('data-order')) return [];
+  const problems: string[] = [];
+  for (const { id = '', 'data-order': text } of elementsOf(html)) {
+    // Others use the attribute for a number of their own.
+    if (!text?.trim().startsWith('{')) continue;
+    const own = columns.get(id);
+    const said = own === undefined ? `it stands on ${id ? `"${id}"` : 'an element without an id'}, which is no list field. Put it on the element of the field that holds the rows.`
+      : own === null ? 'the title of its field names no columns. End the title with them in brackets, as in "Table (Team | Won | Points)".'
+        : readOrderRule(text, own) ? null
+          : unread(text, own);
+    if (said) problems.push(`data-order${own === undefined ? '' : ` of ${id}`}: ${said}`);
+  }
+  return problems;
+}
+function unread(text: string, columns: string[]): string {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return 'it is no JSON. Write the attribute in single quotes and everything in it in double ones.';
+  }
+  const { by, count, place } = raw as { by?: unknown; count?: unknown; place?: unknown };
+  const keys = (Array.isArray(by) ? by : []).filter(isRecord);
+  const counts = isRecord(count) ? count : {};
+  const named = [
+    ...keys.flatMap((key) => (typeof key.column === 'string' ? [key.column] : isRecord(key.sum) ? Object.keys(key.sum) : [])),
+    ...Object.entries(counts).flatMap(([name, parts]) => [name, ...(isRecord(parts) ? Object.keys(parts) : [])]),
+    ...(typeof place === 'string' ? [place] : []),
+  ];
+  const strange = [...new Set(named)].filter((name) => at(columns, name) < 0);
+  if (strange.length) return `it names ${strange.map((name) => `"${name}"`).join(' and ')}, and the columns are ${columns.join(' | ')}.`;
+  return '"by" is a list, and each entry has a "column" or a "sum" and says "top": "high" or "low". The weights in "sum", "count" and "words" are numbers.';
+}
+
 /** All that orders and counts, in one function that reads nothing outside its body and uses no syntax the
  *  build lowers into a shared helper (no `?.`, no `??`): the two exported operator pages carry its source. */
 export function listOrdering() {

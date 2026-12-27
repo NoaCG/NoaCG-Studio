@@ -35,6 +35,8 @@ import { hasBehaviourRuntime } from '../templates/importedDesign/behaviourRuntim
 import { behaviourReadsVerdict } from '../templates/importedDesign/behaviourReads';
 import { missingLiveControls } from './liveControlsCheck';
 import { dataFileProblems } from '../model/dataFile';
+import { orderRuleProblems } from '../control/listOrder';
+import { listColumns } from '../control/listTable';
 
 export interface ValidationIssue {
   rule: string;
@@ -264,6 +266,10 @@ export function validateTemplate(template: SpxTemplate, options: ValidateOptions
 
   // A file its fields follow (export/dataFile.ts).
   for (const message of dataFileProblems(template)) errors.push({ rule: 'data-file', message });
+
+  // The rule by which a list orders itself (control/listOrder.ts).
+  const columnsOf = new Map(template.fields.filter((f) => f.ftype === 'textarea').map((f) => [f.field, listColumns({ kind: 'lines', label: f.title })]));
+  for (const message of orderRuleProblems(template.html, columnsOf)) warnings.push({ rule: 'list-order', message });
 
   // 5. JS syntax.
   // Each tag is a separate classic script, so a strict-mode directive applies only to that tag.
