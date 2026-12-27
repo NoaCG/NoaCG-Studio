@@ -527,9 +527,23 @@ test('a stinger is offered for a transition, one at a time, and can be stopped',
   assert.equal(also().drawing, null);
 
   // A save window that gives the name as it was typed.
-  const typed = studioActions({ ...parts('  stinger <dir|zip>'), where: async () => path.join(folder, 'My sting') });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-sting-out-'));
+  after(() => fs.rmSync(out, { recursive: true, force: true }));
+  let place = path.join(out, 'My sting');
+  const typed = studioActions({ ...parts('  stinger <dir|zip>'), where: async () => place });
   next = async () => ({ ok: true, setup: [], notes: [] });
   assert.equal((await typed.actions.stinger('wipe', 'obs', '50')).saved, 'My sting.mov');
-  fs.writeFileSync(path.join(folder, 'My sting.mov'), 'earlier');
+  fs.writeFileSync(path.join(out, 'My sting.mov'), 'earlier');
   await assert.rejects(typed.actions.stinger('wipe', 'obs', '50'), /is there already/);
+
+  // Never in the project: it would go along with every later copy of the graphic.
+  fs.symlinkSync(path.join(folder, 'wipe'), path.join(out, 'link'), 'junction');
+  drawn.length = 0;
+  for (place of [path.join(folder, 'Wipe.mov'), path.join(folder, 'wipe', 'Wipe.mov'), path.join(out, 'link', 'Wipe.mov')]) {
+    await assert.rejects(typed.actions.stinger('wipe', 'obs', '50'), /outside the project/, place);
+  }
+  assert.equal(drawn.length, 0);
+  // A folder beside it whose name only begins like it is another place.
+  place = path.join(`${folder}-movies`, 'Wipe.mov');
+  assert.equal((await typed.actions.stinger('wipe', 'obs', '50')).saved, 'Wipe.mov');
 });

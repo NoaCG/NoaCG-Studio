@@ -411,6 +411,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
         // The save window asked about the name as it was typed.
         if (file !== chosen && await fs.stat(file).catch(() => null)) throw new Error(`“${path.basename(file)}” is there already. Choose another name, or that file itself.`);
         const { id, folder } = bench.project;
+        // There it would go along with every later copy of the graphic, and no step of undo knows it.
+        const [there, home] = await Promise.all([path.dirname(file), folder].map((one) => fs.realpath(one).catch(() => path.resolve(one))));
+        const from = path.relative(home, there);
+        if (from !== '..' && !from.startsWith(`..${path.sep}`) && !path.isAbsolute(from)) throw new Error('Save the movie outside the project’s folder.');
         const [heardNow, own] = [soundOf(graphic), await bench.valuesOf(String(graphic)).catch(() => null)];
         const mine = { graphic: String(graphic), title, frames: 0, stop: new AbortController() };
         drawing = mine;
