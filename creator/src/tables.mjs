@@ -35,6 +35,9 @@ function plainRows(name, bytes) {
   return [header, ...rows];
 }
 
+/** The sheet of a set's Excel file with the values of all its graphics. */
+const SET = 'NoaCG';
+
 /** All sheets in an Excel file's own list, in its order, with the ones that nobody sees. */
 async function listedIn(bytes) {
   const book = await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml').async('string');
@@ -79,6 +82,9 @@ export async function readTables(file, wanted) {
   const name = path.basename(file);
   const bytes = await open(file);
   const book = fileFormatOf(name) === 'xlsx';
+  // The Excel file of a set shows its own pages first. What NoaCG reads is on this one.
+  const own = !wanted && book ? await parseXlsx(bytes, SET) : null;
+  if (own?.ok && isSetSheet(own.rows)) return [{ file: name, name, tab: SET, rows: own.rows.filter(filled) }];
   const all = wanted ?? (book ? await sheetsIn(name, bytes) : [{ first: true }]);
   return Promise.all(all.map(async (one) => {
     const about = { ...one, file: name, name: one.tab === undefined || one.only ? name : `${name}, ${one.tab}` };
@@ -151,6 +157,9 @@ export const valueFile = (about) => graphicDataSheetFile(templateOf(about));
 
 /** Whether a table is such a spreadsheet, of whichever graphic. */
 export const isValueSheet = ([[first]]) => /^NoaCG (table|values)$/i.test(String(first).trim());
+
+/** Whether a table can be the one that fills all graphics of a set: a name and a value in each row. */
+export const isSetSheet = ([header]) => ['name', 'value'].every((one, at) => norm(header?.[at]) === one);
 
 /** What every field takes from a spreadsheet that somebody filled in.
  *  @returns {Promise<{ values: Record<string, string>, missing: string[], problems: string[] }>} */

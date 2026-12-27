@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession } from '../src/session.mjs';
+import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { workbook } from './workbook.mjs';
 
@@ -33,8 +34,8 @@ beforeEach(async () => {
     })),
     own: {
       old: path.join(root, 'old'),
-      request: async () => { const body = requests.shift(); if (!body) throw new Error('offline'); return new Response(body, { headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename*=UTF-8\'\'Guests.csv' } }); },
-      make: async () => ({ scaffold: async ({ name }) => ({ name }), files: async ({ name }) => { if (name === 'Broken') throw new Error('This graphic cannot be made'); return new Map([['index.html', Buffer.from(PAGE)], ['css/template.css', Buffer.from('')]]); }, close: () => {} }),
+      request: async (url) => { if (String(url).startsWith(`${PACKS}/`)) return requests[0] === 'offline' ? new Response('', { status: 503 }) : new Response(fs.readFileSync(new URL(`../../public/packs/${url.slice(PACKS.length + 1)}`, import.meta.url))); const body = requests.shift(); if (!body) throw new Error('offline'); return new Response(body, { headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename*=UTF-8\'\'Guests.csv' } }); },
+      make: async () => ({ scaffold: async ({ name }) => ({ name }), files: async ({ name, html, js }) => { if (html && js) return new Map([['index.html', Buffer.from(html)], ['js/template.js', Buffer.from(js)], ['css/template.css', Buffer.from('')]]); if (name === 'Broken') throw new Error('This graphic cannot be made'); return new Map([['index.html', Buffer.from(PAGE)], ['css/template.css', Buffer.from('')]]); }, close: () => {} }),
     },
   });
   await bench.findAgents();
@@ -831,4 +832,61 @@ test('what is beside a message that was not sent waits in its project', async ()
   await bench.open(id);
   ({ given, ask } = await bench.view());
   assert.deepEqual([given.map(({ name }) => name), ask], [['Logo.png'], true]);
+});
+
+const SETS = KITS.filter((kit) => kit.set);
+for (const kit of SETS) {
+  test(`${kit.name} opens whole, and one Excel file fills it`, async () => {
+    await bench.own.start(kit.id, kit.graphics.map((one) => one.design));
+    await bench.settled();
+    const names = bench.graphics.map((one) => one.name);
+    assert.equal(names.length, kit.graphics.length);
+    const files = await Promise.all(names.map((name) => bench.own.sheetFor(name)));
+    const at = files[0].file;
+    assert.equal(path.basename(at), `News ${kit.name}.xlsx`);
+    assert.ok(files.every((one) => one.file === at), 'all graphics have the same file');
+    assert.deepEqual(fs.readFileSync(at), fs.readFileSync(new URL(`../../public/packs/${kit.sheet}-example.xlsx`, import.meta.url)));
+    // One press reads it for all of them, and what is no value of the spreadsheet, such as a clock, is no complaint.
+    await bench.own.refreshFrom(names.at(-1));
+    await bench.settled();
+    const { notice } = await bench.view();
+    assert.ok(!notice || /^Nothing new/.test(notice), notice);
+    for (const name of names) assert.deepEqual(await bench.own.rows(name), { sheet: { label: `News ${kit.name}.xlsx`, old: false } });
+  });
+}
+
+test('a change in the Excel file of a set reaches each graphic that shows it', async () => {
+  const kit = SETS.find((one) => one.id === 'duel-cup');
+  await bench.own.start(kit.id, ['duel-cup/Opening', 'duel-cup/Casters']);
+  await bench.settled();
+  const [casters, opening] = bench.graphics.map((one) => one.name).sort();
+  const { file: at } = await bench.own.sheetFor(opening);
+  const zip = await JSZip.loadAsync(fs.readFileSync(at));
+  const rename = async (from, to) => {
+    for (const name of Object.keys(zip.files).filter((one) => /^xl\/(sharedStrings|worksheets\/[^/]+)\.xml$/.test(one))) zip.file(name, (await zip.file(name).async('string')).replaceAll(`>${from}<`, `>${to}<`));
+    fs.writeFileSync(at, await zip.generateAsync({ type: 'nodebuffer' }));
+  };
+  const shown = async (name) => Object.values(await values(name)).join('|');
+  const before = [await shown(opening), await shown(casters)];
+  await rename('Winter Open', 'Spring Open');
+  await bench.own.refreshFrom(casters);
+  await bench.settled();
+  assert.deepEqual([await shown(opening), await shown(casters)], [before[0].replace('Winter Open', 'Spring Open'), before[1]]);
+  assert.match(await shown(opening), /Spring Open/);
+  // The same file, brought by the person after the graphics lost it.
+  const kept = path.join(root, 'from', 'Our cup.xlsx');
+  fs.mkdirSync(path.dirname(kept), { recursive: true });
+  fs.renameSync(at, kept);
+  await bench.own.add([kept]);
+  await bench.settled();
+  assert.deepEqual(await bench.own.sheetFor(opening), { file: kept });
+  assert.deepEqual(await bench.own.sheetFor(casters), { file: kept });
+});
+
+test('a set that cannot be loaded leaves nothing behind', async () => {
+  requests.push('offline');
+  await assert.rejects(bench.own.start('duel-cup', ['duel-cup/Opening']), /Duel Cup could not be loaded\. Check the internet connection/);
+  assert.deepEqual(bench.graphics, []);
+  assert.equal(fs.existsSync(path.join(root, 'documents', 'Spreadsheets')), false);
+  assert.equal((await bench.view()).busy, null);
 });

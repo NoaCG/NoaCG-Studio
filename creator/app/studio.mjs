@@ -141,7 +141,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     // Studio reads the same spreadsheet, but only a person can give it the file.
     const { sheets = {} } = bench.project?.id === id ? bench.project : {};
     const filled = bench.graphics.filter((one) => sheets[one.name] && isUpright(one) === upright);
-    const notes = [...told.notes ?? [], ...filled.map(({ name, title }) => `To fill “${title}” from its spreadsheet in Studio: select its cue, press “Connect data” and choose ${sheets[name].file ? `${sheets[name].label}. Close it in Excel for that moment` : 'your Google Sheet'}.`)];
+    // The spreadsheet of a set fills several.
+    const groups = Map.groupBy(filled, ({ name }) => (sheets[name].without ? sheets[name].file ?? sheets[name].sheet.sheetId : name));
+    const how = ([{ name, title }, ...more]) => `To fill “${title}” from its spreadsheet in Studio: select its cue, press “Connect data” and choose ${sheets[name].file ? `${sheets[name].label}${sheets[name].without ? ' and its tab “NoaCG”' : ''}. Close it in Excel for that moment` : 'your Google Sheet'}.${more.length ? ` Then press “Fill more graphics” in the Data tab for ${more.map((one) => `“${one.title}”`).join(', ')}.` : ''}`;
+    const notes = [...told.notes ?? [], ...[...groups.values()].map(how)];
     return { ...told, ...(notes.length && { notes }) };
   };
 

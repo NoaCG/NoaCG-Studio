@@ -73,12 +73,16 @@ async function drawData(graphic) {
 
 let kits = null;
 const pictures = new Map();
-async function show(designs) {
+/** The site refuses one now and then, or the internet is away for a moment. So what did not come is asked for again. */
+async function show(designs, times = 3) {
   const missing = designs.filter((design) => !pictures.has(design));
-  if (missing.length) for (const [design, picture] of Object.entries(await act('pictures', missing) ?? {})) pictures.set(design, picture);
-  for (const image of by('kits').querySelectorAll('img')) if (pictures.get(image.dataset.design)) { image.src = pictures.get(image.dataset.design); image.hidden = false; }
+  if (missing.length) for (const [design, picture] of Object.entries(await act('pictures', missing) ?? {})) if (picture) pictures.set(design, picture);
+  for (const image of by('kits').querySelectorAll('img')) if (pictures.has(image.dataset.design)) { image.src = pictures.get(image.dataset.design); image.hidden = false; }
+  if (times && designs.some((design) => !pictures.has(design))) setTimeout(() => { if (by('kits').open) void show(designs, times - 1); }, 3000);
 }
 const cover = (design) => { const image = make('img', { alt: '', hidden: true }); image.dataset.design = design; return make('i', {}, image); };
+/** A set of NoaCG's own has one picture for all its graphics. */
+const faceOf = (kit) => kit.set ?? kit.graphics[0].design;
 const shut = () => make('button', { type: 'button', class: 'quiet', onclick: () => by('kits').close() }, 'Close');
 
 async function openKits() {
@@ -86,13 +90,14 @@ async function openKits() {
   if (!kits) return;
   by('kits').replaceChildren(
     make('div', { class: 'row' }, make('h2', {}, 'Templates'), make('span', { class: 'space' }), shut()),
-    make('div', { class: 'grid' }, kits.map((kit) => make('button', { type: 'button', onclick: () => openKit(kit) }, cover(kit.graphics[0].design), make('span', {}, kit.name)))),
+    make('div', { class: 'grid' }, kits.map((kit) => make('button', { type: 'button', onclick: () => openKit(kit) }, cover(faceOf(kit)), make('span', {}, kit.name)))),
   );
   if (!by('kits').open) by('kits').showModal();
-  void show(kits.map((kit) => kit.graphics[0].design));
+  void show(kits.map(faceOf));
 }
 
 function openKit(kit) {
+  const choice = (one, ...before) => make('label', {}, ...before, make('span', {}, make('input', { type: 'checkbox', value: one.design, checked: Boolean(one.starter) }), one.name));
   const add = make('button', { class: 'first' });
   const form = make('form', { onsubmit: (event) => {
     event.preventDefault();
@@ -100,13 +105,15 @@ function openKit(kit) {
     void act('start', kit.id, chosen());
   } },
   make('div', { class: 'row' }, make('button', { type: 'button', class: 'quiet', onclick: openKits }, 'All templates'), make('h2', {}, kit.name), make('span', { class: 'space' }), shut(), add),
-  make('div', { class: 'grid' }, kit.graphics.map((one) => make('label', {}, cover(one.design), make('span', {}, make('input', { type: 'checkbox', value: one.design, checked: Boolean(one.starter) }), one.name)))));
+  kit.set
+    ? make('div', { class: 'set' }, cover(kit.set), make('div', {}, make('p', {}, kit.description), kit.graphics.map((one) => choice(one)), kit.note && make('small', {}, kit.note)))
+    : make('div', { class: 'grid' }, kit.graphics.map((one) => choice(one, cover(one.design)))));
   const chosen = () => [...form.querySelectorAll('input:checked')].map((input) => input.value);
   const count = () => { add.textContent = `Add ${chosen().length}`; add.disabled = !chosen().length; };
   form.addEventListener('change', count);
   count();
   by('kits').replaceChildren(form);
-  void show(kit.graphics.map((one) => one.design));
+  void show(kit.set ? [kit.set] : kit.graphics.map((one) => one.design));
 }
 
 // ── What ui.mjs calls ──

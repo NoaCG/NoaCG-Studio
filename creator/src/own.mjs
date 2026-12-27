@@ -9,9 +9,9 @@ import { setValues, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf } from './material.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
-import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
+import { KITS, maker, oldProjects, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isValueSheet, manyValues, placeOf, readLinks, readTable, readTables, sheetLink, sheetValues, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isSetSheet, isValueSheet, manyValues, placeOf, readLinks, readTable, readTables, sheetLink, sheetValues, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
@@ -24,6 +24,8 @@ const sameSheet = (before, read) => (before.tab === undefined ? read.first !== f
 const canRead = (source) => Boolean(source?.file || source?.sheet);
 /** The page of a Google Sheet, for the browser. */
 const pageOf = ({ sheetId, gid }) => `https://docs.google.com/spreadsheets/d/${sheetId}/edit${gid ? `#gid=${gid}` : ''}`;
+/** Whether a graphic is filled from the spreadsheet that was read here. */
+const sameSource = ({ file, sheet, ...at } = {}, source, read) => (source.sheet ? sheet?.sheetId === source.sheet.sheetId && sheet.gid === source.sheet.gid : Boolean(source.file && file) && path.relative(file, source.file) === '' && sameSheet(at, read));
 /** These of an object, with null for what is not there. */
 const only = (all, names) => Object.fromEntries(names.map((name) => [name, all[name] ?? null]));
 const list = (names) => new Intl.ListFormat('en').format(names);
@@ -357,32 +359,53 @@ export class Own {
   /** Reads the values of a graphic from its spreadsheet. */
   async refreshFrom(graphic) {
     const { project } = this.bench;
-    const { label, ...source } = project.sheets?.[graphic] ?? {};
+    const sheets = project.sheets ?? {};
+    const { label, without, ...source } = sheets[graphic] ?? {};
     if (!canRead(source)) throw new Error('Creator does not know where this spreadsheet is. Add it again.');
     await this.during('Reading the spreadsheet', async () => {
       const read = await readTable(source, this.request);
       this.#here(project);
-      await this.#fillFrom(graphic, read, { file: source.file, sheet: source.sheet, ...sheetIn(read), label });
+      // One spreadsheet can fill all graphics of a set, and then it is read for all of them.
+      const same = ({ name }) => name === graphic || (without && sheets[name]?.without && sameSource(sheets[name], source, read));
+      await this.#fillFrom(this.bench.graphics.filter(same).map(({ name }) => name), read, { file: source.file, sheet: source.sheet, ...sheetIn(read), label });
     });
   }
 
-  async #fillFrom(graphic, read, source, said = []) {
+  /** @param {string[]} graphics
+   *  @param {object} source
+   *  @param {string[]} [said] what the person has to know already
+   *  @param {Record<string, string[]>} [set] for the spreadsheet of a set: what each graphic does not find in it, such as a clock */
+  async #fillFrom(graphics, read, source, said = [], set) {
     await this.bench.step(`Refreshed ${source.label}`, async () => {
-      if (await this.#fill(graphic, read, source, said)) return [graphic];
-      if (!said.length) said.push(`Nothing new in ${source.label}.`);
-      return [];
+      const changed = [];
+      const heard = new Set();
+      for (const graphic of graphics) {
+        const told = [];
+        if (await this.#fill(graphic, read, source, told, set?.[graphic])) changed.push(graphic);
+        const { title } = this.bench.graphics.find((one) => one.name === graphic);
+        // What is wrong with the spreadsheet itself is the same for each graphic.
+        for (const one of told.filter((each) => !heard.has(each))) {
+          heard.add(one);
+          said.push(graphics.length > 1 ? `${title}: ${one}` : one);
+        }
+      }
+      if (!changed.length && !said.length) said.push(`Nothing new in ${source.label}.`);
+      return changed;
     });
     if (said.length) this.bench.say(said.join(' '));
   }
 
   /** Called inside a step. @param {string[]} said gets what the person has to know
+   *  @param {string[]} [set] what this graphic of a set does not find in the spreadsheet of the set
    *  @returns {Promise<boolean>} whether the graphic changed */
-  async #fill(graphic, read, { file, sheet, label, ...at }, said) {
+  async #fill(graphic, read, { file, sheet, label, ...at }, said, set) {
     const { folder, entry } = this.bench.graphic(graphic);
     const about = await graphicAbout(folder, entry);
-    const { values, missing, problems } = await sheetValues(about, read);
+    const { values, missing: gone, problems } = await sheetValues(about, read);
     const now = await valuesOf(folder, entry);
     const { hand = {}, ...before } = this.bench.project.sheets?.[graphic] ?? {};
+    const without = set ?? before.without;
+    const missing = gone.filter((one) => !without?.includes(one));
     const kept = Object.entries(hand).filter(([field, { wrote, over }]) => [wrote].flat().includes(String(now[field] ?? '')) && values[field] === over);
     for (const [field] of kept) delete values[field];
     if (kept.length) said.push(`Changed by hand, so it stays: ${list(kept.map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field))}.`);
@@ -390,7 +413,7 @@ export class Own {
     said.push(...problems.map((one) => `${one}.`));
     // One that was pasted has no place to read it from again. Then the one from before stays.
     const from = file ? { file, ...sheetIn(at), label } : sheet ? { sheet, label } : before.label && { ...before, old: undefined };
-    if (from) await this.#keepSheet(graphic, { ...from, ...(missing.length && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) });
+    if (from) await this.#keepSheet(graphic, { ...from, ...(without && { without }), ...(missing.length && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) });
     return Boolean(await setValues(folder, entry, values));
   }
 
@@ -398,7 +421,7 @@ export class Own {
    *  @returns {Promise<string>} the graphic that it was made for */
   async #madeFor(project, read, source) {
     const sheets = project.sheets ?? {};
-    const same = ({ file, sheet, ...at } = {}) => (source.sheet ? sheet?.sheetId === source.sheet.sheetId && sheet.gid === source.sheet.gid : Boolean(source.file && file) && path.relative(file, source.file) === '' && sameSheet(at, read));
+    const same = (one) => sameSource(one, source, read);
     const titles = (rows) => rows.map(([first = '']) => first.trim().toLowerCase()).filter(Boolean);
     const all = titles(read.rows);
     const fits = [];
@@ -421,6 +444,22 @@ export class Own {
     if (!mine && best.length) throw new Error(`${read.name} fits ${list(best.map(({ name, title }) => (best.some((one) => one.name !== name && one.title === title) ? name : title)))}. Keep one of them, then add it again.`);
     if (!mine) throw new Error(`${read.name} was made for another graphic, or this one has other values by now.`);
     return mine.name;
+  }
+
+  /** The spreadsheet of a set, brought by the person: it goes to every graphic that finds most of its values in it.
+   *  @returns {Promise<boolean>} whether there is one */
+  async #connectSet(project, read, source, said) {
+    const set = {};
+    for (const { name } of this.bench.graphics) {
+      const { folder, entry } = this.bench.graphic(name);
+      const { values, missing } = await sheetValues(await graphicAbout(folder, entry), read);
+      const found = Object.keys(values).length;
+      if (found && found >= missing.length) set[name] = missing;
+    }
+    if (!Object.keys(set).length) return false;
+    this.#here(project);
+    await this.#fillFrom(Object.keys(set), read, { ...source, ...sheetIn(read), label: read.name }, said, set);
+    return true;
   }
 
   /** Reads a table again from where it came from, and with it all others from the same Excel file. */
@@ -451,6 +490,7 @@ export class Own {
     const reads = found.filter(({ rows }) => rows);
     if (!reads.length) throw new Error((found.find(({ blank }) => !blank) ?? found[0]).problem);
     const said = found.filter(({ problem, blank }) => problem && !blank).map(({ problem }) => problem);
+    if (reads.length === 1 && isSetSheet(reads[0].rows) && await this.#connectSet(project, reads[0], source, said)) return;
     // A sheet with the values of one graphic goes to that graphic, and is no table.
     const fills = new Map();
     for (const read of reads.filter(({ rows }) => isValueSheet(rows))) {
@@ -466,7 +506,8 @@ export class Own {
     const filling = ([graphic, read]) => [graphic, read, { ...source, ...sheetIn(read), label: read.name }];
     if (reads.length === 1 && fills.size) {
       this.#here(project);
-      return this.#fillFrom(...filling([...fills][0]), said);
+      const [graphic, read, from] = filling([...fills][0]);
+      return this.#fillFrom([graphic], read, from, said);
     }
     const all = project.sources ?? {};
     const tables = await this.#tables(project);
@@ -660,21 +701,38 @@ export class Own {
     const kit = KITS.find((one) => one.id === id);
     const wanted = kit?.graphics.filter(({ design }) => designs.includes(design)) ?? [];
     if (!wanted.length) throw new Error('Choose a graphic first.');
-    await this.#build(wanted.length === 1 ? `Added ${wanted[0].name}` : `Added ${wanted.length} graphics from ${kit.name}`, wanted.map((one) => ({ ...one, palette: kit.palette })));
+    const label = wanted.length === 1 ? `Added ${wanted[0].name}` : `Added ${wanted.length} graphics from ${kit.name}`;
+    if (!kit.set) return this.#build(label, wanted.map((one) => ({ ...one, palette: kit.palette })));
+    const { project } = this.bench;
+    const { graphics, workbook } = await this.during(`Loading ${kit.name}`, () => readSet(kit, wanted.map(({ name }) => name), this.request));
+    this.#here(project);
+    await this.#build(label, graphics, { workbook: { name: kit.name, bytes: workbook } });
   }
 
-  async #build(label, graphics, { tables = [], note } = {}) {
+  async #build(label, graphics, { tables = [], note, workbook } = {}) {
     let done = false;
     try {
       await this.bench.step(label, async ({ project }) => {
-        const { made, sources } = await this.#write(project.folder, graphics, tables);
+        const file = workbook && await this.#newFile(`${project.name} ${workbook.name}`, workbook.bytes);
+        const { made, sources } = await this.#write(project.folder, graphics, tables).catch(async (error) => { if (file) await fs.rm(file, { force: true }); throw error; });
         if (tables.length) await this.bench.remember({ sources: { ...project.sources, ...sources } });
+        if (file) await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...await this.#sheetsOf(file, made, graphics) } });
         done = true;
         // What NoaCG makes is checked already. A package from elsewhere is not.
         return made.filter((_, i) => graphics[i].files);
       });
     } finally { this.#work(null); }
     if (note && done) this.bench.say(note);
+  }
+
+  /** What each new graphic of a set keeps of its Excel file, for "Refresh".
+   *  @param {string} file the person's own copy */
+  async #sheetsOf(file, made, graphics) {
+    const [read] = await readTables(file);
+    return Object.fromEntries(await Promise.all(graphics.map(async ({ template: { type, fields, js } }, i) => {
+      const { missing } = await sheetValues({ type, fields, template: { js }, assets: [] }, read);
+      return [made[i], { file, ...sheetIn(read), label: path.basename(file), without: missing }];
+    })));
   }
 
   /** @returns {Promise<{ made: string[], sources: object }>} the folders of the graphics, and where their tables come from */
