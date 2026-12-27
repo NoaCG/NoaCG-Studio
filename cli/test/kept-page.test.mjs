@@ -20,6 +20,7 @@ import { BridgeClient } from '../dist/bridgeClient.js';
 import { closeBrowser, launchBrowser, newBenchContext } from '../dist/browser.js';
 import { findKeptPage, noteSite } from '../dist/keptPage.js';
 import { shoot, shootSequence } from '../dist/screenshot.js';
+import { drawStinger } from '../dist/stinger/draw.js';
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
 const OLD = { commit: 'a'.repeat(40), made: '2026-12-01T10:00:00.000Z' };
@@ -362,6 +363,9 @@ test('a font that only the data of a Take needs ends the picture too', needsBrow
   s.answer = (url) => (url === '/fonts/b.woff2' ? 'cut' : null);
   await assert.rejects(shoot(lost), /could not be reached while it was in use/);
   assert.equal(fs.existsSync(lost), false);
+  // A stinger draws its frames in a context of its own.
+  const bridge = { origin: s.url, site: { origin: s.url }, compose: async () => html };
+  await assert.rejects(drawStinger(bridge, { resolution: { width: 640, height: 360 } }, { num: 2, den: 1 }, { f0: 'New' }, 1), /could not be reached while it was in use/);
 });
 
 test('a missing file, a refused address and a cancelled request are no broken page', needsBrowser, async (t) => {

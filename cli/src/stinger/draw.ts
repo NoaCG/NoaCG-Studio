@@ -27,7 +27,7 @@ export interface DrawnStinger {
 /** `scale`: how much larger than its own size it comes out, sharp at that size. */
 export async function drawStinger(bridge: BridgeClient, template: SpxTemplate, rate: FrameRate, data: Record<string, string>, scale: number, onFrame?: (n: number) => void): Promise<DrawnStinger> {
   const html = await bridge.compose(template, 'off');
-  const own = await newBenchContext(await launchBrowser(), bridge.origin, [], scale < 1 ? scale * 3 : scale);
+  const own = await newBenchContext(await launchBrowser(), bridge.site, [], scale < 1 ? scale * 3 : scale);
   try {
     const inTime = <T>(work: Promise<T>) => withTimeout(work, FRAME_DEADLINE_MS, 'drawing a frame of the stinger', () => own.close());
     const { page, threw } = await inTime((async () => {
@@ -72,6 +72,8 @@ export async function drawStinger(bridge: BridgeClient, template: SpxTemplate, r
       // is then never the end of the way out.
       for (const list of [drawn.pictures, drawn.alpha, drawn.same]) list.length = lastSeen + 3;
     }
+    // A font lost on the way is in no frame, and nothing in the frames says so.
+    own.unbroken();
     return drawn;
   } finally {
     await own.close();
