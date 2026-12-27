@@ -153,10 +153,71 @@ missed. A value it does not find is changed in the boxes below the picture, whic
 value, a connected field and a design from elsewhere are not typed on the picture yet.
 
 The picture is no wider than a monitor above it and at most 720 px. Where the window leaves the monitors
-under 480 px it is 480 px wide, as smaller rows are hard to press. "Hide picture" in the cue editor's
-head takes it away for every graphic, and this browser remembers that.
+under 480 px it is 480 px wide, as smaller rows are hard to press.
 
-While it is on trial it shows only in a tab opened at `/app?picture`. The tab remembers it.
+While it is on trial it shows only in a tab opened at `/app?picture`. The tab remembers it, and
+**View settings…** in the production page's Setup menu is offered only there.
+
+## When the picture shows
+
+**View settings…** is a dialog with one choice, "Picture of the graphic". This browser keeps it with its
+other habits (`src/model/prefs.ts`), for every production, and never in the show. Another computer has its
+own, and people who share a browser share it.
+
+- **Auto**, the start: it shows for a graphic with five fields or more that can be typed on it, or with a
+  table (a list with columns). In the catalogue and the kits that is 206 of 565 and 50 of 72.
+- **On**: it shows for every graphic with a field that can be typed on it.
+- **Off**: never, and no button offers it.
+
+With Auto and On the cue editor's head has "Hide picture" or "Show picture". The press is for that graphic
+alone. This tab remembers it, also over a reload, for as long as the setting is the one it was made under.
+
+1. **The setting changes the page alone**: no draft, saved show, sent value, output or export knows it.
+   The boxes below the picture are the same with every choice. A stored value this version does not know
+   reads as Auto, and where the browser stores nothing the page keeps the choice until it is closed. A
+   page reads the setting once: a change in another tab reaches it when it is loaded again.
+2. **Hidden costs nothing.** With Off, hidden, or a simple graphic in Auto, no copy of the graphic is
+   loaded or run, and the picture's code is not fetched.
+3. **Auto decides when a cue is opened**, and keeps to it until another is opened or the setting changes.
+   A field that gets or loses its source meanwhile does not take the picture away or bring it.
+4. **The copy is loaded half a second after the cue was opened.** Rows chosen quickly load nothing.
+5. **The picture's place keeps its height.** It is there from the start. The first time a graphic is
+   opened in a page its height is not known, so it changes once, just before the picture appears, and not at
+   all if a box below has the focus then. After that a graphic opens at the height it had. A picture that
+   finds nothing to type on, or keeps a search word, is gone while its cue is open and when
+   that cue is opened again; one that stops or cannot be loaded leaves its place empty until another cue is
+   opened, so nothing moves under a press.
+6. **A picture that does not answer is taken away.** When the copy leaves a question without an answer
+   for 5 seconds, or for 15 before its document's first answer, loading included, it is taken out of the
+   page and asked nothing more. Any answer of that document counts, also to an older question. Only seconds in which the page
+   itself runs and is seen count, one by one, so a sleep or a hidden tab adds none and starts it anew.
+   In its place stands "The picture is not answering. Change the values below." The graphic opens
+   without a picture from then on, and "Show picture" tries again. After a failure to load the picture's
+   own code only a reload does.
+   A box on the picture that has the focus at that moment stays until it is left, on a ground of its own;
+   what is typed is in the draft as always.
+   All graphics of a page share one process. A graphic that blocks it on PREVIEW or PROGRAM can so take
+   away a healthy picture, which is accepted, and taking a picture away does not free PREVIEW or PROGRAM:
+   they wait until the graphic's own code ends. It only keeps the picture from asking for more.
+7. **Its videos and sounds are paused**, also those that start later, by the picture's own script. The
+   graphic's animations stood still already. PREVIEW, PROGRAM and the outputs play them as before. A
+   graphic that draws by its own timer goes on, as before.
+8. **View settings is a modal dialog**: while it is open no key is a verb, Space on a choice included.
+
+Failure cases, each with a browser test in `e2e/type-on-picture.spec.ts` unless another proof is named:
+
+- Auto with four fields, five fields, and one table; On with one field; Off: no copy, no button.
+- Hide in Auto, reload: still hidden for that graphic, shown for another. Changing the setting forgets it.
+- Rows chosen quickly: no copy is made. No box is there before the place has its height.
+- A value that is itself a number looked for, as 11, has its box.
+- A field is connected while the picture of a graphic with five fields is open: it stays.
+- The copy stops answering while a box on it has the focus: the letters typed are in the draft, Space
+  types a space, and a press on a box below reaches it. The cue opened again has no picture, and "Show
+  picture" brings it back.
+- Steady typing with answers slower than the letters: the picture stays.
+- Space on a choice in View settings while a cue is on air: it stays on air.
+- A graphic with a video: it stands still on the picture and runs on PROGRAM.
+- A tab hidden for minutes, and a slow processor with a long rundown: measured by hand.
 
 ## Typing on the picture: the rules
 
@@ -191,7 +252,7 @@ High risk: what is typed is what the operator's Update puts on air.
 8. **Ctrl+Enter in a picture box is the Update press**, with the same refusals and corrections kept. It does
    nothing while the cue is not on air.
 
-**Unchanged without `?picture`**: every pixel, key and sent value of the cue editor and its tables, except
+**Unchanged without `?picture`** (with it, "When the picture shows" above applies): every pixel, key and sent value of the cue editor and its tables, except
 that a table box whose row can no longer be told keeps the focus and takes no letters, where it was left
 before. The graphic's own code, outputs, exports, hosted pages and stored data are unchanged, with it too,
 and so are the verbs and their keys, the quick buttons and the protection of another page's corrections.
