@@ -270,11 +270,14 @@ async function press(selector) {
   // answered, so it has to stay the same page for a moment first.
   let at = null;
   await until(async () => {
-    const page = () => graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); const middle = [x + width / 2, y + height / 2]; return [...middle, innerWidth, performance.timeOrigin, element.contains(document.elementFromPoint(...middle))]; });
+    const page = () => graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); const middle = [x + width / 2, y + height / 2]; return [...middle, innerWidth, performance.timeOrigin, element.contains(document.elementFromPoint(...middle)) && element.checkVisibility({ opacityProperty: true, visibilityProperty: true })]; });
     const before = await page();
     await window.waitForTimeout(400);
+    // On a slow machine that can be one drawn picture of the way in, so a few have to be drawn too.
+    await graphicFrame().locator(selector).evaluate(async () => { for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame); });
     at = await page();
-    // And it stands still, with nothing over it: the part can still be on its way in.
+    // And it is seen and stands still, with nothing over it. Just after loading it already has its place, but it
+    // comes in from there only a moment later, and a click then meets what is behind it.
     return at.at(-1) && at.every((value, i) => value === before[i]);
   }, true);
   const box = await window.locator('#picture').boundingBox();
