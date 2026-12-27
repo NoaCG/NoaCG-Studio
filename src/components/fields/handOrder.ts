@@ -10,7 +10,7 @@
 // only the tab that made a press says that it landed, or any tab once every cue has been read since.
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { pageLocal } from '../../model/practicePage';
+import { pageLocal, pageSession } from '../../model/practicePage';
 
 /** What the cue says, and how this page saves it; null where the page may not edit. */
 export interface SharedOrder {
@@ -35,8 +35,8 @@ const landed = new Map<string, string>();
 const TAB = (() => {
   const fresh = Math.random().toString(36).slice(2);
   try {
-    const known = sessionStorage.getItem('noacg-tab') ?? fresh;
-    sessionStorage.setItem('noacg-tab', known);
+    const known = pageSession().getItem('noacg-tab') ?? fresh;
+    pageSession().setItem('noacg-tab', known);
     return known;
   } catch {
     return fresh;
