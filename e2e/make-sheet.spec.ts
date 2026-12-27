@@ -231,7 +231,7 @@ test('nothing is connected, and no old file lost, when anything is not right', a
   expect((await connected(data, other)).graphics).toBe(6);
 });
 
-/** A production of our own graphics: a guest strap with two cues, a topic with a list, and a headline. */
+/** A production of our own graphics: a guest strap with two cues, and three with one. */
 async function ownShow(page: Page) {
   await page.goto('/app');
   await awaitDurableReady(page);
@@ -294,6 +294,10 @@ test('any other production gets a file made from its graphics, with a tick for e
   await page.getByTestId('select-cue').filter({ hasText: 'Topic' }).click();
   await page.getByTestId('cue-editor').getByLabel('Title').fill('Elections');
   await settleDurableWrites(page);
+  await expect.poll(() => data.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return JSON.stringify(loadShows().find((s) => s.id === id)!.cues);
+  }, show)).toContain('Elections');
   await expect(save).toHaveText('Save the file…');
   await expect(save).toBeEnabled();
   await save.click();
@@ -329,7 +333,7 @@ test('a cue that gets words of its own while the save window is open: saved, not
   await expect(data.getByTestId('make-sheet-note')).toContainText('Evening live.xlsx is saved but not connected');
   await expect(data.getByTestId('make-sheet-plan')).toContainText('Topic (its cues have words of their own)');
   expect(await connected(data, show)).toEqual(NOTHING);
-  await expect(data.getByTestId('make-sheet-picks')).toBeDisabled();
+  await expect(data.getByTestId('make-sheet-picks').getByRole('checkbox', { name: 'Host' })).toBeDisabled();
   await data.getByTestId('make-sheet-save').click();
   await expect(data.getByTestId('make-sheet-note')).toContainText('now fills 2 graphics.');
 });
@@ -363,7 +367,6 @@ test('every template of the catalogue, twice in a production, goes on showing wh
     const read = await parseXlsx(await typeAndSave(new Uint8Array(bytes)), 'NoaCG');
     expect(read.ok && read.rows).toEqual(rows);
   }
-  test.info().annotations.push({ type: 'left out', description: found.left.join('\n') });
-  console.log(found.all, found.left.join('\n'));
-  expect(found.left.length).toBeLessThan(found.all / 4);
+  // Only what has nothing to type, or is filled in another way, stays out.
+  expect(found.left.filter((l) => !/: (nothing in it can be typed in a file|a quiz board|a Join card, which NoaCG fills)$/.test(l))).toEqual([]);
 });

@@ -55,7 +55,7 @@ function Changes({ plan, picks }: { plan: SheetPlan; picks: ReactNode }) {
         </p>
       )}
       {plan.left.length > 0 && <p className="hint">Left as they are: {plan.left.map((l) => `${l.graphic} (${l.why})`).join(', ')}.</p>}
-      {hasOwnWords(plan.left) && <p className="hint">Words of a single cue: use Cues in a spreadsheet, in the rundown’s + Add menu. To have them live, give each cue a graphic of its own.</p>}
+      {hasOwnWords(plan.left) && <p className="hint">For the words of single cues, use Cues in a spreadsheet in the rundown’s + Add menu, or give each cue a graphic of its own.</p>}
     </>
   );
 }
