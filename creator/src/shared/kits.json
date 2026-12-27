@@ -488,6 +488,87 @@
   ]
  },
  {
+  "id": "home-ice",
+  "name": "Home Ice",
+  "description": "A whole ice hockey game: score bug with the period clock and running penalties, opening, line-ups on the rink, goals, penalties, score by period, a player, three stars, league table and commentators. Buttons run the clock and the score, one sheet fills the rest.",
+  "set": "home-ice",
+  "sheet": "home-ice/home-ice-sheet",
+  "graphics": [
+   {
+    "type": "starting-soon",
+    "design": "home-ice/Opening",
+    "name": "Opening",
+    "starter": true
+   },
+   {
+    "type": "matchup",
+    "design": "home-ice/Line-ups",
+    "name": "Line-ups",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "home-ice/Score by period",
+    "name": "Score by period",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "home-ice/Three stars",
+    "name": "Three stars",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "home-ice/League table",
+    "name": "League table",
+    "starter": true
+   },
+   {
+    "type": "scoreboard",
+    "design": "home-ice/Score and clock",
+    "name": "Score and clock",
+    "starter": true
+   },
+   {
+    "type": "scoreboard",
+    "design": "home-ice/Score and clock, counting up",
+    "name": "Score and clock, counting up",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ice/Goal",
+    "name": "Goal",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ice/Goal celebration",
+    "name": "Goal celebration",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ice/Penalty",
+    "name": "Penalty",
+    "starter": true
+   },
+   {
+    "type": "infographic",
+    "design": "home-ice/Player",
+    "name": "Player",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "home-ice/Commentators",
+    "name": "Commentators",
+    "starter": true
+   }
+  ]
+ },
+ {
   "id": "sports",
   "name": "Sports",
   "description": "Scorebug, match events, fixtures and the table - live match coverage for any sport.",

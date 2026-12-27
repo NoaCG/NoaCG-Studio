@@ -3,6 +3,7 @@
 // noacg.studio, and one Excel file fills all graphics of a set. scripts/build-shared.mjs runs this.
 import duelCup from '../../public/packs/duel-cup.noacgpack.json';
 import homeGround from '../../public/packs/home-ground.noacgpack.json';
+import homeIce from '../../public/packs/home-ice.noacgpack.json';
 import squadCup from '../../public/packs/squad-cup.noacgpack.json';
 import toonCup from '../../public/packs/toon-cup.noacgpack.json';
 import { paletteById } from '../../src/model/wizard';
@@ -20,6 +21,7 @@ const SETS = [
   { set: 'toon-cup', pack: toonCup, sheet: 'duel-cup/cup-sheet', note: notConnected('Blizzard Entertainment') },
   { set: 'squad-cup', pack: squadCup, sheet: 'squad-cup/squad-sheet', note: notConnected('Valve') },
   { set: 'home-ground', pack: homeGround, sheet: 'home-ground/home-ground-sheet' },
+  { set: 'home-ice', pack: homeIce, sheet: 'home-ice/home-ice-sheet' },
 ];
 const sets = SETS.map(({ set, pack, sheet, note }) => ({
   id: set, name: pack.name, description: pack.description, set, sheet, ...(note && { note }),
