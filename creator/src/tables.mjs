@@ -3,6 +3,7 @@
 // Nothing here writes: src/workbench.mjs does, as steps that can be undone.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { checkGraphicSheet, FILE_MAX_BYTES, fileFormatOf, fillList, graphicDataSheet, graphicDataSheetFile, graphicListFormat, parseCsvFile, parseJsonTable, parseSheetLink, parseXlsx, readGraphicSheet, readSheet, serializeCsv, SHEET_TIMEOUT_MS, xlsxFile } from './shared/studio.mjs';
 import { fieldsOf } from './handedit.mjs';
 
@@ -55,8 +56,9 @@ async function sheetsIn(name, bytes) {
   const read = await parseXlsx(bytes, null);
   const sheets = read.workbook?.sheets ?? [];
   if (!sheets.length) return [{ first: true }];
-  const start = await parseXlsx(bytes);
-  const first = start.ok && read.ok && JSON.stringify(start.rows) === JSON.stringify(read.rows);
+  // The file's own list, where a hidden sheet can come before the first one that a person sees.
+  const book = await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml').async('string');
+  const first = !/\bstate\s*=\s*["'](very)?hidden["']/i.test(book.match(/<(?:\w+:)?sheet\b[^>]*/)[0]);
   return sheets.map((tab, i) => ({ tab, only: sheets.length === 1, first: i === 0 && first }));
 }
 
