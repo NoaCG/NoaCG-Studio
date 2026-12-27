@@ -33,7 +33,7 @@ function AfterAMoment({ graphic, cue, ...props }: Props) {
           views.set(graphic, next);
           views.delete(cue);
         } else if (!known.current) views.set(cue, next);
-        if (!known.current && (view === undefined || next === 'nothing')) setView(still ? view ?? null : next);
+        if (!known.current && (view === undefined || view === 'nothing' || next === 'nothing')) setView(still ? view ?? null : next);
         known.current = true;
       }} />
     </Suspense>

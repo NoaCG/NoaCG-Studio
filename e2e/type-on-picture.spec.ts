@@ -535,9 +535,14 @@ test('a cue whose values are not drawn has no picture, also after one that has',
     if (time) await expect(place(page)).toBeHidden({ timeout: 300 }); // known from the start now
     await expect(picture).toBeHidden();
     await expect(place(page)).toBeHidden();
+    if (time) await page.locator('.pd-fields').getByLabel(/^F1 · /).fill('Guest');
     await cues.nth(0).click();
     await expect(on('Name')).toBeVisible();
   }
+  // Its values are drawn again, so the next time it has one.
+  await cues.nth(1).click();
+  await expect(on('Name')).toHaveValue('Ann');
+  await expect(on('Name')).toBeVisible();
 });
 
 test('a picture that does not answer goes, and the letters typed on it are in the draft', async ({ page }) => {
