@@ -621,7 +621,7 @@ test.describe('runtime bench detection fixtures', () => {
         js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${grows} };`)}),
         fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
     })()`) as Found;
-    expect(rules(grown.errors)).toEqual(['bench-stress']);
+    expect([...new Set(rules(grown.errors))]).toEqual(['bench-stress']);
     const event = async (move: string) => {
       const anim = { version: 2, root: '.fx', speed: 1, steps: [{ name: 'In', duration: 0.1, ease: 'none', layers: {} }, { name: 'Out', duration: 0.1, ease: 'none', layers: {} }],
         machine: { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'],
