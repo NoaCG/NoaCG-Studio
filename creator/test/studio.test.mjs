@@ -67,6 +67,14 @@ test('what a production that is there cannot take is named, then left out of the
   assert.deepEqual(left(), [], 'no copy stays');
 });
 
+test('sheets, devices and their cues stay out of a production that is there', async () => {
+  await writeRundown(project, { ...RUN, cues: [...RUN.cues, { label: 'Camera 1', device: 'obs' }], bindings: { Strap: { f0: 'sheet.Guests.values.name' } }, sheets: [{ name: 'Guests', link: 'https://sheet', shape: 'values' }], devices: [{ name: 'Lights' }] });
+  answers = [{ ok: false, reason: 'refused', error: 'no', plan: { onlyForNew: ['folders', 'pins', 'data', 'cues'] } }, { ok: true, plan: { production: { id: 'p1', isNew: false, name: 'News' }, graphics: both('add') } }];
+  const plan = await studio().plan({ ...what(), repeat: 'add' });
+  assert.deepEqual(plan.leftOut, ['folders', 'pins', 'data', 'cues']);
+  assert.deepEqual(asked.at(-1).rundown, { cues: RUN.cues });
+});
+
 test('graphics that are there already need a choice first', async () => {
   answers = [{ ...THERE, ok: false, reason: 'already-there', error: 'there' }];
   const one = studio();
@@ -239,6 +247,9 @@ test('a part of the graphics goes without the cues, folders and pins of the othe
   assert.deepEqual(besides(run, ['Strap']), { cues: [{ graphic: 'Clock', label: 'Clock' }, { label: 'Camera 1' }], folders: [], pins: [{ cue: 'Clock' }], data: { a: 1 }, bindings: {} });
   assert.deepEqual(besides(run, ['Clock']), { ...run, cues: [run.cues[0], run.cues[2]], pins: [{ folder: 'Guests' }] });
   assert.equal(besides(run), run);
+  const sheet = (name) => ({ name, link: 'https://sheet', shape: 'values' });
+  const both = { ...run, sheets: [sheet('Guests'), sheet('Times'), sheet('Shared'), sheet('Nobody')], bindings: { Strap: { f0: 'sheet.Guests.values.a', f1: 'sheet.Shared.values.a' }, Clock: { f0: 'sheet.Times.values.a', f1: 'sheet.Shared.values.b' } } };
+  assert.deepEqual(besides(both, ['Strap']).sheets.map(({ name }) => name), ['Times', 'Shared', 'Nobody'], 'one that nothing follows stays, so that it is told');
   assert.equal(besides(null, ['Clock']), null);
 });
 

@@ -21,7 +21,7 @@ const line = (text, props = {}) => make('p', props, text);
 const list = (names) => new Intl.ListFormat('en').format(names);
 const mb = (bytes) => Math.round(bytes / (1024 * 1024));
 const action = (text, onclick, first = true) => make('button', { type: 'button', class: first ? 'first' : '', onclick }, text);
-const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data' };
+const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data', cues: 'device cues' };
 const STATE = { update: 'gets this version', keep: 'already there', ask: 'already there', blocked: 'cannot be updated' };
 
 /** What the person reads before they press the button. */
