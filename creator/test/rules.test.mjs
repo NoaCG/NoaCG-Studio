@@ -438,11 +438,36 @@ test('settings of Git that can start a program are named, and those of an ordina
   assert.equal(broughtForGit(inner), null);
   fs.writeFileSync(path.join(part, 'commondir'), '../../common\n');
   assert.deepEqual(broughtForGit(inner).files.map((file) => path.basename(path.dirname(file))), ['common']);
+  // Git stops at a zero byte.
+  fs.writeFileSync(path.join(part, 'commondir'), '../../common\0more');
+  assert.deepEqual(broughtForGit(inner).files.map((file) => path.basename(path.dirname(file))), ['common']);
   // A name is taken as Git takes it. Windows has no names that end with a space.
   if (process.platform !== 'win32') {
     fs.renameSync(path.join(top, 'common'), path.join(top, 'common '));
     fs.writeFileSync(path.join(part, 'commondir'), '../../common \n');
     assert.deepEqual(broughtForGit(inner).files.map((file) => path.basename(path.dirname(file))), ['common ']);
+  }
+  fs.rmSync(part, { recursive: true });
+  assert.equal(broughtForGit(inner), null);
+  // Inside of ".git", where a link or a pointer can lead.
+  const hidden = path.join(inner, '.git', 'strap');
+  git(inner, 'init', '-q', '--bare', hidden);
+  git(hidden, 'config', 'core.pager', 'x');
+  assert.deepEqual(broughtForGit(inner).files, [path.join(hidden, 'config')]);
+  fs.rmSync(path.join(inner, '.git'), { recursive: true });
+  // A branch with a name like that is none.
+  const remote = path.join(inner, '.git', 'refs', 'remotes', 'origin');
+  fs.mkdirSync(path.join(remote, 'hooks'), { recursive: true });
+  for (const name of ['HEAD', 'config', 'hooks/x']) fs.writeFileSync(path.join(remote, name), `${'a1'.repeat(20)}\n`);
+  assert.equal(broughtForGit(inner), null);
+  fs.rmSync(path.join(inner, '.git'), { recursive: true });
+  // A folder whose name is not in UTF-8, as old archives have them.
+  if (process.platform === 'linux') {
+    const old = Buffer.from(`${inner}/v\xe4ri`, 'latin1');
+    fs.mkdirSync(Buffer.concat([old, Buffer.from('/.git/objects')]), { recursive: true });
+    fs.writeFileSync(Buffer.concat([old, Buffer.from('/.git/config')]), '[core]\n\tpager = x\n');
+    assert.equal(broughtForGit(inner).files.length, 1);
+    fs.rmSync(old, { recursive: true });
   }
 });
 

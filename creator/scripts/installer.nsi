@@ -87,6 +87,8 @@ Section Uninstall
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Your projects stay in Documents. Delete Creator's chats and undo steps too?" /SD IDNO IDNO keep
     RMDir /r "$APPDATA\NoaCG Creator"
   keep:
+  ; Without the program nobody needs its sign-in to NoaCG Studio.
+  RMDir /r "$APPDATA\NoaCG Creator\sign-in"
   Delete "$SMPROGRAMS\${NAME}.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${KEY}"

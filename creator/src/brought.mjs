@@ -55,49 +55,62 @@ export function brought(project) {
  *  and some of them run with a mere look, such as "git status". */
 const HARMLESS = /^\s*($|[#;]|\[(core|user|extensions|remote "[^"]*"|branch "[^"]*"|submodule "[^"]*")\]\s*$|(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|longpaths|name|email|url|pushurl|fetch|tagopt|prune|remote|merge|rebase|active|gk-[\w-]+|vscode-[\w-]+)\s*=)/i;
 
-const isDir = (at) => fs.statSync(at, { throwIfNoEntry: false })?.isDirectory() ?? false;
-const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+// Git takes a path as the bytes that it has, whatever language they are in, and follows it step by step. So
+// here a path is a text with one letter for each byte, and it is never made shorter.
+const bytes = (at) => Buffer.from(at, 'latin1');
+const inBytes = (at) => Buffer.from(at, 'utf8').toString('latin1');
+const inWords = (at) => bytes(at).toString('utf8');
+const isDir = (at) => fs.statSync(bytes(at), { throwIfNoEntry: false })?.isDirectory() ?? false;
+const read = (file) => { try { return fs.readFileSync(bytes(file), 'latin1'); } catch { return null; } };
+const entriesOf = (dir) => { try { return fs.readdirSync(bytes(dir), { withFileTypes: true, encoding: 'latin1' }); } catch { return []; } };
+/** Where a file of Git leads. It ends at a zero byte, or before the new lines at its end. */
+const leads = (from, file, before = /^/) => {
+  const to = read(file)?.split('\0')[0].replace(/[\r\n]+$/, '').replace(before, '');
+  return to ? [path.isAbsolute(to) ? to : `${from}/${to}`] : [];
+};
 
 /** Every folder that can hold the settings of a repository at this place. Git tries them one after the
  *  other, by rules of its own, so none is left out here: one too many costs a needless question at most. */
 function repository(place) {
-  const line = (file) => read(file)?.replace(/[\r\n]+$/, '');
-  const at = path.join(place, '.git');
-  const found = [at];
-  // A file in its place says where it is.
-  const elsewhere = isDir(at) ? null : line(at)?.replace(/^gitdir: /, '');
-  if (elsewhere) found.push(path.resolve(place, elsewhere));
-  // One without a work tree is the folder itself.
-  if (fs.lstatSync(path.join(place, 'HEAD'), { throwIfNoEntry: false })) found.push(place);
-  // A second work tree shares the settings of the first.
-  return found.flatMap((own) => { const shared = line(path.join(own, 'commondir')); return shared ? [own, path.resolve(own, shared)] : [own]; });
+  const at = `${place}/.git`;
+  return [at, place, ...isDir(at) ? [] : leads(place, at, /^gitdir: /)]
+    // A second work tree shares the settings of the first.
+    .flatMap((own) => [own, ...leads(own, `${own}/commondir`)])
+    // Git takes no folder without these two. The first can be a link to nothing.
+    .filter((own) => entriesOf(own).some(({ name }) => /^(HEAD|objects)$/i.test(name)));
 }
+
+/** A branch can be called "config" or "hooks/x" too. Its file holds the number of a commit and nothing else. */
+const BRANCH = /^[0-9a-f]{40,64}\n?$/;
 
 /** The settings and hooks of Git that can start programs here, in every folder of the project too.
  *  @returns {{ files: string[], mark: string } | null} like `brought` */
 export function broughtForGit(project) {
   const files = [];
   const mark = createHash('sha256');
-  const add = (file, text) => { if (files.includes(file)) return; files.push(file); mark.update(`${file}\0`).update(text).update('\0'); };
+  const add = (at, text) => {
+    const file = path.resolve(inWords(at));
+    if (BRANCH.test(text)) return;
+    // Found in two ways it is named once.
+    if (!files.includes(file)) files.push(file);
+    mark.update(`${at}\0`).update(text, 'latin1').update('\0');
+  };
   const look = (place) => {
     for (const dir of repository(place)) {
       for (const name of ['config', 'config.worktree']) {
-        const text = read(path.join(dir, name));
-        if (text?.split('\n').some((line) => !HARMLESS.test(line))) add(path.join(dir, name), text);
+        const text = read(`${dir}/${name}`)?.replace(/^\xef\xbb\xbf/, '');
+        if (text?.split('\n').some((line) => !HARMLESS.test(line))) add(`${dir}/${name}`, text);
       }
-      let hooks = [];
-      try { hooks = fs.readdirSync(path.join(dir, 'hooks')); } catch { /* it has none */ }
       // Git brings examples, which never run.
-      for (const name of hooks) if (!name.endsWith('.sample')) add(path.join(dir, 'hooks', name), read(path.join(dir, 'hooks', name)) ?? '');
+      for (const { name } of entriesOf(`${dir}/hooks`)) if (!name.endsWith('.sample')) add(`${dir}/hooks/${name}`, read(`${dir}/hooks/${name}`) ?? '');
     }
   };
-  const all = upwards(project);
+  const all = upwards(project).map(inBytes);
   for (const at of all) look(at);
+  // Also what lies inside ".git": a link or a pointer can lead there. A link itself leads out of the project,
+  // or to a folder that is looked at anyway.
   const walk = (dir) => {
-    let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    // A link leads out of the project, or to a folder that is looked at anyway.
-    for (const entry of entries) if (entry.isDirectory() && entry.name !== '.git') { look(path.join(dir, entry.name)); walk(path.join(dir, entry.name)); }
+    for (const entry of entriesOf(dir)) if (entry.isDirectory()) { look(`${dir}/${entry.name}`); walk(`${dir}/${entry.name}`); }
   };
   walk(all[0]);
   return files.length ? { files, mark: mark.digest('hex') } : null;

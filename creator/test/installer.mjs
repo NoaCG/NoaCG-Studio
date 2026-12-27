@@ -55,6 +55,8 @@ assert.equal(run(setup, '/S'), 0);
 assert.ok(fs.existsSync(program) && !fs.existsSync(path.join(folder, 'resources', 'left over.txt')));
 
 step('Remove it');
+const signIn = path.join(APPDATA, 'NoaCG Creator', 'sign-in');
+fs.mkdirSync(signIn, { recursive: true });
 // It copies itself away and ends at once, so the end is waited for.
 run(path.join(folder, 'Uninstall.exe'), '/S');
 for (let waited = 0; fs.existsSync(folder) && waited < 90; waited += 1) await later(1000);
@@ -62,4 +64,5 @@ assert.ok(!fs.existsSync(folder) && !fs.existsSync(link));
 assert.notEqual(spawnSync('reg', ['query', KEY]).status, 0);
 assert.deepEqual(fs.readdirSync(projects), made, 'the projects stay');
 assert.ok(fs.existsSync(path.join(APPDATA, 'NoaCG Creator')), 'the chats stay without a yes');
+assert.ok(!fs.existsSync(signIn), 'the sign-in goes');
 step('All of it went through.');
