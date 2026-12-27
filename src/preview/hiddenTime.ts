@@ -37,7 +37,9 @@ export const HIDDEN_TIME_JS = `
   var stoodTick = 0;
   var stoodFor = 0; /* performance.now() then: it never goes back. */
   var moving = false;
-  /* While late commands run: the animations that are level already, which keep their place. */
+  /* While late commands run: the animations that are level already, which keep their place, each
+     with how it stands ({ kid, as }). One that something resumed, restarted or turned round is no
+     longer level: it goes on from there. */
   var level = null;
   /* When a sound asked for now was due, where that is not the graphic's own time (a countdown). */
   var soundDue = 0;
@@ -75,7 +77,7 @@ export const HIDDEN_TIME_JS = `
     var kids = parent.getChildren(false, true, true);
     for (var i = 0; i < kids.length; i++) {
       var kid = kids[i];
-      if (level && level.indexOf(kid) >= 0) continue;
+      if (level && level.some(function (l) { return l.kid === kid; })) continue;
       var speed = kid.timeScale();
       if (kid.paused() || !speed) continue;
       var due = kid.startTime() - now;
@@ -150,12 +152,17 @@ export const HIDDEN_TIME_JS = `
         var step = Math.min(rest, Math.max(1, Math.min(grain, edge)));
         stoodAt += step;
         g.globalTimeline.startTime(g.globalTimeline.startTime() - step / 1000);
-        if (level) level.forEach(function (kid) { if (kid.parent) kid.startTime(kid.startTime() + step / 1000); });
+        stillLevel();
+        if (level) level.forEach(function (l) { l.kid.startTime(l.kid.startTime() + step / 1000); l.as = standsAs(l.kid); });
         /* A callback that throws costs its own animation, as it does on a frame, never the rest. */
         try { g.updateRoot(g.ticker.time); } catch (e) { console.error(e); }
       }
-      /* A countdown reads the wall clock on a timer, which a hidden page runs rarely: it is drawn
-         again here, so the first frame has the right time (templates/shared/clock.ts). */
+      stillLevel();
+      /* A clock reads the wall clock on a timer, which a hidden page runs rarely, and a late command
+         drew it at its own time: it is drawn again here, so the first frame has the right time
+         (templates/shared/clock.ts and matchClock.ts, templates/scoreboards/debateFloor.ts). */
+      if (window.matchClockTimer && typeof window.matchClockAt === 'number' && typeof window.tickMatchClock === 'function') { try { window.tickMatchClock(); } catch (e) { console.error(e); } }
+      if (window.debateActive && window.debateTimer && typeof window.debateTick === 'function') { try { window.debateTick(); } catch (e) { console.error(e); } }
       if (!window.clockTimer || typeof window.tickClock !== 'function') return;
       soundDue = window.clockDeadline > 0 ? Math.min(stoodAt, window.clockDeadline) : 0;
       try { window.tickClock(); } catch (e) { console.error(e); }
@@ -183,8 +190,10 @@ export const HIDDEN_TIME_JS = `
     var g = animations();
     var now = stoodAt;
     items = items.slice();
+    var taken = false;
     if (items.length && items[0].at < now) {
-      level = g ? g.globalTimeline.getChildren(false, true, true) : [];
+      level = [];
+      keepLevel(g);
       stoodAt = items[0].at;
     }
     try {
@@ -192,10 +201,11 @@ export const HIDDEN_TIME_JS = `
         var item = items.shift();
         if (level && item.at >= now) { bringUp(now); level = null; }
         bringUp(item.at);
-        var before = (level || []).map(standsAs);
         inItsTime(function () { run(item); });
-        /* What the command resumed, restarted or turned round is its own from here. */
-        if (level) level = level.filter(function (kid, i) { return standsAs(kid) === before[i]; });
+        taken = taken || item.cmd.cmd === 'play';
+        /* New values on a graphic that was up already: motion that never ends and is built again for
+           them (a crawl) goes on from where it was. A number that rolls to its value has ended. */
+        if (item.cmd.cmd === 'update' && !taken) keepLevel(g, true);
       }
       bringUp(now);
     } finally {
@@ -203,6 +213,17 @@ export const HIDDEN_TIME_JS = `
       if (shown) comeBack();
     }
     return items;
+  }
+  function keepLevel(g, endless) {
+    if (!level || !g) return;
+    stillLevel();
+    g.globalTimeline.getChildren(false, true, true).forEach(function (kid) {
+      if (endless && kid.totalDuration() < 1e9) return;
+      if (!level.some(function (l) { return l.kid === kid; })) level.push({ kid: kid, as: standsAs(kid) });
+    });
+  }
+  function stillLevel() {
+    if (level) level = level.filter(function (l) { return l.kid.parent && standsAs(l.kid) === l.as; });
   }
   function standsAs(kid) { return [kid.startTime(), kid.timeScale(), kid.paused()].join(); }
   function leave() {

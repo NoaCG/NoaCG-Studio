@@ -407,6 +407,28 @@ window.addEventListener('unhandledrejection', function (ev) {
      in one task, so nothing between them is drawn. Only the fonts are waited for in real time, and
      before any of it. */
   var together = false;
+  /* The faces the last style among them names are loaded first, beside the ones in use, or the first
+     picture would be in the fallback face. applyStyle then takes that sheet over. Not where they end
+     in an Out: nothing is drawn, and what is off air must not wait. */
+  var ahead = null;
+  function lookAhead(items) {
+    var faces = '';
+    var out = false;
+    for (var i = 0; i < items.length; i++) {
+      var cmd = items[i].cmd;
+      if (cmd.cmd === 'style') faces = cmd.faces || '';
+      else if (cmd.cmd === 'play' || cmd.cmd === 'stop') out = cmd.cmd === 'stop';
+    }
+    var sheet = document.getElementById('noacg-appearance-faces');
+    if (ahead) { ahead.remove(); ahead = null; }
+    if (out || !faces || (sheet && sheet.textContent === faces) || !document.fonts) return;
+    var had = [];
+    document.fonts.forEach(function (face) { had.push(face); });
+    ahead = document.createElement('style');
+    ahead.textContent = faces;
+    (document.head || document.documentElement).appendChild(ahead);
+    document.fonts.forEach(function (face) { if (had.indexOf(face) < 0) face.load().then(null, function () {}); });
+  }
   function lateRows(msg) {
     function go() {
       together = true;
@@ -414,6 +436,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       try { rest = runLate(msg.items, function (item) { run(item.cmd); }, function () { return waiting; }); } finally { together = false; }
       if (rest.length) backlog.unshift({ cmd: 'late', items: rest });
     }
+    lookAhead(msg.items);
     if (!document.fonts || document.fonts.status !== 'loading') return go();
     waiting = true;
     var done = false;
@@ -801,6 +824,12 @@ window.addEventListener('unhandledrejection', function (ev) {
     }
     var sheet = document.getElementById('noacg-appearance-faces');
     if (msg.faces) {
+      if (ahead && ahead.textContent === msg.faces) {
+        if (sheet) sheet.remove();
+        sheet = ahead;
+        sheet.id = 'noacg-appearance-faces';
+        ahead = null;
+      }
       if (!sheet) {
         sheet = document.createElement('style');
         sheet.id = 'noacg-appearance-faces';

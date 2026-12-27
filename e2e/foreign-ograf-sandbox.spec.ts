@@ -552,6 +552,19 @@ test.describe('a foreign OGraf package on the output stage', () => {
       at: 0,
     });
   });
+  for (const live of [false, true]) test(`a late Take that waited for a package to mount is not animated${live ? ', and a live step behind it is' : ''}`, async ({ page }) => {
+    await openStage(page, '', 'output');
+    const walk = page.frameLocator('iframe[title="walk"]').locator('.walk');
+    await page.evaluate((live) => {
+      const w = window as unknown as { __release(): void; __stage: { lateRows(run: (sentAt: (at: number | null) => void) => void): void; apply(g: string, m: unknown): void } };
+      w.__stage.lateRows((sentAt) => { sentAt(Date.now() - 60_000); w.__stage.apply('walk', { t: 'play' }); });
+      if (live) w.__stage.apply('walk', { t: 'step', step: { goto: 1 } });
+      w.__release();
+    }, live);
+    await expect(walk).toHaveAttribute('data-step', live ? '1' : '0');
+    await expect(walk).toHaveAttribute('data-skip', String(!live));
+  });
+
   test('a published package mounts from its served base beside a NoaCG graphic, off air when the stage is, and says what it did', async ({ page }) => {
     await openStage(page, '', 'output');
     const outcome = (key: string) => page.evaluate((k) => (window as unknown as { __stage: { ografOutcomes: Map<string, unknown> } }).__stage.ografOutcomes.get(k) ?? null, key);

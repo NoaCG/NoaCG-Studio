@@ -11,7 +11,8 @@
  *
  * WHEN A ROW WAS SENT, on this computer's clock: the server's time of it, corrected by the smallest
  * delay the last live rows showed, and never before the log was last known to be read to its end.
- * With no live row seen yet there is nothing to correct with, and only that bound holds. If every
+ * A read row from the future corrects a clock that is behind. With no live row seen yet, one that is
+ * ahead has nothing to correct it, and only that bound holds. If every
  * live row seen was itself held up (a computer that slept), an old row looks newer until the next.
  */
 export interface Lateness {
@@ -22,6 +23,8 @@ export interface Lateness {
   level: () => void;
   /** A row the live channel delivered: it shows how far the clocks are apart. */
   live: (createdAt: string | undefined) => void;
+  /** A row a read brought: one from the future shows that this computer's clock is behind. */
+  read: (createdAt: string | undefined) => void;
   /** When a row read from the log was sent, or null when it is not late. */
   sentAt: (createdAt: string | undefined) => number | null;
 }
@@ -37,6 +40,10 @@ export function createLateness(shown: boolean, now: () => number = Date.now): La
   let levelAt = readFrom;
   const delays: number[] = [];
   const time = (createdAt: string | undefined) => (createdAt === undefined ? NaN : Date.parse(createdAt));
+  const sample = (delay: number) => {
+    delays.push(delay);
+    if (delays.length > DELAYS) delays.shift();
+  };
   return {
     visible: (on) => {
       if (on && hidden) returnedAt = now();
@@ -52,8 +59,11 @@ export function createLateness(shown: boolean, now: () => number = Date.now): La
     live: (createdAt) => {
       const delay = now() - time(createdAt);
       if (!Number.isFinite(delay)) return;
-      delays.push(delay);
-      if (delays.length > DELAYS) delays.shift();
+      sample(delay);
+    },
+    read: (createdAt) => {
+      const delay = now() - time(createdAt);
+      if (delay < Math.min(0, ...delays)) sample(delay);
     },
     sentAt: (createdAt) => {
       if (!hidden && returnedAt === null) return null;

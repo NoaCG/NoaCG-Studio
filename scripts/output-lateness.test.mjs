@@ -109,3 +109,15 @@ test('a row with no time, or one that cannot be read, is not late', () => {
   assert.equal(r.late.sentAt(undefined), null);
   assert.equal(r.late.sentAt('never'), null);
 });
+
+test('a clock that is behind shows in the rows a read brings, before any live one', () => {
+  const r = rig(-5_000);
+  r.late.visible(false);
+  r.pass(60_000);
+  r.late.visible(true);
+  r.pass(1_000);
+  r.late.read(r.sent(50_000));
+  assert.equal(r.late.sentAt(r.sent(3_000)), null, 'nothing shows it yet');
+  r.late.read(r.sent(100));
+  assert.equal(r.late.sentAt(r.sent(3_000)), r.now() - 2_900);
+});

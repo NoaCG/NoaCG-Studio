@@ -39,6 +39,8 @@ import { br01 } from '/src/templates/competition/results/br01.ts';
 import { tt01 } from '/src/templates/competition/results/tt01.ts';
 import { ss21 } from '/src/templates/startingSoon/ss21.ts';
 import { tk01 } from '/src/templates/tickers/tk01.ts';
+import { sb05 } from '/src/templates/scoreboards/sb05.ts';
+import { dc01 } from '/src/templates/scoreboards/dc01.ts';
 
 // A hand-written graphic with no state machine: an entrance in two parts with a pause between them and,
 // in the same timeline and beside it, motion that never ends, by GSAP and by CSS. A third part waits
@@ -109,7 +111,7 @@ const idle = { create: () => { const t = chain.create(); return { ...t, js: t.js
 // As main.ts does: the page's code runs, so output.html need not open the page again.
 window.__outputStarted?.();
 const q = new URLSearchParams(location.search);
-const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, drift, steps, chain, idle };
+const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, sb05, dc01, drift, steps, chain, idle };
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.
 const keys = q.get('designs') ? q.get('designs').split(',') : Array.from({ length: Number(q.get('n') || 1) }, () => 'lt01');
 const graphics = [];
@@ -1366,6 +1368,96 @@ test.describe('the /output shell, hidden and shown again', () => {
     await read(page, [['chain', 30_000, { t: 'stop' }]]);
     await motionOf(page, 'chain');
     expect(await parts(doc)).toEqual({ card: 0, goal: 0, after: 0 });
+  });
+
+  test('late: a match clock and a debate clock that run show the time it is now', async ({ page }) => {
+    const out = await open(page, 'sb05,dc01');
+    await out.doc('sb05').evaluate(() => {
+      const w = window as unknown as { update(d: string): void; startMatchClock(): void; paintMatchClock(): void; matchClockAt: number; matchClockEl(): HTMLElement };
+      w.update(JSON.stringify({ [w.matchClockEl().id]: '10:00' }));
+      w.startMatchClock();
+      w.matchClockAt -= 300_000;
+      w.paintMatchClock();
+    });
+    const clock = () => out.doc('sb05').evaluate(() => (window as unknown as { matchClockEl(): HTMLElement }).matchClockEl().textContent);
+    const field = await out.doc('sb05').evaluate(() => (window as unknown as { matchClockEl(): HTMLElement }).matchClockEl().id);
+    expect(await clock()).toMatch(/^15:0\d$/);
+    // The rest of the data resent a minute ago, the clock's own stale text with it.
+    await read(page, [['sb05', 60_000, { t: 'update', data: { [field]: '10:00' } }]]);
+    await motionOf(page, 'sb05');
+    expect(await clock()).toMatch(/^15:0\d$/);
+
+    type Debate = { debateActive: string; debateTimer: number; debateDeadline: number; debateTick(): void; debatePaint(s: string, n: number): void; debateClockEl(s: string): HTMLElement; update(d: string): void };
+    const doc = out.doc('dc01');
+    await doc.evaluate(() => {
+      const w = window as unknown as Debate;
+      w.debateActive = 'a';
+      w.debateDeadline = Date.now() + 200_000;
+      w.debateTimer = 1e9;
+      w.debateTick();
+      // What a late command that draws the clock does: it draws it at its own time.
+      const update = w.update;
+      w.update = (d) => { update(d); w.debateTick(); };
+    });
+    await read(page, [['dc01', 60_000, { t: 'update', data: {} }]]);
+    await motionOf(page, 'dc01');
+    expect(await doc.evaluate(() => (window as unknown as Debate).debateClockEl('a').textContent)).toMatch(/^03:(20|1\d)$/);
+  });
+
+  test('late: a crawl that new values build again goes on from where it was, and a number they roll has ended', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      const w = window as unknown as W & { update(): void; gsap: { killTweensOf(s: string): void; to(s: string, v: object): void } };
+      w.update = () => {
+        w.gsap.killTweensOf('#spin');
+        w.gsap.to('#spin', { x: '+=1000', duration: 100, ease: 'none', repeat: -1 });
+        w.gsap.to('#card', { opacity: 1, duration: 1 });
+      };
+    });
+    await read(page, [['chain', 60_000, { t: 'update', data: { a: '1' } }]]);
+    await motionOf(page, 'chain');
+    expect((await parts(doc)).card).toBe(1);
+    expect(await doc.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('spin')!).transform).m41), 'at most 100 from its loop, and a moment on').toBeLessThan(130);
+  });
+
+  test('late: a parked exit that a callback lets go, seconds after a late command, ends at its own time', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      const w = window as unknown as W & { next(): void; gsap: { fromTo(s: string, a: object, b: object): { play(): void }; set(s: string, v: object): void; delayedCall(n: number, f: () => void): void } };
+      const leave = w.gsap.fromTo('#card', { opacity: 1 }, { opacity: 0, duration: 1, paused: true, immediateRender: false });
+      w.gsap.set('#card', { opacity: 1 });
+      w.next = () => { w.gsap.delayedCall(5, () => leave.play()); };
+    });
+    await read(page, [['chain', 30_000, { t: 'next' }]]);
+    await motionOf(page, 'chain');
+    expect((await parts(doc)).card).toBe(0);
+  });
+
+  test('late: a Take with a font of its own is in that font in its first picture', async ({ page }) => {
+    const out = await open(page, 'lt01');
+    const doc = out.doc('lt01');
+    const data = await page.evaluate(async () => {
+      const bytes = new Uint8Array(await (await fetch('/fonts/anton.woff2')).arrayBuffer());
+      let bin = '';
+      for (const b of bytes) bin += String.fromCharCode(b);
+      return btoa(bin);
+    });
+    await doc.evaluate((data) => {
+      const faces = `@font-face{font-family:"Late Face";src:url(data:font/woff2;base64,${data}) format("woff2")}`;
+      const w = window as unknown as W & { play(): void; ready: boolean | null };
+      const play = w.play;
+      w.ready = null;
+      w.play = () => { play(); w.ready = [...document.fonts].some((f) => /Late Face/.test(f.family) && f.status === 'loaded'); };
+      const at = Date.now() - 60_000;
+      window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { type: 'spx-preview-cmd', cmd: 'late', items: [{ at, cmd: { cmd: 'style', vars: null, faces } }, { at, cmd: { cmd: 'play' } }] } }));
+    }, data);
+    await expect.poll(() => doc.evaluate(() => (window as unknown as { ready: boolean | null }).ready)).not.toBeNull();
+    expect(await doc.evaluate(() => ({
+      ready: (window as unknown as { ready: boolean }).ready,
+      sheets: [...document.querySelectorAll('style')].filter((s) => /Late Face/.test(s.textContent ?? '')).map((s) => s.id),
+    }))).toEqual({ ready: true, sheets: ['noacg-appearance-faces'] });
   });
 
   test('late rows and a live one keep their order, and the live Take plays its entrance', async ({ page }) => {

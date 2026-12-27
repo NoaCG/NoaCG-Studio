@@ -2347,6 +2347,7 @@ async function boot(): Promise<void> {
           else apply(row, replayed ? 'tail' : 'log', !quiet?.has(row.seq));
         };
         if (replayed) {
+          for (const row of rows) lateness.read(row.created_at);
           stage.lateRows((sentAt) => {
             for (const row of rows) {
               sentAt((lateFrom = lateness.sentAt(row.created_at)));

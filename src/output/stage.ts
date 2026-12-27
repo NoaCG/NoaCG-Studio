@@ -861,7 +861,13 @@ export function createOutputStage(
           }
           const layerNow = foreign.get(key)!;
           for (const msg of held) {
-            send(key, layerNow, msg);
+            const handingOver = lateAt;
+            lateAt = lateOf.get(msg) ?? null;
+            try {
+              send(key, layerNow, msg);
+            } finally {
+              lateAt = handingOver;
+            }
             const at = atOf.get(msg);
             if (at !== undefined) settleAt(at, 'posted');
           }
@@ -1085,6 +1091,7 @@ export function createOutputStage(
         if (!waiting || !ografCallFor(m)) return 'skipped';
         if (waiting.length >= WAITING_KEPT) return { failed: 'limit' };
         if (currentAt !== undefined) atOf.set(m, currentAt);
+        if (lateAt !== null) lateOf.set(m, lateAt);
         waiting.push(m);
         return 'queued';
       };
