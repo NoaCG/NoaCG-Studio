@@ -544,6 +544,19 @@ test('a rundown of which only the name is known stays known when others follow',
   assert.match((await one.plan(THERE(news), {}, true)).error, /holds the wide graphics/);
 });
 
+test('the project’s own upright rundown is not refused for the old name of its wide one', async () => {
+  const studio = model();
+  const news = studio.make('News');
+  const one = creator(studio, { production: 'News', page: 'https://studio/x' });
+  await one.add(NEW('Phones'), {}, true);
+  const phones = studio.productions.find(({ name }) => name === 'Phones');
+  [news.name, phones.name] = ['Old', 'News'];
+  one.write('phone', 'two');
+  await one.actions.rundowns(true);
+  assert.equal((await one.add(THERE(phones), { repeat: 'update' }, true)).ok, true);
+  assert.deepEqual(texts(phones), ['Phone two']);
+});
+
 test('hidden characters in a name from Studio are seen in the plan too', async () => {
   const studio = model();
   const one = creator(studio);

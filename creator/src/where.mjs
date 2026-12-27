@@ -44,9 +44,13 @@ export function wentTo(project, upright, went, graphics, at) {
 }
 
 /** The rundown that has the other shape of this project and is this one, if any: the wide and the upright
- *  graphics never share one. A name counts only where no id is known.
+ *  graphics never share one. Its id says it, and a name counts only where the project does not know the id.
  *  @param {{ id?: string, name?: string }} one */
-export const otherShape = (project, upright, { id, name }) => rundownsOf(project).find((other) => other.upright !== upright && (other.id && id ? other.id === id : !other.id && name !== undefined && sameName(other.name, name))) ?? null;
+export function otherShape(project, upright, { id, name }) {
+  const all = rundownsOf(project);
+  const known = all.filter((other) => id && other.id === id);
+  return (known.length ? known : all.filter((other) => !other.id && name !== undefined && sameName(other.name, name))).find((other) => other.upright !== upright) ?? null;
+}
 
 /** What the person's own graphics have of these already.
  *  @param {string | null} account whose graphics these are; null when Studio did not say, and then nothing counts
