@@ -650,6 +650,10 @@ test.describe('runtime bench detection fixtures', () => {
     const alpha = line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>');
     const res = await judged(page, { body: alpha + line('b', 'left:380px;top:300px', 'Second line of text'), next: visit, fields: name });
     expect(rules(res.errors)).toEqual(['bench-stress']);
+    // A margin moves it as well as a transform does.
+    const pushed = "gsap.timeline().to('#a', { marginTop: 200, duration: 0.2 }).to('#a', { marginTop: 0, duration: 0.2 }, 4.2);";
+    const margin = await judged(page, { body: alpha + line('b', 'left:380px;top:300px', 'Second line of text'), next: pushed, fields: name });
+    expect(rules(margin.errors), 'by its margin').toEqual(['bench-stress']);
     // The visitor is on its way home while another line is still too near the edge of the picture:
     // what is said of that line says nothing about the visitor.
     const homeward = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 3, ease: 'none' }, 3);";

@@ -1839,17 +1839,21 @@ export async function benchTemplateRuntime(
     };
     /** The same for what covers a text, which can also fade. */
     const uncoveredBy = (el: Element) => `${movedBy(el)} ${effectiveOpacity(el, win)}`;
-    /** For each fault found on the way, whether everything still stands as it did in each frame that
-     *  showed the fault: the same words, moved by nothing since, under the same covers. */
-    const stoodAs = new Map<string, Array<() => boolean>>();
-    const standing = (frame: Element[]) => {
+    /** How large the letters of a text are drawn, and in how many lines: what fitting it changes.
+     *  Moving it, by a margin for example, does not. */
+    const sizeOf = (el: Element) => `${win.getComputedStyle(el).fontSize} ${placeOf(el, win).boxes.map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`)}`;
+    /** For each fault found on the way, whether a text was fitted since each frame that showed the
+     *  fault: the same words, one of them in another size, moved by nothing, under the same covers. */
+    const fittedSince = new Map<string, Array<() => boolean>>();
+    const fitting = (frame: Element[]) => {
       const covers = new Set<Element>();
       measureOcclusion(win, frame, exempt, covers);
       const words = wordsOnScreen(collectLeaves(win));
       const places = frame.map((el) => [el, movedBy(el)] as const);
+      const sizes = frame.map((el) => [el, sizeOf(el)] as const);
       const over = [...covers].map((el) => [el, uncoveredBy(el)] as const);
       return () => wordsOnScreen(collectLeaves(win)) === words
-        && places.every(([el, by]) => movedBy(el) === by) && over.every(([el, by]) => uncoveredBy(el) === by);
+        && sizes.some(([el, size]) => sizeOf(el) !== size) && places.every(([el, by]) => movedBy(el) === by) && over.every(([el, by]) => uncoveredBy(el) === by);
     };
     let stressedOnTheWay: FrameIssues[] = [];
     for (let i = 0; i < presses; i++) {
@@ -1858,18 +1862,18 @@ export async function benchTemplateRuntime(
         const { found } = judge(doubled, frame);
         const faults = messages(found);
         if (faults.length) {
-          const same = standing(frame);
-          for (const one of new Set(faults.map(subject))) stoodAs.set(one, [...(stoodAs.get(one) ?? []), same]);
+          const fitted = fitting(frame);
+          for (const one of new Set(faults.map(subject))) fittedSince.set(one, [...(fittedSince.get(one) ?? []), fitted]);
         }
         return found;
       });
     }
     await wait(80);
     const stressed = await judgeSettled(doubled);
-    // A fault that is gone while everything stands as it did: the graphic fitted that text on the way.
+    // A fault that is gone because the graphic fitted that text on the way.
     // A banner that slid in and out again has the same words too, but something moved them, or what
     // covered them.
-    stressedOnTheWay = stressedOnTheWay.filter((f) => !messages([f]).every((m) => stoodAs.get(subject(m))?.every((same) => same())));
+    stressedOnTheWay = stressedOnTheWay.filter((f) => !messages([f]).every((m) => fittedSince.get(subject(m))?.every((fitted) => fitted())));
     recordRest(stressed.found, stressedOnTheWay, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the
