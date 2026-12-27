@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { keepSignInIn } from '../src/agents.mjs';
-import { besides, answerOf, ADDED, CHANGED, moved, readRundown, renamed, replaced, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
+import { besides, answerOf, ADDED, CHANGED, moved, readRundown, renamed, replaced, RUNDOWN, rewritten, Studio, withTyped, writeRundown } from '../src/studio.mjs';
 
 let root; let project; let asked; let answers;
 const page = (...fields) => `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: 'x', DataFields: fields.map((field) => ({ field, ftype: 'textfield', title: field })) })};</script>`;
@@ -315,4 +315,18 @@ test('nothing of the account or its key comes back from a sign-in', async () => 
   const pages = [];
   assert.deepEqual(await one.signIn((page) => pages.push(page)), { signedIn: true });
   assert.deepEqual(pages, ['https://studio/app?agent=1']);
+});
+
+test('what was typed below a picture goes into the only cue of that graphic', () => {
+  const titles = ['Strap', 'Table'];
+  const typed = { Table: { f1: '95' } };
+  assert.equal(withTyped(null, titles), null);
+  assert.deepEqual(withTyped(null, titles, typed), { cues: [{ graphic: 'Strap', label: 'Strap' }, { graphic: 'Table', label: 'Table', values: { f1: '95' } }] });
+  const one = { graphic: 'Table', label: 'Final', values: { f1: '92', f2: '87' } };
+  assert.deepEqual(withTyped({ cues: [one], pins: [] }, ['Table'], typed), { cues: [{ ...one, values: { f1: '95', f2: '87' } }], pins: [] });
+  assert.deepEqual(withTyped({ cues: [one, { ...one, label: 'Later' }] }, ['Table'], typed).cues, [one, { ...one, label: 'Later' }]);
+  // A text that was changed on the picture is in the files, and the cue that said the old one says the new one.
+  const [old, now] = [{ f1: '92', f2: '80' }, { f1: '95', f2: '81' }];
+  assert.deepEqual(rewritten({ cues: [one] }, 'Table', old, now).cues, [{ ...one, values: { f1: '95', f2: '87' } }]);
+  assert.deepEqual(rewritten({ cues: [one, one] }, 'Table', old, now).cues, [one, one]);
 });

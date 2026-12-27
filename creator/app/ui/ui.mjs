@@ -548,8 +548,9 @@ function tell(name, message) {
 
 // The graphic's side of this is in the preview (cli/src/preview/frame.ts).
 window.addEventListener('message', ({ source, origin, data }) => {
-  const panel = [...panels.values()].find((one) => one.element.contentWindow === source);
+  const [whose, panel] = [...panels].find(([, one]) => one.element.contentWindow === source) ?? [];
   if (panel) {
+    if (origin === panel.origin && data?.creatorValues) void act('values', whose, data.creatorValues);
     if (origin === panel.origin && Number.isFinite(data?.creatorPanel)) { panel.height = data.creatorPanel; roomForPanel(); }
     return;
   }

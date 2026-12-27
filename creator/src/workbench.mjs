@@ -12,7 +12,7 @@ import { writeWhole } from './history.mjs';
 import { FOLDER } from './material.mjs';
 import { Own } from './own.mjs';
 import { Projects } from './projects.mjs';
-import { besides, follow, renamed, replaced, RUNDOWN } from './studio.mjs';
+import { besides, follow, renamed, replaced, rewritten, RUNDOWN } from './studio.mjs';
 import { styleFrom } from './style.mjs';
 import { inWords } from './trouble.mjs';
 import { nameOf, tune, tuned } from './tune.mjs';
@@ -719,7 +719,13 @@ export class Workbench {
   }
 
   setText({ graphic, selector, text }) {
-    return this.#edit(graphic, `Text: ${text}`, (folder, { project }) => this.own.byHand(project, graphic, () => setText(folder, this.#entry(graphic), selector, text)));
+    return this.#edit(graphic, `Text: ${text}`, async (folder, { project }) => {
+      const [title] = this.#titlesOnlyOf([graphic]);
+      const was = await valuesOf(folder, this.#entry(graphic));
+      await this.own.byHand(project, graphic, () => setText(folder, this.#entry(graphic), selector, text));
+      const is = await valuesOf(folder, this.#entry(graphic));
+      if (title) await follow(project.folder, (rundown) => rewritten(rundown, title, was, is));
+    });
   }
 
   setTypeface({ graphic, selector, family }) {

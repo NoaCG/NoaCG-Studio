@@ -54,6 +54,28 @@ export async function readRundown(project) {
   throw new Error(`${RUNDOWN} in the project's folder cannot be read. Ask the agent to repair it, or delete it to start from the graphics.`);
 }
 
+/** The cues as Studio would make them: a graphic that nobody arranged gets one at the end. */
+export function whole(rundown, titles) {
+  const { cues } = rundown ?? { cues: [] };
+  return { ...rundown, cues: [...cues, ...titles.filter((title) => !cues.some((cue) => cue.graphic === title)).map((title) => ({ graphic: title, label: title }))] };
+}
+
+/** The rundown with the values that a person typed below a picture, in the cue of that graphic. With several
+ *  cues nobody can tell which one is meant, so they stay as they are.
+ *  @param {Record<string, Record<string, string>>} typed by the title of the graphic, then by field */
+export function withTyped(rundown, titles, typed = {}) {
+  if (!Object.keys(typed).length) return rundown;
+  const all = whole(rundown, titles);
+  return { ...all, cues: all.cues.map((cue) => (typed[cue.graphic] && isOnly(all, cue.graphic) ? { ...cue, values: { ...cue.values, ...typed[cue.graphic] } } : cue)) };
+}
+/** The rundown after the words in a graphic's files changed: its only cue says the new ones too, where it said the old. */
+export function rewritten(rundown, title, was, is) {
+  if (!isOnly(rundown, title)) return rundown;
+  const said = (values) => Object.fromEntries(Object.entries(values).map(([field, value]) => [field, field in is && value === String(was[field] ?? '') ? String(is[field] ?? '') : value]));
+  return { ...rundown, cues: rundown.cues.map((cue) => (cue.graphic === title && cue.values ? { ...cue, values: said(cue.values) } : cue)) };
+}
+export const isOnly = (rundown, title) => (rundown?.cues ?? []).filter((cue) => cue.graphic === title).length <= 1;
+
 /** Call it inside `history.turn()`, so that it can be undone. */
 export const writeRundown = (project, rundown) => writeWhole(path.join(project, RUNDOWN), `${JSON.stringify(rundown, null, 2)}\n`);
 
@@ -211,6 +233,8 @@ export class Studio {
    * @param {string} what.project the project's folder
    * @param {string[]} what.graphics the graphics' folders in it, in order
    * @param {string[]} [what.apart] the titles of the project's other graphics
+   * @param {string[]} [what.titles] their titles, in the same order
+   * @param {Record<string, Record<string, string>>} [what.typed] values that only the picture has, by title and field
    * @param {string} what.production a new name, or the name or id of one that is there
    * @param {'update' | 'add'} [what.repeat] for graphics that are there already
    * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], error?: string, reason?: string }>}
@@ -242,8 +266,11 @@ export class Studio {
     return { ...told, id };
   }
 
+  /** What goes along with these graphics. */
+  async #rundown({ apart, titles, typed }, copy) { return withTyped(besides(await readRundown(copy), apart), titles, typed); }
+
   async #planOf({ what, copy }) {
-    const rundown = besides(await readRundown(copy), what.apart);
+    const rundown = await this.#rundown(what, copy);
     let result = await this.#save(what, copy, rundown, ['--plan', '--no-bench']);
     const leftOut = result.plan?.onlyForNew ?? [];
     if (leftOut.length) result = await this.#save(what, copy, without(rundown, leftOut), ['--plan', '--no-bench']);
@@ -317,7 +344,7 @@ export class Studio {
       if (turn === this.#asked) this.#shown = { what: target, copy, had, id: next.id, told: again };
       return { ok: false, error: CHANGED, next };
     }
-    const result = await this.#save(target, copy, without(besides(await readRundown(copy), what.apart), told.leftOut), [], onLine);
+    const result = await this.#save(target, copy, without(await this.#rundown(target, copy), told.leftOut), [], onLine);
     if (this.#shown === shown) this.#shown = null;
     const { ok, production, error, reason, graphics: added = [], updated = [], kept = [], leftOut = [] } = result;
     const ids = Object.fromEntries([...added, ...updated, ...kept].filter((one) => one.id && one.input).map((one) => { const name = path.relative(copy, one.input).split(path.sep).join('/') || '.'; return [name, { id: one.id, version: versionOf(had, name) }]; }));

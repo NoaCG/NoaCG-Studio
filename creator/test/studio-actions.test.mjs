@@ -41,20 +41,35 @@ test('nothing is added before its plan was seen, and then exactly that', async (
   assert.equal(opened.length, 2);
 });
 
-test('what Studio calls the graphics is kept, also after half an update, and values only on the picture are named', async () => {
+test('what Studio calls the graphics is kept, also after half an update, and the values below a picture go along', async () => {
   const own = { ...project, id: 'two' };
+  const asked = [];
+  let [action, hidden, files] = ['update', false, { f0: 'Anna', f1: 3 }];
   const about = (graphics) => ({ about: { production: { id: 'p1', name: 'News', url: 'https://noacg.studio/1' }, graphics } });
   const results = [{ ok: false, error: 'no', done: ['Strap'], left: ['Clock'], ...about({ strap: { id: 'g1' } }) }, { ok: true, production: 'News', url: 'https://noacg.studio/1', ...about({ clock: { id: 'g2' } }) }];
   const { actions } = studioActions({
     ...rest,
-    bench: { ...bench, project: own, rememberFor: async (_id, change) => { Object.assign(own, change); }, valuesOf: async () => ({ f0: 'Anna', f1: 3 }) },
-    shown: async (name) => ({ data: name === 'strap' ? { f0: 'Bo', f1: '3' } : { f1: 3, other: 'x' } }),
-    studio: { plan: async () => ({ id: 'a1' }), add: async () => results.shift() },
+    bench: { ...bench, project: own, rememberFor: async (_id, change) => { Object.assign(own, change); }, valuesOf: async () => files },
+    shown: async (name) => (hidden ? null : { data: name === 'strap' ? { f0: 'Bo', f1: '3' } : { f1: 3, other: 'x' } }),
+    studio: { plan: async (what) => { asked.push(what); return { id: 'a1', plan: { graphics: [{ name: 'Strap', action }] } }; }, add: async () => results.shift() },
   });
   for (const ok of [false, true]) {
     assert.deepEqual((await actions.plan({ graphics: ['strap', 'clock'], production: 'News' })).typed, ['Strap']);
+    assert.deepEqual([asked.at(-1).titles, asked.at(-1).typed], [['Strap', 'Clock'], { Strap: { f0: 'Bo' } }]);
     assert.equal((await actions.addtostudio('a1')).ok, ok);
   }
+  action = 'add';
+  assert.deepEqual((await actions.plan({ graphics: ['strap', 'clock'], production: 'Other' })).typed, [], 'a cue of its own takes them');
+  // One that is not on the screen any more, until its files say something else.
+  await actions.values('clock', { f0: 'Cid', f1: 3 });
+  await actions.plan({ graphics: ['clock'], production: 'Other' });
+  assert.deepEqual(asked.at(-1).typed, undefined, 'its panel is on the screen here, and that one counts');
+  hidden = true;
+  await actions.plan({ graphics: ['clock'], production: 'Other' });
+  assert.deepEqual(asked.at(-1).typed, { Clock: { f0: 'Cid' } });
+  files = { f0: 'Dora', f1: 3 };
+  await actions.plan({ graphics: ['clock'], production: 'Other' });
+  assert.equal(asked.at(-1).typed, undefined);
   assert.deepEqual([own.added.id, own.added.graphics], ['p1', { strap: { id: 'g1' }, clock: { id: 'g2' } }]);
 });
 

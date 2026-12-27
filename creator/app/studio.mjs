@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { moved, readRundown, Studio, writeRundown } from '../src/studio.mjs';
+import { isOnly, moved, readRundown, Studio, whole, writeRundown } from '../src/studio.mjs';
 
 /** Upright graphics have a production of their own: one production has one picture, and that would become
  *  a square as large as both. So a project remembers up to two. */
@@ -13,12 +13,7 @@ const isUpright = ({ width, height }) => height > width;
 const wentTo = (project, upright) => (upright ? project?.upright : project) ?? {};
 const pageOf = (project, upright) => { const { page } = wentTo(project, upright); return /^https?:\/\//.test(page) ? page : null; };
 const inStudio = (project, upright) => (pageOf(project, upright) ? { production: wentTo(project, upright).production } : null);
-/** The cues as Studio would make them: a graphic that nobody arranged gets one at the end. */
-const cuesOf = async (bench) => {
-  const rundown = await readRundown(bench.project.folder) ?? { cues: [] };
-  const rest = bench.graphics.filter(({ title }) => !rundown.cues.some((cue) => cue.graphic === title));
-  return { ...rundown, cues: [...rundown.cues, ...rest.map(({ title }) => ({ graphic: title, label: title }))] };
-};
+const cuesOf = async (bench) => whole(await readRundown(bench.project.folder), bench.graphics.map(({ title }) => title));
 
 /**
  * @param {object} parts
@@ -50,12 +45,18 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
     ...(apart(upright).length && { apart: apart(upright) }),
     ...(repeat === 'update' || repeat === 'add' ? { repeat } : {}),
   });
-  /** Whether the picture shows other values than the files have. What is typed below it stays there.
-   *  `shown` has nothing to say about a graphic whose panel is not on the screen: all but one of a set. */
-  const onlyTyped = async (name) => {
+  /** By project and graphic: the values below its picture when it was last on the screen, and those in the files then. */
+  const last = new Map();
+  /** The values below a picture that are others than those in the files. */
+  const typedIn = async (name) => {
     const now = await shown(name);
-    const own = now && await bench.valuesOf(name).catch(() => null);
-    return Boolean(own) && Object.entries(now.data).some(([field, value]) => field in own && String(value ?? '') !== String(own[field] ?? ''));
+    const before = last.get(`${bench.project.id} ${name}`);
+    const own = (now ?? before) && await bench.valuesOf(name).catch(() => null);
+    if (!own) return {};
+    const text = (value) => String(value ?? '');
+    // One that changed in the files since then wins, as it does below the picture.
+    const counts = ([field, value]) => field in own && text(value) !== text(own[field]) && (now || text(before.own[field]) === text(own[field]));
+    return Object.fromEntries(Object.entries((now ?? before).data).filter(counts).map(([field, value]) => [field, text(value)]));
   };
   const write = async (name, graphics, args) => {
     const file = await where(name);
@@ -70,6 +71,12 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
     also: () => ({ studio: able, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
     actions: {
       account: () => studio.account(),
+      /** What stands below the picture of a graphic now, told by its panel. */
+      values: async (name, data) => {
+        const key = `${bench.project.id} ${name}`;
+        const own = await bench.valuesOf(String(name)).catch(() => null);
+        if (own) last.set(key, { own, data: { ...Object(data) } });
+      },
       signinstudio: () => studio.signIn((address) => { page = address; }).finally(() => { page = null; }),
       /** The page of the sign-in once more, for a browser that did not open or was closed. */
       signinpage: () => (page ? open(page) : undefined),
@@ -96,9 +103,13 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
         const wanted = what(asked, upright);
         if (wanted.production === wentTo(bench.project, !upright).production) return { id: null, leftOut: [], ask: false, lost: [], error: `“${wanted.production}” holds the ${upright ? 'wide' : 'upright'} graphics. Name another production for these.` };
         planned = { id: bench.project.id, upright };
-        const told = await studio.plan(wanted);
-        const typed = await Promise.all(asked.graphics.map(async (name) => (await onlyTyped(String(name)) ? bench.graphics.find((one) => one.name === name).title : null)));
-        return { ...told, typed: typed.filter(Boolean) };
+        const titles = wanted.graphics.map((name) => bench.graphics.find((one) => one.name === name).title);
+        const all = await Promise.all(wanted.graphics.map(typedIn));
+        const typed = Object.fromEntries(titles.map((title, i) => [title, all[i]]).filter(([, values]) => Object.keys(values).length));
+        const told = await studio.plan({ ...wanted, ...(Object.keys(typed).length && { titles, typed }) });
+        const rundown = await readRundown(bench.project.folder);
+        const stays = (title) => !isOnly(rundown, title) || told.plan?.graphics?.some((one) => one.name === title && one.action !== 'add');
+        return { ...told, typed: Object.keys(typed).filter(stays) };
       },
       /** What was planned, and only that: anything else has to be planned first.
        *  @param {string} plan the id of the plan that the person sees */

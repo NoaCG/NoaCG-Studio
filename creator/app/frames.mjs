@@ -51,7 +51,12 @@ function panel(look, files) {
     };
     // What a person presses counts from then on.
     document.addEventListener('click', (event) => { if (event.isTrusted && event.target.closest('.actions, .events')) end(); }, true);
+    // This page goes when another graphic is chosen, so the window hears of each value that was typed or pressed.
+    let told = null;
     setInterval(() => {
+      const { data, typed } = JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null') ?? {};
+      const values = JSON.stringify({ ...data, ...typed });
+      if (values !== told) { told = values; parent.postMessage({ creatorValues: JSON.parse(values) }, '*'); }
       const on = document.querySelector('.card.on-air') !== null;
       if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
       const word = pending();
@@ -209,6 +214,7 @@ function shownNow() {
   const log = JSON.parse(localStorage.getItem(`noacg-log-${GRAPHICS[0].channel}`) ?? 'null');
   const sent = (log?.sent ?? []).map(({ msg }) => msg);
   const since = sent.slice(sent.findLastIndex(({ t }) => t === 'play' || t === 'stop') + 1);
-  return { data: log?.data ?? {}, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
+  // A row of a list that is still being typed waits beside the rest.
+  return { data: { ...log?.data, ...log?.typed }, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
 }
 export const nowShown = () => `(${shownNow})()`;
