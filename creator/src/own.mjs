@@ -372,7 +372,7 @@ export class Own {
       const read = await readTable(source, this.request);
       this.#here(project);
       // One spreadsheet can fill all graphics of a set, and then it is read for all of them.
-      const same = ({ name }) => name === graphic || (without && sheets[name]?.without && sameSource(sheets[name], source, read));
+      const same = ({ name, elsewhere }) => name === graphic || (!elsewhere && without && sheets[name]?.without && sameSource(sheets[name], source, read));
       await this.#fillFrom(this.bench.graphics.filter(same).map(({ name }) => name), read, { file: source.file, sheet: source.sheet, ...sheetIn(read), label });
     });
   }
