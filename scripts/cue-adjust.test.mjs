@@ -938,7 +938,7 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // the page was hidden, which run at the time they were sent (issue #4619),
     // and for a value the template throws on, which costs only itself after a reload (issue #4647).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), '3bd91f33dad5a76746b44d8705fcb6a3eec07844079faad0a5cacb9c5cc35ea6');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), 'fa3712b84d552d2dc0fa42f061296deafa8943292daee7a1b8c3626a5c743da8');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));

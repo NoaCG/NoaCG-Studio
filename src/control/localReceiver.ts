@@ -473,10 +473,10 @@ ${applyMessageJs(looks)}
     return good;
   }
   // The file's own values first, so a field that never had one it can take does not cost the
-  // others. The newest of every field last, outside the time limit: nothing older may stay.
+  // others: only for fields on the log, unless the template takes nothing but all of them. The newest of every field last, outside the time limit: nothing older may stay.
   var TAKE_MS = 2000;           // the longest search, on a page that is not shown yet
   function takeRows(rows) {
-    var good = {}, until = Date.now() + TAKE_MS, own = {};
+    var good = {}, until = Date.now() + TAKE_MS, own = {}, sent = {}, newest = join({}, rows);
     function take(some) {
       if (some.length === 0 || Date.now() > until) return;
       var all = join(good, some), half = some.length >> 1;
@@ -487,9 +487,11 @@ ${applyMessageJs(looks)}
     searching = true;
     try {
       ((window.SPXGCTemplateDefinition || {}).DataFields || []).forEach(function (f) { if (f.field && f.value != null) own[f.field] = String(f.value); });
-      if (takes(own)) good = own;
+      for (var key in own) if (key in newest) sent[key] = own[key];
+      if (takes(sent)) good = sent;
+      else if (takes(own)) good = own;
       take(rows.filter(dataOf));
-      good = takeKeys(good, join({}, rows));
+      good = takeKeys(good, newest);
     } finally { searching = false; }
     return good;
   }

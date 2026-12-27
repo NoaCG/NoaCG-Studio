@@ -2992,7 +2992,7 @@ test.describe('an exported overlay reloaded with a value on the log that its tem
     const html = await page.evaluate(async (js) => {
       const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
       const { variantById } = await __noacgImport('/src/templates/catalog.ts');
-      const body = '<div id="card" style="opacity: 0"><span id="line">Sample</span></div><div hidden><i id="f0">Name</i><i id="f1">0</i><i id="f2">City</i></div>';
+      const body = '<div id="card" style="opacity: 0"><span id="line">Sample</span></div><div hidden><i id="f0">Name</i><i id="f1">0</i><i id="f2">Town</i></div>';
       const own = '<script>window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", value: "Name" }, { field: "f1", value: "0" }, { field: "f2", value: "City" }] };</script>';
       const t = { ...variantById('lt01')!.create({}), name: 'Card', html: `<!DOCTYPE html><html><head>${own}</head><body>${body}</body></html>`, css: '', js };
       const zip = await htmlOverlayTarget.build(t);
@@ -3067,7 +3067,7 @@ test.describe('an exported overlay reloaded with a value on the log that its tem
     out.send('update', { f0: 'Ann' });
     await out.open();
     await expect.poll(out.seen).toBe(1);
-    expect(await out.line()).toBe('Ann 0 City');
+    expect(await out.line()).toBe('Ann 0 Town');
 
     const never = await reloaded(page, context, card("throw new Error('never');"));
     never.send('update', { f0: 'Ann' });
@@ -3089,6 +3089,13 @@ test.describe('an exported overlay reloaded with a value on the log that its tem
     await out.open();
     await expect.poll(out.seen).toBe(1);
     expect(await out.line()).toBe('Ann 0 Oslo');
+    // A field that is not on the log keeps what the page shows, not the file's sample value.
+    const few = await reloaded(page, context, card(WRITES['all, then built from the page']));
+    few.send('update', { f0: 'Ann', f1: 'bad' });
+    few.send('play');
+    await few.open();
+    await expect.poll(few.seen).toBe(1);
+    expect(await few.line()).toBe('Ann 0 Town');
 
     // An update() that takes its time: more tries than there is time for.
     const long = await reloaded(page, context, card(`var t = performance.now(); while (performance.now() - t < 6) {} ${WRITES['field by field']}`));
