@@ -35,16 +35,22 @@ function plainRows(name, bytes) {
   return [header, ...rows];
 }
 
+/** All sheets in an Excel file's own list, in its order, with the ones that nobody sees. */
+async function listedIn(bytes) {
+  const book = await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml').async('string');
+  return (book.match(/<(?:\w+:)?sheet\b[^>]*/g) ?? []).map((one) => ({ hidden: /\bstate\s*=\s*["'](very)?hidden["']/i.test(one) }));
+}
+
 /** One sheet of an Excel file, or its first one when no name is given. The only sheet of a file is still
  *  the one when its name changes, for as long as it is the only one.
  *  @returns {Promise<{ rows: string[][], tab?: string, only?: boolean }>} with the name that the sheet has now */
 async function sheetOf(name, bytes, { tab, only }) {
   const read = await parseXlsx(bytes, tab);
-  if (read.ok) return { rows: read.rows, tab, only: only && read.workbook?.sheets.length === 1 };
+  if (read.ok) return { rows: read.rows, tab, only: only && (await listedIn(bytes)).length === 1 };
   if (tab !== undefined && /find the sheet/.test(read.error)) {
     if (only) {
       const now = await parseXlsx(bytes, null);
-      if (now.ok && now.workbook.sheets.length === 1) return { rows: now.rows, tab: now.workbook.sheet, only };
+      if (now.ok && (await listedIn(bytes)).length === 1) return { rows: now.rows, tab: now.workbook.sheet, only };
     }
     throw new Error(`${name} has no sheet "${tab}" any more. Give the sheet that name again, or add the file again.`);
   }
@@ -56,10 +62,9 @@ async function sheetsIn(name, bytes) {
   const read = await parseXlsx(bytes, null);
   const sheets = read.workbook?.sheets ?? [];
   if (!sheets.length) return [{ first: true }];
-  // The file's own list, where a hidden sheet can come before the first one that a person sees.
-  const book = await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml').async('string');
-  const first = !/\bstate\s*=\s*["'](very)?hidden["']/i.test(book.match(/<(?:\w+:)?sheet\b[^>]*/)[0]);
-  return sheets.map((tab, i) => ({ tab, only: sheets.length === 1, first: i === 0 && first }));
+  // A hidden sheet can come before the first one that a person sees.
+  const all = await listedIn(bytes);
+  return sheets.map((tab, i) => ({ tab, only: all.length === 1, first: i === 0 && !all[0].hidden }));
 }
 
 /**

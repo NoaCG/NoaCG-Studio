@@ -47,10 +47,10 @@ test('every sheet that a person sees in an Excel file is a table', async (t) => 
   ]);
   // A hidden one is not offered, but one that was hidden later is still read.
   const hidden = { 'Old & new': { hidden: true, rows: other }, Players: PLAYERS };
-  assert.deepEqual(await read(hidden), [['show.xlsx', 'Players', false, 4]]);
+  assert.deepEqual(await read(hidden), [['show.xlsx, Players', 'Players', false, 4]]);
   // Also when both say the same today.
-  assert.deepEqual(await read({ Old: { hidden: true, rows: PLAYERS }, Players: PLAYERS }), [['show.xlsx', 'Players', false, 4]]);
-  assert.deepEqual(await read({ Players: PLAYERS, Lists: { hidden: true, rows: other } }), [['show.xlsx', 'Players', true, 4]]);
+  assert.deepEqual(await read({ Old: { hidden: true, rows: PLAYERS }, Players: PLAYERS }), [['show.xlsx, Players', 'Players', false, 4]]);
+  assert.deepEqual(await read({ Players: PLAYERS, Lists: { hidden: true, rows: other } }), [['show.xlsx, Players', 'Players', true, 4]]);
   assert.deepEqual(await read(hidden, ['Old & new', undefined, 'Gone']), [
     ['show.xlsx, Old & new', 'Old & new', undefined, 2], ['show.xlsx', undefined, undefined, 2],
     ['show.xlsx, Gone', 'Gone', undefined, 'show.xlsx has no sheet "Gone" any more. Give the sheet that name again, or add the file again.'],

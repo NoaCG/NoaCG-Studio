@@ -340,6 +340,15 @@ test('the only sheet of a file may get another name, and a new one in front take
   assert.match(kept('show.csv'), /Aino/);
 });
 
+test('a sheet that was hidden is a table of its own when a person sees it instead of the other', async () => {
+  const at = file('show.xlsx', await workbook({ People: PEOPLE, Guests: { hidden: true, rows: GUESTS } }));
+  await bench.own.add([at]);
+  fs.writeFileSync(at, await workbook({ People: { hidden: true, rows: PEOPLE }, Guests: GUESTS }));
+  await bench.own.add([at]);
+  assert.deepEqual(await tables(), [['show Guests.csv', 'show.xlsx, Guests'], ['show People.csv', 'show.xlsx, People']]);
+  assert.match(kept('show People.csv'), /Aino/);
+});
+
 test('a sheet that is no longer the only one is known by the name it has now', async () => {
   const at = file('show.xlsx', await workbook({ People: PEOPLE }));
   const save = async (sheets) => { fs.writeFileSync(at, await workbook(sheets)); await bench.own.refresh('show.csv'); };
