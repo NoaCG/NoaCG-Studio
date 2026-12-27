@@ -3,6 +3,7 @@ import { asSpaceMode, SPACE_FACES, spaceAction, type SpaceAction, type SpaceMode
 import { loadPrefs, savePrefs } from '../model/prefs';
 import { cueShortcutBindings, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
 import type { ShowCue } from '../model/shows';
+import { holdFocus, isHolding, releaseFocus } from './fields/typingFocus';
 
 /**
  * THE VERB KEYS of the playout dashboard (docs/PLAYOUT_DASHBOARD.md §2), as one implementation.
@@ -161,6 +162,74 @@ export function useCueShortcutSet(cues: readonly Pick<ShowCue, 'id' | 'hotkey'>[
  *  rundown behind it. */
 const HOLDS_KEYS = '[role="menu"], [data-holds-keys]';
 
+/** The box seen at a pressed point inside an area closed to edits. The browser passes such a press on to
+ *  what is behind the area, so the areas are open for the moment of the question. */
+function closedBoxAt(x: number, y: number): Element | null {
+  const closed = [...document.querySelectorAll<HTMLElement>('[inert]')];
+  for (const area of closed) area.inert = false;
+  const at = closed.length ? document.elementFromPoint(x, y) : null;
+  for (const area of closed) area.inert = true;
+  return at?.closest('[inert]') && typingInto(at) ? at : null;
+}
+
+/**
+ * Who types in a box that closes to edits (`inert`: the account's session ran out, the cue became
+ * read-only) is still typing, and the browser takes the focus from the box. The next Space would take a
+ * graphic off air (https://github.com/NoaCG/NoaCG-Studio/issues/4532), so the keys are held until its
+ * person leaves: Escape, a press elsewhere, or another control.
+ */
+function holdKeysOfClosedBox(): () => void {
+  /** The box typed in, until its person leaves it, and what it stands in. */
+  let box: Element | null = null;
+  let around: Element[] = [];
+  const enter = (entered: Element | null) => {
+    box = entered;
+    around = [];
+    for (let el = entered; el; el = el.parentElement) around.push(el);
+  };
+  /** Its area is closed to edits. The same change may have taken the box out of it. */
+  const closed = () => !!around.find((el) => el.isConnected)?.closest('[inert]');
+  const lost = () => !!box && document.activeElement === document.body && (box.isConnected || closed());
+  const on = <K extends keyof WindowEventMap>(type: K, listen: (e: WindowEventMap[K]) => void) => {
+    window.addEventListener(type, listen, true);
+    return () => window.removeEventListener(type, listen, true);
+  };
+  const off = [
+    on('focusin', (e) => {
+      if (isHolding(e.target)) return;
+      enter(typingInto(e.target) ? (e.target as Element) : null);
+    }),
+    on('focusout', (e) => {
+      // Another window in front, or the holding place itself: nobody left the box.
+      const left = box;
+      if (!left || e.target !== left || !document.hasFocus()) return;
+      // Asked when the page has finished its change.
+      queueMicrotask(() => {
+        if (box !== left || document.activeElement === left) return;
+        if (closed() && lost()) holdFocus();
+        else enter(null);
+      });
+    }),
+    on('pointerdown', (e) => {
+      // A press that leaves the focus in the box, as a Shift-click on a row, does not leave it.
+      enter(closedBoxAt(e.clientX, e.clientY) ?? (document.activeElement === box ? box : null));
+      if (!box) releaseFocus();
+    }),
+    on('keydown', (e) => {
+      if (e.key === 'Tab' || !(isHolding(e.target) || lost())) return;
+      if (e.key === 'Escape') {
+        enter(null);
+        releaseFocus();
+      } else if (lost()) holdFocus();
+      e.stopImmediatePropagation();
+    }),
+  ];
+  return () => {
+    off.forEach((stop) => stop());
+    releaseFocus();
+  };
+}
+
 /**
  * Bind the verb keys while the playout surface is the one ON SCREEN. Never while typing - the
  * cue title and the fields live on these same surfaces, and SPACE inside a name must stay a
@@ -180,6 +249,7 @@ const HOLDS_KEYS = '[role="menu"], [data-holds-keys]';
  * theirs to press.
  */
 export function usePlayoutVerbKeys(onKey: (verb: PlayoutVerb, press: VerbPress) => void, enabled = true, shortcuts: Record<string, string> = {}): void {
+  useEffect(() => (enabled ? holdKeysOfClosedBox() : undefined), [enabled]);
   useEffect(() => {
     if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
