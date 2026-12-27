@@ -2964,3 +2964,206 @@ test.describe('an exported overlay, hidden and shown again', () => {
     }
   });
 });
+
+// ── A VALUE THE TEMPLATE THROWS ON, REPLAYED AFTER A RELOAD (#4647) ───────────────────────────
+test.describe('an exported overlay reloaded with a value on the log that its template cannot take', () => {
+  type W = { calls: string[]; aired: number };
+  const FIELDS = '["f0", "f1", "f2"]';
+  /** One card with three fields. `write` is how its update() takes them. */
+  const card = (write: string) => [
+    'window.calls = []; window.aired = 0;',
+    `function update(d) { d = JSON.parse(d); ${write} }`,
+    "function play() { window.calls.push('play'); window.aired = Date.now(); gsap.to('#card', { opacity: 1, duration: 0.3 }); }",
+    "function stop() { window.calls.push('stop'); gsap.to('#card', { opacity: 0, duration: 0.3 }); }",
+    "function next() { window.calls.push('next'); throw new Error('a step it cannot take'); }",
+  ].join('\n');
+  const SET = `${FIELDS}.forEach(function (k) { if (d[k] === undefined) return;`;
+  const WRITES = {
+    // Field by field: what comes after the broken one is not written.
+    'field by field': `${SET} if (d[k] === 'bad') throw new Error('cannot take it'); document.getElementById(k).textContent = d[k]; }); document.getElementById('line').textContent = ${FIELDS}.map(function (k) { return document.getElementById(k).textContent; }).join(' ');`,
+    // As the scoreboards do: all fields first, and what is seen is built from the page after.
+    'all, then built from the page': `${SET} document.getElementById(k).textContent = d[k]; }); if (document.getElementById('f1').textContent === 'bad') throw new Error('cannot take it'); document.getElementById('line').textContent = ${FIELDS}.map(function (k) { return document.getElementById(k).textContent; }).join(' ');`,
+    // One that needs every field in every call.
+    'only all fields together': `if (${FIELDS}.some(function (k) { return d[k] === undefined || d[k] === 'bad'; })) throw new Error('cannot take it'); document.getElementById('line').textContent = ${FIELDS}.map(function (k) { return d[k]; }).join(' ');`,
+  };
+
+  async function reloaded(page: Page, context: BrowserContext, js: string) {
+    await page.goto('/app#/home');
+    const html = await page.evaluate(async (js) => {
+      const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+      const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+      const body = '<div id="card" style="opacity: 0"><span id="line">Sample</span></div><div hidden><i id="f0">Name</i><i id="f1">0</i><i id="f2">Town</i></div>';
+      const own = '<script>window.SPXGCTemplateDefinition = { DataFields: [{ field: "f0", value: "Name" }, { field: "f1", value: "0" }, { field: "f2", value: "City" }] };</script>';
+      const t = { ...variantById('lt01')!.create({}), name: 'Card', html: `<!DOCTYPE html><html><head>${own}</head><body>${body}</body></html>`, css: '', js };
+      const zip = await htmlOverlayTarget.build(t);
+      const name = Object.keys(zip.files).find((n) => /\/card\.html$/.test(n))!;
+      return zip.file(name)!.async('string');
+    }, js);
+    const origin = 'http://thrown-overlay.local';
+    const { serve, rows } = relayServe(new Map([['card.html', html]]));
+    const whole = { reads: 0, answers: true };
+    const view = await context.newPage();
+    await view.route(`${origin}/**`, (route) => {
+      if (/\/relay\/log\?after=0$/.test(route.request().url()) && ++whole.reads && !whole.answers) return;
+      return serve(route);
+    });
+    return {
+      view,
+      rows,
+      whole,
+      send: (t: string, data?: object, ago = 0) => rows.push({ id: (rows[rows.length - 1]?.id ?? 0) + 1, at: Date.now() - ago, graphic: 'Card', stream: 'program', msg: data ? { t, data } : { t } }),
+      open: () => view.goto(`${origin}/card.html?stream=program`),
+      line: () => view.evaluate(() => document.getElementById('line')!.textContent),
+      calls: () => view.evaluate(() => (window as unknown as W).calls.join(' ')),
+      /** What a viewer sees of the card. */
+      seen: () => view.evaluate(() => Number(getComputedStyle(document.documentElement).opacity) * Number(getComputedStyle(document.getElementById('card')!).opacity)),
+    };
+  }
+
+  for (const [kind, write] of Object.entries(WRITES)) {
+    test(`${kind}: it is back on air with the newest values it can take`, async ({ page, context }) => {
+      const out = await reloaded(page, context, card(write));
+      out.send('update', { f0: 'Ann', f1: '1', f2: 'Oslo' });
+      out.send('update', { f1: 'bad' });
+      out.send('update', { f0: 'Bob', f1: '2' });
+      out.send('update', { f1: 'bad' });
+      out.send('play');
+      // The whole log: a page that opens on this machine for the first time.
+      await out.open();
+      await expect.poll(out.seen).toBe(1);
+      expect(await out.line()).toBe('Bob 2 Oslo');
+      expect(out.whole.reads).toBe(1);
+
+      // Live, a broken value costs itself. The page's own note of the log holds one from before the Take.
+      out.send('update', { f0: 'Cid', f1: 'bad' });
+      out.send('update', { f1: '3', f2: 'Rome' });
+      out.send('update', { f1: 'bad' });
+      await page.waitForTimeout(800);
+      await out.open();
+      await expect.poll(out.seen).toBe(1);
+      expect(await out.line()).toBe('Cid 3 Rome');
+      expect(await out.calls(), 'taken once').toBe('play');
+      expect(out.whole.reads, 'the values from before the Take are read once more').toBe(2);
+      // A relay that leaves that read hanging: the page does not wait for it long.
+      if (kind === 'field by field') {
+        out.whole.answers = false;
+        await out.open();
+        await expect.poll(out.seen, { timeout: 10_000 }).toBe(1);
+        expect(await out.line()).toBe('Cid 3 Rome');
+        expect(await out.calls()).toBe('play');
+      }
+      // And it goes on from there.
+      out.send('update', { f0: 'Dag', f1: '4', f2: 'Rome' });
+      await expect.poll(out.line).toBe('Dag 4 Rome');
+      out.send('stop');
+      await expect.poll(out.seen).toBe(0);
+    });
+  }
+
+  test('a step that throws, and an update() that always does, never keep the page blank', async ({ page, context }) => {
+    const out = await reloaded(page, context, card(WRITES['field by field']));
+    out.send('play');
+    out.send('next');
+    out.send('update', { f0: 'Ann' });
+    await out.open();
+    await expect.poll(out.seen).toBe(1);
+    expect(await out.line()).toBe('Ann 0 Town');
+
+    const never = await reloaded(page, context, card("throw new Error('never');"));
+    never.send('update', { f0: 'Ann' });
+    never.send('play');
+    await never.open();
+    await expect.poll(never.seen).toBe(1);
+    await page.waitForTimeout(1500);
+    expect(never.whole.reads).toBe(1);
+    never.send('stop');
+    await expect.poll(never.seen).toBe(0);
+    never.send('play');
+    await expect.poll(never.seen).toBe(1);
+  });
+
+  test('a field with no value it can take costs only itself, and a long log ends on its newest values', async ({ page, context }) => {
+    const out = await reloaded(page, context, card(WRITES['all, then built from the page']));
+    out.send('update', { f0: 'Ann', f1: 'bad', f2: 'Oslo' });
+    out.send('play');
+    await out.open();
+    await expect.poll(out.seen).toBe(1);
+    expect(await out.line()).toBe('Ann 0 Oslo');
+    // A field that is not on the log keeps what the page shows, not the file's sample value.
+    const few = await reloaded(page, context, card(WRITES['all, then built from the page']));
+    few.send('update', { f0: 'Ann', f1: 'bad' });
+    few.send('play');
+    await few.open();
+    await expect.poll(few.seen).toBe(1);
+    expect(await few.line()).toBe('Ann 0 Town');
+
+    // An update() that takes its time: more tries than there is time for.
+    const long = await reloaded(page, context, card(`var t = performance.now(); while (performance.now() - t < 6) {} ${WRITES['field by field']}`));
+    long.send('update', { f0: 'Ann', f1: '1', f2: 'Oslo' });
+    for (let i = 1; i <= 400; i++) long.send('update', { f0: `Guest ${i}`, f1: 'bad', f2: `City ${i}` });
+    long.send('play');
+    await long.open();
+    await expect.poll(long.seen, { timeout: 15_000 }).toBe(1);
+    expect(await long.line()).toBe('Guest 400 1 City 400');
+  });
+
+  test('a countdown keeps its time, and another log takes the graphic off', async ({ page, context }) => {
+    const clock = 'var clockTimer = null; function startClock() {} function tickClock() {}\n';
+    const out = await reloaded(page, context, clock + card(WRITES['field by field']));
+    out.send('update', { f0: 'Ann', f1: '1' }, 61_000);
+    out.send('update', { f1: 'bad' }, 60_500);
+    out.send('play', undefined, 60_000);
+    out.send('update', { f0: 'Bob', f1: 'bad', f2: 'Rome' }, 30_000);
+    await out.open();
+    await expect.poll(out.seen).toBe(1);
+    expect(await out.line()).toBe('Bob 1 Rome');
+    const ago = await out.view.evaluate(() => Date.now() - (window as unknown as W).aired);
+    expect(ago).toBeGreaterThan(59_000);
+
+    // A new show at this address, on a page that is open: a broken value, then a Stop.
+    out.rows.splice(0);
+    out.send('update', { f1: 'bad' });
+    out.send('stop');
+    await expect.poll(out.seen).toBe(0);
+  });
+
+  test('a match clock that was held stays held at its time, and the score is there', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const { air, ctl, rows, files } = await cupTiePackage(page, context, 'http://thrown-clock.local');
+    await ctl.locator('.cue', { hasText: 'Kick-off' }).click();
+    await ctl.locator('#v-take').click();
+    await expect(air.locator('#f5')).toHaveText('10:00', { timeout: 10_000 });
+    await ctl.locator('.field', { hasText: /^F1 · / }).locator('button.step', { hasText: '+' }).click();
+    await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Start clock' }).click();
+    await expect(air.locator('#f5')).toHaveText('9:57', { timeout: 20_000 });
+    await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Stop clock' }).click();
+    await page.waitForTimeout(1500);
+    const held = await airState(air);
+    expect(held.score).toBe('89');
+
+    // The board as it is, except that one name throws, as a hand-made change to it could.
+    const RELAY = '/* == LOCAL RELAY (NoaCG)';
+    const THROWS = "(function () { var own = window.update; window.update = function (d) { if (JSON.parse(d).f0 === 'bad') throw new Error('cannot take it'); return own(d); }; })();\n";
+    for (const [name, html] of files) if (html.includes(RELAY)) files.set(name, html.replace(RELAY, () => THROWS + RELAY));
+    const last = rows[rows.length - 1];
+    rows.push({ ...last, id: last.id + 1, at: Date.now(), msg: { t: 'update', data: { f0: 'bad' } } });
+    const back = async () => {
+      await air.reload({ waitUntil: 'load' });
+      await expect.poll(() => airState(air).then((s) => s.score), { timeout: 15_000 }).toBe('89');
+      await expect.poll(() => airState(air).then((s) => s.opacity), { timeout: 15_000 }).toBe('1');
+      await page.waitForTimeout(1200);
+      return airState(air);
+    };
+    expect(await back(), 'broken after the Take').toEqual(held);
+    // Off and taken again with the clock held: the running time of the airing before is on the log.
+    await ctl.locator('#v-out').click();
+    await page.waitForTimeout(800);
+    await ctl.locator('#v-take').click();
+    await page.waitForTimeout(1500);
+    const again = await airState(air);
+    for (const row of rows) { const msg = row.msg as { t: string; data?: Record<string, string> }; if (msg.t === 'update' && msg.data?.f0) msg.data.f0 = 'bad'; }
+    await air.evaluate(() => localStorage.clear());
+    expect(await back(), 'and never one it can take').toEqual(again);
+    expect(again.clock).toBe(held.clock);
+  });
+});

@@ -422,6 +422,8 @@ The page:
   copy of this module's arithmetic), so a reload is recovered off the hosted plane as well.
   `docs/SPORTS_PACK.md` carries the per-plane table. A relay-driven browser source recovers a
   reload as well, by the bounded off-air replay in `control/localReceiver.ts`.
+  A value its template throws on costs only itself there: the page comes back with the newest
+  values the template can take, and is always shown again.
 - **A DEBATE BOARD'S TWO SPEAKING CLOCKS carry the same origin, and the STAMP says which one is
   running.** Everything above applies twice on the speaking-timer type (dc01), where two clocks
   alternate — and the hard part is not the arithmetic but "who has the floor", which is the
@@ -613,6 +615,9 @@ The production page presents:
     run the newest Take says off and none says on, and sends nothing. The rules, and where the
     PROGRAM monitor stands in for the outputs, are at the top of `control/selfClear.ts` (#4163).
     An output on the older row-id road says nothing of what it has run, so there the marker stays.
+    With several screens (or a timed cue) on one graphic, the last cue row in the log is what each
+    page marks, its own rows included: an answer that comes later never marks over it. The rules
+    are at the top of `control/markerSender.ts` (#4565).
   - **Update** — send the selected cue's edited values to its layer without replaying it
     (`update`). Legal only while that cue is the one on air on its layer: pushing another
     cue's data onto a live layer would be a take nobody asked for.

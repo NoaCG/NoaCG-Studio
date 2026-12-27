@@ -38,7 +38,9 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
   await page.route('https://cloudmock.invalid/**', answer);
   };
   let revision = 0;
-  const state = { doc: null as Show | null, token: '2026-10-06T00:00:00.000Z', fail: false, calls: 0, hold: null as Promise<void> | null };
+  const state = { doc: null as Show | null, token: '2026-10-06T00:00:00.000Z', fail: false, calls: 0, hold: null as Promise<void> | null,
+    /** Who saved last, and whether a save that lands is left without its answer. */
+    by: owner, silent: false };
   const advance = () => { state.token = new Date(Date.parse('2026-10-06T00:00:00Z') + ++revision).toISOString(); };
   const answer = async (route: Route) => {
     const request = route.request(), url = new URL(request.url());
@@ -48,7 +50,7 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
     if (url.pathname === '/rest/v1/team_members') return respond([{ team_id: team, user_id: owner, display_name: 'Operator', role: 'owner', joined_at: state.token }]);
     // A database without team designs (live-publishing G5): its team reads go as before.
     if (url.pathname === '/rest/v1/rpc/team_designs_state' || url.pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
-    if (url.pathname === '/rest/v1/team_productions') return respond(state.doc ? [{ id: state.doc.id, team_id: team, updated_at: state.token, updated_by: owner, doc: state.doc }] : []);
+    if (url.pathname === '/rest/v1/team_productions') return respond(state.doc ? [{ id: state.doc.id, team_id: team, updated_at: state.token, updated_by: state.by, doc: state.doc }] : []);
     // The page saves with 0124's v2 function (#2615); this mock answers it as the old one, refusals with
     // their document, which the page still takes as it is.
     url.pathname = url.pathname.replace(/\/rpc\/team_production_save_v2$/, '/rpc/team_production_save');
@@ -57,8 +59,9 @@ async function teamBackend(page: Page, server = false, make: (page: Page) => Pro
       await state.hold;
       if (state.fail) return respond({ message: 'Injected team save failure', code: 'XX000' }, 503);
       const body = request.postDataJSON();
-      if (body.p_expected !== state.token) return respond({ saved: false, updated_at: state.token, updated_by: owner, doc: state.doc });
-      state.doc = structuredClone(body.p_doc); advance();
+      if (body.p_expected !== state.token) return respond({ saved: false, updated_at: state.token, updated_by: state.by, doc: state.doc });
+      state.doc = structuredClone(body.p_doc); state.by = owner; advance();
+      if (state.silent) return;
       return respond({ saved: true, updated_at: state.token, updated_by: owner, doc: state.doc });
     }
     if (url.pathname === '/rest/v1/documents' && request.method() === 'POST') return respond({ body: request.postDataJSON().body });
@@ -368,6 +371,23 @@ test('a teammate changing another field of the cue being typed keeps both, at ev
   teammateValues(state, ids.cues[0], { f0: 'Theirs' }); advance();
   await page.evaluate(async () => { await (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams(); });
   await expect(first).toHaveValue('Theirs');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a save that lands as the page reloads, then a teammate changing the field back: the notice names what went over theirs (#4591)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await select(page, 'Alpha');
+  const before = structuredClone(serverValues(state, ids.cues[0]))!;
+  state.silent = true;
+  await page.getByTestId('cue-field-f0').fill('Mine');
+  await expect.poll(() => serverValues(state, ids.cues[0])?.f0, { message: 'the save landed, unanswered', timeout: 15_000 }).toBe('Mine');
+  await settleDurableWrites(page);
+  state.silent = false;
+  teammateValues(state, ids.cues[0], before); state.by = '00000000-0000-4000-8000-000000000002'; advance();
+  await page.reload();
+  const title = await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.graphics[0].template.fields.find(f => f.field === 'f0')!.title, ids.show);
+  await expect(page.getByText(`Its change to “${title}” in the cue “Alpha” was put on top of it. Check it, in case it had been changed back.`)).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => serverValues(state, ids.cues[0])?.f0, { timeout: 15_000 }).toBe('Mine');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 

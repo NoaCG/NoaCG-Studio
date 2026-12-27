@@ -366,7 +366,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       const firstBare = rows.findIndex((row) => oidOf(row.msg) === null);
       const once = (firstBare < 0 ? rows : rows.slice(0, firstBare)).filter((row) => !handed.has(row.id));
       for (const row of once) handed.add(row.id);
-      if (once.length > 0) page().hear(once.map((row) => ({ graphic: row.graphic, msg: row.msg, id: row.id })));
+      // One at a time, as the follow hands them: the last cue row heard is what the marker names (#4565).
+      for (const row of once) page().hear([{ graphic: row.graphic, msg: row.msg, id: row.id }]);
       return markerMoves(rows);
     });
     page().resolved(resolved);

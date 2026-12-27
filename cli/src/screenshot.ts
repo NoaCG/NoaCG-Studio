@@ -212,6 +212,7 @@ export async function shoot(bench: BenchContext, appOrigin: string, html: string
     return image;
   } finally {
     await page.close().catch(() => undefined);
+    bench.unbroken();
   }
 }
 
@@ -526,6 +527,7 @@ export async function shootSequence(from: string | Site, html: string, outPath: 
     return await withTimeout(runSequence(own, appOrigin, html, outPath, opts), opts.deadlineMs ?? SEQUENCE_DEADLINE_MS, 'the state render', () => own.close());
   } finally {
     await own.close();
+    own.unbroken();
   }
 }
 
