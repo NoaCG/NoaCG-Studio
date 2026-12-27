@@ -183,7 +183,7 @@ export function importHtmlTemplate(
     // Kept, each came back as the graphic's code and stacked on every round trip (#901);
     // the autoplay block reads SPXGCTemplateDefinition, so the test below kept it in the HTML.
     // H2R's GDD block is written again from the fields too (export/targets/h2r.ts gddScript).
-    if (/noacg-(caspar-data|data-file|h2r-toggle|h2r-gdd|local-receiver|overlay-autoplay|obs-event|appearance)\b/.test(attrs)) return '';
+    if (/noacg-(caspar-data|data-file|h2r-toggle|h2r-gdd|hidden-page|local-receiver|overlay-autoplay|obs-event|appearance)\b/.test(attrs)) return '';
     if (/SPXGCTemplateDefinition/.test(body)) return full;
     // A block that is not classic JavaScript keeps its tag. A module script: import/export only
     // parse as a module, so moving the body into the classic JS pane manufactures a syntax error

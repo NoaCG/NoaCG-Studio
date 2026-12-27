@@ -1,4 +1,4 @@
-// covers: src/export/**, src/control/**
+// covers: src/export/**, src/control/**, src/assets/hiddenTime.ts
 // covers: src/components/{ExportSurface.tsx,PlayoutCompatibility.tsx}
 // covers: src/components/{ExportWindow,ExportSurface}.tsx
 // focus
@@ -8,6 +8,7 @@ import { bootstrapGraphic, openExportWindow } from './_create';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { relayServe, routeOrigin } from './_relay';
+import { HIDEABLE } from './_hidden';
 import { awaitDurableReady } from './_durable';
 import { frameCss, type AppliedAppearance } from '../src/control/cueAdjust';
 import { installDoor } from './_door';
@@ -2770,4 +2771,196 @@ test('an output keeps a press marked refused only when its graphic, moved off th
   await expect.poll(clock).toBe('running');
   expect((await kept())!.data.f4).toBe('HT');
   await other.close();
+});
+
+// ── SHOWN AGAIN AFTER A WHILE HIDDEN (#4619) ─────────────────────────────────────────────────
+// A browser source of a scene that is not shown gets no animation frames, and its timers run rarely.
+test.describe('an exported overlay, hidden and shown again', () => {
+  type W = { __hide(on: boolean): void; __pass(ms: number): void; calls: string[]; countFrom: number; takenAt: number; most: number; play(): void; stop(): void };
+  // One card: a second to come up, then a count starts; a second to go.
+  const JS = [
+    'window.calls = []; window.countFrom = 0;',
+    "function update(d) { window.calls.push('update'); if (JSON.parse(d).bad) throw new Error('a value it cannot take'); }",
+    "function play() { window.calls.push('play'); window.takenAt = Date.now(); gsap.killTweensOf('#card'); gsap.timeline().to('#card', { opacity: 1, duration: 1, ease: 'none' }).call(function () { window.countFrom = Date.now(); }); }",
+    "function stop() { window.calls.push('stop'); gsap.killTweensOf('#card'); gsap.to('#card', { opacity: 0, duration: 1, ease: 'none' }); }",
+    "function next() { window.calls.push('next'); }",
+  ].join('\n');
+
+  /** What the frames ended on, or all of them if one was part way. */
+  const settled = (seen: number[]) => (seen.every((v) => v === 0 || v === 1) ? String(seen[seen.length - 1]) : seen.join(' '));
+
+  /** The exported file of one target, as its page. */
+  async function open(page: Page, context: BrowserContext, opts: { target?: 'htmlOverlay' | 'h2r' | 'casparcg' | 'spxStarter'; design?: string; query?: string; init?: string; rows?: { t: string; ago: number }[] } = {}) {
+    await page.goto('/app#/home');
+    const b64 = await page.evaluate(async ([target, js, design]) => {
+      const mod = await __noacgImport(`/src/export/targets/${target}.ts`);
+      const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+      const t = variantById(design || 'lt01')!.create({});
+      const card = design ? {} : { html: '<!DOCTYPE html><html><head></head><body><div id="card" style="opacity: 0">On</div></body></html>', css: '', js };
+      const zip = await (mod.htmlOverlayTarget ?? mod.h2rTarget ?? mod.spxTarget ?? mod.casparTarget).build({ ...t, name: 'Card', ...card });
+      return zip.generateAsync({ type: 'base64' });
+    }, [opts.target ?? 'htmlOverlay', JS, opts.design ?? ''] as const);
+    const zip = await JSZip.loadAsync(b64, { base64: true });
+    const page1 = Object.keys(zip.files).find((n) => /\/card\.html$/.test(n))!;
+    const files = new Map<string, string>();
+    for (const [path, file] of Object.entries(zip.files)) if (/\.(html|js)$/.test(path)) files.set(path.slice(page1.lastIndexOf('/') + 1), await file.async('string'));
+    const origin = 'http://hidden-overlay.local';
+    const { serve, rows } = relayServe(files);
+    const view = await context.newPage();
+    let answers = true;
+    let skew = 0;
+    /** A press, as the relay logs it: how long ago by the page's clock. */
+    const send = (t: string, ago = 0, msg: object = {}) => rows.push({ id: rows.length + 1, at: Date.now() + skew - ago, graphic: 'Card', stream: 'program', msg: { t, ...msg } });
+    for (const row of opts.rows ?? []) send(row.t, row.ago);
+    await view.route(`${origin}/**`, (route) => (answers || !/\/relay\/log/.test(route.request().url()) ? serve(route) : route.abort()));
+    if (opts.init) await view.addInitScript(opts.init);
+    await view.addInitScript(HIDEABLE);
+    await view.goto(`${origin}/card.html${opts.query ?? '?stream=program'}`);
+    return {
+      view,
+      send,
+      answer: () => { answers = true; },
+      calls: () => view.evaluate(() => (window as unknown as W).calls.filter((c) => c !== 'update').join(' ')),
+      card: () => view.evaluate(() => Number(getComputedStyle(document.getElementById('card')!).opacity)),
+      hide: async (relay = true) => { answers = relay; await view.evaluate(() => (window as unknown as W).__hide(true)); },
+      pass: async (ms: number) => { skew += ms; await view.evaluate((ms) => (window as unknown as W).__pass(ms), ms); },
+      /** Show the page, and answer what its first new frame will draw. From then on, what it draws
+       *  in each frame is kept. */
+      show: () => {
+        answers = true;
+        return view.evaluate(() => {
+          const w = window as unknown as W & { seen: number[] };
+          const card = () => Math.round(Number(getComputedStyle(document.getElementById('card')!).opacity) * 100) / 100;
+          w.__hide(false);
+          w.seen = [];
+          const look = () => { if (w.seen[w.seen.length - 1] !== card()) w.seen.push(card()); requestAnimationFrame(() => setTimeout(look, 0)); };
+          requestAnimationFrame(() => setTimeout(look, 0));
+          return card();
+        });
+      },
+      seen: () => view.evaluate(() => (window as unknown as { seen: number[] }).seen),
+    };
+  }
+
+  test('over the relay: what went off is gone, what was taken is up, and a live press keeps its motion', async ({ page, context }) => {
+    const out = await open(page, context);
+    out.send('play');
+    await expect.poll(out.card).toBe(1);
+    await out.hide();
+    out.send('stop');
+    await expect.poll(out.calls).toBe('play stop');
+    await out.pass(30_000);
+    expect(await out.show()).toBe(0);
+
+    await out.hide();
+    out.send('play');
+    await expect.poll(out.calls).toBe('play stop play');
+    await out.pass(300);
+    const shown = await out.show();
+    expect(shown, 'a Take from just now is part way').toBeGreaterThan(0.25);
+    expect(shown).toBeLessThan(1);
+    await expect.poll(out.card).toBe(1);
+
+    // The relay is out of reach while away: the rows come after the return, and run at their time.
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('stop', 60_000);
+    expect(await out.show(), 'nothing is emptied before the log has answered').toBe(1);
+    await expect.poll(out.calls).toBe('play stop play stop');
+    await page.waitForTimeout(300);
+    expect(settled(await out.seen()), 'up, then gone, with nothing in between').toBe('0');
+
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('play', 60_000);
+    out.send('stop', 30_000);
+    out.send('play', 20_000);
+    await out.show();
+    await expect.poll(out.calls).toBe('play stop play stop play stop play');
+    await page.waitForTimeout(300);
+    expect(settled(await out.seen()), 'gone, then up').toBe('1');
+    const count = await out.view.evaluate(() => { const w = window as unknown as W; return [Date.now() - w.takenAt, w.countFrom - w.takenAt]; });
+    expect(count[0], 'taken twenty seconds ago').toBeGreaterThan(19_500);
+    expect(Math.abs(count[1] - 1_000), 'its count began a second later').toBeLessThan(100);
+
+    // A value the graphic cannot take, between a Take and an Out, costs itself: nothing is drawn.
+    out.send('stop');
+    await expect.poll(out.card).toBe(0);
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('play', 60_000);
+    out.send('update', 40_000, { data: { bad: 1 } });
+    out.send('stop', 20_000);
+    await out.show();
+    await expect.poll(out.calls).toBe(Array(5).fill('play stop').join(' '));
+    await page.waitForTimeout(300);
+    expect(await out.seen()).toEqual([0]);
+    out.send('play');
+    await expect.poll(out.card).toBe(1);
+
+    // Read to the end since: a press now is live.
+    out.send('stop');
+    await expect.poll(out.calls).toMatch(/stop$/);
+    expect(await out.card()).toBeGreaterThan(0.2);
+    await expect.poll(out.card).toBe(0);
+  });
+
+  test('a page that loads hidden with a graphic on air is up at its first frame', async ({ page, context }) => {
+    const out = await open(page, context, { init: 'window.__startHidden = true;', rows: [{ t: 'play', ago: 40_000 }] });
+    await expect.poll(out.calls).toBe('play');
+    await out.pass(5_000);
+    expect(await out.show()).toBe(1);
+    expect(await out.view.evaluate(() => document.documentElement.style.opacity)).toBe('');
+  });
+
+  test('a countdown taken a minute ago, read only after the return, shows the time it has reached', async ({ page, context }) => {
+    const out = await open(page, context, { design: 'gt01' });
+    await out.view.waitForFunction(() => typeof (window as unknown as { play?: unknown }).play === 'function');
+    out.send('update', 0, { data: { f1: '5' } });
+    await page.waitForTimeout(500);
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('play', 60_000);
+    await out.view.evaluate(() => (window as unknown as W).__hide(false));
+    out.answer();
+    const left = () => out.view.evaluate(() => { const [m, s] = document.querySelector('.game-timer-clock')!.textContent!.split(':').map(Number); return m * 60 + s; });
+    await expect.poll(left, { timeout: 5_000 }).toBeLessThan(242);
+    expect(await left()).toBeGreaterThan(230);
+  });
+
+  test('driven by the Bridge, a playout server and a panel, and OBS still plays the entrance on program', async ({ page, context }) => {
+    // The Bridge's event in OBS.
+    const obs = await open(page, context, { query: '', init: 'window.obsstudio = {}; window.__startHidden = true;' });
+    const bridge = (t: string) => obs.view.evaluate((t) => window.dispatchEvent(new CustomEvent('noacg', { detail: { v: 1, graphic: 'Card', msgs: [{ t }] } })), t);
+    const program = (active: boolean) => obs.view.evaluate((active) => window.dispatchEvent(new CustomEvent('obsSourceActiveChanged', { detail: { active } })), active);
+    await expect.poll(() => obs.view.evaluate(() => (window as unknown as W).calls)).toContain('update');
+    await obs.pass(60_000);
+    expect(await obs.show(), 'off until the source is on program').toBe(0);
+    await program(true);
+    expect(await obs.card(), 'the entrance starts from rest').toBeLessThan(0.5);
+    await expect.poll(obs.card).toBe(1);
+    await obs.hide();
+    await program(false);
+    await obs.pass(60_000);
+    expect(await obs.show(), 'reset when it left').toBe(0);
+    await bridge('play');
+    await expect.poll(obs.card).toBe(1);
+    await obs.hide();
+    await bridge('stop');
+    await obs.pass(5_000);
+    expect(await obs.show()).toBe(0);
+    await obs.view.close();
+
+    // A playout server calls the functions itself.
+    for (const target of ['casparcg', 'h2r', 'spxStarter'] as const) {
+      const out = await open(page, context, { target, query: '' });
+      await out.view.evaluate(() => (window as unknown as W).play());
+      await expect.poll(out.card, target).toBe(1);
+      await out.hide();
+      await out.view.evaluate(() => (window as unknown as W).stop());
+      await out.pass(5_000);
+      expect(await out.show(), target).toBe(0);
+      await out.view.close();
+    }
+  });
 });

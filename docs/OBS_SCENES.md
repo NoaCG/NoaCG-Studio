@@ -24,6 +24,16 @@ first publish. Its steps, under "OBS overlay" in that row:
 Because it is one source in every scene, it never goes off air: a cut or a fade between scenes
 shows no old frame and reloads nothing, and Take and Out work as usual in every scene at once.
 
+**A scene that must not show the graphics** (optional). Without the source in it, OBS hides the page
+while that scene is on. On a direct Cut back, OBS then shows the picture from when you left for a
+frame or two, old graphics included. To avoid it, add the same source to that scene too, with **Add
+Existing**, and place it wholly outside the picture: in **Edit Transform**, set its horizontal
+position to more than the canvas width (3000 on a 1920 wide canvas). The page then stays shown and
+the scene looks as before. Measured with direct cuts at 30 fps in OBS 33.0.3 on a Mac: an old frame
+at 9 of 9 returns without it, at 0 of 9 with it, for about 3 to 4 % more of one processor core while
+away. That was with light graphics and 8 seconds away; heavier graphics can cost more, because OBS
+goes on drawing them.
+
 For Take and Out inside OBS, add the **Live dock** (below) with the address the row's **Live dock**
 line copies. Without scenes the dock shows the rundown's graphic cues as one **Overlay** block, each
 with its own Take and Out. The full production page also works as an OBS dock.
