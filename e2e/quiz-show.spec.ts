@@ -255,6 +255,154 @@ for (const id of SCORE_DESIGNS) {
   });
 }
 
+// AN ANSWER WITH NO TEXT (#4606). It draws nothing and keeps its place, on every built-in board: a
+// show can put up the question alone and fill the answers in one by one without the board moving.
+const EVERY_QUIZ = [...Array.from({ length: 15 }, (_, i) => `qz${String(i + 1).padStart(2, '0')}`), 'neutral:quiz-show'];
+
+/** Load a board and run update / dispatch steps on it, reading rows, marks and positions after each.
+ *  `blank` empties the design's own starting answers, as a graphic saved with none has them. */
+async function driveAnswers(page: Page, id: string, steps: ['update' | 'snap' | 'stopPlay' | string, Record<string, string>?][], blank: number[] = []) {
+  return page.evaluate(async ({ id, steps, blank }) => {
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const template = await window.__buildDesign(id, {});
+    let html = composeDocument(template);
+    for (const n of blank) html = html.replace(new RegExp(`(id="f${n}">)[^<]*`), '$1');
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:absolute;left:-9999px;width:1920px;height:1080px';
+    document.body.appendChild(frame);
+    await new Promise((resolve) => { frame.onload = resolve; frame.srcdoc = html; });
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow as unknown as {
+      update(data: string): void; play(): void; stop(): void;
+      noacgDispatch(event: string, payload?: Record<string, string>): void;
+      noacgMachineState(): { groups: Record<string, string> };
+      noacgSnap(state: { groups: Record<string, string> }): void;
+      gsap: { ticker: { tick(): void }; globalTimeline: { timeScale(n: number): void }; fromTo(...args: unknown[]): unknown };
+    };
+    await doc.fonts.ready;
+    win.gsap.globalTimeline.timeScale(20);
+    // Which rows were given a motion of their own (the pick's spring, the winner's pop).
+    let popped: number[] = [];
+    const rows = [...doc.querySelectorAll<HTMLElement>('.quiz-option')];
+    const fromTo = win.gsap.fromTo;
+    win.gsap.fromTo = (...args: unknown[]) => { popped.push(rows.indexOf(args[0] as HTMLElement)); return fromTo.apply(win.gsap, args); };
+    const settle = async () => {
+      for (let i = 0; i < 3; i += 1) { await new Promise((resolve) => setTimeout(resolve, 60)); win.gsap.ticker.tick(); }
+    };
+    const read = () => {
+      const at = (el: Element) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(','); };
+      const seen = {
+        shown: rows.map((row, i) => (getComputedStyle(row.querySelector('.quiz-letter')!).visibility === 'visible' ? 'ABCD'[i] : '-')).join(''),
+        marks: rows.map((row) => [...row.classList].filter((c) => /^quiz-(sel|correct|wrong|dim)$/.test(c)).join(' ')),
+        chips: rows.map((row) => row.querySelector('.quiz-aud')?.textContent ?? ''),
+        layout: [doc.querySelector('.quiz-box')!, doc.getElementById('f0')!, ...rows].map(at),
+        sizes: rows.map((_, i) => getComputedStyle(doc.getElementById(`f${i + 1}`)!).fontSize),
+        popped,
+      };
+      popped = [];
+      return seen;
+    };
+    win.play();
+    await settle();
+    const out = [read()];
+    for (const [verb, data] of steps) {
+      if (verb === 'update') win.update(JSON.stringify(data));
+      else if (verb === 'snap') { win.noacgSnap(win.noacgMachineState()); win.update(JSON.stringify(data ?? {})); }
+      else if (verb === 'stopPlay') { win.stop(); await settle(); win.play(); }
+      else win.noacgDispatch(verb, data);
+      await settle();
+      out.push(read());
+    }
+    frame.remove();
+    return out;
+  }, { id, steps, blank });
+}
+
+/** The letters a board of n shows with these answers empty. */
+const shownFor = (n: number, empty: number[]) => 'ABCD'.slice(0, n).split('').map((l, i) => (empty.includes(i + 1) ? '-' : l)).join('');
+
+test('an answer with no text draws nothing and keeps its place, on every built-in quiz', async ({ page }) => {
+  test.slow();
+  for (const id of EVERY_QUIZ) {
+    const n = /qz0[5-8]/.test(id) ? 2 : /qz(09|1[0-2])/.test(id) ? 3 : 4;
+    const all = Array.from({ length: n }, (_, i) => i + 1);
+    const patterns = [...all.map((i) => [i]), all.slice(1), all];
+    const words = (empty: number[]) => Object.fromEntries(all.map((i) => [`f${i}`, empty.includes(i) ? (i % 2 ? '' : '  ') : `Answer ${i}`]));
+    const [, full, ...rest] = await driveAnswers(page, id, [['update', words([])], ...patterns.flatMap((empty) => [['update', words(empty)], ['update', words([])]] as ['update', Record<string, string>][])]);
+    expect(full.shown, id).toBe(shownFor(n, []));
+    patterns.forEach((empty, i) => {
+      const [emptied, refilled] = [rest[2 * i], rest[2 * i + 1]];
+      expect(emptied.shown, `${id} without ${empty}`).toBe(shownFor(n, empty));
+      expect(emptied.layout, `${id} without ${empty}: nothing moves`).toEqual(full.layout);
+      expect(refilled, `${id} with ${empty} back`).toEqual(full);
+    });
+    // Saved with its last answer empty, played with no Update, then filled on air.
+    const [saved, , filled] = await driveAnswers(page, id, [['stopPlay'], ['update', words([])]], [n]);
+    expect(saved.shown, `${id} saved without its last answer`).toBe(shownFor(n, [n]));
+    expect(saved.layout, id).toEqual(full.layout);
+    expect({ ...filled }, `${id} filled on air`).toEqual({ ...full });
+  }
+});
+
+test('marks follow the answers in use, and a lit answer pops once', async ({ page }) => {
+  // qz02: f1..f4 answers, f5 the key, f6 the pick, f7 the audience's percentages.
+  const run = await driveAnswers(page, 'qz02', [
+    ['update', { f3: '', f5: 'B' }],
+    ['select', { f6: 'C' }],                 // 2: a pick of an answer that is not there
+    ['update', { f3: 'Pluto' }],             // 3: it arrives, and the pick with it
+    ['update', { f3: '' }],                  // 4
+    ['lock'],
+    ['judge'],                               // 6
+    ['update', { f3: 'Pluto' }],             // 7: the wrong pick is told apart, B does not pop again
+    ['update', { f4: '' }],                  // 8: an answer that carries no letter
+    ['snap'],                                // 9: a recovery paints the same board
+    ['update', { f2: '' }],                  // 10: the lit answer goes, and the verdict with it
+    ['update', { f2: 'Mars' }],              // 11: and comes back
+    ['update', { f5: 'D' }],                 // 12: a key corrected to an answer that is not there
+    ['update', { f5: 'B' }],                 // 13
+    ['audience', { f7: '1 | 2 | 3 | 4' }],   // 14
+    ['update', { f2: '' }],                  // 15
+    ['update', { f2: 'Mars' }],              // 16
+  ]);
+  const marks = run.map((s) => s.marks.map((m) => m.replace(/quiz-/g, '')));
+  const verdict = ['dim', 'correct', 'wrong', 'dim'];
+  const none = ['', '', '', ''];
+  expect(marks[2]).toEqual(none);
+  expect(marks[3]).toEqual(['', '', 'sel', '']);
+  expect(marks[4]).toEqual(none);
+  expect(marks[6]).toEqual(['dim', 'correct', 'dim', 'dim']);
+  expect(run[6].popped).toEqual([1]);
+  expect(marks[7]).toEqual(verdict);
+  expect(run[7].popped).toEqual([2]);
+  expect(marks[8]).toEqual(verdict);
+  expect(run[8].popped).toEqual([]);
+  expect(run[8].shown).toBe('ABC-');
+  expect(marks[9]).toEqual(verdict);
+  expect(marks[10]).toEqual(none);
+  expect(marks[11]).toEqual(verdict);
+  expect(marks[12]).toEqual(none);
+  expect(marks[13]).toEqual(verdict);
+  expect(run[14].chips).toEqual(['1%', '2%', '3%', '4%']);
+  expect(marks[15]).toEqual(none);
+  expect(run[15].chips).toEqual(['1%', '2%', '3%', '4%']);
+  expect(marks[16]).toEqual(verdict);
+  for (const step of run) expect(step.layout).toEqual(run[0].layout);
+});
+
+test('"Answers shown" and an empty answer work together', async ({ page }) => {
+  for (const id of QUIZ_DESIGNS) {
+    const run = await driveAnswers(page, id, [
+      ['update', { f1: '', f7: '3' }],
+      ['update', { f5: 'A' }],
+      ['judge'],
+      ['update', { f1: 'Paris' }],
+    ]);
+    expect(run[1].shown, id).toBe('-BC-');
+    expect(run[3].marks, id).toEqual(['', '', '', '']);
+    expect(run[4].marks[0], id).toBe('quiz-correct');
+  }
+});
+
 test('the wizard offers the answer count and the correct answer, and not the contestant\'s pick', async ({ page }) => {
   await page.goto('/app');
   await expect(page.locator('.wz-modal')).toBeVisible();

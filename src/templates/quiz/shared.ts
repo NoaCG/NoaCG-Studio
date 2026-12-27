@@ -416,10 +416,31 @@ function quizRow(letter) {
   var name = String(letter || '').trim().toUpperCase();
   var index = name ? '${letters}'.indexOf(name) : -1;
   var options = document.querySelectorAll('.quiz-option');
-${variable ? `  var row = index === -1 ? null : (options[index] || null);
+  var row = index === -1 ? null : (options[index] || null);
   // A row this question does not use is not an answer: a pick or a correct letter naming it
   // resolves to nothing, exactly like an unknown letter.
-  return (row && row.classList.contains('quiz-option-off')) ? null : row;` : `  return index === -1 ? null : (options[index] || null);`}
+  return row && !quizRowUnused(row) ? row : null;
+}
+
+// quizRowUnused(row): an answer with no text${variable ? ', or a row past the count,' : ''} is not on the board.
+function quizRowUnused(row) {
+  return row.classList.contains('quiz-option-empty')${variable ? ` || row.classList.contains('quiz-option-off')` : ''};
+}
+
+// applyEmptyAnswers(): an answer with no text draws nothing - no box, no letter - and keeps its
+// place, so filling or emptying one on air never moves the rest of the board, and every letter
+// stays with its own row. 'quiz-option-end' marks the last answer in use, for a design that
+// draws a line between the rows.
+function applyEmptyAnswers() {
+  var options = document.querySelectorAll('.quiz-option');
+  var last = null;
+  for (var i = 0; i < options.length; i++) {
+    var text = document.getElementById('f' + (i + 1));
+    options[i].classList.toggle('quiz-option-empty', !(text && text.textContent.trim()));
+    options[i].classList.remove('quiz-option-end');
+    if (!quizRowUnused(options[i])) last = options[i];
+  }
+  if (last) last.classList.add('quiz-option-end');
 }
 ${variable ? `
 // applyAnswerCount(): show as many answer rows as this question has. The count is DATA - the
@@ -448,8 +469,8 @@ function applyAnswerCount() {
   root.setAttribute('data-answers', String(count));
 }
 ` : ''}
-// The PAINT SIGNATURE: what the board currently shows, as one string — the machine state plus
-// the two letters that drive the marks. ONLY a FULL repaint may stamp it (paintQuizState, and
+// The PAINT SIGNATURE: what the board currently shows, as one string — the machine state, the
+// two letters that drive the marks, and whether each letter names an answer in use. ONLY a FULL repaint may stamp it (paintQuizState, and
 // revealAnswer — which clears first): a partial painter certifying it would lie after a SNAP,
 // where the target state's own call fires (${lock ? 'applyLock' : 'applySelection'}) but the previous state's classes remain
 // (snap clears inline styles, never classes) — a stamped signature then made the trailing
@@ -462,7 +483,8 @@ ${aud ? `  var resultsEl = document.getElementById('${id.results}');
 ` : ''}${variable ? `  var countEl = document.getElementById('${id.count}');
 ` : ''}  return state + '|' + (correctEl ? correctEl.textContent : '') + '|' + (pickedEl ? pickedEl.textContent : '')${aud ? `
     + '|' + (resultsEl ? resultsEl.textContent : '')` : ''}${variable ? `
-    + '|' + (countEl ? countEl.textContent : '')` : ''};
+    + '|' + (countEl ? countEl.textContent : '')` : ''}
+    + '#' + (correctEl && quizRow(correctEl.textContent) ? 1 : 0) + (pickedEl && quizRow(pickedEl.textContent) ? 1 : 0);
 }
 function markQuizPaint() {
   var root = document.querySelector('.quiz');
@@ -542,7 +564,10 @@ function paintQuizState() {
   // state or the letters actually changed — fixing a typo in the question must not make the
   // correct row re-pop on air. Every painter stamps the signature; clearReveal removes it.
   var root = document.querySelector('.quiz');
-  if (root && root.getAttribute('data-noacg-paint') === quizPaintSig()) return;
+  var painted = (root && root.getAttribute('data-noacg-paint')) || '';
+  if (painted === quizPaintSig()) return;
+  // Only an answer came into use or went out of it: the marks follow, and the lit row does not pop again.
+  var still = painted !== '' && painted.split('#')[0] === quizPaintSig().split('#')[0];
 ${aud ? `  if (state === 'audience') {
     // The verdict underneath repaints when it is MISSING (a recovery) or when it is on the
     // WRONG ROW — an operator who typed the answer key wrong has to be able to correct it on
@@ -552,11 +577,11 @@ ${aud ? `  if (state === 'audience') {
     // reason the guard exists — a live percentage edit still refreshes the chips alone, so
     // nothing re-pops per keystroke.
     var marked = document.querySelector('.quiz-option.quiz-correct');
-    if (!marked || marked !== quizRow(document.getElementById('${id.correct}').textContent)) revealAnswer();
+    if (still || !marked || marked !== quizRow(document.getElementById('${id.correct}').textContent)) revealAnswer(still);
     applyAudienceResult();         // stamps
     return;
   }
-` : ''}  if (state === 'reveal') { revealAnswer(); return; }   // clears first, then paints + stamps
+` : ''}  if (state === 'reveal') { revealAnswer(still); return; }   // clears first, then paints + stamps
   clearReveal();
 ${lock ? `  if (state === 'selected' || state === 'locked') applySelection();
   if (state === 'locked' || state === 'sealed') applyLock();` : `  if (state === 'selected') applySelection();`}
@@ -586,7 +611,8 @@ function update(data) {
     if (el) setFieldValue(el, fields[key]);
   }
 ${variable ? `  applyAnswerCount();              // the rows this question uses, before anything is marked on them
-` : ''}  paintQuizState();                // fresh data on a neutral board stays neutral; a board whose
+` : ''}  applyEmptyAnswers();             // an answer with no text is not on the board
+  paintQuizState();                // fresh data on a neutral board stays neutral; a board whose
                                    // machine holds a pick${lock ? ', a lock' : ''} or a verdict keeps showing it
   // Designs on a stage hold their lines to the rows they were drawn for (no-op otherwise).
   if (typeof fitStagedText === 'function') fitStagedText();
@@ -594,8 +620,9 @@ ${variable ? `  applyAnswerCount();              // the rows this question uses,
 
 // revealAnswer(): the money moment — read the correct letter from the hidden #${id.correct},
 // light that option up ('quiz-correct'), fade the ${content.answers.length === 2 ? 'other one' : content.answers.length === 3 ? 'other two' : 'other three'} ('quiz-dim'), and give the
-// winner a small spring pop.
-function revealAnswer() {
+// winner a small spring pop. \`still\` repaints a verdict already on air: a row that stays lit
+// does not pop again.
+function revealAnswer(still) {
   var letter = document.getElementById('${id.correct}').textContent.trim().toUpperCase();
   // An empty key is no letter (see quizRow): a quiz staged from the Interaction page carries none
   // until the operator's Reveal, and indexOf('') would call row A correct. A verdict already shown
@@ -604,15 +631,17 @@ function revealAnswer() {
   var index = '${letters}'.indexOf(letter);       // A -> row 0, B -> row 1, …
   var options = document.querySelectorAll('.quiz-option');
   if (index === -1 || !options[index]) return;  // unknown letter — do nothing
-${variable ? `  if (options[index].classList.contains('quiz-option-off')) return;  // a row this question does not use
-` : ''}  var picked = document.getElementById('${id.selected}');
+  // The key names an answer that is not on the board: there is no verdict to show.
+  if (quizRowUnused(options[index])) { clearReveal(); return; }
+  still = still === true && options[index].classList.contains('quiz-correct');
+  var picked = document.getElementById('${id.selected}');
   var pickedLetter = picked ? picked.textContent.trim().toUpperCase() : '';
   clearReveal();                   // a second Continue press stays clean
   for (var i = 0; i < options.length; i++) {
     options[i].classList.add(i === index ? 'quiz-correct' : 'quiz-dim');
   }
   // Pop the correct row: enter slightly enlarged, spring back to rest.
-  gsap.fromTo(options[index],
+  if (!still) gsap.fromTo(options[index],
     { scale: 1.06 },
     { scale: 1, duration: ${REVEAL_SECONDS} / motionSpeed(), ease: 'back.out(2)' }
   );
@@ -648,15 +677,19 @@ function stop() {
 function next() {
   return (typeof revealNextStep === 'function') ? revealNextStep() : null;
 }
-${variable ? `
+
 // First paint: hide the rows this question does not use before the entrance runs. Guarded,
 // because an exported package may load this file from <head>, before the rows exist.
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', applyAnswerCount);
-} else {
-  applyAnswerCount();
+function applyFirstRows() {
+${variable ? `  applyAnswerCount();
+` : ''}  applyEmptyAnswers();
 }
-` : ''}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', applyFirstRows);
+} else {
+  applyFirstRows();
+}
+
 ${animationBlock}
 `;
 }
@@ -748,6 +781,12 @@ ${design.plainMask ? PLAIN_MASK_CSS : REVEAL_MASK_CSS}
 }
 .quiz-option {
   will-change: transform, opacity; /* the rows stagger in and pop on reveal */
+}
+
+/* ── An answer with no text (applyEmptyAnswers) draws nothing and keeps its place, so an
+      Update on air never moves the other answers. ── */
+.quiz-option-empty {
+  visibility: hidden;
 }
 
 ${content.variableAnswers ? `/* ── A row this question does not use (applyAnswerCount). Taken OUT OF THE FLOW rather than
