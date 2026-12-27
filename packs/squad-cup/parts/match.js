@@ -124,6 +124,7 @@
       .to('#bankA', { x: -685, duration: 0.8, ease: 'expo.inOut' }, 0.1)
       .to('#bankB', { x: 610, duration: 0.8, ease: 'expo.inOut' }, 0.1)
       .set('.series', { autoAlpha: 1 }, 0.45)
+      .set('.intro', { autoAlpha: 0 }, 0.45)
       .fromTo('.edge.a', { x: -420 }, { x: 0, duration: 0.6, ease: 'power4.out' }, 0.55)
       .fromTo('.edge.b', { x: 420 }, { x: 0, duration: 0.6, ease: 'power4.out' }, 0.55)
       .fromTo('.card', { y: 860 }, { y: 0, duration: 0.6, ease: 'power4.out', stagger: 0.07 }, 0.55);
