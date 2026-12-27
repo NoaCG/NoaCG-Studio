@@ -658,6 +658,11 @@ test.describe('runtime bench detection fixtures', () => {
     const boxed = alpha.replace('position:absolute;', '').replace('left:200px;top:100px', '');
     const inside = await judged(page, { body: `<div style="position:absolute;left:200px;top:100px;display:flow-root">${boxed}</div>` + line('b', 'left:380px;top:300px', 'Second line of text'), next: pushed, fields: name });
     expect(rules(inside.errors), 'by its margin, in a box').toEqual(['bench-stress']);
+    // Another text of the same class that is fitted meanwhile says nothing about it.
+    const twins = await judged(page, { body: line('a', 'left:200px;top:100px', '<span class="name" id="f0">Alpha</span>')
+        + line('b', 'left:380px;top:300px', '<span class="name">Second line of text</span>') + line('c', 'left:200px;top:700px', '<span class="name">Third line of text</span>'),
+      next: `${pushed}gsap.set('#c', { fontSize: 40, delay: 2 });`, fields: name });
+    expect(rules(twins.errors), 'beside a twin that is fitted').toEqual(['bench-stress']);
     // The visitor is on its way home while another line is still too near the edge of the picture:
     // what is said of that line says nothing about the visitor.
     const homeward = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 3, ease: 'none' }, 3);";

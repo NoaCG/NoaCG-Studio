@@ -1846,30 +1846,38 @@ export async function benchTemplateRuntime(
       range.selectNodeContents(el);
       return `${win.getComputedStyle(el).fontSize} ${[...range.getClientRects()].map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`)}`;
     };
-    /** For each fault found on the way, whether a text it names was fitted since each frame that
+    /** The faults of one frame, each with the very texts it is about: two rows can share a name. */
+    const faultsIn = (frame: Element[], found: string[]) => {
+      const names = new Set(found.flatMap((message) => subject(message).split(/[\s,]+/)));
+      const named = frame.filter((el) => names.has(labelFor(el)));
+      const boxes = named.map((el) => paintedBox(el, win));
+      return named.flatMap((el, i) => [
+        { texts: [el], found: [overflowIssues([el], exempt, win, { width, height }, doubled), occlusionIssues(win, [el], exempt, doubled), brokenFigureIssues([el], exempt, doubled)] },
+        ...named.filter((_, j) => j > i && intersection(boxes[i], boxes[j]) > 0).map((other) => ({ texts: [el, other], found: [overlapIssues(win, [el, other], exempt, doubled)] })),
+      ]).flatMap(({ texts, found: own }) => messages(own).map((message) => ({ texts, what: subject(message) })));
+    };
+    /** For each fault found on the way, whether a text it is about was fitted since each frame that
      *  showed it: the same words, in letters of another size, moved by nothing, under the same covers. */
-    const fittedSince = new Map<string, Array<(message: string) => boolean>>();
-    const fitting = (frame: Element[]) => {
+    const fittedSince = new Map<string, Array<() => boolean>>();
+    const remember = (frame: Element[], found: string[]) => {
       const covers = new Set<Element>();
       measureOcclusion(win, frame, exempt, covers);
       const words = wordsOnScreen(collectLeaves(win));
       const places = frame.map((el) => [el, movedBy(el)] as const);
-      const sizes = frame.map((el) => [el, lettersOf(el)] as const);
       const over = [...covers].map((el) => [el, uncoveredBy(el)] as const);
-      return (message: string) => wordsOnScreen(collectLeaves(win)) === words
-        && sizes.some(([el, size]) => subject(message).split(/[\s,]+/).includes(labelFor(el)) && lettersOf(el) !== size)
-        && places.every(([el, by]) => movedBy(el) === by) && over.every(([el, by]) => uncoveredBy(el) === by);
+      for (const { texts, what } of faultsIn(frame, found)) {
+        const letters = texts.map((el) => [el, lettersOf(el)] as const);
+        fittedSince.set(what, [...(fittedSince.get(what) ?? []), () => wordsOnScreen(collectLeaves(win)) === words
+          && letters.some(([el, size]) => lettersOf(el) !== size)
+          && places.every(([el, by]) => movedBy(el) === by) && over.every(([el, by]) => uncoveredBy(el) === by)]);
+      }
     };
     let stressedOnTheWay: FrameIssues[] = [];
     for (let i = 0; i < presses; i++) {
       call('next');
       stressedOnTheWay = await pressSettles(i < presses - 1 ? undefined : (frame) => {
         const { found } = judge(doubled, frame);
-        const faults = messages(found);
-        if (faults.length) {
-          const fitted = fitting(frame);
-          for (const one of new Set(faults.map(subject))) fittedSince.set(one, [...(fittedSince.get(one) ?? []), fitted]);
-        }
+        if (messages(found).length) remember(frame, messages(found));
         return found;
       });
     }
@@ -1878,7 +1886,7 @@ export async function benchTemplateRuntime(
     // A fault that is gone because the graphic fitted that text on the way.
     // A banner that slid in and out again has the same words too, but something moved them, or what
     // covered them.
-    stressedOnTheWay = stressedOnTheWay.filter((f) => !messages([f]).every((m) => fittedSince.get(subject(m))?.every((fitted) => fitted(m))));
+    stressedOnTheWay = stressedOnTheWay.filter((f) => !messages([f]).every((m) => fittedSince.get(subject(m))?.every((fitted) => fitted())));
     recordRest(stressed.found, stressedOnTheWay, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the
