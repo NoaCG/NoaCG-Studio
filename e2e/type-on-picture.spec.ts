@@ -526,7 +526,7 @@ test('a cue left within half a second loads nothing, and the picture keeps its h
 });
 
 test('the place is as large as the graphic, and a longer text is seen whole once its box is left', async ({ page }) => {
-  const { on, below, picture } = await onAir(page, 'Hairline', { fields: { f0: { title: 'Score', value: '40' } }, js: drawnAs("e.style.whiteSpace = 'nowrap'; e.textContent = v.f0;") });
+  const { on, below, picture } = await onAir(page, 'Hairline', { fields: { f0: { title: 'Score', value: '40' } }, js: drawnAs("e.style.whiteSpace = 'nowrap'; e.textContent = v.f0; for (var c of document.body.children) if (c !== e) c.style.visibility = 'hidden';") });
   await expect(on('Score')).toBeVisible();
   const size = async () => (await picture.boundingBox())!;
   const drawn = async () => (await picture.locator('iframe').contentFrame().locator('#own').boundingBox())!;
