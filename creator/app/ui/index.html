@@ -102,20 +102,18 @@
 <dialog id="privacy" aria-label="Privacy">
   <form method="dialog" class="row"><h2>Privacy</h2><span class="space"></span><button class="quiet">Close</button></form>
   <h3>What leaves this computer</h3>
-  <p>Your messages go to the company behind the agent you chose: <span class="claude">Anthropic for Claude, </span>OpenAI for Codex, Google for Antigravity. So do the files that the agent reads, what you add to a message, and pictures of your graphics. It happens under your own agreement with that company, and your settings there decide what it keeps.</p>
-  <p>Creator gives its own name and version to the agent you use, which can pass them on to the company behind it.</p>
-  <p>An agent can also read other files on this computer and look things up on the web when it needs to.</p>
-  <p>Creator checks each graphic with a page that it loads from noacg.studio. The check runs on this computer and sends nothing of the graphic. The pictures of the templates come from there too.</p>
-  <p>When you open “Add to Studio” and are signed in, the names of your graphics, the rundown and a fingerprint of each graphic go to NoaCG Studio, to show what would be added. The graphics themselves go there when you press the button that adds them.</p>
-  <p>The microphone starts the dictation of your computer. On Windows that is voice typing, which sends what you say to Microsoft. On a Mac it is Apple’s dictation, which can send it to Apple. Creator does not hear or keep the sound.</p>
-  <p class="claude">Before you use Claude for the first time, Creator downloads a part that Anthropic publishes, from npm. It asks you first.</p>
-  <p>At each start Creator reads the public list of its versions from GitHub, to tell you about a newer one. It also fetches the newest page for its checks from noacg.studio.</p>
-  <p>A Google Sheet, or a typeface that you choose, is read from Google.</p>
-  <p>Creator collects no statistics and never sees your passwords. It keeps its sign-in to NoaCG Studio in its own folder. The agents keep their own sign-ins.</p>
+  <p>Your messages go to the company behind the agent you chose: <span class="claude">Anthropic for Claude, </span>OpenAI for Codex, Google for Antigravity. So do the files the agent reads, what you add to a message, and pictures of your graphics.</p>
+  <p>An agent reads the files of your project without asking. It can also read other files on this computer and use the web. Codex and Antigravity can search the web without asking, even with “Ask permission” on. With “Auto” on, the agent decides when to ask. The agent’s own settings can allow it more.</p>
+  <p>How long the company keeps this, and whether it uses it to improve its models, depends on its terms, your type of account and your settings there. Read more: <span class="claude"><a href="https://code.claude.com/docs/en/data-usage">Anthropic</a>, </span><a href="https://openai.com/policies/privacy-policy/">OpenAI</a>, <a href="https://antigravity.google/terms">Google</a>.</p>
+  <p>“Add to Studio” sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio when you press the button.</p>
+  <p>The microphone starts the dictation of your computer. On Windows that is voice typing, which sends what you say to Microsoft. On a Mac it is Apple’s dictation, which can send it to Apple. Creator does not hear or keep the sound. The text goes to the agent when you send the message.</p>
+  <p>Creator also fetches a few things from the internet, such as the news of a new version. The <a href="https://noacg.studio/privacy#creator">Privacy Policy</a> lists them all.</p>
   <h3>What stays on this computer</h3>
-  <p>Your graphics are ordinary files in the folder of the project. Creator keeps the chat and the steps of undo in a folder of its own, and the undo of one project takes up to about 2 GB. A copy of the page for the checks is kept there too, for when noacg.studio cannot be reached.</p>
-  <p>Taking a project off the list deletes nothing. To remove a project, delete its folder. To remove every chat and all undo, close Creator and delete the folder below. Each agent also keeps its own record of the conversations, in its own folder.</p>
-  <p><button type="button" id="datafolder">Show Creator's folder</button></p>
+  <p>Your graphics are ordinary files in the folder of the project. Creator keeps your chats, the steps of undo, your settings and its sign-in to NoaCG Studio in a folder of its own. It collects no statistics.</p>
+  <p>You sign in to an agent in the agent’s own program or in your browser, and to NoaCG Studio in your browser. You never type those passwords in Creator.</p>
+  <p>Taking a project off the list deletes nothing. If you delete the folder of a project, its chat and undo stay in Creator’s folder. To remove those too, close Creator and delete that folder. This removes them for every project, together with your settings and the sign-in to NoaCG Studio. What is in NoaCG Studio or with the agent has to be deleted there.</p>
+  <p><button type="button" id="datafolder">Show Creator’s folder</button></p>
+  <p>Questions: <a href="mailto:contact.noacg@gmail.com">contact.noacg@gmail.com</a></p>
 </dialog>
 <div id="news" popover="manual" role="status"></div>
 <script type="module" src="ui.mjs"></script>

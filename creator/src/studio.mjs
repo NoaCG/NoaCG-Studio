@@ -435,6 +435,13 @@ const gone = (copy) => fs.rm(path.dirname(copy), { recursive: true, force: true,
 /** What goes along of the running order, or null for a project without one. */
 const partOf = (file, { titles, all, equipment }, existing = false) => file && partFor(file, { titles, all, existing, equipment: Boolean(equipment) && equipmentGoes({ ...equipment, existing }).goes });
 
+/** What a new production would get, read on this computer alone. `what` is that of `Studio.plan`.
+ *  @param {object | null} file the running order, one without a `fault` */
+export const beforehand = (file, what) => {
+  const whole = file ?? { cues: [] };
+  return meaning(whole, partOf(whole, what), { production: { isNew: true } }, what);
+};
+
 /** The graphics that a refusal is about, by their folders: several are named, and one is meant. */
 function refusedBy({ ok, failures = [], validation }, copy, graphics) {
   if (ok) return [];

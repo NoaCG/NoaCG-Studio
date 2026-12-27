@@ -5,6 +5,14 @@ export const RELEASES = 'https://api.github.com/repos/NoaCG/NoaCG-Studio/release
 /** Where a person gets Creator, and how to report a fault. */
 export const PAGE = 'https://noacg.studio/creator';
 
+/** For the time before that page is there. */
+const MEANWHILE = { report: 'https://github.com/NoaCG/NoaCG-Studio/issues/new?template=bug.yml', get: 'https://github.com/NoaCG/NoaCG-Studio/releases' };
+/** @param {'report'|'get'} why to report a fault, or to get a newer version */
+export async function whereTo(why, get = fetch) {
+  const there = await get(PAGE, { method: 'HEAD', credentials: 'omit', signal: AbortSignal.timeout(5_000) }).then(({ ok }) => ok, () => false);
+  return there ? `${PAGE}${why === 'report' ? '#report' : ''}` : MEANWHILE[why];
+}
+
 const TAG = /^creator-v(\d+)\.(\d+)\.(\d+)(?:-alpha\.(\d+))?$/;
 // 0.1.0 comes after 0.1.0-alpha.9.
 const parts = (tag) => TAG.exec(tag)?.slice(1).map((part) => (part === undefined ? Infinity : Number(part))) ?? null;
