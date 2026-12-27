@@ -91,13 +91,15 @@ function drawUnconfirmed({ production, asks, error }) {
 const PART = { pins: 'the pinned cues', data: 'the shared values', order: 'the order' };
 /** What a production that is there has of the running order, and what it does not get from here. */
 function drawAgainst(against, ask) {
-  const words = (state) => against.filter((one) => one.state === state && !(ask && one.what === 'cue' && !one.kind)).map(({ what, label }) => (what === 'cue' ? `“${label}”` : what === 'folder' ? `the folder “${label}”` : PART[what]));
+  const word = ({ what, label }) => (what === 'cue' ? `“${label}”` : what === 'folder' ? `the folder “${label}”` : PART[what]);
+  const words = (state) => against.filter((one) => one.state === state && !(ask && one.what === 'cue' && !one.kind)).map(word);
   const [before, changed, fresh] = ['before', 'changed', 'new'].map(words);
-  const gone = against.filter(({ state }) => state === 'gone').map(({ label }) => `“${label}”`);
+  const gone = against.filter(({ state }) => state === 'gone');
+  const more = gone.length > 1 || ['pins', 'data'].includes(gone[0]?.what);
   return [
     before.length > 0 && line(`Added before: ${list(before)}`, { class: 'dim' }),
     changed.length > 0 && line(`Changed since, change it in Studio: ${list(changed)}`),
-    gone.length > 0 && line(`Added before, but not in the running order any more: ${list(gone)}. Delete ${gone.length > 1 ? 'them' : 'it'} in Studio if ${gone.length > 1 ? 'they are' : 'it is'} still there`),
+    gone.length > 0 && line(`Added before, but not in the running order any more: ${list(gone.map((one) => (one.what === 'pins' ? 'the pins' : word(one))))}. Remove ${more ? 'them' : 'it'} in Studio if ${more ? 'they are' : 'it is'} still there`),
     fresh.length > 0 && line(`New, not added: ${list(fresh)}`),
     fresh.length > 0 && row(action('Choose a new name to add the whole show', () => {
       here = true;

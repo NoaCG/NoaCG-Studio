@@ -524,7 +524,7 @@ export function sentWith(was, rundown, titles) {
  * @param {object} rundown the project's, one without a `fault`
  * @param {object | undefined} sent of `sentWith`
  * @param {object} what
- * @param {string[]} what.titles the graphics that this production has, and the ones that come now
+ * @param {string[]} what.titles the graphics that come now or are updated. The ones in `sent` count too
  * @param {string[]} what.all every title of the project
  * @param {string[]} [what.adding] the ones that come now, with their cues
  * @param {boolean} [what.equipment] whether the equipment cues belong to this production
@@ -534,7 +534,9 @@ export function sentWith(was, rundown, titles) {
  */
 export function againstSent(rundown, sent, { titles, all, adding = [], equipment = (sent?.cues ?? []).some(kindOf) }) {
   const was = sent ?? { cues: [] };
-  const { rundown: now, rows } = partFor(rundown, { titles, all, equipment });
+  // One that went there before and is left out now is still there.
+  const there = new Set([...titles, ...was.cues.filter((cue) => !kindOf(cue)).map(titleOf)].map(text));
+  const { rundown: now, rows } = partFor(rundown, { titles: all.filter((title) => there.has(text(title))), all, equipment });
   const same = pairs(was, now);
   const brought = new Set(adding.map(text));
   const [did, does] = [doing(was), doing(now)];
@@ -549,15 +551,25 @@ export function againstSent(rundown, sent, { titles, all, adding = [], equipment
   const whole = { ...rundown, cues: rowsOf(rundown, all).map((row, i) => rundown.cues[i] ?? row) };
   const still = new Set(pairs(was, whole).values());
   const gone = was.cues.filter((_, i) => !still.has(i)).map((cue) => ({ what: 'cue', ...(kindOf(cue) && { kind: kindOf(cue) }), label: labelOf(cue), state: 'gone' }));
-  const [asked, had] = [readHandover(now), readHandover(was)];
+  const [asked, had, left] = [now, was, whole].map(readHandover);
   const compare = (one, before) => (before === undefined ? 'new' : isDeepStrictEqual(one, before) ? 'before' : 'changed');
   const shared = ({ data, bindings, sheets }) => filled({ data, bindings, sheets });
-  const [values, got] = [shared(now), shared(was)];
+  const [values, got, kept] = [now, was, whole].map((one) => shared(one));
+  const some = (one) => Object.keys(one).length > 0;
+  // What Studio has and this part of the file does not. By the whole file too: what only waits for a graphic is not gone.
+  const lost = (had.folders ?? []).filter(({ name }) => !asked.folders?.some((folder) => folder.name === name)).flatMap(({ name, cues }) => {
+    const folder = left.folders?.find((one) => one.name === name);
+    if (folder && cues.every((cue) => folder.cues.includes(cue))) return [];
+    return [{ what: 'folder', label: name, state: folder ? 'changed' : 'gone' }];
+  });
+  const stays = (one, there) => (there ?? []).some((other) => isDeepStrictEqual(one, other));
+  if (had.pins && !asked.pins && !had.pins.every((pin) => stays(pin, left.pins))) lost.push({ what: 'pins', state: 'gone' });
+  if (some(got) && !some(values) && !(isDeepStrictEqual(got.data, kept.data) && Object.keys(got.bindings ?? {}).every((name) => kept.bindings?.[name]))) lost.push({ what: 'data', state: 'gone' });
   return [
-    ...found, ...gone,
+    ...found, ...gone, ...lost,
     ...(asked.folders ?? []).map((folder) => ({ what: 'folder', label: folder.name, state: compare(folder, had.folders?.find(({ name }) => name === folder.name)) })),
     ...(asked.pins ? [{ what: 'pins', state: compare(asked.pins, had.pins) }] : []),
-    ...(Object.keys(values).length ? [{ what: 'data', state: compare(values, Object.keys(got).length ? got : undefined) }] : []),
+    ...(some(values) ? [{ what: 'data', state: compare(values, some(got) ? got : undefined) }] : []),
     ...(inOrder([...same.keys()].sort((a, b) => a - b).map((row) => same.get(row))) ? [] : [{ what: 'order', state: 'changed' }]),
   ];
 }
