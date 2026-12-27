@@ -3,10 +3,10 @@
 // host document it loads, the ControlMessage -> OGraf call mapping, and the benign and hostile
 // fixtures. The one spec that proves the boundary, and output-first-paint because the stage
 // module is what the published graphics load through as well.
-// covers: {src/preview/composeDocument.ts,src/output/{stage.ts,foreignOgraf.ts,placeOnOutput.ts},src/control/ograf{Host.ts,Contract.ts},src/templates/shared/{animRuntime,animRuntimeLegacy}.ts,e2e/fixtures/foreign-ograf/**}
+// covers: {src/preview/{composeDocument,hiddenTime}.ts,src/output/{stage.ts,foreignOgraf.ts,placeOnOutput.ts},src/control/ograf{Host.ts,Contract.ts},src/templates/shared/{animRuntime,animRuntimeLegacy}.ts,e2e/fixtures/foreign-ograf/**}
 // AC-4 of docs/work-specs/obs-scenes/spec.md (a scene link's settled Take) is the last describe.
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Frame, type Page } from '@playwright/test';
 
 /**
  * WHAT A BROWSER SOURCE SEES WHILE THE OUTPUT PAGE LOADS (docs/CLOUD_PLAYOUT.md §3).
@@ -39,6 +39,8 @@ import { br01 } from '/src/templates/competition/results/br01.ts';
 import { tt01 } from '/src/templates/competition/results/tt01.ts';
 import { ss21 } from '/src/templates/startingSoon/ss21.ts';
 import { tk01 } from '/src/templates/tickers/tk01.ts';
+import { sb05 } from '/src/templates/scoreboards/sb05.ts';
+import { dc01 } from '/src/templates/scoreboards/dc01.ts';
 
 // A hand-written graphic with no state machine: an entrance in two parts with a pause between them and,
 // in the same timeline and beside it, motion that never ends, by GSAP and by CSS. A third part waits
@@ -81,10 +83,35 @@ const steps = {
   }),
 };
 
+// And one whose moves start the next: an entrance, a card that clears itself five seconds after it, a
+// "goal" of two parts, a count that a call on the timeline starts, and sounds. Every call is written down.
+const chain = {
+  create: () => ({
+    ...lt01.create(),
+    html: '<div id="card">On</div><div id="goal">GOAL</div><div id="after">1-0</div><div id="spin">~</div>',
+    css: '#card, #goal, #after { opacity: 0; }',
+    js: [
+      'window.calls = []; window.heard = []; window.countFrom = 0;',
+      'window.noacgSoundStart = function (s) { window.heard.push(s.mode); };',
+      "gsap.to('#spin', { x: 100, duration: 1, repeat: -1, ease: 'none' });",
+      'var leave = null;',
+      "window.update = function (d) { window.calls.push('update'); if (JSON.parse(d).bad) throw new Error('bad'); };",
+      "window.play = function () { window.calls.push('play'); window.takenAt = Date.now(); if (leave) leave.kill();",
+      "  noacgSoundStart({ mode: 'one' });",
+      "  gsap.timeline().fromTo('#card', { opacity: 0 }, { opacity: 1, duration: 1, ease: 'none' }).call(function () { window.countFrom = Date.now(); noacgSoundStart({ mode: 'one' }); noacgSoundStart({ mode: 'loop' }); });",
+      "  leave = gsap.delayedCall(6, function () { gsap.to('#card', { opacity: 0, duration: 1 }); }); };",
+      "window.stop = function () { window.calls.push('stop'); if (leave) leave.kill(); gsap.to('#card', { opacity: 0, duration: 1 }); };",
+      "window.next = function () { window.calls.push('next'); gsap.to('#goal', { opacity: 1, duration: 1, onComplete: function () { gsap.to('#goal', { opacity: 0, duration: 1, delay: 2, onComplete: function () { gsap.to('#after', { opacity: 1, duration: 1 }); } }); } }); };",
+    ].join(' '),
+  }),
+};
+// The same with nothing endless in it: GSAP puts its clock to sleep when it has stood still for a while.
+const idle = { create: () => { const t = chain.create(); return { ...t, js: t.js.replace(/gsap\\.to\\('#spin'[^;]*;/, '') }; } };
+
 // As main.ts does: the page's code runs, so output.html need not open the page again.
 window.__outputStarted?.();
 const q = new URLSearchParams(location.search);
-const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, drift, steps };
+const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, sb05, dc01, drift, steps, chain, idle };
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.
 const keys = q.get('designs') ? q.get('designs').split(',') : Array.from({ length: Number(q.get('n') || 1) }, () => 'lt01');
 const graphics = [];
@@ -801,4 +828,695 @@ test.describe('the /output shell, a scene link\'s settled Take', () => {
       await expect.poll(travel, { message: 'it moves after a new Take', timeout: 8_000 }).toBeGreaterThan(0.2);
     });
   }
+});
+
+/**
+ * AN OUTPUT THAT WAS HIDDEN COMES BACK (#4619). An OBS source whose scene is not shown, or a minimised
+ * window, says `hidden` and gets no animation frames, while commands still arrive. Everything they
+ * started used to wait there and play at the return, on air: graphics taken off minutes ago, one after
+ * another. The return is read in the page's own `visibilitychange`, before any new frame, so "never in
+ * one frame" is a fact about what the first frame would draw, not a picture that might fall between.
+ */
+test.describe('the /output shell, hidden and shown again', () => {
+  let harness: { swapped: boolean };
+
+  /** In every document of the page, before its scripts: hidden, no animation frame runs and no timer
+   *  fires sooner than a second. `__pass(ms)` moves the wall clock on, so minutes need no waiting. */
+  const HIDEABLE = `(() => {
+    let hidden = !!window.__startHidden, skew = 0, held = [];
+    const now = Date.now.bind(Date), RealDate = Date;
+    window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(now() + skew); } static now() { return now() + skew; } };
+    const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => { let id; const go = (t) => { if (hidden) held.push([id, cb]); else cb(t); }; id = raf(go); return id; };
+    window.cancelAnimationFrame = (id) => { held = held.filter((h) => h[0] !== id); caf(id); };
+    const st = window.setTimeout.bind(window), si = window.setInterval.bind(window);
+    window.setTimeout = (fn, ms, ...rest) => st(fn, hidden ? Math.max(1000, Number(ms) || 0) : ms, ...rest);
+    window.setInterval = (fn, ms, ...rest) => si(fn, hidden ? Math.max(1000, Number(ms) || 0) : ms, ...rest);
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => hidden });
+    window.__pass = (ms) => { skew += ms; };
+    window.__hide = (on, silent) => {
+      hidden = on;
+      if (!silent) document.dispatchEvent(new Event('visibilitychange'));
+      if (!on) held.splice(0).forEach((h) => raf(h[1]));
+    };
+  })();`;
+
+  type W = { __hide(on: boolean, silent?: boolean): void; __pass(ms: number): void; gsap: { globalTimeline: { time(): number }; ticker: { time: number } }; calls: string[]; heard: string[]; countFrom: number; takenAt: number };
+  type Stage = { apply(g: string, m: unknown): void; whenLoaded(): Promise<void> };
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 270 });
+    await page.addInitScript(HIDEABLE);
+    harness = await mountHarness(page);
+  });
+
+  test.afterEach(() => {
+    expect(harness.swapped, 'the /output shell still loads its boot module the way this spec swaps').toBe(true);
+  });
+
+  async function open(page: Page, designs: string) {
+    await page.goto(`/first-paint/output?designs=${designs}`);
+    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady, undefined, { polling: 50 });
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.whenLoaded());
+    const docs = new Map<string, Frame>();
+    for (const f of page.frames()) if (f !== page.mainFrame()) docs.set((await (await f.frameElement()).getAttribute('title')) ?? '', f);
+    const doc = (key: string) => docs.get(key)!;
+    const each = async (run: (f: Frame) => Promise<unknown>) => { for (const f of page.frames()) await run(f); };
+    return {
+      doc,
+      hide: () => each((f) => f.evaluate(() => (window as unknown as W).__hide(true))),
+      pass: (ms: number) => each((f) => f.evaluate((ms) => (window as unknown as W).__pass(ms), ms)),
+      /** Commands, each run in its document before this answers. */
+      send: async (key: string, ...msgs: unknown[]) => {
+        await page.evaluate(([k, list]) => { for (const m of list as unknown[]) (window as unknown as { __stage: Stage }).__stage.apply(k as string, m); }, [key, msgs] as const);
+        await motionOf(page, key);
+      },
+      /** Show the page and read, in the same task, what each graphic's first frame will draw. */
+      show: async (read: (id: string) => number = drawnOpacity) => {
+        const out: Record<string, number> = {};
+        for (const [key, f] of docs) {
+          out[key] = await f.evaluate(([src]) => {
+            (window as unknown as W).__hide(false);
+            return (new Function(`return (${src})`)() as (id: string) => number)('');
+          }, [String(read)] as const);
+        }
+        await page.evaluate(() => (window as unknown as W).__hide(false));
+        return out;
+      },
+    };
+  }
+
+  /** The most any text or panel of the document draws: 0 is a graphic with nothing on screen. */
+  function drawnOpacity(): number {
+    let most = 0;
+    document.querySelectorAll('body *').forEach((el) => {
+      if (/^(SCRIPT|STYLE)$/.test(el.tagName) || (el as HTMLElement).offsetWidth === 0) return;
+      let shown = 1;
+      for (let at: Element | null = el; at; at = at.parentElement) {
+        const css = getComputedStyle(at);
+        if (css.visibility === 'hidden' || css.display === 'none') shown = 0;
+        shown *= Number(css.opacity);
+      }
+      most = Math.max(most, shown);
+    });
+    return Math.round(most * 100) / 100;
+  }
+  const parts = (f: Frame) => f.evaluate(() => Object.fromEntries(['card', 'goal', 'after'].map((id) => [id, Math.round(Number(getComputedStyle(document.getElementById(id)!).opacity) * 100) / 100])));
+  const running = (f: Frame) => f.evaluate(() => {
+    type Kid = { isActive(): boolean; duration(): number; totalDuration(): number };
+    return (window as unknown as { gsap: { globalTimeline: { getChildren(a: boolean, b: boolean, c: boolean): Kid[] } } }).gsap.globalTimeline.getChildren(false, true, true).filter((k) => k.isActive() && k.duration() > 0 && k.totalDuration() < 1e9).length;
+  });
+
+  test('what went off while hidden is not in one frame, and what is on stands there finished', async ({ page }) => {
+    const out = await open(page, 'lt01,st01,rs01,br01');
+    await out.send('lt01', { t: 'play' });
+    await out.send('br01', { t: 'play' });
+    await page.waitForTimeout(2_500);
+    const onAir = await out.doc('br01').evaluate(() => document.body.innerHTML);
+    await out.hide();
+    await out.send('lt01', { t: 'stop' });
+    await out.pass(60_000);
+    await out.send('st01', { t: 'play' });
+    await out.pass(60_000);
+    await out.send('st01', { t: 'stop' });
+    await out.send('rs01', { t: 'play' });
+    await out.pass(60_000);
+    expect(await out.show()).toEqual({ lt01: 0, st01: 0, rs01: 1, br01: 1 });
+    for (const key of ['lt01', 'st01', 'rs01', 'br01']) expect(await running(out.doc(key)), `${key}: nothing with an end still runs`).toBe(0);
+    expect(await out.doc('br01').evaluate(() => document.body.innerHTML), 'the graphic on air throughout was not touched').toBe(onAir);
+    // And it stays so.
+    await page.waitForTimeout(600);
+    for (const key of ['lt01', 'st01']) expect(await out.doc(key).evaluate(drawnOpacity), `${key} later`).toBe(0);
+  });
+
+  test('a Take from just before the return is part way, and one after it plays its entrance', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await out.hide();
+    await out.pass(120_000);
+    // Posted, not waited for: a hidden page's timers are slow, and this is about the last 0.4 s.
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('chain', { t: 'play' }));
+    await expect.poll(() => out.doc('chain').evaluate(() => (window as unknown as W).calls), { intervals: [20] }).toEqual(['play']);
+    await out.pass(400);
+    await out.show();
+    const card = (await parts(out.doc('chain'))).card;
+    expect(card, 'the entrance is about 0.4 s in').toBeGreaterThan(0.3);
+    expect(card).toBeLessThan(0.95);
+    await expect.poll(async () => (await parts(out.doc('chain'))).card, { timeout: 5_000 }).toBe(1);
+    await out.send('chain', { t: 'stop' });
+    await expect.poll(async () => (await parts(out.doc('chain'))).card, { timeout: 5_000 }).toBe(0);
+    await out.send('chain', { t: 'play' });
+    expect((await parts(out.doc('chain'))).card, 'a Take on a shown page starts from nothing').toBeLessThan(0.5);
+  });
+
+  test('what a move starts at its end has its own time: a goal of parts, a card that clears itself, a count', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await out.hide();
+    const taken = await doc.evaluate(() => Date.now());
+    await out.send('chain', { t: 'play' }, { t: 'next' });
+    await out.pass(1_000);
+    // Read by the state reply, which every command brings up to its own time.
+    await motionOf(page, 'chain');
+    expect(await parts(doc), 'the goal is up').toMatchObject({ card: 1, goal: 1, after: 0 });
+    await out.pass(3_600_000);
+    await out.show();
+    expect(await parts(doc), 'the goal is over, its result stands, the card has cleared itself').toEqual({ card: 0, goal: 0, after: 1 });
+    expect(await running(doc)).toBe(0);
+    const from = await doc.evaluate(() => (window as unknown as W).countFrom);
+    expect(from - taken, 'the count started a second after the Take, not at the return').toBeGreaterThan(900);
+    expect(from - taken).toBeLessThan(1_700);
+    expect(await doc.evaluate(() => (window as unknown as W).calls), 'each command ran once, in order').toEqual(['play', 'next']);
+    expect(await doc.evaluate(() => Math.abs(Date.now() - new Date().getTime())), 'the wall clock is the real one again').toBeLessThan(50);
+  });
+
+  test('a step that waited for the entrance is taken when that ended, not at the return', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await out.hide();
+    await page.evaluate(() => { for (const m of [{ t: 'play' }, { t: 'next', after: 5_000 }]) (window as unknown as { __stage: Stage }).__stage.apply('chain', m); });
+    await expect.poll(() => out.doc('chain').evaluate(() => (window as unknown as W).calls.length), { intervals: [20] }).toBeGreaterThan(0);
+    await out.pass(60_000);
+    await out.show();
+    expect(await parts(out.doc('chain'))).toEqual({ card: 0, goal: 0, after: 1 });
+    expect(await out.doc('chain').evaluate(() => (window as unknown as W).calls)).toEqual(['play', 'next']);
+  });
+
+  test('a one-shot sound long past is not played at the return, a loop still is', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await out.hide();
+    await out.send('chain', { t: 'play' });
+    await out.pass(4_000);
+    await out.show();
+    expect(await out.doc('chain').evaluate(() => (window as unknown as W).heard)).toEqual(['one', 'loop']);
+  });
+
+  test('hidden and shown over and over, the animation clock neither runs ahead nor falls back', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    const drift = await doc.evaluate(async () => {
+      const w = window as unknown as W;
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const from = { wall: Date.now(), at: w.gsap.globalTimeline.time() };
+      let last = from.at;
+      let back = 0;
+      for (let i = 0; i < 12; i++) {
+        w.__hide(true);
+        w.__pass(i % 3 === 0 ? 40 : i % 3 === 1 ? 300 : 5_000);
+        // A second thing that hears of the change twice, and a command meanwhile, change nothing.
+        document.dispatchEvent(new Event('visibilitychange'));
+        w.__hide(false);
+        await wait(70);
+        const at = w.gsap.globalTimeline.time();
+        if (at < last) back += 1;
+        last = at;
+      }
+      await wait(100);
+      return { back, off: Math.round((w.gsap.globalTimeline.time() - from.at) * 1000 - (Date.now() - from.wall)) };
+    });
+    expect(drift.back).toBe(0);
+    expect(Math.abs(drift.off), `off by ${drift.off} ms`).toBeLessThan(250);
+  });
+
+  for (const away of [300, 450, 600]) {
+    test(`a graphic on its way in stands where it should after ${away} ms away`, async ({ page }) => {
+      const out = await open(page, 'chain');
+      const doc = out.doc('chain');
+      const off = await doc.evaluate(async (away) => {
+        const w = window as unknown as W & { play(): void };
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const card = () => Number(getComputedStyle(document.getElementById('card')!).opacity);
+        w.play();
+        await wait(200);
+        const from = { wall: Date.now(), card: card() };
+        w.__hide(true);
+        for (const t = performance.now(); performance.now() - t < away;);
+        w.__hide(false);
+        await wait(60);
+        return Math.round((card() - from.card) * 1000 - (Date.now() - from.wall));
+      }, away);
+      expect(Math.abs(off), `the entrance is off by ${off} ms`).toBeLessThan(120);
+    });
+  }
+
+  /** How far the entrance is behind the time since its Take, in ms, in the frame after a slow first one. */
+  const behindAfterFrame = (f: Frame, slowMs: number) => f.evaluate(async (slowMs) => {
+    const w = window as unknown as W;
+    w.__hide(false);
+    for (const t = performance.now(); performance.now() - t < slowMs;);
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    await frame();
+    const at = Date.now();
+    await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+    return Math.round(at - w.takenAt - Number(getComputedStyle(document.getElementById('card')!).opacity) * 1000);
+  }, slowMs);
+
+  test('a Take just before the return on a graphic that had stood still is not counted twice in the first frame', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).gsap.globalTimeline.time()), { timeout: 10_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(3_500);
+    await out.hide();
+    await out.pass(60_000);
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('idle', { t: 'play' }));
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).calls), { intervals: [20] }).toEqual(['play']);
+    await doc.evaluate(() => { const at = (window as unknown as W).takenAt; while (Date.now() - at < 350); });
+    const behind = await behindAfterFrame(doc, 0);
+    expect(Math.abs(behind), `the entrance is ${behind} ms behind`).toBeLessThan(100);
+  });
+
+  test('away just under half a second with a slow first frame loses no time', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(async () => {
+      const w = window as unknown as W & { play(): void };
+      w.play();
+      await new Promise((r) => setTimeout(r, 150));
+      w.__hide(true);
+      for (const t = performance.now(); performance.now() - t < 450;);
+    });
+    const behind = await behindAfterFrame(doc, 80);
+    expect(Math.abs(behind), `the entrance is ${behind} ms behind`).toBeLessThan(100);
+  });
+
+  test('a count that starts with the Take starts at the Take, however long the page is not looked at', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await doc.evaluate(() => {
+      type G = { timeline(): { call(run: () => void): { to(what: string, vars: object): void } }; delayedCall(s: number, run: () => void): void; to(what: string, vars: object): void };
+      const w = window as unknown as W & { play(): void; noacgSoundStart(s: unknown): void; gsap: G };
+      w.play = () => {
+        w.takenAt = Date.now();
+        w.gsap.timeline().call(() => { w.countFrom = Date.now(); w.noacgSoundStart({ mode: 'one' }); }).to('#card', { opacity: 1, duration: 1 });
+        // Nothing looks at the page for the next minute.
+        w.__pass(60_000);
+      };
+    });
+    await out.hide();
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('idle', { t: 'play' }));
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).takenAt), { intervals: [20] }).toBeGreaterThan(0);
+    await out.show();
+    const got = await doc.evaluate(() => { const w = window as unknown as W; return { late: w.countFrom - w.takenAt, heard: w.heard }; });
+    expect(got.late).toBeLessThan(120);
+    expect(got.heard).toEqual([]);
+  });
+
+  test('a move that another starts right after a command keeps its time in a short absence', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await doc.evaluate(() => {
+      type G = { delayedCall(s: number, run: () => void): void; to(what: string, vars: object): void };
+      const w = window as unknown as W & { play(): void; gsap: G };
+      w.play = () => { w.takenAt = Date.now(); w.gsap.delayedCall(0.02, () => w.gsap.to('#card', { opacity: 1, duration: 1, ease: 'none' })); };
+    });
+    await out.hide();
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('idle', { t: 'play' }));
+    const behind = await doc.evaluate(async () => {
+      const w = window as unknown as W;
+      while (!w.takenAt) await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+      while (Date.now() - w.takenAt < 480);
+      w.__hide(false);
+      return Math.round(Date.now() - w.takenAt - 20 - Number(getComputedStyle(document.getElementById('card')!).opacity) * 1000);
+    });
+    expect(Math.abs(behind), `the move is ${behind} ms behind`).toBeLessThan(60);
+  });
+
+  test('the sound of a countdown that ran out long before the return is not played', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      const w = window as unknown as Record<string, unknown> & { heard: string[]; noacgSoundStart(s: unknown): void };
+      w.clockTimer = 1;
+      w.clockDeadline = Date.now() + 5_000;
+      w.tickClock = () => { if (w.clockTimer && Date.now() >= (w.clockDeadline as number)) { w.clockTimer = null; w.heard.push('ran out'); w.noacgSoundStart({ mode: 'one' }); } };
+    });
+    await out.hide();
+    await out.pass(60_000);
+    await out.show();
+    expect(await doc.evaluate(() => (window as unknown as W).heard)).toEqual(['ran out']);
+  });
+
+  test('timers keep their time deep in a long absence, behind a loop and one after another', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await doc.evaluate(() => {
+      type T = { to(what: string, vars: object, at?: number): T; call(run: () => void, args?: null, at?: number): T };
+      const w = window as unknown as W & { play(): void; fired: number[]; gsap: { timeline(): T; delayedCall(s: number, run: () => void): void } };
+      w.fired = [];
+      const mark = () => w.fired.push(Math.round((Date.now() - w.takenAt) / 100) / 10);
+      // State B, half an hour in: an endless loop beside a call at the end of its entrance, which starts a timer.
+      w.play = () => { w.takenAt = Date.now(); w.gsap.delayedCall(1800, () => {
+        mark();
+        w.gsap.timeline().to('#spin', { x: 5, duration: 1, repeat: -1 }, 0).call(() => { mark(); w.gsap.delayedCall(5, mark); }, null, 2);
+      }); };
+    });
+    await out.hide();
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('idle', { t: 'play' }));
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).takenAt), { intervals: [20] }).toBeGreaterThan(0);
+    await out.pass(3_600_000);
+    await out.show();
+    expect(await doc.evaluate(() => (window as unknown as { fired: number[] }).fired)).toEqual([1800, 1802, 1807]);
+  });
+
+  test('a step that waited, and an Out behind it, make no sound at the return', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      const w = window as unknown as W & { next(): void; stop(): void; noacgSoundStart(s: unknown): void; at: number[] };
+      w.at = [];
+      w.next = () => { w.at.push(Date.now()); w.noacgSoundStart({ mode: 'step' }); };
+      w.stop = () => { w.at.push(Date.now()); w.noacgSoundStart({ mode: 'out' }); };
+    });
+    await out.hide();
+    await page.evaluate(() => { for (const m of [{ t: 'play' }, { t: 'next', after: 5_000 }, { t: 'stop' }]) (window as unknown as { __stage: Stage }).__stage.apply('chain', m); });
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).calls.length), { intervals: [20] }).toBeGreaterThan(0);
+    await out.pass(60_000);
+    await out.show();
+    const got = await doc.evaluate(() => { const w = window as unknown as W & { at: number[] }; return { heard: w.heard, step: w.at[0] - w.takenAt, ran: w.at.length }; });
+    expect(got.ran).toBe(2);
+    expect(got.heard.filter((mode) => mode === 'step' || mode === 'out')).toEqual([]);
+    expect(got.step, 'the step ran when the entrance had ended').toBeLessThan(3_000);
+  });
+
+  test('what a graphic\'s own timer sends its machine while hidden starts then, not at the last command', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await doc.evaluate(() => {
+      const w = window as unknown as W & { noacgDispatch(): void; gsap: { to(what: string, vars: object): void } };
+      w.noacgDispatch = () => { w.takenAt = Date.now(); w.gsap.to('#card', { opacity: 1, duration: 100, ease: 'none' }); };
+    });
+    await out.hide();
+    await motionOf(page, 'idle');
+    await out.pass(60_000);
+    await doc.evaluate(() => (window as unknown as { noacgDispatch(): void }).noacgDispatch());
+    await out.pass(10_000);
+    await out.show();
+    const card = await doc.evaluate(() => Number(getComputedStyle(document.getElementById('card')!).opacity));
+    expect(card).toBeGreaterThan(0.09);
+    expect(card).toBeLessThan(0.15);
+  });
+
+  test('the clock set back while a command waits moves nothing by the difference', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await out.hide();
+    await page.evaluate(() => { for (const m of [{ t: 'play' }, { t: 'next', after: 5_000 }, { t: 'update', data: { f0: 'x' } }]) (window as unknown as { __stage: Stage }).__stage.apply('chain', m); });
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).calls.length), { intervals: [20] }).toBeGreaterThan(0);
+    await out.pass(-3_600_000);
+    await page.waitForTimeout(2_500);
+    await out.show();
+    expect((await parts(doc)).card, 'the card that clears itself after six seconds is still up').toBe(1);
+  });
+
+  test('a computer whose clock is set back while the page is hidden still shows only what is on', async ({ page }) => {
+    const out = await open(page, 'lt01,rs01');
+    await out.send('lt01', { t: 'play' });
+    await page.waitForTimeout(1_500);
+    await out.hide();
+    await out.pass(60_000);
+    await out.send('lt01', { t: 'stop' });
+    await out.pass(-3_600_000);
+    await out.send('rs01', { t: 'play' });
+    await page.waitForTimeout(3_000);
+    expect(await out.show()).toEqual({ lt01: 0, rs01: 1 });
+  });
+
+  test('a page that opens hidden shows its graphics finished when it is first seen', async ({ page }) => {
+    await page.addInitScript(() => { (window as unknown as { __startHidden: boolean }).__startHidden = true; });
+    // The one above runs after HIDEABLE has read it, so HIDEABLE runs again behind it.
+    await page.addInitScript(HIDEABLE);
+    const out = await open(page, 'lt01,rs01');
+    await out.send('lt01', { t: 'play' });
+    await out.send('rs01', { t: 'play' });
+    await out.pass(60_000);
+    await out.send('lt01', { t: 'stop' });
+    await out.pass(60_000);
+    expect(await out.show()).toEqual({ lt01: 0, rs01: 1 });
+  });
+
+  test('a page that stalls while it is shown is left alone', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    // Four seconds with no frame and no word that the page is hidden, then the Take plays from its start.
+    await doc.evaluate(() => (window as unknown as W).__hide(true, true));
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('chain', { t: 'play' }));
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).calls), { timeout: 5_000 }).toEqual(['play']);
+    await out.pass(4_000);
+    await doc.evaluate(() => (window as unknown as W).__hide(false, true));
+    await page.waitForTimeout(60);
+    expect((await parts(doc)).card).toBeLessThan(0.6);
+  });
+
+  test('an hour behind a ticker, a holding screen and a card with a fault costs no noticeable time', async ({ page }) => {
+    const out = await open(page, 'tk01,ss21,chain');
+    for (const key of ['tk01', 'ss21', 'chain']) await out.send(key, { t: 'play' });
+    await page.waitForTimeout(1_500);
+    await out.hide();
+    await out.pass(1_800_000);
+    await out.send('chain', { t: 'update', data: { bad: 'x' } }, { t: 'stop' });
+    await out.pass(1_800_000);
+    const took: Record<string, number> = {};
+    for (const key of ['tk01', 'ss21', 'chain']) {
+      took[key] = await out.doc(key).evaluate(() => { const t = performance.now(); (window as unknown as W).__hide(false); return Math.round(performance.now() - t); });
+    }
+    for (const key of Object.keys(took)) expect(took[key], `${key}: ${JSON.stringify(took)} ms`).toBeLessThan(1_000);
+    expect((await parts(out.doc('chain'))).card).toBe(0);
+    expect(await out.doc('tk01').evaluate(drawnOpacity)).toBe(1);
+    expect(await out.doc('ss21').evaluate(drawnOpacity)).toBe(1);
+  });
+
+  // READ FROM THE LOG AFTER THE RETURN (stage.ts `lateRows`): commands sent while the page was hidden,
+  // which reach it only now.
+  type Late = { lateRows(run: (sentAt: (at: number | null) => void) => void): void; apply(g: string, m: unknown): void };
+  /** Hand over one read: each row with how long ago it was sent, null for one that is not late. */
+  const read = (page: Page, rows: [string, number | null, unknown][]) => page.evaluate((rows) => {
+    const stage = (window as unknown as { __stage: Late }).__stage;
+    stage.lateRows((sentAt) => { for (const [key, ago, msg] of rows) { sentAt(ago === null ? null : Date.now() - ago); stage.apply(key, msg); } });
+  }, rows);
+  /** The most each part of the document drew in any frame from now on. */
+  const watch = (f: Frame) => f.evaluate(() => {
+    const w = window as unknown as { most: Record<string, number> };
+    w.most = {};
+    const look = () => {
+      for (const id of ['card', 'goal', 'after']) w.most[id] = Math.max(w.most[id] ?? 0, Math.round(Number(getComputedStyle(document.getElementById(id)!).opacity) * 100) / 100);
+      requestAnimationFrame(() => setTimeout(look, 0));
+    };
+    requestAnimationFrame(() => setTimeout(look, 0));
+  });
+  const most = (f: Frame) => f.evaluate(() => (window as unknown as { most: Record<string, number> }).most);
+
+  test('late: an Out from a minute ago is gone at once, a Take from then stands finished, one from just now is part way', async ({ page }) => {
+    const out = await open(page, 'lt01,rs01,chain');
+    await out.send('lt01', { t: 'play' });
+    await page.waitForTimeout(2_000);
+    await read(page, [['lt01', 60_000, { t: 'stop' }], ['rs01', 50_000, { t: 'play' }], ['chain', 400, { t: 'play' }]]);
+    for (const key of ['lt01', 'rs01', 'chain']) await motionOf(page, key);
+    expect(await out.doc('lt01').evaluate(drawnOpacity)).toBe(0);
+    expect(await running(out.doc('lt01'))).toBe(0);
+    expect(await out.doc('rs01').evaluate(drawnOpacity)).toBe(1);
+    expect(await running(out.doc('rs01'))).toBe(0);
+    const card = (await parts(out.doc('chain'))).card;
+    expect(card).toBeGreaterThan(0.35);
+    expect(card).toBeLessThan(0.95);
+  });
+
+  test('late: a Take, a step and an Out in one read draw nothing at all', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await watch(out.doc('chain'));
+    await read(page, [['chain', 60_000, { t: 'update', data: { a: '1' } }], ['chain', 60_000, { t: 'play' }], ['chain', 50_000, { t: 'next' }], ['chain', 5_000, { t: 'stop' }]]);
+    await page.waitForTimeout(700);
+    expect(await most(out.doc('chain'))).toEqual({ card: 0, goal: 0, after: 1 });
+    expect(await out.doc('chain').evaluate(() => (window as unknown as W).calls)).toEqual(['update', 'play', 'next', 'stop']);
+  });
+
+  test('late: what was on its way already keeps its time', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await out.send('chain', { t: 'play' });
+    await page.waitForTimeout(1_500);
+    // The ticker's place just before and just after, in one task each: a jump would show as more than the time between.
+    await doc.evaluate(() => {
+      const w = window as unknown as { kid: { time(): number }; gsap: { getTweensOf(s: string): { totalTime(): number }[] }; next(): void; jump: number };
+      const roll = w.gsap.getTweensOf('#spin')[0];
+      const next = w.next;
+      const from = performance.now();
+      const was = roll.totalTime();
+      w.next = function () { next(); setTimeout(() => { w.jump = Math.abs(roll.totalTime() - was - (performance.now() - from) / 1000); }, 0); };
+    });
+    await read(page, [['chain', 60_000, { t: 'next' }]]);
+    await motionOf(page, 'chain');
+    expect(await parts(doc), 'the goal is over and its result stands; the card is still up').toEqual({ card: 1, goal: 0, after: 1 });
+    await expect.poll(() => doc.evaluate(() => (window as unknown as { jump: number }).jump)).toBeLessThan(0.1);
+    // It clears itself six seconds after its Take, no sooner and no later.
+    await page.waitForTimeout(2_000);
+    expect((await parts(doc)).card).toBe(1);
+    await expect.poll(async () => (await parts(doc)).card, { timeout: 5_000 }).toBe(0);
+  });
+
+  test('late: an exit that a late Out lets go on, or turns round, ends at its own time', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      type T = { play(): T; reverse(): T; progress(p: number): T };
+      const w = window as unknown as W & { play(): void; stop(): void; next(): void; gsap: { fromTo(s: string, a: object, b: object): T; to(s: string, v: object): T } };
+      const leave = w.gsap.fromTo('#card', { opacity: 1 }, { opacity: 0, duration: 1, paused: true, immediateRender: false });
+      let goal: T | null = null;
+      w.play = () => { w.gsap.to('#card', { opacity: 1, duration: 0.1 }); goal = w.gsap.to('#goal', { opacity: 1, duration: 0.1 }); };
+      w.stop = () => { leave.play(); goal!.reverse(); };
+    });
+    await out.send('chain', { t: 'play' });
+    await page.waitForTimeout(500);
+    await read(page, [['chain', 30_000, { t: 'stop' }]]);
+    await motionOf(page, 'chain');
+    expect(await parts(doc)).toEqual({ card: 0, goal: 0, after: 0 });
+  });
+
+  test('late: a match clock and a debate clock that run show the time it is now', async ({ page }) => {
+    const out = await open(page, 'sb05,dc01');
+    await out.doc('sb05').evaluate(() => {
+      const w = window as unknown as { update(d: string): void; startMatchClock(): void; paintMatchClock(): void; matchClockAt: number; matchClockEl(): HTMLElement };
+      w.update(JSON.stringify({ [w.matchClockEl().id]: '10:00' }));
+      w.startMatchClock();
+      w.matchClockAt -= 300_000;
+      w.paintMatchClock();
+    });
+    const clock = () => out.doc('sb05').evaluate(() => (window as unknown as { matchClockEl(): HTMLElement }).matchClockEl().textContent);
+    const field = await out.doc('sb05').evaluate(() => (window as unknown as { matchClockEl(): HTMLElement }).matchClockEl().id);
+    expect(await clock()).toMatch(/^15:0\d$/);
+    // The rest of the data resent a minute ago, the clock's own stale text with it.
+    await read(page, [['sb05', 60_000, { t: 'update', data: { [field]: '10:00' } }]]);
+    await motionOf(page, 'sb05');
+    expect(await clock()).toMatch(/^15:0\d$/);
+
+    type Debate = { debateActive: string; debateTimer: number; debateDeadline: number; debateTick(): void; debatePaint(s: string, n: number): void; debateClockEl(s: string): HTMLElement; update(d: string): void };
+    const doc = out.doc('dc01');
+    await doc.evaluate(() => {
+      const w = window as unknown as Debate;
+      w.debateActive = 'a';
+      w.debateDeadline = Date.now() + 200_000;
+      w.debateTimer = 1e9;
+      w.debateTick();
+      // What a late command that draws the clock does: it draws it at its own time.
+      const update = w.update;
+      w.update = (d) => { update(d); w.debateTick(); };
+    });
+    await read(page, [['dc01', 60_000, { t: 'update', data: {} }]]);
+    await motionOf(page, 'dc01');
+    expect(await doc.evaluate(() => (window as unknown as Debate).debateClockEl('a').textContent)).toMatch(/^03:(20|1\d)$/);
+  });
+
+  test('late: a crawl that new values build again goes on from where it was, and a number they roll has ended', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      const w = window as unknown as W & { update(): void; gsap: { killTweensOf(s: string): void; to(s: string, v: object): void } };
+      w.update = () => {
+        w.gsap.killTweensOf('#spin');
+        w.gsap.to('#spin', { x: '+=1000', duration: 100, ease: 'none', repeat: -1 });
+        w.gsap.to('#card', { opacity: 1, duration: 1 });
+      };
+    });
+    await read(page, [['chain', 60_000, { t: 'update', data: { a: '1' } }]]);
+    await motionOf(page, 'chain');
+    expect((await parts(doc)).card).toBe(1);
+    expect(await doc.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('spin')!).transform).m41), 'at most 100 from its loop, and a moment on').toBeLessThan(130);
+    // A step with a loop of its own, and values right behind it: the step is over, not part way.
+    await doc.evaluate(() => {
+      type T = { to(s: string, v: object, at?: number): T };
+      const w = window as unknown as W & { next(): void; gsap: { timeline(): T } };
+      w.next = () => { w.gsap.timeline().to('#goal', { opacity: 1, duration: 1 }, 0).to('#goal', { x: 9, duration: 1, repeat: -1 }, 1); };
+    });
+    await read(page, [['chain', 60_000, { t: 'next' }], ['chain', 59_800, { t: 'update', data: { a: '2' } }]]);
+    await motionOf(page, 'chain');
+    expect((await parts(doc)).goal).toBe(1);
+  });
+
+  test('late: a parked exit that a callback lets go, seconds after a late command, ends at its own time', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      const w = window as unknown as W & { next(): void; gsap: { fromTo(s: string, a: object, b: object): { play(): void }; set(s: string, v: object): void; delayedCall(n: number, f: () => void): void } };
+      const leave = w.gsap.fromTo('#card', { opacity: 1 }, { opacity: 0, duration: 1, paused: true, immediateRender: false });
+      w.gsap.set('#card', { opacity: 1 });
+      w.next = () => { w.gsap.delayedCall(5, () => leave.play()); };
+    });
+    await read(page, [['chain', 30_000, { t: 'next' }]]);
+    await motionOf(page, 'chain');
+    expect((await parts(doc)).card).toBe(0);
+  });
+
+  test('late: a Take with a font of its own is in that font in its first picture', async ({ page }) => {
+    const out = await open(page, 'lt01');
+    const doc = out.doc('lt01');
+    const data = await page.evaluate(async () => {
+      const bytes = new Uint8Array(await (await fetch('/fonts/anton.woff2')).arrayBuffer());
+      let bin = '';
+      for (const b of bytes) bin += String.fromCharCode(b);
+      return btoa(bin);
+    });
+    await doc.evaluate((data) => {
+      const faces = `@font-face{font-family:"Late Face";src:url(data:font/woff2;base64,${data}) format("woff2")}`;
+      const w = window as unknown as W & { play(): void; ready: boolean | null };
+      const play = w.play;
+      w.ready = null;
+      w.play = () => { play(); w.ready = [...document.fonts].some((f) => /Late Face/.test(f.family) && f.status === 'loaded'); };
+      const at = Date.now() - 60_000;
+      window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { type: 'spx-preview-cmd', cmd: 'late', items: [{ at, cmd: { cmd: 'style', vars: null, faces } }, { at, cmd: { cmd: 'play' } }] } }));
+    }, data);
+    await expect.poll(() => doc.evaluate(() => (window as unknown as { ready: boolean | null }).ready)).not.toBeNull();
+    expect(await doc.evaluate(() => ({
+      ready: (window as unknown as { ready: boolean }).ready,
+      sheets: [...document.querySelectorAll('style')].filter((s) => /Late Face/.test(s.textContent ?? '')).map((s) => s.id),
+    }))).toEqual({ ready: true, sheets: ['noacg-appearance-faces'] });
+  });
+
+  test('late rows and a live one keep their order, and the live Take plays its entrance', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await read(page, [['chain', 60_000, { t: 'play' }], ['chain', 30_000, { t: 'stop' }], ['chain', null, { t: 'play' }]]);
+    await motionOf(page, 'chain');
+    expect(await out.doc('chain').evaluate(() => (window as unknown as W).calls)).toEqual(['play', 'stop', 'play']);
+    expect((await parts(out.doc('chain'))).card).toBeLessThan(0.7);
+    await expect.poll(async () => (await parts(out.doc('chain'))).card).toBe(1);
+  });
+
+  test('late: an old Out read while the page is still hidden is gone at the return', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await out.send('chain', { t: 'play' });
+    await page.waitForTimeout(1_300);
+    await out.hide();
+    await out.pass(60_000);
+    // Another command came live meanwhile, so the graphic stands level with it already.
+    await out.send('chain', { t: 'update', data: { a: '1' } });
+    await out.pass(20);
+    await page.evaluate(() => { const s = (window as unknown as { __stage: Late }).__stage; s.lateRows((sentAt) => { sentAt(Date.now() - 58_000); s.apply('chain', { t: 'stop' }); }); });
+    await expect.poll(() => out.doc('chain').evaluate(() => (window as unknown as W).calls.length), { intervals: [20] }).toBe(3);
+    await out.show();
+    expect((await parts(out.doc('chain'))).card).toBe(0);
+    expect(await running(out.doc('chain'))).toBe(0);
+  });
+
+  test('late: a count starts when its Take was sent, also when the fonts are still loading and the page is hidden again meanwhile', async ({ page }) => {
+    const out = await open(page, 'chain,idle');
+    const from = (key: string) => out.doc(key).evaluate(() => { const w = window as unknown as W; return [Date.now() - w.takenAt, w.countFrom - w.takenAt]; });
+    await read(page, [['chain', 60_000, { t: 'play' }]]);
+    await motionOf(page, 'chain');
+    const [ago, count] = await from('chain');
+    expect(ago).toBeGreaterThan(59_900);
+    expect(ago).toBeLessThan(61_500);
+    expect(Math.abs(count - 1_000), 'its own second later').toBeLessThan(100);
+
+    const doc = out.doc('idle');
+    await watch(doc);
+    await doc.evaluate(() => {
+      Object.defineProperty(document.fonts, 'status', { configurable: true, get: () => 'loading' });
+      Object.defineProperty(document.fonts, 'ready', { configurable: true, value: new Promise(() => {}) });
+    });
+    await read(page, [['idle', 60_000, { t: 'play' }], ['idle', 30_000, { t: 'next' }], ['idle', 20_000, { t: 'stop' }]]);
+    await doc.evaluate(() => { (window as unknown as W).__hide(true); });
+    await out.pass(5_000);
+    await doc.evaluate(() => { (window as unknown as W).__hide(false); });
+    await page.waitForTimeout(700);
+    expect(await doc.evaluate(() => (window as unknown as W).calls)).toEqual(['play', 'next', 'stop']);
+    expect(await most(doc)).toEqual({ card: 0, goal: 0, after: 1 });
+    expect((await from('idle'))[0]).toBeGreaterThan(64_900);
+  });
 });

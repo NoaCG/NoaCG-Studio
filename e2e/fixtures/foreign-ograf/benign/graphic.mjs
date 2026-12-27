@@ -72,6 +72,7 @@ export default class ResultsBoard extends HTMLElement {
 
   async playAction(params) {
     if (!this._root) return { statusCode: 409, statusMessage: 'not loaded' };
+    if (params && params.skipAnimation) this._root.dataset.skips = `${this._root.dataset.skips || ''}play `;
     const p = params || {};
     const target = p.goto != null && p.goto >= 0 ? p.goto : this._step + (p.delta != null ? p.delta : 1);
     if (target >= 3) {
@@ -86,8 +87,9 @@ export default class ResultsBoard extends HTMLElement {
     return { statusCode: 200, currentStep: this._step };
   }
 
-  async stopAction() {
+  async stopAction(params) {
     if (!this._root) return { statusCode: 409, statusMessage: 'not loaded' };
+    if (params && params.skipAnimation) this._root.dataset.skips = `${this._root.dataset.skips || ''}stop `;
     this._root.dataset.on = 'false';
     this._step = -1;
     this._render();
@@ -96,6 +98,7 @@ export default class ResultsBoard extends HTMLElement {
 
   async updateAction(params) {
     if (!this._root) return { statusCode: 409, statusMessage: 'not loaded' };
+    if (params && params.skipAnimation) this._root.dataset.skips = `${this._root.dataset.skips || ''}update `;
     Object.assign(this._data, (params && params.data) || {});
     this._render();
     return { statusCode: 200 };
@@ -103,6 +106,7 @@ export default class ResultsBoard extends HTMLElement {
 
   async customAction(params) {
     if (!this._root) return { statusCode: 409, statusMessage: 'not loaded' };
+    if (params && params.skipAnimation) this._root.dataset.skips = `${this._root.dataset.skips || ''}custom `;
     if (params && params.id === 'highlight') {
       const tint = params.payload && params.payload.tint === 'silver' ? 'silver' : 'gold';
       this._root.dataset.tint = tint;

@@ -79,6 +79,11 @@ export interface OutputStage {
    *  row's position, asks for its outcome (`onOutcome`): exactly one per command (live-publishing
    *  G2 section 1). */
   apply(graphic: string, msg: ControlEventRow['msg'], at?: number, watch?: boolean): void;
+  /** Rows of one read of the log, some of them LATE (#4619): sent before this page was shown again.
+   *  `run` hands them over as ever, naming before each the time it was sent, or null for one that is
+   *  not late. A document gets its late commands together and runs them in one task, each at its own
+   *  time (preview/previewProtocol.ts 'late'); a package's land without animation. */
+  lateRows(run: (sentAt: (at: number | null) => void) => void): void;
   /** Each command given an `at`: `posted` (it reached the document or the package's Graphic),
    *  `skipped` (nothing to post), or failed with a reason. Once per command. */
   onOutcome(cb: (at: number, graphic: string, outcome: StageOutcome) => void): void;
@@ -340,6 +345,8 @@ export function createOutputStage(
     loaded: boolean;
     /** Commands waiting for the document to load, each with the position it answers for. */
     queue: { cmd: PreviewCmd; at?: number }[];
+    /** Late commands of the read being handed over (`lateRows`), not posted yet. */
+    late: { cmd: PreviewCmd; at: number }[];
     /** Hidden by its graphic's own flag (`hide`), whatever the stage is. */
     hidden: boolean;
     /** Warm passes asked for before the document loaded: their answer clocks start at the load. */
@@ -472,8 +479,30 @@ export function createOutputStage(
     if (frame.current) for (const cb of loadedCbs) cb(frame.key);
   };
   const postTo = (frame: Frame, cmd: PreviewCmd) => {
+    if (lateAt !== null && cmd.cmd !== 'late' && !frame.loaded) cmd = { cmd: 'late', items: [{ cmd, at: lateAt }] };
+    if (lateAt !== null && cmd.cmd !== 'late') {
+      frame.late.push({ cmd, at: lateAt });
+      lateFrames.add(frame);
+      return;
+    }
+    postLate(frame);
     if (!frame.loaded) frame.queue.push(currentAt === undefined ? { cmd } : { cmd, at: currentAt });
     else postPreviewCmd(frame.iframe.contentWindow, cmd);
+  };
+  /** When the row being handed over was sent, if it is late (`lateRows`). */
+  let lateAt: number | null = null;
+  /** …and of each such row, for one the placer keeps until its place is measured. */
+  const lateOf = new WeakMap<object, number>();
+  const lateFrames = new Set<Frame>();
+  /** The late commands a frame has been handed go to it as one, before anything after them. */
+  const postLate = (frame: Frame) => {
+    if (!lateFrames.delete(frame)) return;
+    const items = frame.late;
+    frame.late = [];
+    postTo(frame, { cmd: 'late', items });
+  };
+  const postAllLate = () => {
+    for (const frame of [...lateFrames]) postLate(frame);
   };
   // ── OUTCOMES (live-publishing G2 section 1): every command handed over with its position gets
   // exactly one, by that position, never by counting. ──
@@ -584,6 +613,7 @@ export function createOutputStage(
       boot: false,
       loaded: false,
       queue: [],
+      late: [],
       hidden: false,
       armOnLoad: [],
       warming: [],
@@ -831,7 +861,13 @@ export function createOutputStage(
           }
           const layerNow = foreign.get(key)!;
           for (const msg of held) {
-            send(key, layerNow, msg);
+            const handingOver = lateAt;
+            lateAt = lateOf.get(msg) ?? null;
+            try {
+              send(key, layerNow, msg);
+            } finally {
+              lateAt = handingOver;
+            }
             const at = atOf.get(msg);
             if (at !== undefined) settleAt(at, 'posted');
           }
@@ -876,8 +912,11 @@ export function createOutputStage(
     if (call === 'custom') acts.set(key, (acts.get(key) ?? 0) + 1);
     if (msg.t === 'step' && msg.step.goto !== undefined) wentTo.add(key);
     else if (call === 'play' || call === 'stop') wentTo.delete(key);
-    // A late Take replays out of sight and lands at once (G2 section 3, S4).
-    layer.send(msg, hiddenPackages.has(key));
+    // A late Take replays out of sight and lands at once (G2 section 3, S4). So does one
+    // sent while the page itself is hidden: a package's clock cannot be moved on from here, so its
+    // animation would wait and play at the return, on air (#4619; our own: preview/hiddenTime.ts).
+    // So does a late one (`lateRows`).
+    layer.send(msg, hiddenPackages.has(key) || lateAt !== null || document.visibilityState === 'hidden');
     // Said at once, not with the answer: a report banked meanwhile counts the row as applied, so a
     // restart before the answer must read an action as `acted` and a Take, step or Out as no known
     // step, never the state before it.
@@ -1052,6 +1091,7 @@ export function createOutputStage(
         if (!waiting || !ografCallFor(m)) return 'skipped';
         if (waiting.length >= WAITING_KEPT) return { failed: 'limit' };
         if (currentAt !== undefined) atOf.set(m, currentAt);
+        if (lateAt !== null) lateOf.set(m, lateAt);
         waiting.push(m);
         return 'queued';
       };
@@ -1149,11 +1189,17 @@ export function createOutputStage(
   const applyNow = (graphic: string, msg: ControlEventRow['msg'], from?: object) => {
     const at = atOf.get(from ?? msg);
     currentAt = at;
+    // Each at its own time: a late Take that waited for its place, and what waited behind it, may be
+    // let go by a later row, or long after their read.
+    const handingOver = lateAt;
+    lateAt = lateOf.get(from ?? msg) ?? null;
+    if (lateAt !== null) queueMicrotask(postAllLate);
     let outcome: StageOutcome | 'queued';
     try {
       outcome = route(graphic, msg);
     } finally {
       currentAt = undefined;
+      lateAt = handingOver;
     }
     if (at !== undefined && outcome !== 'queued') settleAt(at, outcome);
   };
@@ -1228,7 +1274,17 @@ export function createOutputStage(
         atOf.set(msg, key);
         unsettled.set(key, { at, graphic, since: Date.now(), watch });
       }
+      if (lateAt === null) lateOf.delete(msg);
+      else lateOf.set(msg, lateAt);
       placer.apply(graphic, msg);
+    },
+    lateRows: (run) => {
+      try {
+        run((at) => void (lateAt = at));
+      } finally {
+        lateAt = null;
+        postAllLate();
+      }
     },
     onOutcome: (cb) => void outcomeCbs.push(cb),
     waitingFor: (graphic) => {

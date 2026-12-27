@@ -255,6 +255,30 @@ test.describe('a foreign OGraf package on the output stage', () => {
     await expect(board).toHaveAttribute('data-on', 'false');
     expect(await returnsOf(page, 'benign')).toHaveLength(7);
 
+    // Not one of those skipped its animation. While the page is hidden a Take, a step and an Out do
+    // (#4619): no frame comes, so an animation would wait and play at the return, on air. New data and
+    // an action do not: an exported graphic lands them by starting its own timers again.
+    await expect(board).not.toHaveAttribute('data-skips');
+    const hide = (state: string) => page.evaluate((state) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state }), state);
+    await hide('hidden');
+    await apply(page, 'benign', { t: 'play' });
+    await apply(page, 'benign', { t: 'update', data: { score: '8' } });
+    await apply(page, 'benign', { t: 'event', event: 'highlight', payload: { tint: 'gold' } });
+    await apply(page, 'benign', { t: 'stop' });
+    await expect(board).toHaveAttribute('data-skips', 'play stop ');
+    await hide('visible');
+    await apply(page, 'benign', { t: 'play' });
+    await apply(page, 'benign', { t: 'stop' });
+    await expect(board).toHaveAttribute('data-on', 'false');
+    await expect(board).toHaveAttribute('data-skips', 'play stop ');
+    // Nor one read from the log after its time (stage.ts `lateRows`).
+    await page.evaluate(() => {
+      const stage = (window as unknown as { __stage: { lateRows(run: (sentAt: (at: number | null) => void) => void): void; apply(g: string, m: unknown): void } }).__stage;
+      stage.lateRows((sentAt) => { sentAt(Date.now() - 60_000); stage.apply('benign', { t: 'play' }); stage.apply('benign', { t: 'stop' }); });
+    });
+    await expect(board).toHaveAttribute('data-skips', 'play stop play stop ');
+    await expect(board).toHaveAttribute('data-on', 'false');
+
     // Off air is taken from INSIDE the document, as for a NoaCG layer: the frame stays composited.
     const hostStage = page.frameLocator('iframe[title="benign"]').locator('#stage');
     await page.evaluate(() => (window as unknown as { __stage: { setVisible(v: boolean): void } }).__stage.setVisible(false));
@@ -528,6 +552,19 @@ test.describe('a foreign OGraf package on the output stage', () => {
       at: 0,
     });
   });
+  for (const live of [false, true]) test(`a late Take that waited for a package to mount is not animated${live ? ', and a live step behind it is' : ''}`, async ({ page }) => {
+    await openStage(page, '', 'output');
+    const walk = page.frameLocator('iframe[title="walk"]').locator('.walk');
+    await page.evaluate((live) => {
+      const w = window as unknown as { __release(): void; __stage: { lateRows(run: (sentAt: (at: number | null) => void) => void): void; apply(g: string, m: unknown): void } };
+      w.__stage.lateRows((sentAt) => { sentAt(Date.now() - 60_000); w.__stage.apply('walk', { t: 'play' }); });
+      if (live) w.__stage.apply('walk', { t: 'step', step: { goto: 1 } });
+      w.__release();
+    }, live);
+    await expect(walk).toHaveAttribute('data-step', live ? '1' : '0');
+    await expect(walk).toHaveAttribute('data-skip', String(!live));
+  });
+
   test('a published package mounts from its served base beside a NoaCG graphic, off air when the stage is, and says what it did', async ({ page }) => {
     await openStage(page, '', 'output');
     const outcome = (key: string) => page.evaluate((k) => (window as unknown as { __stage: { ografOutcomes: Map<string, unknown> } }).__stage.ografOutcomes.get(k) ?? null, key);

@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/app/deploySkew.ts, src/main.tsx, vite.config.ts, app.html, scripts/skewProtectionPlugin.mjs
+// guards: src/app/deploySkew.ts, src/main.tsx, vite.config.ts, app.html, scripts/skewProtectionPlugin.mjs, scripts/write-bridge-files.mjs, bridge.html, src/bridge/**, vercel.json
 //
 // A STUDIO PAGE LEFT OPEN ACROSS A DEPLOY RECOVERS (issue #758).
 //
@@ -18,11 +18,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { build } from 'vite';
+import { bridgeFiles, licences } from './write-bridge-files.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'noacg-deploy-skew-'));
@@ -187,4 +189,44 @@ test('with Skew Protection, the open page loads its own deploy: no 404, no reloa
   assert.deepEqual(site.unpinnedAssets(), [], 'every built file it asked for, from the first load on, named its deploy');
   assert.equal(site.misses(), 0, 'no code file answered 404');
   assert.equal(loads(), 0, 'no reload was needed');
+});
+
+test('the files /bridge-files.json lists are the whole /bridge page, as the site serves it', async (t) => {
+  fs.writeFileSync(path.join(pinnedDist, 'version.json'), JSON.stringify({ commit: 'c0ffee', builtAt: '2026-12-27T10:00:00.000Z' }));
+  fs.writeFileSync(path.join(pinnedDist, 'bridge-licences.txt'), licences(pinnedDist));
+  const list = bridgeFiles(pinnedDist);
+  const files = new Map(list.files.map((file) => [file.path, file]));
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  // The page gets the listed files and nothing else, under an address nobody answers.
+  const refused = [];
+  const failed = [];
+  page.on('pageerror', (error) => failed.push(String(error)));
+  await page.route('**/*', (route) => {
+    const { pathname } = new URL(route.request().url());
+    const file = files.get(pathname);
+    if (!file) {
+      refused.push(pathname);
+      return route.abort();
+    }
+    const body = fs.readFileSync(path.join(pinnedDist, pathname === '/bridge' ? 'bridge.html' : pathname));
+    assert.equal(createHash('sha256').update(body).digest('hex'), file.sha256, pathname);
+    assert.equal(body.length, file.bytes, pathname);
+    return route.fulfill({ status: 200, headers: file.headers, body });
+  });
+  await page.goto('https://noacg.invalid/bridge');
+  await page.waitForFunction(() => window.__noacgBridgeReady === true);
+  // Most of the page is loaded by a later call, so every listed script is loaded here.
+  await page.evaluate((scripts) => Promise.all(scripts.map((src) => import(src))), list.files.map((file) => file.path).filter((name) => name.endsWith('.js')));
+  assert.deepEqual(refused, [], 'the page asked for a file that is not listed');
+  assert.deepEqual(failed, []);
+  // A file of public/ that the page's code names is a file it may ask for.
+  for (const { path: name } of list.files.filter((file) => /\.(js|css)$|^\/bridge$/.test(file.path))) {
+    const code = fs.readFileSync(path.join(pinnedDist, name === '/bridge' ? 'bridge.html' : name), 'utf8');
+    const named = [...code.matchAll(/["'`(](\/[\w@./-]+\.\w{2,5})(?=["'`?#)])/g)].map(([, one]) => one);
+    assert.deepEqual(named.filter((one) => !files.has(one) && fs.existsSync(path.join(pinnedDist, one))), [], `${name} names a file that is not listed`);
+  }
+  assert.match(files.get('/bridge').headers['Content-Security-Policy'], /form-action 'self'/);
+  assert.match(fs.readFileSync(path.join(pinnedDist, 'bridge-licences.txt'), 'utf8'), /## zod[\s\S]*# GSAP[\s\S]*Bodymovin[\s\S]*Kazuhiko Arase[\s\S]*SIL OPEN FONT LICENSE/i);
 });

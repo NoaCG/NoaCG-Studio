@@ -433,6 +433,7 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   - `poll`: a vote or poll and its result, "who won", yes or no.
   - `winner`: a winner, a champion, an award, a raffle, "and the winner is".
   - `question-qr`: a QR code to ask a question, join a Q&A or send feedback.
+  - `stinger`: a transition that hides a cut in OBS, an ATEM or another mixer, written as a movie or pictures.
 <!-- end of recipe index -->
 
 ## Made for the viewer

@@ -4,7 +4,7 @@
 // (protocol 2); only the backend is stood in for, as in output-ready.spec.ts. Each graphic's own
 // update() writes what it was sent, value by value with its JSON type, so what is read here is
 // what the renderer's browser host received and painted, never a mock of it.
-// covers: src/output/main.ts, src/output/stage.ts, src/control/outputRecovery.ts, src/model/ografTyped.ts
+// covers: src/output/main.ts, src/output/lateness.ts, src/output/stage.ts, src/control/outputRecovery.ts, src/model/ografTyped.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
@@ -566,4 +566,81 @@ test('a data feed every 200 ms to a graphic on air never unsettles the output (#
   const facts = (await factsOf(page)).filter((f) => f.t >= from);
   const unsettled = facts.filter((f) => f.w !== 0);
   expect(unsettled, JSON.stringify(unsettled.slice(0, 5))).toEqual([]);
+});
+
+test('shown again after its connection was gone, the output reads the log at once: an old Out is not seen leaving, a new Take enters (#4619)', async ({ page }) => {
+  await page.addInitScript(() => {
+    let hidden = false;
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    (window as unknown as { __hide(on: boolean): void }).__hide = (on) => { hidden = on; document.dispatchEvent(new Event('visibilitychange')); };
+  });
+  // A one-second entrance and exit, and every opacity a frame drew.
+  const fader = {
+    ...probe('Strap', 20),
+    html: '<div id="card" style="opacity:0">On</div>',
+    js: [
+      'window.update = function () {}; window.seen = [];',
+      "window.play = function () { gsap.fromTo('#card', { opacity: 0 }, { opacity: 1, duration: 1 }); };",
+      "window.stop = function () { gsap.to('#card', { opacity: 0, duration: 1 }); };",
+      "(function look() { requestAnimationFrame(function () { setTimeout(function () { window.seen.push(Math.round(getComputedStyle(document.getElementById('card')).opacity * 100) / 100); look(); }, 0); }); })();",
+    ].join('\n'),
+  };
+  const rows = [{ ...row(1, 'Strap', { t: 'play' }), created_at: new Date().toISOString() }];
+  let down = false;
+  const backend = await standInBackend(page, {}, rows, ['Strap'], [fader], { tailFails: () => down });
+  await page.goto('/output?production=typed-probe');
+  const card = doc(page, 'Strap').locator('#card');
+  await expect(card).toHaveCSS('opacity', '1', { timeout: 30_000 });
+  const hide = async (on: boolean) => { for (const f of page.frames()) await f.evaluate((on) => (window as unknown as { __hide(on: boolean): void }).__hide(on), on); };
+  const graphic = page.frames().find((f) => f !== page.mainFrame())!;
+  const drawn = () => graphic.evaluate(() => (window as unknown as { seen: number[] }).seen.splice(0));
+
+  await hide(true);
+  rows.push({ ...row(2, 'Strap', { t: 'stop' }), created_at: new Date().toISOString() });
+  await page.waitForTimeout(2_000);
+  // The first read after the return fails, as it does while the connection comes back.
+  down = true;
+  const reads = backend.tails.length;
+  await drawn();
+  await hide(false);
+  await expect.poll(() => backend.tails.length, { message: 'the log is read at the return, not at the next poll' }).toBeGreaterThan(reads);
+  await expect(card, 'an unanswered read empties nothing').toHaveCSS('opacity', '1');
+  down = false;
+  await expect(card).toHaveCSS('opacity', '0');
+  expect((await drawn()).filter((o) => o > 0 && o < 1), 'no frame of the old exit').toEqual([]);
+
+  // A command sent after the return is no late one, even read by the same walk's next page or the poll.
+  await hide(true);
+  down = true;
+  rows.push({ ...row(3, 'Strap', { t: 'update', data: { a: '1' } }), created_at: new Date().toISOString() });
+  await hide(false);
+  await page.waitForTimeout(100);
+  rows.push({ ...row(4, 'Strap', { t: 'play' }), created_at: new Date().toISOString() });
+  down = false;
+  await expect(card).toHaveCSS('opacity', '1', { timeout: 15_000 });
+  expect((await drawn()).filter((o) => o > 0 && o < 1).length, 'its entrance is drawn').toBeGreaterThan(5);
+});
+
+test('a late Take of a graphic that is still loading runs at the time it was sent once it has loaded (#4619)', async ({ page }) => {
+  await page.addInitScript(() => {
+    let hidden = false;
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    (window as unknown as { __hide(on: boolean): void }).__hide = (on) => { hidden = on; document.dispatchEvent(new Event('visibilitychange')); };
+  });
+  const slow = { ...probe('Bug', 30, false, true), js: "window.update = function () {}; window.play = function () { document.getElementById('s').textContent = String(Date.now()); };" };
+  const rows = [row(1, 'Strap', { t: 'play' })];
+  const backend = await standInBackend(page, {}, rows, ['Strap'], [probe('Strap', 20), slow], { slowMs: 9_000 });
+  await page.goto('/output?production=typed-probe');
+  await expect(doc(page, 'Strap').locator('#s')).toHaveText('step 0', { timeout: 30_000 });
+  const hide = (on: boolean) => page.evaluate((on) => (window as unknown as { __hide(on: boolean): void }).__hide(on), on);
+  await hide(true);
+  const sent = Date.now();
+  rows.push({ ...row(2, 'Bug', { t: 'play' }), created_at: new Date(sent).toISOString() });
+  await page.waitForTimeout(1_000);
+  const reads = backend.tails.length;
+  await hide(false);
+  await expect.poll(() => backend.tails.length).toBeGreaterThan(reads);
+  await expect(doc(page, 'Bug').locator('#s')).toHaveText(/^\d+$/, { timeout: 20_000 });
+  expect(Math.abs(Number(await doc(page, 'Bug').locator('#s').textContent()) - sent)).toBeLessThan(200);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
