@@ -11,9 +11,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MATCH_CLOCK_PAGE_JS } from '../src/control/matchClockPageJs.ts';
-import { clockHeldBeforeRow, clockRowEffect, clockValueAfterUpdate, declaredClocksEffect, pressBeside } from '../src/control/matchClockWire.ts';
+import { clockHeldBeforeRow, clockRowEffect, clockValueAfterUpdate, declaredClocksEffect, noClockValue, pressBeside } from '../src/control/matchClockWire.ts';
 
-const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, clockRowStep, clockHeldBefore, clockVerbRows };`)();
+const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, clockRowStep, clockHeldBefore, clockVerbRows, noClockValue };`)();
 
 const IMPORTED = { start: 'clock_start', stop: 'clock_pause', reset: 'clock_reset' };
 const CLOCKS = {
@@ -58,6 +58,13 @@ test('an off-air duration Take counts the field even after the same value was an
     const onAir = `0:24@${slot}/0:05/0:30`;
     assert.equal(clockRowEffect({ msg: { t: 'event', event: 'clock_reset' } }, CLOCKS.duration, onAir, T).value, '0:05@/0:05/0:30');
     assert.equal(clockRowEffect({ msg: { t: 'play' } }, CLOCKS.duration, onAir, T).value, `0:05@${T}/0:05/0:30`, 'a re-Take on air retains the current take length');
+  }
+});
+
+test('a box that sets a clock is empty for the exported pages exactly when it is in Studio (#4579)', () => {
+  for (const [typed, none] of [['', true], [' ', true], [':', true], ['-', true], ['0', false], ['45:00', false], [':30', false], ['-5', false]]) {
+    assert.equal(noClockValue(typed), none, typed);
+    assert.equal(page.noClockValue(typed), none, typed);
   }
 });
 
