@@ -327,6 +327,7 @@ export default function ProductionsSection({
       if (!tombstone) return;
       // NoaCG Bridge need not keep the files this production read.
       void import('../../../control/fileHandles').then((f) => f.tidyBridgeFiles(r.id, new Set())).catch(() => undefined);
+      void import('../../../control/cueBookMemory').then((m) => m.forgetBook(r.id)).catch(() => undefined);
       if (!isBackendConfigured() || libraryInUse() === null) return forgetKeptAudience([r.id]);
       noteProductionDeleted(r.id, tombstone.updatedAt);
     }).catch(() => undefined);

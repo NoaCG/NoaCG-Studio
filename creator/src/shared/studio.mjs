@@ -1592,7 +1592,7 @@ var sheetGone = (sheet) => ({
   error: `can’t find the sheet “${sheet}”`,
   fix: "Give the sheet that name again, or choose another one with Connect data… and pick its values there."
 });
-async function parseXlsx(bytes, sheet) {
+async function openXlsx(bytes) {
   const JSZip = (await import("jszip")).default;
   let zip;
   try {
@@ -1615,6 +1615,12 @@ async function parseXlsx(bytes, sheet) {
     const a = attrs(m[1]);
     return { name: xmlText(a.name ?? ""), hidden: /hidden$/i.test(a.state ?? ""), rel: parts.get(a["r:id"]) };
   });
+  return { zip, date1904, listed };
+}
+async function parseXlsx(bytes, sheet) {
+  const book = await openXlsx(bytes);
+  if (!("zip" in book)) return book;
+  const { zip, date1904, listed } = book;
   if (sheet === void 0) return parseSheet(zip, listed[0]?.rel?.Target, true, date1904);
   const cells = listed.filter((s) => !/\/(chart|dialog)sheet$/i.test(s.rel?.Type ?? ""));
   const visible = cells.filter((s) => !s.hidden);

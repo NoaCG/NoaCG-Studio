@@ -33,7 +33,7 @@ export interface SheetPlan {
 }
 
 /** The fields a graphic's own buttons change: the score, a clock, a penalty. */
-function pressedFields(js: string): Set<string> {
+export function pressedFields(js: string): Set<string> {
   return new Set(eventButtons(js).flatMap((b) => [b.adjust, b.set, b.add, b.remove].flatMap((moved) => Object.keys(moved ?? {}))));
 }
 
