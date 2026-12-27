@@ -22,7 +22,7 @@ export async function look(agent) {
     name: agent.name,
     version: found?.version ?? null,
     file: found?.file ?? null,
-    problem: !found ? `${program} is not installed` : found.fit === 'older' ? `${program} ${found.version} is too old for Creator. Update it in a terminal with: ${agent.update}` : found.fit === 'broken' ? `${program} is on this computer, but it does not start. Run "${agent.command}" in a terminal to see why` : found.fit === 'slow' ? `${program} is on this computer, but it did not start in time. Look again in a moment` : part ? PART : null,
+    problem: !found ? `${program} is not installed` : found.fit === 'older' ? `${program} ${found.version} is too old for Creator. Update it in a terminal with: ${agent.update}` : found.fit === 'broken' ? `${program} is on this computer, but it does not start. Run "${agent.command}" in a terminal to see why` : found.fit === 'slow' ? `${program} is on this computer, but it did not start in time` : part ? PART : null,
     part,
     starting: found?.fit === 'slow',
     note: found?.fit === 'newer' ? `Version ${found.version} is newer than Creator was tried with. If something does not work, look for a new Creator.` : null,

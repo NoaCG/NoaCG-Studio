@@ -1014,6 +1014,11 @@ test('while the agent of a project still starts, no other one takes its place un
   slow.resolve();
   await again;
   assert.equal((await bench.view()).agent, 'other');
+  // One that gave no answer in time keeps its project too.
+  bench.look = async ({ id: which }) => (which === 'other' ? { version: null, problem: 'It did not start in time', help: '', starting: true } : { version: '1', problem: null, help: '' });
+  await bench.findAgents();
+  assert.equal((await bench.view()).agent, 'other');
+  await assert.rejects(bench.send('Hello'), /Other did not start in time/);
 });
 
 test('an agent without its auto mode here says so in every project, also after a restart', async () => {

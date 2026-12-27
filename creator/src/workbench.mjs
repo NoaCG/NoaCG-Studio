@@ -35,6 +35,8 @@ const CHECKS = 200;
 /** The picture follows what an agent writes within this time. */
 const LOOK_AFTER = 150;
 
+const STARTING = 'Starting. The first time can take a minute';
+
 export class Workbench {
   /** The project on the screen. */
   #open = null;
@@ -202,7 +204,7 @@ export class Workbench {
     }));
     // One program that is slow to start does not keep the person from the others.
     const soon = setTimeout(() => {
-      this.#agents = this.agents.map(({ id, name }) => seen.get(id) ?? { id, name, version: null, problem: 'Starting. The first time can take a minute', note: null, hasKey: false, help: '', part: false, missing: false, starting: true });
+      this.#agents = this.agents.map(({ id, name }) => seen.get(id) ?? { id, name, version: null, problem: STARTING, note: null, hasKey: false, help: '', part: false, missing: false, starting: true });
       this.#takeFound();
     }, this.startsWithin);
     this.#agents = await all.finally(() => clearTimeout(soon));
@@ -630,7 +632,7 @@ export class Workbench {
   #mustWork({ agent }) {
     if (this.#usable(agent)) return;
     const one = this.#agents.find(({ id }) => id === agent);
-    throw new Error(one?.starting ? `${one.name} is still starting. Send it again in a moment, or choose another agent.` : 'No agent can be used yet.');
+    throw new Error(!one?.starting ? 'No agent can be used yet.' : one.problem === STARTING ? `${one.name} is still starting. Send it again in a moment, or choose another agent.` : `${one.name} did not start in time. Press “Look again” in the settings, or choose another agent.`);
   }
 
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
