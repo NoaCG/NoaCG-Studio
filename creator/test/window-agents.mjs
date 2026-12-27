@@ -106,6 +106,8 @@ async function whole() {
     await window.click('#home');
     await wait(5);
     note(`- In the list while it works: ${(await window.innerText('#list')).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('the list while it works')})`);
+    if (await window.isVisible('#without')) await window.click('#without');
+    await window.click('#newproject');
     await window.fill('#name', `${name} two`);
     await window.click('#new button');
     await wait(5);
@@ -287,6 +289,8 @@ try {
   }
   if (await window.locator('#options[open]').count()) await window.keyboard.press('Escape');
   await act('agent', id);
+  if (await window.isVisible('#without')) await window.click('#without');
+  await window.click('#newproject');
   await window.fill('#name', name);
   await window.click('#new button');
   await window.waitForSelector('#work');

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Makes src/shared/ from NoaCG Studio's own source. Creator has no build step, so the result is kept
-// in the repository for a start from the source. The tests and the packages make it anew first, so a change
-// in Studio's source needs no change here. Needs `npm ci` in ../cli.
+// in the repository for a start from the source. The workflows make it anew first, so a change in Studio's
+// source needs no change here. Run it before a package made by hand. Needs `npm ci` in ../cli.
 //   node scripts/build-shared.mjs
 import fs from 'node:fs';
 import { createRequire } from 'node:module';

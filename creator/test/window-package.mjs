@@ -23,10 +23,12 @@ try {
       await window.waitForTimeout(250);
     }
   };
+  await window.waitForSelector('#needed:not([hidden]), #projects:not([hidden])');
   await window.waitForTimeout(1000);
   const rows = await list();
   console.log(rows.map((row) => row.replace(/\s+/g, ' ')).join('\n'));
   assert.deepEqual(rows.map((row) => row.split('\n')[0]), ['Claude', 'Codex', 'Antigravity']);
+  if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'first.png') }); }
   const part = window.locator('#agents .row:has-text("Claude") button:has-text("Get it")');
   if (process.env.GET_PART) {
     assert.ok(!rows[1].includes('is not installed'), rows[1]);
@@ -34,13 +36,16 @@ try {
     await part.click();
     // The button says "Getting it" meanwhile. The row stops naming the part once it is there.
     await window.locator('#agents .row:has-text("Claude"):has-text("one more part")').waitFor({ state: 'detached', timeout: 120_000 });
-    // It is the chosen agent then, so the list is in the settings.
+    // Nobody is signed in to it here. While its program is asked, the row says that it is installed.
     const [row] = await list();
     console.log(row.replace(/\s+/g, ' '));
-    assert.match(row, /Not signed in|Installed/);
+    assert.match(row, /^Claude\n(Needs a paid Claude plan|Not signed in|Installed)/);
     if (pictures) await window.screenshot({ path: path.join(pictures, 'part-there.png') });
   }
   if (await window.isVisible('#options')) await window.click('#options button:has-text("Close")');
+  // Nobody is signed in on a new computer, so the page to sign in on comes first.
+  if (await window.isVisible('#without')) await window.click('#without');
+  await window.click('#newproject');
   await window.fill('#name', `Trial ${Date.now()}`);
   await window.click('#new button');
   await window.waitForSelector('#empty');

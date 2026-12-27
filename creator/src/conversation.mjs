@@ -318,7 +318,7 @@ export class Conversation {
 
   /** Whether a graphic is new and the agent did not look at it yet, or only as the template that it starts
    *  from. Nobody needs to see those. */
-isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && !this.#newest.own.has(name); }
+  isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && !this.#newest.own.has(name); }
   get bare() { return this.#newest ? this.#graphics().filter((name) => this.isBare(name)) : []; }
 
   /** After each NoaCG command: whether a new graphic is the agent's own by now. */

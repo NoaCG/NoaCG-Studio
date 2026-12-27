@@ -150,12 +150,14 @@ async function tune(strap) {
   // Another way in is played at once.
   const list = window.locator('#rows select').first();
   const now = await list.inputValue();
-  const other = await list.locator('option').evaluateAll((all, one) => all.map(({ value }) => value).find((value) => value && value !== one), now);
+  let other;
+  // The rows can be drawn again just now.
+  await until(async () => { other = await list.locator('option').evaluateAll((all, one) => all.map(({ value }) => value).find((value) => value && value !== one), now); return Boolean(other); }, true);
   await list.selectOption(other);
   await until(async () => (await view()).undo?.startsWith('In animation: '), true);
   assert.notEqual(read('js', 'template.js'), script);
   await window.waitForTimeout(2500);
-  assert.equal(await graphicFrame().locator('#f0').evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
+  await until(() => graphicFrame().locator('#f0').evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
   await see('3a2 tuned');
   await back();
   assert.equal(read('js', 'template.js'), script);
@@ -199,6 +201,8 @@ async function upright() {
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
+/** Gives the page a view of this test's own, as one that the program sent. */
+const draw = (own) => app.evaluate(({ BrowserWindow }, one) => BrowserWindow.getAllWindows().find(({ webContents }) => webContents.getURL().startsWith('noacg-creator:')).webContents.send('view', one), own);
 const graphicFrame = () => window.frameLocator('#picture iframe');
 const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
 const until = async (what, wanted, seconds = 25) => {
@@ -254,7 +258,8 @@ async function studio() {
   await window.keyboard.press('Escape');
   await window.click('#strip button:has-text("Both together")');
   await until(() => window.locator('#panels iframe').count(), 2);
-  await window.click('#tostudio');
+  // What somebody types right after the press is not lost: the name comes when it can be changed.
+  assert.equal(await window.evaluate(() => { document.getElementById('tostudio').click(); return document.getElementById('studioname').hidden; }), true);
 
   // A production that has the graphic asks first, and only the answer brings the button to add.
   await window.fill('#production', THERE);
@@ -390,6 +395,24 @@ async function own() {
   await window.uncheck('#sounds');
   await until(async () => (await view()).sounds, false);
   await window.check('#sounds');
+  // Two quick presses, and a view from between them that comes late: the box stays as it was pressed last.
+  await until(async () => (await view()).sounds, true);
+  await window.waitForTimeout(300);
+  const between = { ...await view(), sounds: false };
+  // Pressed and sent from the program itself, right after each other: it has to come before the program's own newer view.
+  await app.evaluate(async ({ BrowserWindow }, late) => {
+    const { webContents } = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('noacg-creator:'));
+    await webContents.executeJavaScript(`{
+      const box = document.getElementById('sounds');
+      window.wentOff = 0;
+      box.click();
+      box.click();
+      window.looking = setInterval(() => { if (!box.checked) window.wentOff += 1; }, 2);
+    } null`);
+    webContents.send('view', late);
+  }, between);
+  await window.waitForTimeout(500);
+  assert.equal(await window.evaluate(() => { clearInterval(window.looking); return window.wentOff; }), 0);
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
   await see('9b privacy');
@@ -403,6 +426,17 @@ async function own() {
   await until(async () => (await view()).project?.name, 'Evening news');
   await until(() => window.inputValue('#message'), 'Not sent yet');
   await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  // On a slow computer the graphics come after the project, and the one that was open is still the one.
+  const whole = await view();
+  await window.click('#home');
+  await until(async () => (await view()).project ?? null, null);
+  await draw({ ...whole, opening: true, graphics: [] });
+  await draw(whole);
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  await draw(await view());
+  await window.click('#goback');
+  await until(async () => (await view()).project?.name, 'Evening news');
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
   await window.fill('#message', '');
   await window.click('#tostudio');
   await window.waitForSelector('#openstudio:has-text("Late show")');
@@ -414,6 +448,7 @@ async function own() {
   await window.waitForSelector('#earlier button:has-text("Old show")');
   await window.waitForTimeout(300);
   await see('7 projects');
+  await window.click('#newproject');
   await window.fill('#name', 'Sports day');
   await window.click('#new button');
   await window.waitForSelector('#starts');
@@ -473,14 +508,67 @@ try {
   fs.writeFileSync(path.join(root, 'no-agent'), '');
   await open();
 
-  // Without an agent the first screen says what to do, and sees by itself when it is done.
-  await window.waitForSelector('#agents.needed h2');
-  await see('0 no agent');
+  // Without an agent the first screen is the one to sign in on, and it sees by itself when one was installed.
+  const focused = () => window.evaluate(() => document.activeElement.id || document.activeElement.textContent);
+  const comeBack = () => window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await window.waitForSelector('#needed #agents .row:has-text("Stand-in is not installed. Needs a test")');
+  assert.equal(await window.isVisible('#projects'), false);
+  await until(focused, 'Install');
+  await see('0a not installed');
+  // Everything there works without a mouse, also the way past it and back.
+  await window.keyboard.press('Tab');
+  await until(focused, 'Look again');
+  await window.keyboard.press('Tab');
+  await until(focused, 'without');
+  await until(() => window.innerText('#without'), 'Continue without an agent');
+  await window.keyboard.press('Enter');
+  await until(focused, 'newproject');
+  await see('0b without an agent');
+  await window.click('#tosignin');
+  await until(focused, 'Install');
+  await window.keyboard.press('Escape');
+  await until(focused, 'newproject');
+  await window.click('#tosignin');
+  fs.writeFileSync(path.join(root, 'signed.txt'), 'no');
   fs.rmSync(path.join(root, 'no-agent'));
-  await window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await comeBack();
+  await window.waitForSelector('#needed button:has-text("Sign in")');
+  await until(focused, 'Sign in');
+  await see('0c sign in');
+  // Held down, the key does not press what comes next in its place.
+  await window.keyboard.press('Escape');
+  await window.focus('#tosignin');
+  for (let left = 3; left; left -= 1) await window.keyboard.down('Enter');
+  await window.keyboard.up('Enter');
+  await until(focused, 'Sign in');
+  assert.equal(fs.existsSync(path.join(root, 'signing.txt')), false);
+  await app.context().setOffline(true);
+  await window.waitForSelector('#tip:has-text("There is no internet now")');
+  await see('0d no internet');
+  await app.context().setOffline(false);
+  await until(() => window.isVisible('#tip'), false);
+  // One that did not work leaves the page and the keyboard where they were.
+  const signs = async (says) => {
+    await window.keyboard.press('Enter');
+    await window.waitForSelector('#needed .row:has-text("Go on in the window that opened")');
+    await until(async () => fs.existsSync(path.join(root, 'signing.txt')), true);
+    fs.writeFileSync(path.join(root, 'signed.txt'), says);
+    fs.rmSync(path.join(root, 'signing.txt'));
+  };
+  await signs('no');
+  await window.waitForSelector('#news:has-text("You are not signed in to Stand-in yet")');
+  await until(focused, 'Sign in');
+  await signs('yes');
+  await until(focused, 'newproject');
   await until(() => window.locator('#needed .row').count(), 0);
-  // The first thing to do is to write, so the cursor is there.
-  await until(() => window.evaluate(() => document.activeElement.id), 'name');
+  assert.equal(await window.isVisible('#tosignin'), false);
+  await see('0e projects');
+  // Enter asks for the name, Escape takes that back, and Enter again makes the project.
+  await window.keyboard.press('Enter');
+  await until(focused, 'name');
+  await window.keyboard.press('Escape');
+  await until(focused, 'newproject');
+  await window.click('#newproject');
   await window.fill('#name', 'Evening news');
   await window.click('#new button');
   await window.waitForSelector('#work');
@@ -597,6 +685,7 @@ try {
   await window.click('#home');
   await window.waitForSelector('#list button:has-text("Waits for your answer")');
   await see('2b list');
+  await window.click('#newproject');
   await window.fill('#name', 'Meanwhile');
   await window.click('#new button');
   await window.waitForSelector('#others button:has-text("Evening news")');

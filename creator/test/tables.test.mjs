@@ -4,9 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import JSZip from 'jszip';
 import { setValues, valuesOf } from '../src/handedit.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isTable, placeOf, readLinks, readTable, sheetLink, toCsv, valuesFrom } from '../src/tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isTable, placeOf, readLinks, readTable, readTables, sheetLink, toCsv, valuesFrom } from '../src/tables.mjs';
+import { workbook } from './workbook.mjs';
 
 const PLAYERS = [['Nr', 'Name', 'Role'], ['7', 'Aino Mäki', 'Goalkeeper'], ['9', 'Lee Taylor', 'Forward'], ['11', 'Kim Berg', 'Forward']];
 const STRAP = { type: 'lower-third', template: { js: '' }, assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Maya' }, { field: 'f1', ftype: 'textfield', title: 'Role', value: 'Reporter' }] };
@@ -17,22 +17,12 @@ async function folder(t) {
   return made;
 }
 
-async function xlsx(rows, sheets = 1) {
-  const zip = new JSZip();
-  const names = Array.from({ length: sheets }, (_, i) => `<sheet name="S${i + 1}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('');
-  zip.file('xl/workbook.xml', `<workbook xmlns:r="r"><sheets>${names}</sheets></workbook>`);
-  zip.file('xl/_rels/workbook.xml.rels', `<Relationships>${Array.from({ length: sheets }, (_, i) => `<Relationship Id="rId${i + 1}" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`);
-  const cell = (text, at, row) => `<c r="${'ABC'[at]}${row}" t="inlineStr"><is><t>${text}</t></is></c>`;
-  for (let i = 1; i <= sheets; i += 1) zip.file(`xl/worksheets/sheet${i}.xml`, `<worksheet><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((text, at) => cell(text, at, r + 1)).join('')}</row>`).join('')}</sheetData></worksheet>`);
-  return zip.generateAsync({ type: 'nodebuffer' });
-}
-
 test('a table is read from CSV, Excel and JSON', async (t) => {
   const at = await folder(t);
   const files = {
     'players.csv': 'Nr;Name;Role\r\n7;Aino Mäki;Goalkeeper\r\n9;Lee Taylor;Forward\r\n11;Kim Berg;Forward\r\n\r\n',
     'old excel.csv': Buffer.from('Nr;Name;Role\n7;Aino M\xe4ki;Goalkeeper\n9;Lee Taylor;Forward\n11;Kim Berg;Forward', 'latin1'),
-    'players.xlsx': await xlsx(PLAYERS),
+    'players.xlsx': await workbook({ S1: PLAYERS }),
     'players.json': JSON.stringify(PLAYERS.slice(1).map(([Nr, Name, Role]) => ({ Nr, Name, Role }))),
   };
   for (const [name, content] of Object.entries(files)) {
@@ -40,9 +30,32 @@ test('a table is read from CSV, Excel and JSON', async (t) => {
     assert.ok(isTable(name));
     assert.deepEqual(await readTable({ file: path.join(at, name) }), { name, rows: PLAYERS }, name);
   }
-  await fs.writeFile(path.join(at, 'two.xlsx'), await xlsx(PLAYERS, 2));
-  assert.match((await readTable({ file: path.join(at, 'two.xlsx') })).note, /2 sheets.*first/);
   assert.deepEqual(fromCsv(toCsv(PLAYERS)), PLAYERS);
+});
+
+test('every sheet that a person sees in an Excel file is a table', async (t) => {
+  const file = path.join(await folder(t), 'show.xlsx');
+  const read = async (sheets, tabs) => {
+    await fs.writeFile(file, await workbook(sheets));
+    return (await readTables(file, tabs?.map((tab) => ({ tab })))).map(({ name, tab, first, rows, problem }) => [name, tab, first, rows?.length ?? problem]);
+  };
+  const other = [['Team', 'Points'], ['North', '3']];
+  assert.deepEqual(await read({ Players: PLAYERS }), [['show.xlsx', 'Players', true, 4]]);
+  assert.deepEqual(await read({ Players: PLAYERS, Table: other, Notes: [], Heads: [['A', 'B']] }), [
+    ['show.xlsx, Players', 'Players', true, 4], ['show.xlsx, Table', 'Table', false, 2],
+    ['show.xlsx, Notes', 'Notes', false, 'show.xlsx, Notes has no rows under its first row.'], ['show.xlsx, Heads', 'Heads', false, 'show.xlsx, Heads has no rows under its first row.'],
+  ]);
+  // A hidden one is not offered, but one that was hidden later is still read.
+  const hidden = { 'Old & new': { hidden: true, rows: other }, Players: PLAYERS };
+  assert.deepEqual(await read(hidden), [['show.xlsx, Players', 'Players', false, 4]]);
+  // Also when both say the same today.
+  assert.deepEqual(await read({ Old: { hidden: true, rows: PLAYERS }, Players: PLAYERS }), [['show.xlsx, Players', 'Players', false, 4]]);
+  assert.deepEqual(await read({ Players: PLAYERS, Lists: { hidden: true, rows: other } }), [['show.xlsx, Players', 'Players', true, 4]]);
+  assert.deepEqual(await read(hidden, ['Old & new', undefined, 'Gone']), [
+    ['show.xlsx, Old & new', 'Old & new', undefined, 2], ['show.xlsx', undefined, undefined, 2],
+    ['show.xlsx, Gone', 'Gone', undefined, 'show.xlsx has no sheet "Gone" any more. Give the sheet that name again, or add the file again.'],
+  ]);
+  assert.deepEqual((await readTable({ file, tab: 'Players' })).rows, PLAYERS);
 });
 
 test('a file that is no table says so in plain words', async (t) => {

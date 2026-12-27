@@ -137,6 +137,8 @@ const exported = async (button, ...what) => {
 export function startStudio(ask) {
   act = ask;
   const list = by('studio');
+  // The name is not there to type in from the first moment, only once it is known who is signed in.
+  list.addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') by('studioname').hidden = true; });
   list.addEventListener('toggle', ({ newState }) => {
     by('saved').textContent = by('signed').textContent = '';
     if (newState !== 'open') { asked += 1; return; }

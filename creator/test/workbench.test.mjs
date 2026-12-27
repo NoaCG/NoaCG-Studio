@@ -40,7 +40,7 @@ const make = (options) => new Workbench({
   },
   addTypeface: async () => { throw new Error('The typeface could not be added. No network'); },
   // The preview servers belong to the window's own test.
-  stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: titleOf(name) })); }, shows() {}, async close() {} }),
+  stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: titleOf(name) })); }, shownAlready: (name, work) => work(), async close() {} }),
   connect: (start) => AgentSession.start({
     ...start, mcpServers: [], stopLimit: 500,
     start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
@@ -856,6 +856,15 @@ test('what pays for an agent is the choice of the person, and only that', async 
   assert.equal(await pays(), 'key');
 });
 
+test('of choices made in the same instant the last one is on the disk', async () => {
+  await open();
+  for (let round = 0; round < 30; round += 1) {
+    await Promise.all([bench.setNews('sounds', false), bench.setNews('messages', false), bench.setNews('sounds', true), bench.setNews('messages', round % 2 === 0)]);
+    const { sounds, messages } = JSON.parse(fs.readFileSync(path.join(root, 'data', 'choices.json'), 'utf8'));
+    assert.deepEqual([sounds, messages], [true, round % 2 === 0]);
+  }
+});
+
 test('nobody is asked to sign in while the program is still telling it', async () => {
   const answer = Promise.withResolvers();
   await open({ signedIn: () => answer.promise });
@@ -864,6 +873,55 @@ test('nobody is asked to sign in while the program is still telling it', async (
   answer.resolve(null);
   await until(async () => !(await one()).asking);
   assert.equal((await one()).signedIn, null);
+});
+
+test('the agent for a new project is one that somebody is signed in to', async () => {
+  const told = { 'stand-in': false, other: null };
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], signedIn: async ({ id }) => told[id], signIn: async ({ id }) => { told[id] = true; } });
+  const signedIn = async (id) => (await bench.view()).agents.find((one) => one.id === id).signedIn;
+  await until(async () => await signedIn('stand-in') === false);
+  // Nobody knows whether the other one can be used.
+  assert.equal((await bench.view()).agent, 'stand-in');
+  await bench.signInTo('other');
+  assert.equal((await bench.view()).agent, 'other');
+  // What a project works with stays, also when that sign-in ends.
+  await bench.send('Hello');
+  told['stand-in'] = true;
+  told.other = false;
+  await bench.findAgents();
+  await until(async () => await signedIn('other') === false && await signedIn('stand-in') === true);
+  assert.equal((await bench.view()).agent, 'other');
+});
+
+test('what a person chose for a project stays, also when nobody is signed in there', async () => {
+  const told = { 'stand-in': true, other: null };
+  const answers = { other: Promise.withResolvers() };
+  const agents = [agent, { ...agent, id: 'other', name: 'Other' }];
+  await open({ agents, signedIn: async ({ id }) => (id === 'other' && answers.other ? answers.other.promise : told[id]) });
+  await until(async () => (await bench.view()).agents[0].signedIn === true);
+  await bench.pickAgent('other');
+  answers.other.resolve(false);
+  await until(async () => (await bench.view()).agents[1].signedIn === false);
+  assert.equal((await bench.view()).agent, 'other');
+});
+
+test('a sign-in that does not say what came of it chooses that agent, when nobody is signed in to the other', async () => {
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], signedIn: async ({ id }) => (id === 'other' ? null : false), signIn: async () => {} });
+  await until(async () => (await bench.view()).agents[0].signedIn === false);
+  assert.deepEqual(await bench.signInTo('other'), { known: null });
+  assert.equal((await bench.view()).agent, 'other');
+});
+
+test('an agent that is slow to be found does not undo the choice', async () => {
+  const slow = Promise.withResolvers();
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], signedIn: async ({ id }) => id === 'other' });
+  await until(async () => (await bench.view()).agent === 'other');
+  const look = bench.look;
+  bench.look = async (one) => { if (one.id === 'stand-in') await slow.promise; return look(one); };
+  const found = bench.findAgents();
+  slow.resolve();
+  await found;
+  assert.equal((await bench.view()).agent, 'other');
 });
 
 test('an agent without its auto mode here says so in every project, also after a restart', async () => {

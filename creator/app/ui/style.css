@@ -47,13 +47,28 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 #agents { width: 100%; display: flex; flex-direction: column; gap: 6px; color: var(--mid); }
 #agents .row { min-height: 32px; white-space: nowrap; }
 #agents small { white-space: normal; }
+#agents b { font-weight: inherit; }
+#agents .ways { display: flex; gap: 8px; }
+#agents .ways:empty { display: none; }
 /* Two ways to sign in go under the words, which would have no room beside them. */
 #agents .row:has(button + button) { flex-wrap: wrap; justify-content: flex-end; }
 #agents .row:has(button + button) small { flex: 1 1 60%; text-align: right; }
 #agents small.good { display: flex; align-items: center; gap: 5px; color: var(--green); }
-#needed { order: -1; width: 100%; }
-#needed:empty { display: none; }
-#agents.needed { padding: 0 0 18px; border-bottom: 1px solid var(--line); }
+#newproject { padding: 10px 20px; font-size: 15px; }
+/* Most starts know at once where to go, and show nothing in between. */
+#wait { margin: auto; color: var(--dim); animation: come 0s .7s both; }
+@keyframes come { from { visibility: hidden; } }
+#needed { flex: 1; overflow: auto; width: min(560px, 100%); margin: 0 auto; padding: 56px 20px 32px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+#needed h2 { font-size: 22px; font-weight: 600; line-height: 1.25; }
+#needed p { color: var(--mid); }
+#needed #tip { color: var(--dim); font-size: 13px; }
+#needed #agents { gap: 10px; margin: 8px 0 2px; }
+#needed #agents .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; min-height: 68px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; align-content: center; }
+#needed b { align-self: end; color: var(--text); font-size: 15px; font-weight: 600; }
+#needed #agents small { grid-column: 1; align-self: start; margin: 0; text-align: left; }
+#needed .ways { grid-area: 1 / 2 / 3 / 3; flex-direction: column; justify-content: center; }
+#needed #agents > button { align-self: flex-start; }
+#without { margin-left: -13px; color: var(--dim); }
 
 #work { flex: 1; min-height: 0; display: flex; }
 #chat { width: clamp(300px, 27%, 400px); flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
