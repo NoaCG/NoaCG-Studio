@@ -60,6 +60,7 @@ export class Workbench {
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
    *  that turned out to have no auto mode on this computer. */
   #choices = { auto: true, pays: {}, messages: true, sounds: true, noAuto: {} };
+  #keeping = Promise.resolve();
 
   /**
    * @param {object} options
@@ -230,7 +231,10 @@ export class Workbench {
   async #choose(change) {
     this.#choices = { ...this.#choices, ...change };
     this.onChange();
-    await writeWhole(this.#choicesFile, JSON.stringify(this.#choices));
+    // One after the other: of two choices in the same instant the older one could be the last on the disk.
+    const kept = this.#keeping.then(() => writeWhole(this.#choicesFile, JSON.stringify(this.#choices)));
+    this.#keeping = kept.catch(() => { /* told to the one who chose */ });
+    await kept;
   }
 
   /** Whether agents review their own steps in this project: its own choice, or the one for all. */
