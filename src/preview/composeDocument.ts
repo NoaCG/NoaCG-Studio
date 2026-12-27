@@ -674,9 +674,10 @@ window.addEventListener('unhandledrejection', function (ev) {
       waiting = false;
       drain();
     }
+    /* Hidden: only as far as this wait needs, so what follows it starts at its own time. */
     function over() {
-      bringUp(Date.now());
-      return Date.now() >= until || !motionRunning();
+      while (stoodAt !== null && stoodAt < Math.min(Date.now(), until) && motionRunning()) bringUp(Math.min(stoodAt + 50, Date.now(), until));
+      return (stoodAt === null ? Date.now() : stoodAt) >= until || !motionRunning();
     }
     var watch = setInterval(function () { if (over()) go(); }, 50);
     queueWait = { over: over, end: go };

@@ -986,6 +986,17 @@ test.describe('the /output shell, hidden and shown again', () => {
     expect(await doc.evaluate(() => Math.abs(Date.now() - new Date().getTime())), 'the wall clock is the real one again').toBeLessThan(50);
   });
 
+  test('a step that waited for the entrance is taken when that ended, not at the return', async ({ page }) => {
+    const out = await open(page, 'chain');
+    await out.hide();
+    await page.evaluate(() => { for (const m of [{ t: 'play' }, { t: 'next', after: 5_000 }]) (window as unknown as { __stage: Stage }).__stage.apply('chain', m); });
+    await expect.poll(() => out.doc('chain').evaluate(() => (window as unknown as W).calls.length), { intervals: [20] }).toBeGreaterThan(0);
+    await out.pass(60_000);
+    await out.show();
+    expect(await parts(out.doc('chain'))).toEqual({ card: 0, goal: 0, after: 1 });
+    expect(await out.doc('chain').evaluate(() => (window as unknown as W).calls)).toEqual(['play', 'next']);
+  });
+
   test('a one-shot sound long past is not played at the return, a loop still is', async ({ page }) => {
     const out = await open(page, 'chain');
     await out.hide();
