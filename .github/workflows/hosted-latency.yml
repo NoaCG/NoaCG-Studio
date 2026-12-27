@@ -155,6 +155,11 @@ jobs:
       # it never reached come back as not run, a verdict, where the job's own timeout would cancel
       # the shard with nothing uploaded.
       #
+      # THE BUILT APP, NOT THE DEV SERVER (NOACG_E2E_ON_BUILD, playwright.live.config.ts). On the dev
+      # server each cold page asks for about a thousand source files, and the slower of GitHub's runners
+      # could not drive five such pages inside the five-person walk's 120 s (#4605). On the build the walk
+      # took 74 to 85 s on ten runners. configured-suite.yml keeps the dev server, so both are covered.
+      #
       # TMPDIR ON THE RUNNER'S DISK. The runner's /tmp is a 7.9 GB tmpfs, and Playwright starts
       # Chromium with --disable-dev-shm-usage, so Chromium's shared memory lives in TMPDIR. A dev
       # server page load holds 1 to 1.5 GB of it for a few seconds, and back-to-back loads stack;
@@ -164,13 +169,15 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           SPEC: ${{ inputs.spec }}
+          NOACG_E2E_ON_BUILD: '1'
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         # A one-spec dispatch runs that file alone, a timing instrument under e2e/instruments/ through
         # its own config (no suite runs those), and its shard fails when the file does: there is no
         # verdict job to say so for it.
         run: |
           if [ -n "${SPEC}" ]; then
-            case "${SPEC}" in e2e/instruments/*) config=playwright.instrument.config.ts ;; *) config=playwright.live.config.ts ;; esac
+            # An instrument's readings stay comparable with its earlier ones: the dev server.
+            case "${SPEC}" in e2e/instruments/*) config=playwright.instrument.config.ts; export NOACG_E2E_ON_BUILD=0 ;; *) config=playwright.live.config.ts ;; esac
             set +e
             npx playwright test --config="${config}" "${SPEC}" --global-timeout=1500000 --reporter=list,blob --trace=retain-on-failure | tee "${RUNNER_TEMP}/spec-run.log"
             code=${PIPESTATUS[0]}
