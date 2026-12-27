@@ -541,6 +541,19 @@ test('the place is as large as the graphic, and a longer text is seen whole once
   await expect.poll(async () => (await drawn()).width).toBeLessThan(before.width);
   expect((await drawn()).x).toBeGreaterThanOrEqual(before.x);
   expect(await size()).toMatchObject({ width: before.width, height: before.height });
+
+  // Opened again it has the size it first had, also the second time, and shows the text whole.
+  await change(page, 'second cue', '', { f0: 'Ann' });
+  const cues = page.getByTestId('cue-list').locator('.pd-cue-label');
+  for (let time = 0; time < 2; time += 1) {
+    await cues.nth(1).click();
+    await expect(on('Score')).toHaveValue('Ann');
+    await cues.nth(0).click();
+    await expect(on('Score')).toHaveValue('A name that is far longer');
+    await expect(on('Score')).toBeVisible();
+    expect(await size()).toMatchObject({ width: before.width, height: before.height });
+  }
+  await expect.poll(async () => (await drawn()).width).toBeLessThan(before.width);
 });
 
 test('a cue whose values are not drawn has no picture, also after one that has', async ({ page }) => {
