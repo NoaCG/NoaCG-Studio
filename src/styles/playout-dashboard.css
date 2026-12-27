@@ -3475,7 +3475,7 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
    small to type on: a monitor's width is a share of the column or follows its height. A graphic that is
    small, or higher than wide, takes less (components/home/picturePlace.ts). */
 .pic-editor[hidden] { display: block; visibility: hidden; margin: 0; }
-.pic-editor { position: relative; overflow: hidden; --most: clamp(480px, min(42%, var(--pd-monitor-h) * 16 / 9), 720px); min-width: 280px; max-width: min(var(--own, 720px), var(--most) * var(--share, 1)); min-height: 56px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
+.pic-editor { position: relative; overflow: hidden; --most: clamp(480px, min(42%, var(--pd-monitor-h) * 16 / 9), 720px); max-width: min(var(--own, 720px), var(--most) * var(--share, 1)); min-height: 56px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: #2a2f3a; }
 .pic-editor iframe { position: absolute; left: 50%; top: 50%; border: 0; transform-origin: center; pointer-events: none; }
 .pic-editor input { position: absolute; width: var(--wide); padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: transparent; font-size: var(--size); line-height: 1; cursor: text; }
 .pic-editor input:read-only { border-style: dashed; color: var(--text-dim); cursor: not-allowed; }

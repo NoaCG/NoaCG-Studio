@@ -21,8 +21,10 @@ export function placeStyle(view: PictureView | undefined, canvas: Size): CSSProp
   if (view === 'nothing') return { height: 0, minHeight: 0 };
   const whole = canvas.width / canvas.height;
   if (!view) return { aspectRatio: whole, maxHeight: 560 };
-  const shape = view.w / view.h;
-  return { aspectRatio: shape, maxHeight: 560, '--own': `${view.w * largest(canvas)}px`, '--share': Math.min(1, shape / whole) } as CSSProperties;
+  // A small one keeps room to type in beside it.
+  const wide = Math.max(view.w * largest(canvas), 280);
+  const shape = wide / (view.h * largest(canvas));
+  return { aspectRatio: shape, maxHeight: 560, '--own': `${wide}px`, '--share': Math.min(1, shape / whole) } as CSSProperties;
 }
 
 /** The graphic in its place. The part to show has its margin already, so it fills the place made for it. */
