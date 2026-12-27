@@ -262,5 +262,5 @@ test('a held Take whose loading frame is replaced by a loaded, prepared one is r
   const main = readFileSync(new URL('../src/output/main.ts', import.meta.url), 'utf8');
   const swapped = main.slice(main.indexOf('onSwapped: (graphic, spec, check) => {'), main.indexOf('onAdded:'));
   assert.match(swapped, /if \(holds\.has\(graphic\) && ready\(graphic\)\) releaseHold\(graphic\);/);
-  assert.match(main, /hold\.rows\.forEach\(\(row, i\) => applyCommand\(graphic, row\.msg, row\.createdAt, undefined, !quiet\.has\(i\), row\.at, true\)\);/);
+  assert.match(main, /hold\.rows\.forEach\(\(row, i\) => \{\s*sentAt\(row\.sentAt \?\? null\);\s*applyCommand\(graphic, row\.msg, row\.createdAt, undefined, !quiet\.has\(i\), row\.at, true\);\s*\}\)/);
 });

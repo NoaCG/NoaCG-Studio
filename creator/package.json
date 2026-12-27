@@ -1,0 +1,38 @@
+{
+  "name": "noacg-creator",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "description": "NoaCG Creator: a desktop window for making broadcast graphics with your own Claude Code, Codex or Antigravity.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "app/main.mjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node src/main.mjs check",
+    "start": "node src/main.mjs run",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:programs": "node test/programs.mjs",
+    "test:stranger": "node test/stranger.mjs",
+    "test:window": "node test/window.mjs",
+    "window": "electron ."
+  },
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.119.2",
+    "@agentclientprotocol/codex-acp": "2.17.0",
+    "@agentclientprotocol/sdk": "2.16.0",
+    "@noacg/cli": "0.16.0",
+    "jszip": "3.10.1",
+    "parse5": "8.1.1",
+    "saxes": "6.0.0"
+  },
+  "optionalDependencies": {
+    "koffi": "3.5.1"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "playwright-core": "1.61.1",
+    "resedit": "3.1.1"
+  }
+}

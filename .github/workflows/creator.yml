@@ -1,12 +1,31 @@
 # NoaCG Creator's own test (creator/README.md): the rules and the steps against a stand-in agent, then
 # the real Claude Code and Codex programs with a pretend model. No account and no cost.
 # The second job walks through Creator's window, with a stand-in agent and the real NoaCG tools.
-# CI calls it for a change that can reach Creator ("Does this change touch Creator?" in ci.yml), and
-# not at all while the repository has no creator/ folder.
+# CI calls it for a change that can reach Creator ("Does this change touch Creator?" in ci.yml). A
+# branch without a pull request gets it alone, without the rest of CI.
 name: Creator agent test
 
 on:
   workflow_call:
+  push:
+    branches-ignore: [main, 'gh-readonly-queue/**']
+    # The window stands on the preview and starts the command line. Its tables and kits are made from
+    # Studio's own source (creator/scripts/shared*.ts), so a change there is tried in Creator. The
+    # same list is in ci.yml, and creator/scripts/build-shared.mjs compares both with what it reads.
+    paths:
+      - 'creator/**'
+      - '.github/workflows/creator.yml'
+      - 'cli/src/**'
+      - '!cli/src/playout/**'
+      - 'cli/package.json'
+      - 'cli/package-lock.json'
+      - 'src/control/**'
+      - 'src/model/**'
+      - 'src/templates/packs.ts'
+      - 'src/templates/types/**'
+      - 'src/blocks/behaviourData.ts'
+      - 'src/assets/assetUtils.ts'
+      - 'src/assets/paletteExtract.ts'
 
 concurrency:
   # A run of a branch cannot cancel the one that CI requires for landing.
@@ -39,6 +58,8 @@ jobs:
           (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
           npm ci --omit=optional --no-audit --no-fund
           npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
+      - name: The parts from Studio, made from this very source
+        run: node scripts/build-shared.mjs
       - run: npm test
       - name: Many jobs in a row, with stops, undo and power cuts
         run: node test/many-jobs.mjs 150
@@ -74,7 +95,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # On macOS this walk has not proven itself yet, and CI's run decides about the pull requests of others.
+        # Until it went through twenty times in a row, only the run of a pushed branch has it.
+        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -91,8 +114,8 @@ jobs:
           (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
           npm ci --omit=optional --no-audit --no-fund
           npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
-      - name: The parts from Studio are up to date
-        run: node scripts/build-shared.mjs --check
+      - name: The parts from Studio, made from this very source
+        run: node scripts/build-shared.mjs
       - name: Walk through the window
         if: ${{ runner.os == 'Linux' }}
         run: |
@@ -107,6 +130,7 @@ jobs:
         run: |
           node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator"
           node test/window-package.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
+          node test/on-screen.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
       - name: The trial with a signed-in agent starts, also without Node, and says that there is none here
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: |

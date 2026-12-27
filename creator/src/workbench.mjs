@@ -1,0 +1,952 @@
+// Everything the window can show and do, without the window: the projects, the open one with its
+// conversation, its graphics, undo and the edits by hand. The window only draws `view()`.
+import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { rules } from './agents.mjs';
+import { brought, broughtForGit } from './brought.mjs';
+import { graphicsIn } from './check.mjs';
+import { cameOf, Conversation, graphicsWith, isSource, waitsIn } from './conversation.mjs';
+import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
+import { writeWhole } from './history.mjs';
+import { FOLDER } from './material.mjs';
+import { Own } from './own.mjs';
+import { Projects } from './projects.mjs';
+import { besides, follow, renamed, replaced, RUNDOWN } from './studio.mjs';
+import { styleFrom } from './style.mjs';
+import { inWords } from './trouble.mjs';
+import { nameOf, tune, tuned } from './tune.mjs';
+import { versionsOf } from './versions.mjs';
+
+/** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
+const TYPEFACES = ['Anton', 'Archivo', 'Bebas Neue', 'Big Shoulders', 'DM Sans', 'IBM Plex Sans', 'Inter', 'JetBrains Mono', 'Libre Franklin', 'Manrope', 'Oswald', 'Outfit', 'Playfair Display', 'Saira', 'Sora', 'Source Serif 4', 'Space Grotesk'];
+const CHECK_AFTER = 1500;
+const AGAIN_AFTER = 60_000;
+/** Why a graphic is not checked yet. One that took too long would only take as long again. */
+const AWAY = {
+  studio: 'noacg.studio cannot be reached, so this graphic is not checked yet. Creator tries again every minute.',
+  browser: 'The check needs Google Chrome or Microsoft Edge, and neither was found, so this graphic is not checked yet. Install one of them, and Creator checks it then.',
+  slow: 'The check took too long and was stopped, so this graphic is not checked yet. It runs again after the next change.',
+};
+/** So many results of checks are kept with a project, the newest. */
+const CHECKS = 200;
+
+/** The picture follows what an agent writes within this time. */
+const LOOK_AFTER = 150;
+
+export class Workbench {
+  /** The project on the screen. */
+  #open = null;
+  /** By id: that one, and every other one where an agent still works. */
+  #alive = new Map();
+  /** By id: what came of the work in a project that nobody has looked at since. */
+  #ended = new Map();
+  #agents = [];
+  #agent = null;
+  /** Told when no project is open. */
+  #notice = null;
+  #door = Promise.resolve();
+  /** By agent: whether its subscription is signed in, or null when that is not known. */
+  #signedIn = {};
+  #read = null;
+  /** The sign-in that is open now: `is`, what it leads to, and `was`, what the agent's program said before. */
+  #signing = null;
+  /** The agents that are being asked now for the first time whether they are signed in. */
+  #asking = new Set();
+  /** The models that each agent offered last, and `own`, the one it takes by itself. */
+  #models = {};
+  /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
+   *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
+   *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
+   *  that turned out to have no auto mode on this computer. */
+  #choices = { auto: true, pays: {}, messages: true, sounds: true, noAuto: {} };
+
+  /**
+   * @param {object} options
+   * @param {string} options.data Creator's own folder
+   * @param {string} options.documents where new projects go
+   * @param {object[]} options.agents entries of AGENTS
+   * @param {(agent: object) => Promise<object>} options.look whether an agent can be used
+   * @param {(options: object) => Promise<object>} options.connect starts one
+   * @param {(agent: object, options: { way: number }) => Promise<void>} options.signIn opens the agent's own sign-in
+   * @param {(agent: object, file: string|null, key: boolean) => Promise<boolean|'key'|null>} [options.signedIn] what the agent's program says of it
+   * @param {(folder: string, signal?: AbortSignal) => Promise<{ ok: boolean, output: string }>} options.validate
+   * @param {(family: string, folder: string) => Promise<void>} options.addTypeface
+   * @param {(picture: Buffer) => string|null} [options.shrink] a small one of a picture that an agent made
+   * @param {(options: { project: string, onChange: () => void }) => import('./stage.mjs').Stage} options.stage
+   * @param {() => void} options.onChange
+   */
+  constructor(options) {
+    Object.assign(this, options);
+    this.projects = new Projects({ data: path.join(options.data, 'projects'), documents: options.documents, ...(options.home && { home: options.home }) });
+    /** What the person brings: files, tables, templates and earlier projects. */
+    this.own = new Own(this, options.own);
+  }
+
+  get project() { return this.#open?.project ?? null; }
+  get graphics() { return this.#open?.stage.graphics ?? []; }
+
+  async view() {
+    const open = this.#open;
+    const { history, talk, stage, project } = open ?? {};
+    const steps = history?.steps ?? [];
+    const now = steps.findIndex((step) => step.now);
+    const idle = talk?.state === 'idle' && !open.sending;
+    const runs = this.#runs();
+    const models = this.#models[this.#agent];
+    // Another project can still work as it was begun.
+    const auto = open && talk.state !== 'idle' ? talk.auto : this.#autoOf(open);
+    return {
+      notice: open ? open.notice : this.#notice,
+      auto,
+      messages: this.#choices.messages,
+      sounds: this.#choices.sounds,
+      agents: this.#agents.map((one) => {
+        const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
+        const signedIn = this.#signedIn[one.id] ?? null;
+        const pays = this.#pays(one.id);
+        const { needs, ways = [] } = this.#about(one.id);
+        return { ...one, needs, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, ...rules(this.#about(one.id), auto && !autoMissing) };
+      }),
+      agent: this.#agent,
+      projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
+      runs,
+      project: open && { id: project.id, name: project.name },
+      // An agent without a row for its own choice: the one it takes by itself.
+      models: models?.choices.map((one) => (one.value === models.own && !models.choices.some(({ usual }) => usual) ? { ...one, usual: 'default' } : one)) ?? null,
+      model: this.#model() ?? null,
+      later: project?.later ?? [],
+      style: open && styleFrom(project.style),
+      // A moment before and after the agent's own work, nothing else can begin yet.
+      state: open?.sending && talk.state === 'idle' ? 'working' : talk?.state ?? null,
+      doing: talk?.doing ?? null,
+      quiet: talk?.quiet ?? null,
+      entries: talk?.entries ?? [],
+      waiting: talk?.waiting.map(({ id }) => id) ?? [],
+      graphics: this.#withVersions().filter(({ name }) => !talk?.isBare(name)),
+      checks: idle ? await this.#checksOf(open).catch(() => ({})) : {},
+      // Half written by an agent is no fault yet.
+      cannot: idle ? stage.failed : [],
+      ...await this.own.view(project),
+      undo: idle && now > 0 ? steps[now].label : null,
+      // The changes that are in the project now, by their time. One that was undone is missing.
+      steps: steps.slice(0, now + 1).map(({ at }) => at),
+      redo: idle && now >= 0 && now < steps.length - 1 ? steps[now + 1].label : null,
+    };
+  }
+
+  #withVersions() {
+    const sets = versionsOf(this.graphics.map(({ name }) => name));
+    return this.graphics.map((one) => (sets.has(one.name) ? { ...one, version: sets.get(one.name) } : one));
+  }
+
+  /** Where agents work, or did since the person was there last. `work`: 'working', 'waiting' for an
+   *  answer, 'done', 'fault' or 'unchecked' by its check, or 'failed'. */
+  #runs() {
+    const alive = [...this.#alive.values()].map((open) => {
+      const { project: { id, name, later = [] }, talk } = open;
+      const last = talk.entries.at(-1);
+      return { id, name, state: talk.state, last, later: later.length, here: open === this.#open, work: talk.state === 'waiting' ? 'waiting' : open.jobs ? 'working' : null };
+    });
+    return [...alive, ...[...this.#ended].filter(([id]) => !this.#alive.has(id)).map(([id, one]) => ({ id, ...one, state: 'idle', here: false }))];
+  }
+
+  async findAgents() {
+    // `keys` is from an earlier build. A yes there holds while there is a key.
+    // Once: later the newest ones are here, and a read could come back with older ones.
+    this.#read ??= fs.readFile(this.#choicesFile, 'utf8').then((text) => {
+      const { keys = {}, ...said } = JSON.parse(text);
+      this.#choices = { ...this.#choices, ...said, pays: { ...Object.fromEntries(Object.entries(keys).filter(([, yes]) => yes).map(([id]) => [id, 'key'])), ...said.pays } };
+    }).catch(() => { /* nothing chosen yet */ });
+    await this.#read;
+    this.#agents = await Promise.all(this.agents.map(async (agent) => {
+      const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      if (!problem) {
+        this.#asking.add(agent.id);
+        void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
+      }
+      return { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing };
+    }));
+    // A list from an earlier build does not say what each model is for, so it is asked for again.
+    this.#models = await fs.readFile(this.#modelsFile, 'utf8').then((text) => Object.fromEntries(Object.entries(JSON.parse(text)).filter(([, { choices }]) => choices.every(({ about }) => about !== undefined)))).catch(() => ({}));
+    this.#take(this.#usable(this.#open?.project.agent) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
+    this.onChange();
+  }
+
+  /** The agent for the next message, here and in the project that is open now. */
+  #take(id) {
+    this.#agent = id;
+    if (this.#open) this.#open.agent = id;
+  }
+
+  async #askSignedIn(agent, file) {
+    const signing = this.#signing?.id === agent.id ? this.#signing : null;
+    const known = await this.signedIn?.(agent, file, !signing && this.#pays(agent.id) === 'key') ?? null;
+    if (known !== null) this.#knowSignedIn(agent.id, known);
+    // Its sign-in was opened here and changed: that is the person's choice.
+    if (signing && known === signing.is && ![null, known].includes(await signing.was) && signing === this.#signing) await this.#choose({ pays: { ...this.#choices.pays, [agent.id]: known === 'key' ? 'api_key' : 'account' } });
+    // On a plan again: another sign-in that is billed by use needs a new yes.
+    else if (known === true && !['account', 'key', undefined].includes(this.#pays(agent.id))) await this.#choose({ pays: { ...this.#choices.pays, [agent.id]: undefined } });
+    return known;
+  }
+
+  /** The person was away from the window, perhaps to sign in. */
+  async askAgain() {
+    await Promise.all(this.#agents.filter(({ id, problem }) => !problem && (this.#signedIn[id] !== true || this.#signing?.id === id)).map(async ({ id }) => {
+      const agent = this.#about(id);
+      const { file = null } = await this.look(agent).catch(() => ({}));
+      await this.#askSignedIn(agent, file);
+    }));
+  }
+
+  /** One project found out whether an agent has its auto mode, and that holds for every other one. */
+  #learnAuto({ talk, agent }) {
+    const has = talk.hasAuto(agent);
+    const was = this.#choices.noAuto[agent];
+    const now = has === false ? this.#agents.find(({ id }) => id === agent)?.version ?? '' : undefined;
+    if (has !== null && was !== now) void this.#choose({ noAuto: { ...this.#choices.noAuto, [agent]: now } }).catch(() => { /* found out again next time */ });
+  }
+
+  #knowSignedIn(id, known) {
+    if (this.#signedIn[id] === known) return;
+    this.#signedIn[id] = known;
+    this.onChange();
+  }
+
+  get #choicesFile() { return path.join(this.data, 'choices.json'); }
+
+  async #choose(change) {
+    this.#choices = { ...this.#choices, ...change };
+    this.onChange();
+    await writeWhole(this.#choicesFile, JSON.stringify(this.#choices));
+  }
+
+  /** Whether agents review their own steps in this project: its own choice, or the one for all. */
+  #autoOf(open) { return open?.project.auto ?? this.#choices.auto; }
+
+  /** A project with a choice of its own changes only that. Otherwise it is the choice for all: an agent that
+   *  works in another project asks at once when that is chosen, and hears of the other choice with its next
+   *  message. */
+  async setAuto(auto) {
+    const here = this.#open;
+    const own = here?.project.auto !== undefined;
+    if (own) await this.rememberFor(here.project.id, { auto });
+    else await this.#choose({ auto });
+    const those = own ? [here] : [...this.#alive.values()].filter((open) => open.project.auto === undefined && (!auto || open === here));
+    await Promise.all(those.map(({ talk }) => talk.useAuto(auto)));
+    this.onChange();
+  }
+
+  /** Whether small messages come, or sounds, when an agent is done or waits. */
+  async setNews(what, on) { if (['messages', 'sounds'].includes(what)) await this.#choose({ [what]: on }); }
+
+  /** What the person chose for an agent. The key on this computer counts only while it is there. */
+  #pays(id) {
+    const pays = this.#choices.pays[id];
+    return pays === 'key' && !this.#agents.find((one) => one.id === id)?.hasKey ? undefined : pays;
+  }
+
+  /** Whether an agent uses the key in this computer's settings. Only ever the person's choice. */
+  async setKey(id, key) {
+    const agent = this.#about(id);
+    if (!agent) return;
+    // This is newer than a sign-in that is still open, and than what was known.
+    if (this.#signing?.id === id) this.#signing = null;
+    delete this.#signedIn[id];
+    await this.#choose({ pays: { ...this.#choices.pays, [id]: key ? 'key' : 'account' } });
+    this.#restart();
+    const { file = null } = await this.look(agent).catch(() => ({}));
+    await this.#askSignedIn(agent, file);
+  }
+
+  #restart() { for (const { talk } of this.#alive.values()) talk.restart(); }
+
+  /** What the project's folder would start with this agent, when the person did not agree to it yet. */
+  #brought(project, agent) {
+    const own = [
+      agent.readsFolder && { ...brought(project.folder), what: `settings for ${agent.name}. They can run programs on this computer as soon as it starts` },
+      agent.usesGit && { ...broughtForGit(project.folder), what: `settings for Git. They can run programs on this computer when ${agent.name} looks at the folder` },
+    ].filter((one) => one?.mark && !project.agreed?.includes(one.mark));
+    if (!own.length) return null;
+    return {
+      text: own.map(({ files, what }) => {
+        const named = files.slice(0, 5).map((file) => path.relative(project.folder, file)).join('\n');
+        return `This folder brings its own ${what}. Go on only when you know who made them.\n${named}${files.length > 5 ? `\nand ${files.length - 5} more` : ''}`;
+      }).join('\n\n'),
+      accept: () => this.rememberFor(project.id, { agreed: [...project.agreed ?? [], ...own.map(({ mark }) => mark)].slice(-20) }),
+    };
+  }
+
+  get #modelsFile() { return path.join(this.data, 'models.json'); }
+
+  /** The model for this project's next message, or undefined when the agent decides. */
+  #model(open = this.#open, agent = this.#agent) {
+    const { own, choices = [] } = this.#models[agent] ?? {};
+    const chosen = open?.project.models?.[agent];
+    // An update of the agent can take a model away, its default too.
+    return [chosen, own].find((one) => choices.some(({ value }) => value === one));
+  }
+
+  async #hearModels(agent, { value, choices }, fresh) {
+    this.#models = { ...this.#models, [agent]: { choices, own: fresh ? value : this.#models[agent]?.own } };
+    this.onChange();
+    await writeWhole(this.#modelsFile, JSON.stringify(this.#models)).catch(() => { /* asked again next time */ });
+  }
+
+  /** The edited graphics that still need their check, also when Creator is closed before it. */
+  #keepOwed({ project, owed }) { return this.rememberFor(project.id, { unchecked: [...owed] }); }
+
+  /** A name for each graphic as its files are now. What the check writes again by itself does not count. */
+  async #marksOf(open) {
+    const { history, stage, marks } = open;
+    const names = stage.graphics.map(({ name }) => name);
+    const of = `${history.now} ${names.join('/')}`;
+    if (marks?.of === of) return marks.all;
+    const files = [...await history.files()].filter(([name]) => isSource(name) && name !== RUNDOWN && !name.startsWith(`${FOLDER}/`)).sort(([a], [b]) => (a < b ? -1 : 1));
+    const all = {};
+    for (const graphic of names) {
+      const own = files.filter(([name]) => (graphic === '.' ? !names.some((one) => one !== '.' && name.startsWith(`${one}/`)) : name.startsWith(`${graphic}/`)));
+      const mark = createHash('sha256').update(graphic);
+      for (const [name, { hash, link }] of own) mark.update(`\0${name}\0${hash ?? link}`);
+      all[graphic] = mark.digest('hex').slice(0, 24);
+    }
+    open.marks = { of, all };
+    return all;
+  }
+
+  /** How it stands with the check of each graphic: 'passed', 'fault', 'owed', or why it could not run, as in
+   *  WHY of src/check.mjs. One whose files were never checked is not named. */
+  async #checksOf(open) {
+    const marks = await this.#marksOf(open);
+    const known = new Map(open.project.checked);
+    return Object.fromEntries(Object.entries(marks).map(([name, mark]) => [name, open.owed.has(name) ? open.why.get(name) ?? 'owed' : known.get(mark)]).filter(([, how]) => how));
+  }
+
+  /** Keeps what checks found, with the files that they looked at. */
+  async #found(open, results) {
+    for (const { graphic, away } of results) if (away) open.why.set(graphic, away); else open.why.delete(graphic);
+    const marks = await this.#marksOf(open);
+    const news = results.filter(({ graphic, away }) => !away && marks[graphic]).map(({ graphic, ok }) => [marks[graphic], ok ? 'passed' : 'fault']);
+    if (news.length) await this.rememberFor(open.project.id, { checked: [...new Map([...open.project.checked ?? [], ...news])].slice(-CHECKS) });
+  }
+
+  /** What Creator knows of the chosen agent, or of another one. */
+  #about(id = this.#agent) { return this.agents.find((one) => one.id === id); }
+
+  #usable(id) { return this.#agents.find((agent) => agent.id === id && !agent.problem)?.id ?? null; }
+
+  async create(name) { return this.open((await this.projects.create(name)).id); }
+  async adopt(folder) {
+    return this.own.during(`Opening ${path.basename(folder)}`, async () => this.open((await this.projects.adopt(folder)).id));
+  }
+
+  /** Projects are opened and closed one after another: two at once would write one undo history. */
+  #through(work) {
+    const done = this.#door.then(work);
+    this.#door = done.catch(() => {});
+    return done;
+  }
+
+  open(id) { return this.#through(() => (this.#open?.project.id === id ? null : this.#enter(id))); }
+  /** Back to the list. An agent that works goes on. */
+  close() { return this.#through(() => this.#leave()); }
+  /** Ends everything, before the window closes. What agents changed is kept. */
+  end() {
+    return this.#through(async () => {
+      await Promise.all([...this.#alive.values()].map((open) => this.#finish(open)));
+      this.#leaveOwn();
+    });
+  }
+
+  async #enter(id) {
+    await this.#leave();
+    this.#ended.delete(id);
+    if (this.#alive.has(id)) {
+      this.#show(this.#alive.get(id));
+      await this.projects.update(id, { opened: new Date().toISOString() });
+      return;
+    }
+    const { project, history } = await this.projects.open(id);
+    const open = { project, history, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
+    const look = () => this.#follow(open).catch(() => { /* the next change looks again */ });
+    // An answer comes word by word, and each look reads the whole project.
+    const changed = () => {
+      this.#learnAuto(open);
+      this.onChange();
+      open.looking ??= setTimeout(() => { open.looking = null; void look(); }, LOOK_AFTER);
+    };
+    open.stage = this.stage({ project: project.folder, onChange: this.onChange, onLost: changed });
+    open.talk = new Conversation({
+      project: project.folder,
+      history,
+      file: path.join(this.projects.data, id, 'conversation.json'),
+      connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id) }),
+      brought: (agent) => this.#brought(project, agent),
+      undecided: ({ id }) => {
+        const { hasKey = false } = this.#agents.find((one) => one.id === id) ?? {};
+        // Nothing goes over to the account by itself either.
+        return !hasKey && this.#choices.pays[id] === 'key' ? 'gone' : hasKey && !this.#pays(id);
+      },
+      pays: ({ id }) => this.#pays(id),
+      choose: async ({ id }, pays) => { if (this.#signing?.id === id) this.#signing = null; if (pays !== 'account') this.#knowSignedIn(id, 'key'); await this.#choose({ pays: { ...this.#choices.pays, [id]: pays } }); },
+      validate: (folder) => this.validate(folder),
+      titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
+      shrink: this.shrink,
+      sessions: project.sessions,
+      onModels: (...heard) => void this.#hearModels(...heard),
+      remember: (sessions) => this.projects.update(id, { sessions }),
+      onChange: changed,
+    });
+    this.#alive.set(id, open);
+    this.#show(open);
+    if (history.noticed) this.#say('Files of this project were changed outside Creator. Undo takes that back.');
+    await this.#follow(open);
+    // Creator was closed before these were checked.
+    open.owed = new Set([...project.unchecked ?? [], ...open.talk.interrupted].filter((name) => this.graphics.some((one) => one.name === name)));
+    if (open.owed.size) this.#planCheck(open);
+    this.onChange();
+  }
+
+  #show(open) {
+    this.#open = open;
+    this.own.enter(open.project.id);
+    this.#take(this.#usable(open.project.agent) ?? this.#agent);
+    this.onChange();
+  }
+
+  #leaveOwn() {
+    if (this.#open) this.own.leave(this.#open.project.id);
+    this.#open = null;
+    this.#notice = null;
+    this.onChange();
+  }
+
+  async #leave() {
+    const open = this.#open;
+    if (!open) return;
+    this.#stopCheck(open);
+    if (!open.jobs) await this.#finish(open);
+    this.#leaveOwn();
+  }
+
+  async #finish(open) {
+    open.leaving = true;
+    clearTimeout(open.looking);
+    this.#stopCheck(open);
+    await open.line;
+    await open.talk.close();
+    // A message that was on its way is kept instead of sent, and that is written before the end.
+    await open.delivery;
+    await open.stage.close();
+    this.#alive.delete(open.project.id);
+  }
+
+  /** Work with the agent. A project that nobody looks at is let go when the last of it is done. */
+  async #job(open, work) {
+    open.jobs += 1;
+    try { return await work(); } finally {
+      open.jobs -= 1;
+      this.onChange();
+      if (this.#open !== open && !open.jobs) void this.#through(async () => {
+        if (this.#open === open || open.jobs || open.leaving) return;
+        const { project: { id, name }, talk } = open;
+        const last = talk.entries.at(-1);
+        this.#ended.set(id, { name, last, later: open.project.later?.length ?? 0, work: waitsIn(last) ? 'waiting' : ({ stopped: null, end_turn: cameOf(last ?? {}), refused: 'done' })[last?.end] ?? (last?.type === 'done' || last?.type === 'trouble' ? 'failed' : null) });
+        await this.#finish(open);
+        this.onChange();
+      }).catch(() => {});
+    }
+  }
+
+  async pickAgent(id) {
+    if (!this.#agents.some((agent) => agent.id === id && !agent.problem)) return;
+    this.#take(id);
+    if (this.#open) await this.remember({ agent: id });
+    this.onChange();
+  }
+
+  async pickModel(value) {
+    const { project } = this.#need();
+    await this.remember({ models: { ...project.models, [this.#agent]: value } });
+    this.onChange();
+  }
+
+  /** Asks the chosen agent which models it offers, when it never told. */
+  async askModels() {
+    const open = this.#need();
+    const agent = this.#about();
+    if (!agent || this.#models[agent.id] || open.talk.state !== 'idle' || open.sending) return;
+    await this.#job(open, async () => {
+      await open.talk.prepare(agent, this.#autoOf(open));
+      await this.#sendLater(open);
+    });
+  }
+
+  async newConversation() {
+    const open = this.#need();
+    const agent = this.#about();
+    if (agent) await this.#job(open, () => open.talk.renew(agent));
+  }
+
+  /** @param {number} [way] which of the agent's `ways`
+   *  @returns {Promise<{ known: boolean|'key'|null }|undefined>} what its program says afterwards, null when it does not say */
+  async signInTo(id = this.#agent, way = 0) {
+    const agent = this.#about(id);
+    if (!agent) return;
+    const { file = null } = await this.look(agent).catch(() => ({}));
+    const signing = { id: agent.id, is: agent.ways?.[way]?.is ?? true, was: Promise.resolve(this.signedIn?.(agent, file, false)).catch(() => null) };
+    this.#signing = signing;
+    try {
+      await this.signIn(agent, { way });
+      this.#restart();
+      return { known: await this.#askSignedIn(agent, file) };
+    } finally {
+      if (this.#signing === signing) this.#signing = null;
+      // Nothing changed, and the key on this computer still pays.
+      if (this.#pays(agent.id) === 'key') await this.#askSignedIn(agent, file).catch(() => {});
+    }
+  }
+
+  async renameProject(id, name) {
+    if (!name.trim()) return;
+    await this.rememberFor(id, { name: name.trim() });
+    this.onChange();
+  }
+
+  async removeProject(id) {
+    await this.#through(() => (this.#alive.has(id) ? this.#finish(this.#alive.get(id)) : null));
+    this.#ended.delete(id);
+    await this.projects.remove(id);
+    this.onChange();
+  }
+
+  /** Keeps something with the open project. */
+  remember(change) { return this.rememberFor(this.#need().project.id, change); }
+  async rememberFor(id, change) {
+    const project = this.#alive.get(id)?.project ?? {};
+    const was = Object.fromEntries(Object.keys(change).map((key) => [key, project[key]]));
+    Object.assign(project, change);
+    try { return await this.projects.update(id, change); } catch (error) {
+      // Not kept, as on a full disk. A message that waits must not be lost by that.
+      for (const key of Object.keys(change)) if (project[key] === change[key]) project[key] = was[key];
+      throw error;
+    }
+  }
+
+  /** @param {{ look?: string, motion?: string }} change kept with the project, for the messages after it */
+  async setStyle(change) {
+    await this.remember({ style: styleFrom({ ...this.#need().project.style, ...change }) });
+    this.onChange();
+  }
+
+  /** Sends a message. While the agent works it waits, and goes out when the agent is done.
+   *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
+   *  @param {boolean} versions three versions to choose from */
+  async send(text, points = [], versions = false) {
+    const open = this.#need();
+    if (!this.#usable(open.agent)) throw new Error('No agent can be used yet.');
+    if (!text.trim()) return;
+    await this.#job(open, async () => {
+      // What is beside the message goes with this one, also when it has to wait.
+      // That reads the disk, and two messages sent one after the other stay in their order.
+      const material = this.own.take(open.project);
+      open.taken = Promise.allSettled([open.taken, material]);
+      await open.taken;
+      const message = { id: randomUUID(), text: text.trim(), points, ...(versions && { versions }), material: await material };
+      if (open.leaving) return this.#keep(open, message);
+      if (open.talk.state !== 'idle' || open.sending) {
+        // Written after a stop, it is what the person wants instead, so it goes first.
+        await this.rememberFor(open.project.id, { later: [...open.project.later ?? [], { ...message, ...(open.talk.stopped && { instead: true }) }] });
+        return this.onChange();
+      }
+      await this.#deliver(open, message);
+      await this.#sendLater(open);
+    });
+  }
+
+  /** A message that did not go out waits in its project. */
+  async #keep({ project }, message) {
+    project.later = [message, ...project.later ?? []];
+    await this.projects.update(project.id, { later: project.later });
+    this.onChange();
+  }
+
+  /** Sends a waiting message now, as after a stop. */
+  async sendWaiting(id) {
+    const open = this.#need();
+    if (!this.#usable(open.agent)) throw new Error('No agent can be used yet.');
+    const message = open.project.later?.find((one) => one.id === id);
+    if (!message || open.sending || open.talk.state !== 'idle') return;
+    await this.#job(open, async () => {
+      await this.#deliver(open, message);
+      await this.#sendLater(open);
+    });
+  }
+
+  /** Takes a waiting message back.
+   *  @returns {Promise<string>} its text */
+  async takeBack(id) {
+    const { project } = this.#need();
+    const message = project.later?.find((one) => one.id === id);
+    await this.remember({ later: (project.later ?? []).filter((one) => one.id !== id) });
+    if (message?.material) this.own.giveBack(message.material, project.id);
+    this.onChange();
+    return message?.text ?? '';
+  }
+
+  /** Sends what waits, one after another. After a stop or a fault the person decides, so it stays. */
+  async #sendLater(open) {
+    const next = () => {
+      if (open.leaving || open.talk.state !== 'idle' || open.sending || !open.project.later?.length) return null;
+      const last = open.talk.entries.at(-1);
+      if (open.talk.stopped) return last?.type === 'trouble' ? null : open.project.later.find((one) => one.instead) ?? null;
+      return (last?.end ?? 'end_turn') === 'end_turn' && last?.type !== 'trouble' ? open.project.later[0] : null;
+    };
+    for (let message; (message = next());) {
+      // It is not the message that was sent just now that failed. This one waits on.
+      try { await this.#deliver(open, message); } catch (error) { open.notice = inWords(error); return this.onChange(); }
+    }
+  }
+
+  #deliver(open, message) {
+    const done = this.#hand(open, message);
+    open.delivery = done.catch(() => {});
+    return done;
+  }
+
+  async #hand(open, message) {
+    const { text, points, versions, material } = message;
+    const { talk, project } = open;
+    const agent = this.#about(open.agent);
+    open.notice = null;
+    // Said at once, so that a second message in this moment waits behind it.
+    open.sending = true;
+    open.halted = false;
+    try {
+      this.#stopCheck(open);
+      await open.line;
+      const waited = project.later?.includes(message);
+      if (open.leaving) return void (waited || await this.#keep(open, message));
+      if (waited) await this.rememberFor(project.id, { later: project.later.filter((one) => one !== message) });
+      if (project.agent !== agent.id) await this.rememberFor(project.id, { agent: agent.id }).catch(() => { /* chosen again next time */ });
+      const brand = await this.own.brand(project);
+      // Closed meanwhile. An agent that began now would work on with nobody to end it.
+      if (open.leaving) return void await this.#keep(open, message);
+      await talk.send(agent, text, { points, versions, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
+      const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
+      // An answer is the best proof. Antigravity's program does not tell it in another way.
+      if (end === 'end_turn' && this.#signedIn[agent.id] !== 'key') this.#knowSignedIn(agent.id, ['account', undefined].includes(this.#pays(agent.id)) ? true : 'key');
+      for (const { kind } of talk.entries.slice(-2)) if (['sign-in', 'pays'].includes(kind)) this.#knowSignedIn(agent.id, kind === 'pays' ? 'key' : false);
+      // The agent never got it, so it stays beside the message.
+      if (last === 'person' && material) this.own.giveBack(material, project.id);
+      for (const { graphic, away } of checks) open.owed[away ? 'add' : 'delete'](graphic);
+      await this.#follow(open);
+      // The message is through, so a trouble in keeping these is told and does not bring it back.
+      try {
+        // What the agent wrote down is the person's. One that they did not agree to stays so.
+        if (!brand || brand.agreed) await this.own.agree(project);
+        await this.#keepOwed(open);
+        await this.#found(open, checks);
+      } catch (error) { if (talk.entries.at(-1).type !== 'trouble') open.notice = inWords(error); }
+    } finally {
+      open.sending = false;
+      this.onChange();
+    }
+    if (open.owed.size) this.#planCheck(open);
+  }
+
+  answer(id, answer) { this.#need().talk.answer(id, answer); }
+  async stop() {
+    const open = this.#need();
+    const { talk, project } = open;
+    // The message is on its way to the agent, which does not work yet.
+    if (open.sending && talk.state === 'idle') open.halted = true;
+    // Pressed again: what was written after the first stop waits too.
+    if (project.later?.some((one) => one.instead)) await this.remember({ later: project.later.map(({ instead: _, ...one }) => one) });
+    await talk.stop();
+  }
+
+  undo() { return this.#move('undo'); }
+  redo() { return this.#move('redo'); }
+
+  #move(way) {
+    this.#stopCheck();
+    return this.#next(async (open) => {
+      const { history } = open;
+      const { moved, noticed, step } = await history[way]();
+      if (noticed) this.#say(`Another program changed ${count(noticed)}. ${way === 'undo' ? 'Nothing was undone. Press Undo again to take that change back.' : 'So what was undone cannot come back. Undo takes that change back.'}`);
+      const before = this.graphics.map(({ name }) => name);
+      await this.#follow(open);
+      if (moved) await this.own.stepped(step, way, before, history.steps);
+      if (moved) {
+        // The other graphics still wait for their check. The check after this edit may not have run before it was undone.
+        const now = this.graphics.map(({ name }) => name);
+        for (const name of graphicsWith([...step.added, ...step.removed, ...step.changed], [...new Set([...before, ...now])])) open.owed.delete(name);
+        const known = way === 'redo' && step.by === 'person' ? await this.#checksOf(open) : null;
+        if (known) for (const name of graphicsWith(step.changed, now)) if (!known[name]) open.owed.add(name);
+        await this.#keepOwed(open);
+      }
+      if (open.owed.size) this.#planCheck(open);
+    });
+  }
+
+  setText({ graphic, selector, text }) {
+    return this.#edit(graphic, `Text: ${text}`, (folder, { project }) => this.own.byHand(project, graphic, () => setText(folder, this.#entry(graphic), selector, text)));
+  }
+
+  setTypeface({ graphic, selector, family }) {
+    return this.#edit(graphic, `Typeface: ${family}`, (folder) => setTypeface(folder, selector, family, this.addTypeface));
+  }
+
+  setSize({ graphic, selector, pixels }) {
+    return this.#edit(graphic, `Size: ${Math.round(pixels)}`, (folder) => setSize(folder, selector, pixels));
+  }
+
+  setColor({ graphic, selector, color }) {
+    return this.#edit(graphic, `Color: ${color}`, (folder) => setColor(folder, selector, color));
+  }
+
+  /** What a person can change of a graphic with a slider, a color or a list, as its files have it now. */
+  tuned(graphic) { return tuned(this.#folder(graphic), this.#shape(graphic)); }
+
+  /** One such change, as the rows of the preview tell it. */
+  async tune(graphic, change) {
+    const label = await nameOf(this.#folder(graphic), this.#shape(graphic), change);
+    return this.#edit(graphic, label, async (folder, { stage }) => {
+      await tune(folder, this.#shape(graphic), change);
+      // The picture shows it already. Only another animation needs a new start.
+      if (!('phase' in change)) stage.shows(graphic);
+    });
+  }
+
+  renameGraphic(graphic, wanted) {
+    // As a page reads it, and so everything that reads the page: with one space where there are more.
+    const name = wanted.trim().replace(/\s+/g, ' ');
+    if (!name) return;
+    return this.#edit(graphic, `Name: ${name}`, async (folder, { project }) => {
+      const [title] = this.#titlesOnlyOf([graphic]);
+      // While two graphics have one name nobody can tell whose cues are whose.
+      const taken = this.graphics.some((one) => one.name !== graphic && one.title === name);
+      await setName(folder, this.#entry(graphic), name);
+      if (title && !taken) await follow(project.folder, (rundown) => renamed(rundown, title, name));
+    });
+  }
+
+  /** The names of these graphics that no other graphic has. */
+  #titlesOnlyOf(names) {
+    const others = this.graphics.filter((one) => !names.includes(one.name)).map(({ title }) => title);
+    return this.graphics.filter((one) => names.includes(one.name) && !others.includes(one.title)).map(({ title }) => title);
+  }
+
+  /** Undo keeps no history that a program such as Git has in a folder of its own, so such a folder stays. */
+  async #refuseWithGit(names) {
+    for (const name of names) {
+      const files = await fs.readdir(this.#folder(name), { recursive: true });
+      if (!files.some((file) => path.basename(file).toLowerCase() === '.git')) continue;
+      const { title = name } = this.graphics.find((one) => one.name === name) ?? {};
+      throw new Error(`“${title}” has a Git history of its own, which Undo could not bring back. Remove the folder “${name}” yourself when you do not need it.`);
+    }
+  }
+
+  /** Undo brings it back. */
+  removeGraphic(graphic) {
+    this.#stopCheck();
+    return this.#next(async (open) => {
+      const { history, stage, project } = open;
+      const folder = this.#folder(graphic);
+      if (graphic === '.') throw new Error('This graphic is the whole project. Take the project off the list instead.');
+      await this.#refuseWithGit([graphic]);
+      const { title = graphic } = this.graphics.find((one) => one.name === graphic);
+      const titles = this.#titlesOnlyOf([graphic]);
+      // Its preview holds the folder open.
+      await stage.follow(this.graphics.map((one) => one.name).filter((name) => name !== graphic));
+      try {
+        const was = this.project.sheets;
+        const { step } = await history.turn({ label: `Remove ${title}`, by: 'person' }, async () => {
+          await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 });
+          await this.own.forget(project.folder, graphic);
+          await follow(project.folder, (rundown) => besides(rundown, titles));
+        });
+        await this.own.recorded(step, was, history.steps);
+      } finally { await this.#follow(open); }
+      open.owed.delete(graphic);
+      await this.#keepOwed(open);
+      if (open.owed.size) this.#planCheck(open);
+    });
+  }
+
+  /** Keeps one version of a design, under the name that they share, and removes the others. Undo brings
+   *  them all back.
+   *  @returns {Promise<string>} the folder that it has then */
+  async keepVersion(graphic) {
+    this.#stopCheck();
+    let kept = graphic;
+    await this.#next(async (open) => {
+      const { history, stage, project } = open;
+      const from = this.#folder(graphic);
+      const set = versionsOf(this.graphics.map(({ name }) => name)).get(graphic);
+      if (!set) throw new Error('There is nothing to choose from any more.');
+      const { base, number, all } = set;
+      await this.#refuseWithGit(all);
+      const { title } = this.graphics.find((one) => one.name === graphic);
+      const original = this.graphics.find((one) => one.name === base)?.title;
+      const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));
+      // Their previews hold the folders open.
+      await stage.follow(this.graphics.map((one) => one.name).filter((name) => !all.includes(name)));
+      const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
+      try {
+        const was = this.project.sheets;
+        const { step } = await history.turn({ label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
+          for (const name of all) if (name !== graphic) { await remove(name); await this.own.forget(project.folder, name); }
+          await follow(project.folder, (rundown) => {
+            const without = besides(rundown, titles.filter((one) => one !== original));
+            return titles.includes(original) ? replaced(without, original, title) : without;
+          });
+          if (graphic === base) return;
+          // Copied: Windows refuses to rename a folder while any program still looks into it.
+          await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
+          await this.own.moved(project.folder, graphic, base, was?.[base]);
+          await remove(graphic);
+          kept = base;
+        });
+        await this.own.recorded(step, was, history.steps);
+      } finally { await this.#follow(open); }
+      // Its check was told of a folder that is gone, so it gets one of its own.
+      for (const name of all) open.owed.delete(name);
+      open.owed.add(kept);
+      await this.#keepOwed(open);
+      this.#planCheck(open);
+    });
+    return kept;
+  }
+
+  /** What can be edited by hand of an element. `text` is null when only the agent can change it. */
+  async about(graphic, selector) {
+    const folder = this.#folder(graphic);
+    const css = await fs.readFile(path.join(folder, 'css', 'template.css'), 'utf8').catch(() => '');
+    return {
+      ...await styleSet(folder, selector),
+      text: await textOf(folder, this.#entry(graphic), selector),
+      typefaces: [...new Set([...typefacesIn(css), ...TYPEFACES])].sort((a, b) => a.localeCompare(b)),
+    };
+  }
+
+  /** The values that the fields of a graphic start with in its files. */
+  valuesOf(graphic) { return valuesOf(this.#folder(graphic), this.#entry(graphic)); }
+
+  #shape(graphic) { const { width, height } = this.graphics.find((one) => one.name === graphic); return { width, height }; }
+
+  #entry(graphic) { return this.graphics.find((one) => one.name === graphic).entry; }
+
+  /** Waits for what was asked before this. For the tests and before the window closes. */
+  async settled() {
+    await this.#open?.line;
+    await this.#open?.check?.done;
+  }
+
+  #edit(graphic, label, work) {
+    return this.step(label, async (open) => { await work(this.#folder(graphic), open); return [graphic]; });
+  }
+
+  /** One change by the person as one step of undo.
+   *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it */
+  step(label, work) {
+    this.#stopCheck();
+    return this.#next(async (open) => {
+      const { result: graphics, step } = await open.history.turn({ label, by: 'person' }, () => work(open));
+      await this.#follow(open);
+      if (step) for (const name of graphics) open.why.delete(name);
+      if (step && graphics.some((name) => !open.owed.has(name))) {
+        for (const name of graphics) open.owed.add(name);
+        await this.#keepOwed(open);
+      }
+      if (open.owed.size) this.#planCheck(open);
+    });
+  }
+
+  /** The folder and the page of a graphic that is really there. The name comes from the window. */
+  graphic(name) { return { folder: this.#folder(name), entry: this.#entry(name) }; }
+  #folder(graphic) {
+    const { stage, project } = this.#need();
+    if (!stage.graphics.some((one) => one.name === graphic)) throw new Error('This graphic is not there any more');
+    return path.join(project.folder, graphic);
+  }
+
+  /** The generated half of a graphic follows an edit by hand a moment later, as a part of that step. */
+  #planCheck(open, after = this.checkAfter ?? CHECK_AFTER) {
+    // Without anybody there it comes when the project is opened again.
+    if (this.#open !== open || open.leaving) return;
+    // What a check writes would take away the steps that were undone.
+    if (!open.history.steps.at(-1).now) return;
+    const stop = new AbortController();
+    const wait = new Promise((resolve) => {
+      const timer = setTimeout(resolve, after);
+      stop.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); });
+    });
+    const done = wait.then(() => (stop.signal.aborted ? null : this.#next(async ({ history }) => {
+      for (const graphic of [...open.owed]) {
+        if (stop.signal.aborted) return;
+        if (open.why.get(graphic) === 'slow') continue;
+        // Renamed or removed by the agent.
+        if (!this.graphics.some((one) => one.name === graphic)) { open.owed.delete(graphic); await this.#keepOwed(open); continue; }
+        const { result } = await history.turn({ label: 'Check', by: 'person', amend: true }, () => this.validate(this.#folder(graphic), stop.signal));
+        if (stop.signal.aborted) return;
+        if (result.away) {
+          this.#say(AWAY[result.away]);
+          open.why.set(graphic, result.away);
+          if (result.away === 'slow') continue;
+          // It is no fault of the graphic, and nobody has to do anything for it.
+          return void this.#planCheck(open, this.againAfter ?? AGAIN_AFTER);
+        }
+        if (Object.values(AWAY).includes(open.notice)) this.#say(null);
+        open.owed.delete(graphic);
+        await this.#keepOwed(open);
+        await this.#found(open, [{ graphic, ...result }]);
+        if (!result.ok) this.#say([open.notice, `The check found something in ${graphic}. Ask the agent to look at it.`].filter(Boolean).join(' '));
+      }
+    }, { keepNotice: true })));
+    open.check = { stop, done };
+  }
+
+  #stopCheck(open = this.#need()) {
+    open.check?.stop.abort();
+    open.check = null;
+  }
+
+  /** One thing after another, and nothing while an agent works. What goes wrong is told, not thrown.
+   *  The check comes by itself, so it does not take away what the person is still reading. */
+  #next(work, { keepNotice = false } = {}) {
+    const open = this.#need();
+    const run = async () => {
+      if (this.#open !== open) return;
+      if (open.talk.state !== 'idle' || open.sending) return this.#say('Wait until the agent is done.');
+      if (!keepNotice) open.notice = null;
+      try { await work(open); } catch (error) { this.#say(inWords(error)); }
+      this.onChange();
+    };
+    open.line = open.line.then(run);
+    return open.line;
+  }
+
+  #need() {
+    if (!this.#open) throw new Error('No project is open');
+    return this.#open;
+  }
+
+  say(text) { this.#say(text); }
+  #say(text) {
+    if (this.#open) this.#open.notice = text;
+    else this.#notice = text;
+    this.onChange();
+  }
+
+  async #follow(open) {
+    if (open.leaving) return;
+    await open.stage.follow(graphicsIn(open.project.folder));
+  }
+}
+
+const count = ({ added, removed, changed }) => {
+  const all = [...added, ...removed, ...changed];
+  return all.length === 1 ? all[0] : `${all.length} files`;
+};

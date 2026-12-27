@@ -23,8 +23,8 @@ technical error.
 Run with `--measure <file>`, it now ends with exit code 1 when the file is too short, silent or has no
 sound, so a script can tell that there is no loudness to read. It was 0 before.
 
-The page you pair on now asks what you want to use NoaCG with and helps you connect only that, so the
-Bridge window sends you there instead of asking for the address of a CasparCG server.
+The page you pair on now shows what it found on this computer by itself, so the Bridge window sends you
+there instead of asking for the address of a CasparCG server.
 
 ## 0.19.0 - 2026-12-26
 

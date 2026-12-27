@@ -70,7 +70,7 @@ the release and wrong some weeks later, for everybody who did not update.
 These decide what counts as checked. Each has a test.
 
 - **R1. Never older than the last one.** With the setting, the command notes the commit and the build date of the site's page
-  each time it opens it, in one small file in the folder. It reads that note each time before it opens a kept page, and
+  each time it opens it, in one small file for each address in the folder. It reads that note each time before it opens a kept page, and
   takes only one with that commit or with a later build date. Without a note, any kept page will do. When none
   fits, the graphic stays "Not checked yet", as today. One place in the code holds this for checks, templates, exports and
   the agent's tools, so a fetch that keeps failing never lets a computer drift behind.

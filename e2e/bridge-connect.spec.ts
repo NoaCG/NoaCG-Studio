@@ -1,7 +1,7 @@
 // covers: src/components/{SettingsDialog,BridgePairPage,BridgeConnectStep,RecentServers,InfoLine,CopyPairingLink,MediaFolderSetting}.tsx
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
-// covers: src/control/bridgeWatch.ts, src/control/bridgeUses.ts
+// covers: src/control/bridgeWatch.ts, src/control/bridgeOffer.ts
 //
 // NOACG BRIDGE (docs/BRIDGE.md). The browser half is one file, and the two surfaces it grows are
 // already mapped elsewhere for their own reasons - SettingsDialog to analytics/auth, ProductionPage
@@ -82,6 +82,8 @@ type Studio = StudioSetup;
 type Server = RememberedServer;
 
 interface FakeBridge {
+  /** Bitfocus Companion runs on this computer. */
+  companion?: boolean | string;
   vmix?: ReturnType<typeof fakeVmix>;
   /** OBS on the Bridge's computer: `/health` lists the obs adapter and obs targets reach it. */
   obs?: FakeObs;
@@ -221,6 +223,12 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
       await json(route, 200, { ok: true, v: 2, code, expiresIn: 120 });
       return;
     }
+    if (path === '/companion/look' && has('companion')) {
+      await json(route, 200, state.companion
+        ? { ok: true, v: 2, look: { buttons: [], pages: [{ page: 1, name: state.companion === true ? 'PAGE' : state.companion }] } }
+        : { ok: false, v: 2, error: { hop: 'agent', code: 'unreachable', detail: 'Companion at 127.0.0.1:8000 does not answer.' } });
+      return;
+    }
     const aimed = body.target as { host?: string; port?: number } | undefined;
     if (path === '/studio' && has('studio')) {
       // As the real Bridge: only a server it connected to keeps a setup, and its place stays.
@@ -315,7 +323,7 @@ interface FakeObsRequest {
  *  sources in them, and a setup state that stops /status. `kicked` holds until /connect, as the
  *  Bridge's 4011 latch does. Every route and action asked of it is recorded. */
 interface FakeObs {
-  setup?: 'server-off' | 'kicked' | 'not-running';
+  setup?: 'server-off' | 'kicked' | 'not-running' | 'password';
   /** The next /act is carried out and answered with a reply the page cannot read. */
   garbleAct?: boolean;
   program: string;
@@ -329,6 +337,7 @@ interface FakeObs {
 const OBS_SENTENCES = {
   'server-off': "OBS's WebSocket server is off. In OBS, open Tools > WebSocket Server Settings, tick Enable WebSocket server, press OK.",
   'not-running': 'OBS is not answering on port 4455. Start OBS. (If OBS was started with --websocket_port, that port is not in its settings.)',
+  password: 'OBS did not accept the password in its own settings. Restart OBS.',
   kicked: "Someone disconnected NoaCG Bridge in OBS's session list. Press Connect to reconnect.",
 } as const;
 
@@ -476,15 +485,6 @@ async function pair(page: Page): Promise<void> {
   await expect(page.getByTestId('bridge-pair-done')).toBeVisible();
 }
 
-/** After pairing: mark these in the list as well as what is found, and go on. */
-async function choose(page: Page, ...uses: string[]): Promise<void> {
-  for (const use of uses) await page.getByTestId(`bridge-use-${use}`).check();
-  await page.getByTestId('bridge-uses-continue').click();
-}
-
-const storedUses = (page: Page) =>
-  page.evaluate(() => (JSON.parse(localStorage.getItem('spx-gfx-caspar') ?? '{}') as { uses?: string[] }).uses);
-
 const storedHost = (page: Page) =>
   page.evaluate(() => {
     const s = JSON.parse(localStorage.getItem('spx-gfx-caspar') ?? '{}') as { host?: string; amcpPort?: number };
@@ -495,10 +495,11 @@ test('after pairing, the server the Bridge remembers is connected by itself, and
   const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_SERVERS, servers: [{ host: '192.168.1.20', port: 5250 }] });
   await pair(page);
   const connected = page.getByTestId('bridge-connected');
-  await expect(connected).toHaveText('✓ Connected to CasparCG 2.5.0 69e8ad5 Stable at 192.168.1.20.');
+  await expect(connected).toHaveText('✓CasparCG 2.5.0At 192.168.1.20');
   await expect(page.getByTestId('bridge-vmix-connected')).toHaveCount(0);
   // That the Bridge remembers it is said behind the step's info button, not as more lines on the page.
   await expect(page.getByTestId('bridge-pair')).not.toContainText('remembers');
+  await page.getByTestId('bridge-elsewhere').click();
   await page.getByTestId('bridge-connect-line-info').click();
   await expect(page.getByTestId('bridge-connect-line-more')).toContainText('NoaCG Bridge remembers the server and its channels');
   // The studio's server is now this browser's too, so every production page names it.
@@ -528,23 +529,24 @@ test('when the last server does not answer, pairing offers it and the others, an
   await expect(recent.getByRole('button')).toHaveText(['This computer', '192.168.1.20', '192.168.1.30:5251']);
   // One click on a server used before connects to it, port and all.
   await recent.getByRole('button', { name: '192.168.1.30:5251' }).click();
-  await expect(page.getByTestId('bridge-connected')).toContainText('at 192.168.1.30:5251.');
+  await expect(page.getByTestId('bridge-connected')).toContainText('At 192.168.1.30:5251');
   expect(await storedHost(page)).toBe('192.168.1.30:5251');
   expect(bridge.servers?.[0]).toEqual({ host: '192.168.1.30', port: 5251 });
   expect(bridge.actions).toEqual([]);
 });
 
-test('a first pairing with nothing remembered asks for the server once, and the choices stay once connected', async ({ page }) => {
-  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_SERVERS });
+test('a first pairing with nothing remembered takes the server once, and the choices stay once connected', async ({ page }) => {
+  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_SERVERS, downHosts: ['127.0.0.1'] });
   await pair(page);
-  // Nobody has chosen a server yet, so none is tried and none is blamed; "This computer" is offered.
+  // Nobody has chosen a server yet, so none is blamed; "This computer" is offered.
+  await page.getByTestId('bridge-elsewhere').click();
   await expect(page.getByTestId('bridge-connect-host')).toHaveValue('');
   await expect(page.getByTestId('bridge-connect-error')).toHaveCount(0);
   await expect(page.getByTestId('bridge-connect-recent').getByRole('button')).toHaveText(['This computer']);
   await expect(page.getByTestId('bridge-connect')).toBeDisabled();
   await page.getByTestId('bridge-connect-host').fill('10.0.0.5');
   await page.getByTestId('bridge-connect').click();
-  await expect(page.getByTestId('bridge-connected')).toContainText('at 10.0.0.5.');
+  await expect(page.getByTestId('bridge-connected')).toContainText('At 10.0.0.5');
   expect(bridge.servers).toEqual([{ host: '10.0.0.5', port: 5250 }]);
   // Connected, the address stays in its box and the server is one of the servers used before now,
   // marked as the one in use, without a reload; another is still one press away.
@@ -552,8 +554,9 @@ test('a first pairing with nothing remembered asks for the server once, and the 
   const recent = page.getByTestId('bridge-connect-recent');
   await expect(recent.getByRole('button')).toHaveText(['This computer', '10.0.0.5']);
   await expect(recent.getByRole('button', { name: '10.0.0.5' })).toHaveAttribute('aria-current', 'true');
+  bridge.downHosts = [];
   await recent.getByRole('button', { name: 'This computer' }).click();
-  await expect(page.getByTestId('bridge-connected')).toContainText('at 127.0.0.1.');
+  await expect(page.getByTestId('bridge-connected')).toContainText('On this computer');
   expect(await storedHost(page)).toBe('127.0.0.1:5250');
 });
 
@@ -561,7 +564,7 @@ test('with a Bridge from before 0.7.0, pairing still connects to the server this
   await seedSettings(page, { host: '192.168.1.40' });
   const bridge = await fakeBridge(page, { pairCode: CODE });
   await pair(page);
-  await expect(page.getByTestId('bridge-connected')).toContainText('at 192.168.1.40.');
+  await expect(page.getByTestId('bridge-connected')).toContainText('At 192.168.1.40');
   // No memory to write in an old Bridge: the connect is its Test connection, and it says nothing
   // about a Bridge remembering anything.
   expect(bridge.routes).toEqual(['/status']);
@@ -638,7 +641,7 @@ test('a second browser paired with the same Bridge opens with the studio setup, 
   // one that forgot. The Bridge remembers the server and, since 0.8.0, its setup.
   const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_STUDIO, servers: [{ host: '192.168.1.20', port: 5250, studio: STUDIO }] });
   await pair(page);
-  await expect(page.getByTestId('bridge-connected')).toHaveText('✓ Connected to CasparCG 2.5.0 69e8ad5 Stable at 192.168.1.20. 2 channels, NoaCG output on 1-30.');
+  await expect(page.getByTestId('bridge-connected')).toHaveText('✓CasparCG 2.5.0At 192.168.1.20. 2 channels, NoaCG output on 1-30');
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('spx-gfx-caspar') ?? '{}'));
   expect(stored).toMatchObject({ host: '192.168.1.20', amcpPort: 5250, channels: STUDIO.channels, channel: 1, layer: 30, clipChannel: 2 });
   // Taking the Bridge's setup gives it nothing back, and nothing airs.
@@ -862,9 +865,9 @@ test('pairing says one line per step with the rest behind info buttons, and the 
   await expect(page.getByTestId('bridge-pair-line-more')).toContainText('This link works once, within two minutes.');
 
   await page.getByTestId('bridge-pair-connect').click();
-  await expect(page.getByRole('heading', { name: 'Enter the IP address of your CasparCG server.' })).toBeVisible();
-  await expect(page.getByTestId('bridge-connected')).toContainText('at 192.168.1.20.');
-  // The details are behind the info button, not on the page.
+  await expect(page.getByTestId('bridge-connected')).toContainText('At 192.168.1.20');
+  // The addresses are behind one line, and the details behind the info button.
+  await page.getByTestId('bridge-elsewhere').click();
   await expect(page.getByTestId('bridge-pair')).not.toContainText('AMCP port');
   await page.getByTestId('bridge-connect-line-info').click();
   await expect(page.getByTestId('bridge-connect-line-more')).toContainText('its AMCP port (5250 unless it was changed)');
@@ -907,154 +910,179 @@ test('another browser pairs from a copied link: this page before pairing, a fres
   await other.context().close();
 });
 
-// ── What do you want to use NoaCG with? (issue #4616) ───────────────────────────────────────────
+// ── What NoaCG Bridge found, once paired ────────────────────────────────────────────────────────
 
 /** Everything a current Bridge on Windows can do. */
 const WITH_ALL = [...WITH_SERVERS, 'osc', 'http', 'midi', 'companion', 'ograf-cues', 'data-file'];
+/** No CasparCG on this computer. */
+const NONE_HERE = ['127.0.0.1'];
 
-test('pairing asks what to use NoaCG with, walks through only that, and does not ask again', async ({ page }) => {
+test('pairing asks nothing: it says what it found, and nothing goes on air', async ({ page }) => {
+  const obs = fakeObs();
+  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs, vmix: fakeVmix(), companion: true });
+  await pair(page);
+  await expect(page.getByRole('heading', { name: 'NoaCG Bridge is ready' })).toBeVisible();
+  await expect(page.getByTestId('bridge-found').getByRole('listitem')).toHaveCount(4);
+  await expect(page.getByTestId('bridge-connected')).toContainText('On this computer');
+  await expect(page.getByTestId('bridge-obs-connected')).toContainText('OBS 32.2.1');
+  await expect(page.getByTestId('bridge-companion-found')).toContainText('Bitfocus Companion');
+  // No address is asked for until somebody wants one.
+  await expect(page.getByTestId('bridge-connect-host')).toHaveCount(0);
+  await expect(page.getByTestId('bridge-pair-open')).toHaveClass(/primary/);
+  // Each program was asked what it is and nothing else.
+  expect(bridge.routes.toSorted()).toEqual(['/companion/look', '/servers', '/status']);
+  // A CasparCG nobody chose is shown and not remembered as the studio's server.
+  expect(bridge.servers ?? []).toEqual([]);
+  expect(bridge.actions).toEqual([]);
+  expect(obs.actions).toEqual([]);
+});
+
+test('with nothing on this computer the page says so without a fault, and Look again finds what was started since', async ({ page }) => {
+  const obs = fakeObs({ setup: 'not-running' });
+  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs, downHosts: NONE_HERE });
+  await pair(page);
+  await expect(page.getByTestId('bridge-found-nothing')).toBeVisible();
+  await expect(page.getByTestId('bridge-found')).toHaveCount(0);
+  await expect(page.getByTestId('bridge-connect-error')).toHaveCount(0);
+  await expect(page.getByTestId('bridge-obs-problem')).toHaveCount(0);
+  // A look that found no CasparCG leaves nothing behind.
+  expect(bridge.servers ?? []).toEqual([]);
+
+  obs.setup = undefined;
+  bridge.downHosts = [];
+  await page.getByTestId('bridge-look-again').click();
+  await expect(page.getByTestId('bridge-obs-connected')).toBeVisible();
+  await expect(page.getByTestId('bridge-connected')).toContainText('On this computer');
+  await expect(page.getByTestId('bridge-found-nothing')).toHaveCount(0);
+});
+
+test('one line opens the addresses, for CasparCG and for an OGraf server', async ({ page }) => {
+  await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs: fakeObs(), downHosts: NONE_HERE });
+  await pair(page);
+  await expect(page.getByTestId('bridge-obs-connected')).toBeVisible();
+  await page.getByTestId('bridge-elsewhere').click();
+  await expect(page.getByTestId('settings-ograf-address')).toBeVisible();
+  await page.getByTestId('bridge-connect-host').fill('10.0.0.5');
+  await page.getByTestId('bridge-connect').click();
+  await expect(page.getByTestId('bridge-connected')).toContainText('At 10.0.0.5');
+  expect(await storedHost(page)).toBe('10.0.0.5:5250');
+  await expect(page.getByTestId('bridge-obs-connected')).toBeVisible();
+});
+
+test('a server used before that is down is said, and this computer is not tried in its place', async ({ page }) => {
+  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, servers: [{ host: '192.168.1.20', port: 5250 }], downHosts: ['192.168.1.20'] });
+  await pair(page);
+  await expect(page.getByTestId('bridge-connect-error')).toContainText('did not answer on 192.168.1.20:5250');
+  await expect(page.getByTestId('bridge-connect-host')).toHaveValue('192.168.1.20');
+  await expect(page.getByTestId('bridge-found-nothing')).toHaveCount(0);
+  expect(bridge.servers).toEqual([{ host: '192.168.1.20', port: 5250 }]);
+});
+
+test('a CasparCG and an OBS found once are not blamed when they are closed at the next pairing', async ({ page }) => {
   const obs = fakeObs();
   const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs, vmix: fakeVmix() });
   await pair(page);
-  await expect(page.getByRole('heading', { name: 'What do you want to use NoaCG with?' })).toBeVisible();
-  await expect(page.getByTestId('bridge-uses').getByRole('checkbox')).toHaveCount(7);
-  await expect(page.getByTestId('bridge-use-obs')).toBeChecked();
-  await expect(page.getByTestId('bridge-use-vmix')).toBeChecked();
-  await expect(page.getByTestId('bridge-use-casparcg')).not.toBeChecked();
-  await page.getByTestId('bridge-use-vmix').uncheck();
-  await choose(page, 'companion', 'devices');
-
-  // Nobody who left CasparCG out is asked for its address.
-  await expect(page.getByTestId('bridge-connect-host')).toHaveCount(0);
+  await expect(page.getByTestId('bridge-connected')).toBeVisible();
   await expect(page.getByTestId('bridge-obs-connected')).toBeVisible();
-  // vMix answered, so it is said, whatever was chosen.
+
+  bridge.pairCode = CODE;
+  bridge.downHosts = NONE_HERE;
+  obs.setup = 'not-running';
+  await pair(page);
   await expect(page.getByTestId('bridge-vmix-connected')).toBeVisible();
-  await expect(page.getByTestId('bridge-pair')).toContainText('choose Companion cue');
-  await expect(page.getByTestId('bridge-pair')).toContainText('choose OSC cue, HTTP cue or MIDI cue');
-  await expect(page.getByTestId('bridge-pair')).not.toContainText('Local file');
-  await expect(page.getByTestId('bridge-pair-open')).toHaveClass(/primary/);
-  expect(await storedUses(page)).toEqual(['obs', 'companion', 'devices']);
-  expect(bridge.actions).toEqual([]);
-  expect(obs.actions).toEqual([]);
-
-  // The next pairing just connects; the list is one press away, as it was answered.
-  bridge.pairCode = CODE;
-  await pair(page);
-  await expect(page.getByTestId('bridge-obs-connected')).toBeVisible();
-  await expect(page.getByTestId('bridge-uses')).toHaveCount(0);
-  await page.getByTestId('bridge-uses-change').click();
-  await expect(page.getByTestId('bridge-use-companion')).toBeChecked();
-  await expect(page.getByTestId('bridge-use-vmix')).not.toBeChecked();
-  await choose(page, 'casparcg');
-  await expect(page.getByTestId('bridge-connect-host')).toBeVisible();
-  expect(await storedUses(page)).toEqual(['casparcg', 'obs', 'companion', 'devices']);
-});
-
-test('a studio that already uses CasparCG connects without the question, and can still open the list', async ({ page }) => {
-  await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs: fakeObs(), servers: [{ host: '192.168.1.20', port: 5250 }] });
-  await pair(page);
-  await expect(page.getByTestId('bridge-connected')).toContainText('at 192.168.1.20.');
-  await expect(page.getByTestId('bridge-obs-connected')).toBeVisible();
-  await expect(page.getByTestId('bridge-uses')).toHaveCount(0);
-  expect(await storedUses(page)).toBeUndefined();
-  await page.getByTestId('bridge-uses-change').click();
-  await expect(page.getByTestId('bridge-use-casparcg')).toBeChecked();
-  await expect(page.getByTestId('bridge-use-obs')).toBeChecked();
-  await expect(page.getByTestId('bridge-use-companion')).not.toBeChecked();
-});
-
-test('a remembered server that is down is said without the question, and not at all to somebody who left CasparCG out', async ({ page }) => {
-  const down = { pairCode: CODE, features: WITH_ALL, servers: [{ host: '192.168.1.20', port: 5250 }], downHosts: ['192.168.1.20'] };
-  const bridge = await fakeBridge(page, down);
-  await pair(page);
-  await expect(page.getByTestId('bridge-connect-error')).toContainText('did not answer on 192.168.1.20:5250');
-  await page.getByTestId('bridge-uses-change').click();
-  await page.getByTestId('bridge-use-casparcg').uncheck();
-  await choose(page, 'companion');
-
-  bridge.pairCode = CODE;
-  bridge.routes.length = 0;
-  await pair(page);
-  await expect(page.getByTestId('bridge-pair')).toContainText('choose Companion cue');
-  // Still tried, as a choice never stops a connection.
-  await expect.poll(() => bridge.routes).toEqual(['/servers', '/connect']);
-  await expect(page.getByTestId('bridge-connect-host')).toHaveCount(0);
+  await expect(page.getByTestId('bridge-connect-checking')).toHaveCount(0);
+  await expect.poll(() => bridge.routes.filter((r) => r === '/status').length).toBe(2);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('bridge-obs-problem')).toHaveCount(0);
   await expect(page.getByTestId('bridge-connect-error')).toHaveCount(0);
+  await expect(page.getByTestId('bridge-connect-host')).toHaveCount(0);
 });
 
-test('an answer that comes late never puts back a mark the person took away, and nobody hears of it later', async ({ page }) => {
-  const obs = fakeObs();
-  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs });
+test('an OBS that runs and cannot be used is said, and Try again looks for everything', async ({ page }) => {
+  const obs = fakeObs({ setup: 'password' });
+  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs, downHosts: NONE_HERE });
+  await pair(page);
+  await expect(page.getByTestId('bridge-obs-problem')).toContainText(OBS_SENTENCES.password);
+  await expect(page.getByTestId('bridge-found-nothing')).toHaveCount(0);
+  bridge.downHosts = [];
+  await page.getByTestId('bridge-obs-retry').click();
+  await expect(page.getByTestId('bridge-connected')).toContainText('On this computer');
+});
+
+for (const { setup, said } of [{ setup: 'not-running', said: false }, { setup: 'not-vmix', said: true }] as const) {
+  test(`a vMix never used here that is ${setup} is ${said ? 'said' : 'no fault'}`, async ({ page }) => {
+    const vmix = fakeVmix();
+    vmix.state.setup = { hop: 'target', code: 'unreachable', setup, detail: 'What the Bridge says about vMix.' };
+    await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, vmix, downHosts: NONE_HERE });
+    await pair(page);
+    await expect(page.getByTestId(said ? 'bridge-vmix-problem' : 'bridge-found-nothing')).toBeVisible();
+    await expect(page.getByTestId('bridge-vmix-problem')).toHaveCount(said ? 1 : 0);
+  });
+}
+
+test('a Bridge that cannot say which servers it remembers gets none added by the look', async ({ page }) => {
+  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, servers: [{ host: '192.168.1.20', port: 5250 }] });
+  await page.route(`${BRIDGE}/servers`, (route) => route.abort('connectionrefused'));
+  await pair(page);
+  await expect(page.getByTestId('bridge-connected')).toContainText('On this computer');
+  expect(bridge.servers).toEqual([{ host: '192.168.1.20', port: 5250 }]);
+});
+
+test('a web page answering on the port of Companion is not shown as Companion', async ({ page }) => {
+  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, companion: '<!doctype html><title>App</title>', downHosts: NONE_HERE });
+  await pair(page);
+  await expect(page.getByTestId('bridge-found-nothing')).toBeVisible();
+  expect(bridge.routes).toContain('/companion/look');
+  await expect(page.getByTestId('bridge-companion-found')).toHaveCount(0);
+});
+
+for (const up of [true, false]) {
+  test(`the OGraf server set up here ${up ? 'is named when it answers' : 'opens the addresses when it does not answer'}`, async ({ page }) => {
+    await seedSettings(page, { ograf: { baseUrl: 'http://192.168.1.40:8080' } });
+    await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, downHosts: NONE_HERE });
+    await page.route(/127\.0\.0\.1:8899\/(status|list)$|localhost:8899\/(status|list)$/, async (route) => {
+      if (!route.request().postData()?.includes('"ograf"')) return route.fallback();
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' };
+      if (!up) return route.fulfill({ headers, json: { ok: false, v: 2, error: { hop: 'target', code: 'unreachable', detail: 'The OGraf server did not answer.' } } });
+      return route.fulfill({ headers, json: { ok: true, v: 2, version: 'Studio OGraf', raw: '200', items: [], renderers: [] } });
+    });
+    await pair(page);
+    if (up) await expect(page.getByTestId('bridge-ograf-connected')).toContainText('At 192.168.1.40:8080');
+    else await expect(page.getByTestId('settings-ograf-address')).toHaveValue(/192\.168\.1\.40:8080/);
+  });
+}
+
+test('an address connected while the look at this computer is still out is not replaced by it', async ({ page }) => {
+  const bridge = await fakeBridge(page, { pairCode: CODE, features: WITH_ALL });
   let answer = () => {};
   const held = new Promise<void>((resolve) => { answer = resolve; });
   await page.route(`${BRIDGE}/status`, async (route) => {
-    if (route.request().method() === 'POST') await held;
+    if (route.request().postData()?.includes('127.0.0.1')) await held;
     await route.fallback();
   });
   await pair(page);
-  const mark = page.getByTestId('bridge-use-obs');
-  await mark.check();
-  await mark.uncheck();
-  answer();
-  await expect(page.getByTestId('bridge-uses')).toContainText('Found OBS 32.2.1 on this computer');
-  await expect(mark).not.toBeChecked();
-  await choose(page, 'devices');
-
-  // OBS was remembered when it answered, but it was not chosen: its failure is not this person's.
-  obs.setup = 'not-running';
-  bridge.pairCode = CODE;
-  await pair(page);
-  await expect(page.getByTestId('bridge-pair')).toContainText('choose OSC cue');
-  await expect.poll(() => obs.routes.length).toBe(2);
-  await expect(page.getByTestId('bridge-obs-problem')).toHaveCount(0);
-});
-
-test('a saved choice this Bridge cannot do is asked again', async ({ page }) => {
-  await seedSettings(page, { uses: ['vmix', 'nonsense'] });
-  await fakeBridge(page, { pairCode: CODE, features: WITH_ALL.filter((f) => f !== 'ograf-cues') });
-  await pair(page);
-  await expect(page.getByTestId('bridge-uses')).toBeVisible();
-  await expect(page.getByTestId('bridge-use-ograf')).toHaveCount(0);
-  await expect(page.getByTestId('bridge-uses').getByRole('checkbox', { checked: true })).toHaveCount(0);
-  await expect(page.getByTestId('bridge-uses-continue')).toBeDisabled();
-});
-
-test('leaving the list without an answer saves none', async ({ page }) => {
-  await fakeBridge(page, { pairCode: CODE, features: WITH_ALL });
-  await pair(page);
-  await page.getByTestId('bridge-use-devices').check();
-  await page.getByTestId('bridge-pair-open').click();
-  await expect(page).toHaveURL(/#\/home/);
-  expect(await storedUses(page)).toBeUndefined();
-});
-
-test('while the Bridge is slow to answer, NoaCG is one press away, and a program that answered is shown without its list', async ({ page }) => {
-  await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs: fakeObs() });
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => { answer = resolve; });
-  let healths = 0;
-  await page.route(`${BRIDGE}/health`, async (route) => {
-    // Pairing, vMix and OBS each ask first; the fourth is the list's own question.
-    if (++healths !== 4) return route.fallback();
-    await held;
-    return route.abort('connectionrefused');
-  });
-  await pair(page);
-  await expect(page.getByTestId('bridge-connect-checking')).toBeVisible();
   await expect(page.getByTestId('bridge-pair-open')).toBeVisible();
-  await expect.poll(() => healths).toBeGreaterThanOrEqual(4);
+  await page.getByTestId('bridge-elsewhere').click();
+  await page.getByTestId('bridge-connect-host').fill('10.0.0.5');
+  await page.getByTestId('bridge-connect').click();
+  await expect(page.getByTestId('bridge-connected')).toContainText('At 10.0.0.5');
+  const late = page.waitForResponse(`${BRIDGE}/status`);
   answer();
-  await expect(page.getByTestId('bridge-connect-host')).toBeVisible();
-  await expect(page.getByTestId('bridge-obs-connected')).toBeVisible();
+  await (await late).finished();
+  // Time for a wrong page to act on it.
+  await page.waitForTimeout(300);
+  expect(bridge.routes.filter((r) => r === '/connect')).toHaveLength(1);
+  await expect(page.getByTestId('bridge-connected')).toContainText('At 10.0.0.5');
+  expect(await storedHost(page)).toBe('10.0.0.5:5250');
 });
 
-test('a Bridge that stops answering after pairing leaves the CasparCG step, as before', async ({ page }) => {
+test('a Bridge that stops answering after pairing is said, with NoaCG still one press away', async ({ page }) => {
   await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs: fakeObs() });
   let healths = 0;
   await page.route(`${BRIDGE}/health`, (route) => (++healths === 1 ? route.fallback() : route.abort('connectionrefused')));
   await pair(page);
-  await expect(page.getByTestId('bridge-connect-host')).toBeVisible();
-  await expect(page.getByTestId('bridge-uses')).toHaveCount(0);
+  await expect(page.getByTestId('bridge-connect-error')).toHaveAttribute('data-state', 'bridge');
+  await expect(page.getByTestId('bridge-pair-open')).toBeVisible();
 });
 
 test.describe('in Safari', () => {
@@ -1095,14 +1123,12 @@ test.describe('in Safari', () => {
 test.describe('on a Mac', () => {
   test.use({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' });
 
-  test('vMix is neither offered nor asked for, but a production that uses it keeps its settings', async ({ page }) => {
+  test('vMix is not asked for, but a production that uses it keeps its settings', async ({ page }) => {
     const vmix = fakeVmix();
     await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, vmix });
     await pair(page);
-    await expect(page.getByTestId('bridge-uses')).toBeVisible();
-    await expect(page.getByTestId('bridge-use-vmix')).toHaveCount(0);
-    await choose(page, 'ograf');
-    await expect(page.getByTestId('settings-ograf-address')).toBeVisible();
+    await expect(page.getByTestId('bridge-connected')).toBeVisible();
+    await expect(page.getByTestId('bridge-vmix-connected')).toHaveCount(0);
     await page.getByTestId('bridge-pair-open').click();
     await reopenPlayoutSettings(page);
     await expect(page.getByTestId('settings-ograf')).toBeVisible();
@@ -1900,10 +1926,7 @@ test('vMix pairing and Settings report the connection and keep the selected over
   const vmix = fakeVmix();
   await fakeBridge(page, { pairCode: CODE, vmix });
   await pair(page);
-  // Found by itself, so it is marked already.
-  await expect(page.getByTestId('bridge-use-vmix')).toBeChecked();
-  await choose(page);
-  await expect(page.getByTestId('bridge-vmix-connected')).toHaveText('✓ Connected to vMix 29.0.0.49 on this computer.');
+  await expect(page.getByTestId('bridge-vmix-connected')).toContainText('vMix 29.0.0.49');
   await page.getByTestId('bridge-pair-open').click();
   vmix.state.setup = { hop: 'target', code: 'unreachable', setup: 'not-running', detail: 'vMix is not running on this computer. Start vMix.' };
   await reopenPlayoutSettings(page);
@@ -2297,9 +2320,7 @@ test('AC-2: pairing connects to OBS on this computer by itself, and Settings nam
   const obs = fakeObs({ program: 'Game' });
   await fakeBridge(page, { pairCode: CODE, obs });
   await pair(page);
-  await expect(page.getByTestId('bridge-use-obs')).toBeChecked();
-  await choose(page);
-  await expect(page.getByTestId('bridge-obs-connected')).toHaveText('✓ Connected to OBS 32.2.1 on this computer.');
+  await expect(page.getByTestId('bridge-obs-connected')).toContainText('OBS 32.2.1');
   await expect(page.getByTestId('bridge-obs-problem')).toHaveCount(0);
   // Connecting is a status read and nothing else: no take, no out.
   expect(obs.routes).toEqual(['/status']);
@@ -2323,24 +2344,18 @@ test('AC-2: pairing connects to OBS on this computer by itself, and Settings nam
 
 test('AC-2: with its server off, pairing says the one sentence and connects on Try again once it is ticked', async ({ page }) => {
   const obs = fakeObs({ setup: 'server-off' });
-  await fakeBridge(page, { pairCode: CODE, obs });
+  await fakeBridge(page, { pairCode: CODE, obs, downHosts: ['127.0.0.1'] });
   await pair(page);
-  await expect(page.getByTestId('bridge-use-obs')).not.toBeChecked();
-  await choose(page, 'obs');
   const problem = page.getByTestId('bridge-obs-problem');
   await expect(problem).toHaveAttribute('data-setup', 'server-off');
   await expect(problem).toContainText(OBS_SENTENCES['server-off']);
   await expect(page.getByTestId('bridge-obs-connected')).toHaveCount(0);
   expect(await storedObs(page)).toBeUndefined();
 
-  // Continue asks once more. OBS changes only after that answer, or it would connect without Try again.
-  await expect.poll(() => obs.routes).toEqual(['/status', '/connect']);
-  await expect(page.getByTestId('bridge-obs-retry')).toBeEnabled();
   obs.setup = undefined;
   await page.getByTestId('bridge-obs-retry').click();
-  await expect(page.getByTestId('bridge-obs-connected')).toHaveText('✓ Connected to OBS 32.2.1 on this computer.');
-  // The look after pairing, the one Continue makes, and Try again.
-  expect(obs.routes).toEqual(['/status', '/connect', '/connect']);
+  await expect(page.getByTestId('bridge-obs-connected')).toContainText('OBS 32.2.1');
+  expect(obs.routes).toEqual(['/status', '/connect']);
   expect(await storedObs(page)).toEqual({ scene: 'Scene' });
   expect(obs.actions).toEqual([]);
 });
@@ -2349,7 +2364,7 @@ test('a Bridge without the OBS adapter offers nothing about OBS, and drops an OB
   await seedSettings(page, { obs: { scene: 'Game' } });
   await fakeBridge(page, { pairCode: CODE });
   await pair(page);
-  await expect(page.getByTestId('bridge-connect-line')).toBeVisible();
+  await expect(page.getByTestId('bridge-connected')).toBeVisible();
   await expect(page.getByTestId('bridge-obs-connected')).toHaveCount(0);
   await expect(page.getByTestId('bridge-obs-problem')).toHaveCount(0);
   await expect.poll(() => storedObs(page)).toBeUndefined();
@@ -2468,9 +2483,8 @@ test('pairing keeps a saved OBS scene this OBS does not have, and says so', asyn
   const obs = fakeObs();
   await fakeBridge(page, { pairCode: CODE, obs });
   await pair(page);
-  await choose(page);
-  await expect(page.getByTestId('bridge-obs-connected')).toContainText('✓ Connected to OBS 32.2.1 on this computer.');
-  await expect(page.getByTestId('bridge-obs-missing')).toHaveText(' OBS has no scene “Old”. Choose one in Playout settings.');
+  await expect(page.getByTestId('bridge-obs-connected')).toContainText('OBS 32.2.1');
+  await expect(page.getByTestId('bridge-obs-missing')).toHaveText('. OBS has no scene “Old”. Choose one in Playout settings.');
   expect(await storedObs(page)).toEqual({ scene: 'Old' });
   expect(obs.actions).toEqual([]);
 });

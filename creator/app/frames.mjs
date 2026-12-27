@@ -1,0 +1,214 @@
+// Small scripts that run inside a graphic's own frames. The control panel is the one NoaCG generated
+// for the graphic, so what a person presses here is what an operator gets. Creator only gives it the
+// look of the window and keeps the values it remembers in step with the files.
+
+const LOOK = `
+  :root { color-scheme:dark; scrollbar-width:thin; scrollbar-color:#33394a transparent; --bg:#0d0f13; --panel:#0d0f13; --line:#33394a; --text:#e8edf2; --dim:#8b98a8; --accent:#f6a623; }
+  body { font:14px/1.5 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
+  header, .nolisten, .card > h2 { display:none !important; }
+  main { max-width:none; padding:2px; }
+  .card { border:0; padding:0; border-radius:0; box-shadow:none !important; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
+  .card > div:has(> .field) { flex:1 1 380px; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
+  .num-input { min-width:56px; }
+  .field:has(.num-input) { flex-basis:250px; }
+  .field { flex:1 1 180px; min-width:0; border:0; padding:0; }
+  ::placeholder { color:var(--dim); opacity:1; }
+  .field > label { text-transform:none; letter-spacing:0; font-size:12.5px; margin-bottom:5px; }
+  input, textarea, select, button { border-radius:8px; }
+  input, textarea, select { background:#0e1014; border-color:#566074; }
+  button { background:transparent; color:#c6ccd6; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .ftable, .card > div:has(> .ftable) { flex:1 1 100%; min-width:0; }
+  .events { flex:1 1 100%; }
+  .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
+  .actions { padding:8px 0 2px; position:sticky; bottom:0; z-index:1; background:var(--bg); flex:1 1 100%; }
+  .actions button { min-height:39px; padding:8px 16px; }
+  .actions .primary { flex:none; background:transparent; border-color:#5a4620; color:var(--accent); font-weight:600; }
+`;
+
+/** Runs in the panel, each time it or its graphic has loaded. `files` holds the values in the files. */
+function panel(look, files) {
+  // A page on its way in or out has nothing to work on. It is asked again when it has loaded.
+  if (!document.head) return;
+  const graphics = typeof GRAPHICS === 'undefined' ? [] : GRAPHICS;
+  const pending = () => sessionStorage.getItem('creator-press');
+  if (!window.creatorRun && graphics.length) {
+    // The graphic loads again whenever its files change, and so can this panel, in any order. The one
+    // that comes last finds the other off air. So what was on air before is remembered here, over a
+    // load in between, and played again when it does not come back by itself.
+    const line = new BroadcastChannel(graphics[0].channel);
+    const click = (word) => [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(word))?.click();
+    let [there, answers, run] = [false, false, null];
+    const end = () => { sessionStorage.removeItem('creator-press'); run = null; };
+    window.creatorRun = () => { run ??= { left: 60, waited: 0, plays: 0, pressed: false }; };
+    window.creatorEnd = end;
+    line.onmessage = ({ data }) => {
+      if (data?.t === 'state') [there, answers] = [true, true];
+      if (data?.t !== 'graphic-online') return;
+      there = true;
+      window.creatorRun();
+      Object.assign(run, { waited: 0, pressed: run.pressed && answers });
+    };
+    // What a person presses counts from then on.
+    document.addEventListener('click', (event) => { if (event.isTrusted && event.target.closest('.actions, .events')) end(); }, true);
+    setInterval(() => {
+      const on = document.querySelector('.card.on-air') !== null;
+      if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
+      const word = pending();
+      // The next load can come before this one is through.
+      if (on && word !== 'Stop') sessionStorage.setItem('creator-air', '1');
+      run.left -= 1;
+      if (!there) {
+        line.postMessage({ t: 'hello' });
+        // A graphic without a state never answers.
+        if (!run.left) { if (word) click(word); end(); }
+      } else if (word && !run.pressed) {
+        Object.assign(run, { pressed: true, waited: 0 });
+        click(word);
+      } else if ((run.waited += 1) < (answers ? 4 : 12)) return;
+      else if (answers && !on && run.plays < 3 && (word === 'Play' || sessionStorage.getItem('creator-air'))) {
+        Object.assign(run, { plays: run.plays + 1, waited: 0 });
+        click('Play');
+      } else end();
+    }, 250);
+  }
+  if (!window.creatorLook) {
+    window.creatorLook = true;
+    const style = document.createElement('style');
+    style.textContent = look;
+    document.head.append(style);
+    // The window makes room for the fields: how many lines they take depends on its width.
+    const main = document.querySelector('main');
+    if (main) new ResizeObserver(() => parent.postMessage({ creatorPanel: Math.ceil(main.getBoundingClientRect().bottom + scrollY) }, '*')).observe(main);
+  }
+  let again = false;
+  for (const { channel, controls } of graphics) {
+    const own = `creator-${channel}`;
+    const now = Object.fromEntries(controls.map(({ key, defaultValue }) => [key, typeof defaultValue === 'string' && typeof files[key] === 'string' ? files[key] : defaultValue]));
+    const known = JSON.parse(localStorage.getItem(own) ?? 'null');
+    localStorage.setItem(own, JSON.stringify(now));
+    if (!known) sessionStorage.setItem('creator-press', 'Play');
+    // The panel can be older than the graphic: the check that renews it comes a moment after an edit.
+    const before = known ?? Object.fromEntries(controls.map(({ key, defaultValue }) => [key, defaultValue]));
+    // A value that changed in the files wins over the one that this panel remembers.
+    const changed = Object.keys(now).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(now[key]));
+    if (!changed.length) continue;
+    // Written as the panel goes: until then an answer of the graphic makes it save its old values again.
+    addEventListener('pagehide', () => {
+      const key = `noacg-log-${channel}`;
+      const log = JSON.parse(localStorage.getItem(key) ?? 'null') ?? { v: 1, seq: 0, sent: [], data: null, state: null };
+      log.data = { ...log.data, ...Object.fromEntries(changed.map((name) => [name, now[name]])) };
+      localStorage.setItem(key, JSON.stringify(log));
+    });
+    again = true;
+  }
+  if (!again) return window.creatorRun?.();
+  if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
+  location.reload();
+}
+/** A value inside code that a frame runs. Nothing in it can end the text that it stands in. */
+const written = (value) => JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
+export const panelLook = (files) => `(${panel})(${written(LOOK)}, ${written(files)})`;
+
+/** A graphic without a panel yet, because it was never checked: it still shows itself. */
+export const firstPlay = () => '(() => { if (window.creatorPlayed) return; window.creatorPlayed = true; setTimeout(() => { if (typeof play === "function") play(); }, 200); })()';
+
+/** Clicks what a graphic shows at a place, and tells whether there is anything. Its wide empty boxes
+ *  let the click through to the graphic behind. */
+function click(x, y) {
+  const shows = (element) => {
+    if (element === document.documentElement || element === document.body) return false;
+    if (element.matches('img, video, canvas, svg *') || [...element.childNodes].some((node) => node.nodeType === 3 && node.data.trim())) return true;
+    const { backgroundColor, backgroundImage, borderTopWidth } = getComputedStyle(element);
+    return backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(backgroundColor) || Number.parseFloat(borderTopWidth) > 0;
+  };
+  const on = document.elementsFromPoint(x, y).find((element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && shows(element));
+  on?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y }));
+  return Boolean(on);
+}
+export const clickAt = (x, y) => `(${click})(${Number(x)}, ${Number(y)})`;
+
+/** What lies whole in a box and shows something: the texts and pictures, or else the shapes. */
+function inBox(left, top, right, bottom) {
+  const all = [...document.body.querySelectorAll('*')].filter((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return width > 0 && height > 0 && x >= left && y >= top && x + width <= right && y + height <= bottom && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  });
+  const told = (element) => {
+    const parts = [];
+    for (let at = element; at && at !== document.documentElement; at = at.parentElement) {
+      if (at.id && document.querySelectorAll(`#${CSS.escape(at.id)}`).length === 1) { parts.unshift(`#${CSS.escape(at.id)}`); break; }
+      if (at === document.body) { parts.unshift('body'); break; }
+      const alike = [...at.parentElement?.children ?? []].filter((one) => one.tagName === at.tagName);
+      parts.unshift(`${at.tagName.toLowerCase()}${alike.length > 1 ? `:nth-of-type(${alike.indexOf(at) + 1})` : ''}`);
+    }
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { selector: parts.join(' > '), text: (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160), box: { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) } };
+  };
+  const words = all.filter((element) => element.matches('img, video, canvas, svg image') || [...element.childNodes].some((node) => node.nodeType === 3 && node.data.trim()));
+  // A text cut into letters or words is one part, not many.
+  const whole = words.map((element) => { let at = element; while (!at.id && at.parentElement && all.includes(at.parentElement) && [...at.parentElement.children].every((one) => /^(SPAN|B|I|EM|STRONG)$/.test(one.tagName))) at = at.parentElement; return at; });
+  const shapes = () => all.filter((element) => { const { backgroundColor, backgroundImage } = getComputedStyle(element); return element.matches('svg *') || backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(backgroundColor); });
+  return [...new Set(whole.length ? whole : shapes())].slice(0, 20).map(told);
+}
+export const within = (box) => `(${inBox})(${box.map(Number).join(', ')})`;
+
+/** The size, typeface and color of an element, at the graphic's own size. */
+function look(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return null;
+  const style = getComputedStyle(element);
+  const root = getComputedStyle(document.documentElement);
+  const factor = ['--scale', '--type-scale'].map((name) => Number.parseFloat(root.getPropertyValue(name)) || 1).reduce((a, b) => a * b);
+  const plain = element instanceof HTMLElement;
+  // Any way to write a color becomes #rrggbb.
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.fillStyle = style.color;
+  return {
+    color: plain && /^#[0-9a-f]{6}$/.test(pen.fillStyle) ? pen.fillStyle : null,
+    // A size that the graphic sets itself, to make a text fit, cannot be set from outside.
+    size: element.style.fontSize || !plain ? null : Math.round(Number.parseFloat(style.fontSize) / factor),
+    typeface: style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''),
+  };
+}
+export const measure = (selector) => `(${look})(${written(selector)})`;
+
+/** Remembers whether the last click was one that adds to what is selected: the preview does not tell.
+ *  And a drag over the graphic is a box, which the window draws. */
+function clicks() {
+  if (window.creatorClicks) return;
+  window.creatorClicks = true;
+  let [from, dragged] = [null, false];
+  const tell = (event, end) => parent.postMessage({ creatorBox: [from.x, from.y, event.clientX, event.clientY], end }, '*');
+  addEventListener('pointerdown', (event) => { dragged = false; from = event.isTrusted && event.button === 0 ? { x: event.clientX, y: event.clientY } : null; }, true);
+  addEventListener('pointermove', (event) => {
+    if (!from) return;
+    if (!dragged && Math.hypot(event.clientX - from.x, event.clientY - from.y) < 12) return;
+    if (!dragged) { dragged = true; document.documentElement.setPointerCapture?.(event.pointerId); getSelection()?.removeAllRanges(); }
+    event.preventDefault();
+    tell(event, false);
+  }, true);
+  addEventListener('pointerup', (event) => { if (from && dragged) tell(event, true); from = null; }, true);
+  addEventListener('dragstart', (event) => event.preventDefault(), true);
+  addEventListener('selectstart', (event) => { if (from) event.preventDefault(); }, true);
+  addEventListener('click', (event) => {
+    // The end of a drag is no click.
+    if (dragged && event.isTrusted) { dragged = false; event.stopImmediatePropagation(); event.preventDefault(); return; }
+    window.creatorMore = event.ctrlKey || event.metaKey || event.shiftKey;
+  }, true);
+}
+export const hearClicks = () => `(${clicks})()`;
+export const clickedMore = () => 'Boolean(window.creatorMore)';
+
+/** Presses a button of the panel by its name, as the keys of Studio do. */
+export const pressPanel = (name) => `window.creatorEnd?.(); [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(${written(String(name))}))?.click()`;
+
+/** What the graphic on the picture got from its panel: its values, and what was pressed since it came in.
+ *  A press that brought values is in the values already, so it is not pressed again. */
+function shownNow() {
+  const log = JSON.parse(localStorage.getItem(`noacg-log-${GRAPHICS[0].channel}`) ?? 'null');
+  const sent = (log?.sent ?? []).map(({ msg }) => msg);
+  const since = sent.slice(sent.findLastIndex(({ t }) => t === 'play' || t === 'stop') + 1);
+  return { data: log?.data ?? {}, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
+}
+export const nowShown = () => `(${shownNow})()`;

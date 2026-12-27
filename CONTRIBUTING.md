@@ -140,7 +140,7 @@ Maintainers label issues and pull requests so they are easy to find:
 ## Licence and contributor agreement
 
 By contributing you agree that your contribution is licensed under the licence of the part you
-change: the [GNU AGPL-3.0](LICENSE) for NoaCG Studio itself, Apache-2.0 for the `cli/` package, and
+change: the [GNU AGPL-3.0](LICENSE) for NoaCG Studio itself, Apache-2.0 for `cli/` and `creator/`, and
 MIT for `companion-module/` and the shared setups in `docs/playout/setups/`.
 
 For the AGPL part you also accept the [contributor agreement](docs/CONTRIBUTOR_AGREEMENT_V1.md). You

@@ -19,12 +19,13 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { z } from 'zod';
 import { resolveKey } from './auth.js';
 import { BridgeClient } from './bridgeClient.js';
 import { closeBrowser } from './browser.js';
-import { cliVersion, noacgUrl } from './config.js';
+import { cliVersion, keptPageFolder, noacgUrl } from './config.js';
 import { describeInspection } from './commands/inspect.js';
 import { docTopics, readDoc } from './commands/docs.js';
 import { describeMapping, fieldListNotes, refuseIgnoredAs, scaffoldRequestFrom } from './commands/scaffold.js';
@@ -169,11 +170,65 @@ function inputShape(offer: Offer): InputShape {
 type Content = Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
 type Result = { content: Content; isError?: boolean };
 
-let shared: BridgeClient | null = null;
-async function bridge(): Promise<BridgeClient> {
-  if (shared) return shared;
-  shared = await BridgeClient.connect();
-  return shared;
+/** A page of the session, and the client once it is there. */
+interface SessionPage {
+  page: Promise<BridgeClient>;
+  client?: BridgeClient;
+}
+/** The one that the next call uses. */
+let shared: SessionPage | null = null;
+/** Pages that a call may still be using, though the next one opens its own. */
+const retired: BridgeClient[] = [];
+let running = 0;
+
+/** What one call opened. Calls overlap, so what it says about its page comes from here. */
+interface CallPages {
+  shared?: SessionPage;
+  /** A connection to the site for this call alone. */
+  own?: Promise<BridgeClient>;
+}
+const callPages = new AsyncLocalStorage<CallPages>();
+
+/** The page of the call, which stays the same until its end. */
+async function bridge(siteOnly = false): Promise<BridgeClient> {
+  const mine = callPages.getStore() ?? {};
+  // What goes into somebody's library is checked by the site. While the session may be on a kept page
+  // such a call has a connection of its own, so neither waits for the other.
+  if (siteOnly && keptPageFolder() && shared?.client?.source?.from !== 'site') return (mine.own ??= BridgeClient.connect({ siteOnly }));
+  if (!mine.shared) {
+    if (!shared) {
+      const opening: SessionPage = { page: BridgeClient.connect() };
+      opening.page.then((client) => { opening.client = client; }, () => undefined);
+      shared = opening;
+    }
+    mine.shared = shared;
+  }
+  return mine.shared.page;
+}
+const siteBridge = () => bridge(true);
+
+/** Run one call. A session never stays on a kept page or on one that broke off: once no call uses it
+ *  any more it is closed, and the next call asks the site first. */
+async function withPage(run: () => Promise<Result>): Promise<Result> {
+  running += 1;
+  const mine: CallPages = {};
+  try {
+    const result = await callPages.run(mine, run);
+    const page = (await mine.shared?.page)?.source;
+    return page?.from === 'kept'
+      ? { ...result, content: [...result.content, ...text(`${noacgUrl()} could not be reached, so this rests on a kept copy of its page, from ${page.made?.slice(0, 10)}.`)] }
+      : result;
+  } finally {
+    running -= 1;
+    const used = mine.shared;
+    const client = await used?.page.catch(() => null);
+    if (used && used === shared && (!client || client.source?.from === 'kept' || client.site.broke || client.page.isClosed())) {
+      shared = null;
+      if (client) retired.push(client);
+    }
+    await mine.own?.then((own) => own.close()).catch(() => undefined);
+    if (!running) for (const old of retired.splice(0)) await old.close().catch(() => undefined);
+  }
 }
 
 const text = (s: string): Content => [{ type: 'text', text: s }];
@@ -414,7 +469,7 @@ async function docs(input: Input): Promise<Result> {
  *  first delivery and saves nothing twice (docs/AGENT_SAVE.md §10). `replace` is the terminal's
  *  `--replace` (#3432): the same checks and the same door, through `savePackages`. `connect` is
  *  there for a test to hand in a bridge. */
-export async function save(input: Input, connect: () => Promise<BridgeClient> = bridge): Promise<Result> {
+export async function save(input: Input, connect: () => Promise<BridgeClient> = siteBridge): Promise<Result> {
   if (input.path !== undefined && input.paths !== undefined) throw new UsageError('noacg save takes "path" or "paths", not both.');
   const inputs = input.paths ?? (input.path ? [input.path] : []);
   if (!inputs.length) throw new UsageError('noacg save needs "path" (one graphic) or "paths" (several).');
@@ -438,7 +493,7 @@ export async function save(input: Input, connect: () => Promise<BridgeClient> = 
  *  `out`. With neither a key nor `out` there is nowhere for it to go, which is the refusal.
  *  `connect` is there for a test to hand in a bridge, as for `save`. `saves` false (`--no-save`)
  *  never sends, whatever key the machine holds. */
-export async function pack(input: Input, connect: () => Promise<BridgeClient> = bridge, saves = true): Promise<Result> {
+export async function pack(input: Input, connect: (siteOnly: boolean) => Promise<BridgeClient> = bridge, saves = true): Promise<Result> {
   const paths = input.paths ?? [];
   if (!paths.length) throw new UsageError('noacg pack needs "paths".');
   if (typeof input.name !== 'string' || !input.name.trim()) throw new UsageError('noacg pack needs "name".');
@@ -459,7 +514,7 @@ export async function pack(input: Input, connect: () => Promise<BridgeClient> = 
       })
     : null;
   if (problem) return refuse(problem);
-  const b = await connect();
+  const b = await connect(save);
   const outcome = await makePack(
     paths,
     {
@@ -530,7 +585,8 @@ export async function runMcp(args: ParsedArgs, out: Out): Promise<number> {
     // the message; the SDK does that itself, so nothing is caught here.
     async (input) => {
       refuseUnreadArgs(input);
-      return openedPictures(await verbs[input.command](root ? await pathsInsideRoot(input) : input));
+      const placed = root ? await pathsInsideRoot(input) : input;
+      return openedPictures(await withPage(() => verbs[input.command](placed)));
     },
   );
 
@@ -542,7 +598,6 @@ export async function runMcp(args: ParsedArgs, out: Out): Promise<number> {
 
   const transport = new StdioServerTransport();
   const shutdown = async () => {
-    await shared?.close().catch(() => undefined);
     await closeBrowser();
     process.exit(0);
   };

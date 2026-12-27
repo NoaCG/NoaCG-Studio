@@ -128,7 +128,7 @@ test('the renderer wires the flag as this rig does: a mark before each tail read
   const main = readFileSync(new URL('../src/output/main.ts', import.meta.url), 'utf8');
   const follow = main.slice(main.indexOf('followSeqLog({'));
   const call = follow.slice(0, follow.indexOf('onEpoch:'));
-  assert.match(call, /tail: async \(after, epoch\) => \{\s*catchUp\.reading\(\);/);
+  assert.match(call, /tail: async \(after, epoch\) => \{\s*catchUp\.reading\(\);\s*lateness\.reading\(\);/);
   assert.match(call, /onBusy: catchUp\.busy,/);
-  assert.match(call, /onLevel: catchUp\.level,/);
+  assert.match(call, /onLevel: \(\) => \{\s*catchUp\.level\(\);\s*lateness\.level\(\);\s*\},/);
 });

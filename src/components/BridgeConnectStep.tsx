@@ -2,74 +2,63 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import CopyPairingLink from './CopyPairingLink';
 import InfoLine from './InfoLine';
 import OgrafSettings from './OgrafSettings';
-import RecentServers from './RecentServers';
+import RecentServers, { THIS_COMPUTER } from './RecentServers';
 import {
   bridgeOffer,
   connectObs,
+  connectOgraf,
   connectServer,
   forgetObs,
   loadPlayoutSettings,
+  lookAtCompanion,
   pairingLinkForAnotherBrowser,
   PLAYOUT_DEFAULTS,
   playoutPairingRevision,
   rememberedServers,
   rememberObs,
-  savePlayoutSettings,
   serverAddress,
   slotAddress,
   slotOf,
+  testConnection,
   testVmix,
   type ObsConnection,
   type PlayoutResult,
   type VmixConnection,
 } from '../control/playoutLink';
-import { deviceCues, usesOffered, vmixPossible, type BridgeOffer, type BridgeUse } from '../control/bridgeUses';
+import { vmixPossible, type BridgeOffer } from '../control/bridgeOffer';
 import type { RememberedServer } from '../control/playoutProtocol';
 import { plural } from '../control/readiness';
-import { DEFAULT_STUDIO, sameStudio, studioOf } from '../control/studioSetup';
-
-/** One row of the list: its name, and what it is in a few words until something answers. */
-const USES: Record<BridgeUse, { name: string; hint: string }> = {
-  casparcg: { name: 'CasparCG', hint: 'On this computer or your studio network' },
-  obs: { name: 'OBS', hint: 'On this computer' },
-  vmix: { name: 'vMix', hint: 'On this computer' },
-  ograf: { name: 'OGraf server', hint: 'On this computer or your studio network' },
-  companion: { name: 'Bitfocus Companion', hint: 'Press its buttons from a rundown' },
-  devices: { name: 'Lights and other devices', hint: 'MIDI, OSC or web requests' },
-  files: { name: 'Excel or text file', hint: 'Live data from a file on this computer' },
-};
+import { DEFAULT_STUDIO, sameServer, sameStudio, studioOf } from '../control/studioSetup';
+import { COMPANION_ADDRESS } from '../model/controlCue';
 
 /**
- * THE NEXT STEP AFTER PAIRING (issue #4616): what the person uses NoaCG with, then only that. The list
- * holds what this Bridge can do, with a mark on what answers already, and the choice is kept in this
- * browser so the next pairing just connects. It decides what is SHOWN here and nothing else: OBS, vMix
- * and the last CasparCG server are looked for whatever was chosen, and no saved system is changed by it.
+ * WHAT NOACG BRIDGE FOUND, once a browser is paired (docs/BRIDGE.md §2). Nothing is asked: everything the
+ * Bridge can do works without being chosen, so the page looks for the programs on this computer, says
+ * which answered, and leads into NoaCG. Only an address on another computer cannot be found, so it waits
+ * behind one line.
  *
- * A studio that already uses CasparCG is not asked. The last server it connected to is tried at once -
- * NoaCG Bridge remembers it on disk, and since 0.8.0 its channels too, so a browser that forgets its
- * storage, a second browser and another account all open with the same setup. The address stays in its
- * box and "This computer" and every server used before stay one press away, connected or not.
- * Connecting is a VERSION call and nothing else: nothing goes on air from here. Put on air stays in the
- * production.
+ * CasparCG: the last server it connected to is tried at once - NoaCG Bridge remembers it on disk, and
+ * since 0.8.0 its channels too, so a browser that forgets its storage, a second browser and another
+ * account all open with the same setup. Without one, this computer is asked, and nothing is said when no
+ * CasparCG is there. One found that way is shown and not remembered: found is not chosen. Every look is a question (VERSION, a status, one variable): nothing goes on air from
+ * here. Put on air stays in the production.
  */
 export default function BridgeConnectStep() {
   /** What was set up in this browser when the page opened. */
   const [own] = useState(loadPlayoutSettings);
-  /** What the Bridge can do; undefined until it has said, null when it did not. */
-  const [offer, setOffer] = useState<BridgeOffer | null>();
-  /** The saved choice. Without one the page asks, or goes on for a studio that already uses CasparCG. */
-  const [choice, setChoice] = useState(own.uses);
-  const [asking, setAsking] = useState(false);
-  /** The rows the person pressed: a program that answers later never changes those. */
-  const [pressed, setPressed] = useState<Partial<Record<BridgeUse, boolean>>>({});
-  /** A server answered on this page, so its step stays while another is tried. */
-  const [casparAnswered, setCasparAnswered] = useState(false);
+  /** What the Bridge can do; null until it has said, or when it did not. */
+  const [offer, setOffer] = useState<BridgeOffer | null>(null);
+  const [looking, setLooking] = useState(true);
   const [vmix, setVmix] = useState<VmixConnection | null>(null);
   const [vmixBusy, setVmixBusy] = useState(false);
   const [obs, setObs] = useState<ObsConnection | null>(null);
   const [obsBusy, setObsBusy] = useState(false);
   const [obsScene, setObsScene] = useState<string>();
-  const [servers, setServers] = useState<RememberedServer[] | null>(null);
+  const [ograf, setOgraf] = useState<string | null>(null);
+  const [companion, setCompanion] = useState(false);
+  const [servers, setServers] = useState<RememberedServer[]>([]);
+  /** The addresses are open: pressed, or because one used before did not answer. */
+  const [open, setOpen] = useState(false);
   const [host, setHost] = useState('');
   const [port, setPort] = useState(PLAYOUT_DEFAULTS.amcpPort);
   const [busy, setBusy] = useState(false);
@@ -78,30 +67,48 @@ export default function BridgeConnectStep() {
   // Once per pairing. StrictMode runs a mount's effect twice in development, and each run would be
   // one more VERSION on the server.
   const started = useRef(false);
-  // The untouched default is nobody's choice, so it is offered as nothing rather than tried.
-  const ownChosen = own.host !== PLAYOUT_DEFAULTS.host || own.amcpPort !== PLAYOUT_DEFAULTS.amcpPort;
+  /** The newest CasparCG try: an address the person pressed meanwhile is never answered by an older one. */
+  const newest = useRef(0);
 
-  const connect = async (server: RememberedServer) => {
-    setHost(server.host);
-    setPort(server.port);
-    setBusy(true);
+  /** `quiet`: nobody chose this server. It is asked and not connected, because connecting makes it the
+   *  studio's server for every browser, and one that is not there is not a fault to show. This browser's
+   *  settings already name it, so it works without that. */
+  const connect = async (server: RememberedServer, quiet = false) => {
+    const mine = ++newest.current;
+    if (!quiet) {
+      setHost(server.host);
+      setPort(server.port);
+      setBusy(true);
+      setConnected(null);
+    }
     setFailure(null);
-    setConnected(null);
     try {
+      if (quiet) {
+        const there = await testConnection({ ...own, host: server.host, amcpPort: server.port });
+        if (mine !== newest.current || there.state === 'server') return;
+        if (there.state === 'ok') {
+          setConnected({ server, version: there.version, setup: null });
+        } else {
+          setFailure(there);
+          setOpen(true);
+        }
+        return;
+      }
       const { result, servers: remembered, studio } = await connectServer({ ...loadPlayoutSettings(), host: server.host, amcpPort: server.port });
+      if (mine !== newest.current) return;
       if (remembered) setServers(remembered);
       if (result.state !== 'ok') {
         setFailure(result);
+        setOpen(true);
         return;
       }
       // With a Bridge that keeps the setup, say what came with the server, so a second browser sees
       // that its channels are already there.
       const now = loadPlayoutSettings();
       const setup = studio?.keeper === 'bridge' ? { channels: now.channels.length, slot: slotAddress(slotOf(now)) } : null;
-      setCasparAnswered(true);
       setConnected({ server, version: result.version, setup });
     } finally {
-      setBusy(false);
+      if (mine === newest.current) setBusy(false);
     }
   };
 
@@ -131,251 +138,203 @@ export default function BridgeConnectStep() {
     }
   };
 
-  // Everything is looked for whatever was chosen, so a choice never stops a connection a show uses.
+  const connectToCaspar = async () => {
+    const before = newest.current;
+    const list = await rememberedServers(own);
+    setServers(list);
+    // An address the person pressed while the list was on its way goes first.
+    if (newest.current !== before) return;
+    // The last server used: the Bridge's, else this browser's own once somebody has changed it. The
+    // untouched default is nobody's choice.
+    const chosen = own.host !== PLAYOUT_DEFAULTS.host || own.amcpPort !== PLAYOUT_DEFAULTS.amcpPort || !sameStudio(studioOf(own), DEFAULT_STUDIO);
+    const last = list[0] ?? (chosen ? { host: own.host, port: own.amcpPort } : null);
+    await connect(last ?? THIS_COMPUTER, !last);
+  };
+
+  /** The OGraf server set up in this browser, and Companion on this computer, as far as this Bridge can ask. */
+  const connectToTheRest = async () => {
+    const can = await bridgeOffer(own);
+    setOffer(can);
+    await Promise.all([
+      own.ograf && can?.features.includes('ograf-cues')
+        ? connectOgraf(own, own.ograf.baseUrl).then(({ server }) => (server ? setOgraf(server.baseUrl) : setOpen(true)))
+        : undefined,
+      // Its first page always has a name. A web page answering on that port is not one.
+      can?.features.includes('companion')
+        ? lookAtCompanion(own, COMPANION_ADDRESS, [{ page: 1, row: 0, column: 0 }]).then((it) => setCompanion('found' in it && it.found.pages.some(({ name }) => !name.includes('<'))))
+        : undefined,
+    ]);
+  };
+
+  const look = async (press: boolean) => {
+    setLooking(true);
+    try {
+      await Promise.all([vmixPossible() ? connectToVmix(press) : undefined, connectToObs(press), connectToTheRest(), connectToCaspar()]);
+    } finally {
+      setLooking(false);
+    }
+  };
+
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    void (async () => {
-      if (vmixPossible()) void connectToVmix(false);
-      void connectToObs(false);
-      const [can, list] = await Promise.all([bridgeOffer(own), rememberedServers(own)]);
-      setOffer(can);
-      setServers(list);
-      // The last server used: the Bridge's, else this browser's own once somebody has changed it.
-      const last = list[0] ?? (ownChosen ? { host: own.host, port: own.amcpPort } : null);
-      if (last) await connect(last);
-    })();
-  }, [own, ownChosen]);
+    void look(false);
+    // Once, whatever renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const offered = usesOffered(offer ?? null, vmixPossible());
-  const chosen = choice?.filter((use) => offered.includes(use));
-  const saved = chosen?.length ? chosen : undefined;
-  // A studio that already uses CasparCG is never asked: its server connects as it always has.
-  const usesCaspar = !!servers?.length || ownChosen || !sameStudio(studioOf(own), DEFAULT_STUDIO);
-  const answers: Partial<Record<BridgeUse, string>> = {
-    ...(obs?.info ? { obs: `OBS ${obs.result?.version ?? ''}`.trim() } : {}),
-    ...(vmix?.info ? { vmix: `vMix ${vmix.info.version}` } : {}),
-  };
-  const setUp: Partial<Record<BridgeUse, boolean>> = { obs: !!own.obs, vmix: !!own.vmix, ograf: !!own.ograf };
-  const ready = offer !== undefined && servers !== null;
-  const ask = asking || (ready && !saved && !usesCaspar && offered.length > 1);
-  /** On the page: chosen, or without a saved choice CasparCG and what this browser had. */
-  const wanted = (use: BridgeUse) => (saved ? saved.includes(use) : use === 'casparcg' || !!setUp[use]);
-  /** What connected by itself is shown, chosen or not. */
-  const shown = (use: BridgeUse) => !!answers[use] || (offered.includes(use) && (wanted(use) || (use === 'casparcg' && casparAnswered)));
-  const marked = (use: BridgeUse) => pressed[use] ?? (saved ? saved.includes(use) : (use === 'casparcg' && usesCaspar) || !!setUp[use] || !!answers[use]);
-  const picked = offered.filter(marked);
-
-  const goOn = () => {
-    // What this Bridge cannot do was not on the list, so it was not taken away either.
-    const uses = [...picked, ...(choice ?? []).filter((use) => !offered.includes(use))];
-    savePlayoutSettings({ uses });
-    setChoice(uses);
-    setAsking(false);
-    setPressed({});
-    // Started since the page looked, or its server switched on since.
-    if (picked.includes('obs') && !obs?.info && !obsBusy) void connectToObs(true);
-    if (picked.includes('vmix') && !vmix?.info && !vmixBusy) void connectToVmix(true);
-  };
-
-  if (!ready) {
-    return (
-      <>
-        <p className="hint" data-testid="bridge-connect-checking">
-          Looking for what you use…
-        </p>
-        <div className="agent-consent-actions">
-          <button onClick={openNoacg} data-testid="bridge-pair-open">
-            Open NoaCG
-          </button>
-        </div>
-      </>
-    );
-  }
-
-  if (ask) {
-    return (
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          goOn();
-        }}
-        data-testid="bridge-uses"
-      >
-        <h1 className="bridge-step">What do you want to use NoaCG with?</h1>
-        <div className="bridge-uses">
-          {offered.map((use) => (
-            <label key={use} className="bridge-use">
-              <input
-                type="checkbox"
-                checked={marked(use)}
-                onChange={(e) => setPressed((was) => ({ ...was, [use]: e.target.checked }))}
-                data-testid={`bridge-use-${use}`}
-              />
-              <span>
-                <strong>{USES[use].name}</strong>
-                <span className={answers[use] ? 'status-ok' : 'hint'}>{answers[use] ? `Found ${answers[use]} on this computer` : USES[use].hint}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <div className="agent-consent-actions">
-          <button type="button" onClick={openNoacg} data-testid="bridge-pair-open">
-            Open NoaCG
-          </button>
-          <button className="primary" type="submit" disabled={!picked.length} data-testid="bridge-uses-continue">
-            Continue
-          </button>
-        </div>
-      </form>
-    );
-  }
-
-  const cues = deviceCues(offer ?? null);
+  const playout = !!connected || !!obs?.info || !!vmix?.info;
+  const found = playout || !!ograf || companion;
+  const nothingPlays = !looking && !playout;
+  /** A program that is not running is no fault: it is said, quietly, to somebody who had it here before,
+   *  and only while nothing else plays. One that runs and cannot be used is always said to them, and to
+   *  anybody while nothing else plays. */
+  const worthSaying = (had: boolean, supported: boolean | undefined, setup?: string) =>
+    setup === 'not-running' || setup === 'not-found' ? had && nothingPlays : had || (!!supported && nothingPlays);
+  const obsProblem = !obs?.info && worthSaying(!!own.obs, obs?.supported, obs?.setup) ? obs?.result : undefined;
+  const vmixProblem = !vmix?.info && worthSaying(!!own.vmix, vmix?.supported, vmix?.setup) ? vmix?.result : undefined;
+  /** With nothing found, one button looks for everything again. */
+  const again = (one: (press: boolean) => Promise<void>) => void (found ? one(true) : look(true));
   return (
     <>
-      {shown('casparcg') && (
-        <>
-      <InfoLine
-        as="h1"
-        className="bridge-step"
-        label="About connecting to CasparCG"
-        testId="bridge-connect-line"
-        more={
-          <p>
-            The computer running CasparCG on your studio network, and its AMCP port (5250 unless it
-            was changed). Connecting only checks that CasparCG answers: nothing goes on air. NoaCG
-            Bridge remembers the server and its channels, so the next browser you pair connects by
-            itself and opens with the same setup. To put a production on air, open its Playout
-            panel, switch on <strong>CasparCG via Bridge</strong> and press <strong>Publish</strong>, or{' '}
-            <strong>Load</strong> if it is already published.
-          </p>
-        }
-      >
-        {answers.vmix || answers.obs ? 'Connect a CasparCG server' : 'Enter the IP address of your CasparCG server.'}
-      </InfoLine>
-      <form
-        className="bridge-connect-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void connect({ host: host.trim(), port });
-        }}
-      >
-        <input
-          value={host}
-          onChange={(e) => setHost(e.target.value)}
-          placeholder="IP address"
-          aria-label="CasparCG server"
-          spellCheck={false}
-          data-testid="bridge-connect-host"
-        />
-        <input
-          type="number"
-          min={1}
-          max={65535}
-          value={port}
-          onChange={(e) => setPort(Number(e.target.value) || 0)}
-          aria-label="AMCP port"
-          data-testid="bridge-connect-port"
-        />
-        <button className={connected ? '' : 'primary'} type="submit" disabled={busy || !host.trim() || !port} data-testid="bridge-connect">
-          {busy ? 'Connecting…' : 'Connect'}
-        </button>
-      </form>
-      <RecentServers
-        servers={servers}
-        current={connected?.server}
-        onPick={(server) => void connect(server)}
-        disabled={busy}
-        testId="bridge-connect-recent"
-      />
-      {connected && (
-        <p className="status-ok" data-testid="bridge-connected">
-          ✓ Connected to CasparCG{connected.version ? ` ${connected.version}` : ''} at {serverAddress(connected.server)}.
-          {connected.setup && (
-            <span data-testid="bridge-connected-setup">
-              {` ${plural(connected.setup.channels, 'channel')}, NoaCG output on `}
-              <span className="nowrap">{connected.setup.slot}</span>.
-            </span>
+      <h1 className="bridge-step" data-testid="bridge-pair-done">
+        NoaCG Bridge is ready
+      </h1>
+      {found && (
+        <ul className="bridge-found" data-testid="bridge-found">
+          {connected && (
+            <Found name={`CasparCG${connected.version ? ` ${connected.version.split(' ')[0]}` : ''}`} testId="bridge-connected">
+              {sameServer(connected.server, THIS_COMPUTER) ? 'On this computer' : `At ${serverAddress(connected.server)}`}
+              {connected.setup && (
+                <span data-testid="bridge-connected-setup">
+                  {`. ${plural(connected.setup.channels, 'channel')}, NoaCG output on `}
+                  <span className="nowrap">{connected.setup.slot}</span>
+                </span>
+              )}
+            </Found>
           )}
+          {obs?.info && (
+            <Found name={`OBS ${obs.result?.version ?? ''}`.trim()} testId="bridge-obs-connected">
+              On this computer
+              {obsScene && !obs.info.scenes.includes(obsScene) && (
+                <span className="status-bad" data-testid="bridge-obs-missing">{`. OBS has no scene “${obsScene}”. Choose one in Playout settings.`}</span>
+              )}
+            </Found>
+          )}
+          {vmix?.info && (
+            <Found name={`vMix ${vmix.info.version}`} testId="bridge-vmix-connected">
+              On this computer
+            </Found>
+          )}
+          {ograf && (
+            <Found name="OGraf server" testId="bridge-ograf-connected">
+              {`At ${ograf.replace(/^http:\/\//, '')}`}
+            </Found>
+          )}
+          {companion && (
+            <Found name="Bitfocus Companion" testId="bridge-companion-found">
+              On this computer
+            </Found>
+          )}
+        </ul>
+      )}
+      {playout && <p className="hint">To put a production on air, open its <strong>Playout</strong> panel.</p>}
+      {looking && !found && (
+        <p className="hint" data-testid="bridge-connect-checking">
+          Looking for your programs…
         </p>
       )}
-      {connected && <Next>In a production, open <strong>Playout</strong> and switch on <strong>CasparCG via Bridge</strong>.</Next>}
-      {failure && (
-        <p className="status-bad" data-testid="bridge-connect-error" data-state={failure.state}>
-          {failure.detail}
+      {!looking && !found && !busy && !failure && !obsProblem && !vmixProblem && (
+        <p className="hint" data-testid="bridge-found-nothing">
+          {obs?.supported ? 'Found no CasparCG, OBS or other playout program on this computer.' : 'Found no playout program on this computer.'}{' '}
+          <button type="button" className="bridge-copy-btn" onClick={() => void look(true)} data-testid="bridge-look-again">
+            Look again
+          </button>
         </p>
       )}
-        </>
+      {vmixProblem && (
+        <p className={own.vmix && vmix?.setup !== 'not-running' ? 'status-bad' : 'hint'} data-testid="bridge-vmix-problem" data-setup={vmix?.setup}>
+          {vmixProblem.detail}{' '}
+          <button type="button" onClick={() => again(connectToVmix)} disabled={busy || vmixBusy} data-testid="bridge-vmix-retry">
+            {vmixBusy ? 'Connecting…' : 'Try again'}
+          </button>
+        </p>
       )}
-      {!shown('casparcg') && <h1 className="bridge-step">Your next step</h1>}
-      {shown('vmix') && !vmix && <p className="hint">Looking for vMix…</p>}
-      {shown('vmix') && (vmix?.info ? (
-        <Part>
-          <p className="status-ok" data-testid="bridge-vmix-connected">
-            ✓ Connected to vMix {vmix.info.version} on this computer.
-          </p>
-          <Next>In a production, open <strong>Playout</strong> and switch on <strong>vMix via Bridge</strong>.</Next>
-        </Part>
-      ) : vmix?.result && (
-        <Part>
-          <p className="status-bad" data-testid="bridge-vmix-problem">
-            {vmix.result.detail}{' '}
-            <button type="button" onClick={() => void connectToVmix(true)} disabled={vmixBusy} data-testid="bridge-vmix-retry">
-              {vmixBusy ? 'Connecting…' : 'Try again'}
+      {obsProblem && (
+        <p className={own.obs && obs?.setup !== 'not-running' && obs?.setup !== 'not-found' ? 'status-bad' : 'hint'} data-testid="bridge-obs-problem" data-setup={obs?.setup}>
+          {obsProblem.detail}{' '}
+          <button type="button" className="bridge-copy-btn" onClick={() => again(connectToObs)} disabled={busy || obsBusy} data-testid="bridge-obs-retry">
+            {obsBusy ? 'Connecting…' : 'Try again'}
+          </button>
+        </p>
+      )}
+      {open ? (
+        <div className="bridge-elsewhere">
+          <InfoLine
+            as="h2"
+            className="bridge-step"
+            label="About connecting to CasparCG"
+            testId="bridge-connect-line"
+            more={
+              <p>
+                The computer running CasparCG on your studio network, and its AMCP port (5250 unless it
+                was changed). Connecting only checks that CasparCG answers: nothing goes on air. NoaCG
+                Bridge remembers the server and its channels, so the next browser you pair connects by
+                itself and opens with the same setup. To put a production on air, open its Playout
+                panel, switch on <strong>CasparCG via Bridge</strong> and press <strong>Publish</strong>, or{' '}
+                <strong>Load</strong> if it is already published.
+              </p>
+            }
+          >
+            CasparCG server
+          </InfoLine>
+          <form
+            className="bridge-connect-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void connect({ host: host.trim(), port });
+            }}
+          >
+            <input
+              value={host}
+              onChange={(e) => setHost(e.target.value)}
+              placeholder="IP address"
+              aria-label="CasparCG server"
+              spellCheck={false}
+              data-testid="bridge-connect-host"
+            />
+            <input
+              type="number"
+              min={1}
+              max={65535}
+              value={port}
+              onChange={(e) => setPort(Number(e.target.value) || 0)}
+              aria-label="AMCP port"
+              data-testid="bridge-connect-port"
+            />
+            <button type="submit" disabled={busy || !host.trim() || !port} data-testid="bridge-connect">
+              {busy ? 'Connecting…' : 'Connect'}
             </button>
-          </p>
-        </Part>
-      ))}
-      {shown('obs') && !obs && <p className="hint">Looking for OBS…</p>}
-      {shown('obs') && (obs?.info ? (
-        <Part>
-          <p className="status-ok" data-testid="bridge-obs-connected">
-            ✓ Connected to OBS {obs.result?.version} on this computer.
-            {obsScene && !obs.info.scenes.includes(obsScene) && (
-              <span className="status-bad" data-testid="bridge-obs-missing">{` OBS has no scene “${obsScene}”. Choose one in Playout settings.`}</span>
-            )}
-          </p>
-          <Next>Publish a production, then press <strong>Put on air</strong> in its <strong>Playout</strong> panel.</Next>
-        </Part>
-      ) : obs?.result && (
-        <Part>
-          <p className="status-bad" data-testid="bridge-obs-problem" data-setup={obs.setup}>
-            {obs.result.detail}{' '}
-            <button type="button" onClick={() => void connectToObs(true)} disabled={obsBusy} data-testid="bridge-obs-retry">
-              {obsBusy ? 'Connecting…' : 'Try again'}
-            </button>
-          </p>
-        </Part>
-      ))}
-      {shown('ograf') && (
-        <Part>
-          <OgrafSettings settings={loadPlayoutSettings()} revision={playoutPairingRevision()} wanted />
-          <Next>Once it is connected, press <strong>+ Add</strong> in a rundown and choose <strong>From OGraf server…</strong></Next>
-        </Part>
-      )}
-      {shown('companion') && (
-        <Part name="Bitfocus Companion">
-          <Next>Press <strong>+ Add</strong> in a rundown and choose <strong>Companion cue</strong>. It asks for Companion’s address.</Next>
-        </Part>
-      )}
-      {shown('devices') && (
-        <Part name="Lights and other devices">
-          <Next>Press <strong>+ Add</strong> in a rundown and choose {cues.map((cue, i) => (
-            <span key={cue}>{i === 0 ? '' : i === cues.length - 1 ? ' or ' : ', '}<strong>{cue} cue</strong></span>
-          ))}.</Next>
-        </Part>
-      )}
-      {shown('files') && (
-        <Part name="Excel or text file">
-          <Next>Select a graphic’s cue in a rundown, press <strong>Connect data…</strong> and choose <strong>Local file…</strong></Next>
-        </Part>
-      )}
-      {offered.length > 1 && (
-        <p className="hint bridge-uses-change">
-          Using something else too?{' '}
-          <button type="button" className="bridge-copy-btn" onClick={() => setAsking(true)} data-testid="bridge-uses-change">
-            Choose what to connect
+          </form>
+          <RecentServers
+            servers={servers}
+            current={connected?.server}
+            onPick={(server) => void connect(server)}
+            disabled={busy}
+            testId="bridge-connect-recent"
+          />
+          {failure && (
+            <p className="status-bad" data-testid="bridge-connect-error" data-state={failure.state}>
+              {failure.detail}
+            </p>
+          )}
+          {offer?.features.includes('ograf-cues') && <OgrafSettings settings={loadPlayoutSettings()} revision={playoutPairingRevision()} wanted />}
+        </div>
+      ) : (
+        <p className="hint bridge-elsewhere">
+          Is something on another computer?{' '}
+          <button type="button" className="bridge-copy-btn" onClick={() => setOpen(true)} data-testid="bridge-elsewhere">
+            Enter its address
           </button>
         </p>
       )}
@@ -393,7 +352,7 @@ export default function BridgeConnectStep() {
         testId="bridge-another"
       />
       <div className="agent-consent-actions">
-        <button className={connected || Object.keys(answers).length || !shown('casparcg') ? 'primary' : ''} onClick={openNoacg} data-testid="bridge-pair-open">
+        <button className="primary" onClick={() => window.location.assign('/app#/home')} data-testid="bridge-pair-open">
           Open NoaCG
         </button>
       </div>
@@ -401,18 +360,15 @@ export default function BridgeConnectStep() {
   );
 }
 
-const openNoacg = () => window.location.assign('/app#/home');
-
-/** One chosen system: what it came to, and the next step in NoaCG. */
-function Part({ name, children }: { name?: string; children: ReactNode }) {
+/** One program that answered. */
+function Found({ name, testId, children }: { name: string; testId: string; children: ReactNode }) {
   return (
-    <div className="bridge-part">
-      {name && <p className="bridge-part-name">{name}</p>}
-      {children}
-    </div>
+    <li data-testid={testId}>
+      <span className="status-ok" aria-hidden="true">✓</span>
+      <span>
+        <strong>{name}</strong>
+        <span className="hint">{children}</span>
+      </span>
+    </li>
   );
-}
-
-function Next({ children }: { children: ReactNode }) {
-  return <p className="hint">{children}</p>;
 }
