@@ -7,6 +7,7 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 - Scenes in OBS: With NoaCG Bridge 0.19 or newer, a cue can change the scene in OBS, with a stinger or another transition you have there.
 - OGraf server cues: With NoaCG Bridge 0.16 or newer, run graphics on an OGraf server from the rundown.
 - Starter files in Excel: Connect data can now download a graphic's rows as an Excel file, ready to fill in and link.
+- Cues in a spreadsheet: Save the words of every cue in a show as one Excel file, let a colleague fill it in, and read it back. You see each change first and choose which ones to take. In the rundown's + Add menu.
 - A ready sheet: Data template gives the same table for Excel or Google Sheets, and Connect data finds every value by its name.
 
 - Rankings in exported pages: The control panel and the controller in an export now order a league table by its points as you change it, and you can sort and move the rows of any list. Export your graphics again to get it.

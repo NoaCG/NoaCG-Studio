@@ -324,6 +324,11 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     await flushDraft(); await history.settle();
     return loadShows().find((s) => s.id === show.id) ?? show;
   };
+  /** The production as saved, or null when what is being typed could not be. */
+  const savedShow = async (): Promise<Show | null> => {
+    if (!(await flushDraft())) return null;
+    return freshShow();
+  };
   /** The cues an edit takes: the selection, else the held folder's cues, else the cursor's cue. */
   const editIds = (): string[] =>
     range.size ? inRundownOrder(range) : selectedFolder ? heldMembers.map((c) => c.id) : selectedCue ? [selectedCue.id] : [];
@@ -495,7 +500,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   };
 
   return {
-    refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, editIds,
+    refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, savedShow, editIds,
     duplicateCues, importSheet, takeOutOfFolders, removeCues, cutIds, newFolder, newEmptyFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
   };
 }

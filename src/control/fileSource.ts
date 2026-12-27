@@ -268,8 +268,8 @@ const columnOf = (ref: string): number | null => {
   return n - 1;
 };
 
-const TOO_LARGE: SheetRead = { ok: false, error: 'the workbook is too large to read', fix: 'Keep the file under 1 MB, or move older rows to another file.' };
-const NOT_A_WORKBOOK: SheetRead = { ok: false, error: 'can’t read it as an Excel workbook', fix: 'Save it again as .xlsx or CSV.' };
+const TOO_LARGE: SheetRead & { ok: false } = { ok: false, error: 'the workbook is too large to read', fix: 'Keep the file under 1 MB, or move older rows to another file.' };
+const NOT_A_WORKBOOK: SheetRead & { ok: false } = { ok: false, error: 'can’t read it as an Excel workbook', fix: 'Save it again as .xlsx or CSV.' };
 
 const sheetGone = (sheet: string): SheetRead & { ok: false } => ({
   ok: false,
@@ -277,16 +277,8 @@ const sheetGone = (sheet: string): SheetRead & { ok: false } => ({
   fix: 'Give the sheet that name again, or choose another one with Connect data… and pick its values there.',
 });
 
-/**
- * One sheet of a workbook as rows of text, as a Sheet's CSV export gives them: each cell as
- * Excel shows it plainly (shared and inline strings, numbers without float noise, TRUE/FALSE,
- * dates as 2026-11-06 and times as 19:30), missing rows and cells empty, every row as wide as
- * the widest. An error, and a formula saved without its result, is empty and named in `noValue`.
- *
- * `sheet` names the sheet; null asks for the first visible one, and either way the answer lists the
- * sheets to choose from. Absent, it is the workbook's first sheet, whatever it is called.
- */
-export async function parseXlsx(bytes: ArrayBuffer | Uint8Array, sheet?: string | null): Promise<SheetRead> {
+/** A workbook's zip, whether its dates count from 1904, and its sheets, before any of them is read. */
+async function openXlsx(bytes: ArrayBuffer | Uint8Array): Promise<{ zip: JSZipType; date1904: boolean; listed: { name: string; hidden: boolean; rel: Record<string, string> | undefined }[] } | (SheetRead & { ok: false })> {
   const JSZip = (await import('jszip')).default;
   let zip: InstanceType<typeof JSZip>;
   try {
@@ -311,6 +303,22 @@ export async function parseXlsx(bytes: ArrayBuffer | Uint8Array, sheet?: string 
     const a = attrs(m[1]);
     return { name: xmlText(a.name ?? ''), hidden: /hidden$/i.test(a.state ?? ''), rel: parts.get(a['r:id']) };
   });
+  return { zip, date1904, listed };
+}
+
+/**
+ * One sheet of a workbook as rows of text, as a Sheet's CSV export gives them: each cell as
+ * Excel shows it plainly (shared and inline strings, numbers without float noise, TRUE/FALSE,
+ * dates as 2026-11-06 and times as 19:30), missing rows and cells empty, every row as wide as
+ * the widest. An error, and a formula saved without its result, is empty and named in `noValue`.
+ *
+ * `sheet` names the sheet; null asks for the first visible one, and either way the answer lists the
+ * sheets to choose from. Absent, it is the workbook's first sheet, whatever it is called.
+ */
+export async function parseXlsx(bytes: ArrayBuffer | Uint8Array, sheet?: string | null): Promise<SheetRead> {
+  const book = await openXlsx(bytes);
+  if (!('zip' in book)) return book;
+  const { zip, date1904, listed } = book;
   if (sheet === undefined) return parseSheet(zip, listed[0]?.rel?.Target, true, date1904);
   // A chart on a sheet of its own has no cells.
   const cells = listed.filter((s) => !/\/(chart|dialog)sheet$/i.test(s.rel?.Type ?? ''));
@@ -319,6 +327,20 @@ export async function parseXlsx(bytes: ArrayBuffer | Uint8Array, sheet?: string 
   const sheets = visible.map((s) => s.name);
   if (!chosen) return sheet === null ? NOT_A_WORKBOOK : { ...sheetGone(sheet), workbook: { sheets, sheet } };
   return { ...(await parseSheet(zip, chosen.rel?.Target, listed.length === 1, date1904)), workbook: { sheets, sheet: chosen.name } };
+}
+
+/** Every sheet of a workbook, hidden ones too, each read as `parseXlsx` reads one. */
+export async function parseWorkbook(bytes: ArrayBuffer | Uint8Array): Promise<{ ok: true; sheets: { name: string; hidden: boolean; rows: string[][]; noValue: NoValueCell[] }[] } | (SheetRead & { ok: false })> {
+  const book = await openXlsx(bytes);
+  if (!('zip' in book)) return book;
+  const sheets = [];
+  for (const { name, hidden, rel } of book.listed) {
+    if (/\/(chart|dialog)sheet$/i.test(rel?.Type ?? '')) continue;
+    const read = await parseSheet(book.zip, rel?.Target, book.listed.length === 1, book.date1904);
+    if (!read.ok) return read;
+    sheets.push({ name, hidden, rows: read.rows, noValue: read.noValue ?? [] });
+  }
+  return { ok: true, sheets };
 }
 
 /** One sheet's cells, from its part in the zip. `only`: with no part of its own to be found, it is the

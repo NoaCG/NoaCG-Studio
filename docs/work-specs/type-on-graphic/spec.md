@@ -502,6 +502,99 @@ Failure cases, in `scripts/make-sheet.test.mjs` for the list and the write, and 
 Its rules are written and reviewed before it is built. The page is part 2's; only the workbook is new: a tab for each
 graphic with its values in the table its titles make, and the same NoaCG tab.
 
+### Part 4: Cues in a spreadsheet, one row for each cue, read at a press
+
+Issue #4636, built before part 3 (the live file). High risk: it changes prepared cues, which are saved work, and what is
+prepared goes on air at a later press. The file, the list and the write are `src/control/cueBook.ts`, the window `src/components/home/CueBookDialog.tsx`.
+
+**Problem.** Before a show somebody types names, topics and line-ups, often a colleague who is not in NoaCG. A connected file cannot carry them, because it gives a graphic's
+field one value for all its cues. "Import cues" makes new cues from a file of one graphic and never changes one that is there, so a corrected title is typed by hand or imported twice.
+
+**What the person does.** In the rundown's + Add menu: "Cues in a spreadsheet". It saves one Excel file with the words of every cue. They, or a colleague, type in it and save it. "Read again" reads the remembered file and
+"Choose a file" one that came back by mail. NoaCG lists what would change, they change a tick where they want to, and press "Change 5 cues".
+
+#### The rules
+
+1. **Only a press reads the file, and only a second press changes cues.** Nothing follows the file. It is no source and makes no connection.
+2. **The write sends nothing to the output.** But a prepared cue is used by more than Take: a graphic's button sends fields of the stored cue ("Reveal"), and Back and Reset send all of it. So a cue that is on air is marked "On air now" and never ticked at
+   first; when the page cannot tell what is on air, no cue is, and it says why. The words of a cue that is on air change at Update, at the next Take, or by such a button, as after typing. A published production's hosted page takes from its published copy: where
+   Publish changes is due after the write, the page says so.
+3. **Each cue is known by a number, never by its name or place.** A narrow grey column "NoaCG number" holds the cue's id. It stands beside the words inside one Excel table, so sorting the table moves both, and a cue can be renamed and moved in NoaCG.
+   Left out and named by tab and row: a row without a number, a number on two rows, another graphic's number, and one that is neither a cue's nor one of the file's empty rows.
+   **Words that moved without their numbers** are looked for column by column, the empty rows too: when a row now has a text that another number had there at the last read, and that number now has nothing there or a third one's text, both rows are not ticked. (A title that is handed over, with a new one in its place, is no move.) For a menu, a switch and a number, and for the words from when the file was made, it takes two such rows. Then no such row is ticked, and the list
+   says "Words have moved between cues. Were the rows sorted without their numbers?"
+4. **New cues.** Under the cues, inside the same table, stand 20 empty rows, each with a number of its own, made with the file. A filled one is offered as a new cue, ticked, and gets that number as its id, so reading again finds it and never makes a second one.
+   - It copies the graphic's last cue in the rundown as "Import cues" does, its picture too, which the list says ("Takes the picture of Anna"), and stands after it, or after its All together folder. It takes no timed end and no message receipt.
+     If the cue before it takes the next cue by itself, the new one is not ticked: "Goes on air by itself after Anna". If its folder is running, likewise: "Its folder is running".
+   - An empty text is empty; an empty choice, colour or switch keeps the copied one. A cell that cannot be read is empty too, never the copied cue's words. An empty cue name becomes the first filled text.
+   - Two people can fill the same empty row in two copies of the file. In a chosen file (rule 6), a row whose number already has a cue with other words is not ticked: "NoaCG has Anna for this row. If this is somebody else, use another empty row."
+   - A cue made from the file and removed since is listed without a tick.
+5. **Nothing is removed or moved.** A row that is deleted, or in which every cell but the number is empty, changes nothing: "2 cues are not in the file". The order of rows does not matter. A cue that was in the file when it was made and is gone from the rundown is named, not made again.
+6. **A tick means that only the file has changed.** For the file that it remembers, this browser keeps each cue's words, as they were in the file and in NoaCG (IndexedDB, beside the file's handle, under the production and the file's own id; never in the production). Making the
+   file writes them. After that they move for a cue only when its change was applied, when the person took its tick away and pressed Change, or when both sides have the same words. When every tick is taken away the button says "Leave 2 cues as they are": it writes no cue and keeps that. Closing the list, a write that failed and a cue that NoaCG left unticked move nothing. Since then:
+   - the file's words changed and NoaCG's did not: ticked;
+   - both changed: not ticked, "Changed in both", with the two texts;
+   - only NoaCG's changed, or the person took this tick away before: not listed, but a line says "3 cues differ from the file" and opens them, without ticks.
+   **"Choose a file"** may bring another copy, whose old words are no change. There a cue is ticked only when its words differ from the hidden tab's (the words when the file was made), NoaCG still has those, and no change of this cue was read before. Words as the hidden tab has them are no change.
+   A chosen file does not move the words kept for the remembered one. For it the browser keeps only which cues had a change applied, or their tick taken away and Change pressed; that is what "read before" means, and closing the list does not count. Firefox and Safari keep this too, from when they made the file.
+   A chosen file is not remembered in place of the other; it is remembered only in a browser that has none for this production.
+   In a chosen file, a cue of which a change was read before, by either way, is listed without a tick: "A change of this cue was read before." A word that a chosen file brought is no change when the remembered file has it later, until "Read again" has changed that cue.
+   **In a browser that did not make the file and has not read it, nothing is ticked**, and the list says "First time here. Look at each change." with "Tick all", which leaves out cues on air, words that moved, "Changed in both" and every cue listed with a reason. After "Read again" there, the browser knows the cues with the same words on both sides and the rows that were empty; a file chosen beside the remembered one is never ticked there. So no tick that nobody made takes back a correction or an Undo of what this browser read. Another browser does not know what this one read: there the change is ticked if that browser made the file, and the list shows it.
+   A list that is made again after "Look again" ticks nothing that the first list had not ticked.
+   One tick is for one cue, with its fields shown; if one is in doubt, the cue is not ticked. **A ticked cue takes only the fields that the file changed**; one that only NoaCG changed keeps its words and is shown so. In a cue marked "Changed in both", or opened from "cues differ", the tick takes the file's words
+   for each field shown as changing. An emptied cell shows as "(empty)". An emptied cue name keeps the name.
+7. **One write.** What is being typed in the cue editor is saved first. The write makes the list again from the production as it is stored then, checks every cue before it changes the first, and if it is another list, or a new cue would copy another cue or go elsewhere, writes nothing: "The production has changed. Look again."
+   Right before it, the page looks again at what is on air and which folder runs. If a ticked cue has gone on air, or a new cue's folder has started, since the list was made, nothing is written either and the new list shows.
+   - In the open page Undo takes back all of it as one step, with today's refusals (a folder whose cues it changes is running, a new cue is on air).
+   - In a team, a change that arrives during the save is merged as today: the teammate's stands for that cue, the page names it, and Undo is no longer offered. The same holds for one person on two devices.
+8. **What is in the file.** One tab for each graphic with a cue: a column for each field that the cue editor types. Left out for the whole graphic: a field that a button of the graphic changes, one that follows data, a picture, a package with typed values.
+   Left out for one cue, with a grey cell that is not read: a field from a prepared message or a live candidate. Left out whole: quiz boards ("Import questions" stays their way), graphics that read a sheet of their own, Join cards, and cues that a vote, a word cloud, an answer wall writes.
+   A graphic with nothing left has no tab, and the page names it. The cue's own name is the first column. A changed name shows at once on Companion's keys, as today; it does not follow the guest's name, nor the other way round.
+9. **The form of a tab.** A row for each cue in the rundown's order. Two fields of one title get a number ("Name 1", "Name 2"). A text of several lines and a list are one cell with a line break for each row, as the box in the cue editor shows them ("7 | Virtanen"). A list as its own grid is a second step. Tab names keep rule 11 of the live file.
+10. **What a column belongs to is written, not guessed.** The hidden tab says which graphic and field each heading stands for, by id, so renamed titles and graphics go on working. It lists the numbers too: a tab is known by most of its numbers, so it may be renamed; a copied tab is named once: "This tab is there twice. Delete the copy." Neither of the two is read. A column is found by its heading, so it may be moved.
+    A heading that was changed or is there twice, a missing column, and a field or graphic that is gone are left out and named, and the rest is read. Without the hidden tab the file is not read: "Make a new file, and copy the words into it."
+11. **Text stays text.** Every cell is formatted as Text, number fields too. NoaCG writes no formula, but the person may. An error, a formula without a saved result, and a value the field cannot hold keep what the cue had, and are named
+    by cell. They are never read as empty (`readSheetFile` reads them so: use its `noValue`). A menu takes its label or its value, a switch yes and no; an empty one leaves what the cue had.
+    NoaCG's words are compared as they would come back from a cell (one space becomes empty, a control character goes), so a file with nothing typed lists nothing.
+12. **The file is this production's.** The hidden tab holds the production's id. For another production's file, a copy of this one included, nothing is listed: "This file was made for Friday talk show. Make one for this production." A production that is brought into an
+    account gets a new id and keeps its cues, so if the file's production is not in this library and at least one of its cue numbers is in this one, the page offers "Read it anyway", without ticks at first. A file that NoaCG did not make is told about "Import cues".
+13. **Where the file is.** Chrome and Edge remember it in this browser, as a linked file is remembered; "Read again" needs one press and at times Allow, and the file may be open in Excel. In Firefox and Safari the file is an ordinary download, and is chosen each time,
+    so a cue that was read once is not ticked there the next time.
+    Where a file is chosen on Windows the page says "Close it in Excel first", because the file window refuses an open one. The list says the file's name and when it was saved, because what is typed in Excel and not saved is not in it.
+14. **A new file never takes the place of one that holds work.** In Chrome and Edge saving goes through `saveNewWorkbook`. "Make a new file" is needed when graphics or cues were added in NoaCG and should be typed in Excel too; it holds the words NoaCG has now, and if the remembered file
+    has changes that were not read, the page says so first, also when it could not look. It never offers the name of a file that it made for this production before.
+
+**Unchanged**: "Import cues", "Import questions", "Make my sheet", every connected file, sheet and feed; stored productions (no new field); the cue editor; what Take, Update, Next, Clear, Back and Reset do; the exported and hosted pages.
+
+**A show on air when it deploys**: nothing changes. There is one more line in a menu.
+
+**Limits.** 1 MB, 200 cues for a graphic when the file is made, 32,767 characters in a cell. More than that: the graphic has no tab and is named.
+
+**Second step, with rules of its own**: a list as a grid on its own tab, and quiz boards. **Not planned**: equipment cues, clips and pictures; the order of the rundown; new graphics; durations; a Google Sheet read at its address (download it as Excel and choose it); NoaCG writing into a file that exists.
+The live file comes after this one, and only for what must change on air without a press.
+
+#### Failure cases
+
+In `scripts/cues-in-a-spreadsheet.test.mjs` for the file, the list and the write:
+
+- Made and read with nothing typed: an empty list, for every template of the catalogue (in a browser) and the kits; with one space, `\r\n` and a control character among the words; the same after LibreOffice has saved it.
+- Rounds: B read, corrected back to A in NoaCG, read again: not ticked. B read and undone, read again: not ticked. A tick taken away, read again: not ticked. B read, then C typed in the file: ticked. B read, then A typed in the file: ticked. A new row read, then corrected in the file: ticked. These with "Read again".
+- The list closed, or the write failed, and read again: the same ticks as before. A cue on air left unticked, then off air, read again: ticked. NoaCG corrects a word, the list is closed, the old word is changed in the file: "Changed in both".
+- A mailed copy applied, then "Read again" on the old file: nothing ticked. A chosen file's list closed and the file chosen again: the same ticks.
+- Copy 1 applied, then copy 2 chosen, whose author never touched that cue: no change. Without the memory: nothing ticked. The file changes a title, NoaCG the name, the cue is ticked by hand: the name stays.
+- The words of three rows rotated without their numbers, and only one column of them, also into an empty row: none ticked, with the question of rule 3. Whole rows sorted: an empty list.
+- Columns moved; a row deleted, emptied, copied to the end; a number deleted, typed over, unknown, swapped between two rows; a heading changed, twice; a tab renamed, deleted, copied; the hidden tab deleted.
+- An empty row filled and read twice: one cue. Two copies that use the same empty row for Anna and for Ben: Anna stays Anna, Ben is named. The new cue removed in NoaCG: listed without a tick.
+- The last cue has "Out and next cue", the cue before the new one "Next cue", a message receipt, an All together folder, a folder that is running: rule 4 for each.
+- A cue renamed, moved to a folder, removed; its graphic renamed, replaced by one of the same name with other fields, removed; a field connected to data between the file and the read.
+- `#REF!`, a formula without its result, a date in a number field, "maybe" in a switch, an unknown choice, a line break in a one-line field.
+- Another page changes a listed cue, takes one away or takes one on air between the list and the write: nothing is written and the list is new. A teammate's save crosses ours: theirs stands and is named. A write that does not reach storage: no cue has changed and the page says so.
+- Another production's file; a copy of the production; one brought into an account; a kit's workbook; a guest list of the person's own; a damaged file; one over a limit.
+
+In `e2e/`: the presses on the talk show; a cue on air is not ticked, and when the person ticks it the output keeps its words until Update; Undo takes all of it back; the editor has unsaved typing when "Read again" is pressed; a published production says "Publish changes"; Firefox downloads and chooses the file.
+
+Still to be tried in desktop Excel on Windows, once: the file opens in Excel in Finnish without a repair question, stays open while it is read, sorting the table keeps each number with its row, and sorting one column asks or keeps them together.
+
 ## Still to prove
 
 Graphics with steps, uploaded designs, two people on one table, hosted outputs, the cost of one more
