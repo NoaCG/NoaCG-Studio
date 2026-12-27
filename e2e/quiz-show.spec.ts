@@ -416,12 +416,19 @@ test('nothing follows the key before the verdict, and one Update can change an a
     ['audience', { f7: '1 | 2 | 3 | 4' }],
     ['update', { f3: 'Pluto', f7: '10 | 20 | 30 | 40' }],
     ['snap'],
+    ['update', { f6: 'A' }],
+    ['update', { f7: '11 | 20 | 30 | 39' }],
   ]);
-  for (const step of run.slice(-2)) {
+  for (const step of run.slice(6, 8)) {
     expect(step.marks).toEqual(['quiz-dim', 'quiz-correct', 'quiz-wrong', 'quiz-dim']);
     expect(step.chips).toEqual(['10%', '20%', '30%', '40%']);
   }
-  expect(run.at(-2)!.popped).toEqual([2]);
+  expect(run[6].popped).toEqual([2]);
+  // A pick corrected under the percentages moves its own mark alone, and a percentage moves none.
+  expect(run[8].marks).toEqual(['quiz-wrong', 'quiz-correct', 'quiz-dim', 'quiz-dim']);
+  expect(run[8].popped).toEqual([0]);
+  expect(run[9].marks).toEqual(run[8].marks);
+  expect(run[9].popped).toEqual([]);
 });
 
 test('"Answers shown" and an empty answer work together', async ({ page }) => {

@@ -569,17 +569,10 @@ function paintQuizState() {
   var painted = root && root.getAttribute('data-noacg-paint');
   if (painted === quizPaintSig()) return;
 ${aud ? `  if (state === 'audience') {
-    // The verdict underneath repaints when it is MISSING (a recovery) or when it is on the
-    // WRONG ROW — an operator who typed the answer key wrong has to be able to correct it on
-    // air, and this state used to refuse: the guard asked only whether a verdict existed, so a
-    // changed correct letter left the mark sitting on the old answer while the field said
-    // otherwise (found 2026-08-06). Comparing the marked row against the letter keeps the
-    // reason the guard exists — a live percentage edit still refreshes the chips alone, so
-    // nothing re-pops per keystroke.
-    // An answer that came into use or went out of it moves the marks too.
-    var marked = document.querySelector('.quiz-option.quiz-correct');
-    var used = !painted || painted.split('#')[1] !== quizPaintSig().split('#')[1];
-    if (used || !marked || marked !== quizRow(document.getElementById('${id.correct}').textContent)) revealAnswer(true);
+    // The verdict stands under the percentages and follows its fields here too: a key, a pick or an
+    // answer corrected on air moves the marks. Only a new mark moves, so a live percentage edit
+    // pops nothing.
+    revealAnswer(true);
     applyAudienceResult();         // stamps
     return;
   }
