@@ -96,8 +96,8 @@ async function compare(name, make) {
     // The check looks at some graphics while they still move (#4640, #4656), so a few get another answer now
     // and then, from the site too. Then both are asked again, and an answer that both gave is the same.
     for (let again = 1; again < 5 && !both(answers); again += 1) {
-      for (const [from, own] of [['site', { env }], ['kept', { env: copy.env, alone: off }]]) {
-        const more = path.join(root, from, `${seen.size}-${again}`);
+      for (const [from, at, own] of [['site', site, { env }], ['kept', kept, { env: copy.env, alone: off }]]) {
+        const more = path.join(path.dirname(at), `again-${again}`);
         await make(more);
         answers[from].push(answer(await run(['validate', more, '--json'], own), more));
       }
@@ -111,7 +111,7 @@ async function compare(name, make) {
       assert.deepEqual(other, of);
       assert.deepEqual(files(kept), files(site));
     } catch (error) { trouble.push(name); console.error(`${name}: ${error.message.slice(0, 2000)}`); }
-    for (const folder of [site, kept]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    for (const folder of [site, kept]) fs.rmSync(path.dirname(folder), { recursive: true, force: true, maxRetries: 5 });
     return one;
   }
 }
