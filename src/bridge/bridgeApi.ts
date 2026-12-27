@@ -24,6 +24,8 @@ import { animationBreach } from '../blocks/animationRegion';
 import { publishGate } from '../validation/publishGate';
 import { continueEvents, eventButtons, fieldDescriptors, machineStateGroups, type ControlButton } from '../control/controlModel';
 import { deliveredSheetCues, type GraphicSheet } from '../control/sheetCues';
+import { orderRuleProblems } from '../control/listOrder';
+import { listColumns } from '../control/listTable';
 import { livePanel, type LivePanel } from '../control/livePanel';
 import { ografContract } from '../control/ografContract';
 import { interactionFit, type InteractionFit } from '../control/interactionFit';
@@ -551,8 +553,11 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
   // Not in validateTemplate: the editor would warn on every imported SVG, which paints none of
   // the contract by design.
   const unpainted = styleContractUnpainted(template);
+  // For whoever writes the rule by hand, and validateTemplate is part of every output page.
+  const lists = new Map(fieldDescriptors(template.fields).filter((f) => f.kind === 'lines').map((f) => [f.key, listColumns(f)]));
+  const orders = orderRuleProblems(template.html, lists).map((message) => ({ rule: 'list-order', message }));
   // Nor this: in the editor the import's own font step says it, and offers the file.
-  const merged = { ...benched, warnings: [...benched.warnings, ...(unpainted ? [unpainted] : []), ...unshippedFontWarnings(template), ...textRoomWarnings(template, textRoom)] };
+  const merged = { ...benched, warnings: [...benched.warnings, ...(unpainted ? [unpainted] : []), ...orders, ...unshippedFontWarnings(template), ...textRoomWarnings(template, textRoom)] };
   // The package regeneration writes, not the source it read (#3199).
   const support = scanPackagedEngineSupport(template);
   const lines = [

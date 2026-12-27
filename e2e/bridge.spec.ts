@@ -362,7 +362,7 @@ function buildOutTimeline() {
     const authored = { ...template, js: template.js.replace(/\/\* == ANIMATION[\s\S]*?== END ANIMATION == \*\//, region) };
     const n = b.normalize(authored);
     const v = await b.validate(n.template, { bench: true });
-    const bare = { ...template, js: template.js.replace(/\/\* == ANIMATION[\s\S]*?== END ANIMATION == \*\//, 'function buildInTimeline(){ var tl = gsap.timeline(); tl.set(".lower-third",{opacity:1}); tl.fromTo(".lower-third-box",{opacity:0},{opacity:1,duration:0.4}); return tl; } function buildOutTimeline(){ var tl = gsap.timeline(); tl.to(".lower-third-box",{opacity:0,duration:0.3}); tl.set(".lower-third",{opacity:0}); return tl; }') };
+    const bare = { ...template, html: template.html.replace('</body>', `<div data-order='{"by":[]}'></div></body>`), js: template.js.replace(/\/\* == ANIMATION[\s\S]*?== END ANIMATION == \*\//, 'function buildInTimeline(){ var tl = gsap.timeline(); tl.set(".lower-third",{opacity:1}); tl.fromTo(".lower-third-box",{opacity:0},{opacity:1,duration:0.4}); return tl; } function buildOutTimeline(){ var tl = gsap.timeline(); tl.to(".lower-third-box",{opacity:0,duration:0.3}); tl.set(".lower-third",{opacity:0}); return tl; }') };
     const bn = b.normalize(bare);
     const bv = await b.validate(bn.template, { bench: true });
     return {
@@ -389,6 +389,7 @@ function buildOutTimeline() {
   expect(result.ok, result.errors.join('\n')).toBe(true);
   // The bare region: honest hand-crafted code - plays and exports, editability demoted to a warning.
   expect(result.bareConverted).toBe(false);
+  expect(result.bareWarnings, 'a ranking whose rule cannot be read').toContain('list-order');
   expect(result.bareErrors).not.toContain('bench-editability');
   expect(result.bareWarnings).toContain('bench-editability');
   // A REFUSED REGION NAMES THE PRECONDITION IT MISSED. The agent CLI is the door a coding agent

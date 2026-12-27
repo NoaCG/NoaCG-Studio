@@ -179,14 +179,3 @@ test('script inventory respects inert contexts, first attributes, MIME types and
   assert.deepEqual(inlineScripts(`<script type="module">${code}</script>`), [{ code, classic: false }]);
   assert.deepEqual(inlineClassicScripts('<div>'.repeat(12000) + `<script>${code}</script>` + '</div>'.repeat(12000)), [code]);
 });
-
-test('a ranking whose rule cannot be read is a warning, and one that can is none', () => {
-  const ranking = (column) => ({
-    ...fixture(),
-    html: `<div id="f2" data-order='{"by":[{"column":"${column}","top":"high"}]}'></div>${fixture().html}`,
-    fields: [{ field: 'f2', ftype: 'textarea', title: 'Table (Team | Points)', value: '' }],
-  });
-  const said = (column) => validateTemplate(ranking(column)).warnings.filter((e) => e.rule === 'list-order').map((e) => e.message);
-  assert.deepEqual(said('Points'), []);
-  assert.deepEqual(said('Pts'), ['data-order of f2: it names "Pts", and the columns are Team | Points.']);
-});
