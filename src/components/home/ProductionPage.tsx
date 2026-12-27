@@ -385,6 +385,7 @@ import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import CueBookDialog from './CueBookDialog';
 import ViewSettingsDialog from './ViewSettingsDialog';
 import { pictureMode, pictureTrial, setPictureMode } from '../../model/pictureTrial';
+import { liveCardTrial } from '../../model/liveCardTrial';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PracticeBand, PracticeList } from './PracticePage';
 import { createPracticeStart } from '../../control/practiceStart';
@@ -5943,7 +5944,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const pinned = pinnedGraphicsOf(show.profile);
   const { blocks: liveOrder } = liveBlocks(pinned, poolNames, selectedGraphic);
   const stacked = liveOrder.some((b) => b.pinned);
-  const liveFirst = ((events.length > 0 || !!selectedSteps) && !!selectedGraphic) || stacked;
+  const liveFirst = ((events.length > 0 || !!selectedSteps || (liveCardTrial && liveNumberFields.length > 0)) && !!selectedGraphic) || stacked;
   const fieldsFolded = liveFirst && !!poolGraphic && foldedFields.has(poolGraphic.id);
   const arranging = !!selectedGraphic && arrangingFor === selectedGraphic;
   const shared = { readOnlyProfile, setArrangingFor, renderProfile, writeArrange, clearAllArrangements };
@@ -5981,6 +5982,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       steps: stepsOf(graphic, sel),
     };
   };
+  /** The compact card's facts (home/LiveCard.tsx, on trial). Off air its names and figures are what a
+   *  Take would send of the one cue that is meant: the selected one, or for a pinned graphic its only
+   *  pinned cue, else its only cue. With several cues none is meant, and nothing is shown. */
+  const cardFacts = (b: { graphic: string; pinned: boolean }): LiveBlockView['card'] => {
+    const m = poolMachines.get(b.graphic);
+    if (!liveCardTrial || !m) return undefined;
+    const own = cues.filter((c) => cueGraphicName(c) === b.graphic);
+    const pinnedOwn = own.filter((c) => pinnedItemsOf(show.profile).some((p) => p.kind === 'cue' && p.id === c.id));
+    const meant = !b.pinned ? selectedCue : pinnedOwn.length === 1 ? pinnedOwn[0] : own.length === 1 ? own[0] : null;
+    return {
+      fields: m.descriptors,
+      figures: liveNumbersOf(m.descriptors, m.buttons),
+      values: liveCue[b.graphic] ? (airedData[b.graphic] ?? null) : meant ? takeValuesOf(meant, meant.values) : null,
+      airKnown: airKnown.current,
+      published: !!hostedSlug,
+    };
+  };
   const blockViews: LiveBlockView[] = liveOrder.flatMap((b) => {
     const actions =
       // A pinned block always presses its graphic's on-air cue, even while another cue of it is
@@ -6008,7 +6026,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const cueId = liveCue[b.graphic];
     // A pinned block's own Out (show-control-surfaces AC-3): that graphic off, the selection untouched.
     const out = b.pinned ? { live: !!cueId, press: () => void verbs.takeOff(b.graphic) } : undefined;
-    return [{ graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions }];
+    return [{ graphic: b.graphic, pinned: b.pinned, selected: b.selected, cue: cueId ? (cues.find((c) => c.id === cueId)?.label ?? null) : null, out, actions, card: cardFacts(b) }];
   });
   const liveBlock = blockViews.length > 0 && <LiveControls blocks={blockViews} onPin={writePin} readOnly={readOnlyProfile} />;
   /** The pool graphics with live controls: only these offer "Pin live controls" (AC-1). */
@@ -7045,7 +7063,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
-        {pinStrip && <PanelBoundary name="pins">{pinStrip}</PanelBoundary>}
+        {pinStrip && (liveCardTrial ? <div className="pd-card-stack"><PanelBoundary name="pins">{pinStrip}</PanelBoundary></div> : <PanelBoundary name="pins">{pinStrip}</PanelBoundary>)}
         <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
           <ProductionLook

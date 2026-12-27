@@ -2,7 +2,7 @@
 // covers: src/components/home/CueEditor.tsx
 // covers: src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
-// covers: src/components/home/CueActions.tsx
+// covers: src/components/home/{CueActions,LiveCard}.tsx, src/control/liveCard.ts, src/model/liveCardTrial.ts, src/styles/live-card.css
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 // focus
@@ -27,8 +27,8 @@ import { parkFocusOffControls } from './_keys';
 test.use({ viewport: { width: 1600, height: 900 } });
 
 /** A production holding one catalog graphic, opened on its Playout page. */
-async function catalogProduction(page: Page, variant: string, name: string): Promise<void> {
-  await page.goto('/app');
+async function catalogProduction(page: Page, variant: string, name: string, query = ''): Promise<void> {
+  await page.goto(`/app${query}`);
   await page.keyboard.press('Escape');
   const id = await page.evaluate(
     async ({ variant, name }) => {
@@ -58,8 +58,8 @@ async function blockRows(page: Page): Promise<{ rows: number; height: number }> 
 }
 
 /** Where each action button sits, by event. */
-async function slots(page: Page): Promise<Record<string, { x: number; y: number; width: number }>> {
-  return page.getByTestId('cue-actions').evaluate((el) =>
+async function slots(page: Page, within = 'cue-actions'): Promise<Record<string, { x: number; y: number; width: number }>> {
+  return page.getByTestId(within).evaluate((el) =>
     Object.fromEntries(
       [...el.querySelectorAll<HTMLElement>('button[data-testid^="cue-action-"]')].map((b) => {
         const r = b.getBoundingClientRect();
@@ -254,6 +254,72 @@ test('the duel score: one compact row, and its point buttons name the players ON
   await page.getByTestId('verb-update').click();
   await expect(page.getByTestId('cue-action-undoB')).toHaveText('⚡ −1 BEA');
   await expect(pointB).toHaveText('⚡ Goal right');
+});
+
+// ON TRIAL (#4685): the same controls as one compact card, drawn only in a tab opened with `?livecard`.
+test('the live card on trial: a row per player with name, figure and buttons, and nothing moves on air', async ({ page }) => {
+  test.setTimeout(60_000);
+  await catalogProduction(page, 'sb26', 'Duel', '?livecard');
+  const card = page.getByTestId('live-block');
+  const players = card.getByTestId('live-card-team');
+  const state = card.getByTestId('machine-state-chip');
+  const pointA = card.getByTestId('cue-action-pointA');
+  const height = async () => Math.round((await card.boundingBox())!.height);
+  const read = async () => ({ height: await height(), slots: await slots(page, 'live-block') });
+
+  // Off air: what a Take would send, and every press greyed with its reason. The address said
+  // `?livecard` once, and the tab remembers it.
+  expect(new URL(page.url()).search).toBe('');
+  await expect(state).toHaveText('Off air');
+  await expect(players).toHaveCount(2);
+  await expect(players.nth(0)).toHaveAccessibleName('ALEX');
+  await expect(card.getByTestId('live-value-f1')).toHaveText('0');
+  await expect(pointA).toBeDisabled();
+  await expect(card.getByTestId('live-number-f1-up')).toHaveAttribute('title', /not on air/);
+  const off = await read();
+  expect(off.height, 'one card, shorter than a row of the block it replaces and its figures').toBeLessThan(90);
+
+  await page.getByTestId('verb-take').click();
+  // Unpublished, nothing here is on air, and the card says so as the rundown does.
+  await expect(state).toContainText('Up, not live');
+  await expect(pointA).toBeEnabled();
+  expect(await read()).toEqual(off);
+
+  // The button says its word only; the player's name is beside it, and in what a reader hears.
+  await expect(pointA).toHaveText('+1');
+  await expect(pointA).toHaveAccessibleName('+1 ALEX');
+  await pointA.click();
+  await expect(card.getByTestId('live-value-f1')).toHaveText('1');
+  await card.getByTestId('live-number-f3-up').click();
+  await expect(card.getByTestId('live-value-f3')).toHaveText('1');
+
+  // An unsent name is not on the card; sent, however long, it moves nothing.
+  const name1 = page.getByTestId('cue-field-f0');
+  await name1.fill('ALEXANDRA THE GREAT OF THE NORTHERN HALL');
+  await expect(page.getByTestId('cue-unsent')).toBeVisible();
+  await expect(players.nth(0)).toHaveAccessibleName('ALEX');
+  await page.getByTestId('verb-update').click();
+  await expect(players.nth(0)).toHaveAccessibleName('ALEXANDRA THE GREAT OF THE NORTHERN HALL');
+  expect(await read()).toEqual(off);
+  await name1.fill('SAM');
+  await page.getByTestId('verb-update').click();
+  await expect(players.nth(0)).toHaveAccessibleName('Player 1: SAM');
+  await expect(players.nth(1)).toHaveAccessibleName('Player 2: SAM');
+
+  // Pinned, the card has its own Out, and a double press on it leaves the graphic off.
+  await card.getByTestId('live-pin').click();
+  await card.getByTestId('live-block-out').dblclick();
+  await expect(state).toHaveText('Off air');
+  await expect(pointA).toBeDisabled();
+  await page.waitForTimeout(600);
+  await expect(state).toHaveText('Off air');
+
+  // Editing the buttons is today's block, and the card comes back with the new word.
+  await card.getByTestId('cue-actions-arrange').click();
+  await page.getByTestId('arrange-name-final').fill('End the match');
+  await page.getByTestId('arrange-name-final').press('Enter');
+  await page.getByTestId('cue-actions-arrange').click();
+  await expect(card.getByTestId('cue-action-final')).toHaveText('End the match');
 });
 
 // U and N are keys of their own (components/playoutKeys.ts), and until phase 12 of the
