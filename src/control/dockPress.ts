@@ -14,7 +14,7 @@
 //   refused      with the reason, for a while, the cue's own action offered again;
 //   not confirmed when no answer came. No new action is offered then. The page reconciles by the
 //                command's id: the air marker moves for this press only when the log is heard
-//                carrying its id (./markerSender.ts `heardLate`), so a cue whose air comes to match
+//                carrying its id (./markerSender.ts `heardOwn`), so a cue whose air comes to match
 //                the press is confirmed. Stop sending stays where the page has it.
 //
 // The session's `air` part stays the one owner of live state; this holds only what each press came

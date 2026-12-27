@@ -831,12 +831,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     // A Take that got no answer and is heard now committed after all: its live candidate is the
     // one on air, so the layer follows it again (#1714).
-    for (const m of markers.heardLate(items)) {
+    for (const m of markers.heardOwn(items)) {
       lateTakes.get(m.oid)?.();
       lateTakes.delete(m.oid);
     }
     commit();
-    // This sender's own markers are its answers' to write (markerSender.ts `withoutOwn`).
+    // This sender's own markers are the sender's to write (markerSender.ts `heardOwn`).
     const rest = markers.withoutOwn(items, applied, (graphic, cue) => {
       // A row heard, not a move with no row: the figures of its Take are what take entries past.
       rule.heardCue(graphic, cue);
