@@ -64,6 +64,8 @@ export async function start(options = {}) {
   // Two windows on one project would undo each other's work.
   if (!app.requestSingleInstanceLock()) return app.quit();
   protocol.registerSchemesAsPrivileged([{ scheme: 'noacg-creator', privileges: { standard: true, secure: true } }]);
+  // Electron fetches a dictionary from Google for each session as soon as it is there.
+  app.on('session-created', (one) => one.setSpellCheckerLanguages([]));
   await app.whenReady();
   inStartMenu();
   // A developer starts it in a terminal, which has them already.
@@ -82,6 +84,7 @@ export async function start(options = {}) {
     ...(!(app.isPackaged && process.platform === 'win32') && { icon: path.join(HERE, 'ui', 'icon.png') }),
     webPreferences: { session: own, preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
+  window.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   const { webContents } = window;
   window.removeMenu();
   if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenu(webContents)));
