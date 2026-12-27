@@ -1104,7 +1104,7 @@ against it for now, because it would cost more in broken presets than it saves i
 - **A hidden output page draws nothing, but its time passes** (#4619). An OBS source whose scene
   is not shown says `hidden` and gets no frames, while commands still arrive. The live-control
   script moves each graphic's GSAP clock on by the time that passed
-  (`src/preview/hiddenTime.ts`), so at the return what went off is over and a Take from just now
+  (`src/assets/hiddenTime.ts`), so at the return what went off is over and a Take from just now
   is part way. A page away for over a minute runs its timers once a minute, in OBS too, so its
   connection may drop. It reads the log at the return, and a command sent before then runs at the
   time it was sent (`src/output/lateness.ts`, `lateRows` in `src/output/stage.ts`); what was under

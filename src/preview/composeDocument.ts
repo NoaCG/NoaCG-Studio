@@ -35,7 +35,7 @@ import {
   CANVAS_MARK,
 } from './canvasControlProtocol';
 import { COUNT_RECOVERY_JS } from '../model/countRecovery';
-import { HIDDEN_TIME_JS } from './hiddenTime';
+import { HIDDEN_TIME_JS } from '../assets/hiddenTime';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
 
@@ -445,7 +445,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     document.fonts.ready.then(on, on);
     setTimeout(on, 400);
   }
-  /* The page is hidden, or back (#4619, preview/hiddenTime.ts). Its own event, heard before its first
+  /* The page is hidden, or back (#4619, assets/hiddenTime.ts). Its own event, heard before its first
      new frame: what still waits runs now, each command at the time it came, and the animations come
      level with now. */
   document.addEventListener('visibilitychange', function () {

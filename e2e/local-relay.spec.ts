@@ -1,4 +1,4 @@
-// covers: src/export/**, src/control/**
+// covers: src/export/**, src/control/**, src/assets/hiddenTime.ts
 // covers: src/components/{ExportSurface.tsx,PlayoutCompatibility.tsx}
 // covers: src/components/{ExportWindow,ExportSurface}.tsx
 // focus

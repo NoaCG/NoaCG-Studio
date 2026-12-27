@@ -1,5 +1,5 @@
 // The HIDDEN PAGE block of an exported graphic (#4619): the same clock the output page's graphics
-// carry (preview/hiddenTime.ts, one source). A browser source whose scene is not shown gets no
+// carry (assets/hiddenTime.ts, one source). A browser source whose scene is not shown gets no
 // animation frames, so what is played or taken off meanwhile would play its entrance or exit on air
 // when the scene comes back. With it, the graphic stands at the present at the first new frame.
 //
@@ -7,7 +7,7 @@
 // stop(), next() and noacgSnap() later (the relay, NoaCG Bridge, the panel, SPX, the autoplay) goes
 // through it. noacgDispatch() is followed by the clock itself, while the page is hidden.
 
-import { HIDDEN_TIME_JS } from '../preview/hiddenTime.ts';
+import { HIDDEN_TIME_JS } from '../assets/hiddenTime.ts';
 
 const OPEN = '/* == HIDDEN PAGE (NoaCG) — edit or delete this whole block == */';
 const CLOSE = '/* == END HIDDEN PAGE == */';
