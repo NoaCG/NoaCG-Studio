@@ -654,6 +654,10 @@ test.describe('runtime bench detection fixtures', () => {
     const pushed = "gsap.timeline().to('#a', { marginTop: 200, duration: 0.2 }).to('#a', { marginTop: 0, duration: 0.2 }, 4.2);";
     const margin = await judged(page, { body: alpha + line('b', 'left:380px;top:300px', 'Second line of text'), next: pushed, fields: name });
     expect(rules(margin.errors), 'by its margin').toEqual(['bench-stress']);
+    // The same inside a box, which grows with the margin while the letters stay as they are.
+    const boxed = alpha.replace('position:absolute;', '').replace('left:200px;top:100px', '');
+    const inside = await judged(page, { body: `<div style="position:absolute;left:200px;top:100px;display:flow-root">${boxed}</div>` + line('b', 'left:380px;top:300px', 'Second line of text'), next: pushed, fields: name });
+    expect(rules(inside.errors), 'by its margin, in a box').toEqual(['bench-stress']);
     // The visitor is on its way home while another line is still too near the edge of the picture:
     // what is said of that line says nothing about the visitor.
     const homeward = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 3, ease: 'none' }, 3);";

@@ -1839,21 +1839,26 @@ export async function benchTemplateRuntime(
     };
     /** The same for what covers a text, which can also fade. */
     const uncoveredBy = (el: Element) => `${movedBy(el)} ${effectiveOpacity(el, win)}`;
-    /** How large the letters of a text are drawn, and in how many lines: what fitting it changes.
-     *  Moving it, by a margin for example, does not. */
-    const sizeOf = (el: Element) => `${win.getComputedStyle(el).fontSize} ${placeOf(el, win).boxes.map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`)}`;
-    /** For each fault found on the way, whether a text was fitted since each frame that showed the
-     *  fault: the same words, one of them in another size, moved by nothing, under the same covers. */
-    const fittedSince = new Map<string, Array<() => boolean>>();
+    /** How large the letters of a text are, and in how many lines: what fitting it changes. Moving
+     *  it, by a margin for example, or opening a box around it does not. */
+    const lettersOf = (el: Element) => {
+      const range = doc.createRange();
+      range.selectNodeContents(el);
+      return `${win.getComputedStyle(el).fontSize} ${[...range.getClientRects()].map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`)}`;
+    };
+    /** For each fault found on the way, whether a text it names was fitted since each frame that
+     *  showed it: the same words, in letters of another size, moved by nothing, under the same covers. */
+    const fittedSince = new Map<string, Array<(message: string) => boolean>>();
     const fitting = (frame: Element[]) => {
       const covers = new Set<Element>();
       measureOcclusion(win, frame, exempt, covers);
       const words = wordsOnScreen(collectLeaves(win));
       const places = frame.map((el) => [el, movedBy(el)] as const);
-      const sizes = frame.map((el) => [el, sizeOf(el)] as const);
+      const sizes = frame.map((el) => [el, lettersOf(el)] as const);
       const over = [...covers].map((el) => [el, uncoveredBy(el)] as const);
-      return () => wordsOnScreen(collectLeaves(win)) === words
-        && sizes.some(([el, size]) => sizeOf(el) !== size) && places.every(([el, by]) => movedBy(el) === by) && over.every(([el, by]) => uncoveredBy(el) === by);
+      return (message: string) => wordsOnScreen(collectLeaves(win)) === words
+        && sizes.some(([el, size]) => message.includes(labelFor(el)) && lettersOf(el) !== size)
+        && places.every(([el, by]) => movedBy(el) === by) && over.every(([el, by]) => uncoveredBy(el) === by);
     };
     let stressedOnTheWay: FrameIssues[] = [];
     for (let i = 0; i < presses; i++) {
@@ -1873,7 +1878,7 @@ export async function benchTemplateRuntime(
     // A fault that is gone because the graphic fitted that text on the way.
     // A banner that slid in and out again has the same words too, but something moved them, or what
     // covered them.
-    stressedOnTheWay = stressedOnTheWay.filter((f) => !messages([f]).every((m) => fittedSince.get(subject(m))?.every((fitted) => fitted())));
+    stressedOnTheWay = stressedOnTheWay.filter((f) => !messages([f]).every((m) => fittedSince.get(subject(m))?.every((fitted) => fitted(m))));
     recordRest(stressed.found, stressedOnTheWay, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the
