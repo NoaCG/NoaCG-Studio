@@ -39,7 +39,8 @@ import {
 } from './controlModel';
 import type { RemoteControlConfig } from './realtimeControl';
 import { pickOptions, type PickGroup } from './liveControls';
-import { clockFieldsOf, clockSpecFromHtml, declaredClocksFromHtml, speakingClocksFromHtml, type ClockSpec } from './matchClockWire';
+import { clockSpecFromHtml, countdownTargetField, declaredClocksFromHtml, type ClockSpec } from './matchClockWire';
+import { clockSettingFields } from './airState';
 import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { machineToFollow, type FollowedMachine } from './machineFollow';
@@ -94,6 +95,11 @@ export interface EmittedGraphic {
   clock: ClockSpec | null;
   /** Every other clock the graphic declares (#769). Absent for nearly all: most have none. */
   moreClocks?: ClockSpec[];
+  /** The fields that set a clock (`airState.ts` clockSettingFields): an emptied box of one takes its old
+   *  value back. Absent for a graphic with none. */
+  setsClock?: string[];
+  /** A countdown's start time: may be empty, but no more sent half typed than the fields above. */
+  startTime?: string;
   /** How the PRODUCTION presents the events above, resolved at generation time.
    *
    *  ARRANGE is authored state that cannot change while the package is offline, so it is
@@ -217,12 +223,13 @@ export function emitGraphic(
   const clock = clockSpecFromHtml(template.html ?? '', template.js);
   // Which presses it refuses (#4570): only a clock turns a refused one into a wrong time on air.
   const machine = clock || moreClocks.length > 0 ? machineForPage(machineToFollow(template.js)) : null;
-  const clocks = clockFieldsOf(clock, speakingClocksFromHtml(template.html ?? ''), moreClocks);
+  const setsClock = clockSettingFields(template.html ?? '', template.js);
+  const startTime = countdownTargetField(template.js);
   return {
     name: template.name,
     channel: controlChannelName(template.name),
     controls,
-    ...(table ? { table: { ...table, cleared: clearedCells(controls, tableCells(table), events, clocks) } } : {}),
+    ...(table ? { table: { ...table, cleared: clearedCells(controls, tableCells(table), events, setsClock) } } : {}),
     events,
     legal: eventLegality(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
@@ -235,6 +242,8 @@ export function emitGraphic(
     // uses, run once here so the page ships with the answer instead of a DOM parse.
     clock,
     ...(moreClocks.length > 0 ? { moreClocks } : {}),
+    ...(setsClock.length > 0 ? { setsClock } : {}),
+    ...(startTime ? { startTime } : {}),
     ...(machine ? { machine } : {}),
     images,
     entries: (opts?.entries ?? []).map((e) => ({ id: e.id, label: e.label, values: e.values })),
@@ -582,6 +591,35 @@ GRAPHICS.forEach(function (g) {
     persistLog();
   }
   function rowLeft(field) { if (waiting[field] && sendsAsTyped()) press(sendTyped); }
+  // SO DOES A BOX THAT SETS A CLOCK (#4579), when it is left or on Enter: a length of 10 typed over with 15
+  // would be 1 on its way and end the count on air. What is typed in another box meanwhile goes without
+  // it (withheld). Emptied, it is no value: the state keeps what the box held before this edit
+  // (beforeEdit), or, where that was sent, what was sent last, and the box shows it again when left.
+  var SETS_CLOCK = g.setsClock || [];
+  var withheld = {};
+  var beforeEdit = {};
+  function clockBox(key, input, shown) {
+    var empties = SETS_CLOCK.indexOf(key) !== -1;
+    if (!empties && key !== g.startTime) return false;
+    input.oninput = function () {
+      if (beforeEdit[key] === undefined) beforeEdit[key] = state[key] === lastSent[key] ? null : state[key];
+      if (!empties || !noClockValue(input.value)) { onChange(key, input.value, true); return; }
+      state[key] = beforeEdit[key] === null ? lastSent[key] : beforeEdit[key];
+      if (beforeEdit[key] === null) { delete waiting[key]; delete typedAt[key]; }
+      paintStaged();
+    };
+    input.onchange = input.onblur = function () {
+      if (onlyWindowLeft(input)) return;
+      delete beforeEdit[key];
+      if (empties && noClockValue(input.value)) input.value = shown(state[key]);
+      if (!waiting[key] || !sendsAsTyped()) return;
+      delete waiting[key];
+      press(sendTyped);
+    };
+    // No change is reported for a value that was there when another window came in front.
+    input.onkeydown = function (e) { if (e.key === 'Enter') input.onchange(); };
+    return true;
+  }
   // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
   var lists = {};
   g.controls.forEach(function (c) { if (c.list) lists[c.key] = c; });
@@ -619,17 +657,21 @@ GRAPHICS.forEach(function (g) {
   }
   function baseOf(key) { return cleared[key] !== undefined || unsent[key] ? lastSent[key] : state[key]; }
   // What is sent as it is typed, unless a Clear all ahead of it has emptied a table by its turn.
-  function sendTyped() { if (!held) sendUpdate(); }
+  function sendTyped() {
+    if (held) return;
+    for (var k in waiting) if (SETS_CLOCK.indexOf(k) !== -1 || k === g.startTime) withheld[k] = true;
+    try { sendUpdate(); } finally { withheld = {}; }
+  }
   function sendUpdate() {
     // A COPY, not the live state object. log.sent keeps the message it was handed, so sending
     // the state object itself put a live reference into the transition history: a later edit rewrote
     // what the log said had already been sent, and persistLog wrote the rewrite to disk.
     var snapshot = {};
-    for (var k in state) snapshot[k] = state[k];
-    waiting = {};
+    for (var k in state) snapshot[k] = withheld[k] ? lastSent[k] : state[k];
+    waiting = Object.assign({}, withheld);
     keepWaiting();
     sendClocked({ t: 'update', data: snapshot });
-    for (var uk in state) lastSent[uk] = state[uk];
+    for (var uk in state) if (!withheld[uk]) { lastSent[uk] = state[uk]; delete beforeEdit[uk]; }
     unsent = {};
     held = false;
     paintStaged();
@@ -688,7 +730,7 @@ GRAPHICS.forEach(function (g) {
     lastSent[CLOCK.field] = read.sent;
     if (!staged) {
       state[CLOCK.field] = read.sent;
-      if (clockInput) clockInput.value = read.sent;
+      if (clockInput && !emptiedByHand(clockInput)) clockInput.value = read.sent;
     }
     paintStaged();
   }
@@ -726,7 +768,7 @@ GRAPHICS.forEach(function (g) {
     return true;
   }
   function addTurn(run, reads) {
-    turns.push({ run: run, reads: reads, at: Date.now(), typing: typing, boxes: Object.assign({}, state) });
+    turns.push({ run: run, reads: reads, at: Date.now(), typing: typing, boxes: Object.assign({}, state), waits: Object.assign({}, waiting) });
   }
   function pressEvent(e) {
     if (!relayOk || !refusals.follows(g.name)) { sendEvent(e, false); return; }
@@ -751,9 +793,17 @@ GRAPHICS.forEach(function (g) {
   function runTurn(turn, known) {
     // What was typed after the press stays typed, and staged.
     var typed = {};
+    var waits = Object.assign({}, waiting);
+    var edits = Object.assign({}, beforeEdit);
+    var aired = Object.assign({}, lastSent);
     var was = {};
     for (var k in state) {
-      if (typedAt[k] > turn.typing) { typed[k] = state[k]; state[k] = turn.boxes[k]; }
+      if (typedAt[k] > turn.typing) {
+        typed[k] = state[k];
+        state[k] = turn.boxes[k];
+        // A value left before this turn was made is sent with it, also while the next one is typed.
+        if (turn.waits[k]) waiting[k] = true; else delete waiting[k];
+      }
       was[k] = state[k];
     }
     inTurn = true;
@@ -767,10 +817,15 @@ GRAPHICS.forEach(function (g) {
       });
       for (var t in typed) {
         state[t] = typed[t];
+        // Still being typed: it goes when its box is left, and what it held before is as it was, or
+        // what this turn has sent.
+        if (waits[t]) waiting[t] = true; else delete waiting[t];
+        if (edits[t] !== undefined) beforeEdit[t] = lastSent[t] === aired[t] ? edits[t] : null;
         if (repaint[t]) repaint[t]();
         var box = clockBoxes[t] || (CLOCK && t === CLOCK.field ? clockInput : null);
-        if (box) box.value = clockPlain(typed[t]);
+        if (box && !emptiedByHand(box)) box.value = clockPlain(typed[t]);
       }
+      keepWaiting();
       paintStaged();
     }
   }
@@ -863,12 +918,14 @@ GRAPHICS.forEach(function (g) {
     for (var field in step.values) {
       // Held by the match clock's own end (#4535) under a time typed here and not sent: that stays staged.
       // An Update sends what is typed, so it leaves nothing staged.
-      if (msg.t !== 'update' && step.values[field] === step.stopped[field] && state[field] !== lastSent[field]) { lastSent[field] = step.values[field]; paintStaged(); continue; }
+      if ((msg.t === 'update' ? waiting[field] : step.values[field] === step.stopped[field]) && state[field] !== lastSent[field]) { lastSent[field] = step.values[field]; paintStaged(); continue; }
       state[field] = step.values[field];
       lastSent[field] = state[field];     // it just aired: not staged
+      delete beforeEdit[field];
+      delete waiting[field];
       // Never under the hands of an operator typing with Live on.
-      var clockBox = clockBoxes[field];
-      if (clockBox && !(msg.t === 'update' && clockBox === document.activeElement)) clockBox.value = clockPlain(state[field]);
+      var timeBox = clockBoxes[field];
+      if (timeBox && !emptiedByHand(timeBox) && !(msg.t === 'update' && timeBox === document.activeElement)) timeBox.value = clockPlain(state[field]);
       paintStaged();
     }
   }
@@ -888,7 +945,7 @@ GRAPHICS.forEach(function (g) {
       // No value is an empty box, as the graphic shows it: a 0 here would be one nobody set.
       var shown = function (value) { return value == null ? '' : value; };
       input.value = shown(v);
-      input.oninput = function () { onChange(c.key, input.value); };
+      if (!clockBox(c.key, input, shown)) input.oninput = function () { onChange(c.key, input.value); };
       // An ⚡ event that ADJUSTS this figure (a goal's +1) writes the state and asks the box to
       // repaint - the box is the operator's only view of the number the press just aired.
       repaint[c.key] = function () { input.value = shown(state[c.key]); };
@@ -904,6 +961,7 @@ GRAPHICS.forEach(function (g) {
         if (holds(function () { bump(dir); })) return;
         var s = c.step != null ? c.step : (parseFloat(stepBox.value) || 1);
         input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s, c.pressMin))));
+        delete waiting[c.key];
         onChange(c.key, input.value);
       }
       minus.onclick = function () { bump(-1); };
@@ -1003,7 +1061,7 @@ GRAPHICS.forEach(function (g) {
         clockBoxes[c.key] = t;
         t.value = clockPlain(v);
       }
-      t.oninput = function () { onChange(c.key, t.value); };
+      if (!clockBox(c.key, t, clockPlain)) t.oninput = function () { onChange(c.key, t.value); };
       // A set that clears a text box (a puzzle's New puzzle emptying the guess) repaints it
       // too; the clock box is repainted by its own verbs and keeps its plain-time reading.
       if (!isClock) repaint[c.key] = function () { t.value = state[c.key] || ''; };
@@ -1136,6 +1194,7 @@ GRAPHICS.forEach(function (g) {
         unsent[key] = state[key] !== value;
       } else state[key] = value;
       delete cleared[key];
+      delete beforeEdit[key];
       if (repaint[key]) repaint[key]();
     }
     var adjust = e.adjust || {};
@@ -1260,7 +1319,7 @@ GRAPHICS.forEach(function (g) {
       if (en || play) press(function () { if (en) applyEntry(en, play); if (play) sendClocked({ t: 'play' }); });
     }
     function applyEntry(en, send) {
-      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; } }
+      for (var ek in en.values) { if (state[ek] !== undefined) { state[ek] = en.values[ek]; delete cleared[ek]; delete unsent[ek]; delete waiting[ek]; delete beforeEdit[ek]; } }
       keepWaiting();
       rebuildFields();
       if (send || sendsAsTyped()) sendUpdate(); else paintStaged();
