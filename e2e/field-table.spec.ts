@@ -366,6 +366,7 @@ test('the cue editor: an emptied number stays empty, and airs empty with Update'
 
   // Operate has the same draft and the same answer: nothing airs before Update, and nothing comes back.
   await score.fill('48');
+  await expect(score, 'the typed number is in the cue before the page moves on (#4609)').toHaveValue('48');
   await addCatalogGraphic(page, show, 'House Countdown');
   await addCatalogGraphic(page, show, 'World Clock');
   await page.evaluate((id) => (window.location.hash = `#/operate/${id}`), show);
