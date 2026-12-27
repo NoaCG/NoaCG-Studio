@@ -540,6 +540,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     if (last && unmoved(last.stamp, file)) return last.read;
     const known = seen !== null && unmoved(seen, file);
     let grows = true;
+    let settling = misses;
     try {
       for (let looks = 1; looks <= SETTLE_LOOKS; looks += 1) {
         let settled = known && looks === 1;
@@ -556,7 +557,6 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
         // the time goes on updating. One that only grows is more likely half written, so it gets
         // every look first; an empty one is never taken, because that is how many writes begin.
         if (!settled && (looks === 1 || file.size === 0 || (grows && looks < SETTLE_LOOKS))) continue;
-        const missed = misses;
         let bytes: ArrayBuffer;
         try {
           bytes = await untilAborted(file.arrayBuffer(), signal);
@@ -571,7 +571,14 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
         if (!known || looks > 1) {
           const after = await look(handle, signal);
           if (!('file' in after)) return after;
-          if (misses !== missed || !unmoved(file, after.file)) {
+          // Missed since it began to settle, it may be another file, which has to settle too.
+          if (misses !== settling) {
+            settling = misses;
+            file = after.file;
+            grows = true;
+            continue;
+          }
+          if (!unmoved(file, after.file)) {
             wasEmpty = false;
             file = after.file;
             continue;

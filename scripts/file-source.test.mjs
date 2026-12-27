@@ -472,6 +472,46 @@ test('a gap at any point of a read ends what was known of the file, though its s
     };
     assert.deepEqual((await reads.read(signal())).rows, [['1-0']]);
   }
+  // Away between the two looks: the new file has not settled yet.
+  const swapped = fakeHandle('ticker.csv', '0-0\n');
+  let settling = 0;
+  const swap = fileRead({ handle: async () => swapped, format: 'csv', wait: async () => void (settling += 1) });
+  failNext(swapped, [null, 'NotFoundError']);
+  assert.equal((await swap.read(signal())).ok, true);
+  assert.equal(settling, 3, 'one before the look that missed, one before it is found, one to settle');
+  // Then written a row at a time: it is not taken half way, however small it starts beside the old one.
+  for (const fails of [[null, 'NotFoundError'], [null, null, 'NotFoundError']]) {
+    const slow = fakeHandle('ticker.csv', 'an old file that was longer\n');
+    const rows = ['A\n', 'B\n', 'C\n', 'D\n', 'E\n'];
+    let gone = false;
+    const written = fileRead({ handle: async () => slow, format: 'csv', wait: async () => {
+      if (gone && rows.length > 0) slow.save((slow.body.startsWith('an old') ? '' : slow.body) + rows.shift());
+    } });
+    const real = slow.getFile;
+    slow.getFile = async () => {
+      const name = fails.shift();
+      if (!name) return real();
+      gone = true;
+      throw Object.assign(new Error('away'), { name });
+    };
+    assert.deepEqual((await written.read(signal())).rows, [['A'], ['B'], ['C'], ['D'], ['E']]);
+  }
+  // Known from the read before, its bytes refused once, then away: what comes back is not known.
+  const busy = fakeHandle('ticker.csv', 'One\n');
+  let looks = 0;
+  const known = fileRead({ handle: async () => busy, format: 'csv', wait: async () => void (looks += 1) });
+  const open = busy.getFile;
+  let refuse = 99;
+  busy.getFile = async () => {
+    const file = await open();
+    return refuse-- > 0 ? { ...file, arrayBuffer: async () => Promise.reject(new Error('changed')) } : file;
+  };
+  assert.equal((await known.read(signal())).ok, false);
+  refuse = 1;
+  failNext(busy, [null, null, 'NotFoundError']);
+  looks = 0;
+  assert.equal((await known.read(signal())).ok, true);
+  assert.equal(looks, 3);
   // Gone while it settles, and back as it was: it settles again before it is used.
   const handle = fakeHandle('ticker.csv', 'One\n');
   let waits = 0;
