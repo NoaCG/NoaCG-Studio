@@ -46,7 +46,7 @@ async function drawBefore() {
     cueList(cues, !known && cues.length > 1, drawBefore),
     cannotBeShown(),
     !known && line('A name that is not there yet makes a new production.', { class: 'dim' }),
-    line('This sends your graphics and the rundown, with its texts, values, notes and links to sheets, to NoaCG Studio.', { class: 'dim' }),
+    line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio.', { class: 'dim' }),
     make('div', { class: 'row' }, action('Add to Studio', () => look(null, known ? null : cues))),
   );
 }
@@ -154,6 +154,7 @@ async function opened() {
   say(line('One moment…', { class: 'now' }));
   const [account, last] = await Promise.all([act('account'), act('production', upright)]);
   if (mine !== asked) return;
+  if (account?.problem) return say(line(account.problem, { class: 'bad' }), action('Try again', opened, false));
   if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them to a production.'), make('div', { class: 'row' }, action('Sign in', signIn)));
   by('studioname').hidden = false;
   if (!by('production').value) by('production').value = last ?? `${view.project.name}${upright && view.graphics.some((one) => !shaped(one)) ? ' upright' : ''}`;

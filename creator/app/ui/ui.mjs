@@ -150,9 +150,18 @@ const ENDS = {
 const NOT_RUN = {
   studio: 'noacg.studio could not be reached',
   browser: 'Google Chrome or Microsoft Edge was not found. Install one of them',
+  old: 'noacg.studio needs a newer version of Creator',
   slow: 'the check took too long',
 };
 const notRun = (how) => `Not checked yet, because ${NOT_RUN[how] ?? NOT_RUN.studio}`;
+
+/** That the check had to do with the copy of the page, or ''. Of several copies it names the oldest. */
+function withCopy(dates) {
+  const [made] = dates.filter(Boolean).sort();
+  if (!made) return '';
+  const day = new Date(made);
+  return `Checked without noacg.studio, with the page of ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(day.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })}`;
+}
 
 const LOOKED = [
   ['after', 'Looked at the result', false],
@@ -207,6 +216,8 @@ function done(entry, open, last) {
   }
   for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), check.output && more(check.output));
   if (away && !told) lines.push(did(WARN, notRun(away.away)));
+  const copy = withCopy(checks.filter((check) => how(check) !== 'away').map((check) => (check.away ? view.kept[check.graphic] : check.kept)));
+  if (copy) lines.push(did(NOTE, copy));
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
   if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
@@ -299,6 +310,9 @@ const DRAW = {
 const GO_ON = 'Go on in the window that opened';
 const WORKING = { starting: 'Starting', working: 'Working', checking: 'Checking the graphics' };
 
+/** The graphics on the picture. */
+const pictured = () => (together ? layers().map((one) => one.name) : [shown]);
+
 /** How it stands with the last message, for the picture: a first version must not look like the result. */
 function standing() {
   const { state, entries, graphics } = view;
@@ -309,7 +323,7 @@ function standing() {
   if (last?.type === 'done' && asksOnly(last)) return ['ask', `${name} waits for your answer in the chat`];
   if (!graphics.length) return [];
   // A finished message is done only when the files as they are now passed the check.
-  const those = (together ? layers().map((one) => one.name) : [shown]).map((one) => view.checks[one]);
+  const those = pictured().map((one) => view.checks[one]);
   const waits = those.find((how) => NOT_RUN[how]);
   const checked = those.includes('fault') ? ['bad', 'Needs attention: the check found a problem']
     : waits ? ['ask', notRun(waits)]
@@ -347,9 +361,10 @@ function drawState() {
   by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
   by('starts').hidden = view.state !== 'idle';
   by('examples').hidden = view.state !== 'idle' || !view.agent;
-  if (!fresh('state', how, text)) return;
+  const copy = view.state === 'idle' && text ? withCopy(pictured().map((one) => view.kept[one])) : '';
+  if (!fresh('state', how, text, copy)) return;
   by('state').className = how ?? '';
-  by('state').replaceChildren(...({ good: [icon(CHECK)], bad: [icon(WARN)], ask: [icon(NOTE)] }[how] ?? []), text ?? '');
+  by('state').replaceChildren(...({ good: [icon(CHECK)], bad: [icon(WARN)], ask: [icon(NOTE)] }[how] ?? []), text ?? '', ...(copy ? [make('small', {}, copy)] : []));
 }
 
 // A lost connection tells nothing, so this looks by itself.
@@ -373,7 +388,7 @@ function drawTalk() {
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.checks?.some(({ away }) => away) && view.checks, ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.checks?.some(({ away }) => away) && [view.checks, view.kept], ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
@@ -1001,6 +1016,7 @@ for (const what of ['messages', 'sounds']) by(what).addEventListener('change', a
 });
 by('toprivacy').addEventListener('click', () => by('privacy').showModal());
 for (const what of ['getnewer', 'report']) by(what).addEventListener('click', () => act(what));
+by('privacy').addEventListener('click', (event) => { const to = event.target.closest('a'); if (to) { event.preventDefault(); void act('link', to.getAttribute('href')); } });
 by('datafolder').addEventListener('click', () => act('datafolder'));
 by('newproject').addEventListener('click', () => askName(true));
 by('notnew').addEventListener('click', () => { askName(false); by('newproject').focus(); });

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // The packaged window, as a person starts it: it opens, looks for the agents and makes a project. With Claude
 // Code on this computer, its missing part is fetched by the button that a person presses.
+// With WITHOUT_SITE, on a computer that cannot reach noacg.studio, it checks with the page that came along.
 //   node test/window-package.mjs <program> [folder for pictures]
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { _electron } from 'playwright-core';
+import { withoutSite } from './without-site.mjs';
 
 const [executablePath, pictures] = process.argv.slice(2);
 const app = await _electron.launch({ executablePath, args: process.getuid?.() === 0 ? ['--no-sandbox'] : [] });
@@ -49,6 +51,7 @@ try {
   await window.fill('#name', `Trial ${Date.now()}`);
   await window.click('#new button');
   await window.waitForSelector('#empty');
+  if (process.env.WITHOUT_SITE) console.log(await withoutSite(window));
   // The keys for voice typing reach Windows, so what they need came with the package.
   if (process.platform === 'win32') await window.evaluate(() => window.creator.do('dictate'));
   // Without this entry Windows shows none of its messages.

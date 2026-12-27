@@ -115,7 +115,7 @@ export interface NoValueCell extends Cell {
 /** Column A is 0, AA is 26. */
 const columnLetters = (col: number): string => (col < 26 ? '' : columnLetters(Math.floor(col / 26) - 1)) + String.fromCharCode(65 + (col % 26));
 
-const cellName = (c: Cell): string => `${columnLetters(c.col)}${c.row + 1}`;
+export const cellName = (c: Cell): string => `${columnLetters(c.col)}${c.row + 1}`;
 
 /** Cells as the spreadsheet names them, with why each has no value: "B4 (#DIV/0!), B7:B9 (#N/A) and
  *  2 more". Three at most, as the text travels with the source's status. */

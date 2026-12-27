@@ -9,6 +9,7 @@ import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs'
 import { noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { askForNewer, whereTo } from '../src/newer.mjs';
+import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
 import { findPath } from '../src/shell-path.mjs';
 import { Stage } from '../src/stage.mjs';
@@ -47,6 +48,7 @@ async function page(request) {
 /** Windows shows messages only for a program that it knows from the Start menu. It also remembers the picture in the
  *  taskbar by this name: "studio.noacg.creator" belongs to the first test builds, which still had Electron's. */
 const ID = 'NoaCG.Creator';
+const CONTACT = 'mailto:contact.noacg@gmail.com';
 function inStartMenu() {
   if (process.platform !== 'win32' || !app.isPackaged) return;
   const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'NoaCG Creator.lnk');
@@ -98,6 +100,11 @@ export async function start(options = {}) {
 
   const data = app.getPath('userData');
   keepPartsIn(path.join(data, 'parts'));
+  const fetch = (...request) => net.fetch(...request);
+  keepPagesIn(path.join(data, 'page'), fetch);
+  // The installer brings the first one, which is in its place before any check begins.
+  await readyPages(path.join(HERE, '..', 'page')).catch(() => {});
+  void freshPage({ ask: true });
   // Not where the copies for Studio lie: that folder is emptied at every start.
   keepSignInIn(path.join(data, 'sign-in'));
   let planned = null;
@@ -214,12 +221,12 @@ export async function start(options = {}) {
     keepversion: (graphic) => bench.keepVersion(String(graphic)),
     datafolder: () => shell.openPath(data),
     // Its name goes along, so that the chosen one is also the one that is used.
-    getpart: async (id) => { await getPart({ fetch: (...request) => net.fetch(...request) }); await bench.findAgents(); await bench.pickAgent(String(id)); },
-    getnewer: async () => shell.openExternal(await whereTo('get', (...request) => net.fetch(...request))),
-    report: async () => shell.openExternal(await whereTo('report', (...request) => net.fetch(...request))),
+    getpart: async (id) => { await getPart({ fetch }); await bench.findAgents(); await bench.pickAgent(String(id)); },
+    getnewer: async () => shell.openExternal(await whereTo('get', fetch)),
+    report: async () => shell.openExternal(await whereTo('report', fetch)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
-    /** A link in an answer, in the person's own browser. */
-    link: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(new URL(url).href) : undefined),
+    /** A link in an answer or in the page, in the person's own browser. */
+    link: (url) => (/^https?:\/\//i.test(url) || url === CONTACT ? shell.openExternal(new URL(url).href) : undefined),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
     send: async (text, points = [], versions = false) => {
       await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true);

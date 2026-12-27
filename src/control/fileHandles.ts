@@ -27,6 +27,22 @@ export interface LinkedFile {
   config: FileChoice;
 }
 
+// ── What is kept of the show's cues in a spreadsheet (./cueBookMemory.ts) ──
+
+/** One record beside the handles, under a key no source has. */
+export const keepNote = (key: string, note: unknown): Promise<boolean> => run('readwrite', (s) => s.put(note, key)).then(() => true, () => false);
+/** Undefined when there is none, and when the browser cannot say. */
+export const readNote = (key: string): Promise<unknown> => run('readonly', (s) => s.get(key)).catch(() => undefined);
+
+/** Forget every record whose key begins so. */
+export async function dropNotes(prefix: string): Promise<void> {
+  for (const key of await run('readonly', (s) => s.getAllKeys()).catch(() => [])) {
+    if (typeof key !== 'string' || !key.startsWith(prefix)) continue;
+    memory.delete(key);
+    await run('readwrite', (s) => s.delete(key)).catch(() => undefined);
+  }
+}
+
 /** Under the production too, because the Bridge keeps a choice for each. An id has no colon. */
 const bridgePrefix = (production: string) => `bridge:${production}:`;
 /** A JSON file's, which an earlier page would read as a CSV: it does not look here. */
@@ -242,15 +258,15 @@ const MAYBE_EMPTY = 'If you picked a file that was there already, it may now be 
  * Save a new workbook where the operator chooses, by a name after `production`. The browser empties a file
  * that is picked again before the page sees which one it is, so a file that is linked here, or that has the
  * name of one that feeds a production (`taken`, in lower case), is never written over: it gets back what it
- * held, where that is known.
+ * held, where that is known. A name in `avoid` (lower case) is only not offered.
  */
-export async function saveNewWorkbook(bytes: Uint8Array, production: string, taken: ReadonlySet<string>): Promise<{ handle: FileHandleLike } | { error: string }> {
+export async function saveNewWorkbook(bytes: Uint8Array, production: string, taken: ReadonlySet<string>, avoid: readonly string[] = []): Promise<{ handle: FileHandleLike } | { error: string }> {
   const picker = (window as unknown as { showSaveFilePicker: (o: unknown) => Promise<NewFileHandle> }).showSaveFilePicker;
   const copies: LinkedCopy[] = [];
   await Promise.race([linkedCopies(copies), new Promise<void>((resolve) => setTimeout(resolve, COPIES_MS))]);
   // A read that ends later may find the file already emptied, so only what is here now is given back.
   const held = new Map(copies.flatMap((c) => (c.bytes?.byteLength ? [[c.handle, c.bytes] as const] : [])));
-  const suggestedName = freeFileName(production, new Set([...taken, ...copies.map((c) => c.handle.name.toLowerCase())]));
+  const suggestedName = freeFileName(production, new Set([...taken, ...avoid, ...copies.map((c) => c.handle.name.toLowerCase())]));
   let handle: NewFileHandle;
   try {
     handle = await picker({ suggestedName, excludeAcceptAllOption: true, types: [{ description: 'Excel workbook', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });

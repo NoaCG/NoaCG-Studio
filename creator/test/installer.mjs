@@ -28,7 +28,12 @@ const about = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Item '
 assert.equal(about, `NoaCG Creator|NoaCG|${version}`);
 
 step('Open it, and make a project');
-execFileSync(process.execPath, [fileURLToPath(new URL('window-package.mjs', import.meta.url)), program, ...(pictures ? [pictures] : [])], { stdio: 'inherit', timeout: 180_000 });
+// On a computer of GitHub's, noacg.studio cannot be reached meanwhile: it checks with the page that came along.
+const hosts = process.env.CI && path.join(process.env.SystemRoot, 'System32', 'drivers', 'etc', 'hosts');
+const before = hosts && fs.readFileSync(hosts);
+if (hosts) fs.appendFileSync(hosts, '\r\n127.0.0.1 noacg.studio\r\n');
+execFileSync(process.execPath, [fileURLToPath(new URL('window-package.mjs', import.meta.url)), program, ...(pictures ? [pictures] : [])], { stdio: 'inherit', timeout: 300_000, env: { ...process.env, ...(hosts && { WITHOUT_SITE: '1' }) } });
+if (hosts) fs.writeFileSync(hosts, before);
 if (pictures) execFileSync(process.execPath, [fileURLToPath(new URL('on-screen.mjs', import.meta.url)), program, pictures], { stdio: 'inherit', timeout: 180_000 });
 if (process.env.GET_PART) {
   step('Its own copy of everything works with the real Claude Code and Codex, and a pretend model');

@@ -25,6 +25,7 @@ export function studioAnswers(root) {
   const is = { [THERE]: { id: 'p1', name: THERE, isNew: false }, [LIVE]: { id: 'p2', name: LIVE, isNew: false, published: true } };
   return new Studio({
     scratch: path.join(root, 'data', 'studio'),
+    reach: async () => true,
     answer: async ([command, ...args], { onLine } = {}) => {
       if (command === 'whoami') return { ok: true, loggedIn: signedIn };
       if (command === 'login') { onLine('https://noacg.studio/app?agent=1'); signedIn = true; return { ok: true }; }
