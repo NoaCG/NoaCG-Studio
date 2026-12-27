@@ -103,6 +103,7 @@ export class Workbench {
     const models = this.#models[this.#agent];
     // Another project can still work as it was begun.
     const auto = open && talk.state !== 'idle' ? talk.auto : this.#autoOf(open);
+    const begun = open?.begun;
     const show = open && await this.#showOf(open, idle);
     return {
       notice: open ? open.notice : this.#notice,
@@ -134,8 +135,8 @@ export class Workbench {
       quiet: talk?.quiet ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
-      // The graphics of a project that is being opened come one after the other.
-      opening: Boolean(this.#open && !this.#open.begun),
+      // The graphics of a project that is being opened come one after the other, and one that is being left has none.
+      opening: Boolean(open && (!begun || open.leaving)),
       graphics: show?.graphics ?? [],
       show: show?.about ?? null,
       checks: idle ? await this.#checksOf(open).catch(() => ({})) : {},
@@ -151,11 +152,11 @@ export class Workbench {
   }
 
   /** The graphics that are shown, in the order of the show, and how far the show is. */
-  async #showOf({ project, talk, begun }, idle) {
+  async #showOf({ project, talk, stage, begun }, idle) {
     const rundown = await readRundown(project.folder).catch(() => null);
     // While an agent works, what it only began is an empty place. Without a running order an older one stays.
     const hidden = idle ? [] : rundown ? [...talk.begun, ...talk.bare] : talk.begun;
-    const graphics = this.#withVersions().filter(({ name }) => !hidden.includes(name));
+    const graphics = this.#withVersions(stage.graphics).filter(({ name }) => !hidden.includes(name));
     const tiles = strip(rundown, graphics, talk.bare);
     const left = missing(tiles);
     return {
@@ -169,15 +170,15 @@ export class Workbench {
     };
   }
 
-  #withVersions() {
-    const sets = this.#versions();
-    return this.graphics.map((one) => (sets.has(one.name) ? { ...one, version: sets.get(one.name) } : one));
+  #withVersions(graphics) {
+    const sets = this.#versions(graphics);
+    return graphics.map((one) => (sets.has(one.name) ? { ...one, version: sets.get(one.name) } : one));
   }
 
   /** Between graphics that were made elsewhere nobody chooses here: keeping one gives it another folder. */
-  #versions() {
-    const strange = this.graphics.filter(({ elsewhere }) => elsewhere).map(({ name }) => name);
-    return new Map([...versionsOf(this.graphics.map(({ name }) => name))].filter(([, { all }]) => !all.some((name) => strange.includes(name))));
+  #versions(graphics = this.graphics) {
+    const strange = graphics.filter(({ elsewhere }) => elsewhere).map(({ name }) => name);
+    return new Map([...versionsOf(graphics.map(({ name }) => name))].filter(([, { all }]) => !all.some((name) => strange.includes(name))));
   }
 
   /** The graphics by their folders, and what is known of those that were made elsewhere. */

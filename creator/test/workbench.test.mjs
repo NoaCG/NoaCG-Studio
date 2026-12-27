@@ -358,6 +358,21 @@ test('look and motion guide the agent, and "Auto" says nothing', async () => {
   assert.deepEqual((await bench.view()).style, { look: 'Super Hot', motion: 'Auto' });
 });
 
+test('a project that is being left does not say that its graphics are gone', async () => {
+  const views = [];
+  const stage = () => ({
+    graphics: [],
+    async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: name })); },
+    // The window can ask at any time, so also right before and after they are gone.
+    async close() { views.push(bench.view()); this.graphics = []; views.push(bench.view()); await views.at(-1); },
+  });
+  await open({ stage });
+  views.length = 0;
+  await bench.close();
+  assert.deepEqual((await Promise.all(views)).map(({ project: { name }, opening }) => [name, opening]), [['Evening news', true], ['Evening news', true]]);
+  assert.equal((await bench.view()).project, null);
+});
+
 test('a check that did not run before the project was left runs when it is opened', async () => {
   const id = await open({ checkAfter: 5000 });
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
