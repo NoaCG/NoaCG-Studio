@@ -15,7 +15,8 @@
 // the timeline and counts from the clock on the wall. The exported pages' recovery replays the same
 // way (control/localReceiver.ts `replayInTime`).
 //
-// ES5, for composeDocument's live-control script. `bringUp(to)` is the only way time is moved.
+// ES5, for composeDocument's live-control script. `bringUp(to)` is the only way time is moved, and
+// `inItsTime(run)` is how a command that waited runs: `Date` and the sounds at the graphic's time.
 
 /** Steps near a command, and near now: what starts something else is settled at this grain. */
 const FINE_MS = 50;
@@ -23,7 +24,7 @@ const FINE_MS = 50;
 const LATE_SOUND_MS = 1_500;
 /** After this much work one catch-up no longer stops at each start and end, only at its own grain:
  *  an hour behind something that starts something else ten times a second must not hold the return. */
-const EDGES_MS = 100;
+const EDGES_MS = 200;
 
 export const HIDDEN_TIME_JS = `
   /* Hidden: the wall time this graphic's animations stand at, and GSAP's own clock when they did.
@@ -31,6 +32,10 @@ export const HIDDEN_TIME_JS = `
   var stoodAt = null;
   var stoodTick = 0;
   var stoodFor = 0; /* performance.now() then: it never goes back. */
+  var moving = false;
+  /* When a sound asked for now was due, where that is not the graphic's own time (a countdown). */
+  var soundDue = 0;
+  var clockNow = Date.now;
   function pageHidden() { return document.visibilityState === 'hidden'; }
   function animations() {
     var g = window.gsap;
@@ -51,95 +56,114 @@ export const HIDDEN_TIME_JS = `
     }
   }
   function standHere(g) {
-    stoodAt = Date.now();
+    stoodAt = clockNow();
     stoodTick = g ? g.ticker.time : 0;
     stoodFor = performance.now();
   }
-  /* How long until something with an end starts or ends, in ms: what it starts then starts on time. */
-  function nextEdge(g) {
+  /* How long until anything in here starts or ends, a call and the finite part of an endless timeline
+     too, in seconds of its parent: what it starts then starts on time. What repeats for ever is left
+     out: it starts nothing. */
+  function nextEdge(parent, depth) {
     var next = Infinity;
-    var now = g.globalTimeline.time();
-    var kids = g.globalTimeline.getChildren(false, true, true);
+    var now = parent.time();
+    var kids = parent.getChildren(false, true, true);
     for (var i = 0; i < kids.length; i++) {
       var kid = kids[i];
-      if (kid.paused()) continue;
+      var speed = kid.timeScale();
+      if (kid.paused() || !speed) continue;
       var due = kid.startTime() - now;
-      if (due <= 0) {
-        var total = kid.totalDuration();
-        var speed = kid.timeScale();
-        if (!isFinite(total) || total >= 1e9 || !speed) continue;
+      if (due > 0) { if (due < next) next = due; continue; }
+      var total = kid.totalDuration();
+      if (isFinite(total) && total < 1e9) {
         due = (speed > 0 ? total - kid.totalTime() : kid.totalTime()) / Math.abs(speed);
+        if (due <= 0) continue;
+        if (due < next) next = due;
       }
-      if (due > 0 && due < next) next = due;
+      if (speed > 0 && kid.getChildren && kid.repeat() >= 0 && depth < 4) {
+        due = nextEdge(kid, depth + 1) / speed;
+        if (due < next) next = due;
+      }
     }
-    return next * 1000;
+    return next;
   }
-  /* A one-shot sound whose moment is long past is not played; a loop still up is. */
-  function withoutLateSounds(late, move) {
+  /* Run something at the graphic's own time while it is behind: \`Date\` reads that time, and a
+     one-shot sound whose moment is long past is not played. A loop still up is. */
+  function inItsTime(run) {
+    if (stoodAt === null || moving) return run();
+    var RealDate = window.Date;
     var start = window.noacgSoundStart;
-    if (typeof start !== 'function') return move();
-    window.noacgSoundStart = function (sound) {
-      if (late() && sound && sound.mode !== 'loop') return;
+    function Then() {
+      if (!(this instanceof Then)) return new RealDate(stoodAt).toString();
+      if (arguments.length === 0) return new RealDate(stoodAt);
+      return new (Function.prototype.bind.apply(RealDate, [null].concat([].slice.call(arguments))))();
+    }
+    Then.now = function () { return stoodAt; };
+    Then.parse = RealDate.parse;
+    Then.UTC = RealDate.UTC;
+    Then.prototype = RealDate.prototype;
+    if (typeof start === 'function') window.noacgSoundStart = function (sound) {
+      if (sound && sound.mode !== 'loop' && clockNow() - (soundDue || stoodAt) > ${LATE_SOUND_MS}) return;
       return start.apply(this, arguments);
     };
-    try { move(); } finally { window.noacgSoundStart = start; }
+    moving = true;
+    window.Date = Then;
+    try { return run(); } finally {
+      window.Date = RealDate;
+      if (typeof start === 'function') window.noacgSoundStart = start;
+      moving = false;
+    }
   }
   /* Move the animations on from where they stand to the wall time \`to\`. */
   function bringUp(to) {
     if (stoodAt === null) return;
+    followDispatch();
     var g = animations();
     if (!g || still || g.globalTimeline.paused()) return standHere(g);
     gsapLooks(g);
     /* The computer's clock was set back meanwhile: what passed is measured by the other one. */
-    var wall = Date.now();
+    var wall = clockNow();
     if (wall < stoodAt - 1000) stoodAt = wall - (performance.now() - stoodFor);
+    if (to > wall) to = wall;
     /* What GSAP moved by itself meanwhile counts. */
-    var at = stoodAt + (g.ticker.time - stoodTick) * 1000;
+    stoodAt += (g.ticker.time - stoodTick) * 1000;
     stoodTick = g.ticker.time;
-    stoodFor = performance.now();
-    if (at >= to) { stoodAt = at; return; }
-    var RealDate = window.Date;
-    var real = RealDate.now();
-    function Then() {
-      if (!(this instanceof Then)) return new RealDate(at).toString();
-      if (arguments.length === 0) return new RealDate(at);
-      return new (Function.prototype.bind.apply(RealDate, [null].concat([].slice.call(arguments))))();
-    }
-    Then.now = function () { return at; };
-    Then.parse = RealDate.parse;
-    Then.UTC = RealDate.UTC;
-    Then.prototype = RealDate.prototype;
-    var from = at;
-    var due = at;
+    stoodFor = performance.now() - (wall - Math.max(stoodAt, to));
+    if (stoodAt >= to) return;
+    var from = stoodAt;
     var began = performance.now();
-    withoutLateSounds(function () { return real - due > ${LATE_SOUND_MS}; }, function () {
-      window.Date = Then;
-      try {
-        while (at < to) {
-          var rest = to - at;
-          /* Fine right after a command and right before now, coarse between, and never past the next
-             start or end, so a chain keeps its times wherever in the absence it runs. */
-          var grain = Math.max(${FINE_MS}, Math.min((at - from) / 10, rest / 10));
-          var edge = performance.now() - began < ${EDGES_MS} ? nextEdge(g) : Infinity;
-          var step = Math.min(rest, Math.max(1, Math.min(grain, edge)));
-          at += step;
-          due = at;
-          g.globalTimeline.startTime(g.globalTimeline.startTime() - step / 1000);
-          /* A callback that throws costs its own animation, as it does on a frame, never the rest. */
-          try { g.updateRoot(g.ticker.time); } catch (e) { console.error(e); }
-        }
-        /* A countdown reads the wall clock on a timer, which a hidden page runs rarely: it is drawn
-           again here, so the first frame has the right time (templates/shared/clock.ts). */
-        if (window.clockTimer && typeof window.tickClock === 'function') {
-          if (window.clockDeadline > 0) due = Math.min(at, window.clockDeadline);
-          window.tickClock();
-        }
-      } catch (e) {
-        console.error(e);
-      } finally { window.Date = RealDate; }
+    inItsTime(function () {
+      while (stoodAt < to) {
+        var rest = to - stoodAt;
+        /* Fine right after a command and right before now, coarse between, and never past the next
+           start or end, so a chain keeps its times wherever in the absence it runs. */
+        var grain = Math.max(${FINE_MS}, Math.min((stoodAt - from) / 10, rest / 10));
+        var edge = performance.now() - began < ${EDGES_MS} ? nextEdge(g.globalTimeline, 0) * 1000 : Infinity;
+        var step = Math.min(rest, Math.max(1, Math.min(grain, edge)));
+        stoodAt += step;
+        g.globalTimeline.startTime(g.globalTimeline.startTime() - step / 1000);
+        /* A callback that throws costs its own animation, as it does on a frame, never the rest. */
+        try { g.updateRoot(g.ticker.time); } catch (e) { console.error(e); }
+      }
+      /* A countdown reads the wall clock on a timer, which a hidden page runs rarely: it is drawn
+         again here, so the first frame has the right time (templates/shared/clock.ts). */
+      if (!window.clockTimer || typeof window.tickClock !== 'function') return;
+      soundDue = window.clockDeadline > 0 ? Math.min(stoodAt, window.clockDeadline) : 0;
+      try { window.tickClock(); } catch (e) { console.error(e); }
+      soundDue = 0;
     });
-    stoodAt = to;
     stoodTick = g.ticker.time;
+  }
+  /* What a graphic's own timer sends its machine while hidden (a sponsor bug that follows the wall
+     clock) starts now, not where the animations stood. */
+  var machineDispatch = null;
+  function followDispatch() {
+    var dispatch = window.noacgDispatch;
+    if (typeof dispatch !== 'function' || machineDispatch) return;
+    machineDispatch = dispatch;
+    window.noacgDispatch = function () {
+      if (!moving) bringUp(clockNow());
+      return dispatch.apply(this, arguments);
+    };
   }
   function leave() {
     var g = animations();
@@ -149,7 +173,8 @@ export const HIDDEN_TIME_JS = `
   }
   /* Back: level with now. */
   function comeBack() {
-    bringUp(Date.now());
+    bringUp(clockNow());
     stoodAt = null;
+    if (machineDispatch) { window.noacgDispatch = machineDispatch; machineDispatch = null; }
   }
 `;

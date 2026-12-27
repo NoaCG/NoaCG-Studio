@@ -1105,7 +1105,7 @@ against it for now, because it would cost more in broken presets than it saves i
   not shown says `hidden` and gets no frames, while commands still arrive. The live-control script
   moves each graphic's GSAP clock on by the time that passed (`src/preview/hiddenTime.ts`), so at the
   return what went off is over and a Take from just now is part way. OGraf packages get
-  `skipAnimation` instead. Left as they are: a graphic that animates with its own
+  `skipAnimation` on a Take, a step and an Out instead. Left as they are: a graphic that animates with its own
   `requestAnimationFrame` loop, a credits roll of imported artwork taken while hidden (it starts at
   the return), commands that arrive only after the return because the connection was down, and
   exported pages, which carry their own receiver. OBS may show the last picture it drew until the

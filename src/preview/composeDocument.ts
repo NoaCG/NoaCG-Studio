@@ -306,7 +306,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   function waitFonts(cb) {
     if (document.fonts && document.fonts.ready) {
       var done = false;
-      var go = function () { if (done) return; done = true; queueWait = null; cb(); };
+      var go = function () { if (done) return; done = true; queueWait = null; inItsTime(cb); };
       waitUntil(Date.now() + 400, go);
       document.fonts.ready.then(go, go);
       setTimeout(go, 400);
@@ -398,7 +398,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       var next = backlog.shift();
       /* A hidden page's animations stand still: they are brought to this command's own time first. */
       bringUp(next.arrived);
-      run(next);
+      inItsTime(function () { run(next); });
     }
     holdStill();
   }
@@ -670,7 +670,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     function go() {
       clearInterval(watch);
       queueWait = null;
-      cb();
+      inItsTime(cb);
       waiting = false;
       drain();
     }

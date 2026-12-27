@@ -1153,6 +1153,78 @@ test.describe('the /output shell, hidden and shown again', () => {
     expect(await doc.evaluate(() => (window as unknown as W).heard)).toEqual(['ran out']);
   });
 
+  test('timers keep their time deep in a long absence, behind a loop and one after another', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await doc.evaluate(() => {
+      type T = { to(what: string, vars: object, at?: number): T; call(run: () => void, args?: null, at?: number): T };
+      const w = window as unknown as W & { play(): void; fired: number[]; gsap: { timeline(): T; delayedCall(s: number, run: () => void): void } };
+      w.fired = [];
+      const mark = () => w.fired.push(Math.round((Date.now() - w.takenAt) / 100) / 10);
+      // State B, half an hour in: an endless loop beside a call at the end of its entrance, which starts a timer.
+      w.play = () => { w.takenAt = Date.now(); w.gsap.delayedCall(1800, () => {
+        mark();
+        w.gsap.timeline().to('#spin', { x: 5, duration: 1, repeat: -1 }, 0).call(() => { mark(); w.gsap.delayedCall(5, mark); }, null, 2);
+      }); };
+    });
+    await out.hide();
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('idle', { t: 'play' }));
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).takenAt), { intervals: [20] }).toBeGreaterThan(0);
+    await out.pass(3_600_000);
+    await out.show();
+    expect(await doc.evaluate(() => (window as unknown as { fired: number[] }).fired)).toEqual([1800, 1802, 1807]);
+  });
+
+  test('a step that waited, and an Out behind it, make no sound at the return', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      const w = window as unknown as W & { next(): void; stop(): void; noacgSoundStart(s: unknown): void; at: number[] };
+      w.at = [];
+      w.next = () => { w.at.push(Date.now()); w.noacgSoundStart({ mode: 'step' }); };
+      w.stop = () => { w.at.push(Date.now()); w.noacgSoundStart({ mode: 'out' }); };
+    });
+    await out.hide();
+    await page.evaluate(() => { for (const m of [{ t: 'play' }, { t: 'next', after: 5_000 }, { t: 'stop' }]) (window as unknown as { __stage: Stage }).__stage.apply('chain', m); });
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).calls.length), { intervals: [20] }).toBeGreaterThan(0);
+    await out.pass(60_000);
+    await out.show();
+    const got = await doc.evaluate(() => { const w = window as unknown as W & { at: number[] }; return { heard: w.heard, step: w.at[0] - w.takenAt, ran: w.at.length }; });
+    expect(got.ran).toBe(2);
+    expect(got.heard.filter((mode) => mode === 'step' || mode === 'out')).toEqual([]);
+    expect(got.step, 'the step ran when the entrance had ended').toBeLessThan(3_000);
+  });
+
+  test('what a graphic\'s own timer sends its machine while hidden starts then, not at the last command', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await doc.evaluate(() => {
+      const w = window as unknown as W & { noacgDispatch(): void; gsap: { to(what: string, vars: object): void } };
+      w.noacgDispatch = () => { w.takenAt = Date.now(); w.gsap.to('#card', { opacity: 1, duration: 100, ease: 'none' }); };
+    });
+    await out.hide();
+    await motionOf(page, 'idle');
+    await out.pass(60_000);
+    await doc.evaluate(() => (window as unknown as { noacgDispatch(): void }).noacgDispatch());
+    await out.pass(10_000);
+    await out.show();
+    const card = await doc.evaluate(() => Number(getComputedStyle(document.getElementById('card')!).opacity));
+    expect(card).toBeGreaterThan(0.09);
+    expect(card).toBeLessThan(0.15);
+  });
+
+  test('the clock set back while a command waits moves nothing by the difference', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await out.hide();
+    await page.evaluate(() => { for (const m of [{ t: 'play' }, { t: 'next', after: 5_000 }, { t: 'update', data: { f0: 'x' } }]) (window as unknown as { __stage: Stage }).__stage.apply('chain', m); });
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).calls.length), { intervals: [20] }).toBeGreaterThan(0);
+    await out.pass(-3_600_000);
+    await page.waitForTimeout(2_500);
+    await out.show();
+    expect((await parts(doc)).card, 'the card that clears itself after six seconds is still up').toBe(1);
+  });
+
   test('a computer whose clock is set back while the page is hidden still shows only what is on', async ({ page }) => {
     const out = await open(page, 'lt01,rs01');
     await out.send('lt01', { t: 'play' });
