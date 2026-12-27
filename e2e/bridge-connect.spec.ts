@@ -2333,6 +2333,9 @@ test('AC-2: with its server off, pairing says the one sentence and connects on T
   await expect(page.getByTestId('bridge-obs-connected')).toHaveCount(0);
   expect(await storedObs(page)).toBeUndefined();
 
+  // Continue asks once more. OBS changes only after that answer, or it would connect without Try again.
+  await expect.poll(() => obs.routes).toEqual(['/status', '/connect']);
+  await expect(page.getByTestId('bridge-obs-retry')).toBeEnabled();
   obs.setup = undefined;
   await page.getByTestId('bridge-obs-retry').click();
   await expect(page.getByTestId('bridge-obs-connected')).toHaveText('✓ Connected to OBS 32.2.1 on this computer.');
