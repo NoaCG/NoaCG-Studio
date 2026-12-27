@@ -97,6 +97,16 @@ test('the file is saved, typed in and read: only the press on the list changes c
   await expect.poll(() => cues(page, show, title)).toEqual([before[0], before[1], 'Cleo: Soprano']);
   await settleDurableWrites(page);
 
+  // Every change turned down: no cue is written, and the next read does not tick it again.
+  await typeInFile(page, { Cleo: { Title: 'Alto' } });
+  await open(page);
+  await page.getByTestId('cue-book-read').click();
+  await line(page, 'Cleo').getByRole('checkbox').uncheck();
+  await expect(page.getByTestId('cue-book-change')).toHaveText('Leave 1 cue as it is');
+  await page.getByTestId('cue-book-change').click();
+  await expect(page.getByTestId('cue-book')).toBeHidden();
+  expect(await cues(page, show, title)).toEqual([before[0], before[1], 'Cleo: Soprano']);
+
   // After a reload the file is still known, and nothing that was undone is ticked by itself.
   await page.reload();
   await open(page);

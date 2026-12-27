@@ -231,13 +231,25 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     await saveBookMemory(now.id, made.file, newMemory(made));
   });
 
+  const declined = list ? declinedOf(list, ticked).length : 0;
   const change = () => run('Changing…', async () => {
-    if (!opened || !list || !ticked.size) return;
+    if (!opened || !list || (!ticked.size && !declined)) return;
     const { book, how, kept: memory } = opened;
     // A press on its way hides what is on air for a moment: the list and its ticks stay as they are.
     const hidden = () => !list.airUnknown && air().cues === null;
     const wait = () => setSaid({ text: 'What is on air is not known right now. Press again, or read the file again.' });
     if (hidden()) return wait();
+    if (!ticked.size) {
+      // Every change was turned down: no cue is written, and the next read does not tick them again.
+      const now = await saved();
+      if (!now) return;
+      if (agreedEdit(now, book, how, list, ticked, air()) === LOOK_AGAIN) {
+        await showList(opened, now, { list, ticked });
+        return setSaid({ text: LOOK_AGAIN });
+      }
+      await saveBookMemory(show.id, book.file, remember(memory, book, bookView(now), how.chosen, list.agreed, [], declinedOf(list, ticked)));
+      return onClose();
+    }
     let refused: string | null = null;
     const kept = await write(() => {
       const result = writeCueBook(show.id, (stored) => agreedEdit(stored, book, how, list, ticked, air()));
@@ -276,7 +288,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
   const chosen = [...(list?.lines ?? []), ...(list?.differs ?? [])].filter((l) => ticked.has(l.id));
   const adds = chosen.filter((l) => l.kind === 'new').length;
   const changes = chosen.length - adds;
-  const press = changes ? `Change ${count(changes, 'cue')}${adds ? `, add ${adds}` : ''}` : adds ? `Add ${count(adds, 'cue')}` : 'Change cues';
+  const press = changes ? `Change ${count(changes, 'cue')}${adds ? `, add ${adds}` : ''}` : adds ? `Add ${count(adds, 'cue')}` : declined ? `Leave ${count(declined, 'cue')} as ${declined === 1 ? 'it is' : 'they are'}` : 'Change cues';
   const news = list?.lines.filter((l) => l.kind === 'new').length ?? 0;
   const olds = (list?.lines.length ?? 0) - news;
   const title = !list ? 'Cues in a spreadsheet'
@@ -349,7 +361,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
       <div className="wz-footer">
         {list && list.lines.length + list.differs.length > 0 ? (
           <>
-            <button type="button" className="primary" disabled={off || !ticked.size} onClick={() => void change()} data-testid="cue-book-change">{busy ?? press}</button>
+            <button type="button" className="primary" disabled={off || (!ticked.size && !declined)} onClick={() => void change()} data-testid="cue-book-change">{busy ?? press}</button>
             <button type="button" disabled={off} onClick={close}>Cancel</button>
             {list.lines.some((l) => l.onAir) && <span className="dlg-hint">A cue that is on air is never ticked for you.</span>}
           </>

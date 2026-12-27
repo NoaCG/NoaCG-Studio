@@ -531,7 +531,7 @@ field one value for all its cues. "Import cues" makes new cues from a file of on
    - A cue made from the file and removed since is listed without a tick.
 5. **Nothing is removed or moved.** A row that is deleted, or in which every cell but the number is empty, changes nothing: "2 cues are not in the file". The order of rows does not matter. A cue that was in the file when it was made and is gone from the rundown is named, not made again.
 6. **A tick means that only the file has changed.** For the file that it remembers, this browser keeps each cue's words, as they were in the file and in NoaCG (IndexedDB, beside the file's handle, under the production and the file's own id; never in the production). Making the
-   file writes them. After that they move for a cue only when its change was applied, when the person took its tick away and pressed Change, or when both sides have the same words. Closing the list, a write that failed and a cue that NoaCG left unticked move nothing. Since then:
+   file writes them. After that they move for a cue only when its change was applied, when the person took its tick away and pressed Change, or when both sides have the same words. When every tick is taken away the button says "Leave 2 cues as they are": it writes no cue and keeps that. Closing the list, a write that failed and a cue that NoaCG left unticked move nothing. Since then:
    - the file's words changed and NoaCG's did not: ticked;
    - both changed: not ticked, "Changed in both", with the two texts;
    - only NoaCG's changed, or the person took this tick away before: not listed, but a line says "3 cues differ from the file" and opens them, without ticks.
