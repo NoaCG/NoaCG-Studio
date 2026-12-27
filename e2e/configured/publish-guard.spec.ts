@@ -688,6 +688,9 @@ test.describe('production copies (live-publishing W2)', () => {
     // An old-build page, a fresh browser signed in to the same account whose
     // requests lose the mark: its save and publish are refused, nothing stored changes, a Take goes.
     const old = await openSecondProductionPage(page, showId);
+    // Its first sync ends before it edits: until then this browser holds no version both sides agree
+    // on (src/backend/sync.ts, merge bases), and an edit goes up as a conflicted copy instead.
+    await expect.poll(async () => old.evaluate(async () => (await __noacgImport('/src/backend/syncController.ts')).getSyncState().phase), { timeout: 60_000 }).toBe('synced');
     await asOldBuild(old);
     const storedBefore = await stored(showId);
     await old.evaluate(async (id) => {
