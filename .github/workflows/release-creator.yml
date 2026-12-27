@@ -13,7 +13,7 @@ name: Release NoaCG Creator
 
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, 'gh-readonly-queue/**']
     paths:
       - '.github/workflows/release-creator.yml'
       - 'creator/app/**'

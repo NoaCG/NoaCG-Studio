@@ -871,17 +871,31 @@ try {
   await until(() => window.locator('#strip .broken').count(), 0);
   await until(async () => (await view()).state, 'idle');
 
-  // All together: the one in front is clicked, and its own fields come.
+  // All together: a click takes the one in front, and the one behind it where only that one is. The
+  // fields of the taken one come.
   await window.click('#strip button:has-text("Both together")');
   await until(() => window.locator('#picture iframe').count(), 2);
-  const front = window.frameLocator('#picture iframe[title="Strap"]').locator('#f0');
-  await until(() => front.evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
-  // Its entrance has ended when it stands still, however long this computer takes for it.
-  const where = () => front.evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [(x + width - 10) / innerWidth, (y + height / 2) / innerHeight]; });
-  let spot = null;
-  await until(async () => { const was = String(spot); await window.waitForTimeout(700); spot = await where(); return String(spot) === was; }, true);
+  /** The end of a graphic's own box, as a part of the picture, when its entrance has ended. */
+  const end = async (title) => {
+    const text = window.frameLocator(`#picture iframe[title="${title}"]`).locator('#f0');
+    await until(() => text.evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
+    const where = () => text.evaluate((element) => {
+      let box = element;
+      while (getComputedStyle(box).backgroundImage === 'none' && getComputedStyle(box).backgroundColor === 'rgba(0, 0, 0, 0)') box = box.parentElement;
+      const { right, y, height } = box.getBoundingClientRect();
+      return [right / innerWidth, (y + height / 2) / innerHeight];
+    });
+    let spot = null;
+    await until(async () => { const was = String(spot); await window.waitForTimeout(700); spot = await where(); return String(spot) === was; }, true);
+    return spot;
+  };
+  const [behind, inFront] = [await end('Strap'), await end('Reporter')];
+  assert.ok(behind[0] - inFront[0] > 0.01, `Strap reaches further than Reporter: ${behind[0]}, ${inFront[0]}`);
   const picture = await window.locator('#picture').boundingBox();
-  await window.mouse.click(picture.x + picture.width * spot[0], picture.y + picture.height * spot[1]);
+  const clickAt = ([x, y]) => window.mouse.click(picture.x + picture.width * x, picture.y + picture.height * y);
+  await clickAt([inFront[0] - 0.01, inFront[1]]);
+  await until(() => window.textContent('#whose'), 'Reporter');
+  await clickAt([(inFront[0] + behind[0]) / 2, behind[1]]);
   await until(() => window.textContent('#whose'), 'Strap');
   await window.waitForSelector('#bar');
   await see('5 together');
