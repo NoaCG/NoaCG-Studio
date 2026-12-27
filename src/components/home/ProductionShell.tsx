@@ -52,6 +52,7 @@ export default function ProductionShell({
   practice,
   panelDialog,
   onPlayoutSettings,
+  onView,
   onNormalize,
   onLinks,
   onLook,
@@ -95,6 +96,8 @@ export default function ProductionShell({
   practice?: { label: string; start: () => void };
   panelDialog?: React.ReactNode;
   onPlayoutSettings?: () => void;
+  /** Setup › View settings (home/ViewSettingsDialog.tsx). */
+  onView?: () => void;
   /** Setup › Normalize audio (home/NormalizeAllDialog.tsx). */
   onNormalize?: () => void;
   onLinks?: () => void;
@@ -362,6 +365,7 @@ export default function ProductionShell({
           onPanel={onPanel}
           practice={practice}
           onPlayoutSettings={onPlayoutSettings}
+          onView={onView}
           onNormalize={onNormalize}
           onLinks={onLinks}
           onLook={onLook}

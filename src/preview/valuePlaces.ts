@@ -60,16 +60,26 @@ export interface PlacesAnswer {
   leftover: boolean;
 }
 
-/** A word like the value it stands for, so a graphic that reads a number or a time reads one. */
+/** A word like the value it stands for, so a graphic that reads a number or a time reads one. No number
+ *  among the values is a word: its own place would be read as another value's. */
 export function probeWords(values: readonly string[]): string[] {
   let small = 11;
   let large = 211;
   let letters = 0;
-  const number = (value: number) => String(value < 100 && small < 99 ? small++ : (large += 3));
+  const taken = new Set(values.join(' ').match(/\d+/g));
+  const nextLarge = () => {
+    do large += 3;
+    while (taken.has(String(large)));
+    return String(large);
+  };
+  const number = (value: number) => {
+    while (taken.has(String(small))) small += 1;
+    return value < 100 && small < 99 ? String(small++) : nextLarge();
+  };
   return values.map((value) => {
     const text = value.trim();
     if (/^\d+$/.test(text)) return number(Number(text));
-    if (/^[\d.,\s+%-]+$/.test(text) && /\d/.test(text)) return String((large += 3));
+    if (/^[\d.,\s+%-]+$/.test(text) && /\d/.test(text)) return nextLarge();
     const n = letters++;
     return `Q${String.fromCharCode(97 + (n % 26), 97 + (Math.floor(n / 26) % 26))}x`;
   });
@@ -81,6 +91,8 @@ const PLACES_JS = `
   // By value: the element that draws it, where that stood while it held the word, and for elements that
   // draw several ("66-41") the values in the order they stand there.
   var paths = [], spots = [], shared = [], words = [], texts = new Map();
+  // By number: the elements that read as it with the graphic's own values, "1" beside "8:00" being an 18.
+  var before = [];
   function squeezed(text) { return String(text || '').toLowerCase().replace(/\\s+/g, ''); }
   function holds(text, word) {
     var all = squeezed(text), one = squeezed(word);
@@ -109,7 +121,9 @@ const PLACES_JS = `
     if (text === undefined) texts.set(e, text = e.parentNode === document.body && unseen.test(e.tagName) ? '' : squeezed(e.textContent));
     return text;
   }
-  function find(word) {
+  function known(e) { return pathOf(e).join('.') + ' ' + e.textContent; }
+  /** The largest element that draws the word, but for the ones in 'old', which read as it anyway. */
+  function find(word, old, all) {
     var best = null, size = 0, one = squeezed(word);
     (function walk(e) {
       var inside = false, below = false;
@@ -123,6 +137,8 @@ const PLACES_JS = `
       if (e === document.body || unseen.test(e.tagName) || !holds(e.textContent, word)) return false;
       var box = e.getBoundingClientRect();
       if (box.width < 1 || box.height < 1 || !seen(e)) return false;
+      if (all) all.push(known(e));
+      if (old && old.indexOf(known(e)) >= 0) return true;
       if (box.width * box.height > size) { best = e; size = box.width * box.height; }
       return true;
     }(document.body));
@@ -146,7 +162,7 @@ const PLACES_JS = `
     try { window.update && window.update(probe.data); } catch (e) {}
     texts.clear();
     missed.forEach(function (word, i) {
-      var e = word && find(word);
+      var e = word && find(word, before[i]);
       if (!e) { paths[i] = paths[i] || null; return; }
       paths[i] = pathOf(e);
       spots[i] = placeOf(e, e.getBoundingClientRect(), true);
@@ -181,11 +197,18 @@ const PLACES_JS = `
     });
     return all;
   }
+  // The copy stands still, its videos and sounds too, also one that starts later.
+  function quiet(e) { if (e && e.pause && !e.paused) e.pause(); }
+  document.addEventListener('playing', function (ev) { quiet(ev.target); }, true);
+  [].forEach.call(document.querySelectorAll('video, audio'), function (e) { if (e.readyState > 1) quiet(e); });
   window.addEventListener('message', function (ev) {
     var msg = ev.data;
     if (ev.source !== window.parent || !msg || msg.type !== '${PLACES_TYPE}') return;
     if (msg.probes) {
       paths = []; spots = []; words = msg.probes[0].words;
+      try { window.update && window.update(msg.data); } catch (e) {}
+      texts.clear();
+      before = words.map(function (word) { var all = []; if (/^\\d/.test(word)) find(word, null, all); return all; });
       msg.probes.forEach(look);
       share();
       try { window.update && window.update(msg.data); } catch (e) {}
