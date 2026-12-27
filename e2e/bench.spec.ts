@@ -1,6 +1,6 @@
 // covers: src/blocks/**, src/templates/**, src/assets/**
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { toApp, HELPERS, rules } from './_bench';
 
 // The runtime bench (src/validation/runtimeBench.ts) - the deterministic half of the AI
@@ -74,6 +74,9 @@ test.describe('runtime bench detection fixtures', () => {
     const { ok, errors } = res as { ok: boolean; errors: { rule: string }[] };
     expect(rules(errors)).toContain('bench-occluded');
     expect(ok).toBe(false);
+    // A colour with no blue in it, rgb(204, 0, 0), is as solid (#4640).
+    const red = await page.evaluate(coverFixture('background:#c00;')) as { errors: { rule: string }[] };
+    expect(rules(red.errors)).toContain('bench-occluded');
     // The panel owns no text, so the check that already existed cannot see this at all - which
     // is the whole reason the rule exists. If this ever starts passing, the two checks have
     // merged and one of them is redundant.
@@ -485,6 +488,210 @@ test.describe('runtime bench detection fixtures', () => {
       clipFixture('polygon(0 0, 30% 0, 30% 100%, 0 100%)', 'Amina Okafor, East Africa Correspondent'),
     );
     expect(rules((res as { errors: { rule: string }[] }).errors)).toContain('bench-overflow');
+  });
+
+  // What the layout checks hold a line to, and when (#4640). Each pair differs in one thing only:
+  // whether a viewer can see the fault.
+  const line = (id: string, style: string, text: string) =>
+    `<div id="${id}" style="position:absolute;white-space:nowrap;font-size:48px;line-height:1.1;color:#fff;${style}">${text}</div>`;
+  type Found = { ok: boolean; errors: { rule: string; message: string }[]; warnings: { rule: string; message: string }[] };
+
+  /** The verdict on one drawing; `next` is what a press of Next runs. */
+  const judged = async (page: Page, given: { body: string; next?: string; js?: string; fields?: object[] }) => {
+    await page.evaluate((g) => { (window as unknown as { __given: unknown }).__given = g; }, given);
+    return await page.evaluate(`(async () => { ${HELPERS}
+      const { body, next, js = '', fields } = window.__given;
+      return bench(fixture({ html: doc('<div class="fx">' + body + '</div>'), ...(fields && { fields }), ...(next && { settings: { steps: '2' } }),
+        js: js + FIXTURE_JS.replace('window.next = function () {};', () => 'window.next = function () { ' + (next || '') + ' };') }), { houseContract: false });
+    })()`) as Found;
+  };
+  const name = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }];
+
+  test('clear padding is not text, and everything a line does paint is still measured (#4640)', async ({ page }) => {
+    await toApp(page);
+    const run = async (body: string) => {
+      return rules((await judged(page, { body })).errors);
+    };
+    const under = line('b', 'left:200px;top:300px', 'Second line of text');
+    // 40 px of clear padding reaches over the next line; the letters stand clear of it.
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px', 'First line of text') + under), 'clear padding').toEqual([]);
+    // The same line, where a viewer sees the collision.
+    expect(await run(line('a', 'left:200px;top:280px;padding-bottom:40px', 'First line of text') + under), 'the letters meet').toContain('bench-overlap');
+    for (const [what, style] of [
+      ['a panel', 'background:#c00'],
+      ['a gradient', 'background:linear-gradient(90deg,#c00,#00c)'],
+      ['a border', 'border-bottom:4px solid #fff'],
+      ['a shadow', 'box-shadow:0 0 0 4px #c00'],
+    ]) {
+      expect(await run(line('a', `left:200px;top:230px;padding-bottom:40px;${style}`, 'First line of text') + under), what).toContain('bench-overlap');
+    }
+    // Letters that run out of their content box, into the padding and on, are still letters.
+    expect(await run(line('a', 'left:200px;top:300px;width:100px;padding-right:400px', 'A long first line of text')
+      + line('b', 'left:420px;top:300px', 'Second')), 'words past the content box').toContain('bench-overlap');
+    // Tall letters over a tight line height, in a box with padding.
+    expect(await run(line('a', 'left:200px;top:290px;height:10px;padding-bottom:60px', 'First line of text') + under), 'letters below a low box').toContain('bench-overlap');
+    // Off the frame: by padding alone, and by letters.
+    expect(await run(line('a', 'left:1500px;top:300px;width:300px;padding-right:300px', 'Near the edge')), 'padding off the frame').not.toContain('bench-overflow');
+    expect(await run(line('a', 'left:1800px;top:300px;padding-right:60px', 'Past the edge')), 'letters off the frame').toContain('bench-overflow');
+    // Cut by a box that hides overflow: by padding alone, and by letters.
+    const cut = (left: number) => `<div style="position:absolute;left:200px;top:300px;width:500px;height:120px;overflow:hidden">${line('a', `left:${left}px;top:20px;padding-right:260px`, 'Cut or whole')}</div>`;
+    expect(await run(cut(20)), 'padding cut').not.toContain('bench-overflow');
+    expect(await run(cut(380)), 'letters cut').toContain('bench-overflow');
+    // Turned, the padding cannot be told from the box, so the whole box counts as before.
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px;transform:rotate(1deg)', 'First line of text') + under), 'a turned line').toContain('bench-overlap');
+    // Paint in the padding that hangs on something else: a chip around the line, a rule in it, an
+    // outline, an underline. Each reaches 40 px over the next line, as the clear padding above did.
+    const chip = '<div style="position:absolute;left:200px;top:230px;background:#c00"><div id="a" style="white-space:nowrap;font-size:48px;line-height:1.1;color:#fff;padding-bottom:40px">First line of text</div></div>';
+    expect(await run(chip + under), 'a chip around the line').toContain('bench-overlap');
+    const layered = '<style>.chip::before{content:"";position:absolute;inset:0;background:#c00;z-index:-1}</style>' + chip.replace('<div style="', '<div class="chip" style="z-index:0;').replace('background:#c00', '');
+    expect(await run(layered + under), 'a chip drawn by ::before').toContain('bench-overlap');
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px;outline:4px solid #fff', 'First line of text') + under), 'an outline').toContain('bench-overlap');
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px;text-decoration:underline;text-underline-offset:30px', 'First line of text') + under), 'an underline').toContain('bench-overlap');
+    expect(await run(line('a', 'left:200px;top:230px;padding-bottom:40px', 'First line of text<i style="position:absolute;left:0;bottom:0;width:300px;height:30px;background:#fff"></i>') + under), 'a rule in it').toContain('bench-overlap');
+    // The ink that the padding is there for: tails, and a hard shadow, cut by a box that hides overflow.
+    const tails = (height: number, style: string) => `<div style="position:absolute;left:200px;top:300px;width:700px;height:${height}px;overflow:hidden">${line('a', `left:0;top:0;line-height:0.8;padding-bottom:20px;${style}`, 'Gypsy jogging')}</div>`;
+    expect(await run(tails(56, '')), 'tails whole').not.toContain('bench-overflow');
+    expect(await run(tails(40, '')), 'tails cut').toContain('bench-overflow');
+    expect(await run(tails(56, 'text-shadow:0 18px 0 #c00')), 'a hard shadow cut').toContain('bench-overflow');
+  });
+
+  test('a press is judged where its motion ends, and what stands wrong on the way is still found (#4640)', async ({ page }) => {
+    await toApp(page);
+    const found = async (body: string, next: string) => {
+      const res = await judged(page, { body, next });
+      return res.errors.filter((e) => /default field values/.test(e.message)).map((e) => e.rule);
+    };
+    const rest = line('b', 'left:200px;top:300px', 'Second line of text');
+    const mover = line('a', 'left:200px;top:100px', 'First line of text');
+    // Across the other line in 4 s, to a clear place: nobody calls that a collision.
+    expect(await found(mover + rest, "gsap.to('#a', { y: 400, duration: 4, ease: 'none' });"), 'passes by').toEqual([]);
+    // 4 s to a place on top of the other line: it was still on its way after 80 ms.
+    expect(await found(mover + rest, "gsap.to('#a', { y: 200, duration: 4, ease: 'none' });"), 'ends on it').toContain('bench-overlap');
+    // Lands on it, stands there for 4 s and leaves: seen, though nothing is left of it at rest.
+    const visit = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 0.2 }, 4.2);";
+    expect(await found(mover + rest, visit), 'stands on it and leaves').toContain('bench-overlap');
+    // The same visit on a panel that covers the line: one text at a time is read.
+    const panel = '<div id="a" style="position:absolute;left:180px;top:80px;width:700px;height:100px;background:#c00">'
+      + line('t', 'left:20px;top:20px', 'First line of text') + '</div>';
+    expect(await found(rest + panel, visit), 'a panel covers the line').toEqual([]);
+    // While the panel is wiped off, the line under it comes out bit by bit: that is a motion too.
+    const wiped = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { clipPath: 'inset(0% 0% 0% 100%)', duration: 1.4, ease: 'none' }, 2).set('#a', { autoAlpha: 0 });";
+    expect(await found(rest + panel.replace('style="', 'style="clip-path:inset(0% 0% 0% 0%);'), wiped), 'a panel wiped off the line').not.toContain('bench-overlap');
+    // A thin timer bar that runs out in front of two lines on top of each other hides nothing.
+    const bar = '<div id="bar" style="position:absolute;left:200px;top:324px;width:600px;height:6px;background:#c00;transform-origin:left"></div>';
+    const timed = visit.replace(';', '') + ".to('#bar', { scaleX: 0, duration: 4.2, ease: 'none' }, 0);";
+    expect(await found(mover + rest + bar, timed), 'a timer bar in front').toContain('bench-overlap');
+    // Under a clear panel both are read, and that is a collision.
+    expect(await found(rest + panel.replace('#c00', 'rgba(200,0,0,0.3)'), visit), 'a clear panel does not').toContain('bench-overlap');
+    // An endless loop never ends: it is measured where it stands, as before.
+    const loops = "gsap.set('#a', { y: 200 }); gsap.to('#a', { x: 4, duration: 1, yoyo: true, repeat: -1 });";
+    expect(await found(mover + rest, loops), 'an endless loop').toContain('bench-overlap');
+    // Half of the line sticks out from under the panel: that is no clean cover.
+    const wide = (style: string) => panel.replace('width:700px', 'width:260px').replace('background:#c00', style).replace('left:20px;top:20px', 'left:20px;top:20px;font-size:20px');
+    expect(await found(rest + wide('background:#c00'), visit), 'half covered').not.toEqual([]);
+    // Two thirds of the line are covered for 4 s, an eighth of it from then on: the hold is the error.
+    const block = '<div id="a" style="position:absolute;left:180px;top:80px;width:300px;height:100px;background:#c00"></div>';
+    const eases = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { x: -230, duration: 0.2 }, 4.2);";
+    expect(await found(rest + block, eases), 'covered less at rest').toEqual(['bench-occluded']);
+    // A panel that lets the line through, in any way of writing its colour, and a transparent picture.
+    for (const paint of ['background:rgba(200,0,0,0.9)', 'background:color-mix(in srgb, #c00 30%, transparent)',
+      'background:linear-gradient(90deg, #c00, transparent)', 'opacity:0.7;background:#c00']) {
+      expect(await found(rest + panel.replace('background:#c00', paint), visit), paint).toContain('bench-overlap');
+    }
+    expect(await found(rest + panel.replace('background:#c00', 'background:linear-gradient(90deg, #c00 50%, #00c 50%)'), visit), 'solid stripes').toEqual([]);
+    // A transparent picture over it hides nothing.
+    const clear = panel.replace('background:#c00', 'background:url(data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7)');
+    expect(await found(rest + clear, visit), 'a transparent picture').toContain('bench-overlap');
+    // A solid panel behind a line that takes no clicks is still behind it.
+    const plate = '<div style="position:absolute;left:180px;top:280px;width:700px;height:100px;background:#00c"></div>';
+    expect(await found(plate + (mover + rest).replaceAll('style="', 'style="pointer-events:none;'), visit), 'a panel behind the lines').toContain('bench-overlap');
+    // It drifts and pulses while it stands there: still a hold.
+    const drifts = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { scale: 1.03, opacity: 0.8, duration: 4 }).to('#a', { y: 0, scale: 1, opacity: 1, duration: 0.2 });";
+    expect(await found(mover + rest, drifts), 'a slow zoom').toContain('bench-overlap');
+    // Two texts that change places by fading are no collision.
+    const both = line('a', 'left:200px;top:300px;opacity:0', 'First line of text') + rest;
+    expect(await found(both, "gsap.to('#a', { opacity: 1, duration: 0.6, delay: 1.4 }); gsap.to('#b', { opacity: 0, duration: 0.6, delay: 1.4 });"), 'a cross-fade').toEqual([]);
+    // A line parked below its mask is not seen, so it touches nothing.
+    const parked = '<div style="position:absolute;left:200px;top:100px;width:600px;height:60px;overflow:hidden">' + line('a', 'left:0;top:200px', 'First line of text') + '</div>';
+    expect((await found(parked + rest, "gsap.timeline().to('#a', { y: -200, duration: 0.4 }, 4);")).filter((r) => r === 'bench-overlap'), 'parked in its mask').toEqual([]);
+  });
+
+  test('what a self-leaving moment looked like is still said, and once (#4640)', async ({ page }) => {
+    await toApp(page);
+    const looks = async (next: string) => {
+      const res = await judged(page, { next,
+        body: line('b', 'left:200px;top:300px;background:#000;padding:10px', 'Second line of text')
+          + '<div id="a" style="position:absolute;left:200px;top:500px;padding:20px;background:#777;visibility:hidden">'
+          + '<div id="f0" style="white-space:nowrap;font-size:48px;color:#888">Goal for Kuusysi</div></div>',
+        fields: [{ field: 'f0', ftype: 'textfield', title: 'Goal', value: 'Goal for Kuusysi' }] });
+      return res.warnings.filter((w) => /Goal for Kuusysi.*against the surface behind it/.test(w.message)).length;
+    };
+    expect(await looks("gsap.timeline().set('#a', { autoAlpha: 1 }).set('#a', { autoAlpha: 0 }, 4);"), 'a banner that leaves by itself').toBe(1);
+    expect(await looks("gsap.timeline().set('#a', { autoAlpha: 1 }).to('#b', { y: 40, duration: 4 });"), 'one that stays').toBe(1);
+    expect(await looks("gsap.timeline().set('#a', { autoAlpha: 1 }).to('#f0', { color: '#fff', duration: 0.4 }, 3);"), 'one whose letters turn light later').toBe(1);
+  });
+
+  test('a graphic that stops the clock itself does not use up the time for its presses (#4640)', async ({ page }) => {
+    await toApp(page);
+    // Its first press stops halfway. The later one, with the long name, runs into the line beside it
+    // after 5 s, stands there for a moment and goes back.
+    const next = "window.n = (window.n || 0) + 1; if (window.n === 1) { gsap.to('#c', { x: 50, duration: 6 }); gsap.globalTimeline.pause(); }"
+      + " else { gsap.globalTimeline.resume(); gsap.timeline().to('#a', { y: 200, duration: 0.2 }, 5).to('#a', { y: 0, duration: 0.2 }, 7.6); }";
+    const res = await judged(page, { next, fields: name, body: line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>')
+      + line('b', 'left:380px;top:300px', 'Second line of text') + line('c', 'left:200px;top:700px', 'Third line of text') });
+    expect(rules(res.errors)).toEqual(['bench-stress']);
+  });
+
+  test('long values are judged on the way too, and an operator event as a Next (#4640)', async ({ page }) => {
+    await toApp(page);
+    const visit = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 0.2 }, 4.2);";
+    // Side by side with the sample text; doubled, the visitor runs into the line beside it. It has
+    // the same words when it is back in its place.
+    const alpha = line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>');
+    const res = await judged(page, { body: alpha + line('b', 'left:380px;top:300px', 'Second line of text'), next: visit, fields: name });
+    expect(rules(res.errors)).toEqual(['bench-stress']);
+    // A margin moves it as well as a transform does.
+    const pushed = "gsap.timeline().to('#a', { marginTop: 200, duration: 0.2 }).to('#a', { marginTop: 0, duration: 0.2 }, 4.2);";
+    const margin = await judged(page, { body: alpha + line('b', 'left:380px;top:300px', 'Second line of text'), next: pushed, fields: name });
+    expect(rules(margin.errors), 'by its margin').toEqual(['bench-stress']);
+    // The same inside a box, which grows with the margin while the letters stay as they are.
+    const boxed = alpha.replace('position:absolute;', '').replace('left:200px;top:100px', '');
+    const inside = await judged(page, { body: `<div style="position:absolute;left:200px;top:100px;display:flow-root">${boxed}</div>` + line('b', 'left:380px;top:300px', 'Second line of text'), next: pushed, fields: name });
+    expect(rules(inside.errors), 'by its margin, in a box').toEqual(['bench-stress']);
+    // Another text of the same class that is fitted after it says nothing about it.
+    const twins = await judged(page, { body: line('a', 'left:200px;top:100px', '<span class="name" id="f0">Alpha</span>')
+        + line('b', 'left:380px;top:300px', '<span class="name">Second line of text</span>') + line('c', 'left:200px;top:700px', '<span class="name">Third line of text</span>'),
+      next: `${pushed}gsap.set('#c', { fontSize: 48 });gsap.set('#c', { fontSize: 40, delay: 5 });`, fields: name });
+    expect(rules(twins.errors), 'beside a twin that is fitted').toEqual(['bench-stress']);
+    // The visitor is on its way home while another line is still too near the edge of the picture:
+    // what is said of that line says nothing about the visitor.
+    const homeward = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 3, ease: 'none' }, 3);";
+    const edge = await judged(page, { body: alpha + line('b', 'left:380px;top:300px', 'Second line of text') + line('c', 'left:10px;top:700px', 'Near the edge'), next: homeward, fields: name });
+    expect(edge.errors.map((e) => e.message).join('\n')).toContain('overlap');
+    // A panel that covers the end of the long name for 4 s and then slides, fades or is wiped away.
+    for (const leaves of ["{ x: 900, duration: 0.2 }", "{ autoAlpha: 0, duration: 0.2 }", "{ clipPath: 'inset(0% 0% 0% 100%)', duration: 0.2 }"]) {
+      const away = `gsap.timeline().set('#p', { x: 0, autoAlpha: 1, clipPath: 'inset(0% 0% 0% 0%)' }).to('#p', ${leaves}, 4.2);`;
+      const covered = await judged(page, { next: away, fields: name,
+        body: alpha + '<div id="p" style="position:absolute;left:335px;top:80px;width:300px;height:100px;background:#c00"></div>' });
+      expect(rules([...covered.errors, ...covered.warnings]), leaves).toContain('bench-stress');
+    }
+    // The same when it only grows for a while, and so stands over its own place all the time.
+    const grows = "gsap.timeline().to('#a', { scale: 3, transformOrigin: '0 0', duration: 0.2 }).to('#a', { scale: 1, duration: 0.2 }, 4.2);";
+    const grown = await judged(page, { body: alpha + line('b', 'left:680px;top:180px', 'Second line of text'), next: grows, fields: name });
+    expect(grown.errors.map((e) => e.message).join('\n')).toContain('overlap');
+    const event = async (move: string) => {
+      const anim = { version: 2, root: '.fx', speed: 1, steps: [{ name: 'In', duration: 0.1, ease: 'none', layers: {} }, { name: 'Out', duration: 0.1, ease: 'none', layers: {} }],
+        machine: { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'],
+          states: [{ id: 'off', name: 'Off' }, { id: 'in', name: 'In' }, { id: 'out', name: 'Out' }],
+          transitions: [{ from: 'off', to: 'in', trigger: 'lifecycle', event: 'play' }, { from: 'in', to: 'in', trigger: 'operator', event: 'goal' }, { from: 'in', to: 'out', trigger: 'lifecycle', event: 'stop' }] }] } };
+      const js = `var NOACG_ANIM = ${JSON.stringify(anim)};window.noacgMachineState = function () { return { groups: { main: 'in' } }; };`
+        + `window.noacgSnap = function () { gsap.killTweensOf('#a'); gsap.set('#a', { y: 0 }); };window.noacgDispatch = function () { ${move} };`;
+      const out = await judged(page, { js, body: line('a', 'left:200px;top:100px', 'First line of text') + line('b', 'left:200px;top:300px', 'Second line of text') });
+      return out.errors.filter((e) => /"goal" event/.test(e.message)).map((e) => e.rule);
+    };
+    expect(await event("gsap.to('#a', { y: 400, duration: 4, ease: 'none' });"), 'passes by').toEqual([]);
+    expect(await event("gsap.to('#a', { y: 200, duration: 4, ease: 'none' });"), 'ends on it').toEqual(['bench-overlap']);
+    expect(await event(visit), 'stands on it and leaves').toEqual(['bench-overlap']);
   });
 
   test('a graphic that never hides on stop trips bench-hidden', async ({ page }) => {
