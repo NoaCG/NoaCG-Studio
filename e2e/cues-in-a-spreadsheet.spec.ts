@@ -186,6 +186,8 @@ test('without the browser’s file windows the file is downloaded and chosen, an
   expect(file.suggestedFilename()).toBe(FILE);
   const path = test.info().outputPath(FILE);
   await file.saveAs(path);
+  await expect(page.getByTestId('cue-book-said')).toHaveText(`${FILE} is in your downloads. Type in it, save it, then choose it here.`);
+  await expect(page.getByTestId('cue-book-choose')).toBeEnabled();
   await page.getByTestId('cue-book-input').setInputFiles(path);
   await expect(page.getByTestId('cue-book-title')).toHaveText('Nothing to change');
   await page.getByTestId('cue-book-close').click();
