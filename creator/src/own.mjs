@@ -11,10 +11,16 @@ import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTabl
 import { folderName, SPREADSHEETS } from './projects.mjs';
 import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
-import { changedValues, fill, fromCsv, graphicAbout, isValueSheet, manyValues, placeOf, readLinks, readTable, sheetLink, sheetValues, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isValueSheet, manyValues, placeOf, readLinks, readTable, readTables, sheetLink, sheetValues, toCsv, valueFile, valueRows, valuesFrom, xlsxFile } from './tables.mjs';
 
 /** A person agrees only to a brand that the window can show to its end. */
 const SHOWN = 50_000;
+/** Which sheet of its file a table came from. */
+const sheetIn = ({ tab, only }) => (tab === undefined ? {} : { tab, ...(only && { only }) });
+/** The sheet of an Excel file that Creator has just made. */
+const onlyIn = async (file) => sheetIn((await readTables(file))[0]);
+/** Whether something that was added before came from this sheet. */
+const sameSheet = (before, read) => (before.tab === undefined ? read.first !== false : before.tab === read.tab || Boolean(before.only && read.only));
 const canRead = (source) => Boolean(source?.file || source?.sheet);
 /** The page of a Google Sheet, for the browser. */
 const pageOf = ({ sheetId, gid }) => `https://docs.google.com/spreadsheets/d/${sheetId}/edit${gid ? `#gid=${gid}` : ''}`;
@@ -85,7 +91,7 @@ export class Own {
       this.#here(project);
       if (found) await tried(() => this.#build(`Opened ${name}`, found.graphics, found));
       else if (found === undefined) continue; // told above
-      else if (kindOf(name) === 'table') await tried(async () => this.#table(project, await readTable({ file }, this.request), passing.includes(file) ? {} : { file }));
+      else if (kindOf(name) === 'table') await tried(async () => this.#add(project, await readTables(file), passing.includes(file) ? {} : { file }));
       else {
         await this.bench.step(`Added ${name}`, async ({ project }) => {
           const one = await tried(() => bring(project.folder, file));
@@ -103,7 +109,7 @@ export class Own {
     const sheet = sheetLink(text);
     if (!sheet) throw new Error('This is not a link to a Google Sheet.');
     const { project } = this.bench;
-    await this.during('Reading the Google Sheet', async () => this.#table(project, await readTable({ sheet }, this.request), { sheet }));
+    await this.during('Reading the Google Sheet', async () => this.#add(project, [await readTable({ sheet }, this.request)], { sheet }));
   }
 
   use(name, use) {
@@ -300,8 +306,9 @@ export class Own {
     if (source?.file && await fs.stat(source.file).catch(() => null)) return { file: source.file };
     if (source?.file && path.dirname(source.file) !== folder) throw new Error(`${path.basename(source.file)} is not where it was. Add it again.`);
     const file = await this.#newFile(`${project.name} ${path.parse(name).name}`, await xlsxFile(await this.#rows(project, name)));
+    const sheet = await onlyIn(file);
     this.#here(project);
-    await this.#from(name, { file }, source?.label ?? name);
+    await this.#from(name, { file, ...sheet }, source?.label ?? name);
     this.bench.say('Change the spreadsheet and save it. Then press Refresh here.');
     return { file };
   }
@@ -340,8 +347,9 @@ export class Own {
     const { folder, entry } = this.bench.graphic(graphic);
     const { title } = this.bench.graphics.find((one) => one.name === graphic);
     const file = await this.#newFile(`${project.name} ${title}`, await valueFile(await graphicAbout(folder, entry)));
+    const sheet = await onlyIn(file);
     this.#here(project);
-    await this.#keepSheet(graphic, { file, label: path.basename(file) });
+    await this.#keepSheet(graphic, { file, ...sheet, label: path.basename(file) });
     this.bench.say('Fill in the spreadsheet and save it. Then press Refresh here.');
     return { file };
   }
@@ -354,37 +362,43 @@ export class Own {
     await this.during('Reading the spreadsheet', async () => {
       const read = await readTable(source, this.request);
       this.#here(project);
-      await this.#fillFrom(graphic, read, { ...source, label });
+      await this.#fillFrom(graphic, read, { file: source.file, sheet: source.sheet, ...sheetIn(read), label });
     });
   }
 
-  async #fillFrom(graphic, read, { file, sheet, label }) {
-    const said = [];
-    await this.bench.step(`Refreshed ${label}`, async () => {
-      const { folder, entry } = this.bench.graphic(graphic);
-      const about = await graphicAbout(folder, entry);
-      const { values, missing, problems } = await sheetValues(about, read);
-      const now = await valuesOf(folder, entry);
-      const { hand = {}, ...before } = this.bench.project.sheets?.[graphic] ?? {};
-      const kept = Object.entries(hand).filter(([field, { wrote, over }]) => [wrote].flat().includes(String(now[field] ?? '')) && values[field] === over);
-      for (const [field] of kept) delete values[field];
-      if (kept.length) said.push(`Changed by hand, so it stays: ${list(kept.map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field))}.`);
-      if (missing.length) said.push(`Not in the spreadsheet: ${list(missing.length > 4 ? [...missing.slice(0, 3), `${missing.length - 3} more`] : missing)}. They stay as they were. "New spreadsheet" makes one with every value.`);
-      said.push(...problems.map((one) => `${one}.`));
-      // One that was pasted has no place to read it from again. Then the one from before stays.
-      const from = file ? { file, label } : sheet ? { sheet, label } : before.label && { ...before, old: undefined };
-      if (from) await this.#keepSheet(graphic, { ...from, ...(missing.length && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) });
-      if (await setValues(folder, entry, values)) return [graphic];
-      if (!said.length) said.push(`Nothing new in ${label}.`);
+  async #fillFrom(graphic, read, source, said = []) {
+    await this.bench.step(`Refreshed ${source.label}`, async () => {
+      if (await this.#fill(graphic, read, source, said)) return [graphic];
+      if (!said.length) said.push(`Nothing new in ${source.label}.`);
       return [];
     });
     if (said.length) this.bench.say(said.join(' '));
   }
 
-  /** The person brings such a spreadsheet, as a file or as a Google Sheet. It goes to the graphic that it was made for. */
-  async #connect(project, read, source) {
+  /** Called inside a step. @param {string[]} said gets what the person has to know
+   *  @returns {Promise<boolean>} whether the graphic changed */
+  async #fill(graphic, read, { file, sheet, label, ...at }, said) {
+    const { folder, entry } = this.bench.graphic(graphic);
+    const about = await graphicAbout(folder, entry);
+    const { values, missing, problems } = await sheetValues(about, read);
+    const now = await valuesOf(folder, entry);
+    const { hand = {}, ...before } = this.bench.project.sheets?.[graphic] ?? {};
+    const kept = Object.entries(hand).filter(([field, { wrote, over }]) => [wrote].flat().includes(String(now[field] ?? '')) && values[field] === over);
+    for (const [field] of kept) delete values[field];
+    if (kept.length) said.push(`Changed by hand, so it stays: ${list(kept.map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field))}.`);
+    if (missing.length) said.push(`Not in the spreadsheet: ${list(missing.length > 4 ? [...missing.slice(0, 3), `${missing.length - 3} more`] : missing)}. They stay as they were. "New spreadsheet" makes one with every value.`);
+    said.push(...problems.map((one) => `${one}.`));
+    // One that was pasted has no place to read it from again. Then the one from before stays.
+    const from = file ? { file, ...sheetIn(at), label } : sheet ? { sheet, label } : before.label && { ...before, old: undefined };
+    if (from) await this.#keepSheet(graphic, { ...from, ...(missing.length && { old: true }), ...(kept.length && { hand: Object.fromEntries(kept) }) });
+    return Boolean(await setValues(folder, entry, values));
+  }
+
+  /** The person brings such a spreadsheet, as a file or as a Google Sheet.
+   *  @returns {Promise<string>} the graphic that it was made for */
+  async #madeFor(project, read, source) {
     const sheets = project.sheets ?? {};
-    const same = ({ file, sheet } = {}) => (source.sheet ? sheet?.sheetId === source.sheet.sheetId && sheet.gid === source.sheet.gid : Boolean(source.file && file) && path.relative(file, source.file) === '');
+    const same = ({ file, sheet, ...at } = {}) => (source.sheet ? sheet?.sheetId === source.sheet.sheetId && sheet.gid === source.sheet.gid : Boolean(source.file && file) && path.relative(file, source.file) === '' && sameSheet(at, read));
     const titles = (rows) => rows.map(([first = '']) => first.trim().toLowerCase()).filter(Boolean);
     const all = titles(read.rows);
     const fits = [];
@@ -406,55 +420,110 @@ export class Own {
     if (best.length === 1) mine ??= best[0];
     if (!mine && best.length) throw new Error(`${read.name} fits ${list(best.map(({ name, title }) => (best.some((one) => one.name !== name && one.title === title) ? name : title)))}. Keep one of them, then add it again.`);
     if (!mine) throw new Error(`${read.name} was made for another graphic, or this one has other values by now.`);
-    this.#here(project);
-    await this.#fillFrom(mine.name, read, { ...source, label: read.name });
+    return mine.name;
   }
 
-  /** Reads a table again from where it came from. */
+  /** Reads a table again from where it came from, and with it all others from the same Excel file. */
   async refresh(name) {
     const { project } = this.bench;
     const source = project?.sources?.[name];
     if (!canRead(source)) throw new Error('Creator does not know where this table came from. Add it again.');
     await this.during('Reading the table', async () => {
-      const read = await readTable(source, this.request);
+      const others = source.file ? (await this.#tables(project)).map((one) => one.name).filter((one) => one !== name && project.sources[one]?.file && path.relative(project.sources[one].file, source.file) === '') : [];
+      const names = [name, ...others];
+      const reads = source.file ? await readTables(source.file, names.map((one) => sheetIn(project.sources[one]))) : [await readTable(source, this.request)];
       this.#here(project);
-      await this.#again(name, read, source);
+      if (reads.every(({ problem }) => problem)) throw new Error([...reads.slice(0, 3).map(({ problem }) => problem), ...(reads.length > 3 ? [`${reads.length - 3} more sheets cannot be read either.`] : [])].join(' '));
+      const said = [];
+      const title = reads[0].file ?? reads[0].name;
+      await this.bench.step(`Refreshed ${title}`, async ({ project }) => {
+        const { changed, fresh } = await this.#again(project, reads.map((read, i) => ({ name: names[i], read, source: { file: source.file, sheet: source.sheet, ...sheetIn(read) } })), said);
+        if (!fresh && !said.length) said.push(`Nothing new in ${title}.`);
+        return changed;
+      });
+      if (said.length) this.bench.say(said.join(' '));
     });
   }
 
-  /** A table that was added before is read again. Another one gets a name of its own. */
-  async #table(project, read, source) {
-    if (isValueSheet(read.rows)) return this.#connect(project, read, source);
+  /** Tables that were added before are read again. The others get names of their own.
+   *  @param {object[]} found all tables of one file, or one Google Sheet */
+  async #add(project, found, source) {
+    const reads = found.filter(({ rows }) => rows);
+    if (!reads.length) throw new Error((found.find(({ blank }) => !blank) ?? found[0]).problem);
+    const said = found.filter(({ problem, blank }) => problem && !blank).map(({ problem }) => problem);
+    // A sheet with the values of one graphic goes to that graphic, and is no table.
+    const fills = new Map();
+    for (const read of reads.filter(({ rows }) => isValueSheet(rows))) {
+      try {
+        const graphic = await this.#madeFor(project, read, source);
+        if (!fills.has(graphic)) fills.set(graphic, read);
+        else said.push(`${read.name} is for the same graphic as ${fills.get(graphic).name}, so it was left out.`);
+      } catch (error) {
+        if (reads.length === 1) throw error;
+        said.push(error.message);
+      }
+    }
+    const filling = ([graphic, read]) => [graphic, read, { ...source, ...sheetIn(read), label: read.name }];
+    if (reads.length === 1 && fills.size) {
+      this.#here(project);
+      return this.#fillFrom(...filling([...fills][0]), said);
+    }
     const all = project.sources ?? {};
     const tables = await this.#tables(project);
-    const named = (label) => label?.toLowerCase() === read.name.toLowerCase();
-    const same = async ({ sheet, file, label }) => {
-      if (source.sheet || sheet) return sheet?.sheetId === source.sheet?.sheetId && sheet?.gid === source.sheet?.gid;
-      if (!source.file || !file) return !source.file && !file && named(label);
-      // A file that was moved is the same one. Two with one name in two folders are not.
-      return path.relative(file, source.file) === '' || (path.basename(file).toLowerCase() === path.basename(source.file).toLowerCase() && !await fs.stat(file).catch(() => null));
-    };
-    let there = null;
-    for (const { name } of tables) if (!there && all[name] && await same(all[name])) there = name;
-    // Two with one name are told apart by their folder, or else by a number.
-    const taken = (label) => tables.some((one) => one.label.toLowerCase() === label.toLowerCase());
-    let label = there ? all[there].label : read.name;
-    if (!there && taken(label) && source.file) label = `${read.name} (${path.basename(path.dirname(source.file))})`;
-    for (let n = 2; !there && taken(label); n += 1) label = `${read.name} (${n})`;
-    this.#here(project);
-    if (there) await this.#again(there, read, source);
-    let name = there;
-    if (!there) {
-      await this.bench.step(`Added ${read.name}`, async ({ project }) => {
-        name = await keepTable(project.folder, read.name, toCsv(read.rows));
-        await this.#from(name, source, label);
-        return [];
-      });
+    const before = await this.#before(tables.filter(({ name }) => all[name]).map(({ name }) => ({ ...all[name], name })), reads, source);
+    const labels = tables.map(({ label }) => label.toLowerCase());
+    const taken = (label) => labels.includes(label.toLowerCase());
+    const goes = [];
+    for (const read of reads.filter(({ rows }) => !isValueSheet(rows))) {
+      const fits = before.filter(({ name }) => !goes.some((one) => one.name === name));
+      // The one with the name of the sheet is nearer than one that only was the first.
+      const there = fits.find(({ tab }) => tab !== undefined && tab === read.tab) ?? fits.find((one) => sameSheet(one, read)) ?? null;
+      // Two with one name are told apart by their folder, or else by a number.
+      let label = there ? there.label ?? read.name : read.name;
+      if (!there && taken(label) && source.file) label = `${read.name} (${path.basename(path.dirname(source.file))})`;
+      for (let n = 2; !there && taken(label); n += 1) label = `${read.name} (${n})`;
+      labels.push(label.toLowerCase());
+      const only = read.only && (there?.tab === undefined || there.only);
+      goes.push({ name: there?.name ?? null, read, label, source: { ...source, ...sheetIn({ tab: read.tab, only }) } });
     }
-    if (!name) return;
-    this.#give({ name, label, kind: 'table', columns: read.rows[0].filter((one) => one.trim()), rows: read.rows.length - 1 });
-    if (read.note) this.bench.say(read.note);
+    this.#here(project);
+    if (!goes.length && !fills.size) throw new Error(said.join(' '));
+    const known = goes.filter(({ name }) => name);
+    const again = known.length === goes.length;
+    const title = reads[0].file ?? reads[0].name;
+    await this.bench.step(`${again ? 'Refreshed' : 'Added'} ${title}`, async ({ project }) => {
+      const { changed, fresh } = await this.#again(project, known, said);
+      for (const one of fills) {
+        const [graphic, read, from] = filling(one);
+        if (await this.#fill(graphic, read, from, said)) changed.push(graphic);
+      }
+      if (again && !fresh && !changed.length && !said.length) said.push(`Nothing new in ${title}.`);
+      for (const one of goes.filter(({ name }) => !name)) {
+        const { file = one.read.name, tab, only } = one.read;
+        const name = await keepTable(project.folder, tab === undefined || only ? file : `${path.parse(file).name} ${tab}`, toCsv(one.read.rows));
+        await this.#from(name, one.source, one.label);
+        one.name = name;
+      }
+      return [...new Set(changed)];
+    });
+    for (const { name, label, read } of goes) if (name) this.#give({ name, label, kind: 'table', columns: read.rows[0].filter((one) => one.trim()), rows: read.rows.length - 1 });
+    if (said.length) this.bench.say(said.join(' '));
     else this.bench.onChange();
+  }
+
+  /** The tables that came from the same file or Google Sheet before. */
+  async #before(tables, [read], source) {
+    if (source.sheet) return tables.filter(({ sheet }) => sheet?.sheetId === source.sheet.sheetId && sheet.gid === source.sheet.gid);
+    if (!source.file) {
+      const file = (read.file ?? read.name).toLowerCase();
+      return tables.filter(({ sheet, file: at, label = '', tab }) => !sheet && !at && [file, `${file}, ${tab?.toLowerCase()}`].includes(label.toLowerCase()));
+    }
+    const at = (place) => tables.filter(({ sheet, file }) => !sheet && file && path.relative(file, place) === '');
+    const here = at(source.file);
+    if (here.length) return here;
+    // A file that was moved is the same one. Two with one name in two folders are not.
+    for (const { sheet, file } of tables) if (!sheet && file && path.basename(file).toLowerCase() === path.basename(source.file).toLowerCase() && !await fs.stat(file).catch(() => null)) return at(file);
+    return [];
   }
 
   /** What was read for one project does not go into another one that was opened in the meantime. */
@@ -466,19 +535,29 @@ export class Own {
     return this.bench.remember({ sources: { ...this.bench.project.sources, [name]: { ...source, label } } });
   }
 
-  async #again(name, read, source) {
-    const said = [];
-    await this.bench.step(`Refreshed ${read.name}`, async ({ project }) => {
+  /** Puts new readings in the place of tables, and what changed into the graphics that follow them.
+   *  Called inside a step.
+   *  @param {{ name: string, read: object, source: object }[]} tables
+   *  @param {string[]} said gets what the person has to know
+   *  @returns {Promise<{ changed: string[], fresh: boolean }>} the graphics that changed, and whether a table did */
+  async #again(project, tables, said) {
+    const links = await this.#links(project);
+    const had = JSON.stringify(links);
+    const changed = [];
+    let fresh = false;
+    for (const { name, read, source } of tables) {
+      const followers = Object.entries(links).filter(([graphic, link]) => link.table === name && this.bench.graphics.some((one) => one.name === graphic));
+      const titleOf = (graphic) => this.bench.graphics.find((one) => one.name === graphic).title;
+      if (read.problem) {
+        said.push(`${read.problem}${followers.length ? ` What it had stays in ${list(followers.map(([graphic]) => titleOf(graphic)))}.` : ''}`);
+        continue;
+      }
       await this.#from(name, source, project.sources[name].label);
       const before = await this.#rows(project, name).catch(() => read.rows.slice(0, 1));
       const text = toCsv(read.rows);
-      if (text === toCsv(before)) { said.push(`Nothing new in ${read.name}.`); return []; }
-      const changed = [];
-      const links = await this.#links(project);
-      const had = JSON.stringify(links);
-      for (const [graphic, link] of Object.entries(links)) {
-        const title = this.bench.graphics.find((one) => one.name === graphic)?.title ?? graphic;
-        if (link.table !== name || !this.bench.graphics.some((one) => one.name === graphic)) continue;
+      if (text === toCsv(before)) continue;
+      fresh = true;
+      for (const [graphic, link] of followers) {
         try {
           const { folder, entry } = this.bench.graphic(graphic);
           const about = await graphicAbout(folder, entry);
@@ -487,14 +566,13 @@ export class Own {
           const { values, kept } = changedValues(before, read.rows, about, link, await valuesOf(folder, entry));
           delete link.last;
           if (await setValues(folder, entry, values)) changed.push(graphic);
-          if (kept.length) said.push(`${title} keeps what was changed by hand: ${list(kept)}.`);
-        } catch (error) { said.push(`${title} stays as it was. ${inWords(error)}`); }
+          if (kept.length) said.push(`${titleOf(graphic)} keeps what was changed by hand: ${list(kept)}.`);
+        } catch (error) { said.push(`${titleOf(graphic)} stays as it was. ${inWords(error)}`); }
       }
       await writeWhole(path.join(await folderIn(project.folder), name), text);
-      if (JSON.stringify(links) !== had) await this.#keepLinks(project, links);
-      return changed;
-    });
-    if (said.length) this.bench.say(said.join(' '));
+    }
+    if (JSON.stringify(links) !== had) await this.#keepLinks(project, links);
+    return { changed, fresh };
   }
 
   async #tables({ folder, sources = {} }) {

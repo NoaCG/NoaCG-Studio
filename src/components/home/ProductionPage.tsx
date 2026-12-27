@@ -381,6 +381,8 @@ import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
 import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
+import ViewSettingsDialog from './ViewSettingsDialog';
+import { pictureMode, pictureTrial, setPictureMode } from '../../model/pictureTrial';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PracticeBand, PracticeList } from './PracticePage';
 import { createPracticeStart } from '../../control/practiceStart';
@@ -1016,6 +1018,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** The header's Playout settings dialog (components/PlayoutSettingsDialog.tsx). Closing it bumps
    *  `playoutSettingsRev`, which re-reads the settings for the connection poll below. */
   const [playoutSettingsOpen, setPlayoutSettingsOpen] = useState(false);
+  const [viewOpen, setViewOpen] = useState(false);
+  const [picture, setPicture] = useState(pictureMode);
   const [normalizeOpen, setNormalizeOpen] = useState(false);
   const [lockedOpen, setLockedOpen] = useState(false);
   const [playoutSettingsRev, setPlayoutSettingsRev] = useState(0);
@@ -6711,6 +6715,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       agentBar={<>{practised !== null && <PracticeBand onEnd={() => void endThisPractice()} />}<AgentBar pass={agentPass} /></>}
       onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
       panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
+      onView={pictureTrial ? () => setViewOpen(true) : undefined}
       onPlayoutSettings={playoutSystemOn && inStudio ? () => setPlayoutSettingsOpen(true) : undefined}
       onNormalize={casparOn && inStudio ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
@@ -7621,6 +7626,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           onClose={() => setNormalizeOpen(false)}
         />
         </PanelBoundary>
+      )}
+      {viewOpen && (
+        <ViewSettingsDialog picture={picture} onClose={() => setViewOpen(false)} onPicture={(mode) => {
+          setPictureMode(mode);
+          setPicture(mode);
+        }} />
       )}
       {playoutSettingsOpen && inStudio && (
         <PanelBoundary name="dialog" note={DIALOG_FAULT}>

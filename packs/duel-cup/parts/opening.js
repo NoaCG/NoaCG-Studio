@@ -37,7 +37,7 @@
       .fromTo('#bandC', { y: -1180 }, { y: 0, duration: 0.7, ease: 'expo.inOut' }, 0.2)
       .fromTo('.slab', { scaleY: 0 }, { scaleY: 1, duration: 0.4, ease: 'power3.out' }, 0.75)
       .fromTo('#event', { yPercent: 60, autoAlpha: 0 }, { yPercent: 0, autoAlpha: 1, duration: 0.5, ease: 'power4.out' }, 0.95)
-      .fromTo('.message', { autoAlpha: 0, scale: 0.8 }, { autoAlpha: 1, scale: 1, duration: 0.4, ease: 'back.out(1.8)' }, 1.25)
+      .fromTo('.message', { xPercent: -50, x: 0, autoAlpha: 0, scale: 0.8 }, { autoAlpha: 1, scale: 1, duration: 0.4, ease: 'back.out(1.8)' }, 1.25)
       .fromTo('.nextup', { y: 260 }, { y: 0, duration: 0.5, ease: 'power4.out' }, 1.4);
     gsap.fromTo('#bandA .drift', { x: -16 }, { x: 16, duration: 14, ease: 'sine.inOut', yoyo: true, repeat: -1 });
     gsap.fromTo('#bandB .drift', { x: 545 }, { x: 575, duration: 16, ease: 'sine.inOut', yoyo: true, repeat: -1 });

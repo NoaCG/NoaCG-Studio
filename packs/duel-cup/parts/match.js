@@ -100,7 +100,7 @@
       .fromTo('#ground', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.3 }, 0)
       .fromTo('#left', { x: -1080 }, { x: 0, duration: 0.75, ease: 'expo.inOut' }, 0)
       .fromTo('#right', { x: 1080 }, { x: 0, duration: 0.75, ease: 'expo.inOut' }, 0)
-      .fromTo('.round', { yPercent: -110 }, { yPercent: 0, duration: 0.5, ease: 'power3.out' }, 0.7)
+      .fromTo('.round', { xPercent: -50, x: 0, yPercent: -110 }, { yPercent: 0, duration: 0.5, ease: 'power3.out' }, 0.7)
       .fromTo('.side.a', { x: -900 }, { x: 0, duration: 0.8, ease: 'power4.out' }, 0.45)
       .fromTo('.side.b', { x: 900 }, { x: 0, duration: 0.8, ease: 'power4.out' }, 0.45);
     drift();
@@ -116,6 +116,7 @@
       .to('#left', { x: -390, duration: 0.8, ease: 'expo.inOut' }, 0.15)
       .to('#right', { x: 440, duration: 0.8, ease: 'expo.inOut' }, 0.15)
       .set('.series', { autoAlpha: 1 }, 0.5)
+      .set('.intro', { autoAlpha: 0 }, 0.5)
       .fromTo('.edgeside.a', { x: -560 }, { x: 0, duration: 0.6, ease: 'power4.out' }, 0.55)
       .fromTo('.edgeside.b', { x: 560 }, { x: 0, duration: 0.6, ease: 'power4.out' }, 0.55);
     var rows = document.querySelectorAll('.map');

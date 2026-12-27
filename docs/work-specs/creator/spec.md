@@ -610,6 +610,9 @@ Three versions and upright video worked. The repairs after it:
   found nothing. Since #4457 the runtime keeps them. The agents are still told to use the stylesheet.
 - **A spreadsheet and its graphic.** It goes to the graphic that it was made for, and says so when two are alike. What a
   person writes by hand stays until the spreadsheet says something new there. Undo takes the two away together.
+- **An Excel file with several sheets.** Each sheet that a person sees is a table of its own, named after the file and the
+  sheet. Adding or refreshing the file reads all of them at once and is one step of Undo. A sheet that has gone is named, and
+  what it had stays. A table from before this keeps to the first sheet, as it did.
 - **Fields as a table.** The control panel that NoaCG Studio writes shows rows of fields as a table with "Clear all" and
   "Undo clear". In Creator it has the whole width, and Play, Stop and Update stay in sight below it.
 - **Installing.** One Setup file for Windows, without administrator rights and without a signature, so Windows warns about it.
