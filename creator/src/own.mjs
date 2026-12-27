@@ -262,8 +262,9 @@ export class Own {
     const wrote = Object.entries(await valuesOf(folder, entry)).filter(([field, value]) => value !== before[field]);
     if (!wrote.length) return;
     const sheet = this.bench.project?.sheets?.[graphic];
-    // With what stood there before: once the spreadsheet says something else, that is the newer word.
-    if (sheet) await this.#keepSheet(graphic, { ...sheet, hand: { ...sheet.hand, ...Object.fromEntries(wrote.map(([field, value]) => [field, { wrote: String(value), over: sheet.hand?.[field]?.over ?? String(before[field] ?? '') }])) } });
+    // With what stood there before: once the spreadsheet says something else, that is the newer word. And with
+    // all that was written since, because Undo goes back to an earlier one of them.
+    if (sheet) await this.#keepSheet(graphic, { ...sheet, hand: { ...sheet.hand, ...Object.fromEntries(wrote.map(([field, value]) => [field, { wrote: [...new Set([sheet.hand?.[field]?.wrote ?? [], String(value)].flat())].slice(-50), over: sheet.hand?.[field]?.over ?? String(before[field] ?? '') }])) } });
     const links = await this.#links(project);
     if (!links[graphic]) return;
     links[graphic].hand = { ...links[graphic].hand, ...Object.fromEntries(wrote.map(([field, value]) => [field, String(value)])) };
@@ -365,7 +366,7 @@ export class Own {
       const { values, missing, problems } = await sheetValues(about, read);
       const now = await valuesOf(folder, entry);
       const { hand = {}, ...before } = this.bench.project.sheets?.[graphic] ?? {};
-      const kept = Object.entries(hand).filter(([field, { wrote, over }]) => String(now[field] ?? '') === wrote && values[field] === over);
+      const kept = Object.entries(hand).filter(([field, { wrote, over }]) => [wrote].flat().includes(String(now[field] ?? '')) && values[field] === over);
       for (const [field] of kept) delete values[field];
       if (kept.length) said.push(`Changed by hand, so it stays: ${list(kept.map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field))}.`);
       if (missing.length) said.push(`Not in the spreadsheet: ${list(missing.length > 4 ? [...missing.slice(0, 3), `${missing.length - 3} more`] : missing)}. They stay as they were. "New spreadsheet" makes one with every value.`);

@@ -376,6 +376,11 @@ test('what a person writes by hand stays until the spreadsheet says something ne
   await bench.settled();
   assert.deepEqual([(await values(one))[name], (await values(one))[score]], ['Serral', '2']);
   assert.match((await bench.view()).notice, /Changed by hand, so it stays: Final, upper: name/);
+  // Also what was written first, when Undo takes back only what came after it.
+  await bench.setText({ graphic: one, selector: `#${name}`, text: 'Serral 1' });
+  await bench.undo();
+  await bench.own.refreshFrom(one);
+  assert.equal((await values(one))[name], 'Serral');
   await save('Maru', '2');
   await bench.own.refreshFrom(one);
   assert.equal((await values(one))[name], 'Maru');
