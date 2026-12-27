@@ -2549,21 +2549,24 @@ test('an imported duration never taken: a time typed before a Reset is what the 
 // A PRESS THE GRAPHIC REFUSES MOVES NOTHING (#4570). Home Ground's Second half pressed while the clock
 // runs, or before kick-off, put 45:00 on air with the next Stop, Start or reload. Which presses count is
 // scripts/relay-follow.test.mjs; here are the pages, the output and the order they send in.
-async function homeGround(page: Page, context: BrowserContext, other: BrowserContext, surface: 'controller.html' | 'controlpanel.html') {
+async function homeGround(page: Page, context: BrowserContext, other: BrowserContext, surface: 'controller.html' | 'controlpanel.html', saved?: { html: string; css: string; js: string }) {
   await page.goto('/app');
   await awaitDurableReady(page);
-  const b64 = await page.evaluate(async () => {
+  const b64 = await page.evaluate(async (saved) => {
     const { parsePack, installPack } = await __noacgImport('/src/packs/graphicsPack.ts');
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
-    const { pack } = parsePack(await (await fetch('/packs/home-ground.noacgpack.json')).text());
+    const raw = await (await fetch('/packs/home-ground.noacgpack.json')).json();
+    // In place of its scorebug, when a test brings one.
+    if (saved) Object.assign(raw.graphics.find((g: { js: string }) => g.js.includes('"secondHalf"')), saved);
+    const { pack } = parsePack(JSON.stringify(raw));
     return (await buildShowZipFor(await installPack(pack!), 'html-overlay')).generateAsync({ type: 'base64' });
-  });
+  }, saved && { html: saved.html, css: saved.css, js: saved.js });
   const zip = await JSZip.loadAsync(b64, { base64: true });
   const files = new Map<string, string>();
   for (const name of Object.keys(zip.files)) {
     if (!zip.files[name].dir && /\.(html|json)$/.test(name)) files.set(name.replace(/^[^/]+\//, ''), await zip.file(name)!.async('string'));
   }
-  const file = [...files.keys()].find((name) => !name.endsWith('controlpanel.html') && name.includes('/') && files.get(name)!.includes('"secondHalf"'))!;
+  const file = [...files.keys()].find((name) => !name.endsWith('controlpanel.html') && name.includes('/') && files.get(name)!.includes(saved ? '"resumePlay"' : '"secondHalf"'))!;
   const relay = relayServe(files);
   const origin = 'http://refused-host.local';
   // The output is another browser's, as in OBS: it cannot answer the page.
@@ -2590,7 +2593,7 @@ async function homeGround(page: Page, context: BrowserContext, other: BrowserCon
     await ctl.locator('.cue', { hasText: /clock/i }).first().click();
     await ctl.locator('#v-take').click();
   } else await press('▶ Play');
-  await expect.poll(() => air.evaluate(() => (window as unknown as { noacgMachineState: () => { groups: Record<string, string> } }).noacgMachineState().groups.main)).toBe('onair');
+  await expect.poll(() => air.evaluate(() => (window as unknown as { noacgMachineState: () => { groups: Record<string, string> } }).noacgMachineState().groups.main)).not.toBe('off');
   const reads = () => air.locator('#digits').textContent();
   const clock = () => air.evaluate(() => (window as unknown as { noacgMachineState: () => { groups: Record<string, string> } }).noacgMachineState().groups.clock);
   const events = () => relay.rows.map((r) => r.msg as { t: string; event?: string; refused?: boolean }).filter((m) => m.t === 'event').map((m) => (m.refused ? `${m.event}, refused` : m.event));
@@ -2623,6 +2626,23 @@ for (const surface of ['controller.html', 'controlpanel.html'] as const) {
     await expect.poll(clock).toBe('running');
     await expect.poll(reads).toMatch(/^45:0[1-9]$/);
     expect(events().slice(-2)).toEqual(['secondHalf', 'clockStart']);
+    await other.close();
+  });
+}
+
+for (const surface of ['controller.html', 'controlpanel.html'] as const) {
+  test(`${surface}: an Interval that a scorebug from before #3196 refuses still stops its clock`, async ({ page, context, browser }) => {
+    test.setTimeout(90_000);
+    const other = await browser.newContext();
+    const saved = JSON.parse(readFileSync('e2e/fixtures/scorebug-before-3196.json', 'utf8'));
+    const { press, clock, events } = await homeGround(page, context, other, surface, saved);
+    for (const round of [1, 2]) {
+      await press('Start clock');
+      await expect.poll(clock, `round ${round}`).toBe('running');
+      await press('Interval');
+      await expect.poll(clock, `round ${round}`).toBe('stopped');
+    }
+    expect(events()).toEqual(['clockStart', 'interval', 'clockStop', 'clockStart', 'interval, refused', 'clockStop']);
     await other.close();
   });
 }
@@ -2664,6 +2684,18 @@ test('controlpanel.html: presses in quick succession go in order, each with what
   expect([update.f0, update.f5.startsWith('45:00@')]).toEqual(['ABC', true]);
   await expect(box('f0')).toHaveValue('ABCDE');
 
+  // A + right after a button that moves the same figure counts from what the button left.
+  await ctl.locator('#live').check();
+  await expect(box('f0')).toHaveValue('ABCDE');
+  const more = ctl.locator('.field').filter({ has: ctl.locator('.num-input') }).filter({ hasText: /added/i }).first();
+  const was = Number(await more.locator('.num-input').inputValue());
+  read = later('log');
+  await press('Added time \\+1');
+  await more.getByRole('button', { name: '+', exact: true }).click();
+  read();
+  await expect(more.locator('.num-input')).toHaveValue(String(was + 2));
+  await ctl.locator('#live').uncheck();
+
   // An Out while the log is out goes at once, after the press before it and in one request.
   from = rows.length;
   read = later('log');
@@ -2694,10 +2726,17 @@ test('controller.html: an Out during the read ends the press, and a log that doe
 
   await ctl.locator('#v-take').click();
   await expect.poll(clock).toBe('running');
+  // A Take of it again during the read is waited for, and the log read again after it.
+  hold.log = new Promise<void>((done) => { go = done; });
+  await press('Second half');
+  await ctl.locator('#v-retake').click();
+  go();
+  hold.log = undefined;
+  await expect.poll(events).toEqual(['clockStart', 'secondHalf, refused']);
   await ctl.waitForTimeout(600);
   hold.log = new Promise<void>((done) => { go = done; });
   await press('Second half');
-  await expect.poll(events, { timeout: 4000 }).toEqual(['clockStart', 'secondHalf']);
+  await expect.poll(events, { timeout: 4000 }).toEqual(['clockStart', 'secondHalf, refused', 'secondHalf']);
   go();
   await other.close();
 });

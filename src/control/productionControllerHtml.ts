@@ -1300,7 +1300,7 @@ function inTurn(g, taking, run, look) {
       looked = true;
       return look().then(function (ok) { known = ok; return turn(); });
     }
-    if (!waits.length || left <= 0) { clearTimeout(slow); return run(known); }
+    if (!waits.length || left <= 0) { clearTimeout(slow); return run(known && !waits.length); }
     looked = known = false;
     var timer;
     return Promise.race([Promise.all(waits), new Promise(function (end) { timer = setTimeout(end, left); })])
@@ -1456,7 +1456,7 @@ function fireEvent(g, cue, e, offAir) {
     // A press its graphic refuses still goes out, marked: an output NoaCG Bridge has moved off the log
     // may take it. Nothing of it is kept, and an Interval a scorebug from before #3196 drops still
     // stops its clock.
-    var refusal = known && refusals.refusal(g.name, { t: 'event', event: e.event }, at);
+    var refusal = known && refusals.refusal(g.name, { t: 'event', event: e.event }, Date.now());
     var marked = refusal && { graphic: cue.graphic, stream: 'program', msg: { t: 'event', event: e.event, refused: true } };
     if (marked && payload) marked.msg.payload = payload;
     if (refusal) moved = {};

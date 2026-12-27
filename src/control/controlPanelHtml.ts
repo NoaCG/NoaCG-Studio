@@ -515,7 +515,7 @@ GRAPHICS.forEach(function (g) {
     if (msg.t === 'update') log.data = Object.assign({}, log.data || {}, msg.data);
     // An accepted event applies its payload through the same field path as an update, so
     // the log's "latest data" must carry it or recovery would rebuild pre-event values.
-    // One this page knew the graphic would drop is marked (refusedNow) and left out.
+    // One this page knew the graphic would drop is marked (sendEvent) and left out.
     if (msg.t === 'event' && msg.payload && !msg.refused) log.data = Object.assign({}, log.data || {}, msg.payload);
     persistLog();
   }
@@ -581,7 +581,7 @@ GRAPHICS.forEach(function (g) {
     if (!any) delete log.typed;
     persistLog();
   }
-  function rowLeft(field) { if (waiting[field] && sendsAsTyped()) press(sendUpdate); }
+  function rowLeft(field) { if (waiting[field] && sendsAsTyped()) press(sendTyped); }
   // A list is one box for many cells: what was typed in it since stays when Undo brings back the rest.
   var lists = {};
   g.controls.forEach(function (c) { if (c.list) lists[c.key] = c; });
@@ -618,6 +618,8 @@ GRAPHICS.forEach(function (g) {
     paintStaged();
   }
   function baseOf(key) { return cleared[key] !== undefined || unsent[key] ? lastSent[key] : state[key]; }
+  // What is sent as it is typed, unless a Clear all ahead of it has emptied a table by its turn.
+  function sendTyped() { if (!held) sendUpdate(); }
   function sendUpdate() {
     // A COPY, not the live state object. log.sent keeps the message it was handed, so sending
     // the state object itself put a live reference into the transition history: a later edit rewrote
@@ -634,9 +636,9 @@ GRAPHICS.forEach(function (g) {
   }
   function onChange(field, value, waits) {
     state[field] = value;
-    if (turns.length > 0) typedAt[field] = ++typing;
+    if (turns.length > 0 && !inTurn) typedAt[field] = ++typing;
     if (!lists[field]) delete cleared[field];
-    if (sendsAsTyped() && !waits) { press(sendUpdate); return; }
+    if (sendsAsTyped() && !waits) { press(sendTyped); return; }
     if (waits && live()) waiting[field] = true;
     if (waiting[field]) keepWaiting();
     paintStaged();
@@ -897,7 +899,9 @@ GRAPHICS.forEach(function (g) {
       var stepBox = el('input', { type: 'number', title: 'How much + and - change the value' });
       stepBox.value = String(c.step != null ? c.step : 1);
       var stepWrap = el('label', { class: 'stepsize' }, [el('span', {}, ['step']), stepBox]);
+      // Counted from what the presses before it leave, so it takes its turn after them.
       function bump(dir) {
+        if (holds(function () { bump(dir); })) return;
         var s = c.step != null ? c.step : (parseFloat(stepBox.value) || 1);
         input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s, c.pressMin))));
         onChange(c.key, input.value);
@@ -1109,7 +1113,7 @@ GRAPHICS.forEach(function (g) {
     // It still goes out, marked: an output NoaCG Bridge has moved off the log may take it. Nothing of
     // it is kept here. A graphic in this browser that answers and takes it knows better.
     var refusal = known && !booting && !(answered && machineState && machineState.groups && legalNow(e.event))
-      ? refusals.refusal(g.name, { t: 'event', event: e.event }, pressedAt || Date.now()) : null;
+      ? refusals.refusal(g.name, { t: 'event', event: e.event }, Date.now()) : null;
     var payload = null;
     (e.payload || []).forEach(function (key) {
       if (state[key] !== undefined) { payload = payload || {}; payload[key] = state[key]; }
