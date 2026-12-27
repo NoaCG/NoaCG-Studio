@@ -28,7 +28,7 @@ test.use({ viewport: { width: 1600, height: 900 } });
 
 /** A production holding one catalog graphic, opened on its Playout page. */
 async function catalogProduction(page: Page, variant: string, name: string, query = ''): Promise<void> {
-  await page.goto(`/app${query}`);
+  await page.goto('/app');
   await page.keyboard.press('Escape');
   const id = await page.evaluate(
     async ({ variant, name }) => {
@@ -45,7 +45,7 @@ async function catalogProduction(page: Page, variant: string, name: string, quer
     { variant, name },
   );
   await settleDurableWrites(page);
-  await page.goto(`/app#/production/${id}`);
+  await page.goto(`/app${query}#/production/${id}`);
   await expect(page.getByTestId('production-page')).toBeVisible();
 }
 
@@ -267,9 +267,11 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   const height = async () => Math.round((await card.boundingBox())!.height);
   const read = async () => ({ height: await height(), slots: await slots(page, 'live-block') });
 
-  // Off air: what a Take would send, and every press greyed with its reason. The address said
-  // `?livecard` once, and the tab remembers it.
-  expect(new URL(page.url()).search).toBe('');
+  // The tab remembers the trial, whatever its address says next.
+  await expect(card).toBeVisible();
+  await page.goto(page.url().replace('?livecard', ''));
+
+  // Off air: what a Take would send, and every press greyed with its reason.
   await expect(state).toHaveText('Off air');
   await expect(players).toHaveCount(2);
   await expect(players.nth(0)).toHaveAccessibleName('ALEX');
