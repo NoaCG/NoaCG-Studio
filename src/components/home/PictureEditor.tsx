@@ -11,7 +11,7 @@ import type { SpxTemplate } from '../../model/types';
 import type { OrderRule } from '../../control/listOrder';
 import { listColumns, listEdits } from '../../control/listTable';
 import { composeDocument } from '../../preview/composeDocument';
-import { framingTransform, frameGraphic, type GraphicBox } from '../../preview/frameGraphic';
+import { framingTransform, type GraphicBox } from '../../preview/frameGraphic';
 import { postPreviewCmd, PREVIEW_BOX_TYPE } from '../../preview/previewProtocol';
 import { PLACES_TYPE, probeWords, withPlaces, type PlacesAnswer, type PlacesAsk, type ValueCell, type ValuePlace } from '../../preview/valuePlaces';
 import { FieldControl } from '../fields/FieldControl';
@@ -19,7 +19,7 @@ import { updatesFromBox } from '../playoutKeys';
 import { holdFocus } from '../fields/typingFocus';
 import type { SharedOrder } from '../fields/handOrder';
 import { useListRows } from '../fields/useListRows';
-import { placeStyle, type PictureView } from './picturePlace';
+import { framePicture, grown, placeStyle, type PictureView } from './picturePlace';
 
 /** A field typed on the picture. */
 export interface PictureField {
@@ -56,7 +56,7 @@ const withWords = (fields: PictureField[], values: Record<string, string>, cells
   return data;
 };
 
-/** The part of the picture to show: what the graphic paints, or all of it where that is most of it. */
+/** What the graphic paints, with a margin. */
 function around(painted: PlacesAnswer['painted'], canvas: { width: number; height: number }): GraphicBox | null {
   if (!painted || ![painted.x, painted.y, painted.w, painted.h].every(Number.isFinite)) return null;
   const room = canvas.height / 40;
@@ -64,8 +64,11 @@ function around(painted: PlacesAnswer['painted'], canvas: { width: number; heigh
   const y = Math.max(0, painted.y - room);
   const w = Math.min(canvas.width, painted.x + painted.w + room) - x;
   const h = Math.min(canvas.height, painted.y + painted.h + room) - y;
-  return w <= 0 || h <= 0 || w * h > canvas.width * canvas.height * 0.55 ? null : { x, y, w, h };
+  return w <= 0 || h <= 0 ? null : { x, y, w, h };
 }
+
+/** The part of the picture to show: all of it where the graphic paints most of it. */
+const partOf = (box: GraphicBox | null, canvas: { width: number; height: number }) => (box && box.w * box.h > canvas.width * canvas.height * 0.55 ? null : box);
 
 const isPlace = (place: ValuePlace | null | undefined): place is ValuePlace => !!place && [place.x, place.y, place.w, place.h, place.size].every(Number.isFinite);
 
@@ -159,6 +162,8 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
   const stage = useRef<HTMLDivElement>(null);
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const [box, setBox] = useState<GraphicBox | null>(null);
+  /** What it paints since a value has changed. */
+  const [paints, setPaints] = useState<GraphicBox | null>(null);
   /** Which load of the copy is asked, below zero while the next one loads. */
   const [settled, setSettled] = useState(0);
   const settle = () => setSettled((n) => (n > 0 ? n : 1 - n));
@@ -169,7 +174,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
     for (const { descriptor } of fields) if (held[descriptor.key] !== undefined && descriptor.kind === 'lines') now[descriptor.key] = held[descriptor.key];
     return now;
   }, [values, fields, held]);
-  const asked = useRef<{ id: number; shape: string; doc: number; cells: ValueCell[]; answered: number }>({ id: 0, shape: '', doc: 0, cells: [], answered: 0 });
+  const asked = useRef<{ id: number; shape: string; doc: number; cells: ValueCell[]; fresh: boolean; answered: number }>({ id: 0, shape: '', doc: 0, cells: [], fresh: true, answered: 0 });
   /** The copy left the page's questions without an answer, and is out of the page. */
   const [gone, setGone] = useState(false);
   const waiting = useRef({ asked: true, heard: false, seconds: 0 });
@@ -206,7 +211,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
       const words = anew ? probeWords(cells.map((c) => c.value)) : [];
       const id = asked.current.id + 1;
       const toFrame = anew || framed.current !== settled;
-      asked.current = { id, shape, doc: settled, cells, answered: anew ? 0 : asked.current.answered };
+      asked.current = { id, shape, doc: settled, cells, fresh: toFrame, answered: anew ? 0 : asked.current.answered };
       const ask = (frame: boolean, probes?: PlacesAsk['probes']) => {
         waiting.current.asked = true;
         win?.postMessage({ type: PLACES_TYPE, ask: id, data, probes, values: cells.map((c) => c.value), frame } satisfies PlacesAsk, '*');
@@ -220,7 +225,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
       }
       postPreviewCmd(win, { cmd: 'update', data });
       // A graphic may move to its new values: the last answer is the one that stands.
-      timers.push(...[0, 120, 700, 1300].map((ms) => setTimeout(() => ask(toFrame), ms)));
+      timers.push(...[0, 120, 700, 1300].map((ms) => setTimeout(() => ask(toFrame || ms === 1300), ms)));
       // And one that pages or orders itself moves later too.
       watch = setInterval(() => document.visibilityState === 'visible' && ask(false), 1500);
     };
@@ -249,7 +254,9 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
           setAnswer({ cells: asked.current.cells, places, leftover: leftover === true || since < 100, calm: since > 600, late: since > KEEPS });
           // The view stands still while values are typed.
           if (painted === undefined) return;
-          setBox(around(painted, canvas.current));
+          const now = around(painted, canvas.current);
+          if (asked.current.fresh) setBox(partOf(now, canvas.current));
+          setPaints(asked.current.fresh ? null : now);
           framed.current = asked.current.doc;
         }
       }
@@ -266,12 +273,18 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
   }, []);
 
   const { width: across, height: down } = template.resolution;
-  const framing = frameGraphic(box, template.resolution, { w: width, h: height });
+  const framing = framePicture(box, template.resolution, { width, height });
   // No box before its place is settled: it would move under a press, or go while it is typed in.
   const found = answer && view !== undefined ? placesOf(answer) : new Map<string, ValuePlace>();
   // The box being typed in stays where it was, whatever the graphic makes of the text: without a box in
   // focus the next letters are the operator's keys, and Space is Take.
   const [focused, setFocused] = useState<string | null>(null);
+  // A longer text is seen whole again once its box is left; the place keeps its size.
+  const more = paints && focused === null ? grown(box, paints) : null;
+  useEffect(() => {
+    if (more) setBox(more);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(more)]);
   const last = useRef(new Map<string, ValuePlace>());
   const kept = focused === null || found.has(focused) ? undefined : last.current.get(focused);
   if (focused !== null && kept) found.set(focused, kept);
