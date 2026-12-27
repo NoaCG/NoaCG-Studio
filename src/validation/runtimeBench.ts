@@ -154,7 +154,7 @@ const PRESS_MOTION_MS = 400;
  *  finishes inside DEFAULT_TIMEOUT_MS: of the animation, and by the clock on the wall, which the
  *  reading adds to. After it, a press is measured where it then stands. */
 const ALL_MOTION_MS = 3_000;
-const ALL_MOTION_WALL_MS = 9_000;
+const ALL_MOTION_WALL_MS = 6_000;
 /** How often a frame is read while a press still moves. */
 const MOTION_READ_MS = 40;
 /** One frame of the page. */
