@@ -59,6 +59,21 @@ test('the file is saved, typed in and read: only the press on the list changes c
   await expect(page.getByTestId('cue-book-title')).toHaveText('Nothing to change');
   await page.getByTestId('cue-book-close').click();
 
+  // Every change turned down: no cue is written, and the next read does not tick it again.
+  await typeInFile(page, { Ben: { Title: 'Butcher' } });
+  await open(page);
+  await page.getByTestId('cue-book-read').click();
+  await line(page, 'Ben').getByRole('checkbox').uncheck();
+  await expect(page.getByTestId('cue-book-change')).toHaveText('Leave 1 cue as it is');
+  await page.getByTestId('cue-book-change').click();
+  await expect(page.getByTestId('cue-book')).toBeHidden();
+  expect(await cues(page, show, title)).toEqual(before);
+  await open(page);
+  await page.getByTestId('cue-book-read').click();
+  await expect(page.getByTestId('cue-book-title')).toHaveText('Nothing to change');
+  await expect(page.getByTestId('cue-book-differs')).toContainText('1 cue differs from the file');
+  await page.getByTestId('cue-book-close').click();
+
   // Anna goes on air, and somebody types in Excel.
   await page.getByTestId('select-cue').filter({ hasText: 'Anna' }).click();
   await page.getByTestId('verb-take').click();
@@ -96,16 +111,6 @@ test('the file is saved, typed in and read: only the press on the list changes c
   await page.keyboard.press('Control+z');
   await expect.poll(() => cues(page, show, title)).toEqual([before[0], before[1], 'Cleo: Soprano']);
   await settleDurableWrites(page);
-
-  // Every change turned down: no cue is written, and the next read does not tick it again.
-  await typeInFile(page, { Cleo: { Title: 'Alto' } });
-  await open(page);
-  await page.getByTestId('cue-book-read').click();
-  await line(page, 'Cleo').getByRole('checkbox').uncheck();
-  await expect(page.getByTestId('cue-book-change')).toHaveText('Leave 1 cue as it is');
-  await page.getByTestId('cue-book-change').click();
-  await expect(page.getByTestId('cue-book')).toBeHidden();
-  expect(await cues(page, show, title)).toEqual([before[0], before[1], 'Cleo: Soprano']);
 
   // After a reload the file is still known, and nothing that was undone is ticked by itself.
   await page.reload();
