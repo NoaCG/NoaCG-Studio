@@ -76,7 +76,7 @@ test('what cannot be used says why', async (t) => {
   const at = await folder(t);
   await fs.writeFile(path.join(at, 'bad.zip'), 'nothing');
   await assert.rejects(readPackage(path.join(at, 'bad.zip')), /cannot be opened/);
-  await assert.rejects(readPackage(await zipped(at, 'o.zip', { 'x.ograf.json': '{}', 'x.mjs': '' })), /cannot change it/);
+  await assert.rejects(readPackage(await zipped(at, 'o.zip', { 'x.ograf.json': '{}', 'x.mjs': '' })), /is not complete/);
   await assert.rejects(readPackage(await zipped(at, 'p.zip', { 'x.png': '' })), /no graphic in this ZIP/);
   await fs.writeFile(path.join(at, 'table.json'), '[{"a":1}]');
   assert.equal(await readPackage(path.join(at, 'table.json')), null);
