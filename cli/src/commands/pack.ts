@@ -538,7 +538,7 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
     return EXIT_FINDINGS;
   }
 
-  const bridge = await BridgeClient.connect();
+  const bridge = await BridgeClient.connect({ siteOnly: save });
   try {
     const outcome = await makePack(
       inputs,

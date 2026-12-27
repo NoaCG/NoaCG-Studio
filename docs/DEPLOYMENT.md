@@ -85,6 +85,11 @@ The cost and capacity policy for the Pro account is
    - a **drift check** four times a day alerts when production does not contain the newest
      `main` commit older than 90 minutes - the belt for "no deployment was even created".
 
+   The build also writes `/bridge-files.json` (`scripts/write-bridge-files.mjs`): every file of the
+   `/bridge` page with its size, checksum and response headers, so that a program can keep a whole
+   copy of the page (`docs/work-specs/creator-offline-check/spec.md`). A build fails when the list
+   would miss a file.
+
    **Only a status about a real deployment starts a verification, and that filter is
    load-bearing.** GitHub raises a production `deployment_status` for `post-land.yml`'s migrate
    job as well, because that job declares `environment: production` - as does any workflow a

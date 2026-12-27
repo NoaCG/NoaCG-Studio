@@ -23,7 +23,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { adjustedValue } from './adjustedValue.js';
-import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
+import { launchBrowser, newBenchContext, SiteUnreachable, withTimeout, type BenchContext, type Site } from './browser.js';
 import type { BridgeClient, BridgeTypeSummary, ControlButton, SpxTemplate } from './bridgeClient.js';
 import { mustBeInside } from './folderGuard.js';
 import { UsageError } from './output.js';
@@ -60,12 +60,20 @@ export const TERMINAL_ARGS: ArgNames = { event: (op) => `--event ${op}`, backgro
 const JPEG_QUALITY = 85;
 
 /** Take the shutter: PNG with transparency kept, or JPEG for a compact frame over an opaque ground. */
-async function capture(page: Page, outPath: string | undefined, opts: ShotOptions, style?: string): Promise<Uint8Array> {
-  const to = { path: outPath, style };
+async function capture(page: Page, opts: ShotOptions, style?: string): Promise<Uint8Array> {
   const buffer = opts.compact && opaqueGround(opts.background)
-    ? await page.screenshot({ ...to, type: 'jpeg', quality: JPEG_QUALITY })
-    : await page.screenshot({ ...to, omitBackground: true, type: 'png' });
+    ? await page.screenshot({ style, type: 'jpeg', quality: JPEG_QUALITY })
+    : await page.screenshot({ style, omitBackground: true, type: 'png' });
   return new Uint8Array(buffer);
+}
+
+/** Keep a picture, unless a part of the site was lost while it was made. The shutter itself waits for
+ *  fonts, so only now is that known. */
+async function keep(bench: BenchContext, image: Uint8Array, outPath: string | undefined): Promise<void> {
+  bench.unbroken();
+  if (!outPath) return;
+  await fs.mkdir(path.dirname(outPath), { recursive: true });
+  await fs.writeFile(outPath, image);
 }
 
 /** The image type of frame bytes, read off the bytes themselves. */
@@ -199,7 +207,9 @@ export async function shoot(bench: BenchContext, appOrigin: string, html: string
       await new Promise((resolve) => setTimeout(resolve, settleMs));
     }, opts.settleMs ?? 1500);
     await rasterSettledFrame(page);
-    return await capture(page, outPath, opts);
+    const image = await capture(page, opts);
+    await keep(bench, image, outPath);
+    return image;
   } finally {
     await page.close().catch(() => undefined);
   }
@@ -430,7 +440,7 @@ async function advance(page: Page, ms: number): Promise<void> {
   }
 }
 
-async function step(page: Page, ms: number): Promise<void> {
+export async function step(page: Page, ms: number): Promise<void> {
   // step = 0 holds what is running now (an op may just have started it); then, after the clock
   // has run, every held animation moves by the step and any that started during it is held.
   const hold = (step: number) =>
@@ -507,10 +517,11 @@ async function timelinesEndIn(page: Page): Promise<number> {
 }
 
 /** Drive the bare document through `ops` and shoot `atMs` after the last one. */
-export async function shootSequence(appOrigin: string, html: string, outPath: string | undefined, opts: SequenceOptions): Promise<SequenceShot> {
+export async function shootSequence(from: string | Site, html: string, outPath: string | undefined, opts: SequenceOptions): Promise<SequenceShot> {
   // A contained context of its own: Playwright's clock belongs to a CONTEXT, and pausing the
   // bench's would stop the bridge page's timers too, and every other render's.
-  const own = await newBenchContext(await launchBrowser(), appOrigin);
+  const own = await newBenchContext(await launchBrowser(), from);
+  const appOrigin = typeof from === 'string' ? from : from.origin;
   try {
     return await withTimeout(runSequence(own, appOrigin, html, outPath, opts), opts.deadlineMs ?? SEQUENCE_DEADLINE_MS, 'the state render', () => own.close());
   } finally {
@@ -519,7 +530,7 @@ export async function shootSequence(appOrigin: string, html: string, outPath: st
 }
 
 /** Open the bare document on a clock only the run moves, with its fonts and load-time timers done. */
-async function openPaused(own: BenchContext, appOrigin: string, html: string, opts: ShotOptions): Promise<Page> {
+export async function openPaused(own: BenchContext, appOrigin: string, html: string, opts: ShotOptions): Promise<Page> {
   const page = await own.newPage();
   // The clock goes in, paused, before the document, so its timers, Date and frames are the
   // clock's and time moves only when the run moves it.
@@ -555,7 +566,7 @@ const rasterPausedFrame = (page: Page) =>
  *  on air: an update and what a press carries are written into it, as every control surface does,
  *  so the next press counts from it (two goals make 2). `carried` says the press carried values,
  *  `answered` whether the machine had an arrow for it (null: this graphic cannot tell). */
-async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: Record<string, string>, buttons: ControlButton[]): Promise<{ threw: string[]; carried: boolean; answered: boolean | null }> {
+export async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: Record<string, string>, buttons: ControlButton[]): Promise<{ threw: string[]; carried: boolean; answered: boolean | null }> {
   let payload: Record<string, string> | undefined;
   if (op.kind === 'set') data[op.key] = op.value;
   if (op.kind === 'event') {
@@ -653,7 +664,7 @@ async function textsAtRest(page: Page, opts: SequenceOptions, pictures: Record<s
     const texts = settledTexts(before, await page.evaluate(readTexts, pictures));
     if (texts.length) {
       await rasterPausedFrame(page);
-      reads.push({ texts, image: await capture(page, undefined, opts) });
+      reads.push({ texts, image: await capture(page, opts) });
     }
     const endsIn = await timelinesEndIn(page);
     if (endsIn <= 0) break;
@@ -672,7 +683,7 @@ async function runPresses(own: BenchContext, appOrigin: string, html: string, op
   const data = { ...opts.data };
   let groups: Record<string, string> = (await machineState(page))?.groups ?? {};
   await rasterPausedFrame(page);
-  let image = await capture(page, undefined, opts);
+  let image = await capture(page, opts);
   run.before = image;
   for (const op of fromTake(opts.ops)) {
     if (run.until !== undefined && Date.now() > run.until) return;
@@ -686,7 +697,7 @@ async function runPresses(own: BenchContext, appOrigin: string, html: string, op
       await advance(page, Math.max(STEP_MS - FIRST_FRAME_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
     }
     await rasterPausedFrame(page);
-    const frame = await capture(page, undefined, opts);
+    const frame = await capture(page, opts);
     const now = (await machineState(page))?.groups ?? {};
     const refused = answered === false;
     run.presses.push({
@@ -755,7 +766,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       at = offsets[k];
     }
     await rasterPausedFrame(page);
-    strip.push({ atMs: at, image: await capture(page, k === offsets.length - 1 ? outPath : undefined, opts) });
+    strip.push({ atMs: at, image: await capture(page, opts) });
   }
   const tickerLabels = opts.readTickerLabel ? await page.evaluate(visibleTickerLabels) : undefined;
   const machine = await machineState(page);
@@ -770,18 +781,19 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
     else if (!await onlyBackground(page, opts, image)) shot.standingsProblem = 'Hide the entire standings board when no team names are supplied.';
     else shot.standingsProblem = null;
   }
+  await keep(own, image, outPath);
   return shot;
 }
 
 /** Compare at the same paused instant. The ground is painted on html, outside the body. */
 async function onlyBackground(page: Page, opts: ShotOptions, image: Uint8Array): Promise<boolean> {
-  return Buffer.from(image).equals(await capture(page, undefined, opts, 'body { opacity: 0 !important }'));
+  return Buffer.from(image).equals(await capture(page, opts, 'body { opacity: 0 !important }'));
 }
 
 /** Hiding just one image keeps the layout intact and tests that it contributed pixels. */
 async function checkSponsorStrip(page: Page, opts: SequenceOptions, keys: string[], image: Uint8Array): Promise<string | null> {
   const supplied = keys.filter((key) => opts.data[key]?.trim());
-  const unchanged = async (style: string) => Buffer.from(image).equals(await capture(page, undefined, opts, style));
+  const unchanged = async (style: string) => Buffer.from(image).equals(await capture(page, opts, style));
   if (!supplied.length) {
     return await onlyBackground(page, opts, image) ? null : 'Hide the entire sponsor strip when no logos are supplied.';
   }
@@ -1060,7 +1072,7 @@ export const safe = (s: string, fallback = 'state') => s.toLowerCase().replace(/
  * caller to infer.
  */
 export async function walkStates(
-  appOrigin: string,
+  from: string | Site,
   html: string,
   opts: ShotOptions & {
     data: Record<string, string>;
@@ -1076,7 +1088,7 @@ export async function walkStates(
   },
 ): Promise<StateWalk> {
   const deadlineMs = () => (opts.until === undefined ? undefined : Math.max(0, opts.until - Date.now()) + UNTIL_GRACE_MS);
-  const render = (ops: FrameOp[]) => shootSequence(appOrigin, html, undefined, { ...opts, ops, deadlineMs: deadlineMs() });
+  const render = (ops: FrameOp[]) => shootSequence(from, html, undefined, { ...opts, ops, deadlineMs: deadlineMs() });
   // A render that fails ends the walk, keeping every frame shot before it and naming the rest.
   let failure: string | undefined;
   const batchOf = async (paths: FrameOp[][]) => {
@@ -1234,7 +1246,7 @@ export async function shootValidateFrames(
     if (failed) throw failed.reason;
 
     const inspection = await bridge.inspect({ template });
-    const walk = await walkStates(bridge.origin, html[0], {
+    const walk = await walkStates(bridge.site, html[0], {
       ...frame,
       data: await bridge.stateData(template, 'onair'),
       buttons: inspection.buttons,
@@ -1256,6 +1268,7 @@ export async function shootValidateFrames(
     if (e instanceof UsageError) throw e;
     out.failure = e instanceof Error ? e.message : String(e);
   }
+  bridge.bench.unbroken();
   return out;
 }
 
@@ -1277,6 +1290,7 @@ async function buttonWarnings(bridge: BridgeClient, template: SpxTemplate, ops: 
   try {
     ({ merged } = await bridge.validate((await bridge.normalize(template)).template, { bench: false }));
   } catch (e) {
+    if (e instanceof SiteUnreachable) throw e;
     // The pictures are made: they are worth more than what could be said about them.
     return [`What validate says of these buttons could not be read (${e instanceof Error ? e.message.split('\n')[0] : String(e)}).`];
   }
@@ -1294,7 +1308,7 @@ export async function shootEvents(
   const inspection = await bridge.inspect({ template });
   const ops = parseOps(opts.events, inspection.buttons, template.fields.map((f) => f.field), opts.args.event);
   const data = { ...(await bridge.stateData(template, opts.state)), ...(opts.values ?? {}) };
-  const shot = await shootSequence(bridge.origin, await bridge.compose(template, 'off'), outPath, {
+  const shot = await shootSequence(bridge.site, await bridge.compose(template, 'off'), outPath, {
     ...opts,
     width: template.resolution.width,
     height: template.resolution.height,
@@ -1358,7 +1372,7 @@ export async function shootPresses(
   const html = await bridge.compose(template, 'off');
   const run: EachPress = { presses: [], until: opts.until };
   let failure: string | undefined;
-  const own = await newBenchContext(await launchBrowser(), bridge.origin);
+  const own = await newBenchContext(await launchBrowser(), bridge.site);
   try {
     const deadline = opts.until === undefined ? SEQUENCE_DEADLINE_MS + asked.length * PRESS_MS : Math.max(0, opts.until - Date.now()) + UNTIL_GRACE_MS;
     await withTimeout(runPresses(own, bridge.origin, html, frame, run), deadline, 'pressing the actions', () => own.close());
@@ -1368,6 +1382,7 @@ export async function shootPresses(
   } finally {
     await own.close();
   }
+  own.unbroken();
   const ran = [...run.presses]; // a run that timed out may still be adding to its own list
   const all = fromTake(asked).map(describeOp);
   const notRun = all.slice(ran.length);

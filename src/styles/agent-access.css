@@ -35,12 +35,10 @@
 .bridge-connect-form { display: grid; grid-template-columns: minmax(0, 1fr) 80px auto; gap: 8px; margin-top: 10px; }
 .bridge-connect-form > button { white-space: nowrap; }
 .agent-consent-card .recent-servers { margin-top: 10px; }
-/* One line per step (docs/work-specs/studio-day-playout D8): the paired line is a quiet receipt,
-   the server step's one line is the step's heading, and pairing another browser is a line with a
+/* One line per step (docs/work-specs/studio-day-playout D8): pairing another browser is a line with a
    button, its link in a box under it once made. */
 .agent-consent-card .status-ok,
 .agent-consent-card .status-bad { font-size: 13px; line-height: 1.45; margin: 10px 0 0; }
-.agent-consent-card .status-ok.bridge-paired-line { margin: 0 0 16px; }
 .agent-consent-card h1.bridge-step { font-size: 16px; line-height: 1.35; margin: 0; }
 /* A slot address (1-30) breaks at its hyphen on a phone; it reads as one word. */
 .agent-consent-card .nowrap { white-space: nowrap; }
@@ -50,6 +48,35 @@
 .bridge-copy-btn { padding: 3px 10px; font-size: 12px; margin-left: 2px; }
 .bridge-copy-link { margin-top: 8px; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
 .bridge-copy-link + .hint { margin-top: 6px; }
+
+/* WHAT NOACG BRIDGE FOUND (components/BridgeConnectStep.tsx): one row per program that answered, then
+   the addresses on another computer behind their line. */
+.bridge-found { display: grid; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
+.bridge-found li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 14px;
+}
+.bridge-found li > span:last-child { display: grid; gap: 1px; }
+.agent-consent-card .bridge-found .hint,
+.agent-consent-card .bridge-found .status-ok { margin: 0; font-size: 12px; }
+.bridge-elsewhere { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--border); }
+.agent-consent-card .bridge-elsewhere h2.bridge-step { font-size: 14px; line-height: 1.35; margin: 0; }
+/* The OGraf form of Playout settings, laid out like the CasparCG one above it: heading, then the
+   address and Connect on one row. */
+.bridge-elsewhere section { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; margin-top: 18px; }
+.bridge-elsewhere section > * { grid-column: 1 / -1; }
+.bridge-elsewhere section > .dlg-caption { margin-bottom: 10px; font: inherit; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+.bridge-elsewhere section > .dlg-rows { grid-area: 2 / 1; }
+.bridge-elsewhere section > .row { grid-area: 2 / 2; align-self: start; }
+.bridge-elsewhere .dlg-row:first-child { display: block; }
+.bridge-elsewhere .dlg-row:first-child > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.agent-consent-card p.bridge-elsewhere + .bridge-copy { margin-top: 8px; padding-top: 0; border-top: 0; }
 
 /* ONE LINE AND AN INFO BUTTON (components/InfoLine.tsx): SectionHead's ⓘ and body (.wz-why-btn,
    .wz-why in wizard-and-dialogs.css), sat at the end of a line of text rather than in a heading row. */

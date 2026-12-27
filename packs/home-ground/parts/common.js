@@ -56,7 +56,7 @@
     var ring = Math.max(3, Math.round(d * 0.035));
     var gap = Math.round(d * 0.19);
     var long = trim(text).length;
-    return '<div class="disc ' + (cls || '') + '" style="width:' + d + 'px;height:' + d + 'px;border-width:' + ring + 'px;background:' + weave(c, Math.round(d / 7)) + ';' + vars(c) + '"><span class="in" style="left:' + gap + 'px;top:' + gap + 'px;right:' + gap + 'px;bottom:' + gap + 'px;font-size:' + Math.round(d * (long > 2 ? 0.2 : long > 1 ? 0.31 : 0.38)) + 'px">' + esc(text) + '</span></div>';
+    return '<div class="disc ' + (cls || '') + '" style="width:' + d + 'px;height:' + d + 'px;border-width:' + ring + 'px;background:' + weave(c, Math.round(d / 7)) + ';' + vars(c) + '"><span class="in" style="left:' + gap + 'px;top:' + gap + 'px;right:' + gap + 'px;bottom:' + gap + 'px;font-size:' + Math.round(d * (long > 2 ? Math.min(0.2, 0.62 / long) : long > 1 ? 0.31 : 0.38)) + 'px">' + esc(text) + '</span></div>';
   }
   // A ticket: round bites out of its corners, and a row of holes at each x in `at`.
   function ticket(node, fill, r, at) {

@@ -15,7 +15,8 @@
       dress(el('team' + (s + 1)), c[s]);
       stack(el('team' + (s + 1)), val('f' + (1 + s * 4)), 110, 40, 410, 280);
       el('d' + (s + 1)).innerHTML = disc(c[s], val('f' + (4 + s * 4)), 400);
-      el('d' + (s + 1)).querySelector('.in').style.fontSize = (val('f' + (4 + s * 4)).length > 1 ? 128 : 190) + 'px';
+      var figures = val('f' + (4 + s * 4)).length;
+      if (figures < 3) { el('d' + (s + 1)).querySelector('.in').style.fontSize = (figures > 1 ? 128 : 190) + 'px'; }
     }
     level(el('team1'), el('team2'));
     var rows = lines('f9');
