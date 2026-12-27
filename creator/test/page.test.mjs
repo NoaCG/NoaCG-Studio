@@ -38,7 +38,7 @@ function site(build, { change = (list) => list, instead = {} } = {}) {
   };
   return Object.assign(get, { asked });
 }
-const kept = () => fs.readdirSync(to).filter((name) => name !== 'site.json').sort();
+const kept = () => fs.readdirSync(to).filter((name) => !name.startsWith('site-')).sort();
 
 test('the whole page is kept, once', async () => {
   const fetch = site(NOW);

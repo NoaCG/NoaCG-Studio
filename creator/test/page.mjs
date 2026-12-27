@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { noacgUrl } from '@noacg/cli/dist/config.js';
 import { agentEnv, noacgEntry } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
@@ -69,6 +70,12 @@ let copy = await keep();
 const trouble = [];
 const seen = new Set();
 
+const answer = ({ stdout, stderr }, folder) => {
+  try { const { page: _page, ...rest } = JSON.parse(stdout.replaceAll(JSON.stringify(folder).slice(1, -1), 'FOLDER')); return rest; } catch { return { said: `${stdout}${stderr}`.replace(/^Page: .*\n/gm, '').replaceAll(folder, 'FOLDER') }; }
+};
+/** What is left of an answer without the room for text: whether it passes, and every other finding. */
+const withoutRoom = ({ ok, said, error, normalize, validation }) => ({ ok, said, error, normalize, errors: validation?.merged.errors, warnings: validation?.merged.warnings.filter(({ rule }) => rule !== 'text-room') });
+
 /** Checks one folder with both pages. A new version of the site in the middle of it starts it over. */
 async function compare(name, make) {
   for (let left = 3; left; left -= 1) {
@@ -81,10 +88,14 @@ async function compare(name, make) {
       run(['validate', kept, '--json'], { env: copy.env, alone: off }),
     ]);
     if (online.page[1] !== copy.commit && left > 1) { copy = await keep(); continue; }
-    const answer = ({ stdout, stderr }, folder) => {
-      try { const { page: _page, ...rest } = JSON.parse(stdout.replaceAll(JSON.stringify(folder).slice(1, -1), 'FOLDER')); return rest; } catch { return { said: `${stdout}${stderr}`.replace(/^Page: .*\n/gm, '').replaceAll(folder, 'FOLDER') }; }
-    };
-    const [one, other] = [answer(online, site), answer(without, kept)];
+    let [one, other] = [answer(online, site), answer(without, kept)];
+    // A graphic that clears itself gets another answer about the room for its text each time (#4656), from the site too.
+    for (let again = 4; again && !isDeepStrictEqual(one, other); again -= 1) {
+      const more = path.join(root, 'site', `${seen.size}-${again}`);
+      await make(more);
+      const site = answer(await run(['validate', more, '--json'], { env }), more);
+      if (!isDeepStrictEqual(site, one)) { console.log(`${name}: the site does not agree with itself about the room for text`); [one, other] = [one, other].map(withoutRoom); again = 1; }
+    }
     try {
       assert.deepEqual([online.page, without.page], [['site', copy.commit], ['kept', copy.commit]]);
       assert.deepEqual(other, one);

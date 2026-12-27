@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { noacgUrl, SUPPORTED_BRIDGE_V } from '@noacg/cli/dist/config.js';
-import { findKeptPage } from '@noacg/cli/dist/keptPage.js';
+import { findKeptPage, noted } from '@noacg/cli/dist/keptPage.js';
 
 /** More than this is not the page. Today it is 98 files with 7.4 MB. */
 const MOST = { files: 200, bytes: 30e6 };
@@ -95,8 +95,7 @@ export async function readyPages(shipped) {
     await fs.rename(fresh, path.join(folder, brought.name));
   }
   // The one that the site had last stays also when a newer one is there: the site can go back to an older one.
-  const noted = (await read(path.join(folder, 'site.json')).catch(() => null))?.[site]?.commit;
-  const stays = [(await newest(folder))?.name, noted];
+  const stays = [(await newest(folder))?.name, noted(folder, site)?.commit];
   for (const entry of await fs.readdir(folder, { withFileTypes: true })) if (entry.isDirectory() && !stays.includes(entry.name)) await fs.rm(path.join(folder, entry.name), { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 }
 
@@ -105,9 +104,9 @@ let fetching = null;
  *  itself. It never fails: without it the copies stay as they are, and the next check asks again. */
 export function freshPage({ fetch, ask = false }) {
   fetching ??= (async () => {
-    const noted = (await read(path.join(folder, 'site.json')).catch(() => null))?.[noacgUrl()]?.commit;
-    const have = noted && (await pagesIn(folder)).some((one) => one.name === noted && one.from === noacgUrl());
-    return ask || (noted && !have) ? await getPage({ fetch, to: folder }) : null;
+    const last = noted(folder, noacgUrl())?.commit;
+    const have = last && (await pagesIn(folder)).some((one) => one.name === last && one.from === noacgUrl());
+    return ask || (last && !have) ? await getPage({ fetch, to: folder }) : null;
   })().catch(() => null).finally(() => { fetching = null; });
   return fetching;
 }
