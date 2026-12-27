@@ -1,12 +1,13 @@
 // The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. When the person opens
 // the list, NoaCG Studio is asked only whether they are signed in. The graphics and the rundown go there, for the
 // plan and to be added, when they press the button.
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
 import { doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, samePlan, seen, sentWith, strip, writeRundown } from '../src/show.mjs';
-import { beforehand, Studio } from '../src/studio.mjs';
+import { beforehand, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
 
 const HOME = 'https://noacg.studio/app';
@@ -197,8 +198,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return { project, upright, file, marks, held, going, what };
   };
   const without = (held) => (held.length ? { without: held.map(({ title }) => seen(title)) } : {});
-  /** Names all that the page shows before the press, to know it again in the answer. */
-  const keyOf = (production, held, show) => JSON.stringify([production, held, show]);
+  /** Names all that would go along when the page showed it, also what the page does not say, such as the words of a cue
+   *  and the files of the graphics. So a press on it is a press on these and on no later ones. */
+  const keyOf = async (project, { graphics, production }, held, show) => createHash('sha256')
+    .update(JSON.stringify([production, held, show, await readRundown(project.folder), await sourcesOf(project.folder, graphics)])).digest('hex');
 
   /** What the person reads before anything of the project goes to NoaCG Studio: what a new production would get. */
   const before = async (asked) => {
@@ -206,9 +209,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const { stop, project, file, held, what } = await prepare(asked);
     if (stop) return stop;
     const show = beforehand(file, what);
+    const key = await keyOf(project, what, held, show);
     // Only its rows can be moved by this one: there is no plan yet that could be added.
     if (mine === turn) planned = { id: project.id, file, show };
-    return { show: readable(show), key: keyOf(what.production, held, show), ...without(held) };
+    return { show: readable(show), key, ...without(held) };
   };
 
   /** What stood below a picture when its panel was last on the screen, by the address of its preview. That one is new
@@ -243,13 +247,14 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     // In a new production a shared value stands over the one of the cue.
     const shared = (title) => Object.keys(Object.entries(file?.bindings ?? {}).find(([one]) => one.trim() === title.trim())?.[1] ?? {});
     const follow = told.plan?.production.isNew ? Object.keys(typed).filter((title) => shared(title).some((field) => field in typed[title])) : [];
-    // Whether the answer says about a new production just what the person read before the press.
+    // Whether the answer is about a new production, and just the one that the person read about before the press. The
+    // copy was made after the press, so the files are looked at again. `add` compares them with the copy.
     const says = asked.seen && told.id && told.plan.production.isNew ? beforehand(file, what) : null;
-    const asSeen = Boolean(says) && asked.seen === keyOf(what.production, held, says) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
+    const asSeen = Boolean(says) && asked.seen === await keyOf(project, what, held, says) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
     const { added } = wentTo(project, upright);
     const renamed = added?.id && added.id === told.plan?.production.id ? renamedSince(added.graphics, going) : [];
     return {
-      ...told, typed: stay, ...(follow.length && { follow }), ...(asSeen && { asSeen }),
+      ...told, typed: stay, ...(follow.length && { follow }), ...(says && { asSeen }),
       ...(told.show && { show: readable(told.show), ...(told.error && { error: seen(told.error) }) }),
       ...without(held),
       ...(renamed.length && { renamed }),
@@ -294,7 +299,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add', without?: string, here?: boolean, seen?: string }} asked
        *   `without`: the `key` of what is held back, once the person chose to go on without it. `here`: the equipment
        *   cues go along though another production has them. `seen`: the `key` of what `before` showed. The answer has
-       *   `asSeen` when it says nothing else */
+       *   `asSeen` for a new production: whether it says nothing else, and nothing changed since */
       plan: (asked) => plan(asked),
       /** The same question answered by this computer alone, for a new production.
        *  @param {object} asked as for `plan` */

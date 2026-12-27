@@ -323,7 +323,7 @@ async function studio() {
   await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
   await window.evaluate(() => window.creator.do('cue', 1, -1));
   await window.click('#studioplan button:has-text("Add to Studio")');
-  await window.waitForSelector('#studioplan:has-text("A new production")');
+  await window.waitForSelector('#studioplan:has-text("Something changed since you looked")');
   assert.equal(fs.existsSync(added), false);
   await window.evaluate(() => window.creator.do('undo'));
   // A production that has the graphic asks first, and only the answer brings the button to add.
