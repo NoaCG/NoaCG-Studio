@@ -11,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { _electron } from 'playwright-core';
 import { noacg } from '../src/check.mjs';
+import { getPage } from '../src/page.mjs';
 import { LIVE, THERE } from './studio-answers.mjs';
+import { withoutSite } from './without-site.mjs';
 
 const pictures = process.argv[2];
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator window ')));
@@ -29,11 +31,11 @@ async function graphic(name, label, ...more) {
 }
 
 let app; let window; let step = 'start';
-async function open() {
+async function open(more = {}) {
   app = await _electron.launch({
     executablePath: electron,
     args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), fileURLToPath(new URL('window-start.mjs', import.meta.url))],
-    env: { ...process.env, CREATOR_TEST: root, STAND_IN_GRAPHIC: path.join(root, 'ready', 'lower-third'), STAND_IN_UPRIGHT: path.join(root, 'ready', 'upright') },
+    env: { ...process.env, CREATOR_TEST: root, STAND_IN_GRAPHIC: path.join(root, 'ready', 'lower-third'), STAND_IN_UPRIGHT: path.join(root, 'ready', 'upright'), ...more },
   });
   window = await app.firstWindow();
   window.setDefaultTimeout(20_000);
@@ -832,8 +834,19 @@ try {
   await window.waitForSelector('#talk .done:last-child:has-text("Needs attention"):has-text("The check found problems in Strap")');
   assert.equal(await window.locator('#talk .done:last-child .did.good:has-text("Done")').count(), 0);
   await see('3b3 needs attention');
+  // The same words, and a quiet line, when the kept copy of the page did it.
+  const copied = 'Checked without noacg.studio, with the page of 1 November 2025';
+  check('fault 2025-11-01T10:00:00.000Z');
+  await say('Touch the lower third');
+  await window.waitForSelector(`#state.bad:has-text("Needs attention") small:text-is("${copied}")`);
+  await window.waitForSelector(`#talk .done:last-child:has-text("Needs attention"):has-text("${copied}")`);
+  check('passed 2025-11-01T10:00:00.000Z');
+  await say('Touch the lower third');
+  await window.waitForSelector(`#state.good:has-text("Done") small:text-is("${copied}")`);
+  await window.waitForSelector(`#talk .done:last-child:has-text("Done"):has-text("${copied}")`);
+  await see('3b4 with the kept page');
   check('');
-  for (let left = 2; left; left -= 1) {
+  for (let left = 4; left; left -= 1) {
     await until(() => window.isEnabled('#undo'), true);
     const { undo } = await view();
     await window.click('#undo');
@@ -1071,6 +1084,25 @@ try {
   assert.deepEqual([await window.getAttribute('#ask', 'aria-checked'), await window.isDisabled('#auto'), (await view()).auto], ['true', true, true]);
   assert.match(await window.innerText('#rules'), /Stand-in has no Auto here, so it asks/);
   await see('7 no auto');
+  await app.close();
+  // The site cannot be reached, and Creator has a copy of its page from before.
+  const kept = path.join(root, 'data', 'page');
+  const nowhere = 'http://127.0.0.1:47';
+  fs.rmSync(kept, { recursive: true, force: true });
+  const { commit } = await getPage({ fetch, to: kept });
+  const list = path.join(kept, commit, 'kept.json');
+  fs.writeFileSync(list, JSON.stringify({ ...JSON.parse(fs.readFileSync(list, 'utf8')), from: nowhere }));
+  await open({ NOACG_URL: nowhere });
+  await window.click('#newproject');
+  await window.fill('#name', 'Without the site');
+  await window.click('#new button');
+  await window.waitForSelector('#starts');
+  const line = await withoutSite(window);
+  await see('8a without the site');
+  await app.close();
+  await open({ NOACG_URL: nowhere });
+  await window.click('#list li button:has-text("Without the site")');
+  await window.waitForSelector(`#state.good small:text-is("${line}")`);
   await app.close();
   app = null;
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });

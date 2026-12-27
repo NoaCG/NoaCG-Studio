@@ -115,7 +115,9 @@ try {
     }
   }
   let passed = 0;
-  for (const [type, design] of chosen) if ((await compare(`${type} ${design}`, scaffold(type, design)))?.ok) passed += 1;
+  const left = [...chosen];
+  const worker = async () => { for (let one = left.shift(); one; one = left.shift()) if ((await compare(one.join(' '), scaffold(...one)))?.ok) passed += 1; };
+  await Promise.all([worker(), worker()]);
   console.log(`${chosen.length} designs of ${every.length} compared, ${passed} of them pass. The page is ${copy.commit}, made for ${noacgUrl()}.`);
 } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); }
 if (trouble.length) { console.error(`Not the same: ${trouble.join('; ')}`); process.exitCode = 1; }
