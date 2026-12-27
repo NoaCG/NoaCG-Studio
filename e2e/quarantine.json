@@ -6,6 +6,11 @@
       "since": "2026-12-27",
       "count": 7,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52094377448"
+    },
+    "e2e/template-insert.spec.ts": {
+      "since": "2026-12-27",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/52097906796"
     }
   },
   "released": {
