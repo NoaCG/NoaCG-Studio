@@ -127,8 +127,8 @@ Everything below is a derived choice.
 - **E8.** Shared values go to both productions of a project. A sheet goes where one of its bindings goes, because Studio refuses a sheet that nothing follows. One
   that nothing in the whole file follows stays out and is named.
 - **E9.** To a production that exists go only graphics and their cues. After an adding Creator keeps what it sent, per production and outside undo. A later
-  adding adds to that record and never replaces it, so lights that went with the first one stay in it. The summary so tells three things apart: "Added before" (Creator
-  cannot see whether somebody deleted it in Studio), "Changed since, change it in Studio", and "New, not added". Only the third offers "Choose a new name to add the whole
+  adding adds to that record and never replaces it, so lights that went with the first one stay in it. The summary so tells four things apart: "Added before" (Creator
+  cannot see whether somebody deleted it in Studio), "Changed since, change it in Studio", "Added before, but not in the running order any more", and "New, not added". Only the last offers "Choose a new name to add the whole
   show", says that the earlier cues come along again, and counts as "Add them here too" of E7. When nothing is there to add, the summary says that and has no button.
 
 ### A second request

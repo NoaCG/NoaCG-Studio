@@ -97,7 +97,7 @@ function drawAgainst(against, ask) {
   return [
     before.length > 0 && line(`Added before: ${list(before)}`, { class: 'dim' }),
     changed.length > 0 && line(`Changed since, change it in Studio: ${list(changed)}`),
-    gone.length > 0 && line(`Still in Studio, but not in the running order any more: ${list(gone)}. Delete ${gone.length > 1 ? 'them' : 'it'} there`),
+    gone.length > 0 && line(`Added before, but not in the running order any more: ${list(gone)}. Delete ${gone.length > 1 ? 'them' : 'it'} in Studio if ${gone.length > 1 ? 'they are' : 'it is'} still there`),
     fresh.length > 0 && line(`New, not added: ${list(fresh)}`),
     fresh.length > 0 && row(action('Choose a new name to add the whole show', () => {
       here = true;
