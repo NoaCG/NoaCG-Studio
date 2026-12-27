@@ -1,11 +1,16 @@
-// The window's own picture as a Windows icon. Windows takes a PNG of 256 by 256 inside an .ico as it is.
+// NoaCG's logo as the icon of the program, in the sizes that the brand kit has. A small one that is only
+// made smaller from the large one gets blurred.
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { Data, NtExecutable, NtExecutableResource, Resource } from 'resedit';
 
+/** @param {16|32|48|64|128|256|512|1024} size */
+export const logo = (size) => fileURLToPath(new URL(`../../NoaCG-Brand-Kit/assets/icons/noacg-icon-dark-${size}.png`, import.meta.url));
+
+/** Windows takes a PNG inside an .ico as it is. */
 export const ico = () => {
-  const png = fs.readFileSync(new URL('../app/ui/icon.png', import.meta.url));
   const file = new Data.IconFile();
-  file.icons.push({ width: 0, height: 0, colors: 0, planes: 1, bitCount: 32, data: Data.RawIconItem.from(png, 256, 256, 32) });
+  for (const size of [16, 32, 48, 64, 256]) file.icons.push({ width: size % 256, height: size % 256, colors: 0, planes: 1, bitCount: 32, data: Data.RawIconItem.from(fs.readFileSync(logo(size)), size, size, 32) });
   return file.generate();
 };
 

@@ -196,6 +196,7 @@ jobs:
           echo "export PATH=\"$(npm prefix -g)/bin:$(dirname "$(command -v node)"):\$PATH\"" >> ~/.zshrc
           env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin GET_PART=1 \
             "$(command -v node)" test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
+          node test/on-screen.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
           node test/mac-sign-in.mjs
           mkdir -p "$RUNNER_TEMP/out"
           ditto -c -k "$RUNNER_TEMP/made" "$RUNNER_TEMP/out/NoaCG-Creator-$(node -p 'require("./package.json").version')-mac-arm64.zip"

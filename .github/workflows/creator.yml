@@ -119,6 +119,7 @@ jobs:
         run: |
           node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator"
           node test/window-package.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
+          node test/on-screen.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
       - name: The trial with a signed-in agent starts, also without Node, and says that there is none here
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: |

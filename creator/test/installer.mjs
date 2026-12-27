@@ -29,6 +29,7 @@ assert.equal(about, `NoaCG Creator|NoaCG|${version}`);
 
 step('Open it, and make a project');
 execFileSync(process.execPath, [fileURLToPath(new URL('window-package.mjs', import.meta.url)), program, ...(pictures ? [pictures] : [])], { stdio: 'inherit', timeout: 180_000 });
+if (pictures) execFileSync(process.execPath, [fileURLToPath(new URL('on-screen.mjs', import.meta.url)), program, pictures], { stdio: 'inherit', timeout: 180_000 });
 if (process.env.GET_PART) {
   step('Its own copy of everything works with the real Claude Code and Codex, and a pretend model');
   const inside = path.join(folder, 'resources', 'app', 'test');

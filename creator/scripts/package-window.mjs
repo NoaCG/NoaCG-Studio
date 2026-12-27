@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { name as nameProgram } from './icon.mjs';
+import { logo, name as nameProgram } from './icon.mjs';
 import { licences } from './licences.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -124,10 +124,21 @@ function nameBundle() {
   fs.renameSync(path.join(target, 'Electron.app'), bundle);
   const contents = path.join(bundle, 'Contents');
   fs.renameSync(path.join(contents, 'MacOS', 'Electron'), path.join(contents, 'MacOS', 'NoaCG Creator'));
-  const set = (key, value) => execFileSync('plutil', ['-replace', key, '-string', value, path.join(contents, 'Info.plist')]);
+  const set = (key, value, of = contents) => execFileSync('plutil', ['-replace', key, '-string', value, path.join(of, 'Info.plist')]);
+  // Its helper programs stand in the Activity Monitor. Electron finds them by the name of the program.
+  const frameworks = path.join(contents, 'Frameworks');
+  for (const old of fs.readdirSync(frameworks).filter((one) => /^Electron Helper.*\.app$/.test(one)).map((one) => one.slice(0, -4))) {
+    const now = old.replace('Electron', 'NoaCG Creator');
+    const inside = path.join(frameworks, `${now}.app`, 'Contents');
+    fs.renameSync(path.join(frameworks, `${old}.app`), path.join(frameworks, `${now}.app`));
+    fs.renameSync(path.join(inside, 'MacOS', old), path.join(inside, 'MacOS', now));
+    const part = /\((\w+)\)/.exec(now)?.[1];
+    for (const [key, value] of Object.entries({ CFBundleName: now, CFBundleDisplayName: now, CFBundleExecutable: now, CFBundleIdentifier: `studio.noacg.creator.helper${part ? `.${part}` : ''}` })) set(key, value, inside);
+  }
   for (const [key, value] of Object.entries({
     CFBundleName: 'NoaCG Creator', CFBundleDisplayName: 'NoaCG Creator', CFBundleExecutable: 'NoaCG Creator', CFBundleIdentifier: 'studio.noacg.creator',
     CFBundleShortVersionString: ours.split('-')[0], CFBundleVersion: ours.split('-')[0], CFBundleIconFile: 'creator.icns',
+    NSHumanReadableCopyright: 'NoaCG. Contains Electron, Copyright GitHub, Inc.',
     NSDocumentsFolderUsageDescription: 'Your projects are kept in Documents, in "NoaCG Creator".',
     // The Mac names Creator also when a program of the agent asks.
     ...Object.fromEntries(['DesktopFolder', 'DownloadsFolder', 'NetworkVolumes', 'RemovableVolumes'].map((place) => [`NS${place}UsageDescription`, 'For files that you add to a project, and for what your agent does there.'])),
@@ -135,6 +146,6 @@ function nameBundle() {
   })) set(key, value);
   const pictures = path.join(scratch, 'creator.iconset');
   fs.mkdirSync(pictures);
-  for (const [name, size] of [['16x16', 16], ['16x16@2x', 32], ['32x32', 32], ['32x32@2x', 64], ['128x128', 128], ['128x128@2x', 256], ['256x256', 256]]) execFileSync('sips', ['-z', String(size), String(size), path.join(root, 'app', 'ui', 'icon.png'), '--out', path.join(pictures, `icon_${name}.png`)], { stdio: 'ignore' });
+  for (const [name, size] of [['16x16', 16], ['16x16@2x', 32], ['32x32', 32], ['32x32@2x', 64], ['128x128', 128], ['128x128@2x', 256], ['256x256', 256], ['256x256@2x', 512], ['512x512', 512], ['512x512@2x', 1024]]) fs.copyFileSync(logo(size), path.join(pictures, `icon_${name}.png`));
   execFileSync('iconutil', ['-c', 'icns', pictures, '-o', path.join(contents, 'Resources', 'creator.icns')]);
 }

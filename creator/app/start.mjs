@@ -76,7 +76,9 @@ export async function start(options = {}) {
 
   const window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 620, show: false,
-    backgroundColor: '#0d0f13', autoHideMenuBar: true, title: 'NoaCG Creator', icon: path.join(HERE, 'ui', 'icon.png'),
+    backgroundColor: '#0d0f13', autoHideMenuBar: true, title: 'NoaCG Creator',
+    // The program for Windows has the icon in every size, which is sharper than one picture made smaller.
+    ...(!(app.isPackaged && process.platform === 'win32') && { icon: path.join(HERE, 'ui', 'icon.png') }),
     webPreferences: { session: own, preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   const { webContents } = window;
