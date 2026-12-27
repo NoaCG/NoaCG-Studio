@@ -127,8 +127,9 @@ export function freshPage({ fetch = asks, ask = false } = {}) {
     const site = noacgUrl();
     const last = noted(folder, site)?.commit;
     if (!ask && (!last || last === whole)) return null;
-    // From then on an older copy is out of date, also when the files of this one do not arrive.
-    const got = await getPage({ fetch, to: folder, onList: ({ commit, made }) => noteSite(folder, site, { commit, made }) });
+    // From then on an older copy is out of date, also when the files of this one do not arrive. A command that
+    // noted another page while the list was on its way knows better.
+    const got = await getPage({ fetch, to: folder, onList: ({ commit, made }) => { if (noted(folder, site)?.commit === last) noteSite(folder, site, { commit, made }); } });
     whole = got.commit;
     return got;
   })().catch(() => null).finally(() => { fetching = null; });

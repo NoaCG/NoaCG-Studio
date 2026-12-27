@@ -149,6 +149,15 @@ test('at the start the site is asked, and from then on an older copy is out of d
   assert.equal((await freshPage({ fetch: site(NEW) })).commit, NEW.commit);
 });
 
+test('a list that comes late does not take the place of what a command noted meanwhile', async () => {
+  await getPage({ fetch: site(OLD), to });
+  noteSite(to, SITE, OLD);
+  const late = site(NOW);
+  await freshPage({ fetch: async (url) => { if (url.endsWith('/bridge-files.json')) noteSite(to, SITE, NEW); return late(url); }, ask: true });
+  assert.equal(findKeptPage(to, SITE), null);
+  assert.equal((await freshPage({ fetch: site(NEW) })).commit, NEW.commit);
+});
+
 test('a copy that was damaged since the last start is fetched again', async () => {
   await getPage({ fetch: site(NOW), to });
   noteSite(to, SITE, NOW);
