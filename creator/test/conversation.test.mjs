@@ -285,7 +285,7 @@ test('an error in place of an answer still checks and shows what was changed', a
   await conversation.send(agent, MAKE);
   const trouble = last(conversation, 'trouble');
   assert.equal(trouble.kind, 'limit');
-  assert.match(trouble.text, /limit of your plan for Stand-in is used up/);
+  assert.match(trouble.text, /Your plan or credit for Stand-in is used up/);
   assert.match(trouble.details, /session limit/);
   const done = last(conversation, 'done');
   assert.deepEqual([done.end, done.changed, validated], ['failed', ['lower-third'], ['lower-third']]);
@@ -446,24 +446,95 @@ test('what comes into the folder while the agent runs is asked about too', async
   assert.equal(memory().filter((text) => text === 'Hello again').length, 1);
 });
 
-test('a paid key is asked about before anything is sent, and a yes is kept', async () => {
+test('a sign-in that is billed by use is asked about before anything is sent, and a yes is kept', async () => {
   const kept = [];
-  const conversation = await talk('paid-key', { useKey: async ({ id }) => { kept.push(id); } });
+  const conversation = await talk('paid-key', { choose: async ({ id }, pays) => { kept.push([id, pays]); } });
   const answer = async (pick) => {
     const sent = conversation.send(agent, 'Hello');
     await until(() => conversation.waiting.length);
-    assert.match(last(conversation, 'asked').text, /Every message then costs money/);
+    assert.match(last(conversation, 'asked').text, /billed by use/);
     assert.equal(fs.existsSync(path.join(root, 'memory.json')), false);
     conversation.answer(conversation.waiting[0].id, { yes: { picks: [pick] } });
     await sent;
   };
   await answer(1);
-  assert.deepEqual([last(conversation, 'trouble').kind, kept], ['sign-in', []]);
+  assert.deepEqual([last(conversation, 'trouble').kind, kept], ['pays', []]);
   assert.match(last(conversation, 'trouble').text, /^Nothing was sent\./);
   await answer(0);
   assert.equal(last(conversation, 'agent').text, 'OK');
   await conversation.send(agent, 'Hello again');
-  assert.deepEqual([kept, conversation.entries.filter(({ type }) => type === 'asked').length], [['stand-in'], 2]);
+  assert.deepEqual([kept, conversation.entries.filter(({ type }) => type === 'asked').length], [[['stand-in', 'api_key']], 2]);
+});
+
+test('with a key on this computer the first message asks once what to use, before anything is started', async () => {
+  let started = 0;
+  let pays;
+  const conversation = await talk('', { undecided: () => !pays, choose: async (_, choice) => { pays = choice; }, connect: (options) => { started += 1; return AgentSession.start({ ...options, project, mcpServers: [], start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } }); } });
+  await conversation.prepare(agent, false);
+  assert.deepEqual([started, conversation.entries.length], [0, 0]);
+  const first = conversation.send(agent, 'Hello');
+  await until(() => conversation.waiting.length);
+  await conversation.stop();
+  await first;
+  assert.deepEqual([started, pays], [0, undefined]);
+  const second = conversation.send(agent, 'Hello');
+  await until(() => conversation.waiting.length);
+  assert.deepEqual(last(conversation, 'asked').questions[0].choices.map(({ name }) => name), ['My account', 'The API key']);
+  assert.equal(started, 0);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [1] } });
+  await second;
+  assert.deepEqual([started, pays], [1, 'key']);
+  await conversation.send(agent, 'Hello again');
+  assert.equal(conversation.entries.filter(({ type }) => type === 'asked').length, 2);
+});
+
+test('a choice of what pays that changes elsewhere holds from the next message, and for one that is starting', async () => {
+  const started = [];
+  let pays = 'key';
+  let meanwhile = () => {};
+  const conversation = await talk('', { pays: () => pays, connect: async (options) => { started.push(pays); const session = await AgentSession.start({ ...options, project, mcpServers: [], start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } }); meanwhile(); return session; } });
+  await conversation.send(agent, 'Hello');
+  await conversation.send(agent, 'Hello');
+  assert.deepEqual(started, ['key']);
+  pays = 'account';
+  await conversation.send(agent, 'Hello');
+  assert.deepEqual(started, ['key', 'account']);
+  pays = 'key';
+  meanwhile = () => { pays = 'account'; meanwhile = () => {}; };
+  await conversation.send(agent, 'Hello');
+  assert.deepEqual(started, ['key', 'account', 'key', 'account']);
+  assert.equal(last(conversation, 'agent').text, 'OK');
+  // Changed at the last moment, while what the agent needs to know is written down: nothing goes out.
+  const { remember } = conversation;
+  conversation.remember = async (...sessions) => { pays = 'key'; return remember?.(...sessions); };
+  await conversation.send(agent, 'Hello');
+  assert.match(last(conversation, 'trouble').text, /was changed\. Nothing was sent/);
+});
+
+test('a no to the bill starts the agent anew, so a sign-in from outside Creator counts', async () => {
+  let started = 0;
+  let billed = true;
+  const conversation = await talk('', { connect: async (options) => { started += 1; const session = await AgentSession.start({ ...options, project, mcpServers: [], start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } }); if (billed) { session.signIn = 'api_key'; session.signIns = ['subscription']; } return session; } });
+  const sent = conversation.send(agent, 'Hello').catch((error) => error);
+  await until(() => conversation.waiting.length);
+  conversation.answer(conversation.waiting[0].id, { question_0: { picks: [1] } });
+  await sent;
+  assert.equal(started, 1);
+  billed = false;
+  await conversation.send(agent, 'Hello');
+  assert.deepEqual([started, conversation.waiting.length], [2, 0]);
+});
+
+test('a sign-in that changes in the middle of a message stops it, and the next one asks', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Change who pays');
+  assert.match(last(conversation, 'trouble').text, /signed in with an API key now\. It was stopped/);
+  assert.equal(conversation.state, 'idle');
+  const sent = conversation.send(agent, 'Hello');
+  await until(() => conversation.waiting.length);
+  assert.match(last(conversation, 'asked').text, /billed by use/);
+  await conversation.stop();
+  await sent;
 });
 
 test('a stop at a question of Creator ends it, and nothing is started', async () => {

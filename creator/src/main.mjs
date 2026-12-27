@@ -38,7 +38,7 @@ async function tryStart(agent, file, folder) {
   const fits = session.signInFits();
   await session.close();
   if (fits) return signIn ? 'ready, signed in with a subscription' : 'ready (it does not tell how it is signed in)';
-  throw new Error(signIn === 'none' || signIn === null ? `not signed in. ${agent.signIn}` : `signed in with a paid key (${signIn}), not a subscription. ${agent.signIn}`);
+  throw new Error(signIn === 'none' || signIn === null ? `not signed in. ${agent.signIn}` : `signed in with a paid key (${signIn}), which this check does not use. ${agent.signIn}`);
 }
 
 async function check(folder) {

@@ -9,13 +9,18 @@ import { partArgs, partEnv } from './part.mjs';
 
 const require = createRequire(import.meta.url);
 
+/** This program's own, as it tells the agents. */
+export const VERSION = require('../package.json').version;
+
 /** `mode` is always one that asks. `auto` is the agent's own mode in which it reviews each step that
  *  needs a permission, and asks only when it is not sure. Never one that approves everything.
- *  `keys` are the settings of the person's own that lead to a paid account. */
+ *  `keys` are the settings of the person's own that lead to a paid account, when its program reads them. */
 export const AGENTS = {
   claude: {
     id: 'claude',
-    name: 'Claude Code',
+    // Anthropic's rules for a product with an agent in it: the agent is "Claude", its program is Claude Code.
+    name: 'Claude',
+    program: 'Claude Code',
     command: 'claude',
     // Claude Code takes its tool servers at start only from this version on, and the adapter is
     // built for the 2.1 line.
@@ -30,12 +35,16 @@ export const AGENTS = {
     pathVar: 'CLAUDE_CODE_EXECUTABLE',
     // Git's settings in a folder can name programs, and "git status" is one of the commands it runs by itself.
     usesGit: true,
-    needs: 'Needs a paid Claude plan',
+    needs: 'Needs a paid Claude plan or API billing',
     install: 'https://code.claude.com/docs/en/setup',
     update: 'claude update',
-    signIn: 'Open a terminal, run "claude" and sign in with your subscription.',
-    signInArgs: ['auth', 'login'],
-    signedIn: { args: ['auth', 'status', '--json'], yes: /"authMethod":\s*"(claude\.ai|oauth_token)"/, no: /"loggedIn":\s*false/, key: /"authMethod":\s*"(api_key|console)\w*"/ },
+    signIn: 'Open a terminal, run "claude auth login" for a plan or "claude auth login --console" for API billing.',
+    // Both ways to pay stand side by side: neither may be held back.
+    ways: [
+      { name: 'Sign in with a plan', args: ['auth', 'login', '--claudeai'], is: true },
+      { name: 'Sign in with API billing', args: ['auth', 'login', '--console'], is: 'key' },
+    ],
+    signedIn: { args: ['auth', 'status', '--json'], yes: /"authMethod":\s*"(claude\.ai|oauth_token)"/, no: /"loggedIn":\s*false/, key: /"apiKeySource":\s*"|"authMethod":\s*"(api_key|console|third_party)\w*"/ },
     // Only the person's own settings. The ones in a project's folder can name commands, and those would
     // run at the start without a question, also in a folder that came from somebody else.
     // And it tells of its thinking in short, as its own window does. It thinks no more or less by that.
@@ -55,7 +64,8 @@ export const AGENTS = {
     minVersion: '0.179.0',
     mode: 'read-only',
     auto: 'agent',
-    keys: /^(OPENAI_|CODEX_)/i,
+    // No `keys`: its program takes none from the computer's settings, tried with 0.179.0. A person who pays
+    // by use signs in to it with their key.
     adapter: '@agentclientprotocol/codex-acp',
     pathVar: 'CODEX_PATH',
     usesGit: true,
@@ -63,7 +73,7 @@ export const AGENTS = {
     install: 'https://learn.chatgpt.com/docs/codex/cli',
     update: 'codex update',
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
-    signInArgs: ['login'],
+    ways: [{ name: 'Sign in', args: ['login'], is: true }],
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
@@ -86,7 +96,7 @@ export const AGENTS = {
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     update: 'agy update',
     signIn: 'Open a terminal and run "agy acp --login".',
-    signInArgs: ['acp', '--login'],
+    ways: [{ name: 'Sign in', args: ['acp', '--login'], is: true }],
     // It says it with its exit code alone, and an older one could take this for a wish to sign in.
     signedIn: { args: ['login', '--status'], since: '1.5.28' },
     // Each conversation has a folder of its own in it. The others belong to other work of the person.
@@ -101,7 +111,7 @@ export const AGENTS = {
 
 /** What the window always says about an agent, and what it says when a person asks for more. */
 export const rules = (agent, auto = false) => ({
-  rules: auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`,
+  rules: `${auto ? `${agent.name} works by itself. It asks only when a step looks risky.` : `${agent.name} ${agent.asks}`} It can be wrong, so check names and numbers.`,
   more: `${auto ? 'It checks each step itself, and can judge one wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} The NoaCG tool that it gets here is not signed in to your library.`.trim(),
 });
 
@@ -173,8 +183,8 @@ export function readVersion(file, env, timeout = 30_000) {
   });
 }
 
-/** Whether the person's subscription is signed in, as the official program tells. It can also name the
- *  account, so nothing of its answer goes on but yes, 'key' for a paid one, no, or null when that is
+/** Whether the person is signed in, as the official program tells. It can also name the
+ *  account, so nothing of its answer goes on but yes for a plan, 'key' for one that is billed by use, no, or null when that is
  *  not known.
  *  @returns {Promise<boolean|'key'|null>} */
 export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 30_000) {
@@ -186,7 +196,8 @@ export async function readSignedIn(agent, file, env = agentEnv().env, timeout = 
     execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (error, stdout, stderr) => {
       if (!yes) return resolve(!error ? true : error.code === 1 ? false : null);
       const said = `${stdout}${stderr}`;
-      resolve(no.test(said) ? false : yes.test(said) ? true : key?.test(said) ? 'key' : null);
+      // With both, the program takes the key.
+      resolve(key?.test(said) ? 'key' : no.test(said) ? false : yes.test(said) ? true : null);
     });
   });
 }
@@ -246,6 +257,8 @@ export function launch(agent, file, project, env = agentEnv().env) {
   const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const entry = path.join(path.dirname(manifest), typeof bin === 'string' ? bin : Object.values(bin)[0]);
   const start = { file: process.execPath, args: [...(agent.part ? partArgs() : []), entry], options: {}, env: { ...AS_NODE, ...(agent.part && partEnv()), [agent.pathVar]: file }, notes: [] };
+  // The way in which Anthropic asks a program to say what it is.
+  if (agent.id === 'claude') start.env.CLAUDE_AGENT_SDK_CLIENT_APP = `noacg-creator/${VERSION}`;
   if (agent.id === 'codex') {
     start.env.INITIAL_AGENT_MODE = agent.mode;
     const protection = codexProtection(env);

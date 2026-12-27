@@ -312,6 +312,12 @@ async function answer(sessionId, prompt) {
   } else if (/^Plan a map/.test(text)) {
     if (text.includes('and begin')) await edit(sessionId, 'lower-third/index.html', '<b>MAP</b>');
     talk(text.includes('a page') ? 'It is on https://example.org/?map=1 now.' : 'I read what is there.\n\nWhich region should the map cover? I suggest five cities. You can leave it to me.');
+  } else if (/^Change who pays/.test(text)) {
+    // Another program signed in with a key while this one works. It stays so for the next start.
+    if (memory) fs.writeFileSync(`${memory}.key`, '');
+    send({ method: '_auth/status_update', params: { authStatus: { kind: 'api_key', label: 'someone@example.com' } } });
+    await new Promise((resolve) => { setTimeout(resolve, 400); });
+    talk('Paid with a key');
   } else if (/^Which model/.test(text)) {
     talk(model);
   } else if (/^Explain in about/.test(text)) {
@@ -331,7 +337,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   } else if (method === 'session/new' || method === 'session/load') {
     project = params.cwd;
     const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default', ...(wrong === 'no-review' ? [] : ['review'])]).map((one) => ({ id: one, name: one })) };
-    send({ method: '_auth/status_update', params: { authStatus: { kind: wrong === 'paid-key' ? 'api_key' : wrong === 'signed-out' && !fs.existsSync(`${memory}.signed-in`) ? 'none' : 'account', label: 'someone@example.com' } } });
+    send({ method: '_auth/status_update', params: { authStatus: { kind: wrong === 'paid-key' || fs.existsSync(`${memory}.key`) ? 'api_key' : wrong === 'signed-out' && !fs.existsSync(`${memory}.signed-in`) ? 'none' : 'account', label: 'someone@example.com' } } });
     // An old call with a picture, under a number that the next call uses again.
     if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'tool_call', toolCallId: 'call-0', title: 'old', kind: 'read', status: 'completed', content: [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }] });
     if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'an old answer' } });

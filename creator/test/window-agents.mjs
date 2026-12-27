@@ -269,7 +269,7 @@ try {
   await window.click('#settings');
   note(`- The first screen: ${(await window.innerText('#agents')).replace(/\s*\n\s*/g, ' | ')} (picture: ${await see('first screen')})`);
   // Claude Code needs a part that does not come with Creator. A person gets it with this button.
-  const part = window.locator('#agents .row:has-text("Claude Code") button:has-text("Get it")');
+  const part = window.locator('#agents .row:has-text("Claude") button:has-text("Get it")');
   if (id === 'claude' && await part.count()) {
     // Without another agent the list stands on the first screen, behind the settings.
     if (await window.locator('#needed #agents').count()) await window.keyboard.press('Escape');
@@ -279,7 +279,7 @@ try {
     const there = async () => !(await view()).agents.find((one) => one.id === id).part;
     let gone = await there();
     for (let left = 150; left && !gone && !await window.locator('#agents button:has-text("Try again")').count(); left -= 1) { await wait(1); gone = await there(); }
-    const row = async () => (await window.locator('#agents .row:has-text("Claude Code")').innerText()).replace(/\s*\n\s*/g, ' | ');
+    const row = async () => (await window.locator('#agents .row:has-text("Claude")').innerText()).replace(/\s*\n\s*/g, ' | ');
     const atOnce = await row();
     // Its program tells whether the person is signed in, and that takes a moment.
     for (let left = 45; left && (await view()).agents.find((one) => one.id === id).asking; left -= 1) await wait(1);

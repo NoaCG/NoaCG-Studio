@@ -40,8 +40,13 @@ Antigravity. It works with its own tools on real files.
   signing in and operating a show are meant as the person's own click in both: Creator gives the agents no
   sign-in for them (owner's decision, 2026-12-24, in
   place of "Allow until done").
-- A person may use their own API key when they choose to. The plan is recommended, the window says when a
-  key is in use, and Creator never changes from the plan to a key by itself (owner's decision, 2026-12-24).
+- A person pays for their agent with an account or with an API key of their own, and both ways count the same.
+  When the computer has a key that the agent reads, Creator asks once which to use, before the first message.
+  Both of Anthropic's ways to sign in are offered. Creator never changes to what is billed by use without a yes,
+  also when the agent's program changed by itself, and the window says while messages are billed. It never shows a
+  key. Codex takes no key from the computer's settings: a person signs in to its own program with one.
+- Creator gives its own name and version to the agent, and nothing about the person, the computer or the project.
+  The privacy text says so. The window says for every agent that it can be wrong.
 - A project folder from somebody else starts nothing: its settings for an agent are left out, or the person
   is asked first.
 - The window is simple: a chat and a canvas. Beside the message the person can choose how strong new

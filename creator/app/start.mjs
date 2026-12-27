@@ -199,7 +199,7 @@ export async function start(options = {}) {
     models: () => bench.askModels(),
     model: (value) => bench.pickModel(String(value)),
     fresh: () => bench.newConversation(),
-    signin: (id) => bench.signInTo(id && String(id)),
+    signin: (id, way = 0) => bench.signInTo(id && String(id), Number(way)),
     renameproject: (id, name) => bench.renameProject(String(id), String(name)),
     removeproject: (id) => bench.removeProject(String(id)),
     rename: (graphic, name) => bench.renameGraphic(String(graphic), String(name)),

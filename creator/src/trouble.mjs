@@ -25,8 +25,8 @@ const WORDS = [
 ];
 const FULL = 'The disk of this computer is full, so nothing can be saved. Make room on it, then try again.';
 const PLAIN = {
-  limit: (name) => `The limit of your plan for ${name} is used up for now. The project is safe. Wait until the limit starts again, or go on with another agent.`,
-  'sign-in': (name, said) => (said.includes('(api_key)') ? `${name} is signed in with a paid key now, not with your plan. Nothing was sent.` : `${name} is not signed in with your subscription.`),
+  limit: (name) => `Your plan or credit for ${name} is used up for now. The project is safe. Go on when there is more, or with another agent.`,
+  'sign-in': (name) => `${name} is not signed in.`,
   long: (name) => `This conversation has become too long for ${name}. Start a new one. The graphics stay.`,
   busy: (name) => `${name} is too busy at the moment. Try again in a minute.`,
   disk: () => FULL,
@@ -50,7 +50,7 @@ export function plainly(name, error) {
   const said = [error.message, typeof data === 'string' ? data : data.details ?? data.message, error.detail].filter(Boolean).join('\n');
   // A used up plan and a lost connection also come under the name of a short rush. Then only their words tell.
   const kind = CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
-  return { kind, text: kind ? PLAIN[kind](name, said) : inWords(error), details: kind ? said : error.detail ?? '' };
+  return { kind, text: kind ? PLAIN[kind](name) : inWords(error), details: kind ? said : error.detail ?? '' };
 }
 
 /** A warning of the agent's program, for the person only when it matters to the graphics or when they can

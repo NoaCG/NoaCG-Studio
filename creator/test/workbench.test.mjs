@@ -739,6 +739,91 @@ test('who is signed in is told by the program, by an answer, or not at all', asy
   assert.equal(await known(), true);
 });
 
+test('what pays for an agent is the choice of the person, and only that', async () => {
+  const told = { value: false, hasKey: true };
+  const ways = [{ name: 'Plan', args: [], is: true }, { name: 'API', args: [], is: 'key' }];
+  const started = [];
+  const asked = [];
+  let after = async () => {};
+  const options = {
+    agents: [{ ...agent, ways }],
+    look: async () => ({ version: '1', problem: null, help: '', hasKey: told.hasKey }),
+    signedIn: async (_, __, key) => { asked.push(key); return key ? 'key' : told.value; },
+    signIn: async (_, { way }) => { await after(way); },
+    connect: (start) => { started.push(start.pays); return AgentSession.start({ ...start, mcpServers: [], start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} }, env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') } }); },
+  };
+  const again = async () => { await bench.end(); bench = make(options); await bench.findAgents(); };
+  const pays = async () => (await bench.view()).agents[0].pays;
+  await open(options);
+  await bench.askModels();
+  assert.deepEqual([started, await pays()], [[], undefined]);
+  // A sign-in that was closed without an end changes nothing.
+  await bench.signInTo('stand-in', 1);
+  assert.equal(await pays(), undefined);
+  // One that worked is the choice. The key on this computer stays out.
+  after = async () => { told.value = 'key'; };
+  await bench.signInTo('stand-in', 1);
+  assert.equal(await pays(), 'api_key');
+  await bench.send('Hello');
+  assert.deepEqual([started, asked.includes(true)], [['api_key'], false]);
+  // Kept over a restart, until the program is on a plan again.
+  await again();
+  await until(async () => (await bench.view()).agents[0].signedIn === 'key');
+  assert.equal(await pays(), 'api_key');
+  told.value = true;
+  await bench.findAgents();
+  await until(async () => await pays() === undefined);
+  // The key on this computer, chosen by hand, and then gone.
+  await bench.setKey('stand-in', true);
+  assert.deepEqual([await pays(), asked.at(-1)], ['key', true]);
+  told.hasKey = false;
+  await bench.findAgents();
+  assert.equal(await pays(), undefined);
+  told.hasKey = true;
+  await bench.findAgents();
+  await bench.setKey('stand-in', false);
+  assert.equal(await pays(), 'account');
+  // A sign-in that was opened while the key is chosen: closed, it changes nothing. Done, it is the choice.
+  await bench.setKey('stand-in', true);
+  after = async () => {};
+  told.value = false;
+  await bench.signInTo('stand-in', 1);
+  assert.deepEqual([await pays(), (await bench.view()).agents[0].signedIn], ['key', 'key']);
+  after = async () => { told.value = true; };
+  await bench.signInTo('stand-in', 0);
+  assert.equal(await pays(), 'account');
+  // Chosen by hand while a finished sign-in is still open: the later one stays, both ways round.
+  for (const [way, is, key, end] of [[1, 'key', false, 'account'], [0, true, true, 'key']]) {
+    await bench.setKey('stand-in', !key);
+    told.value = is === true ? false : true;
+    after = async () => { await bench.view(); await new Promise((resolve) => { setTimeout(resolve, 50); }); told.value = is; await bench.setKey('stand-in', key); };
+    await bench.signInTo('stand-in', way);
+    await bench.findAgents();
+    assert.equal(await pays(), end);
+  }
+  // Read again while it is being changed: the newest choice stays.
+  await Promise.all([bench.findAgents(), bench.setKey('stand-in', true)]);
+  await Promise.all([bench.findAgents(), bench.setKey('stand-in', false)]);
+  assert.equal(await pays(), 'account');
+  // Two projects: a choice in one also holds for the agent that runs in the other.
+  await bench.setKey('stand-in', true);
+  const [{ id: first }] = await bench.projects.list();
+  await bench.open(first);
+  await bench.send('Hello');
+  await bench.create('Second');
+  started.length = 0;
+  await bench.setKey('stand-in', false);
+  await bench.open(first);
+  await bench.send('Hello');
+  assert.deepEqual(started, ['account']);
+  // A yes that an earlier build kept.
+  await bench.end();
+  fs.writeFileSync(path.join(root, 'data', 'choices.json'), '{"keys":{"stand-in":true,"other":false}}');
+  bench = make(options);
+  await bench.findAgents();
+  assert.equal(await pays(), 'key');
+});
+
 test('nobody is asked to sign in while the program is still telling it', async () => {
   const answer = Promise.withResolvers();
   await open({ signedIn: () => answer.promise });

@@ -896,6 +896,34 @@ try {
   assert.deepEqual((await view()).entries.findLast((one) => one.checks?.length).checks.map(({ ok }) => ok), [true, true, true]);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isMinimized())?.restore());
   await upright();
+  // A folder from elsewhere starts in Ask, and the choice there is its own: neither changes the other's.
+  const mode = async () => (await window.getAttribute('#ask', 'aria-checked') === 'true' ? 'ask' : 'auto');
+  const home = async () => { await window.click('#home'); await window.waitForSelector('#list li'); };
+  const ours = (await view()).project.name;
+  await window.click('#auto');
+  await until(mode, 'auto');
+  const strange = path.join(root, 'From a friend');
+  fs.cpSync(path.join(root, 'documents', ours, 'reporter'), path.join(strange, 'reporter'), { recursive: true });
+  await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, strange);
+  const visit = async (name) => { await home(); await window.click(`#list li button:has-text("${name}")`); await until(async () => (await view()).project?.name, name); };
+  await home();
+  await window.click('#folder');
+  await until(async () => (await view()).project?.name, 'From a friend');
+  await until(mode, 'ask');
+  await see('6b a folder from elsewhere');
+  await visit(ours);
+  await until(mode, 'auto');
+  await window.click('#ask');
+  await until(mode, 'ask');
+  await visit('From a friend');
+  await window.click('#auto');
+  await until(mode, 'auto');
+  await visit(ours);
+  await until(mode, 'ask');
+  await visit('From a friend');
+  await until(mode, 'auto');
+  await visit(ours);
+  await window.click('#auto');
   // One whose code never ends is taken out of the picture alone, and it is back when its files are repaired.
   await window.click('#strip button:has-text("Strap")');
   const here = await view();

@@ -9,7 +9,7 @@ import { signIn } from '../src/connect.mjs';
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "creator's sign & in "));
 const file = path.join(folder, 'agent');
 fs.writeFileSync(file, '#!/bin/bash\necho "$1 $2 $TERM_PROGRAM" > "$(dirname "$0")/said.txt"\n', { mode: 0o755 });
-await signIn({ name: 'Stand-in', signIn: 'Terminal did not open the file.', signInArgs: ['auth', 'login'] }, { file });
+await signIn({ name: 'Stand-in', signIn: 'Terminal did not open the file.', ways: [{ args: ['auth', 'login'] }] }, { file });
 const said = fs.readFileSync(path.join(folder, 'said.txt'), 'utf8').trim();
 console.log(said);
 assert.equal(said, 'auth login Apple_Terminal');

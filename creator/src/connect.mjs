@@ -13,15 +13,16 @@ const PART = 'Needs one more part, about 1 MB. Creator downloads it from npm, wh
 /** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string, part: boolean }>} `note` is no reason not to use it */
 export async function look(agent) {
   // scripts/package-window.mjs can leave out the part that an agent is connected through.
-  if (agent.adapter && !packageVersion(agent.adapter)) return { id: agent.id, name: agent.name, version: null, file: null, problem: 'Not in this version of Creator yet', note: null, hasKey: false, help: '' };
+  if (agent.adapter && !packageVersion(agent.adapter)) return { id: agent.id, name: agent.name, version: null, file: null, problem: 'Not in this version of Creator yet', missing: true, note: null, hasKey: false, help: '' };
   const found = await findAgent(agent);
+  const { program = agent.name } = agent;
   const part = Boolean(agent.part && found?.file && found.fit !== 'older' && !hasPart());
   return {
     id: agent.id,
     name: agent.name,
     version: found?.version ?? null,
     file: found?.file ?? null,
-    problem: !found ? `${agent.name} is not installed` : found.fit === 'older' ? `${agent.name} ${found.version} is too old for Creator. Update it in a terminal with: ${agent.update}` : found.fit === 'broken' ? `${agent.name} is on this computer, but it does not start. Run "${agent.command}" in a terminal to see why` : part ? PART : null,
+    problem: !found ? `${program} is not installed` : found.fit === 'older' ? `${program} ${found.version} is too old for Creator. Update it in a terminal with: ${agent.update}` : found.fit === 'broken' ? `${program} is on this computer, but it does not start. Run "${agent.command}" in a terminal to see why` : part ? PART : null,
     part,
     note: found?.fit === 'newer' ? `Version ${found.version} is newer than Creator was tried with. If something does not work, look for a new Creator.` : null,
     hasKey: hasKey(agent),
@@ -29,8 +30,8 @@ export async function look(agent) {
   };
 }
 
-/** Every kind of sign-in that an agent reports, with the paid ones. */
-const WITH_KEY = ['account', 'api_key', 'gateway', 'external'];
+/** Every kind of sign-in that an agent reports. All but the first are billed by use. */
+const KINDS = ['account', 'api_key', 'gateway', 'external'];
 
 /** The NoaCG tools for one project: they stay inside it, save to no library, and take in the pictures
  *  that the agent's own image model made. */
@@ -41,16 +42,17 @@ export const toolServer = (agent, project, env = process.env) => {
 
 /** @param {object} options
  *  @param {boolean} [options.auto] the agent reviews its own steps
- *  @param {boolean} [options.key] the person chose their own paid key for this agent */
-export async function connect({ agent, project, resume, signal, auto, key, answer, ask, onEvent }) {
+ *  @param {string|null} [options.pays] what the person chose: 'account', 'key' for the key in this computer's
+ *   settings, or the one other kind of sign-in that they agreed to */
+export async function connect({ agent, project, resume, signal, auto, pays, answer, ask, onEvent }) {
   const { file, problem, help } = await look(agent);
   if (problem) throw new Error([problem, help].filter(Boolean).join('. '));
-  const { env } = agentEnv(process.env, key ? agent : null);
+  const { env } = agentEnv(process.env, pays === 'key' ? agent : null);
   const start = launch(agent, file, project, env);
   try {
     return await AgentSession.start({
       agent, start, project, resume, signal, auto, answer, ask, onEvent,
-      ...(key && { signIns: WITH_KEY }),
+      signIns: pays === 'key' ? KINDS : ['account', pays].filter((kind) => KINDS.includes(kind)),
       env: { ...env, ...start.env, ...noLibrary() },
       mcpServers: [toolServer(agent, project, env)],
     });
@@ -61,18 +63,20 @@ export async function connect({ agent, project, resume, signal, auto, key, answe
 }
 
 /** Opens the official program's own sign-in in a window of its own. Creator sees nothing of it.
+ *  @param {number} [options.way] which of the agent's `ways`
  *  @returns {Promise<void>} when that window is closed */
-export async function signIn(agent, { platform = process.platform, file, open } = {}) {
+export async function signIn(agent, { way = 0, platform = process.platform, file, open } = {}) {
   if (!['win32', 'darwin'].includes(platform)) throw new Error(agent.signIn);
   const program = file ?? (await look(agent)).file;
-  if (!program) throw new Error(`${agent.name} is not installed. ${agent.install}`);
-  if (platform === 'darwin') return signInOnMac(agent, program, open);
+  if (!program) throw new Error(`${agent.program ?? agent.name} is not installed. ${agent.install}`);
+  const { args } = agent.ways[way] ?? agent.ways[0];
+  if (platform === 'darwin') return signInOnMac(agent, args, program, open);
   const { env } = agentEnv();
   // By its name, from its own folder: the path to it can hold signs that mean something in a command.
   const name = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'Path';
   env[name] = [`"${path.dirname(program)}"`, env[name]].filter(Boolean).join(path.delimiter);
   // The window stays open when something went wrong, so that it can be read.
-  const inside = `"${path.basename(program)} ${agent.signInArgs.join(' ')} || pause"`;
+  const inside = `"${path.basename(program)} ${args.join(' ')} || pause"`;
   const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start "${agent.name}" /wait cmd /d /s /c ${inside}"`], { env, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
   await new Promise((resolve, reject) => { child.once('exit', resolve); child.once('error', reject); });
 }
@@ -80,7 +84,7 @@ export async function signIn(agent, { platform = process.platform, file, open } 
 const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
 /** The same on a Mac, in Terminal. It opens a file that ends in .command, and needs no permission for that. */
-async function signInOnMac(agent, program, open = (file) => spawn('/usr/bin/open', [file], { stdio: 'ignore' })) {
+async function signInOnMac(agent, args, program, open = (file) => spawn('/usr/bin/open', [file], { stdio: 'ignore' })) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'noacg-creator-sign-in-'));
   const file = path.join(folder, `Sign in to ${agent.name}.command`);
   const [begun, ended] = ['begun', 'ended'].map((name) => path.join(folder, name));
@@ -93,7 +97,7 @@ async function signInOnMac(agent, program, open = (file) => spawn('/usr/bin/open
     `trap ${quoted(`touch ${quoted(ended)}`)} EXIT`,
     "trap 'exit 1' HUP TERM",
     'clear',
-    `${quoted(program)} ${agent.signInArgs.map(quoted).join(' ')} && echo && echo 'You can close this window and go back to NoaCG Creator.'`,
+    `${quoted(program)} ${args.map(quoted).join(' ')} && echo && echo 'You can close this window and go back to NoaCG Creator.'`,
     '',
   ].join('\n'), { mode: 0o700 });
   try {

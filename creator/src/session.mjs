@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import * as acp from '@agentclientprotocol/sdk';
+import { VERSION } from './agents.mjs';
 import { answersIn, contentOf, readForm } from './form.mjs';
 import { gotPicture } from './pictures.mjs';
 import { decide, noacgCall } from './policy.mjs';
@@ -151,7 +152,7 @@ export class AgentSession {
 
     const connection = acp.client({ name: 'noacg-creator' })
       .onNotification(acp.methods.client.session.update, ({ params }) => this.#update(params))
-      .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = params?.authStatus?.kind ?? this.signIn; })
+      .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = params?.authStatus?.kind ?? this.signIn; if (this.#inTurn && this.#paysOtherwise()) void this.cancel(); })
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) => this.#permission(params, signal))
       .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) => this.#question(params, signal))
       .connect(this.#listenFirst(acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout))));
@@ -160,7 +161,7 @@ export class AgentSession {
     const hello = await this.#ask(acp.methods.agent.initialize, {
       protocolVersion: acp.PROTOCOL_VERSION,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { notices: {} }, ...(this.ask && { elicitation: { form: {} } }) },
-      clientInfo: { name: 'noacg-creator', version: '0.1.0' },
+      clientInfo: { name: 'noacg-creator', version: VERSION },
     });
     this.agentVersion = hello.agentInfo?.version ?? null;
     const can = hello.agentCapabilities ?? {};
@@ -405,6 +406,13 @@ export class AgentSession {
     return this.signIn === null ? !this.agent.adapter : this.signIns.includes(this.signIn);
   }
 
+  /** The agent pays in a way that nobody agreed to, such as a key that another program set meanwhile. */
+  #paysOtherwise() { return !this.signInFits() && ![null, 'none'].includes(this.signIn); }
+  #otherwise(so) {
+    const text = `${this.agent.name} is signed in with an API key now. ${so} Send your message again to choose.`;
+    return Object.assign(new Error(text), { plain: { text, kind: 'pays', details: '' } });
+  }
+
   #endWaiting() {
     for (const end of this.#waiting) end();
     this.#waiting.clear();
@@ -415,7 +423,9 @@ export class AgentSession {
    *  @returns {Promise<{ end: string, text: string }>} `end` is ACP's stop reason, 'timeout' or 'lost' */
   async prompt(text, limit, note = null) {
     try {
-      return await this.#turn(text, limit, note);
+      const turn = await this.#turn(text, limit, note);
+      if (this.#paysOtherwise()) throw Object.assign(this.#otherwise('It was stopped.'), { sent: true });
+      return turn;
     } finally {
       this.#inTurn = false;
     }
@@ -423,7 +433,8 @@ export class AgentSession {
 
   async #turn(text, limit, note) {
     if (this.state !== 'ready') throw new Error(`${this.agent.name} is ${this.state}, not ready`);
-    if (!this.signInFits()) throw new Error(`${this.agent.name} is not using a subscription sign-in (${this.signIn ?? 'not reported'}). Nothing was sent.`);
+    if (this.#paysOtherwise()) throw this.#otherwise('Nothing was sent.');
+    if (!this.signInFits()) throw new Error(`${this.agent.name} is not signed in (${this.signIn ?? 'not reported'}). Nothing was sent.`);
     this.#stopped = false;
     this.#inTurn = true;
     this.#moved = 0;
@@ -431,6 +442,7 @@ export class AgentSession {
     this.text = '';
     // Checked again each time: an agent can change its own mode, and another model can lack one.
     await this.#useMode();
+    if (this.#paysOtherwise()) throw this.#otherwise('Nothing was sent.');
     if (this.#stopped) return { end: 'cancelled', text: '' };
     this.#set('working');
     const turn = Promise.race([

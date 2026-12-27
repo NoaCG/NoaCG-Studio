@@ -190,7 +190,6 @@ async function own(tag, kind, step) {
   let buttons = [];
   await step('its own buttons', async () => { buttons = (await mine().allInnerTexts()).map(label); return buttons.join(' | ') || 'none'; });
   const start = buttons.find((one) => /start/i.test(one));
-  for (const name of buttons.filter((one) => one !== start).slice(0, 12)) await step(`"${name}"`, async () => (await pressOwn(name) ? see(`${tag} ${name}`) : 'it cannot be pressed now'));
   if (kind === 'score') {
     await step('the clock at 20 minutes', async () => {
       if (!start || !await pressOwn(start)) return 'NOT TRIED, there is no button that starts it';
@@ -204,6 +203,8 @@ async function own(tag, kind, step) {
     const next = buttons.find((one) => /next|period/i.test(one));
     if (next) await step(`"${next}" after 20 minutes`, async () => (await pressOwn(next) ? see(`${tag} ${next} after 20 minutes`) : 'it cannot be pressed now'));
   }
+  // The clock went first: a button such as the end of the match may stop it for good.
+  for (const name of buttons.filter((one) => one !== start).slice(0, 12)) await step(`"${name}"`, async () => (await pressOwn(name) ? see(`${tag} ${name}`) : 'it cannot be pressed now'));
   if (kind === 'table') await step('five rows', async () => {
     const rows = panel().locator('.ftable tbody tr');
     const cells = [];
@@ -279,7 +280,7 @@ try {
   await window.waitForSelector('#agents .row', { state: 'attached' });
   await wait(process.env.CREATOR_APP ? 2 : 15);
   // Its own data folder does not have the part yet that Claude Code needs.
-  const part = window.locator('#agents .row:has-text("Claude Code") button:has-text("Get it")');
+  const part = window.locator('#agents .row:has-text("Claude") button:has-text("Get it")');
   if (id === 'claude' && (await view()).agents.find((one) => one.id === id)?.part) {
     if (!await part.isVisible()) await window.click('#settings');
     await part.click();

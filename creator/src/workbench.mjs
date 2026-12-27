@@ -48,14 +48,18 @@ export class Workbench {
   #door = Promise.resolve();
   /** By agent: whether its subscription is signed in, or null when that is not known. */
   #signedIn = {};
+  #read = null;
+  /** The sign-in that is open now: `is`, what it leads to, and `was`, what the agent's program said before. */
+  #signing = null;
   /** The agents that are being asked now for the first time whether they are signed in. */
   #asking = new Set();
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
-  /** `auto`: agents review their own steps, where the project has no choice of its own. `keys`: the agents that may use the person's own paid key.
+  /** `auto`: agents review their own steps, where the project has no choice of its own. `pays`: by agent, what the person chose:
+   *  'account', 'key' for the key in this computer's settings, or a kind of sign-in that is billed by use.
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
    *  that turned out to have no auto mode on this computer. */
-  #choices = { auto: true, keys: {}, messages: true, sounds: true, noAuto: {} };
+  #choices = { auto: true, pays: {}, messages: true, sounds: true, noAuto: {} };
 
   /**
    * @param {object} options
@@ -64,7 +68,7 @@ export class Workbench {
    * @param {object[]} options.agents entries of AGENTS
    * @param {(agent: object) => Promise<object>} options.look whether an agent can be used
    * @param {(options: object) => Promise<object>} options.connect starts one
-   * @param {(agent: object) => Promise<void>} options.signIn opens the agent's own sign-in
+   * @param {(agent: object, options: { way: number }) => Promise<void>} options.signIn opens the agent's own sign-in
    * @param {(agent: object, file: string|null, key: boolean) => Promise<boolean|'key'|null>} [options.signedIn] what the agent's program says of it
    * @param {(folder: string, signal?: AbortSignal) => Promise<{ ok: boolean, output: string }>} options.validate
    * @param {(family: string, folder: string) => Promise<void>} options.addTypeface
@@ -100,8 +104,9 @@ export class Workbench {
       agents: this.#agents.map((one) => {
         const autoMissing = auto && !(talk?.hasAuto(one.id) ?? this.#choices.noAuto[one.id] !== (one.version ?? ''));
         const signedIn = this.#signedIn[one.id] ?? null;
-        const key = Boolean(this.#choices.keys[one.id]) && (one.hasKey || signedIn === 'key');
-        return { ...one, needs: this.#about(one.id).needs, signedIn, asking: signedIn === null && this.#asking.has(one.id), key, autoMissing, ...rules(this.#about(one.id), auto && !autoMissing) };
+        const pays = this.#pays(one.id);
+        const { needs, ways = [] } = this.#about(one.id);
+        return { ...one, needs, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, ...rules(this.#about(one.id), auto && !autoMissing) };
       }),
       agent: this.#agent,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
@@ -147,14 +152,20 @@ export class Workbench {
   }
 
   async findAgents() {
-    this.#choices = await fs.readFile(this.#choicesFile, 'utf8').then((text) => ({ ...this.#choices, ...JSON.parse(text) })).catch(() => this.#choices);
+    // `keys` is from an earlier build. A yes there holds while there is a key.
+    // Once: later the newest ones are here, and a read could come back with older ones.
+    this.#read ??= fs.readFile(this.#choicesFile, 'utf8').then((text) => {
+      const { keys = {}, ...said } = JSON.parse(text);
+      this.#choices = { ...this.#choices, ...said, pays: { ...Object.fromEntries(Object.entries(keys).filter(([, yes]) => yes).map(([id]) => [id, 'key'])), ...said.pays } };
+    }).catch(() => { /* nothing chosen yet */ });
+    await this.#read;
     this.#agents = await Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, version, file = null, note = null, hasKey = false, part = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      return { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part };
+      return { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing };
     }));
     // A list from an earlier build does not say what each model is for, so it is asked for again.
     this.#models = await fs.readFile(this.#modelsFile, 'utf8').then((text) => Object.fromEntries(Object.entries(JSON.parse(text)).filter(([, { choices }]) => choices.every(({ about }) => about !== undefined)))).catch(() => ({}));
@@ -169,14 +180,19 @@ export class Workbench {
   }
 
   async #askSignedIn(agent, file) {
-    const known = await this.signedIn?.(agent, file, Boolean(this.#choices.keys[agent.id])) ?? null;
+    const signing = this.#signing?.id === agent.id ? this.#signing : null;
+    const known = await this.signedIn?.(agent, file, !signing && this.#pays(agent.id) === 'key') ?? null;
     if (known !== null) this.#knowSignedIn(agent.id, known);
+    // Its sign-in was opened here and changed: that is the person's choice.
+    if (signing && known === signing.is && ![null, known].includes(await signing.was) && signing === this.#signing) await this.#choose({ pays: { ...this.#choices.pays, [agent.id]: known === 'key' ? 'api_key' : 'account' } });
+    // On a plan again: another sign-in that is billed by use needs a new yes.
+    else if (known === true && !['account', 'key', undefined].includes(this.#pays(agent.id))) await this.#choose({ pays: { ...this.#choices.pays, [agent.id]: undefined } });
     return known;
   }
 
   /** The person was away from the window, perhaps to sign in. */
   async askAgain() {
-    await Promise.all(this.#agents.filter(({ id, problem }) => !problem && this.#signedIn[id] !== true).map(async ({ id }) => {
+    await Promise.all(this.#agents.filter(({ id, problem }) => !problem && (this.#signedIn[id] !== true || this.#signing?.id === id)).map(async ({ id }) => {
       const agent = this.#about(id);
       const { file = null } = await this.look(agent).catch(() => ({}));
       await this.#askSignedIn(agent, file);
@@ -224,11 +240,20 @@ export class Workbench {
   /** Whether small messages come, or sounds, when an agent is done or waits. */
   async setNews(what, on) { if (['messages', 'sounds'].includes(what)) await this.#choose({ [what]: on }); }
 
-  /** Whether an agent uses the person's own paid key. Only ever the person's choice. */
+  /** What the person chose for an agent. The key on this computer counts only while it is there. */
+  #pays(id) {
+    const pays = this.#choices.pays[id];
+    return pays === 'key' && !this.#agents.find((one) => one.id === id)?.hasKey ? undefined : pays;
+  }
+
+  /** Whether an agent uses the key in this computer's settings. Only ever the person's choice. */
   async setKey(id, key) {
     const agent = this.#about(id);
     if (!agent) return;
-    await this.#choose({ keys: { ...this.#choices.keys, [id]: key } });
+    // This is newer than a sign-in that is still open, and than what was known.
+    this.#signing = null;
+    delete this.#signedIn[id];
+    await this.#choose({ pays: { ...this.#choices.pays, [id]: key ? 'key' : 'account' } });
     this.#restart();
     const { file = null } = await this.look(agent).catch(() => ({}));
     await this.#askSignedIn(agent, file);
@@ -355,9 +380,11 @@ export class Workbench {
       project: project.folder,
       history,
       file: path.join(this.projects.data, id, 'conversation.json'),
-      connect: (options) => this.connect({ ...options, project: project.folder, key: Boolean(this.#choices.keys[options.agent.id]) }),
+      connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id) }),
       brought: (agent) => this.#brought(project, agent),
-      useKey: (agent) => { this.#knowSignedIn(agent.id, 'key'); return this.#choose({ keys: { ...this.#choices.keys, [agent.id]: true } }); },
+      undecided: ({ id }) => Boolean(this.#agents.find((one) => one.id === id)?.hasKey) && !this.#pays(id),
+      pays: ({ id }) => this.#pays(id),
+      choose: async ({ id }, pays) => { this.#signing = null; if (pays !== 'account') this.#knowSignedIn(id, 'key'); await this.#choose({ pays: { ...this.#choices.pays, [id]: pays } }); },
       validate: (folder) => this.validate(folder),
       titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
       shrink: this.shrink,
@@ -457,17 +484,23 @@ export class Workbench {
     if (agent) await this.#job(open, () => open.talk.renew(agent));
   }
 
-  /** @returns {Promise<{ known: boolean|'key'|null }|undefined>} what its program says afterwards, null when it does not say */
-  async signInTo(id = this.#agent) {
+  /** @param {number} [way] which of the agent's `ways`
+   *  @returns {Promise<{ known: boolean|'key'|null }|undefined>} what its program says afterwards, null when it does not say */
+  async signInTo(id = this.#agent, way = 0) {
     const agent = this.#about(id);
     if (!agent) return;
-    await this.signIn(agent);
-    this.#restart();
-    const { file = null, hasKey } = await this.look(agent).catch(() => ({}));
-    const known = await this.#askSignedIn(agent, file);
-    // Back on the plan: a paid key would need a new yes.
-    if (!hasKey && known === true && this.#choices.keys[agent.id]) await this.#choose({ keys: { ...this.#choices.keys, [agent.id]: false } });
-    return { known };
+    const { file = null } = await this.look(agent).catch(() => ({}));
+    const signing = { id: agent.id, is: agent.ways?.[way]?.is ?? true, was: Promise.resolve(this.signedIn?.(agent, file, false)).catch(() => null) };
+    this.#signing = signing;
+    try {
+      await this.signIn(agent, { way });
+      this.#restart();
+      return { known: await this.#askSignedIn(agent, file) };
+    } finally {
+      if (this.#signing === signing) this.#signing = null;
+      // Nothing changed, and the key on this computer still pays.
+      if (this.#pays(agent.id) === 'key') await this.#askSignedIn(agent, file).catch(() => {});
+    }
   }
 
   async renameProject(id, name) {
@@ -598,8 +631,8 @@ export class Workbench {
       await talk.send(agent, text, { points, versions, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
       const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
       // An answer is the best proof. Antigravity's program does not tell it in another way.
-      if (end === 'end_turn' && this.#signedIn[agent.id] !== 'key') this.#knowSignedIn(agent.id, true);
-      if (talk.entries.slice(-2).some(({ kind }) => kind === 'sign-in')) this.#knowSignedIn(agent.id, false);
+      if (end === 'end_turn' && this.#signedIn[agent.id] !== 'key') this.#knowSignedIn(agent.id, ['account', undefined].includes(this.#pays(agent.id)) ? true : 'key');
+      for (const { kind } of talk.entries.slice(-2)) if (['sign-in', 'pays'].includes(kind)) this.#knowSignedIn(agent.id, kind === 'pays' ? 'key' : false);
       // The agent never got it, so it stays beside the message.
       if (last === 'person' && material) this.own.giveBack(material, project.id);
       for (const { graphic, away } of checks) open.owed[away ? 'add' : 'delete'](graphic);

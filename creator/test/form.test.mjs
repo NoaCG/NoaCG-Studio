@@ -61,7 +61,7 @@ test('faults are told in plain words, whichever way an agent names them', () => 
 });
 
 test('the sign-in opens the program in a window of its own', { timeout: 30_000 }, async () => {
-  const agent = { name: 'Stand-in', signIn: 'Open a terminal.', signInArgs: ['auth', 'login'] };
+  const agent = { name: 'Stand-in', signIn: 'Open a terminal.', ways: [{ args: ['auth', 'login'] }] };
   if (process.platform !== 'win32') {
     await assert.rejects(signIn(agent, { platform: 'linux' }), /Open a terminal/);
     // The file that Terminal would open on a Mac, run by the shell that Terminal would run it with.

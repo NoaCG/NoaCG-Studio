@@ -28,7 +28,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Make and check graphics with the "noacg" tool. Its docs, topic "skill", explain how.
 - Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - Everything a graphic needs belongs in this folder. Working files belong in the computer's temporary folder, nowhere else.
-- Take the time that good work needs. Before you hand over something new, judge it as the art director of the show would: on air at full size, half way in, half way out, in every state, with very short and very long texts in all fields at once, with each field left empty in turn (no empty box stays behind), and from a sofa: the smallest words on it must still be easy to read. Correct what you would not put on air, and look again.
+- Take the time that good work needs. Before you hand over something new, judge it as the art director of the show would: on air at full size, half way in, half way out, in every state, with very short and very long texts in all fields at once, with each field left empty in turn (no empty box stays behind), over a busy picture, and from a sofa: the smallest words on it must still be easy to read. A long name takes a second line before it gets small, and never loses its end. Correct what you would not put on air, and look again.
 - Place and size things in the stylesheet, never with a "style" attribute in the page. A graphic that is shown again after a reload loses those.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
 - The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Add to Studio" in this window. The noacg command is not signed in here on purpose, so do not try to.
@@ -127,6 +127,8 @@ export class Conversation {
   entries = [];
   #heard = 0;
   #session = null;
+  /** What the person had chosen to pay with when it was started. */
+  #paid;
   #late = null; // the end of an agent that was stopped while it was starting
   #agent = null;
   #questions = [];
@@ -165,13 +167,15 @@ export class Conversation {
    * @param {(sessions: object) => Promise<void>} options.remember keeps `sessions`
    * @param {(agent: string, models: object, fresh: boolean) => void} [options.onModels] hears which models an agent offers; `fresh` when it is at its own default
    * @param {(agent: object) => { text: string, accept: () => Promise<void> }|null} [options.brought] what the folder would start with this agent, when nobody agreed to it yet
-   * @param {(agent: object) => Promise<void>} [options.useKey] hears that the person's own paid key may be used
+   * @param {(agent: object) => boolean} [options.undecided] whether this computer has a key for the agent and nobody chose yet what it uses
+   * @param {(agent: object) => string|undefined} [options.pays] what the person chose for it, here or in another project
+   * @param {(agent: object, pays: string) => Promise<void>} [options.choose] hears what the person chose: 'account', 'key', or a kind of sign-in that is billed by use
    * @param {(picture: Buffer) => string|null} [options.shrink] makes a small picture for the chat, as a data address
    * @param {() => Record<string, string>} [options.titles] the names of the graphics as the person knows them, by folder
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, useKey = async () => {}, shrink = () => null, titles = () => ({}), onChange = () => {} }) {
-    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, brought, useKey, shrink, titles, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), onChange = () => {} }) {
+    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, brought, undecided, pays, choose, shrink, titles, onChange });
     this.#looks = new Looks(project);
     try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
     this.#endOpen();
@@ -212,7 +216,9 @@ export class Conversation {
   send(agent, text, about = {}) { return this.#run(() => this.#send(agent, text, about)); }
 
   /** Starts the agent without a message, to hear which models it offers. */
-  prepare(agent, auto) {
+  async prepare(agent, auto) {
+    // The question comes with the first message.
+    if (this.undecided(agent)) return undefined;
     return this.#run(async () => {
       this.auto = auto;
       this.#begin();
@@ -368,12 +374,15 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
     if (session && !this.stopped) {
       this.#set('working');
       try {
+        this.#stillPays(agent);
         ({ end } = await session.prompt(text, LONGEST_TURN, news));
         this.#sent = true;
         // What it asked without waiting for the answer.
         for (let late; end === 'end_turn' && !this.stopped && (late = await session.late()) && !this.stopped;) {
           this.#said = 0;
           this.#speaking = null;
+          // The person may have taken long for the answer.
+          this.#stillPays(agent, true);
           ({ end } = await session.prompt(late, LONGEST_TURN));
         }
       } catch (error) {
@@ -436,7 +445,8 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
   /** The agent of this message, started when it is not running. It goes on with its own conversation.
    *  Null when the person stopped it before it was there. */
   async #ready(agent) {
-    const runs = () => this.#session && this.#agent === agent.id && this.#session.state === 'ready';
+    // One that began with another choice of what pays is started anew.
+    const runs = () => this.#session && this.#agent === agent.id && this.#session.state === 'ready' && this.#paid === this.pays(agent);
     // Files can come into the folder while it runs, too.
     const own = this.brought(agent);
     if (own) {
@@ -445,7 +455,15 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
       if (!yes) throw plain(`${runs() ? 'Nothing' : `${agent.name} was not started, and nothing`} was sent. Another agent can work in this folder without its settings.`);
       await own.accept();
     }
+    if (this.undecided(agent)) {
+      const pick = await this.#picks(agent, `This computer has an API key for ${agent.name}. What should ${agent.name} use?`, [['My account', 'The one that you sign in to'], ['The API key', 'Billed by use']]);
+      if (this.stopped) return null;
+      if (pick === undefined) throw plain('Nothing was sent.');
+      await this.choose(agent, ['account', 'key'][pick]);
+    }
     if (!runs()) await this.#start(agent);
+    // The choice was changed while it started.
+    if (this.#session && this.#paid !== this.pays(agent)) return this.#ready(agent);
     // The person can have changed it while the agent was starting.
     if (this.#session && this.#session.auto !== this.auto) await this.#session.useAuto(this.auto);
     return this.#session;
@@ -457,6 +475,7 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
     this.#agent = agent.id;
     const connect = async (resume) => {
       const stop = new AbortController();
+      this.#paid = this.pays(agent);
       const starting = this.connect({
         agent,
         resume,
@@ -488,19 +507,29 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
     }
   }
 
-  /** A paid key is never used without a word, also when the agent changed to it by itself. */
+  /** What is billed by use is never used without a word, also when the agent changed to it by itself. */
   async #paying(agent, session) {
     if (session.signInFits() || [null, 'none'].includes(session.signIn)) return;
-    const yes = await this.#agrees(agent, `${agent.name} is signed in with a paid key, not with a plan. Every message then costs money. With a plan you pay nothing more.`, 'Use the paid key', 'Do not send');
+    const yes = await this.#agrees(agent, `${agent.name} is signed in with an API key. Messages are billed by use.`, 'Use the API key', 'Do not send');
     if (this.stopped) return;
-    if (!yes) throw plain(`Nothing was sent. Sign in to ${agent.name} with your plan to go on without the paid key.`, 'sign-in');
+    if (!yes) throw plain(`Nothing was sent. You can sign in to ${agent.name} in another way.`, 'pays');
     session.signIns = [...session.signIns, session.signIn];
-    await this.useKey(agent);
+    await this.choose(agent, session.signIn);
+    this.#paid = this.pays(agent);
+  }
+
+  /** Right before something is sent: the choice may have changed meanwhile, here or in another project. */
+  #stillPays(agent, sent = false) {
+    if (this.#paid !== this.pays(agent)) throw Object.assign(plain(`What ${agent.name} pays with was changed. ${sent ? 'It was stopped.' : 'Nothing was sent.'} Send your message again.`), { sent });
   }
 
   /** A question of Creator's own, before anything is started or sent. */
-  async #agrees(agent, text, yes, no) {
-    const form = { text, questions: [{ id: 'yes', text: '', choices: [yes, no].map((name) => ({ value: name, name, about: '' })), many: false, own: null, number: false }] };
+  async #agrees(agent, text, yes, no) { return await this.#picks(agent, text, [[yes], [no]]) === 0; }
+
+  /** @param {string[][]} choices the name of each, and what is said about it
+   *  @returns {Promise<number|undefined>} the one that was picked */
+  async #picks(agent, text, choices) {
+    const form = { text, questions: [{ id: 'yes', text: '', choices: choices.map(([name, about = '']) => ({ value: name, name, about })), many: false, own: null, number: false }] };
     const was = this.state;
     const asked = this.#ask(form, { type: 'asked', agent: agent.id, creator: true, ...form });
     this.#set('waiting');
@@ -508,7 +537,7 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
     // Stopped: the question is over too.
     this.#questions.find(({ request }) => request === form)?.resolve('none');
     this.#set(was);
-    return answers?.yes?.picks?.[0] === 0;
+    return answers?.yes?.picks?.[0];
   }
 
   /** The entry of this kind since the agent spoke last. Thoughts and commands take turns, and each one
@@ -677,7 +706,7 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
   #trouble(agent, error, through = false) {
     const { kind, text, details } = plainly(agent.name, error);
     // Its next message starts the program again, which then knows the new sign-in.
-    if (kind === 'sign-in') this.restart();
+    if (['sign-in', 'pays'].includes(kind)) this.restart();
     this.#add({ type: 'trouble', agent: agent.id, text, ...(kind && !(through && kind === 'disk') && { kind }), ...(details && { details }) });
   }
 
