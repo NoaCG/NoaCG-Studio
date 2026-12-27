@@ -45,6 +45,21 @@ $bar = $root.FindFirst('Children', (New-Object Windows.Automation.PropertyCondit
 if ($bar) { $bar.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::Button))) | ForEach-Object { 'Taskbar: ' + $_.Current.Name } }`).split(/\r?\n/);
   }
   picture('on screen.png');
+  // Only for the eye: the window "About" of a Mac, and what the right button shows in the taskbar.
+  try {
+    if (mac) execFileSync('osascript', ['-e', 'tell application "System Events" to tell process "NoaCG Creator" to click menu item 1 of menu 1 of menu bar item 2 of menu bar 1'], { timeout: 30_000 });
+    else shell(`
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -Name Mouse -Namespace Test -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint what, uint x, uint y, uint data, UIntPtr extra);'
+$bar = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ClassNameProperty), 'Shell_TrayWnd'))
+$button = $bar.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like 'NoaCG Creator*' } | Select-Object -First 1
+$place = $button.Current.BoundingRectangle
+[Test.Mouse]::SetCursorPos([int]($place.X + $place.Width / 2), [int]($place.Y + $place.Height / 2))
+Start-Sleep 1
+[Test.Mouse]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [Test.Mouse]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero)`);
+    await later(3000);
+    picture(mac ? 'about.png' : 'right button.png');
+  } catch (error) { console.log(`No second picture: ${error.message.slice(0, 300)}`); }
   console.log(found.join('\n'));
   fs.writeFileSync(path.join(out, 'names on screen.txt'), found.join('\n'));
   assert.ok(found.some((one) => /NoaCG Creator/.test(one)), 'the program has its name');
