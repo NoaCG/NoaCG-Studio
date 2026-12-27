@@ -320,6 +320,28 @@ export function withPinnedGraphic(profile: ShowProfile | undefined, graphic: str
 }
 
 /**
+ * THE ONE PIN (#4685): cues and the graphic they share, pinned or unpinned in ONE write. What is already
+ * pinned keeps its place, and only what is missing is appended. `graphic` null: only the cues' pins.
+ */
+export function withPins(profile: ShowProfile | undefined, pins: { cues: readonly string[]; graphic: string | null }, pinned: boolean, pool: readonly string[]): ShowProfile {
+  const read = readShowProfile(profile);
+  const base = read.status === 'ok' ? read.profile : emptyProfile();
+  const items = base.pinnedItems ?? [];
+  const graphics = base.pinnedGraphics ?? [];
+  const named = (p: PinnedItem) => p.kind === 'cue' && pins.cues.includes(p.id);
+  return serializeShowProfile(
+    pinned
+      ? {
+          ...base,
+          pinnedItems: [...items, ...pins.cues.filter((id) => id && !items.some((p) => p.kind === 'cue' && p.id === id)).map((id) => ({ kind: 'cue' as const, id }))],
+          pinnedGraphics: pins.graphic && pool.includes(pins.graphic) && !graphics.includes(pins.graphic) ? [...graphics, pins.graphic] : graphics,
+        }
+      : { ...base, pinnedItems: items.filter((p) => !named(p)), pinnedGraphics: graphics.filter((g) => g !== pins.graphic) },
+    pool,
+  );
+}
+
+/**
  * THE BYTES A PUBLISH PINS (`control_shows.profile`) for whatever the record holds: the canonical
  * form when this build reads it, so a removed `combine` list never reaches the column; the raw
  * bytes when a newer build wrote it, which this build must not rewrite; and `{}`, the column's

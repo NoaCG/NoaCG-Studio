@@ -310,6 +310,8 @@ export interface GraphicPage {
   /** The folders' bookkeeping a Take of a cue does (control/folderPlayout.ts). */
   clearMisses: (ids: readonly string[]) => void;
   noteStep: (cue: ShowCue) => void;
+  /** Told of every Take of a graphic these verbs send, a folder's included (./takesOut.ts). It only listens. */
+  takeOut?: (graphic: string, cueId: string, sent: Promise<GraphicTake | null>) => void;
   /** All out's other halves: stop every folder still being sent, clear what no cue names. */
   /** Stop every folder's Take and send what On Out messages they owe; answers the failures. */
   stopFolders: () => Promise<string[]> | void;
@@ -1185,7 +1187,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  whole Take to say. Null when its graphic is gone. */
   const takeGraphicWith = (s: VerbSender, p: GraphicPage, cue: ShowCue, label: string, direct = false, after?: Promise<boolean>, joined = false): Promise<GraphicTake | null> => {
     const graphic = p.graphicOf(cue);
-    return graphic ? behind([graphic], takeOn(s, p, cue, graphic, label, direct, io.now(), after, joined)) : Promise.resolve(null);
+    if (!graphic) return Promise.resolve(null);
+    const sent = behind([graphic], takeOn(s, p, cue, graphic, label, direct, io.now(), after, joined));
+    p.takeOut?.(graphic, cue.id, sent);
+    return sent;
   };
   const takeOn = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number, after?: Promise<boolean>, joined = false): Promise<GraphicTake> => {
     try {

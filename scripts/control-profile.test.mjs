@@ -40,7 +40,7 @@ const {
   withPinnedGraphic,
   pinnedGraphicsOf,
   profileIsEmpty,
-  withPinnedItem,
+  withPinnedItem, withPins,
   pinnedItemsOf,
 } = mod;
 
@@ -442,4 +442,20 @@ test('a profile from a newer build pins no items', () => {
   assert.deepEqual(pinnedItemsOf({ v: 2, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'c1' }] }), []);
   assert.deepEqual(pinnedItemsOf(undefined), []);
   assert.deepEqual(pinnedItemsOf({ v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'c1' }] }), [{ kind: 'cue', id: 'c1' }]);
+});
+
+test('the one Pin writes a cue and its graphic together, keeps what is pinned in its place, and drops both (#4685)', () => {
+  const stored = { ...goodProfile(), pinnedGraphics: ['Votes board'], pinnedItems: [{ kind: 'folder', id: 'f1' }, { kind: 'cue', id: 'a' }] };
+  const both = withPins(stored, { cues: ['a', 'b'], graphic: 'Totals board' }, true, NAMES);
+  assert.deepEqual(both.pinnedItems, [{ kind: 'folder', id: 'f1' }, { kind: 'cue', id: 'a' }, { kind: 'cue', id: 'b' }]);
+  assert.deepEqual(both.pinnedGraphics, ['Votes board', 'Totals board']);
+  assert.deepEqual(both.arrange, serializeShowProfile(stored, NAMES).arrange);
+  assert.deepEqual(withPins(both, { cues: ['a', 'b'], graphic: 'Totals board' }, true, NAMES), both, 'a second press changes nothing');
+  const off = withPins(both, { cues: ['a', 'b', 'gone'], graphic: 'Totals board' }, false, NAMES);
+  assert.deepEqual(off.pinnedItems, [{ kind: 'folder', id: 'f1' }]);
+  assert.deepEqual(off.pinnedGraphics, ['Votes board']);
+  // Another cue of the graphic is still pinned: only the cue goes.
+  assert.deepEqual(withPins(both, { cues: ['a'], graphic: null }, false, NAMES).pinnedGraphics, ['Votes board', 'Totals board']);
+  // A graphic the production no longer has is not pinned.
+  assert.deepEqual(withPins(undefined, { cues: ['a'], graphic: 'Gone' }, true, NAMES), { v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'a' }] });
 });
