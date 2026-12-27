@@ -15,6 +15,14 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## Unreleased
+
+Starting NoaCG Bridge a second time now says that one is most likely already running, instead of a
+technical error.
+
+Run with `--measure <file>`, it now ends with exit code 1 when the file is too short, silent or has no
+sound, so a script can tell that there is no loudness to read. It was 0 before.
+
 ## 0.19.0 - 2026-12-26
 
 A cue in the rundown can now change the scene in OBS on this computer, with a stinger or another
