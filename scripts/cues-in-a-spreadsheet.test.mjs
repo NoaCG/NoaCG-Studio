@@ -236,6 +236,57 @@ test('a mailed copy: its old words are no change, and what was read from one is 
   assert.deepEqual([ticks(seen), !!seen.list.lines[0].why], [{ a: false }, true]);
 });
 
+test('a change read one way is not ticked again the other way, once it was corrected in NoaCG', async () => {
+  const title = (text) => updateShowCue('show', 'a', { values: { f1: text } });
+  // Read again first, then a copy with the same word.
+  let file = await made();
+  type(file, 'a', 'Title', 'B');
+  assert.equal(press(file, look(file)), null);
+  title('Host');
+  assert.deepEqual(ticks(look(file, { chosen: true })), { a: false });
+  // A copy first, which is then saved over the remembered file.
+  file = await made();
+  type(file, 'a', 'Title', 'B');
+  assert.equal(press(file, look(file, { chosen: true })), null);
+  title('Host');
+  assert.deepEqual([ticks(look(file)), look(file).list.differs.length], [{}, 1]);
+  type(file, 'a', 'Title', 'C');
+  assert.deepEqual(ticks(look(file)), { a: true }, 'typed after that');
+  // A word that was in NoaCG already when the copy was read.
+  title('C');
+  const seen = look(file, { chosen: true });
+  file.memory = remember(file.memory, seen.book, bookView(show()), true, seen.list.agreed);
+  title('Host');
+  assert.deepEqual(ticks(look(file, { chosen: true })), { a: false });
+});
+
+test('words that moved by one row are not ticked', async () => {
+  const fresh = await made();
+  const moved = (edit) => { const file = structuredClone(fresh); edit(file); const { list } = look(file); return [list.moved, list.lines.map((l) => [l.id, l.tick])]; };
+  const move = (file, from, to, cols = [0, 1, 2]) => cols.forEach((c) => { rowOf(file, to)[c] = rowOf(file, from)[c]; rowOf(file, from)[c] = ''; });
+  assert.deepEqual(moved((f) => move(f, 'c', 'b')), [true, [['b', false]]], 'cells deleted, the rest shifted up');
+  const [empty] = empties(fresh);
+  assert.deepEqual(moved((f) => move(f, 'c', empty)), [true, [[empty, false]]], 'dragged to an empty row');
+  // One column sorted alone, most of it empty.
+  updateShowCue('show', 'b', { values: { f1: '' } });
+  updateShowCue('show', 'c', { values: { f1: '' } });
+  const file = await made();
+  move(file, 'a', 'c', [2]);
+  const { list } = look(file);
+  assert.deepEqual([list.moved, ticks({ list })], [true, { a: false, c: false }]);
+});
+
+test('a teammate’s change that came during the save is seen, and names compare without their spaces', async () => {
+  const file = await made();
+  type(file, 'a', 'Title', 'B');
+  type(file, 'b', 'Cue', 'Benny ');
+  const { list } = look(file);
+  assert.equal(press(file, look(file)), null);
+  assert.deepEqual([look(file).list.lines, look(file).list.differs], [[], []]);
+  updateShowCue('show', 'a', { values: { f1: 'Theirs' } });
+  assert.deepEqual(list.lines.map((l) => lineLanded(bookView(show()), l)), [false, true]);
+});
+
 test('a browser that knows nothing of the file ticks nothing, and Tick all leaves out what is in doubt', async () => {
   const file = await made();
   for (const id of ['a', 'b', 'c']) type(file, id, 'Title', `New ${id}`);
@@ -357,7 +408,7 @@ test('a filled empty row is one new cue, once, made like the last one', async ()
   assert.deepEqual(ticks(look(file)), { [first]: true }, 'corrected in the file after the read');
   // Removed in NoaCG: offered, not ticked.
   removeShowCue('show', first);
-  assert.deepEqual(look(file).list.lines.map((l) => [l.kind, l.tick, /removed in NoaCG/.test(l.why)]), [['new', false, true]]);
+  assert.deepEqual(look(file).list.lines.map((l) => [l.kind, l.tick, /not in the rundown/.test(l.why)]), [['new', false, true]]);
   // Declined: not offered again, until it is typed in again.
   type(file, empties(file)[0], 'Name', 'Eve');
   const eve = tab(file).rows.find((r) => r[1] === 'Eve')[3];
@@ -434,6 +485,7 @@ test('a cell with no value, or one its field cannot hold, keeps the cue’s and 
   assert.deepEqual(seen.list.lines[0].fields.map((f) => [f.label, f.to]), [['Name', ''], ['Name', 'kept']]);
   for (const cell of ['Card G2 has no value (#REF!)', 'Card D2 cannot be', 'Card E2 cannot be', 'Card F2 cannot be']) assert.ok(seen.list.problems.some((p) => p.startsWith(cell)), cell);
   assert.equal(press(file, seen), null);
+  assert.ok(look(file).list.problems.some((p) => p.startsWith('Card D2 cannot be')), 'and named every time');
   const { values } = show().cues.find((c) => c.id === 'd');
   assert.deepEqual([values.f0, values.f1, values.f2, values.f3, values.f4, values.f5, values.f6], ['', 'kept', '7', 'r', '0', '7 | Virtanen\n9 | Aho', '#00ff00']);
   // In a new row such a text is empty, never the copied cue's.

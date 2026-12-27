@@ -1022,7 +1022,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const [playoutSettingsOpen, setPlayoutSettingsOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
   const [cueBookOpen, setCueBookOpen] = useState(false);
-  /** What is on air and which folders run, for the cues in a spreadsheet, as this page's last render knew it. */
+  /** What is on air and which folders run, for the cues in a spreadsheet, asked right before the write. */
   const bookAirRef = useRef<() => BookAir>(() => ({ cues: null, folders: new Set() }));
   const bookAir = useCallback(() => bookAirRef.current(), []);
   const [picture, setPicture] = useState(pictureMode);
@@ -5880,12 +5880,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // reaches the Bridge or a device (control/agentOperate.ts). Air is the session's, read at the press.
   airKnown.current = !hostedSlug || (liveRecovered && follow?.status === 'SUBSCRIBED' && !offline && !resolveWaiting);
   bookAirRef.current = () => {
-    const own = liveCueRef.current;
+    const own = session.air.get().liveCue;
     const up = new Set(Object.values(own).filter((cueId) => !!cueId));
     // Another page of this browser says only which graphic it has on air, so any cue of it may be the one.
     const theirs = cuesRef.current.filter((c) => { const g = cueGraphicName(c); return !!g && graphicsOnAir.has(g) && !own[g]; });
     return {
-      cues: airKnown.current ? new Set([...up, ...theirs.map((c) => c.id)].filter((cueId): cueId is string => !!cueId)) : null,
+      cues: airKnown.current && !peopleSending.current ? new Set([...up, ...theirs.map((c) => c.id)].filter((cueId): cueId is string => !!cueId)) : null,
       folders: new Set(folders.filter((f) => folderUp(f.id)).map((f) => f.id)),
     };
   };

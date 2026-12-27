@@ -1,15 +1,14 @@
 // covers: src/components/home/CueBookDialog.tsx, src/control/{cueBook,cueBookMemory,bookFile,fileHandles}.ts
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { makeFile as makeBook, openCueBook as open, typeInFile as typeIn, type Cells } from './_cueBook';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { parkFocusOffControls } from './_keys';
 import { refuseNextProductionSave } from './_storage';
 
 // The show's cues in one Excel file (issue #4636): the presses. The rules of the file and of the list are
-// scripts/cues-in-a-spreadsheet.test.mjs. The browser's windows for files cannot be driven, so a file of its
-// private folder stands in for the picked one: the same kind of handle.
+// scripts/cues-in-a-spreadsheet.test.mjs.
 
-type Cells = Record<string, Record<string, string>>;
 const FILE = 'Talk show.xlsx';
 
 async function talkShow(page: Page, hostedSlug?: string) {
@@ -37,48 +36,13 @@ async function talkShow(page: Page, hostedSlug?: string) {
   return ids;
 }
 
-/** The browser's windows for a file: the save window takes the offered name, the open window gives `file`. */
-const fileWindows = (page: Page, file = FILE) => page.evaluate((file) => {
-  const w = window as unknown as Record<string, unknown>;
-  const folder = () => navigator.storage.getDirectory();
-  w.showSaveFilePicker = async ({ suggestedName }: { suggestedName: string }) => (await folder()).getFileHandle(suggestedName, { create: true });
-  w.showOpenFilePicker = async () => [await (await folder()).getFileHandle(file)];
-}, file);
-
-/** Type into the file as somebody would in Excel: by the cue's name now in its row, and the heading. A row
- *  named `+` is the next empty one. */
-const typeInFile = (page: Page, cells: Cells, to = FILE) => page.evaluate(async ({ from, to, cells }) => {
-  const { parseWorkbook } = await __noacgImport('/src/control/fileSource.ts');
-  const { bookFile } = await __noacgImport('/src/control/bookFile.ts');
-  const folder = await navigator.storage.getDirectory();
-  const read = await parseWorkbook(await (await (await folder.getFileHandle(from)).getFile()).arrayBuffer());
-  if (!read.ok) throw new Error(read.error);
-  const rows = read.sheets.find((s) => s.name === 'Guest')!.rows;
-  for (const [name, typed] of Object.entries(cells)) {
-    const row = name === '+' ? rows.find((r) => r.slice(0, -1).every((c) => !c))! : rows.find((r) => r[0] === name)!;
-    for (const [heading, text] of Object.entries(typed)) row[rows[0].indexOf(heading)] = text;
-  }
-  const out = await (await folder.getFileHandle(to, { create: true })).createWritable();
-  await out.write(await bookFile(read.sheets.map((s) => ({ kind: 'hidden' as const, name: s.name, rows: s.rows }))) as BufferSource);
-  await out.close();
-}, { from: FILE, to, cells });
-
+const makeFile = (page: Page) => makeBook(page, FILE);
+const typeInFile = (page: Page, cells: Cells) => typeIn(page, FILE, 'Guest', cells);
 const cues = (page: Page, show: string, title: string) => page.evaluate(async ({ show, title }) => {
   const { loadShows } = await __noacgImport('/src/model/shows.ts');
   return loadShows().find((s) => s.id === show)!.cues!.map((c) => `${c.label}: ${c.values[title]}`);
 }, { show, title });
 
-async function open(page: Page) {
-  await page.getByTestId('rundown-add').click();
-  await page.getByTestId('rundown-cue-book').click();
-  await expect(page.getByTestId('cue-book')).toBeVisible();
-}
-async function makeFile(page: Page) {
-  await fileWindows(page);
-  await open(page);
-  await page.getByTestId('cue-book-make').click();
-  await expect(page.getByTestId('cue-book-said')).toHaveText(`${FILE} is saved. Type in it, save it, then press Read again.`);
-}
 async function choose(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
   const chooser = page.waitForEvent('filechooser');
   await page.getByTestId('cue-book-choose').click();
@@ -226,6 +190,8 @@ test('without the browser’s file windows the file is downloaded and chosen, an
   await expect(page.getByTestId('cue-book-other')).toHaveText('This file was made for Talk show. Make one for this production.');
   await choose(page, { name: 'guests.xlsx', mimeType, buffer: Buffer.from('not a workbook') });
   await expect(page.getByTestId('cue-book-said')).toContainText('guests.xlsx could not be read');
+  await choose(page, { name: 'large.xlsx', mimeType, buffer: Buffer.alloc(1_000_001) });
+  await expect(page.getByTestId('cue-book-said')).toHaveText('large.xlsx is larger than 1 MB.');
 });
 
 test('every template of the catalogue comes back from its file with nothing to change', async ({ page }) => {

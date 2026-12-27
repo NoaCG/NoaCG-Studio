@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookFile } from '../../control/bookFile';
 import { agreedEdit, bookOf, bookView, declinedOf, lineLanded, listChanges, LOOK_AGAIN, makeBook, newMemory, readBook, remember, type BookAir, type CueLine, type CueList, type FieldChange, type ReadBook, type ReadHow } from '../../control/cueBook';
-import { loadBookHandle, loadBookMemory, saveBookHandle, saveBookMemory } from '../../control/cueBookMemory';
+import { loadBookHandle, loadBookMemory, loadBookNames, saveBookHandle, saveBookMemory, saveBookName } from '../../control/cueBookMemory';
 import { canPickFiles, canSaveFiles, pickFile, saveNewWorkbook } from '../../control/fileHandles';
 import { FILE_MAX_BYTES, parseWorkbook, type FileHandleLike, type FileLike } from '../../control/fileSource';
 import { uuid } from '../../model/id';
@@ -67,6 +67,7 @@ function Line({ line, ticked, onTick }: { line: CueLine; ticked: boolean; onTick
           {line.kind === 'new'
             ? <p>{line.fields.filter((f) => f.to !== line.name).map((f) => shown(f.to)).join(', ')}</p>
             : line.fields.map((f) => <Field key={f.key} field={f} kind={line.kind} />)}
+          {line.pictureOf && <p className="status-warn">Takes the picture of {line.pictureOf}</p>}
           {line.why && <p className="status-warn">{line.why}</p>}
         </span>
         <span className="cue-book-marks">
@@ -105,8 +106,8 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
   const [differsOpen, setDiffersOpen] = useState(false);
   /** A file from before this production had its id: read only when asked. */
   const [elsewhere, setElsewhere] = useState<{ made: string; read: (() => void) | null } | null>(null);
-  /** Changes in the remembered file that a new one would leave behind. */
-  const [unread, setUnread] = useState(0);
+  /** Changes in the remembered file that a new one would leave behind, or that it could not be looked at. */
+  const [unread, setUnread] = useState<number | 'unknown'>(0);
   const gone = useRef(false);
   useEffect(() => {
     gone.current = false;
@@ -136,19 +137,22 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     return now;
   };
 
-  /** Show what a file would change, as things stand now. */
-  const showList = useCallback((of: Opened, now: Show, was?: { list: CueList; ticked: ReadonlySet<string> }) => {
-    const next = listChanges(bookView(now), of.book, of.how, air());
-    // A list made again keeps what the person ticked, except where a cue is now in doubt.
+  /** Show what a file would change, as things stand now, and keep what both sides have already. */
+  const showList = useCallback(async (of: Opened, now: Show, was?: { list: CueList; ticked: ReadonlySet<string> }) => {
+    const view = bookView(now);
+    const next = listChanges(view, of.book, of.how, air());
+    // A list made again keeps what the person ticked, except where a cue is now in doubt, and ticks nothing new.
     const before = new Map([...(was?.list.lines ?? []), ...(was?.list.differs ?? [])].map((l) => [l.id, l]));
+    if (was) for (const l of next.lines) l.tick &&= !!before.get(l.id)?.tick;
     const on = [...next.lines, ...next.differs].filter((l) => {
       const old = before.get(l.id);
       return old ? was!.ticked.has(l.id) && (!l.held || old.held) : l.tick;
     });
-    setOpened(of);
+    const memory = remember(of.how.memory, of.book, view, of.how.chosen, next.agreed);
+    setOpened({ ...of, how: { ...of.how, memory } });
     setList(next);
     setTicked(new Set(on.map((l) => l.id)));
-    return next;
+    await saveBookMemory(now.id, of.book.file, memory);
   }, [air]);
 
   const read = async (file: FileLike, from: FileHandleLike | null, chosen: boolean, anyway = false): Promise<void> => {
@@ -165,12 +169,9 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     }
     const memory = await loadBookMemory(now.id, book.file);
     const of: Opened = { book, how: { chosen, memory }, file: { name: file.name, saved: file.lastModified }, handle: from };
-    const next = showList(of, now);
     setDiffersOpen(false);
-    if (chosen) return;
-    if (from && from !== handle && (await saveBookHandle(now.id, from))) setHandle(from);
-    // Only what both sides have already moves without a press.
-    if (Object.keys(next.agreed).length) await saveBookMemory(now.id, book.file, remember(memory, book, bookView(now), false, next.agreed));
+    await showList(of, now);
+    if (!chosen && from && from !== handle && (await saveBookHandle(now.id, from))) setHandle(from);
   };
 
   const readAgain = () => run('Reading…', async () => {
@@ -198,10 +199,9 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const now = await saved();
     if (!now) return;
     if (handle && !anyway) {
-      // Without a question of the browser's: a file it may not read now is not looked at.
-      const may = (await handle.queryPermission?.({ mode: 'read' }).catch(() => 'prompt')) === 'granted';
-      const old = may ? await handle.getFile().then(openBook).catch(() => null) : null;
-      if (old && 'book' in old && old.book.production.id === now.id) {
+      const old = (await allowed(handle)) ? await handle.getFile().then(openBook).catch(() => null) : null;
+      if (!old || 'error' in old) return setUnread('unknown');
+      if (old.book.production.id === now.id) {
         const waiting = listChanges(bookView(now), old.book, { chosen: false, memory: await loadBookMemory(now.id, old.book.file) }, air()).lines.length;
         if (waiting) return setUnread(waiting);
       }
@@ -211,8 +211,9 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const bytes = await bookFile(made.sheets);
     if (bytes.byteLength > FILE_MAX_BYTES) return setSaid({ text: `The words of this production are more than ${FILE_MAX_BYTES / 1_000_000} MB, too much for one file.` });
     if (canSaveFiles()) {
-      const kept = await saveNewWorkbook(bytes, now.name, takenNames());
+      const kept = await saveNewWorkbook(bytes, now.name, new Set([...takenNames(), ...(await loadBookNames(now.id))]));
       if ('error' in kept) return setSaid({ text: kept.error });
+      await saveBookName(now.id, kept.handle.name);
       const remembered = await saveBookHandle(now.id, kept.handle);
       setHandle(kept.handle);
       setSaid({ text: `${kept.handle.name} is saved. Type in it, save it, then press Read again.${remembered ? '' : ' This browser could not remember the file, so choose it again after a reload.'}`, ok: true });
@@ -230,7 +231,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     if (!opened || !list || !ticked.size) return;
     const { book, how } = opened;
     let refused: string | null = null;
-    await write(() => {
+    const kept = await write(() => {
       const result = writeCueBook(show.id, (stored) => agreedEdit(stored, book, how, list, ticked, air()));
       refused = result.error;
       return result;
@@ -238,7 +239,7 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     const now = loadShows().find((s) => s.id === show.id);
     if (!now) return setSaid({ text: 'The production is gone.' });
     if (refused === LOOK_AGAIN) {
-      showList(opened, now, { list, ticked });
+      await showList(opened, now, { list, ticked });
       return setSaid({ text: LOOK_AGAIN });
     }
     // A teammate's change that came during the save stands, and a refused save leaves every cue as it was.
@@ -249,7 +250,8 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
     await saveBookMemory(show.id, book.file, remember(how.memory, book, after, how.chosen, list.agreed, landed.map((l) => l.id), declinedOf(list, ticked)));
     const added = landed.filter((l) => l.kind === 'new').length;
     const lost = wanted.filter((l) => !landed.includes(l));
-    note([
+    // A save that is not confirmed yet has its own words in the rundown, which stay.
+    if (kept || lost.length) note([
       `✓ ${[landed.length > added ? `${count(landed.length - added, 'cue')} changed` : '', added ? `${count(added, 'cue')} added` : ''].filter(Boolean).join(', ')} from ${opened.file.name}.`,
       lost.length ? `Changed by somebody else at the same time, so left as they are: ${lost.map((l) => l.name).join(', ')}.` : '',
       hosted ? 'Publish changes brings them to the hosted control page.' : '',
@@ -296,9 +298,9 @@ export default function CueBookDialog({ show, air, fresh, write, note, hosted, o
             {elsewhere.read && <> <button type="button" disabled={off} onClick={elsewhere.read}>Read it anyway</button></>}
           </p>
         )}
-        {unread > 0 && !list && (
+        {unread !== 0 && !list && (
           <p className="status-warn" role="status" data-testid="cue-book-unread">
-            {handle?.name} has {count(unread, 'change')} that NoaCG has not taken. <button type="button" disabled={off} onClick={() => void make(true)}>Make a new file anyway</button>
+            {unread === 'unknown' ? `NoaCG could not look in ${handle?.name}. What was typed there and not read stays in that file only.` : `${handle?.name} has ${count(unread, 'change')} that NoaCG has not taken.`} <button type="button" disabled={off} onClick={() => void make(true)}>Make a new file anyway</button>
           </p>
         )}
         {!list && (

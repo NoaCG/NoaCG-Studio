@@ -55,8 +55,8 @@ export interface BookGraphic {
   /** The cue's name first, then every field the cue editor types. */
   fields: FieldDescriptor[];
   cues: BookCue[];
-  /** Where a new cue goes, and what goes on by itself before it. */
-  place: { at: Place; folder: string | null; next: string | null };
+  /** Where a new cue goes, what goes on by itself before it, and the picture it takes along. */
+  place: { at: Place; folder: string | null; next: string | null; picture: string | null };
 }
 
 export interface BookView {
@@ -96,7 +96,7 @@ function wordOf(d: FieldDescriptor, value: string): string {
 /** A cell as its field holds it. Undefined leaves what the cue has: an empty choice, colour, switch or name.
  *  Null is a value the field cannot hold. */
 function valueOf(d: FieldDescriptor, word: string): string | null | undefined {
-  if (d.key === NAME && word === '') return undefined;
+  if (d.key === NAME) return word.trim() || undefined;
   if (d.kind === 'toggle' && /^(yes|no)$/i.test(word.trim())) return /^y/i.test(word.trim()) ? '1' : '0';
   return cellValue(d, d.kind === 'text' || d.kind === 'lines' ? word : word.trim(), []);
 }
@@ -157,6 +157,7 @@ export function bookView(show: Show, making = false): BookView {
         at: after ? { afterFolder: after.id } : { after: last.id },
         folder: folder?.id ?? null,
         next: before.find((c) => c.auto?.then === 'next' || c.auto?.then === 'out-next')?.label ?? null,
+        picture: sheetFields(g.template).some((d) => d.kind === 'image' && String(last.values?.[d.key] ?? d.defaultValue ?? '') !== '') ? last.label : null,
       },
     });
   }
@@ -382,12 +383,13 @@ export function bookOf(book: ReadBook, view: Pick<BookView, 'id' | 'cues'>, libr
 // ── What it would change ──────────────────────────────────────────────────────
 
 /** What this browser keeps of one file: each cue's words at the last read, in the file and in NoaCG (null
- *  while a new row was only declined), and the cues a chosen copy has changed or was told not to. */
+ *  while a new row was only declined), and the words a chosen copy brought: applied, declined, or in NoaCG
+ *  already. */
 export interface BookMemory {
   /** This browser made the file, so it knows every word that was in it. */
   made?: boolean;
   words: Record<string, { file: Words; here: Words | null }>;
-  read: string[];
+  read: Record<string, Words>;
 }
 
 /** What the page knows of air. `cues` null: it cannot tell. */
@@ -423,6 +425,8 @@ export interface CueLine {
   held: boolean;
   /** Why it is not ticked, where its fields do not say it. */
   why: string | null;
+  /** The cue whose picture a new one takes along. */
+  pictureOf: string | null;
 }
 
 export interface CueList {
@@ -451,7 +455,6 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
   const lines: CueLine[] = [];
   const differs: CueLine[] = [];
   const agreed: CueList['agreed'] = {};
-  const readBefore = new Set(memory?.read);
   let missing = 0, moved = false, first = false;
   for (const g of view.graphics) {
     const tab = book.graphics.find((x) => x.id === g.id);
@@ -463,6 +466,8 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
     const rows = new Map(tab.rows.map((r) => [r.id, r]));
     const made = (id: string, key: string) => book.words.get(id)?.[key] ?? '';
     const last = (id: string, key: string) => (chosen ? undefined : memory?.words[id]?.file[key]) ?? made(id, key);
+    /** A change of this cue was read from this file before, by either way. */
+    const readBefore = (id: string) => !!memory?.read[id] || Object.entries(memory?.words[id]?.file ?? {}).some(([key, word]) => word !== made(id, key));
     const shifted = movedRows(fields, tab.rows, book, g.id, made, last);
     missing += g.cues.filter((c) => !rows.has(c.id)).length;
 
@@ -480,7 +485,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
       if (!known) first = true;
       if (shifted.has(id)) moved = true;
       const stop = onAir || running || !air.cues || shifted.has(id) || !!held;
-      return { id, graphicId: g.id, graphic: g.name, name, kind, fields: changes, onAir, running, held: stop, tick: !stop && known, why: running ? 'Its folder is running.' : typeof held === 'string' ? held : null };
+      return { id, graphicId: g.id, graphic: g.name, name, kind, fields: changes, onAir, running, held: stop, tick: !stop && known, why: running ? 'Its folder is running.' : typeof held === 'string' ? held : null, pictureOf: kind === 'new' ? g.place.picture : null };
     };
 
     for (const cue of g.cues) {
@@ -502,10 +507,11 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
         const wasThere = last(cue.id, d.key);
         const wasHere = (chosen ? undefined : base?.here?.[d.key]) ?? made(cue.id, d.key);
         if (!chosen && base && base.file[d.key] === undefined) known = false;
-        const there = !same(d, to, wasThere), here = !same(d, from, wasHere);
+        // What a chosen copy brought is no news when the remembered file has it too.
+        const there = !same(d, to, wasThere) && (chosen || memory?.read[cue.id]?.[d.key] !== to), here = !same(d, from, wasHere);
         // An emptied menu, colour, switch or name leaves what the cue has.
         if (valueOf(d, to) === undefined) continue;
-        const value = there ? usable(d, row) : valueOf(d, to);
+        const value = usable(d, row);
         if (value === null || value === undefined) continue;
         changes.push({ key: d.key, label: d.key === NAME ? NAME_HEADING : d.label, from, to, by: there ? (here ? 'both' : 'file') : 'here', value });
       }
@@ -518,7 +524,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
       const other = both && chosen && book.numbers.get(cue.id)?.empty && !book.words.has(cue.id);
       const held = other
         ? `NoaCG has ${cue.label} for this row. If this is somebody else, use another empty row.`
-        : both ? true : chosen && readBefore.has(cue.id) ? 'This cue was read from a copy before.' : null;
+        : both ? true : chosen && readBefore(cue.id) ? 'A change of this cue was read before.' : null;
       lines.push(line(cue.id, cue.label, 'change', changes, held, known));
     }
 
@@ -531,7 +537,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
         continue;
       }
       const base = memory?.words[row.id];
-      const removed = !!base?.here || readBefore.has(row.id);
+      const removed = !!base?.here || (chosen ? readBefore(row.id) : !!memory?.read[row.id]);
       const changes = fields.flatMap((d): FieldChange[] => {
         const to = row.words[d.key] ?? '';
         const value = to === '' ? undefined : usable(d, row);
@@ -544,7 +550,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
         differs.push({ ...line(row.id, name, 'new', changes, true, true), tick: false });
         continue;
       }
-      const why = removed ? 'It was made from this file and removed in NoaCG.' : g.place.next !== null ? `Goes on air by itself after ${g.place.next}.` : null;
+      const why = removed ? 'This row was read before, and is not in the rundown.' : g.place.next !== null ? `Goes on air by itself after ${g.place.next}.` : null;
       lines.push(line(row.id, name, 'new', changes, why, !!memory?.made || (!chosen && base !== undefined)));
     }
   }
@@ -561,22 +567,25 @@ function newName(g: BookGraphic, changes: readonly FieldChange[]): string {
   return text.to.trim().split('\n')[0];
 }
 
-/** ROWS WHOSE WORDS CAME FROM ANOTHER NUMBER, column by column: sorted or moved without the numbers. Two or
- *  more rows of a column have a word that another number had, and one of those words has left its number: a
- *  word that is only typed again beside its first is not a move. */
+/** ROWS WHOSE WORDS CAME FROM ANOTHER NUMBER, column by column: sorted or moved without the numbers. A text
+ *  that another number had at the last read is here now and no longer there; a word that is only typed again
+ *  beside its first is not a move. A menu, a switch or a number says the same in many rows by chance, so there,
+ *  and for the words from when the file was made, it takes two rows. The rows the words left are named too. */
 function movedRows(fields: readonly FieldDescriptor[], rows: readonly ReadRow[], book: ReadBook, graphic: string, made: (id: string, key: string) => string, last: (id: string, key: string) => string): Set<string> {
   const out = new Set<string>();
   const now = new Map(rows.map((r) => [r.id, r.words]));
   const numbers = [...book.numbers].filter(([, n]) => n.graphic === graphic).map(([id]) => id);
-  for (const { key } of fields) {
+  for (const { key, kind } of fields) {
     const had = new Map<string, Set<string>>();
     for (const id of numbers) for (const word of [made(id, key), last(id, key)]) if (word !== '') had.set(word, (had.get(word) ?? new Set()).add(id));
     const came = rows.filter((r) => {
       const word = r.words[key];
       return !!word && word !== last(r.id, key) && [...(had.get(word) ?? [])].some((id) => id !== r.id);
     });
+    const gone = (r: ReadRow) => numbers.filter((id) => id !== r.id && last(id, key) === r.words[key] && now.get(id)?.[key] !== r.words[key]);
+    const from = came.flatMap(gone);
     const left = came.some((r) => [...had.get(r.words[key])!].some((id) => id !== r.id && now.get(id)?.[key] !== r.words[key]));
-    if (came.length > 1 && left) for (const r of came) out.add(r.id);
+    if ((came.length > 1 && left) || (from.length && (kind === 'text' || kind === 'lines'))) for (const id of [...came.map((r) => r.id), ...from]) out.add(id);
   }
   return out;
 }
@@ -637,8 +646,15 @@ export function lineLanded(view: BookView, line: CueLine): boolean {
 /** The memory after a read, or after a press: `applied` as they are in the rundown now, `declined` the cues
  *  whose tick the person took away. A cue NoaCG left unticked moves nothing. */
 export function remember(memory: BookMemory | null, book: ReadBook, view: BookView, chosen: boolean, agreed: BookMemory['words'], applied: readonly string[] = [], declined: readonly string[] = []): BookMemory {
-  const next: BookMemory = { ...(memory?.made ? { made: true } : {}), words: { ...memory?.words }, read: memory?.read ?? [] };
-  if (chosen) return { ...next, read: [...new Set([...next.read, ...applied, ...declined])] };
+  const next: BookMemory = { ...(memory?.made ? { made: true } : {}), words: { ...memory?.words }, read: { ...memory?.read } };
+  if (chosen) {
+    for (const g of book.graphics) for (const { id, words } of g.rows) {
+      const took = applied.includes(id) || declined.includes(id);
+      const news = Object.entries(took ? words : (agreed[id]?.file ?? {})).filter(([key, word]) => word !== (book.words.get(id)?.[key] ?? ''));
+      if (news.length || took) next.read[id] = { ...next.read[id], ...Object.fromEntries(news) };
+    }
+    return next;
+  }
   for (const [id, both] of Object.entries(agreed)) next.words[id] = { file: { ...next.words[id]?.file, ...both.file }, here: both.here && { ...next.words[id]?.here, ...both.here } };
   const rows = new Map(book.graphics.flatMap((g) => g.rows.map((r) => [r.id, r] as const)));
   const cues = new Map(view.graphics.flatMap((g) => g.cues.map((c) => [c.id, c] as const)));
@@ -652,4 +668,4 @@ export function remember(memory: BookMemory | null, book: ReadBook, view: BookVi
 }
 
 /** What a browser that makes the file knows of it. */
-export const newMemory = (made: Pick<MadeBook, 'words'>): BookMemory => ({ made: true, words: Object.fromEntries(Object.entries(made.words).map(([id, words]) => [id, { file: words, here: words }])), read: [] });
+export const newMemory = (made: Pick<MadeBook, 'words'>): BookMemory => ({ made: true, words: Object.fromEntries(Object.entries(made.words).map(([id, words]) => [id, { file: words, here: words }])), read: {} });
