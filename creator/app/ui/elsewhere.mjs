@@ -2,7 +2,7 @@
 // when a ZIP holds several, and their way out. What they say of themselves is only ever shown as text.
 import { by, fresh, make } from './dom.mjs';
 
-const NAMES = { spx: 'SPX', ograf: 'OGraf' };
+const NAMES = { spx: 'SPX template', ograf: 'OGraf graphic' };
 let act; // how ui.mjs asks the program for something
 let shown = null;
 
@@ -86,7 +86,7 @@ export async function drawWayOut(graphic) {
   button.hidden = !graphic?.elsewhere;
   if (button.hidden) return;
   const { format } = graphic.elsewhere;
-  button.querySelector('span').firstChild.textContent = `Export ${NAMES[format]}`;
+  button.querySelector('span').firstChild.textContent = `Export this ${NAMES[format]}`;
   const small = button.querySelector('small');
   small.textContent = '';
   const how = await act('changes', graphic.name);

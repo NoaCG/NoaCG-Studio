@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import electron from 'electron';
+import JSZip from 'jszip';
 import { _electron } from 'playwright-core';
 import { noacg } from '../src/check.mjs';
 import { getPage } from '../src/page.mjs';
@@ -376,7 +377,7 @@ async function studio() {
   await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
   await window.evaluate(() => window.creator.do('cue', 1, -1));
   await window.click('#studioplan button:has-text("Add to Studio")');
-  await window.waitForSelector('#studioplan:has-text("A new production")');
+  await window.waitForSelector('#studioplan:has-text("Something changed since you looked")');
   assert.equal(fs.existsSync(added), false);
   await window.evaluate(() => window.creator.do('undo'));
   // A production that has the graphic asks first, and only the answer brings the button to add.
@@ -421,6 +422,13 @@ async function studio() {
   await window.waitForSelector('#saved:has-text("Saved as strap for air.zip")');
   assert.ok(fs.statSync(out).size > 1000);
   await see('5e saved');
+  // All of them for SPX, with a project that SPX opens.
+  const spx = path.join(root, 'evening for SPX.zip');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, spx);
+  await window.click('#spx');
+  await window.waitForSelector('#saved:has-text("Saved as evening for SPX.zip")', { timeout: 60_000 });
+  const sent = Object.keys((await JSZip.loadAsync(fs.readFileSync(spx))).files);
+  assert.equal(sent.filter((name) => /\/DATAROOT\/[^/]+\/(profile|data\/rundown)\.json$/.test(name)).length, 2);
   // The picture shows the graphic as it stands now, also what was only typed below it, and nothing around it.
   await window.keyboard.press('Escape');
   const panel = window.frameLocator('#panels iframe[title="Strap"]');

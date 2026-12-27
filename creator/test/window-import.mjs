@@ -54,7 +54,7 @@ async function goesOut(button, how) {
   await window.click('#tostudio');
   if (!await window.isVisible('#asitcame')) await window.click('#studio summary:has-text("Other ways")');
   await until(() => window.innerText('#asitcame'), `${button}\n${how}`);
-  assert.deepEqual(await Promise.all(['#still', '#ograf'].map((one) => window.isVisible(one))), [false, false]);
+  assert.deepEqual(await Promise.all(['#still', '#ograf', '#spx'].map((one) => window.isVisible(one))), [false, false, false]);
   await see(`out ${button}, ${how.slice(0, 7)}`);
   await window.click('#asitcame');
   await window.waitForSelector('#saved:has-text("Saved as out.zip")');
@@ -146,7 +146,7 @@ async function straps() {
   await window.evaluate(() => document.activeElement.blur());
   await window.keyboard.press('Space');
   await until(() => onPicture('#strap').evaluate((one) => one.classList.contains('on')), true);
-  assert.deepEqual(await goesOut('Export SPX', 'As it came'), bytes, 'byte for byte');
+  assert.deepEqual(await goesOut('Export this SPX template', 'As it came'), bytes, 'byte for byte');
 
   // An agent's change loads it again, with what was typed.
   const [name] = fs.readdirSync(project).filter((one) => one.startsWith('harbour'));
@@ -156,7 +156,7 @@ async function straps() {
   await until(() => onPicture('#strap').evaluate((one) => [...one.classList].sort().join(' ')), 'on right');
   await see('3 SPX changed');
   assert.equal(await window.isDisabled('#auto'), true);
-  const { files } = await JSZip.loadAsync(await goesOut('Export SPX', 'Changed: harbour/css/strap.css'));
+  const { files } = await JSZip.loadAsync(await goesOut('Export this SPX template', 'Changed: harbour/css/strap.css'));
   assert.deepEqual(Object.keys(files).sort(), Object.keys(STRAP).sort());
 }
 
@@ -175,7 +175,7 @@ async function tides() {
   // An action can be called like a button of Creator's.
   await press('Alarm');
   await until(() => onPicture('b').innerText(), 'Action Play');
-  await goesOut('Export OGraf', 'As it came');
+  await goesOut('Export this OGraf graphic', 'As it came');
 }
 
 /** A pack with two. The person says which one. */

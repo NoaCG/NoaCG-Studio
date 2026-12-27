@@ -10,15 +10,22 @@ import { placeStyle, type PictureView } from './picturePlace';
 
 const PictureEditor = lazy(() => import('./PictureEditor'));
 
-/** Kept for the page, by graphic, so that it opens again at the height it had; that nothing was found is
- *  by cue, as another cue may have values to show. */
-const views = new Map<string, PictureView>();
+/** Kept for the page, by graphic, so that it opens again at the size it first had, whatever its texts have
+ *  grown to since; one whose design has changed is measured anew. That nothing was found is by cue, as
+ *  another cue may have values to show. */
+const sizes = new Map<string, { view: PictureView; html: string; css: string }>();
+const nothing = new Set<string>();
+
+const sizeOf = (graphic: string, { html, css }: Props['template']) => {
+  const kept = sizes.get(graphic);
+  return kept && kept.html === html && kept.css === css ? kept.view : undefined;
+};
 
 type Props = Omit<ComponentProps<typeof PictureEditor>, 'view' | 'onView' | 'onSilent'> & { graphic: string; cue: string };
 
 function AfterAMoment({ graphic, cue, ...props }: Props) {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState(() => views.get(cue) ?? views.get(graphic));
+  const [view, setView] = useState<PictureView | undefined>(() => (nothing.has(cue) ? 'nothing' : sizeOf(graphic, props.template)));
   /** What the picture turned out to be is known: from then on its place stays as it is. */
   const known = useRef(false);
   useEffect(() => {
@@ -30,9 +37,10 @@ function AfterAMoment({ graphic, cue, ...props }: Props) {
     <Suspense fallback={place}>
       <PictureEditor {...props} view={view} onSilent={() => showPicture(graphic, false)} onView={(next, still) => {
         if (next !== 'nothing') {
-          views.set(graphic, next);
-          views.delete(cue);
-        } else if (!known.current) views.set(cue, next);
+          const { html, css } = props.template;
+          if (sizeOf(graphic, props.template) === undefined) sizes.set(graphic, { view: next, html, css });
+          nothing.delete(cue);
+        } else if (!known.current) nothing.add(cue);
         if (!known.current && (view === undefined || view === 'nothing' || next === 'nothing')) setView(still ? view ?? null : next);
         known.current = true;
       }} />
@@ -57,6 +65,6 @@ export class PictureSlot extends Component<Props, { failed: boolean }> {
 
   render() {
     if (!pictureTrial || this.props.fields.length === 0) return null;
-    return this.state.failed ? <EmptyPlace view={views.get(this.props.graphic)} template={this.props.template} words="The picture could not be shown. Change the values below." /> : <AfterAMoment {...this.props} />;
+    return this.state.failed ? <EmptyPlace view={sizeOf(this.props.graphic, this.props.template)} template={this.props.template} words="The picture could not be shown. Change the values below." /> : <AfterAMoment {...this.props} />;
   }
 }

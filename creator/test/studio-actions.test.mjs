@@ -94,7 +94,7 @@ test('the button is there only when the command can plan, and the exports go whe
   const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
   const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, inStudio: null, uprightInStudio: null }, { studio: true, inStudio: null, uprightInStudio: null }, 1]);
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, spx: false, inStudio: null, uprightInStudio: null }, { studio: true, spx: false, inStudio: null, uprightInStudio: null }, 1]);
   await now.actions.ograf('strap');
   await now.actions.pack();
   assert.deepEqual(run.slice(2), [
@@ -105,6 +105,34 @@ test('the button is there only when the command can plan, and the exports go whe
   await studioActions({ ...parts('noacg save'), shown: async () => ({ data: { f0: 'Aino | Mäki', f1: 3 }, presses: ['next', 'Reveal'] }) }).actions.still('strap');
   assert.deepEqual(run.at(-1), ['screenshot', path.join('copy', 'strap'), '--state', 'onair', '--background', 'transparent', '--data', 'f0=Aino | Mäki', '--data', 'f1=3', '--event', 'next', '--event', 'Reveal', '--out', path.join(root, 'Strap.png')]);
   assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
+});
+
+test('for SPX go the graphics of one shape and their cues, in their order', async () => {
+  // Not in `root`: another test's Studio still empties that.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-spx-'));
+  after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const beside = path.join(folder, 'beside');
+  fs.mkdirSync(beside);
+  const graphics = [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }, { name: 'phone', title: 'Phone', width: 1080, height: 1920 }];
+  const run = [];
+  const { actions, also } = studioActions({ ...rest,
+    bench: { ...bench, graphics, project: { id: 'one', name: 'Evening', folder } },
+    studio: { onCopy: async (project, names, work) => work(names.map((name) => path.join('copy', name)), beside) },
+    where: async (name) => path.join(root, name),
+    command: async (args) => { run.push(args); return { ok: true, output: '--plan --for spx' }; } });
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(also().spx, true);
+  const out = ['--for', 'spx', '--out', path.join(root, 'Evening for SPX.zip')];
+  assert.equal(await actions.spx(false), 'Evening for SPX.zip');
+  assert.deepEqual(run.at(-1), ['pack', path.join('copy', 'strap'), path.join('copy', 'clock'), '--name', 'Evening', ...out], 'nobody arranged them');
+  const cues = [{ graphic: 'Clock', label: 'Now' }, { device: 'camera', label: 'Camera 2' }, { graphic: 'Phone', label: 'Phone' }, { graphic: 'Strap', label: 'Host', values: { f0: 'Aino' } }, { graphic: 'Table', label: 'Not made yet' }];
+  fs.writeFileSync(path.join(folder, 'rundown.json'), JSON.stringify({ cues, pins: [{ cue: 'Host' }] }));
+  await actions.spx(false);
+  assert.deepEqual(run.at(-1).slice(3), ['--name', 'Evening', '--rundown', path.join(beside, 'rundown.json'), ...out]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[0], cues[3]]);
+  await actions.spx(true);
+  assert.deepEqual(run.at(-1).slice(1, 2), [path.join('copy', 'phone')]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(beside, 'rundown.json'), 'utf8')), [cues[2]]);
 });
 
 test('a graphic that is the project itself or lies deeper in it is found, and its show stays with its project', async () => {
@@ -187,7 +215,8 @@ test('the list before the press comes from this computer, and only an answer tha
   const cues = [SHOW.cues[0], SHOW.cues[1], SHOW.cues[2], SHOW.cues[3]];
   const file = { ...SHOW, cues };
   let answer = {};
-  const one = set(file, { studio: { plan: async (what) => { one.asked.push(what); return { id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: [] }, show: beforehand(await readRundown(one.folder), what), ...answer }; } } });
+  let onPlan = () => {};
+  const one = set(file, { studio: { plan: async (what) => { one.asked.push(what); onPlan(); return { id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: [] }, show: beforehand(await readRundown(one.folder), what), ...answer }; } } });
   const asked = { graphics: ['strap', 'clock', 'goal'], production: 'News' };
   const { show, key } = await one.actions.before(asked);
   assert.deepEqual([show.rows.map(({ label, needs }) => [label, needs]), one.asked.length], [[['Anna', undefined], ['Goal', undefined], ['Goal light', 'approval'], ['Clock', undefined]], 0]);
@@ -195,13 +224,34 @@ test('the list before the press comes from this computer, and only an answer tha
   await assert.rejects(one.actions.addtostudio('a1'), /Look at what will be added first/);
   assert.equal((await one.plan({ seen: key })).asSeen, true);
   assert.equal((await one.plan()).asSeen, undefined);
-  assert.equal((await one.plan({ seen: key, production: 'Other' })).asSeen, undefined, 'another name');
+  assert.equal((await one.plan({ seen: key, production: 'Other' })).asSeen, false, 'another name');
   assert.equal((await one.plan({ seen: key, here: true })).asSeen, true, 'they went along anyway');
   // A light that sends something else, a production that is there, and one that Studio reads in another way.
   await writeRundown(one.folder, { ...file, cues: [cues[0], cues[1], { ...cues[2], osc: { device: 'Desk', address: '/other' } }, cues[3]] });
-  assert.equal((await one.plan({ seen: key })).asSeen, undefined);
+  assert.equal((await one.plan({ seen: key })).asSeen, false);
+  // What the list does not say counts too: the words of a cue, a pin, shared values, the files of a graphic.
+  for (const other of [{ cues: [{ ...cues[0], values: { f0: 'Other' } }, ...cues.slice(1)] }, { pins: [{ cue: 'Anna' }] }, { data: { x: 1 } }]) {
+    await writeRundown(one.folder, { ...file, ...other });
+    assert.equal((await one.plan({ seen: key })).asSeen, false, JSON.stringify(other));
+  }
   await writeRundown(one.folder, file);
-  for (answer of [{ plan: { production: { isNew: false } } }, { show: { ...show, rows: show.rows.slice(1) } }, { id: null }]) assert.equal((await one.plan({ seen: key })).asSeen, undefined);
+  // Another program can change a graphic while Creator has not heard of it.
+  const css = path.join(one.folder, 'strap', 'css', 'template.css');
+  fs.mkdirSync(path.dirname(css), { recursive: true });
+  fs.writeFileSync(css, 'a {}');
+  assert.equal((await one.plan({ seen: key })).asSeen, false);
+  const { key: later } = await one.actions.before(asked);
+  // What a check renews by itself is no change.
+  fs.writeFileSync(path.join(one.folder, 'strap', 'controlpanel.html'), 'x');
+  assert.equal((await one.plan({ seen: later })).asSeen, true);
+  onPlan = () => fs.writeFileSync(css, 'b {}');
+  assert.equal((await one.plan({ seen: later })).asSeen, false, 'also while Studio is asked');
+  onPlan = () => {};
+  fs.rmSync(path.join(one.folder, 'strap'), { recursive: true });
+  assert.equal((await one.plan({ seen: key })).asSeen, true);
+  answer = { show: { ...show, rows: show.rows.slice(1) } };
+  assert.equal((await one.plan({ seen: key })).asSeen, false);
+  for (answer of [{ plan: { production: { isNew: false } } }, { id: null }]) assert.equal((await one.plan({ seen: key })).asSeen, undefined);
   // What is held back and an answer that is missing are told before the press too.
   assert.ok((await set(SHOW).actions.before(asked)).held);
   assert.equal((await set(null, { more: { pending: { called: 'News', what: {} } } }).actions.before(asked)).unconfirmed.production, 'News');
@@ -209,7 +259,7 @@ test('the list before the press comes from this computer, and only an answer tha
   const plain = set(null, { studio: { plan: async () => ({ id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: ['Strap', 'Clock', 'Goal'].map((name) => ({ graphic: name, label: name })) } }) } });
   const first = await plain.actions.before({ ...asked, graphics: ['strap', 'clock', 'goal'] });
   assert.equal((await plain.plan({ seen: first.key })).asSeen, true);
-  assert.equal((await plain.plan({ seen: first.key, graphics: ['clock', 'strap', 'goal'] })).asSeen, undefined);
+  assert.equal((await plain.plan({ seen: first.key, graphics: ['clock', 'strap', 'goal'] })).asSeen, false);
 });
 
 test('an untouched template counts as missing, in its own shape', async () => {

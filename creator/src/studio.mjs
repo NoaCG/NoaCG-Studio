@@ -13,6 +13,7 @@ import { agentEnv, AS_NODE, noacgEntry, ownSignIn, packageVersion } from './agen
 import { inWords, SAID } from './check.mjs';
 import { fieldsIn } from './handedit.mjs';
 import { freshPage } from './page.mjs';
+import { isSource } from './conversation.mjs';
 import { addedBy, againstSent, equipmentGoes, fault, inTheFile, kindOf, partFor, readRundown, rowsInStudio, RUNDOWN, samePlan, waiting } from './show.mjs';
 
 export const ADDED = 'Added. Nothing is on air until you press Take.';
@@ -70,6 +71,15 @@ async function contents(folder) {
     else if (entry.isFile()) found[name] = createHash('sha256').update(await fs.readFile(at)).digest('hex');
   }
   return found;
+}
+
+/** The files of these graphics as they are on the disk now, by name, without the ones that `noacg` renews by itself.
+ *  @param {string} project its folder @param {string[]} graphics their folders in it */
+export async function sourcesOf(project, graphics) {
+  const all = await Promise.all(graphics.map(async (name) => Object.entries(await contents(path.join(project, name)).catch((error) => (error.code === 'ENOENT' ? {} : Promise.reject(error))))
+    .filter(([file]) => isSource(path.basename(file)) && !file.split(path.sep).some((part) => part.startsWith('.') || part === 'node_modules'))
+    .map(([file, sum]) => [name, file, sum])));
+  return all.flat().sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
 }
 
 /** A name for one graphic's files as they were added. */
