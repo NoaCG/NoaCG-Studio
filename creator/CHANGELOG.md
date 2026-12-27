@@ -9,6 +9,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
 - Add a finished set to a production in NoaCG Studio, or save it as OGraf, as a NoaCG package or as a picture.
-- Windows 10 and 11, 64-bit. There is no version for Mac or Linux yet.
+- Windows 10 and 11, 64-bit, and Macs with an Apple chip (M1 or newer). There is no version for Linux yet.
+- It is not signed yet. Windows warns that it does not know the publisher, and Apple has not checked the Mac version. The guide says what to press.
 
 The guide, the known limits and how to report a fault: https://noacg.studio/creator

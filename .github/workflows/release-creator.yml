@@ -1,4 +1,4 @@
-# Release NoaCG Creator: the Windows installer, tried on Windows, as a GitHub Release.
+# Release NoaCG Creator: the Windows installer and the Mac file, each tried on its own system, as a GitHub Release.
 #
 # A push to a branch that changes what is in the program only rehearses: it builds the installer, installs it,
 # opens it, updates it and removes it, and keeps the file for three days. NOTHING IS RELEASED BY LANDING A CHANGE. A
@@ -125,7 +125,7 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [build, try]
+    needs: [build, try, elsewhere]
     if: ${{ inputs.publish }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -137,6 +137,16 @@ jobs:
         with:
           name: NoaCG-Creator-Setup
           path: ${{ runner.temp }}/out
+      - uses: actions/download-artifact@v6
+        with:
+          name: NoaCG-Creator-darwin-arm64
+          path: ${{ runner.temp }}/out
+      - name: Refuse a release without both files, or with a wrong checksum
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/out"
+          for file in "NoaCG-Creator-${VERSION}-Setup.exe" "NoaCG-Creator-${VERSION}-mac-arm64.zip"; do sha256sum -c "$file.sha256"; done
       - name: Create the Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -146,12 +156,12 @@ jobs:
           gh release create "creator-v${VERSION}" --target "${GITHUB_SHA}" --title "NoaCG Creator ${VERSION}" \
             --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false "$RUNNER_TEMP"/out/*
 
-  # Linux and Mac are not offered yet. This says whether they could be: each is packed, installed and opened on
+  # The Mac file is released with the Windows installer. Linux is only tried. Each is packed, installed and opened on
   # a machine of its own. The real Claude Code and
   # Codex work there with a pretend model behind them. Nobody has used it there with an account.
   elsewhere:
     name: Pack and open it on ${{ matrix.for }}
-    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' && !inputs.publish }}
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
     strategy:
       fail-fast: false
       matrix:
@@ -160,6 +170,8 @@ jobs:
           - { for: darwin-arm64, os: macos-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      GET_PART: ${{ !inputs.without_claude && '1' || '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -171,7 +183,7 @@ jobs:
           (cd creator && npm ci --omit=optional --no-audit --no-fund)
       - name: Pack
         working-directory: creator
-        run: node scripts/package-window.mjs "$RUNNER_TEMP/made" ../cli --for=${{ matrix.for }}
+        run: node scripts/package-window.mjs "$RUNNER_TEMP/made" ../cli --for=${{ matrix.for }} ${{ inputs.without_claude && '--without-claude' || '' }}
       - name: The agent programs, the way a person installs them
         run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
       - name: Install the package for Ubuntu and open it, with its own protection on
@@ -180,7 +192,7 @@ jobs:
         run: |
           node scripts/package-deb.mjs "$RUNNER_TEMP/made" "$RUNNER_TEMP/out"
           sudo apt-get install -y "$RUNNER_TEMP"/out/*.deb
-          GET_PART=1 xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
+          GET_PART=$GET_PART xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-package.mjs /opt/noacg-creator/noacg-creator "$RUNNER_TEMP/pictures"
           sudo apt-get remove -y noacg-creator
           test ! -e /opt/noacg-creator
       - name: Check the signature on the Mac and open it
@@ -194,19 +206,21 @@ jobs:
           plutil -p "$app/Contents/Info.plist" | grep UsageDescription
           # As from Finder: without the folders of a terminal. Only the settings of the shell name the one of npm.
           echo "export PATH=\"$(npm prefix -g)/bin:$(dirname "$(command -v node)"):\$PATH\"" >> ~/.zshrc
-          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin GET_PART=1 \
+          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin GET_PART="$GET_PART" \
             "$(command -v node)" test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
           node test/mac-sign-in.mjs
-          mkdir -p "$RUNNER_TEMP/out"
-          ditto -c -k "$RUNNER_TEMP/made" "$RUNNER_TEMP/out/NoaCG-Creator-$(node -p 'require("./package.json").version')-mac-arm64.zip"
-          ls -l "$RUNNER_TEMP/out"
+          node scripts/package-mac.mjs "$RUNNER_TEMP/made" "$RUNNER_TEMP/out"
+          # The file itself, unpacked the way Finder does it, is still whole.
+          ditto -x -k "$RUNNER_TEMP"/out/*.zip "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/NoaCG Creator/NoaCG Creator.app"
+          test ! -e "$RUNNER_TEMP/unpacked/NoaCG Creator/try"
       - name: Its own copy of everything works with the real agent programs and a pretend model
         working-directory: creator
         run: |
           at="$RUNNER_TEMP/made/noacg-creator"; inside="$RUNNER_TEMP/made/resources/app"
           if [ "$RUNNER_OS" = macOS ]; then at="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/MacOS/NoaCG Creator"; inside="$RUNNER_TEMP/made/NoaCG Creator.app/Contents/Resources/app"; fi
           mkdir "$inside/test" && cp test/programs.mjs test/pretend-model.mjs "$inside/test/"
-          ELECTRON_RUN_AS_NODE=1 "$at" "$inside/test/programs.mjs"
+          ELECTRON_RUN_AS_NODE=1 "$at" "$inside/test/programs.mjs" ${{ inputs.without_claude && 'codex' || '' }}
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with:

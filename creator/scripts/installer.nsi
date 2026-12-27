@@ -64,7 +64,8 @@ Section
   RMDir /r "$INSTDIR"
   SetOutPath "$INSTDIR"
   ; Its words are for the folder that needs no installing. This copy is removed in Windows' own list.
-  File /r /x "Read me first.txt" "${FROM}/*"
+  ; "try" is for a round with a signed-in agent, not for the people who install it.
+  File /r /x "Read me first.txt" /x "try" "${FROM}/*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${KEY}" DisplayName "${NAME}"
