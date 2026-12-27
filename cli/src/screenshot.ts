@@ -60,12 +60,20 @@ export const TERMINAL_ARGS: ArgNames = { event: (op) => `--event ${op}`, backgro
 const JPEG_QUALITY = 85;
 
 /** Take the shutter: PNG with transparency kept, or JPEG for a compact frame over an opaque ground. */
-async function capture(page: Page, outPath: string | undefined, opts: ShotOptions, style?: string): Promise<Uint8Array> {
-  const to = { path: outPath, style };
+async function capture(page: Page, opts: ShotOptions, style?: string): Promise<Uint8Array> {
   const buffer = opts.compact && opaqueGround(opts.background)
-    ? await page.screenshot({ ...to, type: 'jpeg', quality: JPEG_QUALITY })
-    : await page.screenshot({ ...to, omitBackground: true, type: 'png' });
+    ? await page.screenshot({ style, type: 'jpeg', quality: JPEG_QUALITY })
+    : await page.screenshot({ style, omitBackground: true, type: 'png' });
   return new Uint8Array(buffer);
+}
+
+/** Keep a picture, unless a part of the site was lost while it was made. The shutter itself waits for
+ *  fonts, so only now is that known. */
+async function keep(bench: BenchContext, image: Uint8Array, outPath: string | undefined): Promise<void> {
+  bench.unbroken();
+  if (!outPath) return;
+  await fs.mkdir(path.dirname(outPath), { recursive: true });
+  await fs.writeFile(outPath, image);
 }
 
 /** The image type of frame bytes, read off the bytes themselves. */
@@ -199,8 +207,9 @@ export async function shoot(bench: BenchContext, appOrigin: string, html: string
       await new Promise((resolve) => setTimeout(resolve, settleMs));
     }, opts.settleMs ?? 1500);
     await rasterSettledFrame(page);
-    bench.unbroken();
-    return await capture(page, outPath, opts);
+    const image = await capture(page, opts);
+    await keep(bench, image, outPath);
+    return image;
   } finally {
     await page.close().catch(() => undefined);
   }
@@ -543,7 +552,6 @@ export async function openPaused(own: BenchContext, appOrigin: string, html: str
   ]);
   // A document is loaded a moment before anyone takes it: let its load-time timers run.
   await advance(page, 500);
-  own.unbroken();
   return page;
 }
 
@@ -656,7 +664,7 @@ async function textsAtRest(page: Page, opts: SequenceOptions, pictures: Record<s
     const texts = settledTexts(before, await page.evaluate(readTexts, pictures));
     if (texts.length) {
       await rasterPausedFrame(page);
-      reads.push({ texts, image: await capture(page, undefined, opts) });
+      reads.push({ texts, image: await capture(page, opts) });
     }
     const endsIn = await timelinesEndIn(page);
     if (endsIn <= 0) break;
@@ -675,7 +683,7 @@ async function runPresses(own: BenchContext, appOrigin: string, html: string, op
   const data = { ...opts.data };
   let groups: Record<string, string> = (await machineState(page))?.groups ?? {};
   await rasterPausedFrame(page);
-  let image = await capture(page, undefined, opts);
+  let image = await capture(page, opts);
   run.before = image;
   for (const op of fromTake(opts.ops)) {
     if (run.until !== undefined && Date.now() > run.until) return;
@@ -689,7 +697,7 @@ async function runPresses(own: BenchContext, appOrigin: string, html: string, op
       await advance(page, Math.max(STEP_MS - FIRST_FRAME_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
     }
     await rasterPausedFrame(page);
-    const frame = await capture(page, undefined, opts);
+    const frame = await capture(page, opts);
     const now = (await machineState(page))?.groups ?? {};
     const refused = answered === false;
     run.presses.push({
@@ -758,9 +766,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       at = offsets[k];
     }
     await rasterPausedFrame(page);
-    // The data can need a file that the first frame did not, such as a font for other letters.
-    own.unbroken();
-    strip.push({ atMs: at, image: await capture(page, k === offsets.length - 1 ? outPath : undefined, opts) });
+    strip.push({ atMs: at, image: await capture(page, opts) });
   }
   const tickerLabels = opts.readTickerLabel ? await page.evaluate(visibleTickerLabels) : undefined;
   const machine = await machineState(page);
@@ -775,19 +781,19 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
     else if (!await onlyBackground(page, opts, image)) shot.standingsProblem = 'Hide the entire standings board when no team names are supplied.';
     else shot.standingsProblem = null;
   }
-  own.unbroken();
+  await keep(own, image, outPath);
   return shot;
 }
 
 /** Compare at the same paused instant. The ground is painted on html, outside the body. */
 async function onlyBackground(page: Page, opts: ShotOptions, image: Uint8Array): Promise<boolean> {
-  return Buffer.from(image).equals(await capture(page, undefined, opts, 'body { opacity: 0 !important }'));
+  return Buffer.from(image).equals(await capture(page, opts, 'body { opacity: 0 !important }'));
 }
 
 /** Hiding just one image keeps the layout intact and tests that it contributed pixels. */
 async function checkSponsorStrip(page: Page, opts: SequenceOptions, keys: string[], image: Uint8Array): Promise<string | null> {
   const supplied = keys.filter((key) => opts.data[key]?.trim());
-  const unchanged = async (style: string) => Buffer.from(image).equals(await capture(page, undefined, opts, style));
+  const unchanged = async (style: string) => Buffer.from(image).equals(await capture(page, opts, style));
   if (!supplied.length) {
     return await onlyBackground(page, opts, image) ? null : 'Hide the entire sponsor strip when no logos are supplied.';
   }

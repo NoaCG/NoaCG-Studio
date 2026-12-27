@@ -17,9 +17,9 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { BridgeClient } from '../dist/bridgeClient.js';
-import { closeBrowser, launchBrowser } from '../dist/browser.js';
+import { closeBrowser, launchBrowser, newBenchContext } from '../dist/browser.js';
 import { findKeptPage, noteSite } from '../dist/keptPage.js';
-import { shootSequence } from '../dist/screenshot.js';
+import { shoot, shootSequence } from '../dist/screenshot.js';
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
 const OLD = { commit: 'a'.repeat(40), made: '2026-12-01T10:00:00.000Z' };
@@ -60,7 +60,7 @@ const pageOf = (build, types = []) => ({
   '/fonts/a.woff2': 'a font',
 });
 
-/** A site. `state.answer(url)` can answer instead of the page: a status, 'silent' or 'cut'. */
+/** A site. `state.answer(url)` can answer instead of the page: a status, 'silent', 'cut' or 'late'. */
 async function site(t, build = NOW) {
   const state = { build, answer: () => null, asked: [] };
   const held = new Set();
@@ -69,6 +69,7 @@ async function site(t, build = NOW) {
     const instead = state.answer(req.url);
     if (instead === 'silent') return;
     if (instead === 'cut') return void req.socket.destroy();
+    if (instead === 'late') return void setTimeout(() => req.socket.destroy(), 4500);
     const body = pageOf(state.build)[req.url];
     res.writeHead(instead ?? (body === undefined ? 404 : 200), req.url === '/bridge' ? HTML : {});
     res.end(instead ? '' : body);
@@ -326,6 +327,24 @@ test('a command whose page breaks off after it was ready writes nothing', needsB
   assert.equal(fs.existsSync(out), false);
 });
 
+test('a font that is lost while the shutter waits for it leaves no picture', needsBrowser, async (t) => {
+  // It waits longer than the page before the shutter does.
+  const html = '<!doctype html><style>@font-face { font-family: One; src: url(/fonts/b.woff2); } p { font-family: One; }</style><p>One</p>';
+  const lost = async (make) => {
+    const s = await site(t);
+    s.answer = (url) => (url === '/fonts/b.woff2' ? 'late' : null);
+    const file = path.join(root, `late-${make.name}.png`);
+    await assert.rejects(make(s, file), /could not be reached while it was in use/);
+    assert.equal(fs.existsSync(file), false, make.name);
+  };
+  const size = { width: 640, height: 360 };
+  await lost(async function still(s, file) {
+    const bench = await newBenchContext(await launchBrowser(), { origin: s.url });
+    try { await shoot(bench, s.url, html, file, { ...size, settleMs: 0 }); } finally { await bench.close(); }
+  });
+  await lost(async function sequence(s, file) { await shootSequence({ origin: s.url }, html, file, { ...size, data: {}, ops: [], buttons: [] }); });
+});
+
 test('a font that only the data of a Take needs ends the picture too', needsBrowser, async (t) => {
   const s = await site(t);
   const html = `<!doctype html><style>@font-face { font-family: One; src: url(/fonts/b.woff2); }</style><p>-</p><script>
@@ -376,9 +395,10 @@ test('a session asks the site first with every call that follows a kept or a bro
   const saved = await call({ command: 'save', path: root });
   assert.ok(saved.isError);
   assert.match(saved.said, /No NoaCG bridge at/, 'a save does not take the kept page');
-  const [one, other, docs] = await Promise.all([call({ command: 'types' }), call({ command: 'types' }), call({ command: 'docs' })]);
+  const [one, other, docs] = await Promise.all([call({ command: 'types' }), call({ command: 'types' }), call({ command: 'docs', topic: 'skill' })]);
   for (const { said } of [one, other]) assert.match(said, /kept-type[^]*rests on a kept copy/, 'calls at once each say it');
-  assert.doesNotMatch(docs.said, /kept copy/, 'nor does one say it that opened no page');
+  assert.equal(docs.isError, undefined);
+  assert.doesNotMatch(docs.said, /rests on a kept copy/, 'nor does one say it that opened no page');
   // A save waits for the site as long as ever, and holds up nobody.
   await s.up();
   s.answer = () => 'silent';

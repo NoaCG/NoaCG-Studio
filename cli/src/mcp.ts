@@ -598,7 +598,6 @@ export async function runMcp(args: ParsedArgs, out: Out): Promise<number> {
 
   const transport = new StdioServerTransport();
   const shutdown = async () => {
-    await shared?.page.then((page) => page.close()).catch(() => undefined);
     await closeBrowser();
     process.exit(0);
   };

@@ -89,8 +89,9 @@ export async function shootPanel(
           }),
         ),
       ) as Record<string, string>;
-      own.unbroken();
       const image = await panel.screenshot({ fullPage: true });
+      // The shutter itself waits for fonts.
+      own.unbroken();
       await fs.mkdir(path.dirname(outPath), { recursive: true });
       await fs.writeFile(outPath, image);
       return { ran: ops.map(opName), greyed, numbers, notes };
