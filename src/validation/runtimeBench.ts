@@ -420,7 +420,12 @@ function placeOf(el: Element, win: Window): Place {
 function poseOf(el: Element, win: Window): Pose {
   const found = new Set<Element>();
   const open = openShare(el, win, 8, 3, found);
-  const covers = new Map([...found].map((cover) => [cover, placeOf(cover, win)]));
+  const text = el.getBoundingClientRect();
+  // Only what is big enough to hide the text: a thin bar that runs across it uncovers nothing.
+  const covers = new Map([...found].filter((cover) => {
+    const box = cover.getBoundingClientRect();
+    return Math.max(box.height, (cover as HTMLElement).offsetHeight ?? 0) >= text.height / 2;
+  }).map((cover) => [cover, placeOf(cover, win)]));
   return { ...placeOf(el, win), opacity: effectiveOpacity(el, win), open, covers };
 }
 
