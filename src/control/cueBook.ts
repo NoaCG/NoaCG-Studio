@@ -167,7 +167,7 @@ export function bookView(show: Show, making = false): BookView {
 // ── Making the file ───────────────────────────────────────────────────────────
 
 /** Names that are one each, whatever their capitals: "Name 1", "Name 2" for two of a kind. */
-function oneEach(names: readonly string[], taken: readonly string[], cut: (name: string, end: string) => string): string[] {
+export function oneEach(names: readonly string[], taken: readonly string[], cut: (name: string, end: string) => string): string[] {
   const used = new Set(taken.map((t) => t.toLowerCase()));
   const often = (name: string) => names.filter((n) => n.toLowerCase() === name.toLowerCase()).length > 1 || used.has(name.toLowerCase());
   const plain = names.map((name) => !often(name));
@@ -183,13 +183,13 @@ function oneEach(names: readonly string[], taken: readonly string[], cut: (name:
   });
 }
 
-const headingOf = (d: FieldDescriptor) => asCell(d.label).replace(/\s+/g, ' ').trim().slice(0, 200) || d.key;
+export const headingOf = (d: FieldDescriptor) => asCell(d.label).replace(/\s+/g, ' ').trim().slice(0, 200) || d.key;
 const headingsOf = (fields: readonly FieldDescriptor[]) => [NAME_HEADING, ...oneEach(fields.slice(1).map(headingOf), [NAME_HEADING, NUMBER_HEADING], (name, end) => name + end), NUMBER_HEADING];
 
-/** Excel's rules for a tab's name: 31 characters, none of []:*?/\, and no apostrophe at an end. */
-function tabNames(graphics: readonly BookGraphic[]): string[] {
-  const clean = graphics.map((g) => asCell(g.name).replace(/[[\]:*?/\\]+/g, ' ').replace(/\s+/g, ' ').replace(/^[' ]+|[' ]+$/g, '').slice(0, 31).replace(/[' ]+$/, '') || 'Graphic');
-  return oneEach(clean, [HIDDEN, READ_ME, 'History'], (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
+/** Excel's rules for a tab's name: 31 characters, none of []:*?/\, no apostrophe at an end, and not a name in `taken`. */
+export function tabNames(graphics: readonly { name: string }[], taken: readonly string[]): string[] {
+  const clean = graphics.map((g) => asCell(asCell(g.name).replace(/[[\]:*?/\\]+/g, ' ').replace(/\s+/g, ' ').replace(/^[' ]+|[' ]+$/g, '').slice(0, 31)).replace(/[' ]+$/, '') || 'Graphic');
+  return oneEach(clean, [...taken, 'History'], (name, end) => name.slice(0, 31 - end.length).trimEnd() + end);
 }
 
 const README = [
@@ -211,7 +211,7 @@ export function makeBook(view: BookView, newId: () => string): MadeBook {
   const file = newId();
   const meta: string[][] = [['NoaCG cues', String(VERSION)], ['production', view.id, asCell(view.name)], ['file', file]];
   const words: MadeBook['words'] = {};
-  const tabs = tabNames(view.graphics);
+  const tabs = tabNames(view.graphics, [HIDDEN, READ_ME]);
   const sheets = view.graphics.map((g, i): BookSheet => {
     const headings = headingsOf(g.fields);
     meta.push(['graphic', g.id, tabs[i], asCell(g.name)]);
@@ -283,10 +283,12 @@ export interface ReadBook {
 }
 
 const NOT_OURS = 'NoaCG did not make this file. To make cues from a list of your own, use Import cues in a cue’s menu.';
+const LIVE = 'This file feeds the graphics by itself, so it is not read here. For the words of single cues, save the file from this window.';
 const NO_TAB = 'NoaCG’s own hidden tab is missing, so this file cannot be read. Make a new file, and copy the words into it.';
 
 export function readBook(sheets: readonly ParsedSheet[]): { ok: true; book: ReadBook } | { ok: false; error: string } {
   const meta = sheets.find((s) => s.rows[0]?.[0] === 'NoaCG cues');
+  if (!meta && sheets.some((s) => s.name === HIDDEN && s.rows[0]?.[0] === 'Name' && s.rows[0]?.[1] === 'Value')) return { ok: false, error: LIVE };
   if (!meta) return { ok: false, error: sheets.some((s) => s.rows.some((r) => r.includes(NUMBER_HEADING))) ? NO_TAB : NOT_OURS };
   if (!(Number(meta.rows[0][1]) <= VERSION)) return { ok: false, error: 'This file was made by a later version of NoaCG. Reload the page and read it again.' };
   const lines = (kind: string) => meta.rows.filter((r) => r[0] === kind).map((r) => r.slice(1).map((c) => c ?? ''));

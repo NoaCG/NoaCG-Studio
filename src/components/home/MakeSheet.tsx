@@ -1,9 +1,11 @@
-// "MAKE MY SHEET" on the Data tab: a production made from a kit gets the kit's own workbook, saved once
-// and connected to every graphic it names (control/makeSheet.ts, docs/work-specs/type-on-graphic/spec.md).
+// "MAKE MY SHEET" on the Data tab: a production made from a kit gets the kit's own workbook, any other one a
+// file made from its graphics (control/makeSheet.ts and liveBook.ts, docs/work-specs/type-on-graphic/spec.md).
+// It is saved once and connected to every graphic it fills.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { canSaveFiles, saveFileHandle, saveNewWorkbook } from '../../control/fileHandles';
 import { fileChoice, fileNameOf, fileRead, parseXlsx, type FileHandleLike } from '../../control/fileSource';
+import { hasOwnWords, liveBook, liveFileFor, liveView, MAX_GRAPHICS, planLive, tooMuch, type LiveBook } from '../../control/liveBook';
 import { kitSheetFor, planSheet, samePlan, sheetView, type SheetPlan } from '../../control/makeSheet';
 import { offeredValues, sheetContent, SHEET_TIMEOUT_MS, type SheetRead, type SourceRead, type SourceStatusStore } from '../../control/sheetSource';
 import { uuid } from '../../model/id';
@@ -25,19 +27,35 @@ export const takenNames = () => new Set(loadShows().flatMap((s) => (s.sources ??
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** What the file would change, in words. */
-function Changes({ plan }: { plan: SheetPlan }) {
+interface Book {
+  id: string;
+  read: Rows;
+  bytes: Uint8Array;
+  handle: FileHandleLike | null;
+  /** The file made from this production, or null for a kit's. */
+  live: LiveBook | null;
+  /** The graphics without a tick when it was made. */
+  off: ReadonlySet<string>;
+}
+const NONE: ReadonlySet<string> = new Set();
+
+/** What the workbook, as it was read, would do to a production. */
+const planOf = (book: Book, show: Show): SheetPlan => (book.live ? planLive(liveView(show), book.read, book.id, book.live) : planSheet(sheetView(show), offers(book.read, book.id)));
+
+/** What the file would change, in words. `picks`: the graphics to choose from. */
+function Changes({ plan, picks }: { plan: SheetPlan; picks: ReactNode }) {
   const cues = [...new Set(plan.changes.map((c) => c.cue))];
   const empty = plan.changes.filter((c) => c.to.trim() === '').length;
   return (
     <>
-      <p>Fills {count(plan.fills.length, 'graphic')}: {nameList(plan.fills)}.</p>
-      {plan.changes.length === 0 ? <p>They go on showing what they show now.</p> : (
+      {picks ?? <p>Fills {count(plan.fills.length, 'graphic')}: {nameList(plan.fills)}.</p>}
+      {plan.changes.length === 0 ? plan.fills.length > 0 && <p>They go on showing what they show now.</p> : (
         <p className="status-warn">
           {count(plan.changes.length, 'value')} would change to the file’s{empty > 0 ? `, ${empty} of them to nothing` : ''}, in {nameList(cues)}. What was typed there is no longer shown.
         </p>
       )}
       {plan.left.length > 0 && <p className="hint">Left as they are: {plan.left.map((l) => `${l.graphic} (${l.why})`).join(', ')}.</p>}
+      {hasOwnWords(plan.left) && <p className="hint">Words of a single cue: use Cues in a spreadsheet, in the rundown’s + Add menu. To have them live, give each cue a graphic of its own.</p>}
     </>
   );
 }
@@ -50,18 +68,32 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   onAir: ReadonlySet<string> | null;
 }) {
   const kit = useMemo(() => kitSheetFor(show), [show]);
+  const offered = useMemo(() => kit !== null || liveFileFor(show), [kit, show]);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
   /** The workbook under review: the kit's, or the operator's own once it is saved (`handle`). */
-  const [book, setBook] = useState<{ id: string; read: Rows; bytes: Uint8Array; handle: FileHandleLike | null } | null>(null);
+  const [book, setBook] = useState<Book | null>(null);
+  /** Graphics whose tick was taken away. */
+  const [off, setOff] = useState(NONE);
   const openNo = useRef(0);
   useEffect(() => () => void (openNo.current += 1), []);
-  const plan = useMemo(() => book && planSheet(sheetView(show), offers(book.read, book.id)), [book, show]);
+  const plan = useMemo(() => book && planOf(book, show), [book, show]);
   /** What the page knows when a file window closes, not when it opened. */
   const airNow = useRef(onAir);
   airNow.current = onAir;
 
   const say = (text: string, ok = false) => setNote({ text, ok });
+  // Until it is saved, a file of this production is made again when the production or a tick changes.
+  const making = book?.live && !book.handle ? book.id : null;
+  useEffect(() => {
+    if (!making) return;
+    let old = false;
+    void liveBook(liveView(show), show.name, (g) => !off.has(g)).then((live) => {
+      if (!old) setBook((was) => (was?.id === making && !was.handle ? { ...was, live, off, read: live.read, bytes: live.bytes } : was));
+    }, () => undefined);
+    return () => void (old = true);
+  }, [making, show, off]);
+
   const close = () => {
     openNo.current += 1;
     setBook(null);
@@ -70,32 +102,40 @@ export function MakeSheet({ show, setShows, store, onAir }: {
   const open = async () => {
     const no = (openNo.current += 1);
     setNote(null);
+    const id = `s${uuid().replace(/-/g, '').slice(0, 10)}`;
+    if (!kit) {
+      setBusy('Making it…');
+      const live = await liveBook(liveView(show), show.name, () => true).catch(() => null);
+      if (no !== openNo.current) return;
+      setBusy(null);
+      setOff(NONE);
+      return live ? setBook({ id, read: live.read, bytes: live.bytes, handle: null, live, off: NONE }) : say('The file could not be made. Try again.');
+    }
     setBusy('Getting it…');
-    const bytes = await fetch(`/packs/${kit!.path}-example.xlsx`).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null);
+    const bytes = await fetch(`/packs/${kit.path}-example.xlsx`).then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null);
     const read = bytes && (await parseXlsx(bytes, TAB).catch(() => null));
     if (no !== openNo.current) return;
     setBusy(null);
     if (!read?.ok) return say('The workbook could not be downloaded. Check your connection and try again.');
-    setBook({ id: `s${uuid().replace(/-/g, '').slice(0, 10)}`, read, bytes: bytes!, handle: null });
+    setBook({ id, read, bytes: bytes!, handle: null, live: null, off: NONE });
   };
 
   /** Connect the file as it was read, by the list on screen. */
-  const connect = async (handle: FileHandleLike, read: Rows, shown: SheetPlan, no: number) => {
-    const { id } = book!;
+  const connect = async (made: Book, handle: FileHandleLike, shown: SheetPlan, no: number) => {
+    const { id } = made;
     const refused = (why: string) => {
       setShows(loadShows());
-      setBook({ ...book!, handle, read });
+      setBook({ ...made, handle });
       say(`${handle.name} is saved but not connected: ${why}`);
     };
     const config: FileShowSource['config'] = { ...fileChoice(handle.name, 'xlsx', TAB), shape: 'values' };
     const remembered = await saveFileHandle({ production: show.id, id, config }, handle);
-    const offered = offers(read, id);
     // Nothing waits between this look and the write. A page that was left no longer knows what is on air.
     if (no !== openNo.current) return;
     const live = airNow.current;
     if (!live) return refused('what is on air is not known.');
     if (shown.fills.some((g) => live.has(g))) return refused('a graphic it fills has gone on air.');
-    const result = keptWrite(() => connectNewSheet(show.id, { id, kind: 'file', label: handle.name, config }, shown.entries, (stored) => samePlan(planSheet(sheetView(stored), offered), shown)));
+    const result = keptWrite(() => connectNewSheet(show.id, { id, kind: 'file', label: handle.name, config }, shown.entries, (stored) => samePlan(planOf(made, stored), shown)));
     const failure = result.error ?? (result.shows.some((s) => s.id === show.id) ? await result.kept : 'the production is gone.');
     if (failure) return refused(failure);
     setShows(loadShows());
@@ -104,14 +144,14 @@ export function MakeSheet({ show, setShows, store, onAir }: {
     say(`${handle.name} now fills ${count(shown.fills.length, 'graphic')}. Open it in Excel, turn AutoSave off, and press Ctrl+S after each change.${remembered ? '' : ' This browser could not remember the file, so choose it again after a reload.'}`, true);
   };
   const press = async () => {
-    if (!book || !plan || busy) return;
+    if (!book || !plan || busy || book.off !== off) return;
     const no = openNo.current;
     setNote(null);
     setBusy('Saving…');
     try {
       let { handle } = book;
       if (!handle) {
-        const saved = await saveNewWorkbook(book.bytes, show.name, takenNames());
+        const saved = await saveNewWorkbook(book.bytes, book.live ? `${show.name} live` : show.name, takenNames());
         if ('error' in saved) return say(saved.error);
         handle = saved.handle;
       }
@@ -124,33 +164,51 @@ export function MakeSheet({ show, setShows, store, onAir }: {
         setBook({ ...book, read: back });
         return say(`${handle.name} has changed. Look at what it would do, then press again.`);
       }
-      await connect(handle, back, plan, no);
+      await connect({ ...book, read: back }, handle, plan, no);
     } finally {
       setBusy(null);
     }
   };
 
-  if (!book && (!kit || show.graphics.length === 0)) return note && <p className={note.ok ? 'status-ok' : 'status-bad'} role="status" data-testid="make-sheet-note">{note.text}</p>;
+  if (!book && (!offered || show.graphics.length === 0)) return note && <p className={note.ok ? 'status-ok' : 'status-bad'} role="status" data-testid="make-sheet-note">{note.text}</p>;
   const airing = plan && onAir ? plan.fills.filter((g) => onAir.has(g)) : [];
   const changes = plan?.changes.length ?? 0;
+  const live = book?.live;
+  const large = !!live && tooMuch(live, liveView(show));
+  // A graphic that cannot go in has its reason below, not a tick.
+  const ticks = live && show.graphics.map((g) => g.name).filter((name) => plan!.fills.includes(name) || (off.has(name) && !plan!.left.some((l) => l.graphic === name)));
   return (
     <section className="pd-source-card pd-make-sheet" data-testid="make-sheet">
       <div className="pd-source-head">
-        <h3>An Excel file that looks like your graphics</h3>
+        <h3>{kit && !live ? 'An Excel file that looks like your graphics' : 'One Excel file for your graphics'}</h3>
         <span className="pd-source-actions">
           {canSaveFiles()
             ? !book && <button type="button" className="primary" disabled={busy !== null} onClick={() => void open()} data-testid="make-sheet-open">{busy ?? 'Make my sheet…'}</button>
-            : <a href={`/packs/${kit?.path}-example.xlsx`} download>Download it</a>}
+            : kit && <a href={`/packs/${kit.path}-example.xlsx`} download>Download it</a>}
         </span>
       </div>
-      {!canSaveFiles() && <p className="hint">Chrome and Edge on a computer connect it for you. Its first tab says how to connect it here.</p>}
+      {!canSaveFiles() && <p className="hint">{kit ? 'Chrome and Edge on a computer connect it for you. Its first tab says how to connect it here.' : 'In Chrome or Edge on a computer.'}</p>}
       {book && plan && (
         <div role="group" aria-label="Make my sheet" data-testid="make-sheet-plan">
-          <Changes plan={plan} />
+          <Changes
+            plan={plan}
+            picks={ticks && (
+              <fieldset className="pd-make-sheet-picks" disabled={busy !== null || book.handle !== null} data-testid="make-sheet-picks">
+                <legend>Typed in the file from now on, not here:</legend>
+                {ticks.map((name) => (
+                  <label key={name}>
+                    <input type="checkbox" checked={!off.has(name)} onChange={(e) => setOff((was) => new Set(e.target.checked ? [...was].filter((n) => n !== name) : [...was, name]))} /> {name}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          />
+          {live && <p className="hint">What is saved in the file goes on air at once.</p>}
+          {large && <p className="status-warn">That is too much for one file. Take ticks away: at most {MAX_GRAPHICS} graphics, and no very long lists.</p>}
           {!onAir && <p className="status-warn">What is on air is not known yet, so nothing can be connected.</p>}
           {airing.length > 0 && <p className="status-warn">On air now: {nameList(airing)}. Take {airing.length === 1 ? 'it' : 'them'} out first.</p>}
           {!book.handle && <p className="hint">Save it as a new file. Picking an old one empties it.</p>}
-          <button type="button" className="primary" disabled={busy !== null || !onAir || airing.length > 0 || plan.fills.length === 0} onClick={() => void press()} data-testid="make-sheet-save">
+          <button type="button" className="primary" disabled={busy !== null || !onAir || airing.length > 0 || plan.fills.length === 0 || large || book.off !== off} onClick={() => void press()} data-testid="make-sheet-save">
             {busy ?? `${book.handle ? 'Connect the file you saved' : 'Save the file'}${changes > 0 ? ` and change ${count(changes, 'value')}` : '…'}`}
           </button>
           <button type="button" disabled={busy !== null} onClick={close} data-testid="make-sheet-cancel">Cancel</button>

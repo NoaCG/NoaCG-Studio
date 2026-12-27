@@ -422,7 +422,7 @@ test('a file that is not this production’s is not read', async () => {
   assert.match(readBook(without.sheets).error, /hidden tab is missing/);
   assert.match(readBook([{ name: 'Guests', hidden: false, rows: [['Name'], ['Anna']], noValue: [] }]).error, /Import cues/);
   const kit = await parseWorkbook(readFileSync(new URL('../public/packs/home-ice/home-ice-sheet-example.xlsx', import.meta.url)));
-  assert.match(readBook(kit.sheets).error, /Import cues/);
+  assert.match(readBook(kit.sheets).error, /feeds the graphics by itself/);
   assert.equal((await parseWorkbook(new Uint8Array([1, 2, 3]))).ok, false);
 });
 

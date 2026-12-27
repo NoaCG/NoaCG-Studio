@@ -533,7 +533,8 @@ or more graphics can go into a file. A production with a kit's workbook keeps th
    A list is a grid: a row for each line, a column for each part between "|", as many as the longest line has now, with empty rows to add to. An empty list takes the columns of the graphic's own default; if that is empty too, its graphic is left out. The NoaCG tab
    has the same form as a kit's and reads the tabs by formula. Nothing is drawn like the graphic; that needs a person's hand.
    - Rows after the last filled one are no lines; an empty row between two filled ones is an empty line.
-   - Empty parts at the end of a line are dropped, with their "|". A list with a line that really ends in "|" does not come back, so rule 1 leaves its graphic out.
+   - Where every line has as many "|" when the file is made, each row gets them all, also after its last filled part. In any other list empty parts at the end of a line are
+     dropped with their "|"; one with a line that really ends in "|" does not come back, so rule 1 leaves its graphic out.
    - Where every line had all its parts when the file was made, a row that lacks one is not finished: the list gives an error, so the graphic keeps what it had, corrections in other rows too.
      The row says so beside it. A part that is to stay open gets a "-", which the graphic shows as it is.
    - A list is joined on its own tab by a locked helper cell for each row. One formula for a whole list is too long for Excel (8,192 characters). No TEXTJOIN: older Excel does not have it.
@@ -569,15 +570,15 @@ following its rows, and the tab keeps the old name. A graphic that gets a second
 - Fill more may offer a graphic rows of this file that belong to another one with alike names ("Home: Team" for "Home team"), because it goes by names and the file carries no mark.
 - A date pasted from another program brings its own format, so a text field would show its serial number.
 
-Failure cases, in `scripts/make-sheet.test.mjs` for the workbook, the list and the write, and in `e2e/make-sheet.spec.ts` for the page:
+Failure cases, in `scripts/live-file.test.mjs` for the workbook and the list (its formulas are worked out by `scripts/lib/sheetProgram.mjs`), and in `e2e/make-sheet.spec.ts` for the page:
 
 - Every template of the catalogue, alone and twice in one production, makes a workbook that gives back its values. This needs a browser, like `live-controls-catalog.test.mjs`.
-- Once before landing, by hand and named in the pull request: the same workbooks after LibreOffice, and one after Google Sheets, has calculated them anew and saved them.
+- Once before landing, by hand and named in the pull request: the same workbooks after LibreOffice has calculated them anew and saved them, as they are and with something typed.
 - Values: empty, one space, spaces at the ends, `=1+1`, `+358`, `@x`, "2-1", "007", "TRUE", "1e5", `_x0041_`, an emoji, "ß" and "ı", 32,768 characters, a control character.
 - "10.5", "5/1" and "3-2" typed in a number field, in Excel in Finnish and in English: the text as typed or a refusal, never a serial number.
 - "yes", "no" and "maybe" in a switch; a menu whose labels are not its values.
 - A production at the limit of rule 11 and one above it, published, with the first write and one more after typing.
-- Lists: none, with and without a default; an unfinished row where all had every part; one line, 200 and 201 lines, an empty line in the middle, lines with two parts and with four, a line that ends with "|", a line that starts with one.
+- Lists: none, with and without a default; an unfinished row where all had every part; 200 and 201 lines, an empty line in the middle, lines with different numbers of parts, lines that end or start with "|".
 - A live file and a kit's workbook chosen in "Cues in a spreadsheet"; a cues file chosen after "Save the file".
 - Graphics named "NoaCG", "Goal" and "GOAL", "A/B", "'x'", 40 characters, only digits, only an emoji; "A.B" beside "A B"; a double quote in a name; two fields of one title in a graphic; a title of digits only.
 - Home and away line-up as two graphics with the same titles: each keeps its own, and typing in one changes one.

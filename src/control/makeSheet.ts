@@ -59,7 +59,7 @@ export function sheetView(show: Show): SheetView {
 }
 
 /** Spaces beside a "|" and empty lines at the end of a list are nothing a graphic shows. */
-const plainText = (d: FieldDescriptor, text: string): string =>
+export const plainText = (d: FieldDescriptor, text: string): string =>
   d.kind === 'lines' ? text.replace(/\r\n?/g, '\n').replace(/[ \t]*\|[ \t]*/g, '|').replace(/[ \t]+$/gm, '').replace(/\n+$/, '') : text;
 
 /** What a workbook with these rows would fill and change. `holds` false only names, before a file is read. */
