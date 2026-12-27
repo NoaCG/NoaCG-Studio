@@ -155,6 +155,8 @@ const PRESS_MOTION_MS = 400;
 const ALL_MOTION_MS = 3_000;
 /** How often a frame is read while a press still moves. */
 const MOTION_READ_MS = 40;
+/** Two frames of the page, in which GSAP's clock takes up the time that has passed. */
+const FRAMES_MS = 34;
 /** What still counts as standing still, in the graphic's own seconds: a slow zoom or drift. */
 const STILL_PX_PER_S = 25;
 const STILL_OPACITY_PER_S = 0.5;
@@ -1505,11 +1507,23 @@ export async function benchTemplateRuntime(
      * where it comes to rest: texts that pass each other on the way are no collision. A graphic can
      * also show something, hold it and take it away again in that one motion (a goal banner), so
      * the frames on the way are read too, for the leaves that stand still in them. Returns what was
-     * wrong with those. `moving` is called once, after the first of those readings.
+     * wrong with those. `moving` is called once when a motion is still under way after the 80 ms.
      */
     const pressSettles = async (check?: (leaves: Element[]) => FrameIssues[], moving?: () => void): Promise<FrameIssues[]> => {
       await wait(80);
-      let passing = motionEndsIn(g) > 0 ? moving : undefined;
+      if (moving && motionEndsIn(g) > 0) {
+        // Reading the looks takes about a second of the animation, so that stands still meanwhile,
+        // and until GSAP has seen that the time went by.
+        const root = g.gsap!.globalTimeline;
+        const speed = root.timeScale();
+        root.timeScale(0);
+        try {
+          moving();
+          await wait(FRAMES_MS);
+        } finally {
+          root.timeScale(speed);
+        }
+      }
       const stood = new Map<string, FrameIssues>();
       const started = Date.now();
       const most = Math.min(PRESS_MOTION_MS, motionLeft);
@@ -1521,9 +1535,6 @@ export async function benchTemplateRuntime(
             for (const one of poor) if (!stood.has(subject(one.message))) stood.set(subject(one.message), { errors: [], warnings: [one] });
           }
         }
-        // After the first layout reading: reading the looks takes time, and the animation runs on.
-        passing?.();
-        passing = undefined;
         await wait(Math.max(5, Math.min(MOTION_READ_MS - (Date.now() - read), Math.ceil(motionEndsIn(g)) + 5)));
       }
       motionLeft -= Date.now() - started;
