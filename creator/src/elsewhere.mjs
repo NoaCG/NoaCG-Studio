@@ -4,8 +4,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { titleText } from '@noacg/cli/dist/htmlText.js';
 import JSZip from 'jszip';
 import { graphicsIn } from './check.mjs';
+import { compare } from './files.mjs';
 import { NOT_OURS, writeWhole } from './history.mjs';
 import { decoded, readZip } from './zip.mjs';
 
@@ -60,11 +62,12 @@ function local(page, address) {
  * The graphics in some files that were made elsewhere, as an SPX server or an OGraf player would find them.
  * @param {string[]} names
  * @param {(name: string) => string} read
- * @param {boolean} [own] whether these files were made here. Then the form of NoaCG's own is enough
+ * @param {{ own?: boolean, has?: (name: string) => boolean }} [more] `own`: whether these files were made here. Then
+ *   the form of NoaCG's own is enough. `has`: whether a file is there, when `names` are not all of them
  * @returns {{ format: 'spx'|'ograf', at: string, title: string }[]} `at` is the page or the manifest
  */
-export function templatesIn(names, read, own = false) {
-  const all = new Set(names);
+export function templatesIn(names, read, { own = false, has } = {}) {
+  const all = has ? { has } : new Set(names);
   const found = [];
   const ours = new Set();
   for (const at of names.filter((name) => /\.ograf\.json$/i.test(name))) {
@@ -83,7 +86,7 @@ export function templatesIn(names, read, own = false) {
     const holds = [page, ...(DEFINITION.test(page) ? [] : scripts().map(read))].find((one) => DEFINITION.test(one));
     if (holds === undefined) continue;
     const said = /["']?description["']?\s*:\s*(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')/.exec(holds.slice(holds.search(DEFINITION)));
-    found.push({ format: 'spx', at, title: shorten(text(said?.[1] ?? said?.[2]) ?? text(/<title>([^<]*)/i.exec(page)?.[1]) ?? baseOf(at).replace(/\.html?$/i, '')) });
+    found.push({ format: 'spx', at, title: shorten(text(said?.[1] ?? said?.[2]) ?? (titleText(/<title>([^<]*)/i.exec(page)?.[1] ?? '') || null) ?? baseOf(at).replace(/\.html?$/i, '')) });
   }
   return found;
 }
@@ -91,23 +94,44 @@ export function templatesIn(names, read, own = false) {
 /** The largest file that is read to find out what it is. */
 export const READ = 4e6;
 
-/** The files in a folder, by their names from there. */
-function namesIn(folder) {
-  try { return readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join('/')).filter((name) => !name.split('/').some((part) => part.startsWith('.') || part === 'node_modules')); } catch { return []; }
+/** The pages and manifests in a folder, by their names from there: the highest ones first, one step down at a time.
+ *  @returns {Generator<string[]>} */
+function* pagesIn(folder) {
+  for (let level = ['']; level.length;) {
+    const next = [];
+    const pages = [];
+    for (const under of level) {
+      let all = [];
+      try { all = readdirSync(path.join(folder, under), { withFileTypes: true }); } catch { /* it is being removed */ }
+      for (const entry of all) {
+        if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+        const name = under ? `${under}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) next.push(name);
+        else if (entry.isFile() && /\.(html?|ograf\.json)$/i.test(name)) pages.push(name);
+      }
+    }
+    if (pages.length) yield pages;
+    level = next;
+  }
 }
 const readsIn = (folder) => (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? '' : readFileSync(at, 'utf8'); } catch { return ''; } };
 
 /** The same for a folder of a project. Not for one with a mark of NoaCG in it.
  *  @param {boolean} [own] as for `templatesIn`
- *  @returns {{ format: string, at: string, title: string }|null} the first of them */
+ *  @returns {{ format: string, at: string, title: string }|null} the highest of them */
 function templateAt(folder, own) {
-  return templatesIn(namesIn(folder), readsIn(folder), own).sort((a, b) => a.at.split('/').length - b.at.split('/').length)[0] ?? null;
+  const has = (name) => existsSync(path.join(folder, name));
+  for (const pages of pagesIn(folder)) {
+    const [one] = templatesIn(pages, readsIn(folder), { own, has });
+    if (one) return one;
+  }
+  return null;
 }
 
 /** Whether a note is still about what lies in this folder. After Undo another graphic can have come there. */
 function isStill(folder, { at }) {
   // An agent can have given its page another name.
-  const pages = existsSync(path.join(folder, ...at.split('/'))) ? [at] : namesIn(folder).filter((name) => /\.(html?|ograf\.json)$/i.test(name));
+  const pages = existsSync(path.join(folder, ...at.split('/'))) ? [at] : pagesIn(folder).next().value ?? [];
   return pages.length > 0 && !pages.map(readsIn(folder)).some((page) => OURS.test(page) || /"noacg-graphic"/.test(page));
 }
 
@@ -138,7 +162,7 @@ export function strangeIn(project) {
 /** The graphic that a file belongs to. */
 const ownerOf = (file, names) => names.filter((name) => file === name || file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0] ?? '.';
 /** Whether a file of the project belongs to a graphic from elsewhere. There every file is somebody's own. */
-export const isForeign = (file, { names, elsewhere }) => Object.hasOwn(elsewhere, ownerOf(file, names));
+export const isForeign = (file, { names, elsewhere }) => Object.keys(elsewhere).length > 0 && Object.hasOwn(elsewhere, ownerOf(file, names));
 
 /** Whether a place is such a graphic, lies in one, or holds one.
  *  @param {string} place in the project, with "/" between the folders, '' or '.' for all of it
@@ -186,9 +210,10 @@ async function filesIn(folder, besides) {
  * @param {{ zip?: string, top?: string, out?: string[] }} note what was kept when it came
  * @param {string} store where the ZIPs are
  * @param {string[]} [besides] what lies in the folder and belongs to the project, when the graphic is the whole of it
- * @returns {Promise<{ bytes: Buffer, changed: string[], added: string[], removed: string[], same: boolean }>} `same`: the very file that came
+ * @param {boolean} [packed] whether the ZIP is made, or only the differences are named
+ * @returns {Promise<{ bytes?: Buffer, changed: string[], added: string[], removed: string[], same: boolean }>} `same`: the very file that came
  */
-export async function outAgain(folder, { zip, top = '', out = [] }, store, besides = []) {
+export async function outAgain(folder, { zip, top = '', out = [] }, store, besides = [], packed = true) {
   const now = await filesIn(folder, besides);
   const came = zip ? await fs.readFile(path.join(store, zip)).catch(() => { throw new Error('Creator’s copy of the file that came is not there any more, so it cannot be put together again.'); }) : null;
   if (came && nameOf(came) !== zip) throw new Error('Creator’s copy of the file that came is damaged.');
@@ -196,12 +221,9 @@ export async function outAgain(folder, { zip, top = '', out = [] }, store, besid
   const stays = new Set(out);
   const wanted = new Map([...before].filter(([name]) => stays.has(name)));
   for (const [name, data] of now) wanted.set(`${top}${name}`, data);
-  const differs = {
-    changed: [...wanted.keys()].filter((name) => before.has(name) && !before.get(name).equals(wanted.get(name))),
-    added: [...wanted.keys()].filter((name) => !before.has(name)),
-    removed: [...before.keys()].filter((name) => !wanted.has(name)),
-  };
+  const differs = compare(before, wanted);
   if (came && !Object.values(differs).flat().length) return { bytes: came, ...differs, same: true };
+  if (!packed) return { ...differs, same: false };
   const pack = came ? await JSZip.loadAsync(came, { decodeFileName: decoded }) : new JSZip();
   // The names as the ZIP itself writes them: some have "\" between the folders.
   const written = new Map(Object.keys(pack.files).map((name) => [name.replaceAll('\\', '/'), name]));

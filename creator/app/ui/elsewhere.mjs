@@ -1,6 +1,6 @@
 // Graphics that were made elsewhere, for SPX or as OGraf: their fields and buttons below the picture, the choice
 // when a ZIP holds several, and their way out. What they say of themselves is only ever shown as text.
-import { by, fresh, make } from './dom.mjs';
+import { by, draft, fresh, make } from './dom.mjs';
 
 const NAMES = { spx: 'SPX template', ograf: 'OGraf graphic' };
 let act; // how ui.mjs asks the program for something
@@ -8,12 +8,6 @@ let shown = null;
 
 const list = (names) => new Intl.ListFormat('en').format(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names);
 const press = (...button) => () => act('press', shown, ...button);
-/** Gets a message ready that the person can still change. */
-const write = (text) => {
-  const message = by('message');
-  message.value = [message.value, text].filter(Boolean).join('\n');
-  message.focus();
-};
 
 function field({ key, type, title, value, items }, typed) {
   if (type === 'note') return make('p', { class: 'note' }, title);
@@ -41,7 +35,7 @@ function notes(view, { title, elsewhere: { controls, asked, faults, missing, lef
   if (empty && !faults.length && !controls.wrong) lines.push('Nothing was seen after Play.');
   const wants = [...asked, ...missing];
   return [...lines.map((text) => make('p', { class: 'note' }, text)),
-    wants.length > 0 && view.agent && make('button', { type: 'button', class: 'quiet', onclick: () => write(`“${title}” misses something that it asks for: ${list(wants.map((name) => JSON.stringify(name)))}. Put what it needs into its own files.`) }, 'Ask the agent to bring them in')];
+    wants.length > 0 && view.agent && make('button', { type: 'button', class: 'quiet', onclick: () => draft(`“${title}” misses something that it asks for: ${list(wants.map((name) => JSON.stringify(name)))}. Put what it needs into its own files.`) }, 'Ask the agent to bring them in')];
 }
 
 /** @param {object|null} graphic the one whose fields are shown */

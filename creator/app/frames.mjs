@@ -2,6 +2,8 @@
 // for the graphic, so what a person presses here is what an operator gets. Creator only gives it the
 // look of the window and keeps the values it remembers in step with the files.
 
+import { written } from '../src/plays.mjs';
+
 const LOOK = `
   :root { color-scheme:dark; scrollbar-width:thin; scrollbar-color:#33394a transparent; --bg:#0d0f13; --panel:#0d0f13; --line:#33394a; --text:#e8edf2; --dim:#8b98a8; --accent:#f6a623; }
   body { font:14px/1.5 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
@@ -108,8 +110,6 @@ function panel(look, files) {
   if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
   location.reload();
 }
-/** A value inside code that a frame runs. Nothing in it can end the text that it stands in. */
-const written = (value) => JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const panelLook = (files) => `(${panel})(${written(LOOK)}, ${written(files)})`;
 
 /** A graphic without a panel yet, because it was never checked: it still shows itself. */

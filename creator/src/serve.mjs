@@ -74,7 +74,7 @@ export async function aboutTemplate(dir, { format, at, title }) {
 
 /**
  * @param {{ dir: string, note: { format: string, at: string }, embedIn: string, onChange: () => void }} options
- * @returns {Promise<{ origin: string, page: string, missing: () => string[], closed: Promise<void>, close: () => Promise<void> }>}
+ * @returns {Promise<{ origin: string, page: string, missing: () => string[], close: () => Promise<void> }>}
  *   `page` is the address in it that shows the graphic, `missing` the files that the page asked for last and that are not there
  */
 export async function serveTemplate({ dir, note, embedIn, onChange }) {
@@ -126,7 +126,7 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
   try { watcher = watch(root, { recursive: true }, () => { clearTimeout(look); look = setTimeout(onChange, 150); }); watcher.on('error', () => {}); } catch { /* not on every disk */ }
   const closed = new Promise((resolve) => { server.once('close', resolve); });
   return {
-    origin, page, closed, missing: () => [...missing],
+    origin, page, missing: () => [...missing],
     close: () => { clearTimeout(look); watcher?.close(); server.close(); server.closeAllConnections(); return closed; },
   };
 }

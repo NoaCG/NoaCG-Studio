@@ -97,7 +97,7 @@ function touched(project, known) {
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
       const at = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(at);
-      else if (isSource(entry.name) || isForeign(path.relative(project, at).split(path.sep).join('/'), known)) {
+      else if (counts(path.relative(project, at).split(path.sep).join('/'), known)) {
         const stat = fs.lstatSync(at, { throwIfNoEntry: false });
         if (stat) files.set(at, `${stat.size} ${stat.mtimeMs} ${stat.ino}`);
       }
@@ -547,18 +547,19 @@ export class Conversation {
       checks: [],
     });
     const now = this.#touched();
-    const all = this.#graphics();
+    const { names: all, elsewhere: foreign } = this.known();
     const own = [];
     for (const graphic of all) {
       const folder = path.join(this.project, graphic);
       const inside = (files) => new Map([...files].filter(([file]) => file.startsWith(folder + path.sep)));
       const changed = differs(inside(start), inside(now));
       if (changed) own.push(graphic);
-      if (this.known().elsewhere[graphic]) { /* it has no way to look */ } else if (changed) this.#tell(done, { looks: { ...done.looks, [graphic]: this.#looks.at(graphic, all) } });
+      // At one from elsewhere the agent has no way to look.
+      if (changed && !foreign[graphic]) this.#tell(done, { looks: { ...done.looks, [graphic]: this.#looks.at(graphic, all) } });
       // An agent that stopped at a no can look in the next message at what it changed in this one.
-      else if (this.#notSeen(graphic) && !differs(inside(this.#left), inside(now)) && this.#looks.at(graphic, all, true) === 'after') this.#tell(done, { looks: { ...done.looks, [graphic]: 'after' } });
+      else if (!foreign[graphic] && this.#notSeen(graphic) && !differs(inside(this.#left), inside(now)) && this.#looks.at(graphic, all, true) === 'after') this.#tell(done, { looks: { ...done.looks, [graphic]: 'after' } });
       if (!unchecked.includes(graphic) && !changed) continue;
-      const { ok, output, away, kept } = await this.validate(folder);
+      const { ok, output, away, kept } = await this.validate(folder, graphic);
       this.#tell(done, { checks: [...done.checks, { graphic, ok, ...(away && { away }), ...(kept && { kept }), ...(!ok && !away && { output: output.slice(-4000) }) }] });
     }
     this.#left = this.#touched();

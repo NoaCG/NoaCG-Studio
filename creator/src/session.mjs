@@ -283,7 +283,7 @@ export class AgentSession {
     return all && this.agent.picturesByConversation ? this.sessionId && path.join(all, this.sessionId) : all ?? null;
   }
 
-  #decide(call) { return decide(call, this.project, this.agent.picturesByConversation ? this.pictures : null, this.known?.(), this.#shown); }
+  #decide(call) { return decide(call, this.project, this.agent.picturesByConversation ? this.pictures : null, this.known, this.#shown); }
 
   /** An old message that is told again, or one of another conversation. */
   #notNow(sessionId) {

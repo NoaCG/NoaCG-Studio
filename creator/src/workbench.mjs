@@ -5,7 +5,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { rules } from './agents.mjs';
 import { brought, broughtForGit } from './brought.mjs';
-import { graphicsIn } from './check.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
 import { knownIn, outAgain } from './elsewhere.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
@@ -74,7 +73,7 @@ export class Workbench {
    * @param {(agent: object, options: { way: number }) => Promise<void>} options.signIn opens the agent's own sign-in
    * @param {(agent: object, file: string|null, key: boolean) => Promise<boolean|'key'|null>} [options.signedIn] what the agent's program says of it
    * @param {(folder: string, signal?: AbortSignal) => Promise<{ ok: boolean, output: string }>} options.validate
-   * @param {(about: object, signal?: AbortSignal) => Promise<{ ok: boolean, output: string }>} [options.tryOut] the check of a graphic that was made elsewhere
+   * @param {(about: object) => Promise<{ ok: boolean, output: string }>} [options.tryOut] the check of a graphic that was made elsewhere
    * @param {(about: object) => Promise<{ bytes: Buffer, file: string }|null>} [options.picture] how such a one looks now
    * @param {(family: string, folder: string) => Promise<void>} options.addTypeface
    * @param {(picture: Buffer) => string|null} [options.shrink] a small one of a picture that an agent made
@@ -182,9 +181,9 @@ export class Workbench {
   }
 
   /** The graphics by their folders, and what is known of those that were made elsewhere. */
-  #knownOf({ project }) { return project.elsewhere ? knownIn(project.folder, project) : { names: graphicsIn(project.folder), elsewhere: {} }; }
+  #knownOf({ project }) { return knownIn(project.folder, project); }
   /** Whether the project has one of those now. */
-  #strange(open) { try { return Object.keys(this.#knownOf(open).elsewhere).length > 0; } catch { return Boolean(open.project.elsewhere); } }
+  #strange(open) { if (!open.project.elsewhere) return false; try { return Object.keys(this.#knownOf(open).elsewhere).length > 0; } catch { return Boolean(open.project.elsewhere); } }
 
   /** Where agents work, or did since the person was there last. `work`: 'working', 'waiting' for an
    *  answer, 'done', 'fault' or 'unchecked' by its check, 'unfinished' when some of the show is missing, or 'failed'. */
@@ -475,7 +474,7 @@ export class Workbench {
       },
       pays: ({ id }) => this.#pays(id),
       choose: async ({ id }, pays) => { if (this.#signing?.id === id) this.#signing = null; if (pays !== 'account') this.#knowSignedIn(id, 'key'); await this.#choose({ pays: { ...this.#choices.pays, [id]: pays } }); },
-      validate: (folder) => this.#check(open, path.relative(project.folder, folder).split(path.sep).join('/') || '.'),
+      validate: (_folder, graphic) => this.#check(open, graphic),
       known: () => this.#knownOf(open),
       picture: async (name) => { await this.#follow(open); const about = open.stage.graphics.find((one) => one.name === name); return about ? this.picture(about) : null; },
       look: () => this.#follow(open),
@@ -870,13 +869,13 @@ export class Workbench {
     await this.#follow(open);
   }
 
-  /** A graphic from elsewhere as a ZIP, in the format that it came in. */
-  async goesOut(graphic) {
+  /** A graphic from elsewhere as a ZIP, in the format that it came in. Without `packed` only how it differs. */
+  async goesOut(graphic, packed = true) {
     const open = this.#need();
     const { names, elsewhere } = this.#knownOf(open);
     if (!elsewhere[graphic]) throw new Error('This graphic is not there any more');
     const { format, title, file = `${title}.zip` } = elsewhere[graphic];
-    return { format, file, ...await outAgain(path.join(open.project.folder, graphic), elsewhere[graphic], this.projects.came(open.project.id), graphic === '.' ? [...names.filter((name) => name !== '.'), FOLDER, RUNDOWN] : []) };
+    return { format, file, ...await outAgain(path.join(open.project.folder, graphic), elsewhere[graphic], this.projects.came(open.project.id), graphic === '.' ? [...names.filter((name) => name !== '.'), FOLDER, RUNDOWN] : [], packed) };
   }
 
   /** The names of these graphics that no other graphic has. */
@@ -906,7 +905,7 @@ export class Workbench {
       const { title = graphic } = this.graphics.find((one) => one.name === graphic);
       const titles = this.#titlesOnlyOf([graphic]);
       // Its preview holds the folder open.
-      await stage.follow(this.graphics.map((one) => one.name).filter((name) => name !== graphic), false, this.#knownOf(open).elsewhere);
+      await this.#letGo(open, [graphic]);
       try {
         const was = this.project.sheets;
         const { step } = await history.turn({ label: `Remove ${title}`, by: 'person' }, async () => {
@@ -940,7 +939,7 @@ export class Workbench {
       const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));
       let chosen = null;
       // Their previews hold the folders open.
-      await stage.follow(this.graphics.map((one) => one.name).filter((name) => !all.includes(name)), false, this.#knownOf(open).elsewhere);
+      await this.#letGo(open, all);
       const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
       try {
         const was = this.project.sheets;
@@ -972,8 +971,7 @@ export class Workbench {
 
   /** What can be edited by hand of an element. `text` is null when only the agent can change it. */
   async about(graphic, selector) {
-    if (this.graphics.some(({ name, elsewhere }) => name === graphic && elsewhere)) return { text: null, typefaces: [], fixed: true };
-    const folder = this.#folder(graphic);
+    const folder = this.#ownFolder(graphic);
     const css = await fs.readFile(path.join(folder, 'css', 'template.css'), 'utf8').catch(() => '');
     return {
       ...await styleSet(folder, selector),
@@ -1038,7 +1036,7 @@ export class Workbench {
     if (!this.#knownOf(open).elsewhere[graphic]) return this.validate(path.join(open.project.folder, graphic), signal);
     await this.#follow(open);
     const about = open.stage.graphics.find(({ name }) => name === graphic);
-    return about ? this.tryOut(about, signal) : { ok: false, output: open.stage.failed.find(({ name }) => name === graphic)?.why ?? 'It cannot be shown.' };
+    return about ? this.tryOut(about) : { ok: false, output: open.stage.failed.find(({ name }) => name === graphic)?.why ?? 'It cannot be shown.' };
   }
 
   /** The generated half of a graphic follows an edit by hand a moment later, as a part of that step. */
@@ -1108,6 +1106,9 @@ export class Workbench {
     else this.#notice = text;
     this.onChange();
   }
+
+  /** Shows all but these, so that nothing holds their folders open. */
+  #letGo(open, gone) { return open.stage.follow(this.graphics.map(({ name }) => name).filter((name) => !gone.includes(name)), false, this.#knownOf(open).elsewhere); }
 
   async #follow(open, writing = false) {
     if (open.leaving) return;

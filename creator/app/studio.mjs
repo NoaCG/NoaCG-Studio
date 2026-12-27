@@ -23,6 +23,8 @@ const inStudio = (project, upright) => (pageOf(project, upright) ? { production:
 const list = (names) => new Intl.ListFormat('en').format(names.map((name) => `“${seen(name)}”`));
 /** Every text in it, so that each character of it can be seen. */
 const readable = (value) => (typeof value === 'string' ? seen(value) : Array.isArray(value) ? value.map(readable) : typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, readable(one)])) : value);
+/** Those that Studio can take. One that was made elsewhere stays here. */
+const ours = (all = []) => all.filter(({ elsewhere }) => !elsewhere);
 const nothing = { id: null, leftOut: [], ask: false, lost: [] };
 /** What the page needs of an adding whose answer is not known. */
 const open = (sending, more = {}) => ({ ...nothing, unconfirmed: { production: sending.called, at: sending.at, ...more } });
@@ -64,9 +66,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
    *  left out. */
   const inTheWay = (file, titles) => {
     if (!file) return null;
-    const ours = bench.graphics.filter(({ elsewhere }) => !elsewhere);
-    const sets = versionsOf(ours.map(({ name }) => name));
-    const [two] = doubles(ours.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
+    const own = ours(bench.graphics);
+    const sets = versionsOf(own.map(({ name }) => name));
+    const [two] = doubles(own.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
     if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so the running order does not say which one it means. Rename one of them.` };
     const wrong = fault(file, titles);
     return wrong && { ...nothing, error: seen(wrong.text), repair: `“Add to Studio” cannot use the running order. ${wrong.text} Repair it.` };
@@ -76,12 +78,12 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
    *  `why`: 'missing', 'broken' for one that cannot be shown, or 'fault' */
   const heldBack = (file, upright, { cannot = [], checks = {}, show }) => {
     const bare = (show?.tiles ?? []).filter(({ state }) => state === 'bare').map(({ name }) => name);
-    const own = bench.graphics.filter((one) => !one.elsewhere && isUpright(one) === upright);
+    const own = ours(bench.graphics).filter((one) => isUpright(one) === upright);
     const missed = missing(strip(file, bench.graphics, bare)).filter((title) => !bench.graphics.some((one) => one.title.trim() === title && isUpright(one) !== upright));
     return [
       ...missed.map((title) => ({ title, why: 'missing' })),
       // Its shape and its title are not known, so each shape names it.
-      ...cannot.filter(({ elsewhere }) => !elsewhere).map(({ name }) => ({ title: name, why: 'broken' })),
+      ...ours(cannot).map(({ name }) => ({ title: name, why: 'broken' })),
       ...own.filter(({ name, title }) => checks[name] === 'fault' && !missed.includes(title.trim())).map(({ name, title }) => ({ name, title, why: 'fault' })),
     ];
   };
@@ -184,7 +186,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { stop: { ...nothing, held: aboutHeld(held, file, titles, all) } };
 
     // The shape of one that cannot be shown is not known, and it can be the wide one.
-    const hasWide = bench.graphics.some((one) => !one.elsewhere && !isUpright(one)) || Boolean(state.cannot?.some(({ elsewhere }) => !elsewhere));
+    const hasWide = ours(bench.graphics).some((one) => !isUpright(one)) || ours(state.cannot).length > 0;
     const what = {
       project: project.folder,
       // Named from the project's folder: one can be that folder itself, or lie deeper in it.
@@ -335,9 +337,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
           ...Object.entries(data).flatMap(([field, value]) => ['--data', `${field}=${value}`]), ...presses.flatMap((press) => ['--event', press]), '--out', file]);
       },
       /** All the graphics in one file for NoaCG Studio. */
-      pack: () => write(`${bench.project.name}.json`, bench.graphics.filter(({ elsewhere }) => !elsewhere).map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
+      pack: () => write(`${bench.project.name}.json`, ours(bench.graphics).map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
       /** How one that was made elsewhere differs from the way it came. */
-      changes: async (graphic) => { const { same, changed, added, removed } = await bench.goesOut(String(graphic)); return { same, changed, added, removed }; },
+      changes: async (graphic) => { const { same, changed, added, removed } = await bench.goesOut(String(graphic), false); return { same, changed, added, removed }; },
       /** Such a one as a file of the kind it came as. */
       asitcame: async (graphic) => {
         const { file: name, bytes } = await bench.goesOut(String(graphic));

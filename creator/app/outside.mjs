@@ -10,7 +10,7 @@ const SETTLED = 2500; // after this the graphic has come in
 const LATER = 1500; // a font or a picture can be missed a moment after the press
 /** The names of the buttons, as the keys of the window have them. */
 const BUTTONS = { Play: 'play', Update: 'update', Next: 'next', Stop: 'stop' };
-const STUCK = 'It stopped answering, for example because its code never comes to an end.';
+export const STUCK = 'It stopped answering, for example because its code never comes to an end.';
 /** Behind the picture that an agent gets: neither white nor black type gets lost on it. */
 const GROUND = 'html { background: #4b5563 !important; }';
 

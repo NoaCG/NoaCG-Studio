@@ -21,7 +21,7 @@ import { macMenu } from './mac-menu.mjs';
 import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { studioActions } from './studio.mjs';
-import { Templates } from './outside.mjs';
+import { STUCK, Templates } from './outside.mjs';
 import { closed, outOfSight, Thumbnails } from './thumbnails.mjs';
 import { apart, living, Watch } from './watch.mjs';
 
@@ -181,7 +181,7 @@ export async function start(options = {}) {
     return {
       ...now, version, release, ...material.also(now), ...studio.also(), choices: CHOICES, grounds: GROUNDS,
       graphics: shown.map(({ missing, ...one }) => ({ ...one, thumbnail: thumbnails.of(one), ...(one.elsewhere && { elsewhere: templates.of({ ...one, missing }) }) })),
-      cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: 'It stopped answering, for example because its code never comes to an end.' }))],
+      cannot: [...now.cannot, ...stuck.map(({ name }) => ({ name, why: STUCK }))],
     };
   };
   const watch = new Watch({

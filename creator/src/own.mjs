@@ -71,6 +71,7 @@ export class Own {
   leave(id) {
     this.#left.set(id, [this.#given, this.#ask]);
     this.#clear();
+    this.#choosing = [];
   }
 
   enter(id) { [this.#given, this.#ask] = this.#left.get(id) ?? [[], false]; }
@@ -79,7 +80,6 @@ export class Own {
     this.#given = [];
     this.#dropped = null;
     this.#ask = false;
-    this.#choosing = [];
   }
 
   // ── Beside the message ──
@@ -183,9 +183,8 @@ export class Own {
 
   /** For the message that goes out now. */
   async take(project) {
-    const [given, ask, choosing] = [this.#given, this.#ask, this.#choosing];
+    const [given, ask] = [this.#given, this.#ask];
     this.#clear();
-    this.#choosing = choosing;
     const all = await brought(project.folder);
     const kept = (await this.#tables(project)).filter(({ again }) => again).map(({ name }) => name);
     const filled = this.bench.graphics.filter(({ name }) => project.sheets?.[name]).map(({ title }) => title);

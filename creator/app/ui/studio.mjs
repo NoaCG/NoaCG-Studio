@@ -1,6 +1,6 @@
 // "Add to Studio": a small list below its button. It says what will be added and where, and then does it.
 // NoaCG Studio hears of the graphics only after the press.
-import { by, make } from './dom.mjs';
+import { by, draft, make } from './dom.mjs';
 import { drawWayOut } from './elsewhere.mjs';
 
 const UP = 'Move up';
@@ -37,9 +37,7 @@ const row = (...buttons) => make('div', { class: 'row' }, ...buttons);
 /** Goes on in the chat with a message that the person can still change. */
 const write = (text) => {
   by('studio').hidePopover();
-  const message = by('message');
-  message.value = [message.value, text].filter(Boolean).join('\n');
-  message.focus();
+  draft(text);
 };
 const send = (text) => { by('studio').hidePopover(); void act('send', text); };
 

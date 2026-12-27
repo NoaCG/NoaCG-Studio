@@ -104,7 +104,7 @@ test('what NoaCG made opens as before', () => {
   // Others name their files like that as well. Beside NoaCG's own an agent can have taken the mark away.
   const files = { 'a.html': definition, 'css/template.css': '', 'js/template.js': '' };
   assert.equal(found(files).length, 1);
-  assert.deepEqual(templatesIn(Object.keys(files), (name) => files[name], true), []);
+  assert.deepEqual(templatesIn(Object.keys(files), (name) => files[name], { own: true }), []);
   assert.deepEqual(found({ 'a.html': definition, 'a.ograf.json': JSON.stringify({ main: 'graphic.mjs', v_noacg: { format: 'noacg-graphic' } }), 'graphic.mjs': '' }), []);
 });
 

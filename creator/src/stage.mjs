@@ -66,7 +66,7 @@ export class Stage {
       const failed = new Map();
       for (const [name, one] of this.#shown) {
         // A folder that was removed and made again is another one: the preview follows the old one.
-        if (names.includes(name) && one.from === fromOf(elsewhere[name]) && same(one.folder, folderAt(path.join(this.project, name)))) { if (writing) this.#lookLater(name, one); else await this.#look(name, one); this.#name(one, elsewhere[name]); continue; }
+        if (names.includes(name) && fromOf(one.note) === fromOf(elsewhere[name]) && same(one.folder, folderAt(path.join(this.project, name)))) { if (writing) this.#lookLater(name, one); else await this.#look(name, one); this.#name(one, elsewhere[name]); continue; }
         await this.#end(name, one);
         changed = true;
       }
@@ -103,7 +103,7 @@ export class Stage {
     if (note) {
       const known = new Map();
       const about = await aboutTemplate(dir, note);
-      const one = { folder, note, from: fromOf(note), known, seen: marks(dir, known, note), stop: new AbortController() };
+      const one = { folder, note, known, seen: marks(dir, known, note), stop: new AbortController() };
       one.preview = await serveTemplate({ dir, note, embedIn: this.embedIn, onChange: () => void this.#look(name, one) });
       const { origin, page } = one.preview;
       one.about = { ...this.#asTemplate(note, about), origin, address: `${origin}${page}`, missing: one.preview.missing, stamp: 0, panelStamp: 0, changes: 0 };
@@ -162,8 +162,7 @@ export class Stage {
 
   /** A frame loads again only when its files are others than those it shows: on a slow computer the preview
    *  tells of a change after Creator saw it by itself, and that is not a second one. */
-  async #renew(one, dir) {
-    const now = marks(dir, one.known, one.note);
+  async #renew(one, dir, now = marks(dir, one.known, one.note)) {
     if (one.waiting) now.graphic = one.seen.graphic;
     const [graphic, panel] = [now.graphic !== one.seen.graphic, now.panel !== one.seen.panel];
     one.seen = now;
@@ -188,7 +187,7 @@ export class Stage {
     if (this.#shown.get(name) !== one) return;
     const dir = path.join(this.project, name);
     const now = marks(dir, one.known, one.note);
-    if (now.graphic !== one.seen.graphic || now.panel !== one.seen.panel) await this.#renew(one, dir);
+    if (now.graphic !== one.seen.graphic || now.panel !== one.seen.panel) await this.#renew(one, dir, now);
   }
 
   async #end(name, { preview, stop, look }) {
@@ -217,7 +216,7 @@ const same = (a, b) => Boolean(a && b) && a.ino === b.ino && a.dev === b.dev && 
 const READ = 8 * 1024 * 1024;
 
 /** The files of a graphic as they are now: what a person edits, and the control panel. By what is in them,
- *  because the check of a graphic writes all of its files again as they were.
+ *  because the check of a graphic writes all of its files again as they were. No check writes into one from elsewhere.
  *  @param {Map<string, { stat: string, holds: string }>} known what was read before, by file
  *  @param {object} [note] of a template from elsewhere, where every file is somebody's own */
 function marks(dir, known, note) {
@@ -229,7 +228,7 @@ function marks(dir, known, note) {
     if (known.get(name)?.stat !== now) {
       let holds = now;
       // One that cannot be read now, or is written this moment, is read again at the next look.
-      try { if (stat.size <= READ) holds = createHash('sha1').update(fs.readFileSync(at)).digest('hex'); } catch { return `${name} ${now}`; }
+      try { if (!note && stat.size <= READ) holds = createHash('sha1').update(fs.readFileSync(at)).digest('hex'); } catch { return `${name} ${now}`; }
       known.set(name, { stat: now, holds });
     }
     return `${name} ${known.get(name).holds}`;

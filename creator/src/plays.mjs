@@ -113,7 +113,7 @@ function asOgraf({ offer }, { main, width, height }) {
     async next(data) { await ready(data); on = true; good(await element.playAction({ delta: 1 })); },
     async stop() { if (!loaded) return; await loaded; on = false; good(await element.stopAction({})); },
     async action(data, id) { await ready(data); good(await element.customAction({ id, payload: {} })); },
-  }, { read: () => null });
+  });
 }
 export const ografPlayer = `(size) => (${asOgraf})((${around})(), size)`;
 
@@ -207,7 +207,7 @@ export const saidOf = (raw) => {
   return { asked: [...new Set(list(raw?.asked).filter((one) => !['inline', 'eval', 'data', 'blob', 'self'].includes(one)).map(address))], faults: list(raw?.faults) };
 };
 /** A value in code that runs in a page. */
-const written = (value) => JSON.stringify(value ?? null).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
+export const written = (value) => JSON.stringify(value ?? null).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const reads = () => 'globalThis.creatorTemplate?.read()';
 export const says = () => 'globalThis.creatorTemplate?.said()';
 export const presses = (what, values, key) => `globalThis.creatorTemplate?.press(${written(what)}, ${written(values)}, ${written(key)})`;

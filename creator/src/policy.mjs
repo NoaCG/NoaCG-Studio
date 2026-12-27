@@ -90,8 +90,10 @@ export function pathsOf(call) {
 
 /** Whether a NoaCG command is meant for a graphic that was made elsewhere. It would write its own files into it.
  *  A command that names no place works on the whole project. */
-function onForeign(args, project, known) {
-  if (!Object.keys(known.elsewhere).length || ['types', 'docs'].includes(args.command)) return false;
+function onForeign(args, project, look) {
+  if (['types', 'docs'].includes(args.command)) return false;
+  const known = look();
+  if (!Object.keys(known.elsewhere).length) return false;
   const named = [args.path, args.out, ...list(args.paths)].filter((file) => typeof file === 'string' && file);
   const root = realPlace(project);
   return (named.length ? named : ['.']).some((file) => {
@@ -104,10 +106,10 @@ function onForeign(args, project, known) {
 
 /** @param {string|null} [pictures] the only folder outside the project that `noacg picture` may read without a
  *   question, for an agent that keeps the pictures of all its conversations beside each other
- *  @param {{ names: string[], elsewhere: Record<string, object> }} [known] the graphics, and those of them that were made elsewhere
+ *  @param {() => { names: string[], elsewhere: Record<string, object> }} [known] the graphics, and those of them that were made elsewhere
  *  @param {string|null} [shown] a picture that Creator made for the agent, outside the project
  *  @returns {{ allow: boolean, never?: boolean, what: 'noacg'|'picture'|'web'|'edit'|'read'|'command'|'other', why: string }} `never`: the person is not asked about it either */
-export function decide(call, project, pictures = null, known = { names: [], elsewhere: {} }, shown = null) {
+export function decide(call, project, pictures = null, known = () => ({ names: [], elsewhere: {} }), shown = null) {
   const args = noacgCall(call);
   if (args) {
     const what = 'noacg';

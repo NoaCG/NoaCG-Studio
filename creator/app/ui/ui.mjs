@@ -1,6 +1,6 @@
 // Draws what the program tells, and passes on what a person does. It keeps only what belongs to this
 // window: which graphic is on the picture and which part of it is selected.
-import { above, by, fresh, icon, make } from './dom.mjs';
+import { above, by, draft, fresh, icon, make } from './dom.mjs';
 import { drawElsewhere, startElsewhere } from './elsewhere.mjs';
 import { chooseFirst, perhaps, ready } from './first.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
@@ -237,11 +237,7 @@ function done(entry, open, last) {
   if (offer) lines.push(offer);
   else if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   const fields = !offer && !bad.length && buttonsOf(entry);
-  if (fields) lines.push(make('div', { class: 'row' }, make('span', {}, 'Do the buttons work for you too?'), make('button', { onclick: () => {
-    const message = by('message');
-    message.value = [message.value, `Change the buttons${fields.length === 1 ? ` of “${fields[0].title}”` : ''}: `].filter(Boolean).join('\n');
-    message.focus();
-  } }, 'Change them')));
+  if (fields) lines.push(make('div', { class: 'row' }, make('span', {}, 'Do the buttons work for you too?'), make('button', { onclick: () => draft(`Change the buttons${fields.length === 1 ? ` of “${fields[0].title}”` : ''}: `) }, 'Change them')));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
 }
 /** The graphics that a message made, once somebody can try their buttons: asked about once, after that message.
@@ -496,11 +492,7 @@ const repair = (name) => `The graphic “${name}” cannot be shown. Repair it.`
 /** A place in the show whose graphic is not made yet. */
 const planned = ({ title }) => make('div', { class: 'planned', title: 'Not made yet' }, make('i'), make('span', {}, title));
 /** A graphic without a picture is still there. A click gets the words ready that ask for its repair. */
-const broken = ({ name, why }) => make('button', { class: 'broken', title: why, onclick: () => {
-  const message = by('message');
-  message.value = [message.value, repair(name)].filter(Boolean).join('\n');
-  message.focus();
-} }, make('i', {}, icon(WARN), 'Cannot be shown'), make('span', {}, name));
+const broken = ({ name, why }) => make('button', { class: 'broken', title: why, onclick: () => draft(repair(name)) }, make('i', {}, icon(WARN), 'Cannot be shown'), make('span', {}, name));
 
 /** The empty canvas has a place beside the graphics, so that it is seen where they went. */
 const openPlace = () => {
@@ -544,7 +536,7 @@ function drawPicture() {
   const { cannot, show } = view;
   const places = show?.tiles ?? [];
   by('strip').hidden = !graphic && !cannot.length && !places.length;
-  if (fresh('strip', !together && shown, together, blank, view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics, cannot, show, view.state)) {
+  if (fresh('strip', !together && shown, together, blank, view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics.map(({ elsewhere: _, ...one }) => one), cannot, show, view.state)) {
     const pictured = (one) => {
       const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; if (view.state !== 'idle') stays = lastMessage(); select(null); draw(); });
       const mark = begun(one.name) ? 'Not finished' : show?.twice?.includes(one.title) && 'Same name twice';
