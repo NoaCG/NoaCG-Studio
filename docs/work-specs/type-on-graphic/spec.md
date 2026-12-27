@@ -60,9 +60,12 @@ reads it:
 - A press is also kept in the browser until the cue holds it (`components/fields/handOrder.ts`), with what
   the cue said at that moment. A reload or a failed save so loses nothing: it goes to the cue when the cue
   is opened again. Once the cue says anything else, the cue is right. The mark of the version before,
-  which knew the browser alone, goes to the cue the same way, once.
+  which knew the browser alone, goes to the cue the same way, once. Where a production was copied, it
+  goes to the copy opened first.
+- Another tab of the browser follows a press at once, and keeps to it until its own copy of the cue says so.
 - A device hears of the choice with the other changes of a cue, so an edit made in the seconds before can
-  still order the list. Two people who change it for two lists of one cue at once get the first one's.
+  still order the list. Two people who change it for two lists of one cue at once
+  get the first one's; the other is told, and that browser saves its own again when the cue is next opened.
 - The control page of one graphic has entries and no cues, and keeps the choice in the browser.
 - A list filled from a sheet or another system comes in the order the source gives; the checkbox is not
   shown there. A row past what the graphic draws leaves the picture and stays in the boxes below it.
@@ -102,7 +105,8 @@ High risk: what the table hands on is what Update, Take or the panel's Live puts
    before. A button of the graphic that adds a line still tells what was typed since from what air has, also where the
    rule has written new places in the rows: no row is added twice.
 8. **The choice to order by hand** is kept in the browser and followed by its other tabs: on the controller by cue and
-   field, starting from the cue's own choice in the export until somebody makes one there, on the panel by its channel and field, whichever entry is loaded. Two packages with a graphic of one name
+   field, starting from the cue's own choice in the export until somebody makes one there, which a newer export at
+   the same address does not overrule, on the panel by its channel and field, whichever entry is loaded. Two packages with a graphic of one name
    share it at one address, as they share the panel's log. Where the browser stores nothing it lasts as long as the
    page. A list edited while it stands in another order does not begin to order itself when a value brings it in
    line, nor when Clear all or Undo of another table draws it anew.

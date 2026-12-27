@@ -6,7 +6,7 @@
 // covers: src/components/fields/{handOrder,useListRows}.ts, src/model/handOrdered.ts
 // covers: src/control/cueDraft.ts
 // covers: src/control/{bridgeWatch,serverVerbs,graphicVerbs}.ts
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { settleDurableWrites } from './_durable';
 import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
@@ -27,16 +27,20 @@ async function teamBackend(page: Page, server = false) {
   const user = { id: owner, aud: 'authenticated', role: 'authenticated', email: 'history@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
+  /** Gives another tab of the browser the same server. */
+  const join = async (page: Page) => {
   await standInBackendConfig(page, 'https://cloudmock.invalid');
   await page.addInitScript(({ owner, user, token, expires }) => {
     if (window.top !== window) return;
     localStorage.setItem('spx-gfx-account', owner);
     localStorage.setItem('sb-cloudmock-auth-token', JSON.stringify({ access_token: token, refresh_token: 'test-refresh', expires_in: 3600, expires_at: expires, token_type: 'bearer', user }));
   }, { owner, user, token, expires });
+  await page.route('https://cloudmock.invalid/**', answer);
+  };
   let revision = 0;
   const state = { doc: null as Show | null, token: '2026-10-06T00:00:00.000Z', fail: false, calls: 0, hold: null as Promise<void> | null };
   const advance = () => { state.token = new Date(Date.parse('2026-10-06T00:00:00Z') + ++revision).toISOString(); };
-  await page.route('https://cloudmock.invalid/**', async route => {
+  const answer = async (route: Route) => {
     const request = route.request(), url = new URL(request.url());
     const respond = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/auth/v1/user') return respond(user);
@@ -59,12 +63,13 @@ async function teamBackend(page: Page, server = false) {
     }
     if (url.pathname === '/rest/v1/documents' && request.method() === 'POST') return respond({ body: request.postDataJSON().body });
     return respond([]);
-  });
+  };
+  await join(page);
   const ids = await seed(page, server);
   state.doc = await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!, ids.show);
   await page.evaluate(async owner => { const m = await __noacgImport('/src/backend/teamProductions.ts'); m.startTeamSync(owner); await m.refreshTeams(); }, owner);
   await expect.poll(() => page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)?.teamId, ids.show)).toBe(team);
-  return { ids, state, advance };
+  return { ids, state, advance, join };
 }
 
 async function seed(page: Page, server = false) {
@@ -1452,7 +1457,7 @@ test('the choice to order by hand is undone after the move it belongs to, and ou
   await tick.click();
   await expect.poll(stored).toEqual(['ABC', null]);
 
-  // A third press on a heading puts back the list and the choice, also while the first save is on its way.
+  // A third press on a heading puts back the list and the choice.
   const team = page.getByTestId('cue-field-f0').getByRole('button', { name: 'Team', exact: true });
   for (let press = 0; press < 3; press++) await team.click();
   await expect(tick).toBeChecked();
@@ -1497,4 +1502,52 @@ test('a choice this browser kept before cues held it goes to the cue once (#4568
   await expect.poll(() => page.evaluate(async ([id, k]) => [
     (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.cues![0].handOrdered, localStorage.getItem(k),
   ], [ids.show, kept] as const)).toEqual([['f0'], null]);
+});
+
+test('another tab of the browser keeps to a choice that landed until its own cue says so (#4568)', async ({ page, context }) => {
+  const { ids, state, advance, join } = await teamBackend(page);
+  await ranking(page, ids, state, advance);
+  const cue = () => state.doc!.cues!.find(c => c.id === ids.cues[0])!;
+  const other = await context.newPage();
+  await join(other);
+  await other.goto(`/app#/operate/${ids.show}`);
+  // Asked for by nothing but the test, the other tab reads the server's newer record only at the end.
+  const box = other.getByTestId('operate-text'), theirs = box.getByTestId('operate-field-f0-order');
+  await expect(theirs).toBeChecked();
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('noacg-fixed-order:')));
+  let blocked = true;
+  await other.route('**/rest/v1/team_productions**', route => (blocked ? route.abort() : route.fallback()));
+
+  // Three presses while the first save is out end where they began.
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const tick = page.getByTestId('cue-field-f0-order');
+  const team = page.getByTestId('cue-field-f0').getByRole('button', { name: 'Team', exact: true });
+  for (let press = 0; press < 3; press++) await team.click();
+  await expect(tick).toBeChecked();
+  release(); state.hold = null;
+  await expect.poll(kept, { timeout: 15_000 }).toEqual([]);
+  await expect(tick).toBeChecked();
+  expect('handOrdered' in cue()).toBe(false);
+
+  await tick.click();
+  await expect.poll(() => cue().handOrdered).toEqual(['f0']);
+  await expect.poll(kept).toEqual([]);
+  await expect(theirs).not.toBeChecked();
+  await other.waitForTimeout(500);
+  await expect(theirs).not.toBeChecked();
+  const at = (cell: string) => box.getByLabel(cell, { exact: true });
+  await at('Points, row 3').fill('12');
+  await at('Points, row 1').click();
+  await expect(at('Team, row 1')).toHaveValue('Ann');
+
+  // Ticked again before the other tab has read the first choice, with the save failing: the press is kept.
+  state.fail = true;
+  await tick.click();
+  await expect(tick).toBeChecked();
+  await other.waitForTimeout(500);
+  await expect(tick).toBeChecked();
+  state.fail = false; blocked = false;
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await other.unrouteAll({ behavior: 'ignoreErrors' });
 });

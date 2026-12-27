@@ -72,7 +72,7 @@ function takenList(c, was, now) { return listEdits(c.list.columns.length).taken(
 function restoredList(c, was, now) { return listEdits(c.list.columns.length).restored(was, String(now == null ? '' : now)); }
 // The lists whose order someone fixed by hand, kept in this browser and followed by its other tabs. Where
 // the browser stores nothing, for as long as this page. start: what the export said, until someone here
-// chose: then a tick is kept too, as '0'.
+// chose. A tick is kept too, as '0', so that a newer export does not overrule it.
 var FIXED_ORDER = 'noacg-fixed-order:';
 var unstoredOrder = {};
 function isFixedOrder(key, start) {
@@ -84,11 +84,10 @@ function redrawLists() {
   var all = document.querySelectorAll('.flist');
   for (var i = 0; i < all.length; i++) if (all[i].redraw) all[i].redraw();
 }
-function setFixedOrder(key, fixed, start) {
+function setFixedOrder(key, fixed) {
   delete unstoredOrder[key];
   try {
-    if (fixed || start) localStorage.setItem(FIXED_ORDER + key, fixed ? '1' : '0');
-    else localStorage.removeItem(FIXED_ORDER + key);
+    localStorage.setItem(FIXED_ORDER + key, fixed ? '1' : '0');
   } catch (e) { unstoredOrder[key] = fixed ? '1' : '0'; }
   redrawLists();
 }
@@ -186,7 +185,7 @@ function listTable(of) {
     var orders = !byHand && auto();
     held = null;
     next = trimmed(orders ? ordering.ordered(next, columns, order) : next);
-    if (order && byHand) setFixedOrder(key, true, start);
+    if (order && byHand) setFixedOrder(key, true);
     else if (order && !orders) outOfOrder[key] = next;
     hand(next, false);
     draw();
@@ -196,7 +195,7 @@ function listTable(of) {
     held = null;
     delete outOfOrder[key];
     if (on) hand(trimmed(ordering.ordered(next, columns, order)), false);
-    setFixedOrder(key, !on, start);
+    setFixedOrder(key, !on);
     draw();
     drop();
   }
@@ -227,7 +226,7 @@ function listTable(of) {
       // As it was: an order that was not fixed before the first press is not fixed by the last.
       sorted = null;
       change(again.before, true);
-      if (order) setFixedOrder(key, again.fixed, start);
+      if (order) setFixedOrder(key, again.fixed);
     } else {
       var before = again ? again.before : now, top = again ? 'low' : 'high';
       var after = ordering.sortedBy(before, columns, col, top, order);

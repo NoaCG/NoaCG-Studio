@@ -314,12 +314,13 @@ test('the cue editor: a ranking orders itself, holds still while a row is typed,
   // Another tab switches the ordering off in the middle of a row: the rows still go where they were sent.
   const fixed = await page.evaluate(async () => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
-    return `noacg-fixed-order:${loadShows().find((show) => show.name === 'League Night')!.cues![0].id}:f0`;
+    const show = loadShows().find((s) => s.name === 'League Night')!;
+    return `noacg-fixed-order:${show.id}:${show.cues![0].id}:f0`;
   });
   await box('Team, row 2').fill('Eve');
   await box('Won, row 2').fill('9');
   const fixElsewhere = (on: boolean) => page.evaluate(([key, set]) => {
-    if (set) localStorage.setItem(key as string, '1');
+    if (set) localStorage.setItem(key as string, JSON.stringify({ byHand: true, over: false, at: Date.now() }));
     else localStorage.removeItem(key as string);
     window.dispatchEvent(new StorageEvent('storage'));
   }, [fixed, on]);
@@ -779,6 +780,19 @@ test('the exported controller: a ranking orders itself, airs on Update, and a bo
   await hand.reload({ waitUntil: 'load' });
   await expect(tick).not.toBeChecked();
   await hand.close();
+  // Off and on again in one export, and a newer one ordered by hand comes to the same address: the tick stays.
+  const again = await context.newPage();
+  await routeOrigin(again, 'http://again-host.local', relayServe(new Map(Object.entries(files.plain))).serve);
+  await again.goto('http://again-host.local/controller.html', { waitUntil: 'load' });
+  const ticked = again.locator('.flist').getByTestId('list-order');
+  await ticked.click();
+  await expect(ticked).not.toBeChecked();
+  await ticked.click();
+  await again.unrouteAll({ behavior: 'ignoreErrors' });
+  await routeOrigin(again, 'http://again-host.local', relayServe(new Map(Object.entries(files.byHand))).serve);
+  await again.reload({ waitUntil: 'load' });
+  await expect(ticked).toBeChecked();
+  await again.close();
 
   const { serve, rows } = relayServe(new Map(Object.entries(files.plain)));
   const ctl = await context.newPage();
