@@ -312,6 +312,15 @@ In the production's Playout panel the OBS row reads that source every three seco
 - The row says **On air** only when the source is shown, shows this production's output, and its
   scene is on program. Otherwise it says **Off**, **Another page**, **Scene not on program** or
   **Not answering**.
+- It also needs the output page to have reported in from OBS: until then it says **Loading…**, and
+  after 45 seconds **Not loaded**. While the production page is off the live channel this cannot be
+  known, and the row goes by OBS's word alone. Nothing is taken off or sent again because of it.
+
+**On a Mac, OBS's first browser source stays empty when it is made over remote control** (issue
+#4618; OBS 33.0.3 on macOS 15 and an M2 Mac mini). OBS starts its built-in browser on the thread that
+makes the first browser source, and macOS needs that to be the main one. Restart OBS and the same
+source shows; an OBS that already had a browser source when it started is not affected. Windows is not
+(OBS 32.2.2 and 33.0.3). `cli/scripts/obs-scene-proof/first-source.mjs` repeats it on a real OBS.
 
 Neither press changes the program or preview scene, a transition or anything else in OBS.
 

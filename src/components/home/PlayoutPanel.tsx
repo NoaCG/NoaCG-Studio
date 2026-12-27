@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { MAX_EXPECTED_OUTPUTS, TONE_DOT, type OutputLine, type ReadyTone } from '../../control/readiness';
 import type { StatusCheck } from '../../control/playoutStatus';
 import { bridgePaired, obsOutputIo, obsSourceName, type PlayoutSettings } from '../../control/playoutLink';
-import { createObsOutput, obsOutputView, type ObsOutput, type ObsOutputState } from '../../control/obsOutput';
+import { createObsOutput, obsOutputsSeen, obsOutputView, type ObsOutput, type ObsOutputState, type OutputsHeard } from '../../control/obsOutput';
 import { storePart } from '../../control/storePart';
 import { useStorePart } from './useStorePart';
 import { observeVmixOutput, readVmixOutput, sameVmixOutputSetup, type VmixManualOutputCommand, type VmixOutputReading, type VmixReplace } from '../../control/vmixSetup';
@@ -560,13 +560,18 @@ const IDLE_OBS = storePart<ObsOutputState>({ busy: false });
  * on air and Take off. Shown once OBS is set up (`settings.obs`). What it reads and sends, and when,
  * is control/obsOutput.ts; this draws it.
  */
-export function ObsRows({ settings, url, outputSlug }: { settings: PlayoutSettings; url: string | null; outputSlug: string | null }) {
+export function ObsRows({ settings, url, outputSlug, outputs }: {
+  settings: PlayoutSettings; url: string | null; outputSlug: string | null;
+  /** What the page hears from the production's outputs: whether OBS has loaded this one. */
+  outputs: OutputsHeard;
+}) {
+  const seen = useEffectEvent(() => obsOutputsSeen(outputs, Date.now()));
   const scene = settings.obs?.scene;
   const source = scene && outputSlug ? obsSourceName(settings, outputSlug) : null;
   const paired = bridgePaired(settings);
   const key = JSON.stringify([settings.agentUrl, settings.agentToken, scene, source, url]);
   const [output, setOutput] = useState<{ key: string; row: ObsOutput } | null>(null);
-  const start = useEffectEvent(() => (paired && scene && source ? createObsOutput({ scene, source, url }, obsOutputIo(settings)) : null));
+  const start = useEffectEvent(() => (paired && scene && source ? createObsOutput({ scene, source, url }, { ...obsOutputIo(settings), outputs: seen }) : null));
   useEffect(() => {
     const made = start();
     setOutput(made && { key, row: made });
@@ -588,6 +593,7 @@ export function ObsRows({ settings, url, outputSlug }: { settings: PlayoutSettin
         <button type="button" onClick={() => void live?.press('take')} disabled={held.busy || !url || !live} data-testid="obs-put-on-air">Put on air</button>
       )}
       {view.problem && <span className="pd-pp-advice pd-pp-advice--row" data-testid="obs-output-problem">{view.problem}</span>}
+      {view.advice && <span className="pd-pp-advice pd-pp-advice--row" data-testid="obs-output-advice">{view.advice}</span>}
     </div>
   );
 }
