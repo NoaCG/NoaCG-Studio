@@ -4019,9 +4019,9 @@ export function setShowMessageTarget(showId: string, graphicId: string | null): 
  * a UI it would be a comment, and the first build to open a newer production would quietly erase
  * a profile it did not understand. Returns the shows unchanged in that case.
  */
-export function setShowProfile(showId: string, profile: ShowProfile): { shows: Show[]; refused: boolean } {
+export function setShowProfile(showId: string, profile: ShowProfile): { shows: Show[]; refused: boolean; error: string | null } {
   let refused = false;
-  const shows = patchShow(showId, (show) => {
+  const written = patchShowChecked(showId, (show) => {
     if (readShowProfile(show.profile).status === 'read-only') {
       refused = true;
       return false;
@@ -4031,7 +4031,7 @@ export function setShowProfile(showId: string, profile: ShowProfile): { shows: S
   });
   // The refusal is REPORTED rather than swallowed, on the `createShowNamedChecked` precedent: a
   // surface that showed "Saved" over a write that never happened is the worse half of this bug.
-  return { shows, refused };
+  return { ...written, refused };
 }
 
 /**
@@ -4049,9 +4049,9 @@ export function setShowProfile(showId: string, profile: ShowProfile): { shows: S
  * has to hold at both doors or it holds at neither. Removing such a profile is done on a build
  * that can read it.
  */
-export function deleteShowProfile(showId: string): { shows: Show[]; refused: boolean } {
+export function deleteShowProfile(showId: string): { shows: Show[]; refused: boolean; error: string | null } {
   let refused = false;
-  const shows = patchShow(showId, (show) => {
+  const written = patchShowChecked(showId, (show) => {
     if (!show.profile) return false;
     if (readShowProfile(show.profile).status === 'read-only') {
       refused = true;
@@ -4060,7 +4060,7 @@ export function deleteShowProfile(showId: string): { shows: Show[]; refused: boo
     delete show.profile;
     return true;
   });
-  return { shows, refused };
+  return { ...written, refused };
 }
 
 /** Set (or clear, with undefined) the production's unified look. */
