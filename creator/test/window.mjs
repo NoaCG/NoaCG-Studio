@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import electron from 'electron';
+import JSZip from 'jszip';
 import { _electron } from 'playwright-core';
 import { noacg } from '../src/check.mjs';
 import { LIVE, THERE } from './studio-answers.mjs';
@@ -150,12 +151,14 @@ async function tune(strap) {
   // Another way in is played at once.
   const list = window.locator('#rows select').first();
   const now = await list.inputValue();
-  const other = await list.locator('option').evaluateAll((all, one) => all.map(({ value }) => value).find((value) => value && value !== one), now);
+  let other;
+  // The rows can be drawn again just now.
+  await until(async () => { other = await list.locator('option').evaluateAll((all, one) => all.map(({ value }) => value).find((value) => value && value !== one), now); return Boolean(other); }, true);
   await list.selectOption(other);
   await until(async () => (await view()).undo?.startsWith('In animation: '), true);
   assert.notEqual(read('js', 'template.js'), script);
   await window.waitForTimeout(2500);
-  assert.equal(await graphicFrame().locator('#f0').evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
+  await until(() => graphicFrame().locator('#f0').evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
   await see('3a2 tuned');
   await back();
   assert.equal(read('js', 'template.js'), script);
@@ -199,6 +202,8 @@ async function upright() {
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
+/** Gives the page a view of this test's own, as one that the program sent. */
+const draw = (own) => app.evaluate(({ BrowserWindow }, one) => BrowserWindow.getAllWindows().find(({ webContents }) => webContents.getURL().startsWith('noacg-creator:')).webContents.send('view', one), own);
 const graphicFrame = () => window.frameLocator('#picture iframe');
 const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
 const until = async (what, wanted, seconds = 25) => {
@@ -254,7 +259,8 @@ async function studio() {
   await window.keyboard.press('Escape');
   await window.click('#strip button:has-text("Both together")');
   await until(() => window.locator('#panels iframe').count(), 2);
-  await window.click('#tostudio');
+  // What somebody types right after the press is not lost: the name comes when it can be changed.
+  assert.equal(await window.evaluate(() => { document.getElementById('tostudio').click(); return document.getElementById('studioname').hidden; }), true);
 
   // A production that has the graphic asks first, and only the answer brings the button to add.
   await window.fill('#production', THERE);
@@ -296,6 +302,13 @@ async function studio() {
   await window.waitForSelector('#saved:has-text("Saved as strap for air.zip")');
   assert.ok(fs.statSync(out).size > 1000);
   await see('5e saved');
+  // All of them for SPX, with a project that SPX opens.
+  const spx = path.join(root, 'evening for SPX.zip');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, spx);
+  await window.click('#spx');
+  await window.waitForSelector('#saved:has-text("Saved as evening for SPX.zip")', { timeout: 60_000 });
+  const sent = Object.keys((await JSZip.loadAsync(fs.readFileSync(spx))).files);
+  assert.equal(sent.filter((name) => /\/DATAROOT\/[^/]+\/(profile|data\/rundown)\.json$/.test(name)).length, 2);
   // The picture shows the graphic as it stands now, also what was only typed below it, and nothing around it.
   await window.keyboard.press('Escape');
   const panel = window.frameLocator('#panels iframe[title="Strap"]');
@@ -390,6 +403,24 @@ async function own() {
   await window.uncheck('#sounds');
   await until(async () => (await view()).sounds, false);
   await window.check('#sounds');
+  // Two quick presses, and a view from between them that comes late: the box stays as it was pressed last.
+  await until(async () => (await view()).sounds, true);
+  await window.waitForTimeout(300);
+  const between = { ...await view(), sounds: false };
+  // Pressed and sent from the program itself, right after each other: it has to come before the program's own newer view.
+  await app.evaluate(async ({ BrowserWindow }, late) => {
+    const { webContents } = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().startsWith('noacg-creator:'));
+    await webContents.executeJavaScript(`{
+      const box = document.getElementById('sounds');
+      window.wentOff = 0;
+      box.click();
+      box.click();
+      window.looking = setInterval(() => { if (!box.checked) window.wentOff += 1; }, 2);
+    } null`);
+    webContents.send('view', late);
+  }, between);
+  await window.waitForTimeout(500);
+  assert.equal(await window.evaluate(() => { clearInterval(window.looking); return window.wentOff; }), 0);
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
   await see('9b privacy');
@@ -402,6 +433,17 @@ async function own() {
   await window.keyboard.press('Escape');
   await until(async () => (await view()).project?.name, 'Evening news');
   await until(() => window.inputValue('#message'), 'Not sent yet');
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  // On a slow computer the graphics come after the project, and the one that was open is still the one.
+  const whole = await view();
+  await window.click('#home');
+  await until(async () => (await view()).project ?? null, null);
+  await draw({ ...whole, opening: true, graphics: [] });
+  await draw(whole);
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  await draw(await view());
+  await window.click('#goback');
+  await until(async () => (await view()).project?.name, 'Evening news');
   await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
   await window.fill('#message', '');
   await window.click('#tostudio');

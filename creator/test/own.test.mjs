@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import JSZip from 'jszip';
-import { readTable, toCsv, xlsxFile } from '../src/tables.mjs';
+import { readTable, readTables, toCsv, xlsxFile } from '../src/tables.mjs';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentSession } from '../src/session.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
+import { workbook } from './workbook.mjs';
 
 const PAGE = `<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","ftype":"textfield","title":"Name","value":"Maya"},{"field":"f1","ftype":"textfield","title":"Role","value":"Host"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Host</i></body></html>`;
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' };
@@ -239,6 +240,204 @@ test('two tables with the same name but another kind stay apart, and the same fi
   assert.match(fs.readFileSync(path.join(project, 'material', 'pasted.csv'), 'utf8'), /Bo/);
 });
 
+const PEOPLE = CSV.trim().split('\n').map((row) => row.split(','));
+const GUESTS = [['Id', 'Name', 'Role'], ['a', 'Olga', 'Guest'], ['b', 'Mo', 'Host']];
+const kept = (name) => fs.readFileSync(path.join(project, 'material', name), 'utf8');
+const tables = async () => (await bench.view()).tables.map(({ name, label }) => [name, label]).sort();
+
+test('an Excel file with several sheets is several tables, and one refresh reads them all in one step', async () => {
+  const [one, two] = await graphics();
+  const at = file('show.xlsx', await workbook({ People: PEOPLE, Guests: GUESTS, Empty: [], Heads: [['A']], Lists: { hidden: true, rows: GUESTS } }));
+  await bench.own.add([at]);
+  assert.deepEqual(await tables(), [['show Guests.csv', 'show.xlsx, Guests'], ['show People.csv', 'show.xlsx, People']]);
+  assert.deepEqual((await bench.view()).given.map(({ label }) => label), ['show.xlsx, People', 'show.xlsx, Guests']);
+  assert.match((await bench.view()).notice, /^show\.xlsx, Heads has no rows[^,]*$/);
+  await bench.undo();
+  assert.deepEqual(await tables(), []);
+  await bench.redo();
+  assert.equal((await tables()).length, 2);
+
+  await bench.own.follow(one, 'show People.csv');
+  await bench.own.follow(two, 'show Guests.csv');
+  await bench.own.row(one, 2);
+  // Rows change places in one sheet and a value changes in the other.
+  fs.writeFileSync(at, await workbook({ Guests: [GUESTS[0], ['b', 'Mo', 'Host'], ['a', 'Olga', 'Expert']], People: [PEOPLE[0], ['2', 'Lee', 'Captain'], PEOPLE[1]] }));
+  await bench.own.refresh('show Guests.csv');
+  assert.deepEqual([await values(one), await values(two)], [{ f0: 'Lee', f1: 'Captain' }, { f0: 'Olga', f1: 'Expert' }]);
+  await bench.settled();
+  await bench.undo();
+  assert.deepEqual([await values(one), await values(two)], [{ f0: 'Lee', f1: 'Forward' }, { f0: 'Olga', f1: 'Guest' }]);
+  assert.match(kept('show People.csv'), /Forward/);
+  await bench.redo();
+  await bench.settled();
+
+  await bench.own.refresh('show People.csv');
+  assert.equal((await bench.view()).notice, 'Nothing new in show.xlsx.');
+});
+
+test('a sheet that is gone keeps what it gave, and the other sheets still follow', async () => {
+  const [one, two] = await graphics();
+  const at = file('show.xlsx', await workbook({ People: PEOPLE, Guests: GUESTS }));
+  await bench.own.add([at]);
+  await bench.own.follow(one, 'show People.csv');
+  await bench.own.follow(two, 'show Guests.csv');
+  const { title } = bench.graphics.find(({ name }) => name === two);
+  const renamed = { People: [PEOPLE[0], ['1', 'Aada', 'Coach']], Visitors: [GUESTS[0], ['a', 'Olga', 'Expert']] };
+  fs.writeFileSync(at, await workbook(renamed));
+  await bench.own.refresh('show Guests.csv');
+  assert.deepEqual([await values(one), await values(two)], [{ f0: 'Aada', f1: 'Coach' }, { f0: 'Olga', f1: 'Guest' }]);
+  await bench.settled();
+  assert.ok((await bench.view()).notice.includes(`no sheet "Guests" any more. Give the sheet that name again, or add the file again. What it had stays in ${title}.`));
+
+  // Added again, the sheet with the new name is a new table, and the one that is there stays connected.
+  await bench.own.add([at]);
+  assert.deepEqual(await tables(), [['show Guests.csv', 'show.xlsx, Guests'], ['show People.csv', 'show.xlsx, People'], ['show Visitors.csv', 'show.xlsx, Visitors']]);
+  fs.writeFileSync(at, await workbook({ Other: PEOPLE }));
+  const before = kept('show People.csv');
+  await assert.rejects(bench.own.refresh('show People.csv'), /no sheet "People" any more/);
+  fs.rmSync(at);
+  await assert.rejects(bench.own.refresh('show People.csv'), /not where it was/);
+  assert.equal(kept('show People.csv'), before);
+  assert.deepEqual(await values(one), { f0: 'Aada', f1: 'Coach' });
+});
+
+test('a table from the first sheet stays as it is when the file gets more sheets', async () => {
+  const [one] = await graphics();
+  const at = file('show.xlsx', await workbook({ People: PEOPLE }));
+  await bench.own.add([at]);
+  assert.deepEqual(await tables(), [['show.csv', 'show.xlsx']]);
+  await bench.own.follow(one, 'show.csv');
+  fs.writeFileSync(at, await workbook({ People: [PEOPLE[0], ['1', 'Aada', 'Coach']], Guests: GUESTS }));
+  await bench.own.refresh('show.csv');
+  assert.deepEqual(await tables(), [['show.csv', 'show.xlsx']]);
+  assert.deepEqual(await values(one), { f0: 'Aada', f1: 'Coach' });
+  await bench.own.add([at]);
+  assert.deepEqual(await tables(), [['show Guests.csv', 'show.xlsx, Guests'], ['show.csv', 'show.xlsx']]);
+
+  // Moved, and with its sheets in another order: both are still known.
+  fs.rmSync(at);
+  await bench.own.add([file('moved/show.xlsx', await workbook({ Guests: [GUESTS[0], ['a', 'Olga', 'Expert']], People: PEOPLE }))]);
+  assert.equal((await tables()).length, 2);
+  assert.match(kept('show Guests.csv'), /Expert/);
+  assert.match(kept('show.csv'), /Goalkeeper/);
+});
+
+test('the only sheet of a file may get another name, and a new one in front takes nothing over', async () => {
+  const [one] = await graphics();
+  const at = file('show.xlsx', await workbook({ People: PEOPLE }));
+  await bench.own.add([at]);
+  await bench.own.follow(one, 'show.csv');
+  fs.writeFileSync(at, await workbook({ Team: [PEOPLE[0], ['1', 'Aada', 'Coach']] }));
+  await bench.own.refresh('show.csv');
+  assert.deepEqual(await values(one), { f0: 'Aada', f1: 'Coach' });
+  fs.writeFileSync(at, await workbook({ Guests: [PEOPLE[0], ['1', 'Olga', 'Guest']], Team: PEOPLE }));
+  await bench.own.add([at]);
+  await bench.own.refresh('show.csv');
+  assert.deepEqual(await tables(), [['show Guests.csv', 'show.xlsx, Guests'], ['show.csv', 'show.xlsx']]);
+  assert.deepEqual(await values(one), { f0: 'Aino', f1: 'Coach' });
+  await bench.settled();
+  await bench.undo();
+  await bench.own.refresh('show.csv');
+  assert.match(kept('show.csv'), /Aino/);
+});
+
+test('a sheet that was hidden is a table of its own when a person sees it instead of the other', async () => {
+  const at = file('show.xlsx', await workbook({ People: PEOPLE, Guests: { hidden: true, rows: GUESTS } }));
+  await bench.own.add([at]);
+  fs.writeFileSync(at, await workbook({ People: { hidden: true, rows: PEOPLE }, Guests: GUESTS }));
+  await bench.own.add([at]);
+  assert.deepEqual(await tables(), [['show Guests.csv', 'show.xlsx, Guests'], ['show People.csv', 'show.xlsx, People']]);
+  assert.match(kept('show People.csv'), /Aino/);
+});
+
+test('a sheet that is no longer the only one is known by the name it has now', async () => {
+  const at = file('show.xlsx', await workbook({ People: PEOPLE }));
+  const save = async (sheets) => { fs.writeFileSync(at, await workbook(sheets)); await bench.own.refresh('show.csv'); };
+  const guests = [PEOPLE[0], ['1', 'Olga', 'Guest']];
+  await bench.own.add([at]);
+  await save({ Team: PEOPLE });
+  await save({ Guests: guests, Team: [PEOPLE[0], ['1', 'Aada', 'Coach']] });
+  assert.match(kept('show.csv'), /Aada/);
+  await assert.rejects(save({ Guests: guests }), /no sheet "Team" any more/);
+  assert.match(kept('show.csv'), /Aada/);
+});
+
+test('a pasted file that gets more sheets stays one table for each', async () => {
+  for (const [name, more] of [['Aino', {}], ['Aada', { Guests: GUESTS }], ['Anna', { Guests: GUESTS }]]) {
+    const pasted = file('pasted.xlsx', await workbook({ People: [PEOPLE[0], ['1', name, 'Coach']], ...more }));
+    await bench.own.add([pasted], [pasted]);
+  }
+  assert.deepEqual(await tables(), [['pasted Guests.csv', 'pasted.xlsx, Guests'], ['pasted.csv', 'pasted.xlsx']]);
+  assert.match(kept('pasted.csv'), /Anna/);
+});
+
+test('a file that is known is not taken for one that was moved', async () => {
+  const [b, a] = [file('b/show.xlsx', await workbook({ People: PEOPLE, Guests: GUESTS })), file('a/show.xlsx', await workbook({ People: PEOPLE }))];
+  await bench.own.add([b]);
+  await bench.own.add([a]);
+  const before = kept('show People.csv');
+  fs.rmSync(b);
+  fs.writeFileSync(a, await workbook({ People: [PEOPLE[0], ['1', 'Aada', 'Coach']], Guests: [GUESTS[0], ['z', 'Zoe', 'Host']] }));
+  await bench.own.add([a]);
+  assert.deepEqual([kept('show People.csv'), (await tables()).length], [before, 4]);
+  assert.match(kept('show.csv'), /Aada/);
+  assert.doesNotMatch(kept('show Guests.csv'), /Zoe/);
+});
+
+test('a table of an earlier version still reads the first sheet', async () => {
+  const at = file('show.xlsx', await workbook({ People: PEOPLE }));
+  await bench.own.add([at]);
+  await bench.remember({ sources: { 'show.csv': { file: at, label: 'show.xlsx' } } });
+  fs.writeFileSync(at, await workbook({ Guests: GUESTS, People: PEOPLE }));
+  await bench.own.refresh('show.csv');
+  assert.match(kept('show.csv'), /Olga/);
+  await bench.own.add([at]);
+  assert.deepEqual(await tables(), [['show People.csv', 'show.xlsx, People'], ['show.csv', 'show.xlsx']]);
+});
+
+test('thirty sheets are thirty tables, and sheets without a place are known by their names', async () => {
+  const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`Region ${i + 1}`, [['Party', 'Votes'], ['North', String(i)]]]));
+  await bench.own.add([file('regions.xlsx', await workbook(many))]);
+  assert.equal((await tables()).length, 30);
+  assert.match(kept('regions Region 30.csv'), /North,29/);
+  for (const role of ['Guest', 'Expert']) { const pasted = file('pasted.xlsx', await workbook({ People: PEOPLE, Guests: [GUESTS[0], ['a', 'Olga', role]] })); await bench.own.add([pasted], [pasted]); }
+  assert.equal((await tables()).length, 32);
+  assert.match(kept('pasted Guests.csv'), /Expert/);
+});
+
+test('a sheet with the values of a graphic goes to it beside tables, and is read again by its name', async () => {
+  const one = await bracket();
+  const made = (await bench.own.sheetFor(one)).file;
+  const rows = (await readTable({ file: made })).rows;
+  // The sheet that Creator made is still the one when another is put in front.
+  fs.writeFileSync(made, await workbook({ Notes: GUESTS, [(await readTables(made))[0].tab]: rows.map((row) => row.map((cell) => (cell === 'Playoffs' ? 'Kim' : cell))) }));
+  await bench.own.refreshFrom(one);
+  assert.equal((await values(one)).f0, 'Kim');
+  // With the other one now beside it, it is not the only sheet any more: without it, the other one is not read.
+  fs.writeFileSync(made, await workbook({ Notes: rows }));
+  await assert.rejects(bench.own.refreshFrom(one), /has no sheet/);
+  assert.equal((await values(one)).f0, 'Kim');
+  const said = (name) => rows.map((row) => row.map((cell) => (cell === 'Playoffs' ? name : cell)));
+  const at = file('evening.xlsx', await workbook({ Old: { hidden: true, rows: said('Old') }, Empty: [], Values: said('Aino'), People: PEOPLE }));
+  await bench.own.add([at]);
+  assert.equal((await values(one)).f0, 'Aino');
+  assert.deepEqual(await tables(), [['evening People.csv', 'evening.xlsx, People']]);
+  await bench.own.refreshFrom(one);
+  assert.equal((await values(one)).f0, 'Aino');
+  fs.writeFileSync(at, await workbook({ People: PEOPLE, Values: said('Olga') }));
+  await bench.own.refreshFrom(one);
+  assert.equal((await values(one)).f0, 'Olga');
+  // Two for one graphic: the first counts, the other is named, and one Undo takes all of it back.
+  await bench.settled();
+  const before = await values(one);
+  await bench.own.add([file('rounds.xlsx', await workbook({ R1: said('Round 1'), R2: said('Round 2'), Guests: GUESTS }))]);
+  assert.equal((await values(one)).f0, 'Round 1');
+  assert.match((await bench.view()).notice, /rounds\.xlsx, R2 is for the same graphic as rounds\.xlsx, R1/);
+  await bench.settled();
+  await bench.undo();
+  assert.deepEqual([await values(one), (await tables()).length], [before, 1]);
+});
+
 test('a table that does not fit says so and changes nothing', async () => {
   const [one] = await graphics();
   await bench.own.add([file('other.csv', 'A,B\n1,2\n')]);
@@ -377,6 +576,11 @@ test('what a person writes by hand stays until the spreadsheet says something ne
   await bench.settled();
   assert.deepEqual([(await values(one))[name], (await values(one))[score]], ['Serral', '2']);
   assert.match((await bench.view()).notice, /Changed by hand, so it stays: Final, upper: name/);
+  // Also what was written first, when Undo takes back only what came after it.
+  await bench.setText({ graphic: one, selector: `#${name}`, text: 'Serral 1' });
+  await bench.undo();
+  await bench.own.refreshFrom(one);
+  assert.equal((await values(one))[name], 'Serral');
   await save('Maru', '2');
   await bench.own.refreshFrom(one);
   assert.equal((await values(one))[name], 'Maru');

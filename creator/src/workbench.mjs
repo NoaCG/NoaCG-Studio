@@ -60,6 +60,7 @@ export class Workbench {
    *  `messages` and `sounds`: what tells that an agent is done or waits. `noAuto`: by agent, the version
    *  that turned out to have no auto mode on this computer. */
   #choices = { auto: true, pays: {}, messages: true, sounds: true, noAuto: {} };
+  #keeping = Promise.resolve();
 
   /**
    * @param {object} options
@@ -123,6 +124,8 @@ export class Workbench {
       quiet: talk?.quiet ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
+      // The graphics of a project that is being opened come one after the other.
+      opening: Boolean(this.#open && !this.#open.begun),
       graphics: this.#withVersions().filter(({ name }) => !talk?.isBare(name)),
       checks: idle ? await this.#checksOf(open).catch(() => ({})) : {},
       // Half written by an agent is no fault yet.
@@ -230,7 +233,10 @@ export class Workbench {
   async #choose(change) {
     this.#choices = { ...this.#choices, ...change };
     this.onChange();
-    await writeWhole(this.#choicesFile, JSON.stringify(this.#choices));
+    // One after the other: of two choices in the same instant the older one could be the last on the disk.
+    const kept = this.#keeping.then(() => writeWhole(this.#choicesFile, JSON.stringify(this.#choices)));
+    this.#keeping = kept.catch(() => { /* told to the one who chose */ });
+    await kept;
   }
 
   /** Whether agents review their own steps in this project: its own choice, or the one for all. */
@@ -379,7 +385,7 @@ export class Workbench {
       return;
     }
     const { project, history } = await this.projects.open(id);
-    const open = { project, history, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
+    const open = { project, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
     const look = () => this.#follow(open).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
     const changed = () => {
@@ -412,7 +418,7 @@ export class Workbench {
     this.#alive.set(id, open);
     this.#show(open);
     if (history.noticed) this.#say('Files of this project were changed outside Creator. Undo takes that back.');
-    await this.#follow(open);
+    await this.#follow(open).finally(() => { open.begun = true; });
     // Creator was closed before these were checked.
     open.owed = new Set([...project.unchecked ?? [], ...open.talk.interrupted].filter((name) => this.graphics.some((one) => one.name === name)));
     if (open.owed.size) this.#planCheck(open);
@@ -726,10 +732,10 @@ export class Workbench {
   /** One such change, as the rows of the preview tell it. */
   async tune(graphic, change) {
     const label = await nameOf(this.#folder(graphic), this.#shape(graphic), change);
-    return this.#edit(graphic, label, async (folder, { stage }) => {
-      await tune(folder, this.#shape(graphic), change);
+    return this.#edit(graphic, label, (folder, { stage }) => {
+      const work = () => tune(folder, this.#shape(graphic), change);
       // The picture shows it already. Only another animation needs a new start.
-      if (!('phase' in change)) stage.shows(graphic);
+      return 'phase' in change ? work() : stage.shownAlready(graphic, work);
     });
   }
 

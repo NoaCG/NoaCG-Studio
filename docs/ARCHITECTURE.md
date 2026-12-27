@@ -347,8 +347,7 @@ src/                     (* = has its own AGENTS.md; read it, this line is only 
                the DIALOG ANATOMY every dialog shares is binding and lives there
   app/         router.ts - HASH ROUTING for /app (docs/SAVED_CONTENT_MODEL.md §3); deploySkew.ts -
                reloads a page left open across a deploy, never with anything on air (#758)
-  preview/     composeDocument.ts - inlines CSS + GSAP + JS + assets into the iframe srcdoc;
-               hiddenTime.ts - its clock while the page is hidden (#4619)
+  preview/     composeDocument.ts - inlines CSS + GSAP + JS + assets into the iframe srcdoc
   editor/      Monaco VIEW-only helpers (comment visibility as decorations, never edits)
   video/       the video pipeline: compile, validate, fonts (SINGLE source, so preview == render)
   validation/  validateTemplate.ts (export + AI gate) + runtimeBench.ts (the live-iframe bench)
@@ -388,7 +387,8 @@ e2e/ *         the Playwright suite (docs/VERIFICATION.md)
 public/fonts/  the 17 bundled woff2 fonts (served at /fonts, copied into exports). A picked
                GOOGLE family (model/googleFonts.ts) is fetched at design time and embedded in
                template.assets like an upload - never referenced by the emitted code
-src/assets/    bundled gsap.min.js, lottie.min.js, OFL.txt (the ONE licence source) + asset helpers
+src/assets/    bundled gsap.min.js, lottie.min.js, OFL.txt (the ONE licence source) + asset helpers;
+               hiddenTime.ts - a graphic's clock while its page is hidden (#4619)
 src/docs/ *    the PUBLIC docs page's stylesheet and its one progressive module (the page itself
                is docs.html at the root; the AGENTS.md here is the contract for both)
 scripts/       admin.mjs (roles), agent-review.mjs (agent graphics users let us review),

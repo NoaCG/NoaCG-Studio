@@ -14,6 +14,7 @@ import { bakeAppearance } from '../../control/appearanceRuntime';
 import { slug } from '../../model/slug';
 import { timedOutMs } from '../../model/spxDefinition';
 import { hasRealtimeControl } from '../../control/realtimeControl';
+import { HIDDEN_PAGE_ID, HIDDEN_PAGE_JS } from '../../control/hiddenPage';
 import { localReceiverJs } from '../../control/localReceiver';
 import { obsEventReceiverJs } from '../../control/obsEventReceiver';
 import { GRAPHIC_LAUNCHERS, LAUNCHERS } from '../launcherNames.ts';
@@ -395,6 +396,8 @@ export const htmlOverlayTarget: ExportTarget = {
     root.file(
       `${name}.html`,
       await composeSelfContainedHtml(withReceiver, [
+        // First, so whatever calls or wraps the graphic's functions goes through it.
+        { id: HIDDEN_PAGE_ID, js: HIDDEN_PAGE_JS },
         ...bakeAppearance(ctx?.appearance),
         { id: 'noacg-local-receiver', js: localReceiverJs(template.name, { appearance: !!ctx?.appearance }) },
         { id: 'noacg-overlay-autoplay', js: ctx?.settled ? settledAutoplayScript(baked, ctx.settled === 'off') : autoplayScript(baked, outMs) },

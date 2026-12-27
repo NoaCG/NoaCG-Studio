@@ -20,6 +20,27 @@ Name its columns in brackets at the end of its title, `Results (home | score | a
 each: the operator then gets a table with rows to add, remove and paste from a spreadsheet. The value stays
 text, one row a line with `|` between the cells, so read it with every cell trimmed, and a missing or empty
 cell as no text. Clear all keeps the first column where it names the rows (`Quarter-final 1`, `Quarter-final 2`).
+
+**A ranking orders itself** when the graphic says how: a league table, a leaderboard, a race. Put the rule on the
+element of the list field, in single quotes, with the column names of its title:
+
+```html
+<!-- its field: "ftype": "textarea", "title": "Table (Team | Won | Drawn | Lost | For | Against | Points)" -->
+<div id="f2" data-order='{"by":[{"column":"Points","top":"high"},{"sum":{"For":1,"Against":-1},"top":"high"}],"count":{"Points":{"Won":3,"Drawn":1}}}'></div>
+```
+
+- `by`: what decides, in turn. `top` is `"high"`, or `"low"` for times, golf strokes and penalty points. Beside a
+  column's name, `"gaps":true` reads "+0.4" as behind the best time and `"words":{"E":0}` gives a word a value.
+- `count` (optional): a column that follows others as they are typed, here three points for each win. `place`
+  (optional): the column that the places 1, 2, 3 are written in.
+
+The operator's table then has a checkbox "Order by itself". They type a win or the points, the row moves when they
+leave it, and Update sends the list in its order. The value that arrives is in order already: draw the rows as they
+come and write no sorting. Put the sample in that order too: one in another order counts as sorted by hand, and the
+checkbox starts empty. Say the rule to the user in a sentence ("points, then goal difference"), and ask when
+the sport has more than one. `noacg validate` warns `list-order` when a rule cannot be read; without a readable rule
+there is no checkbox. A list that a sheet fills keeps the order of the sheet.
+
 Leave out of the operator's fields what nobody changes in a show: fixed words, "best of", round names.
 
 ## 2. The sheet

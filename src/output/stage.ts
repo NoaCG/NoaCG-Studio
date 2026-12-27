@@ -914,7 +914,7 @@ export function createOutputStage(
     else if (call === 'play' || call === 'stop') wentTo.delete(key);
     // A late Take replays out of sight and lands at once (G2 section 3, S4). So does one
     // sent while the page itself is hidden: a package's clock cannot be moved on from here, so its
-    // animation would wait and play at the return, on air (#4619; our own: preview/hiddenTime.ts).
+    // animation would wait and play at the return, on air (#4619; our own: assets/hiddenTime.ts).
     // So does a late one (`lateRows`).
     layer.send(msg, hiddenPackages.has(key) || lateAt !== null || document.visibilityState === 'hidden');
     // Said at once, not with the answer: a report banked meanwhile counts the row as applied, so a

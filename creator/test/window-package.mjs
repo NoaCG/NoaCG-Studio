@@ -36,10 +36,10 @@ try {
     await part.click();
     // The button says "Getting it" meanwhile. The row stops naming the part once it is there.
     await window.locator('#agents .row:has-text("Claude"):has-text("one more part")').waitFor({ state: 'detached', timeout: 120_000 });
-    // It is the chosen agent then, so the list is in the settings.
+    // Nobody is signed in to it here. While its program is asked, the row says that it is installed.
     const [row] = await list();
     console.log(row.replace(/\s+/g, ' '));
-    assert.match(row, /Not signed in|Installed/);
+    assert.match(row, /^Claude\n(Needs a paid Claude plan|Not signed in|Installed)/);
     if (pictures) await window.screenshot({ path: path.join(pictures, 'part-there.png') });
   }
   if (await window.isVisible('#options')) await window.click('#options button:has-text("Close")');
