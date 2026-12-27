@@ -18,11 +18,11 @@ const baseOf = (name) => name.split('/').at(-1);
 const dirOf = (name) => name.split('/').slice(0, -1).join('/');
 
 /** What computers put beside the files by themselves. Nobody has to hear of it. */
-const LITTER = /(^|\/)(__MACOSX\/|\._[^/]*$|\.DS_Store$|thumbs\.db$|desktop\.ini$)/i;
+const LITTER = /(^|\/)(__MACOSX\/|\._[^/]*$|\.DS_Store$|thumbs\.db$|desktop\.ini$)/iu;
 /** What tells an agent or Git what to do. */
-const TELLS = /(^|\/)(\.[^/]+|_agents?)(\/|$)|(^|\/)(claude|agents|gemini)[^/]*\.md$/i;
+const TELLS = /(^|\/)(\.[^/]+|_agents?)(\/|$)|(^|\/)(claude|agents|gemini)[^/]*\.md$/iu;
 /** Programs of the computer, and packages of a program. No page needs them. */
-const RUNS = /\.(exe|com|bat|cmd|msi|dll|scr|ps1|psm1|vbs|vbe|wsf|wsh|hta|reg|lnk|url|jar|sh|bash|zsh|command|app|desktop|py|pyw|rb|pl|so|dylib)$|(^|\/)node_modules\//i;
+const RUNS = /\.(exe|com|bat|cmd|msi|dll|scr|ps1|psm1|vbs|vbe|wsf|wsh|hta|reg|lnk|url|jar|sh|bash|zsh|command|app|desktop|py|pyw|rb|pl|so|dylib)$|(^|\/)node_modules\//iu;
 
 /** Which files of a ZIP come into a project. The others are named.
  *  @param {Iterable<string>} names
@@ -42,9 +42,10 @@ export function topOf(names) {
 }
 
 const DEFINITION = /\bSPXGCTemplateDefinition\b/;
-/** What NoaCG writes into each of its pages. */
+/** What NoaCG writes into each of its pages. Anybody can write it too, so it never counts alone. */
 const OURS = /name=["']noacg-project-format["']|id=["']spx-template-definition["']/i;
-/** The form that NoaCG writes. An agent can lose the mark, but not that. */
+/** The form that NoaCG writes. An agent can lose the mark, but not that. Somebody who copies both gets a graphic
+ *  that is treated as NoaCG's: this tells what a graphic is, and not whether its maker can be trusted. */
 const inOurForm = (beside) => beside('css/template.css') && beside('js/template.js');
 const text = (match) => match?.replace(/\\(["'\\])/g, '$1').replace(/\s+/g, ' ').trim() || null;
 const shorten = (title) => (title.length > 80 ? `${title.slice(0, 79)}…` : title);
@@ -63,25 +64,25 @@ function local(page, address) {
  * @param {string[]} names
  * @param {(name: string) => string} read
  * @param {{ own?: boolean, has?: (name: string) => boolean }} [more] `own`: whether these files were made here. Then
- *   the form of NoaCG's own is enough. `has`: whether a file is there, when `names` are not all of them
+ *   the form of NoaCG's own is enough. Others need its mark as well. `has`: whether a file is there, when `names` are not all of them
  * @returns {{ format: 'spx'|'ograf', at: string, title: string }[]} `at` is the page or the manifest
  */
 export function templatesIn(names, read, { own = false, has } = {}) {
   const all = has ? { has } : new Set(names);
+  const besideOf = (folder) => (name) => all.has(folder ? `${folder}/${name}` : name);
   const found = [];
   const ours = new Set();
   for (const at of names.filter((name) => /\.ograf\.json$/i.test(name))) {
     let manifest;
     try { manifest = JSON.parse(read(at).replace(/^\uFEFF/, '')); } catch { continue; }
-    if (manifest?.v_noacg?.format === 'noacg-graphic') { ours.add(dirOf(at)); continue; }
+    if (manifest?.v_noacg?.format === 'noacg-graphic' && inOurForm(besideOf(dirOf(at)))) { ours.add(dirOf(at)); continue; }
     const main = typeof manifest?.main === 'string' && local(at, manifest.main);
     if (main && all.has(main)) found.push({ format: 'ograf', at, title: shorten(text(String(manifest.name ?? '')) ?? baseOf(at).replace(/\.ograf\.json$/i, '')) });
   }
   for (const at of names.filter((name) => /\.html?$/i.test(name) && !/(^|\/)controlpanel\.html$/i.test(name))) {
     const folder = dirOf(at);
-    const beside = (name) => all.has(folder ? `${folder}/${name}` : name);
     const page = read(at);
-    if (ours.has(folder) || OURS.test(page) || (own && inOurForm(beside))) continue;
+    if (ours.has(folder) || (inOurForm(besideOf(folder)) && (own || OURS.test(page)))) continue;
     const scripts = () => [...page.matchAll(/<script\b[^<>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)].map(([, address]) => local(at, address)).filter((name) => name && all.has(name));
     const holds = [page, ...(DEFINITION.test(page) ? [] : scripts().map(read))].find((one) => DEFINITION.test(one));
     if (holds === undefined) continue;
@@ -91,8 +92,8 @@ export function templatesIn(names, read, { own = false, has } = {}) {
   return found;
 }
 
-/** The largest file that is read to find out what it is. */
-export const READ = 4e6;
+/** The largest page, script or manifest that is read. Pictures and typefaces can be written into one. */
+export const READ = 64e6;
 
 /** The pages and manifests in a folder, by their names from there: the highest ones first, one step down at a time.
  *  @returns {Generator<string[]>} */
@@ -114,9 +115,10 @@ function* pagesIn(folder) {
     level = next;
   }
 }
-const readsIn = (folder) => (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? '' : readFileSync(at, 'utf8'); } catch { return ''; } };
+/** One that is too large to be read counts as somebody's own, so that no tool writes into it. */
+const readsIn = (folder) => (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? 'SPXGCTemplateDefinition' : readFileSync(at, 'utf8'); } catch { return ''; } };
 
-/** The same for a folder of a project. Not for one with a mark of NoaCG in it.
+/** The same for a folder of a project.
  *  @param {boolean} [own] as for `templatesIn`
  *  @returns {{ format: string, at: string, title: string }|null} the highest of them */
 function templateAt(folder, own) {
@@ -128,12 +130,9 @@ function templateAt(folder, own) {
   return null;
 }
 
-/** Whether a note is still about what lies in this folder. After Undo another graphic can have come there. */
-function isStill(folder, { at }) {
-  // An agent can have given its page another name.
-  const pages = existsSync(path.join(folder, ...at.split('/'))) ? [at] : pagesIn(folder).next().value ?? [];
-  return pages.length > 0 && !pages.map(readsIn(folder)).some((page) => OURS.test(page) || /"noacg-graphic"/.test(page));
-}
+/** Whether there is still a graphic in the folder of a note. What its files say does not count: a template, or an
+ *  agent that follows one, could free itself of all that holds for it. */
+const isStill = (folder, { at }) => existsSync(path.join(folder, ...at.split('/'))) || !pagesIn(folder).next().done;
 
 /**
  * The graphics of a project by their folders, and what is known of those that were made elsewhere. The notes tell
@@ -160,7 +159,7 @@ export function strangeIn(project) {
 }
 
 /** The graphic that a file belongs to. */
-const ownerOf = (file, names) => names.filter((name) => file === name || file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0] ?? '.';
+export const ownerOf = (file, names) => names.filter((name) => file === name || file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0] ?? '.';
 /** Whether a file of the project belongs to a graphic from elsewhere. There every file is somebody's own. */
 export const isForeign = (file, { names, elsewhere }) => Object.keys(elsewhere).length > 0 && Object.hasOwn(elsewhere, ownerOf(file, names));
 

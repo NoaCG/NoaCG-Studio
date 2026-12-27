@@ -46,9 +46,12 @@ async function unpack(bytes) {
   const names = [...all.keys()].filter((name) => !leftOut([name], false).out.length);
   const top = topOf(names);
   const inside = new Map(names.map((name) => [name.slice(top.length), all.get(name)]));
-  const templates = templatesIn([...inside.keys()], (name) => (inside.get(name).length > READ ? '' : inside.get(name).toString('utf8')));
+  const templates = templatesIn([...inside.keys()], (name) => {
+    if (inside.get(name).length > READ) throw new Error(`${JSON.stringify(name.split('/').at(-1))} in this ZIP is too large for a page.`);
+    return inside.get(name).toString('utf8');
+  });
   const { out, told } = leftOut(all.keys(), templates.length > 0);
-  for (const name of out) inside.delete(name.slice(top.length));
+  for (const name of out) if (name.startsWith(top)) inside.delete(name.slice(top.length));
   return { files: inside, top, out, told, templates };
 }
 

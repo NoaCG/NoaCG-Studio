@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { withFrameClient } from '@noacg/cli/dist/preview/frame.js';
 import { FRAME_FEATURES } from '@noacg/cli/dist/preview/page.js';
+import { READ } from './elsewhere.mjs';
 import { ografPlayer, spxServer } from './plays.mjs';
 
 const TYPES = {
@@ -19,15 +20,15 @@ const typeOf = (name) => { const type = TYPES[name.split('.').at(-1).toLowerCase
 const PLAYER = '/.creator/ograf.html';
 /** So many missing files are named. */
 const MOST = 20;
-const PAGE = 8e6;
 
 /** The address of a file in a frame. */
 export const addressOf = (name) => `/${name.split('/').map(encodeURIComponent).join('/')}`;
 
 /** Templates look for the SPX server in the page around them, and the browser keeps that one from them here. In
- *  the answer they find it in their own page. */
+ *  the answer they find it in their own page. "self" is often a name of their own, for something with a parent. */
 export const besideItself = (text) => text
-  .replace(/\b(?:window|self|globalThis)\s*(?:\?\.|\.)\s*(?:top|parent)(?=\s*(?:\?\.|\.|\[\s*['"]|\)|\s*&&))/g, 'window')
+  .replace(/\b(?:self|globalThis)\s*(?:\?\.|\.)\s*(?:top|parent)(?=\s*(?:\?\.|\.)\s*spx(?:Renderer|Data)\b)/g, 'window')
+  .replace(/\bwindow\s*(?:\?\.|\.)\s*(?:top|parent)(?=\s*(?:\?\.|\.|\[\s*['"]|\)|\s*&&))/g, 'window')
   .replace(/(?<![\w$.])(?:top|parent)(?=\s*(?:\?\.|\.)\s*spx(?:Renderer|Data)\b)/g, 'window');
 
 /** Puts a script before all others of a page. Not before its first line, which says how the page is read. */
@@ -83,6 +84,8 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
   const missing = new Set();
   let origin = null;
   const answer = async (request, response) => {
+    // Every answer has it: a frame can show one without a file as well.
+    response.setHeader('content-security-policy', ["default-src 'self' data: blob:", "script-src 'self' 'unsafe-inline' 'unsafe-eval'", "style-src 'self' 'unsafe-inline'", "connect-src 'self'", "form-action 'none'", "base-uri 'none'", `frame-ancestors ${embedIn}`].join('; '));
     // Another page on this computer can ask by another name for the same address.
     if (`http://${request.headers.host}` !== origin || !['GET', 'HEAD'].includes(request.method)) return void response.writeHead(403).end();
     const [address] = request.url.split('?');
@@ -94,13 +97,12 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
       return void response.writeHead(404).end();
     }
     const { size } = file === PLAYER ? { size: 0 } : await fs.stat(file);
-    const written = file === PLAYER || (note.format === 'spx' && /\.(html?|js)$/i.test(file) && size <= PAGE);
+    const written = file === PLAYER || (note.format === 'spx' && /\.(html?|m?js)$/i.test(file) && size <= READ);
     // A video goes to a place in it only when that place can be asked for.
     const part = written ? null : partOf(request.headers.range, size);
     response.writeHead(part ? 206 : 200, {
       ...(!written && { 'accept-ranges': 'bytes', 'content-length': part ? part.end - part.start + 1 : size }), ...(part && { 'content-range': `bytes ${part.start}-${part.end}/${size}` }),
       'content-type': file === PLAYER ? 'text/html; charset=utf-8' : typeOf(file), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'permissions-policy': FRAME_FEATURES.map((one) => `${one}=(self)`).join(', '),
-      'content-security-policy': ["default-src 'self' data: blob:", "script-src 'self' 'unsafe-inline' 'unsafe-eval'", "style-src 'self' 'unsafe-inline'", "connect-src 'self'", "form-action 'none'", "base-uri 'none'", `frame-ancestors ${embedIn}`].join('; '),
     });
     if (request.method === 'HEAD') return void response.end();
     if (file === PLAYER) {

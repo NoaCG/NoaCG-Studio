@@ -103,8 +103,12 @@ function mayAsk({ url, resourceType, frame }, origins) {
   if (!/^(http|ws)s?:/.test(url) || resourceType === 'mainFrame') return true;
   const to = originOf(url);
   let from;
-  // A frame on its way out has no address any more.
-  try { from = (resourceType === 'subFrame' ? frame.parent : frame).url; } catch { /* told apart below */ }
+  try {
+    let one = resourceType === 'subFrame' ? frame.parent : frame;
+    // An empty frame in a graphic has no address of its own, and it asks for that graphic.
+    while (one.parent && !/^https?:/.test(one.url)) one = one.parent;
+    from = one.url;
+  } catch { /* A frame on its way out has no address any more. It is told apart below. */ }
   return from && /^https?:/.test(from) ? to === originOf(from) : origins().includes(to);
 }
 

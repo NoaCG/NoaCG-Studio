@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { graphicsIn } from './check.mjs';
 import { doing, explain } from './explain.mjs';
-import { FORMATS, isForeign } from './elsewhere.mjs';
+import { FORMATS, isForeign, ownerOf } from './elsewhere.mjs';
 import { answersIn, lacksNumber } from './form.mjs';
 import { writeWhole } from './history.mjs';
 import { folderOf, Looks, placeOf, SHOWS } from './looks.mjs';
@@ -733,7 +733,9 @@ export class Conversation {
     const about = this.known();
     const own = files?.filter((name) => counts(name, about));
     if (own?.length === 0) return null;
-    const which = own && own.length <= 20 ? `: ${own.join(', ')}` : '';
+    // The names in a template from elsewhere are words of somebody else.
+    const names = own && [...new Set(own.map((name) => (isForeign(name, about) ? `files in the folder ${JSON.stringify(shorten(ownerOf(name, about.names)))}` : name)))];
+    const which = names && names.length <= 20 ? `: ${names.join(', ')}` : '';
     // Without this an agent took the half of a graphic that was gone for one it had never begun.
     if (last?.end === 'stopped' && this.history.isUndone(last.kept)) return `From Creator, not from the person: the person stopped your last answer in the middle and then took back everything you had made in it${which}. Look at the files before you go on, and begin it again only when the person asks for it.`;
     if (last?.end === 'interrupted') return `From Creator, not from the person: this window was closed in the middle of your last answer. What you had changed by then is kept${which}. Look at the files before you go on.`;

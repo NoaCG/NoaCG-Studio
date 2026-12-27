@@ -127,12 +127,11 @@ export class Projects {
     const { folder, name, elsewhere } = await this.#read(id);
     if (!await exists(folder)) throw new Error(`The folder of "${name}" is not there: ${folder}`);
     const store = path.join(this.data, id, 'history');
-    const history = await History.open(folder, store).catch(async (error) => {
+    const history = await History.open(folder, store, { form: elsewhere ? 2 : 1 }).catch(async (error) => {
       // A first look that failed, as on a full disk, leaves copies that nothing would ever use.
       if (!await fs.stat(path.join(store, 'history.json')).catch(() => null)) await fs.rm(store, { recursive: true, force: true }).catch(() => {});
       throw error;
     });
-    if (elsewhere) history.form = 2;
     return { project: await this.update(id, { opened: new Date().toISOString(), removed: false }), history };
   }
 

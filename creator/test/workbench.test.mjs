@@ -244,6 +244,7 @@ test('a check that took too long is no fault, and runs again only after the next
 
 test('a folder from elsewhere starts with an agent that asks, and its choice is its own', async () => {
   await open();
+  for (const name of ['strap', 'reporter']) { fs.mkdirSync(path.join(project, name, 'js')); fs.writeFileSync(path.join(project, name, 'js', 'template.js'), ''); }
   const other = path.join(root, 'From a friend');
   fs.cpSync(project, other, { recursive: true });
   assert.equal((await bench.view()).auto, true);

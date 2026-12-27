@@ -7,6 +7,7 @@ import { line as oneLine, ografControls, presses, reads, saidOf, says, spxContro
 const PATIENCE = 3000;
 const LOADING = 15_000;
 const SETTLED = 2500; // after this the graphic has come in
+const LONGEST = 45_000; // for all of a try. A page can end its answers at any moment of it
 const LATER = 1500; // a font or a picture can be missed a moment after the press
 /** The names of the buttons, as the keys of the window have them. */
 const BUTTONS = { Play: 'play', Update: 'update', Next: 'next', Stop: 'stop' };
@@ -15,6 +16,7 @@ export const STUCK = 'It stopped answering, for example because its code never c
 const GROUND = 'html { background: #4b5563 !important; }';
 
 const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const bad = (...output) => ({ ok: false, output: output.join('\n'), picture: null });
 const within = (ms, work) => Promise.race([work, later(ms)]);
 /** Runs code in the page of a graphic. @returns {Promise<unknown>} undefined when it did not answer, null when that failed */
 const ask = (page, code) => within(PATIENCE, (async () => await page.executeJavaScript(code) ?? null)().catch(() => null));
@@ -117,33 +119,38 @@ export class Templates {
     return one.done;
   }
 
-  async #try({ address, width, height, elsewhere }, one) {
-    const window = this.window(width, height);
+  async #try(graphic, one) {
+    const window = this.window(graphic.width, graphic.height);
     const { webContents: page } = window;
-    const bad = (...output) => ({ ok: false, output: output.join('\n'), picture: null });
     try {
-      const loaded = await within(LOADING, window.loadURL(address).then(() => true, () => false));
-      if (loaded === undefined) return bad(STUCK);
-      if (!loaded) return bad('Its page cannot be loaded.');
-      const controls = await controlsOf(page, elsewhere);
-      if (!controls) return bad(STUCK);
-      if (controls.wrong) return bad(`${controls.wrong}.`);
-      if (await ask(page, presses('play', valuesFor(elsewhere, controls, {}))) === undefined) return bad(STUCK);
-      await later(SETTLED);
-      const said = await ask(page, says());
-      if (said === undefined) return bad(STUCK);
-      const { faults } = saidOf(said);
-      const plain = await within(PATIENCE, page.capturePage());
-      one.empty = Boolean(plain) && !plain.isEmpty() && !plain.toBitmap().some((byte) => byte > 0);
-      await page.insertCSS(GROUND);
-      await later(150);
-      const picture = await within(PATIENCE, page.capturePage());
-      this.onChange();
-      return { ok: !faults.length, output: faults.map((text) => `Its page reports: “${text}”`).join('\n'), picture: picture && !picture.isEmpty() ? picture.resize({ width: Math.min(1280, width) }).toPNG() : null };
+      return await within(LONGEST, this.#play(window, graphic, one)) ?? bad(STUCK);
     } finally {
       // One that never answers does not end by a kind word either.
       if (!window.isDestroyed()) { if (await within(PATIENCE, page.executeJavaScript('1').catch(() => 1)) === undefined) page.forcefullyCrashRenderer(); window.destroy(); }
     }
+  }
+
+  async #play(window, { address, width, elsewhere }, one) {
+    const { webContents: page } = window;
+    const loaded = await within(LOADING, window.loadURL(address).then(() => true, () => false));
+    if (loaded === undefined) return bad(STUCK);
+    if (!loaded) return bad('Its page cannot be loaded.');
+    const controls = await controlsOf(page, elsewhere);
+    if (!controls) return bad(STUCK);
+    if (controls.wrong) return bad(`${controls.wrong}.`);
+    if (await ask(page, presses('play', valuesFor(elsewhere, controls, {}))) === undefined) return bad(STUCK);
+    await later(SETTLED);
+    const said = await ask(page, says());
+    if (said === undefined) return bad(STUCK);
+    const { faults } = saidOf(said);
+    const plain = await within(PATIENCE, page.capturePage());
+    one.empty = Boolean(plain) && !plain.isEmpty() && !plain.toBitmap().some((byte) => byte > 0);
+    if (await within(PATIENCE, page.insertCSS(GROUND)) === undefined) return bad(STUCK);
+    await later(150);
+    const picture = await within(PATIENCE, page.capturePage());
+    if (!picture) return bad(STUCK);
+    this.onChange();
+    return { ok: !faults.length, output: faults.map((text) => `Its page reports: “${text}”`).join('\n'), picture: !picture.isEmpty() ? picture.resize({ width: Math.min(1280, width) }).toPNG() : null };
   }
 
   /** How it looks now, for an agent that cannot look by itself.

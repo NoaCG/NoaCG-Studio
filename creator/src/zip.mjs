@@ -85,8 +85,8 @@ export async function readZip(given, limits = {}) {
   for (const { name, link } of entries) {
     const wrong = fault(name, most) ?? (link ? `This ZIP holds a link instead of a file: ${quoted(name)}.` : null);
     if (wrong) throw new Error(wrong);
-    // On most computers these are one file.
-    const same = name.replace(/\/$/, '').normalize('NFC').toLowerCase();
+    // On most computers these are one file. Some letters are alike only as capitals.
+    const same = name.replace(/\/$/, '').normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
     if (known.has(same)) throw new Error(`This ZIP holds ${quoted(name)} twice.`);
     known.add(same);
   }

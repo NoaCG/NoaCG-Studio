@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import vm from 'node:vm';
 import { ografPlayer, ografControls, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
+import { STUCK, Templates } from '../app/outside.mjs';
 import { aboutTemplate, addressOf, besideItself, serveTemplate } from '../src/serve.mjs';
 
 /** A page with only what the stand-in needs of a browser. */
@@ -47,14 +48,43 @@ test('a template that asks the page around it for its server finds the stand-in'
   await run(presses('next'));
   await run(presses('stop'));
   assert.deepEqual(calls.map((one) => [...one]), [['play', 'Lee'], ['next'], ['stop']]);
+  assert.equal(besideItself('self.parent.spxRenderer.on(self?.top?.spxData)'), 'window.spxRenderer.on(window?.spxData)');
   // Only what asks for the page around it is read in another way.
-  for (const same of ['el.top.x', 'style.top = 1', 'var top = 3', 'node.parent.x', 'desktop.spxRenderer', 'window.topic.x']) assert.equal(besideItself(same), same);
+  for (const same of ['el.top.x', 'style.top = 1', 'var top = 3', 'node.parent.x', 'desktop.spxRenderer', 'window.topic.x', 'if (self.parent) self.parent.removeChild(self)', 'Math.min(self.top)', 'self.top.x']) assert.equal(besideItself(same), same);
 });
 
 test('the form for older templates is XML', async () => {
   const { run, calls } = page(`${HEARS} var SPXGCTemplateDefinition = { dataformat: 'xml', DataFields: [{ field: "f0", ftype: "textfield", value: "A" }] };`);
   await run(presses('play', { f0: '<Lee> & "co"' }));
   assert.equal(calls[0][1], '<templateData><componentData id="f0"><data id="text" value="&lt;Lee&gt; &amp; &quot;co&quot;"/></componentData></templateData>');
+});
+
+test('a page that stops answering at any moment is given up, and the next one has its turn', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const never = new Promise(() => {});
+  const [SAID, NONE] = [{ fields: [], faults: [], asked: [] }, { isEmpty: () => true, toBitmap: () => Buffer.alloc(0) }];
+  // Each of these is asked of the page, one after the other.
+  const steps = ['loadURL', 'reads', 'press', 'said', 'capture', 'css', 'capture again', null];
+  for (const stuck of steps) {
+    const asked = [];
+    let ended = 0;
+    const answer = (name, value) => { asked.push(name); return stuck === name || (name === 'end' && stuck) ? never : Promise.resolve(value); };
+    const window = () => ({
+      loadURL: () => answer('loadURL'), isDestroyed: () => false, destroy: () => { ended += 1; },
+      webContents: {
+        executeJavaScript: (code) => (code === '1' ? answer('end', 1) : answer(/said/.test(code) ? 'said' : /press/.test(code) ? 'press' : 'reads', SAID)),
+        capturePage: () => answer(asked.includes('css') ? 'capture again' : 'capture', NONE), insertCSS: () => answer('css', 'key'), forcefullyCrashRenderer: () => { ended += 10; },
+      },
+    });
+    const templates = new Templates({ window, frame: () => null, folder: root, onChange() {} });
+    const graphic = (origin) => ({ origin, changes: 0, address: origin, width: 100, height: 100, elsewhere: { format: 'spx' } });
+    let done = 0;
+    const both = ['http://a', 'http://b'].map((origin) => templates.tryOut(graphic(origin)).then((one) => { done += 1; return one; }));
+    for (let i = 0; i < 400 && done < 2; i += 1) { t.mock.timers.tick(500); await new Promise((resolve) => { setImmediate(resolve); }); }
+    assert.equal(done, 2, `${stuck}`);
+    for (const { ok, output } of await Promise.all(both)) assert.deepEqual([ok, output], stuck && stuck !== 'capture' ? [false, STUCK] : [true, ''], `${stuck}`);
+    assert.equal(ended, stuck ? 22 : 2);
+  }
 });
 
 test('nothing that a page says of itself is believed', async () => {
@@ -108,6 +138,10 @@ test('its files are served as they are, and nothing else', async () => {
   assert.match(served, /^<!DOCTYPE html>\n<html><head><script>\(\(\) => /);
   assert.match(served, /window\.spxRenderer\.on\("play", go\)/);
   assert.equal(await (await get('/js/x.js')).text(), 'if (window.spxRenderer) {}');
+  put('spx/js/x.mjs', 'top.spxRenderer.on("stop", go)');
+  assert.equal(await (await get('/js/x.mjs')).text(), 'window.spxRenderer.on("stop", go)');
+  const policy = answer.headers.get('content-security-policy');
+  for (const other of [await get('/nope'), await get(one.page, { method: 'POST' })]) assert.equal(other.headers.get('content-security-policy'), policy, `${other.status}`);
   for (const address of ['/media/logo.png', '/.secret/key', '/link/outside.txt', '/%2e%2e/outside.txt', '/js', '/js%5cx.js', '/%', '/.creator/other']) assert.equal((await get(address)).status, 404, address);
   assert.equal((await get('/js/x.js', { method: 'POST' })).status, 403);
   // A video goes to a place in it.
@@ -119,7 +153,7 @@ test('its files are served as they are, and nothing else', async () => {
   assert.deepEqual(await parts('bytes=-2'), [206, 'bytes 8-9/10', '2', '89']);
   put('spx/empty.css', '');
   assert.deepEqual([(await get('/empty.css')).status, await (await get('/empty.css')).text()], [200, '']);
-  assert.deepEqual(one.missing().slice(0, 2), ['/media/logo.png', '/.secret/key']);
+  assert.deepEqual(one.missing().slice(0, 2), ['/nope', '/media/logo.png']);
   await get(one.page);
   assert.deepEqual(one.missing(), []);
   await one.close();

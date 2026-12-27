@@ -99,13 +99,18 @@ test('an OGraf graphic is found by its manifest, with or without a page', () => 
 
 test('what NoaCG made opens as before', () => {
   const definition = page('{}');
-  assert.deepEqual(found({ 'a.html': definition.replace('<title>', '<meta name="noacg-project-format" content="width=1920; height=1080"><title>') }), []);
-  assert.deepEqual(found({ 'a.html': definition.replace('<script>', '<script id="spx-template-definition">') }), []);
+  const form = { 'css/template.css': '', 'js/template.js': '' };
+  const marked = [definition.replace('<title>', '<meta name="noacg-project-format" content="width=1920; height=1080"><title>'), definition.replace('<script>', '<script id="spx-template-definition">')];
+  for (const one of marked) assert.deepEqual(found({ 'a.html': one, ...form }), []);
+  // The mark alone is a text that anybody can write, also into a remark.
+  for (const one of [...marked, `${definition}<!-- id="spx-template-definition" -->`]) assert.equal(found({ 'a.html': one, 'css/a.css': '' }).length, 1);
   // Others name their files like that as well. Beside NoaCG's own an agent can have taken the mark away.
-  const files = { 'a.html': definition, 'css/template.css': '', 'js/template.js': '' };
+  const files = { 'a.html': definition, ...form };
   assert.equal(found(files).length, 1);
   assert.deepEqual(templatesIn(Object.keys(files), (name) => files[name], { own: true }), []);
-  assert.deepEqual(found({ 'a.html': definition, 'a.ograf.json': JSON.stringify({ main: 'graphic.mjs', v_noacg: { format: 'noacg-graphic' } }), 'graphic.mjs': '' }), []);
+  const manifest = JSON.stringify({ main: 'graphic.mjs', v_noacg: { format: 'noacg-graphic' } });
+  assert.deepEqual(found({ 'a.html': definition, 'a.ograf.json': manifest, 'graphic.mjs': '', ...form }), []);
+  assert.deepEqual(found({ 'a.ograf.json': manifest, 'graphic.mjs': '' }).length, 1);
 });
 
 test('what tells an agent what to do stays out, and so do programs', () => {
@@ -113,6 +118,8 @@ test('what tells an agent what to do stays out, and so do programs', () => {
   assert.deepEqual(leftOut(names, true).told, names.slice(1, 11));
   assert.deepEqual(leftOut(names, false).told, names.slice(1, 9));
   assert.deepEqual(leftOut(names, true).out, names.slice(1, 14));
+  // Letters that a computer can take for the plain ones.
+  assert.deepEqual(leftOut(['AGENT\u017f.md', 'run.p\u017f1'], true).told, ['AGENT\u017f.md', 'run.p\u017f1']);
   assert.deepEqual([topOf(['p/a', 'p/b/c']), topOf(['p/a', 'q']), topOf(['a']), topOf([])], ['p/', '', '', '']);
 });
 
@@ -148,6 +155,8 @@ test('a copy beside one from elsewhere is protected too, and nothing in other pr
   const put = (name, data) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), data); };
   for (const name of ['came', 'copy', 'mine']) put(`${name}/a.html`, page('{ "description": "A" }'));
   put('made/a.html', page('{}').replace('<script>', '<script id="spx-template-definition">'));
+  put('made/css/template.css', '');
+  put('made/js/template.js', '');
   assert.deepEqual(knownIn(root), { names: ['came', 'copy', 'made', 'mine'], elsewhere: {} });
   assert.deepEqual(Object.keys(strangeIn(root)), ['came', 'copy', 'mine']);
   // One without a page, as OGraf allows, counts beside another one.
@@ -160,7 +169,7 @@ test('a copy beside one from elsewhere is protected too, and nothing in other pr
   assert.deepEqual(['came', 'came/css', '', '.', 'made', 'made/a.html', 'new'].map((name) => touchesForeign(name, known)), [true, true, true, true, false, false, false]);
 });
 
-test('a note tells of the template that came, and not of what took its place', () => {
+test('a note holds for as long as there is a graphic in its folder, whatever its files say', () => {
   const put = (name, data) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), data); };
   const note = { format: 'spx', at: 'a.html', title: 'A' };
   const known = () => Object.keys(knownIn(root, { elsewhere: { came: note }, ours: [] }).elsewhere);
@@ -170,8 +179,9 @@ test('a note tells of the template that came, and not of what took its place', (
   assert.deepEqual(known(), ['came'], 'an agent gave the page another name');
   for (const name of ['a', 'b']) {
     fs.rmSync(path.join(root, 'came'), { recursive: true });
+    for (const one of ['css/template.css', 'js/template.js']) put(`came/${one}`, '');
     put(`came/${name}.html`, page('{}').replace('<script>', '<script id="spx-template-definition">'));
-    assert.deepEqual(known(), [], name);
+    assert.deepEqual(known(), ['came'], name);
   }
 });
 

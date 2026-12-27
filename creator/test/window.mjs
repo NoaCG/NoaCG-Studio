@@ -112,13 +112,14 @@ async function another() {
   await until(async () => (await view()).graphics.length, 2);
   await until(async () => (await view()).state, 'idle');
   await window.waitForSelector('#strip [aria-current]:has-text("New graphic")');
-  assert.equal(await window.locator('#strip img').count(), 2);
+  await until(() => window.locator('#strip img').count(), 2);
   assert.equal(await window.isVisible('#room'), false);
   await window.click('#undo');
   await until(async () => (await view()).graphics.length, 1);
   await window.click('#strip button:has-text("Strap")');
   await until(() => window.isVisible('#picture iframe'), true);
 }
+const away = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((one) => one.isMinimized()));
 /** Three versions of one design with one press, and one of them is kept. */
 async function versions() {
   await window.keyboard.press('Escape');
@@ -133,7 +134,8 @@ async function versions() {
   await say('A clock for the show');
   assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'false', 'it counts for one message');
   assert.equal(await window.isVisible('#three'), false);
-  await window.waitForSelector('#strip .set button:has-text("Version 2")');
+  // The other two come first, each with its check.
+  await window.waitForSelector('#strip .set button:has-text("Version 2")', { timeout: 60_000 });
   assert.equal(await choose.count(), 0, 'nothing is chosen while they are being made');
   // Three checks, each as long as one may take elsewhere.
   await until(async () => (await view()).state, 'idle', 75);
@@ -143,6 +145,9 @@ async function versions() {
   await window.waitForSelector('#talk .done:has-text("Changed Version 2")');
   await until(() => window.locator('#strip .set button:has-text("Version 2") .by').innerText(), 'Small');
   await until(() => window.locator('#strip .set img').count(), 3);
+  // All of it came while the window was put away. Now somebody looks at it.
+  if (process.platform === 'win32') assert.equal(await away(), true);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isMinimized())?.restore());
   await window.click('#strip .set button:has-text("Version 2")');
   const color = () => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).color);
   await until(color, 'rgb(30, 120, 200)');
@@ -1148,14 +1153,11 @@ try {
   await own();
   // A person puts the window away while an agent works. Its pictures and the check come all the same.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isVisible()).minimize());
-  const away = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((one) => one.isMinimized()));
   // Without a window manager, as on a test computer with Linux, nothing is ever minimized.
   if (process.platform === 'win32') assert.equal(await away(), true);
   await versions();
-  if (process.platform === 'win32') assert.equal(await away(), true);
   // Two agents made them, and each one's end tells of its own.
   assert.deepEqual((await view()).entries.filter((one) => one.checks?.length).slice(-2).flatMap(({ checks }) => checks).map(({ ok }) => ok), [true, true, true]);
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isMinimized())?.restore());
   await upright();
   // A folder from elsewhere starts in Ask, and the choice there is its own: neither changes the other's.
   const mode = async () => (await window.getAttribute('#ask', 'aria-checked') === 'true' ? 'ask' : 'auto');

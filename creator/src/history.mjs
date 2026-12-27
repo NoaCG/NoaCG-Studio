@@ -107,10 +107,10 @@ export class History {
    * @param {string} store Creator's own folder for this project, outside of it
    * @param {{ keep?: number, most?: number }} options how many steps to keep, and in how many bytes
    */
-  static async open(project, store, { keep = 200, most = MOST } = {}) {
+  static async open(project, store, { keep = 200, most = MOST, form = 1 } = {}) {
     const history = new History(await fs.realpath(project), store, keep, most);
     await fs.mkdir(path.join(store, 'objects'), { recursive: true });
-    await history.#load();
+    await history.#load(form);
     return history;
   }
 
@@ -183,13 +183,14 @@ export class History {
     try { return await work(); } finally { this.#busy = false; }
   }
 
-  async #load() {
+  async #load(form) {
+    this.form = form;
     const text = await fs.readFile(path.join(this.store, 'history.json'), 'utf8').catch(gone);
     if (text !== null) {
       let kept;
       try { kept = JSON.parse(text); } catch { throw new Error('The undo history of this project cannot be read'); }
       if (![1, 2].includes(kept.version)) throw new Error('The undo history of this project was made by a newer version');
-      this.form = kept.version;
+      this.form = Math.max(form, kept.version);
       this.#steps = kept.steps;
       this.#at = kept.at;
       this.#pending = kept.pending;
