@@ -303,6 +303,8 @@ try {
       if (!more || !project) {
         if (await window.isVisible('#home')) await window.click('#home');
         project = `Agent trial quality ${id} ${more ? 'more' : i + 1} ${new Date().toISOString().slice(11, 16).replace(':', '')}`;
+        if (await window.isVisible('#without')) await window.click('#without');
+        await window.click('#newproject');
         await window.fill('#name', project);
         await window.click('#new button');
         await window.waitForSelector('#work:not([hidden])');

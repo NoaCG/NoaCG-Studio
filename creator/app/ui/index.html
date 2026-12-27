@@ -18,12 +18,19 @@
 </header>
 <div id="notice" role="status" hidden></div>
 <div id="release" role="status" hidden><span></span><button id="getnewer"></button></div>
+<p id="wait" role="status">One moment…</p>
+<main id="needed" hidden>
+  <h2>Sign in to begin</h2>
+  <p>Creator makes graphics with an AI agent of your own. One of these is enough.</p>
+  <p id="tip" role="status" hidden></p>
+  <button id="without" class="quiet"></button>
+</main>
 <main id="projects" hidden>
-  <form id="new"><input id="name" placeholder="Name of a new project" aria-label="Name of a new project" maxlength="80" required><button class="first">Create</button></form>
+  <button id="newproject" class="first"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New project</button>
+  <form id="new" hidden><input id="name" placeholder="Name of the project" aria-label="Name of the project" maxlength="80" required><button class="first">Create</button><button type="button" id="notnew" class="quiet">Cancel</button></form>
   <ul id="list"></ul>
   <section id="earlier" aria-label="From an earlier test version" hidden><h2>From an earlier test version</h2><ul></ul></section>
-  <button id="folder">Open a folder</button>
-  <div id="needed"></div>
+  <div class="row"><button id="folder">Open a folder</button><button id="tosignin" hidden>Sign in to an agent</button></div>
 </main>
 <main id="work" hidden>
   <section id="chat" aria-label="Chat">

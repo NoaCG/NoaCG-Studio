@@ -587,8 +587,12 @@ Three versions and upright video worked. The repairs after it:
   spreadsheet" under its picture: an Excel file with one row for each player, team or place, in the same shape that NoaCG
   Studio's control page writes, so the same file works there with "Connect data". Save it, press "Refresh". A brought file
   or Google Sheet in that shape finds its graphic by itself. The agent only names the fields so that they make good rows.
-- **The first screen** says that Creator works with an agent of your own, and what each one needs: a paid Claude plan, a
-  ChatGPT account or a Google account.
+- **The first screen** is the page to sign in on when nobody is signed in to an agent: the three agents, what each one
+  needs, and a button to sign in to it or to get it. It goes away by itself after a sign-in. "Continue without an agent"
+  leads to the projects, because templates and earlier projects open without one, and "Sign in to an agent" leads back.
+  Nobody who is signed in is kept out: an agent that does not say it, a key that was found, or an answer that takes more
+  than five seconds lead to the projects when there are some. A sign-in that ends later changes nothing on the screen;
+  the next message says it, as before. The projects start with a "New project" button, which then asks for the name.
 - **A strange folder.** Git's settings in a folder can name programs, and "git status" starts some of them. Claude Code runs
   it without a question. The person is asked before an agent starts in such a folder. The settings of an ordinary clone
   are known, and anything else counts, so a new kind of setting is asked about too. Every folder

@@ -414,6 +414,7 @@ async function own() {
   await window.waitForSelector('#earlier button:has-text("Old show")');
   await window.waitForTimeout(300);
   await see('7 projects');
+  await window.click('#newproject');
   await window.fill('#name', 'Sports day');
   await window.click('#new button');
   await window.waitForSelector('#starts');
@@ -473,14 +474,60 @@ try {
   fs.writeFileSync(path.join(root, 'no-agent'), '');
   await open();
 
-  // Without an agent the first screen says what to do, and sees by itself when it is done.
-  await window.waitForSelector('#agents.needed h2');
-  await see('0 no agent');
+  // Without an agent the first screen is the one to sign in on, and it sees by itself when one was installed.
+  const focused = () => window.evaluate(() => document.activeElement.id || document.activeElement.textContent);
+  const comeBack = () => window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await window.waitForSelector('#needed #agents .row:has-text("Stand-in is not installed. Needs a test")');
+  assert.equal(await window.isVisible('#projects'), false);
+  await until(focused, 'Install');
+  await see('0a not installed');
+  // Everything there works without a mouse, also the way past it and back.
+  await window.keyboard.press('Tab');
+  await until(focused, 'Look again');
+  await window.keyboard.press('Tab');
+  await until(focused, 'without');
+  await until(() => window.innerText('#without'), 'Continue without an agent');
+  await window.keyboard.press('Enter');
+  await until(focused, 'newproject');
+  await see('0b without an agent');
+  await window.click('#tosignin');
+  await until(focused, 'Install');
+  await window.keyboard.press('Escape');
+  await until(focused, 'newproject');
+  await window.click('#tosignin');
+  fs.writeFileSync(path.join(root, 'signed.txt'), 'no');
   fs.rmSync(path.join(root, 'no-agent'));
-  await window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await comeBack();
+  await window.waitForSelector('#needed button:has-text("Sign in")');
+  await until(focused, 'Sign in');
+  await see('0c sign in');
+  await app.context().setOffline(true);
+  await window.waitForSelector('#tip:has-text("There is no internet now")');
+  await see('0d no internet');
+  await app.context().setOffline(false);
+  await until(() => window.isVisible('#tip'), false);
+  // One that did not work leaves the page and the keyboard where they were.
+  const signs = async (says) => {
+    await window.keyboard.press('Enter');
+    await window.waitForSelector('#needed .row:has-text("Go on in the window that opened")');
+    await until(async () => fs.existsSync(path.join(root, 'signing.txt')), true);
+    fs.writeFileSync(path.join(root, 'signed.txt'), says);
+    fs.rmSync(path.join(root, 'signing.txt'));
+  };
+  await signs('no');
+  await window.waitForSelector('#news:has-text("You are not signed in to Stand-in yet")');
+  await until(focused, 'Sign in');
+  await signs('yes');
+  await until(focused, 'newproject');
   await until(() => window.locator('#needed .row').count(), 0);
-  // The first thing to do is to write, so the cursor is there.
-  await until(() => window.evaluate(() => document.activeElement.id), 'name');
+  assert.equal(await window.isVisible('#tosignin'), false);
+  await see('0e projects');
+  // Enter asks for the name, Escape takes that back, and Enter again makes the project.
+  await window.keyboard.press('Enter');
+  await until(focused, 'name');
+  await window.keyboard.press('Escape');
+  await until(focused, 'newproject');
+  await window.click('#newproject');
   await window.fill('#name', 'Evening news');
   await window.click('#new button');
   await window.waitForSelector('#work');
@@ -597,6 +644,7 @@ try {
   await window.click('#home');
   await window.waitForSelector('#list button:has-text("Waits for your answer")');
   await see('2b list');
+  await window.click('#newproject');
   await window.fill('#name', 'Meanwhile');
   await window.click('#new button');
   await window.waitForSelector('#others button:has-text("Evening news")');

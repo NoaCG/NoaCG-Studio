@@ -866,6 +866,24 @@ test('nobody is asked to sign in while the program is still telling it', async (
   assert.equal((await one()).signedIn, null);
 });
 
+test('the agent for a new project is one that somebody is signed in to', async () => {
+  const told = { 'stand-in': false, other: null };
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], signedIn: async ({ id }) => told[id], signIn: async ({ id }) => { told[id] = true; } });
+  const signedIn = async (id) => (await bench.view()).agents.find((one) => one.id === id).signedIn;
+  await until(async () => await signedIn('stand-in') === false);
+  // Nobody knows whether the other one can be used.
+  assert.equal((await bench.view()).agent, 'stand-in');
+  await bench.signInTo('other');
+  assert.equal((await bench.view()).agent, 'other');
+  // What a project works with stays, also when that sign-in ends.
+  await bench.send('Hello');
+  told['stand-in'] = true;
+  told.other = false;
+  await bench.findAgents();
+  await until(async () => await signedIn('other') === false && await signedIn('stand-in') === true);
+  assert.equal((await bench.view()).agent, 'other');
+});
+
 test('an agent without its auto mode here says so in every project, also after a restart', async () => {
   let version = '1';
   let modes = 'no-review';
