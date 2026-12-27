@@ -756,6 +756,36 @@ test('Play through: one server Take of its first cue says its note; Out while it
   assert.deepEqual(refused.notes, []);
 });
 
+test('a Play-through folder taken again, then Out or All out: one press takes it off, and the late Out adds nothing (#4692)', async () => {
+  const again = async (stop, first) => {
+    const r = folderRig({ folders: [THROUGH], cues: throughCues });
+    r.up('vt', 'vt');
+    r.hold();
+    const late = [];
+    const { serverVerb } = r.page;
+    r.page.serverVerb = (c, verb, label, options) => { if (options?.late) late.push(verb); return serverVerb(c, verb, label, options); };
+    const taking = r.fp.take(THROUGH);
+    await settle();
+    // Out sends its own at once; All out's cut is the page's (graphicVerbs.ts), so only the late one is here.
+    const out = stop === 'out' ? r.fp.out(THROUGH) : r.fp.stopAll('all-out');
+    await settle();
+    r.answer('take vt');
+    await settle();
+    if (stop === 'out') r.answer('out vt', first);
+    await settle();
+    r.answer('out vt', { ok: false, note: 'Out was not sent: This cue is no longer on its vMix player.', accepted: [], unheld: true });
+    await Promise.all([taking, out]);
+    assert.deepEqual(late, ['out']);
+    return r.notes;
+  };
+  assert.deepEqual(await again('out'), ['✓ Out: Clips']);
+  assert.deepEqual(await again('all-out'), []);
+  // The first Out's answer was lost: that is what the operator still reads.
+  const lost = await again('out', { ok: false, note: 'Out was sent but not confirmed. Check the output.', accepted: [] });
+  assert.equal(lost.length, 1);
+  assert.match(lost[0], /not confirmed/);
+});
+
 test('Out while a server Take the server did not answer in time is on its way: its Out goes where the Take went, in every mode (#2811)', async () => {
   // CasparCG answers PLAY once the file is open, so a Take not answered in time may still air.
   // Nothing marks it ON AIR, yet the Out pressed meanwhile is owed: the server runs it after the

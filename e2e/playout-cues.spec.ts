@@ -2022,6 +2022,35 @@ test('vMix media browses the selected folder and plays on separate clip and audi
   await page.getByTestId('verb-out').click();
   await expect(clipRow).not.toContainText('ON AIR');
 
+  // Out and All out pressed while the Re-take still waits for its answer take off what it starts (#4692).
+  const already = media.actions.length;
+  for (const stop of ['verb-out', 'verb-out-all']) {
+    await page.getByTestId('verb-take').click();
+    await expect(clipRow).toContainText('ON AIR');
+    const before = vmix.players.clips.instance;
+    const sent = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const hold = async (route: Route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      sent.resolve();
+      await release.promise;
+      await route.fallback();
+    };
+    await page.route(BRIDGE + '/act', hold);
+    await page.getByTestId('verb-retake').click();
+    await sent.promise;
+    await page.getByTestId(stop).click();
+    release.resolve();
+    await expect(clipRow).not.toContainText('ON AIR');
+    await page.unroute(BRIDGE + '/act', hold);
+    const [retake, off] = media.actions.slice(-2).map(({ action }) => action as { verb: string; expectedPlayerInstance?: string });
+    expect(retake.verb).toBe('take');
+    expect(off.verb).toMatch(/^out/);
+    expect(off.expectedPlayerInstance, 'the playback the Re-take started').not.toBe(before);
+    expect(vmix.players.clips.instance).toBeFalsy();
+  }
+  media.actions.splice(already); // the whole list is read again below
+
   await page.getByTestId('production-status').click();
   await panel.getByTestId('panel-playout-settings').click();
   const settings = page.getByTestId('playout-settings');

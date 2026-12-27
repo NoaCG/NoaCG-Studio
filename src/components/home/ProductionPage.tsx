@@ -4720,7 +4720,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     cue: ShowCue,
     verb: ServerVerb,
     label: string,
-    options: { cut?: boolean; takenAt?: number; direct?: boolean; at?: Slot; vmixCut?: VmixAllOutCut } = {},
+    options: { cut?: boolean; takenAt?: number; direct?: boolean; at?: Slot; late?: boolean; vmixCut?: VmixAllOutCut } = {},
     acceptedAllOut = false,
   ): Promise<ServerVerbOutcome | null> => {
     const item = playoutItemFor(cue);
@@ -4798,7 +4798,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   /** The same press, with its refusal in a practice's list when nothing of it reached the pretend server. */
   const serverVerb: typeof sendServerVerb = (cue, ...press) =>
-    practised === null ? sendServerVerb(cue, ...press) : practiceList.pressed(cue, playoutItemFor(cue)?.name ?? '', () => sendServerVerb(cue, ...press));
+    practised === null ? sendServerVerb(cue, ...press) : practiceList.pressed(cue, playoutItemFor(cue)?.name ?? '', () => sendServerVerb(cue, ...press),
+      // A folder's late Out that found its clip already let go is nobody's press (control/folderPlayout.ts).
+      (done) => !!press[2]?.late && !!done.unheld);
   /** A clip's ending changed while it plays (issue #763, control/serverVerbs.ts `changeEnding`): sent
    *  to a Bridge that can change it: CasparCG through the page's one `act`, vMix on its own player. */
   const changeLiveEnding = async (cue: ShowCue, end: ClipEnd, fade: Pick<CuePlayback, 'fadeOut'> = {}) => {

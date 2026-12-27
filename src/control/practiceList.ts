@@ -47,7 +47,7 @@ export interface PracticeList {
   /** These cues were taken, with nothing to list (a graphic plays in the page). */
   took: (cueIds: readonly string[]) => void;
   /** Runs one press on a cue. When it was refused before anything of it was listed, the refusal is. */
-  pressed: <T extends { ok: boolean; note: string } | null>(cue: Pick<ShowCue, 'id' | 'label'>, to: string, run: () => Promise<T>) => Promise<T>;
+  pressed: <T extends { ok: boolean; note: string } | null>(cue: Pick<ShowCue, 'id' | 'label'>, to: string, run: () => Promise<T>, quiet?: (done: NonNullable<T>) => boolean) => Promise<T>;
 }
 
 export function createPracticeList(now: () => number = Date.now): PracticeList {
@@ -61,10 +61,10 @@ export function createPracticeList(now: () => number = Date.now): PracticeList {
   };
   return {
     rows, tried, add, took,
-    pressed: async (cue, to, run) => {
+    pressed: async (cue, to, run, quiet) => {
       const before = n;
       const done = await run();
-      if (done && !done.ok && !rows.get().some((r) => r.n > before && r.cueIds.includes(cue.id))) {
+      if (done && !done.ok && !quiet?.(done) && !rows.get().some((r) => r.n > before && r.cueIds.includes(cue.id))) {
         add({ cueIds: [cue.id], cue: cue.label, to, what: '', refused: reasonOf(done.note), notes: [] });
       }
       return done;
