@@ -269,7 +269,7 @@ export class BridgeClient {
     const usable = () => (folder && !opts.siteOnly ? findKeptPage(folder, origin) : null);
     let client: BridgeClient;
     try {
-      client = await BridgeClient.open({ origin }, { timeoutMs: opts.timeoutMs, instead: usable() !== null, asks: !!folder });
+      client = await BridgeClient.open({ origin }, { timeoutMs: opts.timeoutMs, instead: usable() !== null, folder });
     } catch (e) {
       // Looked up anew: another command can have met a newer page on the site meanwhile.
       const kept = e instanceof SiteUnreachable ? usable() : null;
@@ -278,13 +278,12 @@ export class BridgeClient {
     }
     if (folder) {
       const { from, commit, made } = client.source!;
-      if (from === 'site') noteSite(folder, origin, commit && made ? { commit, made } : null);
       process.stderr.write(`Page: ${from}, commit ${commit ?? 'unknown'}, made ${made ?? 'unknown'}\n`);
     }
     return client;
   }
 
-  private static async open(site: Site, opts: { timeoutMs?: number; instead?: boolean; asks?: boolean } = {}): Promise<BridgeClient> {
+  private static async open(site: Site, opts: { timeoutMs?: number; instead?: boolean; folder?: string } = {}): Promise<BridgeClient> {
     const bench = await newBenchContext(await launchBrowser(), site);
     const page = await bench.newPage();
     const url = `${site.origin}/bridge`;
@@ -300,7 +299,7 @@ export class BridgeClient {
       } else await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
       await page.waitForFunction(() => (window as unknown as { __noacgBridgeReady?: boolean }).__noacgBridgeReady === true, undefined, { timeout });
       hello = (await page.evaluate(() => (window as unknown as { noacgBridge: { hello(): Promise<unknown> } }).noacgBridge.hello())) as BridgeHello;
-      if (opts.asks) build = await page.evaluate(readBuild);
+      if (opts.folder) build = await page.evaluate(readBuild);
       bench.unbroken();
     } catch (e) {
       await bench.close();
@@ -314,6 +313,8 @@ export class BridgeClient {
       await bench.close();
       throw new Error(`${url} answered on channel "${hello.channel}", not "noacg-bridge".`);
     }
+    // Also of a page too new for this command: from then on an older kept page is out of date.
+    if (opts.folder) noteSite(opts.folder, site.origin, build);
     if (!SUPPORTED_BRIDGE_V.includes(hello.v)) {
       await bench.close();
       const newest = Math.max(...SUPPORTED_BRIDGE_V);
@@ -323,7 +324,7 @@ export class BridgeClient {
           : `This noacg speaks bridge v${newest} and the deployment at ${site.origin} speaks v${hello.v} - update NoaCG, or point NOACG_URL at a newer deployment.`,
       );
     }
-    const source = opts.asks || site.kept ? { from: site.kept ? 'kept' as const : 'site' as const, commit: build?.commit ?? null, made: build?.made ?? null } : undefined;
+    const source = opts.folder || site.kept ? { from: site.kept ? 'kept' as const : 'site' as const, commit: build?.commit ?? null, made: build?.made ?? null } : undefined;
     return new BridgeClient(site, bench, page, hello, source);
   }
 

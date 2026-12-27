@@ -254,9 +254,7 @@ test('an older kept page does not stand in for a site that had a newer one', nee
 });
 
 test('a site that speaks a newer protocol is reached: the command asks for its update', needsBrowser, async (t) => {
-  const s = await site(t);
   const folder = newFolder();
-  keep(folder, s.url, NOW);
   const real = pageOf(NOW)['/bridge'];
   const server = http.createServer((req, res) => {
     res.writeHead(200, req.url === '/bridge' ? HTML : {});
@@ -265,9 +263,11 @@ test('a site that speaks a newer protocol is reached: the command asks for its u
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const url = `http://127.0.0.1:${server.address().port}`;
-  keep(folder, url, NOW);
+  keep(folder, url, OLD);
   const { report } = await doctor(url, folder);
   assert.match(report.bridgeError, /update noacg/);
+  assert.equal(noted(folder, url)?.commit, NOW.commit);
+  assert.equal(findKeptPage(folder, url), null, 'and a page older than that one no longer stands in for it');
 });
 
 // ── What the kept page answers (R3), and what goes into a library (D5) ───────────────────────────
