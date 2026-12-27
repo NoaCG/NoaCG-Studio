@@ -1,6 +1,6 @@
 // covers: src/blocks/**, src/templates/**, src/assets/**
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { toApp, HELPERS, rules } from './_bench';
 
 // The runtime bench (src/validation/runtimeBench.ts) - the deterministic half of the AI
@@ -494,16 +494,23 @@ test.describe('runtime bench detection fixtures', () => {
   // whether a viewer can see the fault.
   const line = (id: string, style: string, text: string) =>
     `<div id="${id}" style="position:absolute;white-space:nowrap;font-size:48px;line-height:1.1;color:#fff;${style}">${text}</div>`;
-  const measure = (body: string) => `(async () => { ${HELPERS}
-    return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(body)} + '</div>'), js: FIXTURE_JS }), { houseContract: false });
-  })()`;
   type Found = { ok: boolean; errors: { rule: string; message: string }[]; warnings: { rule: string; message: string }[] };
+
+  /** The verdict on one drawing; `next` is what a press of Next runs. */
+  const judged = async (page: Page, given: { body: string; next?: string; js?: string; fields?: object[] }) => {
+    await page.evaluate((g) => { (window as unknown as { __given: unknown }).__given = g; }, given);
+    return await page.evaluate(`(async () => { ${HELPERS}
+      const { body, next, js = '', fields } = window.__given;
+      return bench(fixture({ html: doc('<div class="fx">' + body + '</div>'), ...(fields && { fields }), ...(next && { settings: { steps: '2' } }),
+        js: js + FIXTURE_JS.replace('window.next = function () {};', () => 'window.next = function () { ' + (next || '') + ' };') }), { houseContract: false });
+    })()`) as Found;
+  };
+  const name = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }];
 
   test('clear padding is not text, and everything a line does paint is still measured (#4640)', async ({ page }) => {
     await toApp(page);
     const run = async (body: string) => {
-      const res = await page.evaluate(measure(body)) as Found;
-      return rules(res.errors);
+      return rules((await judged(page, { body })).errors);
     };
     const under = line('b', 'left:200px;top:300px', 'Second line of text');
     // 40 px of clear padding reaches over the next line; the letters stand clear of it.
@@ -550,13 +557,8 @@ test.describe('runtime bench detection fixtures', () => {
 
   test('a press is judged where its motion ends, and what stands wrong on the way is still found (#4640)', async ({ page }) => {
     await toApp(page);
-    const pressed = (body: string, next: string) => `(async () => { ${HELPERS}
-      return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(body)} + '</div>'),
-        js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${next} };`)}),
-        settings: { steps: '2' } }), { houseContract: false });
-    })()`;
     const found = async (body: string, next: string) => {
-      const res = await page.evaluate(pressed(body, next)) as Found;
+      const res = await judged(page, { body, next });
       return res.errors.filter((e) => /default field values/.test(e.message)).map((e) => e.rule);
     };
     const rest = line('b', 'left:200px;top:300px', 'Second line of text');
@@ -617,13 +619,11 @@ test.describe('runtime bench detection fixtures', () => {
   test('what a self-leaving moment looked like is still said, and once (#4640)', async ({ page }) => {
     await toApp(page);
     const looks = async (next: string) => {
-      const res = await page.evaluate(`(async () => { ${HELPERS}
-        return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('b', 'left:200px;top:300px;background:#000;padding:10px', 'Second line of text')
+      const res = await judged(page, { next,
+        body: line('b', 'left:200px;top:300px;background:#000;padding:10px', 'Second line of text')
           + '<div id="a" style="position:absolute;left:200px;top:500px;padding:20px;background:#777;visibility:hidden">'
-          + '<div id="f0" style="white-space:nowrap;font-size:48px;color:#888">Goal for Kuusysi</div></div>')} + '</div>'),
-          fields: [{ field: 'f0', ftype: 'textfield', title: 'Goal', value: 'Goal for Kuusysi' }],
-          js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${next} };`)}), settings: { steps: '2' } }), { houseContract: false });
-      })()`) as Found;
+          + '<div id="f0" style="white-space:nowrap;font-size:48px;color:#888">Goal for Kuusysi</div></div>',
+        fields: [{ field: 'f0', ftype: 'textfield', title: 'Goal', value: 'Goal for Kuusysi' }] });
       return res.warnings.filter((w) => /Goal for Kuusysi.*against the surface behind it/.test(w.message)).length;
     };
     expect(await looks("gsap.timeline().set('#a', { autoAlpha: 1 }).set('#a', { autoAlpha: 0 }, 4);"), 'a banner that leaves by itself').toBe(1);
@@ -636,29 +636,19 @@ test.describe('runtime bench detection fixtures', () => {
     const visit = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { y: 0, duration: 0.2 }, 4.2);";
     // Side by side with the sample text; doubled, the visitor runs into the line beside it. It has
     // the same words when it is back in its place.
-    const res = await page.evaluate(`(async () => { ${HELPERS}
-      return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>') + line('b', 'left:380px;top:300px', 'Second line of text'))} + '</div>'),
-        js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${visit} };`)}),
-        fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
-    })()`) as Found;
+    const alpha = line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>');
+    const res = await judged(page, { body: alpha + line('b', 'left:380px;top:300px', 'Second line of text'), next: visit, fields: name });
     expect(rules(res.errors)).toEqual(['bench-stress']);
     // A panel that covers the end of the long name for 4 s and then slides, fades or is wiped away.
     for (const leaves of ["{ x: 900, duration: 0.2 }", "{ autoAlpha: 0, duration: 0.2 }", "{ clipPath: 'inset(0% 0% 0% 100%)', duration: 0.2 }"]) {
       const away = `gsap.timeline().set('#p', { x: 0, autoAlpha: 1, clipPath: 'inset(0% 0% 0% 0%)' }).to('#p', ${leaves}, 4.2);`;
-      const covered = await page.evaluate(`(async () => { ${HELPERS}
-        return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>') + '<div id="p" style="position:absolute;left:335px;top:80px;width:300px;height:100px;background:#c00"></div>')} + '</div>'),
-          js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${away} };`)}),
-          fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
-      })()`) as Found;
+      const covered = await judged(page, { next: away, fields: name,
+        body: alpha + '<div id="p" style="position:absolute;left:335px;top:80px;width:300px;height:100px;background:#c00"></div>' });
       expect(rules([...covered.errors, ...covered.warnings]), leaves).toContain('bench-stress');
     }
     // The same when it only grows for a while, and so stands over its own place all the time.
     const grows = "gsap.timeline().to('#a', { scale: 3, transformOrigin: '0 0', duration: 0.2 }).to('#a', { scale: 1, duration: 0.2 }, 4.2);";
-    const grown = await page.evaluate(`(async () => { ${HELPERS}
-      return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('a', 'left:200px;top:100px', '<span id="f0">Alpha</span>') + line('b', 'left:680px;top:180px', 'Second line of text'))} + '</div>'),
-        js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${grows} };`)}),
-        fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
-    })()`) as Found;
+    const grown = await judged(page, { body: alpha + line('b', 'left:680px;top:180px', 'Second line of text'), next: grows, fields: name });
     expect(grown.errors.map((e) => e.message).join('\n')).toContain('overlap');
     const event = async (move: string) => {
       const anim = { version: 2, root: '.fx', speed: 1, steps: [{ name: 'In', duration: 0.1, ease: 'none', layers: {} }, { name: 'Out', duration: 0.1, ease: 'none', layers: {} }],
@@ -667,10 +657,7 @@ test.describe('runtime bench detection fixtures', () => {
           transitions: [{ from: 'off', to: 'in', trigger: 'lifecycle', event: 'play' }, { from: 'in', to: 'in', trigger: 'operator', event: 'goal' }, { from: 'in', to: 'out', trigger: 'lifecycle', event: 'stop' }] }] } };
       const js = `var NOACG_ANIM = ${JSON.stringify(anim)};window.noacgMachineState = function () { return { groups: { main: 'in' } }; };`
         + `window.noacgSnap = function () { gsap.killTweensOf('#a'); gsap.set('#a', { y: 0 }); };window.noacgDispatch = function () { ${move} };`;
-      const out = await page.evaluate(`(async () => { ${HELPERS}
-        return bench(fixture({ html: doc('<div class="fx">' + ${JSON.stringify(line('a', 'left:200px;top:100px', 'First line of text') + line('b', 'left:200px;top:300px', 'Second line of text'))} + '</div>'),
-          js: ${JSON.stringify(js)} + FIXTURE_JS }), { houseContract: false });
-      })()`) as Found;
+      const out = await judged(page, { js, body: line('a', 'left:200px;top:100px', 'First line of text') + line('b', 'left:200px;top:300px', 'Second line of text') });
       return out.errors.filter((e) => /"goal" event/.test(e.message)).map((e) => e.rule);
     };
     expect(await event("gsap.to('#a', { y: 400, duration: 4, ease: 'none' });"), 'passes by').toEqual([]);
