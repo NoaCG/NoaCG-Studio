@@ -115,6 +115,20 @@ test('the second step names vMix on Windows only, where it runs', () => {
   for (const platform of ['darwin', 'linux']) assert.equal(connectStep(platform).join(' ').replace(/\s+/g, ' ').trim(), '2. OBS on this computer connects by itself. For CasparCG, enter the IP address of your server on that page.');
 });
 
+test('a Bridge that cannot start says why, and promises only what its window does', { skip: process.platform === 'win32' && 'the window is held open there' }, async () => {
+  const bridge = await startBridge({ keyboard: false });
+  const second = await launchBridge({ keyboard: false }, bridge.port);
+  try {
+    assert.equal(await Promise.race([second.exited, new Promise((r) => setTimeout(r, 10_000, 'still running').unref())]), 2);
+    assert.match(second.text(), /could not start: .*EADDRINUSE/);
+    assert.doesNotMatch(second.text(), /window closes/);
+    assert.equal((await fetch(`http://127.0.0.1:${bridge.port}/health`)).ok, true, 'and the first goes on');
+  } finally {
+    await second.stop();
+    await bridge.stop();
+  }
+});
+
 test('with no keyboard behind it, the window does not offer Enter', async () => {
   const bridge = await startBridge({ keyboard: false });
   try {

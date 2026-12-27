@@ -54,8 +54,8 @@ main().then(
   },
   (e) => {
     process.stderr.write(`\nNoaCG Bridge could not start: ${e instanceof Error ? e.message : String(e)}\n`);
-    // Terminal on macOS keeps the window of a program that has ended.
-    if (process.platform === 'darwin') return process.exit(EXIT_USAGE);
+    // On macOS and Linux it runs in a terminal, which keeps the window of a program that has ended.
+    if (process.platform !== 'win32') return process.exit(EXIT_USAGE);
     process.stderr.write('This window closes in 30 seconds.\n');
     setTimeout(() => process.exit(EXIT_USAGE), 30_000);
   },

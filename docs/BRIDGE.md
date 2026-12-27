@@ -1278,7 +1278,7 @@ so a message the system refused can still read as sent. On Windows the driver re
 
 Checked by `.github/workflows/midi-proof.yml`: every kind of message, byte for byte, as a MIDI output
 receives it - from the Windows exe through Windows' own MIDI system to a test driver, and from the npm
-Bridge on macOS to a virtual port - two outputs of one name, and an exe whose driver cannot load. Not
+Bridge and the one-file program on macOS to a virtual port - two outputs of one name, and a one-file program whose driver cannot load. Not
 checked: a real MIDI device, a virtual cable such as loopMIDI, a desk's answer to Show Control, and a
 send on Linux.
 
