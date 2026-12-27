@@ -607,7 +607,7 @@ test.describe('runtime bench detection fixtures', () => {
     })()`) as Found;
     expect(rules(res.errors)).toEqual(['bench-stress']);
     const event = async (move: string) => {
-      const anim = { version: 2, root: '.fx', speed: 1, steps: [{ name: 'In', duration: 0.1, ease: 'none', tracks: {} }, { name: 'Out', duration: 0.1, ease: 'none', tracks: {} }],
+      const anim = { version: 2, root: '.fx', speed: 1, steps: [{ name: 'In', duration: 0.1, ease: 'none', layers: {} }, { name: 'Out', duration: 0.1, ease: 'none', layers: {} }],
         machine: { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'],
           states: [{ id: 'off', name: 'Off' }, { id: 'in', name: 'In' }, { id: 'out', name: 'Out' }],
           transitions: [{ from: 'off', to: 'in', trigger: 'lifecycle', event: 'play' }, { from: 'in', to: 'in', trigger: 'operator', event: 'goal' }, { from: 'in', to: 'out', trigger: 'lifecycle', event: 'stop' }] }] } };
