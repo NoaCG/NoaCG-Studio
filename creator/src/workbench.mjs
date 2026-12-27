@@ -124,6 +124,8 @@ export class Workbench {
       quiet: talk?.quiet ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
+      // The graphics of a project that is being opened come one after the other.
+      opening: Boolean(this.#open && !this.#open.begun),
       graphics: this.#withVersions().filter(({ name }) => !talk?.isBare(name)),
       checks: idle ? await this.#checksOf(open).catch(() => ({})) : {},
       // Half written by an agent is no fault yet.
@@ -383,7 +385,7 @@ export class Workbench {
       return;
     }
     const { project, history } = await this.projects.open(id);
-    const open = { project, history, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
+    const open = { project, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: null, owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
     const look = () => this.#follow(open).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
     const changed = () => {
@@ -416,7 +418,7 @@ export class Workbench {
     this.#alive.set(id, open);
     this.#show(open);
     if (history.noticed) this.#say('Files of this project were changed outside Creator. Undo takes that back.');
-    await this.#follow(open);
+    await this.#follow(open).finally(() => { open.begun = true; });
     // Creator was closed before these were checked.
     open.owed = new Set([...project.unchecked ?? [], ...open.talk.interrupted].filter((name) => this.graphics.some((one) => one.name === name)));
     if (open.owed.size) this.#planCheck(open);

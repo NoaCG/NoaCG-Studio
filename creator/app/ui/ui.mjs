@@ -446,23 +446,24 @@ const broken = ({ name, why }) => make('button', { class: 'broken', title: why, 
 } }, make('i', {}, icon(WARN), 'Cannot be shown'), make('span', {}, name));
 
 function drawPicture() {
-  const { graphics } = view;
-  // One that was not there before comes to the front.
+  const { graphics, opening } = view;
+  // One that was not there before comes to the front, but not while the project is still being opened.
   const names = graphics.map((one) => one.name);
-  const added = seen?.length && names.find((name) => !seen.includes(name));
+  const added = !opening && seen?.length && names.find((name) => !seen.includes(name));
   if (added && !together) { shown = added; select(null); }
   // So does one that a message changed, once, when the message is through.
   const through = view.entries.findLast((one) => one.type === 'done');
-  if (view.state === 'idle' && (through?.id ?? null) !== brought) {
+  if (!opening && view.state === 'idle' && (through?.id ?? null) !== brought) {
     const changed = (through?.changed ?? []).filter((name) => names.includes(name));
     if (brought !== undefined && !added && !together && changed.length && !changed.includes(shown)) { shown = changed[0]; select(null); }
     brought = through?.id ?? null;
   }
-  seen = names;
-  if (!graphics.some((one) => one.name === shown)) { shown = graphics[0]?.name ?? null; select(null); }
+  if (!opening) seen = names;
+  // The one that was open here before is waited for.
+  if (!graphics.some((one) => one.name === shown) && !(opening && shown)) { shown = graphics[0]?.name ?? null; select(null); }
   const graphic = current();
   const layered = graphic ? layers() : [];
-  if (layered.length < 2) together = false;
+  if (layered.length < 2 && !opening) together = false;
   by('empty').hidden = Boolean(graphic);
   by('empty').querySelector('p').textContent = view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready. That can take a few minutes.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;

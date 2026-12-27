@@ -199,6 +199,8 @@ async function upright() {
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
 const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
+/** Gives the page a view of this test's own, as one that the program sent. */
+const draw = (own) => app.evaluate(({ BrowserWindow }, one) => BrowserWindow.getAllWindows().find(({ webContents }) => webContents.getURL().startsWith('noacg-creator:')).webContents.send('view', one), own);
 const graphicFrame = () => window.frameLocator('#picture iframe');
 const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
 const until = async (what, wanted, seconds = 25) => {
@@ -402,7 +404,7 @@ async function own() {
     for (const end = performance.now() + 500; performance.now() < end; await new Promise((next) => setTimeout(next, 2))) if (!box.checked) times += 1;
     return times;
   });
-  await app.evaluate(({ BrowserWindow }, late) => BrowserWindow.getAllWindows().find(({ webContents }) => webContents.getURL().startsWith('noacg-creator:')).webContents.send('view', late), between);
+  await draw(between);
   assert.equal(await back, 0);
   await window.click('#toprivacy');
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
@@ -416,6 +418,17 @@ async function own() {
   await window.keyboard.press('Escape');
   await until(async () => (await view()).project?.name, 'Evening news');
   await until(() => window.inputValue('#message'), 'Not sent yet');
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  // On a slow computer the graphics come after the project, and the one that was open is still the one.
+  const whole = await view();
+  await window.click('#home');
+  await until(async () => (await view()).project ?? null, null);
+  await draw({ ...whole, opening: true, graphics: [] });
+  await draw(whole);
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  await draw(await view());
+  await window.click('#goback');
+  await until(async () => (await view()).project?.name, 'Evening news');
   await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
   await window.fill('#message', '');
   await window.click('#tostudio');
