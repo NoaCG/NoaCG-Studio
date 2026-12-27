@@ -167,6 +167,14 @@ module.exports = {
       to: { path: '^src/(blocks|templates|preview)/' },
     },
     {
+      comment:
+        '§3: validation -> control, the readers of a ranking only. Whether a `data-order` rule can ' +
+        'be read is judged by the reader that the operator pages use, not by a copy of it. Both ' +
+        'files are pure and import nothing.',
+      from: { path: '^src/validation/' },
+      to: { path: '^src/control/(listOrder|listTable)\\.ts$' },
+    },
+    {
       comment: '§3: store -> blocks, validation',
       from: { path: '^src/store/' },
       to: { path: '^src/(blocks|validation)/' },

@@ -74,7 +74,8 @@ here and not in §6 are wrong - fix the code, not the table.
 
 - `templates` -> blocks (`animData`, `animMachine`, shared runtime)
 - `blocks` -> templates (preset data tables + `shared/animRuntime`, `shared/textFit`)
-- `validation` -> blocks, templates, preview
+- `validation` -> blocks, templates, preview, control (`listOrder` and `listTable` only - a ranking's
+  rule is judged by the reader the operator pages use; both files import nothing)
 - `preview`, `editor`, `format`, `backend`, `landing` -> (kernel only)
 - `preview/composeDocument.ts` -> `blocks/animMigration.ts` only: compose the same supported legacy Out runtime upgrade as save/export on a transient copy, preserving read-only source and runtime parity.
 - `store` -> blocks, validation, templates (`defaultTemplate` only - the store's initial document,
