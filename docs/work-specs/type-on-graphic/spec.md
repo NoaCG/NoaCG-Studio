@@ -500,10 +500,93 @@ Failure cases, in `scripts/make-sheet.test.mjs` for the list and the write, and 
 - The browser's store refuses the production, or the file's handle.
 - A reload after connecting asks for permission once, and all graphics follow again.
 
-### Part 3: a workbook for any production
+### Part 3: a live file for any production
 
-Its rules are written and reviewed before it is built. The page is part 2's; only the workbook is new: a tab for each
-graphic with its values in the table its titles make, and the same NoaCG tab.
+Issue #4636. High risk, for part 2's reason: what a connected file says goes on air without Update. The page, the save, the
+reading back and the one write are part 2's, with its rules 1 to 10 except where a rule below says otherwise. Only two things are new: the workbook is made here, from
+the production itself, and the person chooses which graphics go into it. The workbook is `src/control/liveBook.ts`, written by `src/control/bookFile.ts`.
+
+**Two kinds of file, never mistaken for each other.** Part 4's file holds the words of every cue and is read at a press. This one holds what a graphic shows whichever cue is taken, and
+what is saved in it goes on air by itself. So each says on its first tab which it is and where the other one is, and the name offered for this one is the production's with "live" after it. "Cues in a spreadsheet", given this file
+or a kit's, says that it feeds the graphics by itself. Part 4 has no column for a field that follows this file, and leaves out a graphic with nothing else.
+
+**When.** The card of part 2 also appears when no kit's workbook fits (none names two of the graphics, or two name as much) and two
+or more graphics can go into a file. A production with a kit's workbook keeps that one. Where a file or a sheet feeds something already there is no card, as today.
+
+1. **Connecting changes nothing.** The workbook holds the values that the cues show now (a graphic without a cue: its own values), so the list of
+   changes is empty. It is made from the production and read by the reader that goes on reading it, before the save window can open. Until it is saved it is
+   made again whenever the production or a tick changes; after that the ticks are fixed, and what changed since is part 2's rule: the page says "changes 1 value".
+   A graphic of which one value does not come back exactly (part 2's rule on spaces and empty lines applies) is left out and named. So of each graphic
+   everything that rule 2 leaves is in the file, or nothing is.
+2. **Which graphics can go in.** Part 2's refusals hold: a field that a button of the graphic changes, a picture, a prepared message, a
+   recipe, a graphic that follows something or reads a sheet itself. So do part 4's: a package with typed values, a quiz board, a Join card, and a graphic of which a vote or a question fills a cue. What is left of a graphic goes in, also when it is one field: here no name has
+   to be guessed, because each row is made for its field.
+3. **A graphic whose cues hold different values** in a field that would go in **stays out**, as in part 2, because connected they would all show the same. The page
+   says so, and where to go: "Cues in a spreadsheet" (part 4), or a graphic with its own name for each.
+4. **The person chooses.** Each graphic that can go in has a tick, all are ticked at first, and the page says what a tick means: these are then
+   typed in the file and no longer here. Somebody who types the scorer on the page during the game takes Goal out. A graphic without a tick gets no tab. Without
+   any tick nothing can be saved. The choice is part of the list that the one write checks again.
+5. **The rows are known, not matched.** Each field follows the row that was made for it. A row is called by its graphic and the field's title. Where two names are the same
+   to the reader (it takes a dot for a space and several spaces for one), a number is added first. Two graphics with the same titles, such as a home and an away line-up,
+   never share a row. Every row's name must then come back from the reader once and as its own; if not, rule 1 leaves its graphic out.
+6. **A tab for each graphic**, by its name: a table where the titles make one (`fieldTable`), else title and value.
+   A list is a grid: a row for each line, a column for each part between "|", as many as the longest line has now, with empty rows to add to. An empty list takes the columns of the graphic's own default; if that is empty too, its graphic is left out. The NoaCG tab
+   has the same form as a kit's and reads the tabs by formula. Nothing is drawn like the graphic; that needs a person's hand.
+   - Rows after the last filled one are no lines; an empty row between two filled ones is an empty line.
+   - Empty parts at the end of a line are dropped, with their "|". A list with a line that really ends in "|" does not come back, so rule 1 leaves its graphic out.
+   - Where every line had all its parts when the file was made, a row that lacks one is not finished: the list gives an error, so the graphic keeps what it had, corrections in other rows too.
+     The row says so beside it. A part that is to stay open gets a "-", which the graphic shows as it is.
+   - A list is joined on its own tab by a locked helper cell for each row. One formula for a whole list is too long for Excel (8,192 characters). No TEXTJOIN: older Excel does not have it.
+7. **What a formula gives is what NoaCG wrote.** The file is read before any spreadsheet program has opened it, so NoaCG writes each formula's result itself.
+   When Excel, Google Sheets or LibreOffice calculates it, the result must be the same text. A difference would go on air at the first save, with nothing typed.
+8. **Text stays text.** Every cell to type in is formatted as Text, number fields too, whatever `numberCells` says. A number cell takes "10.5" or "5/1" for a date, and
+   a formula that reads it loses the format, so a date's serial number (46143) would pass as a number on air. The price is Excel's green corner. "2-1", "007" and "2.1" stay as typed.
+   A value never becomes a formula, whatever it starts with. "|" typed in a grid becomes "/", and a line break in it a space. A switch shows yes and no and its formula gives 1 and 0;
+   a menu shows a choice's label (its value, where two labels are alike) and its formula gives the value. Anything else in either is an error. A menu reads its choices from cells.
+9. **Outside a list an emptied cell empties its field; a broken one keeps it.** An emptied menu or switch is a broken one, as in part 4, unless it was empty when the file was made. An error, a tab that was deleted or a value that the field cannot hold leaves what it had, and is named, as today.
+   What belongs together outside a list only a kit can know: here it goes out as it stands when the file is saved, and the first tab says so.
+10. **A cell that is cut and pasted, and rows that are sorted, stay readable.** Formulas read by place in a range, never one cell by its address. A range starts at the locked heading and ends at the locked
+    end line, so no cell that can be moved is its edge. All cells but those to type in are locked, without a password; the protection allows sorting and column widths, and what must not move
+    stands outside the sorted columns. A cut cell leaves the workbook's Normal style behind, so that style is Text and not locked. The end line of a list says that nothing under it is read.
+11. **It opens anywhere, and it is small enough to go out**: part 1's rule 8 on programs. Tab names have at most 31 characters, none of `[ ] : * ? / \`, no apostrophe at an end, are unique whatever their
+    capitals, and none is NoaCG, History, Choices or the first tab's. A list over 200 rows or a text over 32,767 characters leaves its graphic out, named. In a published production one write with its state may have
+    262,144 bytes (which hold the values three times) and 50 graphics in five seconds; a file over that would say connected and never reach the output. So the first write is measured before the save, with room to
+    type: about 50 KB of values and 40 graphics. Above it the page asks to take a tick away.
+
+**When the page cannot connect it.** Which row belongs to which field is known only to the open page. "Connect the file you saved" works until it is closed. After that it is connected with Connect data
+from the NoaCG tab, each field picked by hand, because the rows carry the graphic's name. So Firefox and Safari get no download here; they say "in Chrome or Edge".
+
+**Unchanged**: the four kits' workbooks, their card and what they fill; Connect data, Fill more, Choose the file and `noacg sheet` with their sheets; sources, bindings and
+stored productions; the readers. No new kind of source and no new field in a production: an older page reads such a file like a kit's.
+
+**A show on air when it deploys**: nothing changes. The card can appear; only a press connects, and not while a graphic it fills is on air.
+
+**Afterwards.** The file does not follow the production. A graphic or a field that is added later is not in it; it is typed in its cue, or connected with Connect data. A graphic that is replaced by another of its name keeps its connections by field, as today. A renamed graphic goes on
+following its rows, and the tab keeps the old name. A graphic that gets a second cue shows the file's values there too, as every connected graphic does.
+
+**Not in this version.** A value for each cue cannot be live, because a graphic's field follows one value for all its cues: that is part 4's file. Also:
+- A fact is typed once for each graphic that shows it (part 1's rule 3 does not hold): a team's name in four graphics is typed four times and can disagree.
+- Fill more may offer a graphic rows of this file that belong to another one with alike names ("Home: Team" for "Home team"), because it goes by names and the file carries no mark.
+- A date pasted from another program brings its own format, so a text field would show its serial number.
+
+Failure cases, in `scripts/make-sheet.test.mjs` for the workbook, the list and the write, and in `e2e/make-sheet.spec.ts` for the page:
+
+- Every template of the catalogue, alone and twice in one production, makes a workbook that gives back its values. This needs a browser, like `live-controls-catalog.test.mjs`.
+- Once before landing, by hand and named in the pull request: the same workbooks after LibreOffice, and one after Google Sheets, has calculated them anew and saved them.
+- Values: empty, one space, spaces at the ends, `=1+1`, `+358`, `@x`, "2-1", "007", "TRUE", "1e5", `_x0041_`, an emoji, "ß" and "ı", 32,768 characters, a control character.
+- "10.5", "5/1" and "3-2" typed in a number field, in Excel in Finnish and in English: the text as typed or a refusal, never a serial number.
+- "yes", "no" and "maybe" in a switch; a menu whose labels are not its values.
+- A production at the limit of rule 11 and one above it, published, with the first write and one more after typing.
+- Lists: none, with and without a default; an unfinished row where all had every part; one line, 200 and 201 lines, an empty line in the middle, lines with two parts and with four, a line that ends with "|", a line that starts with one.
+- A live file and a kit's workbook chosen in "Cues in a spreadsheet"; a cues file chosen after "Save the file".
+- Graphics named "NoaCG", "Goal" and "GOAL", "A/B", "'x'", 40 characters, only digits, only an emoji; "A.B" beside "A B"; a double quote in a name; two fields of one title in a graphic; a title of digits only.
+- Home and away line-up as two graphics with the same titles: each keeps its own, and typing in one changes one.
+- Two cues that agree, one of them only by its default; a second cue that differs is added between the list and the write: nothing is connected.
+- A tick is taken away; all are; a graphic is renamed, added or removed, or goes on air, between the list and the write.
+- After connecting: a tab renamed, deleted; a row typed under a list's end; letters in a number. In Excel on Windows: a cell cut and pasted elsewhere in the grid, the first and the last row too; a grid sorted.
+- A cue is edited while the card is open, before the save and after it.
+- A set of kit graphics beside others: the kit's workbook, as today. One graphic only, a graphic without a cue, or a graphic that follows a feed: no card, or that one left out.
+- By an agent on a Windows computer, once: desktop Excel in Finnish and in English opens it without a repair question, and saving without typing changes no value.
 
 ### Part 4: Cues in a spreadsheet, one row for each cue, read at a press
 
