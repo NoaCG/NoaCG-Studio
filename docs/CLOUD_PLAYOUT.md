@@ -1112,7 +1112,9 @@ against it for now, because it would cost more in broken presets than it saves i
   instead. Left as they are: a graphic that animates with its own `requestAnimationFrame` loop, a credits roll of
   imported artwork taken while hidden (it starts at the return), an action or new data that a
   package animates (it can play at the return), late commands on a production without the numbered
-  log, or that the live channel itself delivers after a computer slept, and exported pages, which carry their own receiver. OBS may
+  log, or that the live channel itself delivers after a computer slept, and exported OGraf packages.
+  An exported HTML page carries the same clock (`src/control/hiddenPage.ts`), and its relay block
+  runs late rows the same way; a file exported before 27 December 2026 needs a new export. OBS may
   show the last picture it drew until the page's first new frame.
 - **The command log is not publicly readable** since migration 0066 (2026-09-24). Until then
   `0008`'s `using (true)` read let any holder of the anon key page through every production's

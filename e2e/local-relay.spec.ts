@@ -2780,7 +2780,7 @@ test.describe('an exported overlay, hidden and shown again', () => {
   // One card: a second to come up, then a count starts; a second to go.
   const JS = [
     'window.calls = []; window.countFrom = 0;',
-    "function update() { window.calls.push('update'); }",
+    "function update(d) { window.calls.push('update'); if (JSON.parse(d).bad) throw new Error('a value it cannot take'); }",
     "function play() { window.calls.push('play'); window.takenAt = Date.now(); gsap.killTweensOf('#card'); gsap.timeline().to('#card', { opacity: 1, duration: 1, ease: 'none' }).call(function () { window.countFrom = Date.now(); }); }",
     "function stop() { window.calls.push('stop'); gsap.killTweensOf('#card'); gsap.to('#card', { opacity: 0, duration: 1, ease: 'none' }); }",
     "function next() { window.calls.push('next'); }",
@@ -2790,19 +2790,22 @@ test.describe('an exported overlay, hidden and shown again', () => {
   const settled = (seen: number[]) => (seen.every((v) => v === 0 || v === 1) ? String(seen[seen.length - 1]) : seen.join(' '));
 
   /** The exported file of one target, as its page. */
-  async function open(page: Page, context: BrowserContext, opts: { target?: 'htmlOverlay' | 'h2r' | 'casparcg'; query?: string; init?: string; rows?: { t: string; ago: number }[] } = {}) {
+  async function open(page: Page, context: BrowserContext, opts: { target?: 'htmlOverlay' | 'h2r' | 'casparcg' | 'spxStarter'; design?: string; query?: string; init?: string; rows?: { t: string; ago: number }[] } = {}) {
     await page.goto('/app#/home');
-    const b64 = await page.evaluate(async ([target, js]) => {
+    const b64 = await page.evaluate(async ([target, js, design]) => {
       const mod = await __noacgImport(`/src/export/targets/${target}.ts`);
       const { variantById } = await __noacgImport('/src/templates/catalog.ts');
-      const t = variantById('lt01')!.create({});
-      const zip = await (mod.htmlOverlayTarget ?? mod.h2rTarget ?? mod.casparTarget).build({ ...t, name: 'Card', html: '<!DOCTYPE html><html><head></head><body><div id="card">On</div></body></html>', css: '#card { opacity: 0; }', js });
+      const t = variantById(design || 'lt01')!.create({});
+      const card = design ? {} : { html: '<!DOCTYPE html><html><head></head><body><div id="card" style="opacity: 0">On</div></body></html>', css: '', js };
+      const zip = await (mod.htmlOverlayTarget ?? mod.h2rTarget ?? mod.spxTarget ?? mod.casparTarget).build({ ...t, name: 'Card', ...card });
       return zip.generateAsync({ type: 'base64' });
-    }, [opts.target ?? 'htmlOverlay', JS] as const);
+    }, [opts.target ?? 'htmlOverlay', JS, opts.design ?? ''] as const);
     const zip = await JSZip.loadAsync(b64, { base64: true });
-    const file = Object.keys(zip.files).find((n) => /\/card\.html$/.test(n))!;
+    const page1 = Object.keys(zip.files).find((n) => /\/card\.html$/.test(n))!;
+    const files = new Map<string, string>();
+    for (const [path, file] of Object.entries(zip.files)) if (/\.(html|js)$/.test(path)) files.set(path.slice(page1.lastIndexOf('/') + 1), await file.async('string'));
     const origin = 'http://hidden-overlay.local';
-    const { serve, rows } = relayServe(new Map([['card.html', await zip.file(file)!.async('string')]]));
+    const { serve, rows } = relayServe(files);
     const view = await context.newPage();
     let answers = true;
     let skew = 0;
@@ -2816,6 +2819,7 @@ test.describe('an exported overlay, hidden and shown again', () => {
     return {
       view,
       send,
+      answer: () => { answers = true; },
       calls: () => view.evaluate(() => (window as unknown as W).calls.filter((c) => c !== 'update').join(' ')),
       card: () => view.evaluate(() => Number(getComputedStyle(document.getElementById('card')!).opacity)),
       hide: async (relay = true) => { answers = relay; await view.evaluate(() => (window as unknown as W).__hide(true)); },
@@ -2879,6 +2883,21 @@ test.describe('an exported overlay, hidden and shown again', () => {
     expect(count[0], 'taken twenty seconds ago').toBeGreaterThan(19_500);
     expect(Math.abs(count[1] - 1_000), 'its count began a second later').toBeLessThan(100);
 
+    // A value the graphic cannot take, between them, costs itself: the Stop behind it still counts.
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('stop', 90_000);
+    out.send('play', 60_000);
+    out.send('update', 40_000, { data: { bad: 1 } });
+    out.send('stop', 20_000);
+    await out.show();
+    await expect.poll(out.calls).toMatch(/stop play stop$/);
+    await page.waitForTimeout(300);
+    expect(settled(await out.seen())).toBe('0');
+    expect(await out.view.evaluate(() => (window as unknown as { gsap: { globalTimeline: { getChildren(a: boolean, b: boolean, c: boolean): { isActive(): boolean }[] } } }).gsap.globalTimeline.getChildren(false, true, true).some((k) => k.isActive()))).toBe(false);
+    out.send('play');
+    await expect.poll(out.card).toBe(1);
+
     // Read to the end since: a press now is live.
     out.send('stop');
     await expect.poll(out.calls).toMatch(/stop$/);
@@ -2892,6 +2911,21 @@ test.describe('an exported overlay, hidden and shown again', () => {
     await out.pass(5_000);
     expect(await out.show()).toBe(1);
     expect(await out.view.evaluate(() => document.documentElement.style.opacity)).toBe('');
+  });
+
+  test('a countdown taken a minute ago, read only after the return, shows the time it has reached', async ({ page, context }) => {
+    const out = await open(page, context, { design: 'gt01' });
+    await out.view.waitForFunction(() => typeof (window as unknown as { play?: unknown }).play === 'function');
+    out.send('update', 0, { data: { f1: '5' } });
+    await page.waitForTimeout(500);
+    await out.hide(false);
+    await out.pass(120_000);
+    out.send('play', 60_000);
+    await out.view.evaluate(() => (window as unknown as W).__hide(false));
+    out.answer();
+    const left = () => out.view.evaluate(() => { const [m, s] = document.querySelector('.game-timer-clock')!.textContent!.split(':').map(Number); return m * 60 + s; });
+    await expect.poll(left, { timeout: 5_000 }).toBeLessThan(242);
+    expect(await left()).toBeGreaterThan(230);
   });
 
   test('driven by the Bridge, a playout server and a panel, and OBS still plays the entrance on program', async ({ page, context }) => {
@@ -2918,7 +2952,7 @@ test.describe('an exported overlay, hidden and shown again', () => {
     await obs.view.close();
 
     // A playout server calls the functions itself.
-    for (const target of ['casparcg', 'h2r'] as const) {
+    for (const target of ['casparcg', 'h2r', 'spxStarter'] as const) {
       const out = await open(page, context, { target, query: '' });
       await out.view.evaluate(() => (window as unknown as W).play());
       await expect.poll(out.card, target).toBe(1);

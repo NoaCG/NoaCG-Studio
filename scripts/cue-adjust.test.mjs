@@ -937,7 +937,7 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // its page marked refused, which the output does not keep (issue #4570), and for rows read after
     // the page was hidden, which run at the time they were sent (issue #4619).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), 'ecfe8321ece1a4f0e4810ea2111246438b0879e19df86b8ed7756c47473c97ef');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), '8f57dd2ae14aa8b1929445fa5baafb03f1106e7cd9780c5adbd6fd048341657a');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));

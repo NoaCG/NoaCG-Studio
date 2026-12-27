@@ -176,7 +176,7 @@ ${applyMessageJs(looks)}
   function follow() {
     if (following) return;
     following = setInterval(poll, ${RELAY_POLL_MS});
-    pollWhileHidden();
+    if (window.noacgHiddenPage && pageHidden()) pollWhileHidden();
   }
 
   // ── ROWS READ AFTER THEIR TIME (issue #4619) ──────────────────────────────────────────────
@@ -204,9 +204,10 @@ ${applyMessageJs(looks)}
     var now = Date.now();
     var items = [];
     var late = false;
+    function mine(row) { return row.graphic === GRAPHIC && (row.stream || 'program') === STREAM; }
     function run(row) {
       cursor = row.id; // advance past every row — foreign rows must not be refetched
-      if (row.graphic !== GRAPHIC || (row.stream || 'program') !== STREAM) return;
+      if (!mine(row)) return;
       track(row, refusedRow(row) && wouldTake(row.msg.event));
       apply(row.msg);
     }
@@ -219,26 +220,31 @@ ${applyMessageJs(looks)}
       }
     }
     for (i = 0; i < rows.length; i++) {
+      if (!mine(rows[i])) continue;
       var at = page ? sentAt(rows[i]) : null;
       if (at !== null) late = true;
       items.push({ at: at === null ? now : at, cmd: { cmd: (rows[i].msg || {}).t }, row: rows[i] });
     }
-    if (late) page.late(items, function (item) { run(item.row); });
-    else for (i = 0; i < rows.length; i++) run(rows[i]);
+    if (!late) { for (i = 0; i < rows.length; i++) run(rows[i]); return; }
+    // One that throws (a value the template cannot take) costs itself, never the Stop behind it.
+    page.late(items, function (item) { try { run(item.row); } catch (e) { console.error(e); } });
+    cursor = rows[rows.length - 1].id;
   }
   if (window.noacgHiddenPage) document.addEventListener('visibilitychange', function () {
-    if (pageHidden()) return;
+    if (pageHidden()) { if (following) pollWhileHidden(); return; }
     returnedAt = Date.now();
     if (revealing && Date.now() >= revealAt) reveal();   // its timer runs rarely on a hidden page
     if (polling) askAgain = true; else poll();
   });
   // The page's own timers run once a minute when it has been hidden for a while, a worker's do not:
   // so what is read at the return is about as old as one poll.
+  var worker = null;
   function pollWhileHidden() {
-    if (!window.noacgHiddenPage) return;
+    if (worker) return;
     try {
       var url = URL.createObjectURL(new Blob(['setInterval(function () { postMessage(0); }, ${HIDDEN_POLL_MS});'], { type: 'text/javascript' }));
-      new Worker(url).onmessage = function () { if (pageHidden()) poll(); };
+      worker = new Worker(url);
+      worker.onmessage = function () { if (pageHidden()) poll(); };
     } catch (e) { /* no worker here: the page's own timer goes on */ }
   }
 
@@ -260,6 +266,7 @@ ${applyMessageJs(looks)}
           logId = log;
           cursor = null;
           gate.early = false;
+          delays = [];   // that relay's clock
           recoverFrom(null, data.head || 0, 0);
           return;
         }
