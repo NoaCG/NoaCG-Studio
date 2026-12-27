@@ -24,8 +24,6 @@ const LATE_SOUND_MS = 1_500;
 /** After this much work one catch-up no longer stops at each start and end, only at its own grain:
  *  an hour behind something that starts something else ten times a second must not hold the return. */
 const EDGES_MS = 100;
-/** GSAP takes a gap up to this long as time that passed, and a longer one as lag (its default). */
-const GSAP_LAG_MS = 500;
 
 export const HIDDEN_TIME_JS = `
   /* Hidden: the wall time this graphic's animations stand at, and GSAP's own clock when they did.
@@ -33,13 +31,15 @@ export const HIDDEN_TIME_JS = `
   var stoodAt = null;
   var stoodTick = 0;
   var stoodFor = 0; /* performance.now() then: it never goes back. */
-  /* When this absence began, and GSAP's own clock then. */
-  var leftAt = 0;
-  var leftTick = 0;
   function pageHidden() { return document.visibilityState === 'hidden'; }
   function animations() {
     var g = window.gsap;
     return g && g.ticker && g.globalTimeline && typeof g.updateRoot === 'function' ? g : null;
+  }
+  /* GSAP adds the time since its last look to its own clock, all of it up to half a second and only
+     33 ms of anything longer. It looks now, so what it adds is known here and never comes on top. */
+  function gsapLooks(g) {
+    try { g.ticker.tick(); } catch (e) { console.error(e); }
   }
   function standHere(g) {
     stoodAt = Date.now();
@@ -80,10 +80,11 @@ export const HIDDEN_TIME_JS = `
     if (stoodAt === null) return;
     var g = animations();
     if (!g || still || g.globalTimeline.paused()) return standHere(g);
+    gsapLooks(g);
     /* The computer's clock was set back meanwhile: what passed is measured by the other one. */
     var wall = Date.now();
     if (wall < stoodAt - 1000) stoodAt = wall - (performance.now() - stoodFor);
-    /* What GSAP moved by itself meanwhile (it wakes when something new is tweened) counts. */
+    /* What GSAP moved by itself meanwhile counts. */
     var at = stoodAt + (g.ticker.time - stoodTick) * 1000;
     stoodTick = g.ticker.time;
     stoodFor = performance.now();
@@ -100,8 +101,9 @@ export const HIDDEN_TIME_JS = `
     Then.UTC = RealDate.UTC;
     Then.prototype = RealDate.prototype;
     var from = at;
+    var due = at;
     var began = performance.now();
-    withoutLateSounds(function () { return real - at > ${LATE_SOUND_MS}; }, function () {
+    withoutLateSounds(function () { return real - due > ${LATE_SOUND_MS}; }, function () {
       window.Date = Then;
       try {
         while (at < to) {
@@ -112,13 +114,17 @@ export const HIDDEN_TIME_JS = `
           var edge = performance.now() - began < ${EDGES_MS} ? nextEdge(g) : Infinity;
           var step = Math.min(rest, Math.max(1, Math.min(grain, edge)));
           at += step;
+          due = at;
           g.globalTimeline.startTime(g.globalTimeline.startTime() - step / 1000);
           /* A callback that throws costs its own animation, as it does on a frame, never the rest. */
           try { g.updateRoot(g.ticker.time); } catch (e) { console.error(e); }
         }
         /* A countdown reads the wall clock on a timer, which a hidden page runs rarely: it is drawn
            again here, so the first frame has the right time (templates/shared/clock.ts). */
-        if (window.clockTimer && typeof window.tickClock === 'function') window.tickClock();
+        if (window.clockTimer && typeof window.tickClock === 'function') {
+          if (window.clockDeadline > 0) due = Math.min(at, window.clockDeadline);
+          window.tickClock();
+        }
       } catch (e) {
         console.error(e);
       } finally { window.Date = RealDate; }
@@ -128,22 +134,12 @@ export const HIDDEN_TIME_JS = `
   }
   function leave() {
     var g = animations();
-    /* GSAP's clock comes level with now, so the absence is measured from here. */
-    if (g && !still) { try { g.ticker.tick(); } catch (e) { console.error(e); } }
+    if (g && !still) gsapLooks(g);
     standHere(g);
-    leftAt = stoodAt;
-    leftTick = stoodTick;
   }
-  /* Back: level with now. GSAP adds a gap this short to its clock by itself on its next frame, so that
-     much is taken off again, undrawn, or it would count twice. */
+  /* Back: level with now. */
   function comeBack() {
-    if (stoodAt === null) return;
-    var now = Date.now();
-    bringUp(now);
+    bringUp(Date.now());
     stoodAt = null;
-    var g = animations();
-    if (!g || still || now - leftAt >= ${GSAP_LAG_MS}) return;
-    var own = now - leftAt - (g.ticker.time - leftTick) * 1000;
-    if (own > 0) g.globalTimeline.startTime(g.globalTimeline.startTime() + own / 1000);
   }
 `;

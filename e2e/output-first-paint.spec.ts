@@ -3,7 +3,7 @@
 // host document it loads, the ControlMessage -> OGraf call mapping, and the benign and hostile
 // fixtures. The one spec that proves the boundary, and output-first-paint because the stage
 // module is what the published graphics load through as well.
-// covers: {src/preview/composeDocument.ts,src/output/{stage.ts,foreignOgraf.ts,placeOnOutput.ts},src/control/ograf{Host.ts,Contract.ts},src/templates/shared/{animRuntime,animRuntimeLegacy}.ts,e2e/fixtures/foreign-ograf/**}
+// covers: {src/preview/{composeDocument,hiddenTime}.ts,src/output/{stage.ts,foreignOgraf.ts,placeOnOutput.ts},src/control/ograf{Host.ts,Contract.ts},src/templates/shared/{animRuntime,animRuntimeLegacy}.ts,e2e/fixtures/foreign-ograf/**}
 // AC-4 of docs/work-specs/obs-scenes/spec.md (a scene link's settled Take) is the last describe.
 
 import { test, expect, type Frame, type Page } from '@playwright/test';
@@ -94,7 +94,7 @@ const chain = {
       "gsap.to('#spin', { x: 100, duration: 1, repeat: -1, ease: 'none' });",
       'var leave = null;',
       "window.update = function (d) { window.calls.push('update'); if (JSON.parse(d).bad) throw new Error('bad'); };",
-      "window.play = function () { window.calls.push('play'); if (leave) leave.kill();",
+      "window.play = function () { window.calls.push('play'); window.takenAt = Date.now(); if (leave) leave.kill();",
       "  noacgSoundStart({ mode: 'one' });",
       "  gsap.timeline().fromTo('#card', { opacity: 0 }, { opacity: 1, duration: 1, ease: 'none' }).call(function () { window.countFrom = Date.now(); noacgSoundStart({ mode: 'one' }); noacgSoundStart({ mode: 'loop' }); });",
       "  leave = gsap.delayedCall(6, function () { gsap.to('#card', { opacity: 0, duration: 1 }); }); };",
@@ -103,11 +103,13 @@ const chain = {
     ].join(' '),
   }),
 };
+// The same with nothing endless in it: GSAP puts its clock to sleep when it has stood still for a while.
+const idle = { create: () => { const t = chain.create(); return { ...t, js: t.js.replace(/gsap\\.to\\('#spin'[^;]*;/, '') }; } };
 
 // As main.ts does: the page's code runs, so output.html need not open the page again.
 window.__outputStarted?.();
 const q = new URLSearchParams(location.search);
-const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, drift, steps, chain };
+const variants = { lt01, st01, rs01, br01, tt01, ss21, tk01, drift, steps, chain, idle };
 // ?designs=st01,lt01 names each graphic's design; without it, n copies of lt01.
 const keys = q.get('designs') ? q.get('designs').split(',') : Array.from({ length: Number(q.get('n') || 1) }, () => 'lt01');
 const graphics = [];
@@ -858,7 +860,7 @@ test.describe('the /output shell, hidden and shown again', () => {
     };
   })();`;
 
-  type W = { __hide(on: boolean, silent?: boolean): void; __pass(ms: number): void; gsap: { globalTimeline: { time(): number }; ticker: { time: number } }; calls: string[]; heard: string[]; countFrom: number };
+  type W = { __hide(on: boolean, silent?: boolean): void; __pass(ms: number): void; gsap: { globalTimeline: { time(): number }; ticker: { time: number } }; calls: string[]; heard: string[]; countFrom: number; takenAt: number };
   type Stage = { apply(g: string, m: unknown): void; whenLoaded(): Promise<void> };
 
   test.beforeEach(async ({ page }) => {
@@ -1053,6 +1055,61 @@ test.describe('the /output shell, hidden and shown again', () => {
       expect(Math.abs(off), `the entrance is off by ${off} ms`).toBeLessThan(120);
     });
   }
+
+  /** How far the entrance is behind the time since its Take, in ms, in the frame after a slow first one. */
+  const behindAfterFrame = (f: Frame, slowMs: number) => f.evaluate(async (slowMs) => {
+    const w = window as unknown as W;
+    w.__hide(false);
+    for (const t = performance.now(); performance.now() - t < slowMs;);
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    await frame();
+    const at = Date.now();
+    await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+    return Math.round(at - w.takenAt - Number(getComputedStyle(document.getElementById('card')!).opacity) * 1000);
+  }, slowMs);
+
+  test('a Take just before the return on a graphic that had stood still is not counted twice in the first frame', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).gsap.globalTimeline.time()), { timeout: 10_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(3_500);
+    await out.hide();
+    await out.pass(60_000);
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('idle', { t: 'play' }));
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).calls), { intervals: [20] }).toEqual(['play']);
+    await doc.evaluate(() => { const at = (window as unknown as W).takenAt; while (Date.now() - at < 350); });
+    const behind = await behindAfterFrame(doc, 0);
+    expect(Math.abs(behind), `the entrance is ${behind} ms behind`).toBeLessThan(100);
+  });
+
+  test('away just under half a second with a slow first frame loses no time', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(async () => {
+      const w = window as unknown as W & { play(): void };
+      w.play();
+      await new Promise((r) => setTimeout(r, 150));
+      w.__hide(true);
+      for (const t = performance.now(); performance.now() - t < 450;);
+    });
+    const behind = await behindAfterFrame(doc, 80);
+    expect(Math.abs(behind), `the entrance is ${behind} ms behind`).toBeLessThan(100);
+  });
+
+  test('the sound of a countdown that ran out long before the return is not played', async ({ page }) => {
+    const out = await open(page, 'chain');
+    const doc = out.doc('chain');
+    await doc.evaluate(() => {
+      const w = window as unknown as Record<string, unknown> & { heard: string[]; noacgSoundStart(s: unknown): void };
+      w.clockTimer = 1;
+      w.clockDeadline = Date.now() + 5_000;
+      w.tickClock = () => { if (w.clockTimer && Date.now() >= (w.clockDeadline as number)) { w.clockTimer = null; w.heard.push('ran out'); w.noacgSoundStart({ mode: 'one' }); } };
+    });
+    await out.hide();
+    await out.pass(60_000);
+    await out.show();
+    expect(await doc.evaluate(() => (window as unknown as W).heard)).toEqual(['ran out']);
+  });
 
   test('a computer whose clock is set back while the page is hidden still shows only what is on', async ({ page }) => {
     const out = await open(page, 'lt01,rs01');

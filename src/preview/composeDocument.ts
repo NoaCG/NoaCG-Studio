@@ -676,6 +676,8 @@ window.addEventListener('unhandledrejection', function (ev) {
     }
     /* Hidden: only as far as this wait needs, so what follows it starts at its own time. */
     function over() {
+      /* The computer's clock was set back: bringUp measures anew from here. */
+      if (stoodAt !== null && stoodAt > Date.now()) bringUp(Date.now());
       while (stoodAt !== null && stoodAt < Math.min(Date.now(), until) && motionRunning()) bringUp(Math.min(stoodAt + 50, Date.now(), until));
       return (stoodAt === null ? Date.now() : stoodAt) >= until || !motionRunning();
     }
