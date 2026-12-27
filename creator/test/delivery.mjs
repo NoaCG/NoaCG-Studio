@@ -39,6 +39,7 @@ const api = await import(pathToFileURL(await made(`
   export { createGraphicSetsHandler as sets } from './api/_lib/me/graphicSets';
   export { createDeliveryPlanHandler as plan } from './api/_lib/me/deliveryPlan';
   export { createDeliveriesHandler as deliveries } from './api/_lib/me/deliveries';
+  export { createAgentKeysHandler as keys } from './api/_lib/me/agentKeys';
   export { memoryAgentAccessStore as memory } from './api/_lib/agentAccessStore';
   export { memoryMediaStore as media } from './api/_lib/me/mediaStore';
   export { sha256 } from './api/_lib/http';
@@ -83,22 +84,21 @@ const store = api.memory();
 await store.createKey({ userId: USER, name: 'Creator', keyHash: api.sha256(KEY), prefix: 'a', scopes: ['graphics:create', 'productions:create', 'productions:edit', 'graphics:update'] });
 store.emails.set(USER, 'maker@example.test');
 const deps = { store, configured: () => true, ...(api.media && { media: api.media() }) };
-const doors = { 'graphic-sets': api.sets(deps), 'delivery-plan': api.plan(deps), deliveries: api.deliveries(deps) };
-/** What comes in by its door; and once, an answer that is lost after the work was done. */
+const doors = { 'graphic-sets': api.sets(deps), 'delivery-plan': api.plan(deps), deliveries: api.deliveries(deps), 'agent-keys': api.keys(deps) };
+/** What comes in by its door. While `away`, what is sent arrives and every answer is lost. */
 const came = [];
-let loses = false;
+let away = false;
 const site = http.createServer(async (request, response) => {
   const { pathname } = new URL(request.url, 'http://site');
   const page = { '/bridge': ['text/html', PAGE], '/jszip.js': ['text/javascript', unzip], '/studio.js': ['text/javascript', inPage] }[pathname];
   if (page) { response.writeHead(200, { 'content-type': page[0] }).end(page[1]); return; }
   const name = /^\/api\/me\/([^/]+)$/.exec(pathname)?.[1];
-  if (name === 'agent-keys') { response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ keys: [], account: { id: USER, email: 'maker@example.test' } })); return; }
   if (!doors[name]) { response.writeHead(404, { 'content-type': 'application/json' }).end('{}'); return; }
   const body = [];
   for await (const part of request) body.push(part);
   came.push(name);
   const answer = await doors[name].fetch(new Request(`${process.env.NOACG_URL}${request.url}`, { method: request.method, headers: { ...request.headers }, ...(body.length && { body: Buffer.concat(body) }) }));
-  if (name === 'graphic-sets' && loses) { loses = false; response.destroy(); return; }
+  if (away && name !== 'delivery-plan') { response.destroy(); return; }
   response.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text());
 });
 await new Promise((resolve) => { site.listen(0, '127.0.0.1', resolve); });
@@ -198,7 +198,9 @@ try {
   const late = stored('Late show');
   assert.deepEqual(labels(late), ['Anna', 'Clock', 'Goal light', 'Bo']);
   assert.deepEqual([late.graphics.map((each) => each.name ?? each.template.name), late.cues.map(({ values }) => values?.f0).filter(Boolean)], [['Strap', 'Clock'], ['Anna', 'Bo']]);
+  const bo = late.cues.find(({ label }) => label === 'Bo');
   assert.ok(JSON.stringify(late).includes('Goal moment'), 'the folder of the light');
+  assert.ok(JSON.stringify({ ...late, cues: [], graphics: [] }).includes(bo.id), 'the pin');
   said('one refused graphic: the others went, in their order, once the person chose');
 
   // The fault is repaired: it comes to the same production, and no row and no light a second time.
@@ -210,12 +212,18 @@ try {
   assert.deepEqual(labels(stored('Late show')).toSorted(), ['Anna', 'Bo', 'Clock', 'Goal', 'Goal light']);
   said('the last graphic later: every row is there once');
 
-  // The answer is lost after it landed. It is found, and nothing is there twice.
+  // Every answer is lost after it landed, also the ones to the command's own tries. Nothing more is added until
+  // it is found, and it is there once.
   const lost = creator(SHOW, ['Strap', 'Goal', 'Clock']);
   const plan = await lost.plan('Lost show');
-  loses = true;
-  let told = await lost.actions.addtostudio(plan.id);
-  if (told.unconfirmed) told = await lost.actions.settle();
+  away = true;
+  assert.equal((await lost.actions.addtostudio(plan.id)).unconfirmed?.production, 'Lost show');
+  assert.equal((await lost.actions.settle()).unconfirmed?.production, 'Lost show');
+  away = false;
+  const sends = came.filter((name) => name === 'graphic-sets').length;
+  const told = await lost.actions.settle();
+  assert.equal(came.filter((name) => name === 'graphic-sets').length, sends, 'found, not sent again');
+  assert.deepEqual(Object.values(lost.bench.project.added.graphics).map(({ title }) => title), ['Strap', 'Goal', 'Clock']);
   assert.equal(told.ok, true, told.error);
   assert.equal(store.productions.filter((each) => each.body.name === 'Lost show').length, 1);
   assert.equal(lost.bench.project.pending, null);
