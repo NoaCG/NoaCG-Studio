@@ -2,11 +2,12 @@
 // the list, NoaCG Studio is asked only whether they are signed in. The graphics and the rundown go there, for the
 // plan and to be added, when they press the button.
 import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, samePlan, seen, sentWith, strip, writeRundown } from '../src/show.mjs';
+import { besides, doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, strip, withTyped, writeRundown } from '../src/show.mjs';
 import { beforehand, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
 
@@ -44,11 +45,12 @@ const open = (sending, more = {}) => ({ ...nothing, unconfirmed: { production: s
  * @param {typeof noacg} [parts.command]
  */
 export function studioActions({ bench, scratch, onChange, open: openPage, where, shown = async () => null, studio = new Studio({ scratch }), command = noacg }) {
-  /** Whether the installed `noacg` can say what a save would do. Without that the button is not there. */
+  /** What the installed `noacg` can do: say what a save would do, and write for SPX. A button for the rest is not there. */
   let able = false;
+  let spx = false;
   // What still waits for its answer keeps its copy, also when Creator was closed in between.
   const ready = Promise.resolve(bench.projects?.list({ removed: true })).then((all = []) => studio.clear?.(all.map((one) => one[REMEMBERED.pending]).filter(Boolean))).catch(() => { /* the next start */ });
-  void command(['--help']).then(({ output }) => { able = output.includes('--plan'); if (able) onChange(); });
+  void command(['--help']).then(({ output }) => { able = output.includes('--plan'); spx = output.includes('--for spx'); if (able) onChange(); });
   let turn = 0;
   /** The last plan: its project, and what the page was shown of it. */
   let planned = null;
@@ -232,12 +234,17 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return Object.fromEntries(Object.entries(say).filter(([field, value]) => field in own && value !== text(was[field]) && text(files[field]) === text(own[field])));
   };
 
+  /** The same of several graphics, by their titles. */
+  const typedOf = async (project, graphics) => {
+    const all = await Promise.all(graphics.map((one) => typedIn(project, one)));
+    return Object.fromEntries(graphics.map(({ title }, i) => [title, all[i]]).filter(([, values]) => Object.keys(values).length));
+  };
+
   const plan = async (asked, second = false) => {
     const mine = turn += 1;
     const { stop, project, upright, file, marks, held, going, what } = await prepare(asked);
     if (stop) return stop;
-    const all = await Promise.all(going.map((one) => typedIn(project, one)));
-    const typed = Object.fromEntries(going.map(({ title }, i) => [title, all[i]]).filter(([, values]) => Object.keys(values).length));
+    const typed = await typedOf(project, going);
     const told = await studio.plan({ ...what, ...(Object.keys(typed).length && { typed }) });
     if (told.refused && !second) {
       await bench.keepChecks(told.refused.map((graphic) => ({ graphic, ok: false })), marks);
@@ -267,13 +274,13 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     const file = await where(name);
     if (!file) return false;
     // On a copy: the command also renews files of a package, and that would be a change without an undo.
-    const result = await studio.onCopy(bench.project.folder, graphics, (folders) => command(args(file, folders)));
+    const result = await studio.onCopy(bench.project.folder, graphics, async (folders, beside) => command(await args(file, folders, beside)));
     if (!result.ok) throw new Error(`It could not be written. ${wentWrong(result)}`);
     return path.basename(file);
   };
   return {
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
+    also: () => ({ studio: able, spx, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
     actions: {
       account: () => studio.account(),
       /** What stands below the picture of a graphic now, told by its panel: see `nowShown` for `told`.
@@ -338,6 +345,22 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       openstudio: (upright) => (pageOf(bench.project, upright === true) ? openPage(pageOf(bench.project, upright === true)) : undefined),
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
+      /** The graphics of one shape for SPX, with the cues in their order as an SPX rundown. */
+      spx: async (upright) => {
+        const [own, others] = [true, false].map((mine) => bench.graphics.filter((one) => (isUpright(one) === (upright === true)) === mine));
+        const { name } = bench.project;
+        const typed = await typedOf(bench.project, own);
+        return write(`${name} for SPX.zip`, own.map((one) => one.name), async (file, folders, beside) => {
+          const arranged = besides(await readRundown(bench.project.folder), others.map(({ title }) => title));
+          const cues = path.join(beside, RUNDOWN);
+          const made = own.map(({ title }) => title.trim());
+          // SPX plays only graphics: a clip or a device has no place in its rundown, and one that is not made yet neither.
+          const plays = arranged && { cues: arranged.cues.filter(({ graphic }) => made.includes(String(graphic ?? '').trim())) };
+          const rundown = withTyped(plays, made, typed);
+          if (rundown) await fs.writeFile(cues, JSON.stringify(rundown.cues));
+          return ['pack', ...folders, '--name', name, ...(rundown ? ['--rundown', cues] : []), '--for', 'spx', '--out', file];
+        });
+      },
       /** One graphic as it stands on the picture, in its full size and with nothing around it. */
       still: async (graphic) => {
         const { data = {}, presses = [] } = await shown(String(graphic)) ?? {};
