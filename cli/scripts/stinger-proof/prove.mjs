@@ -11,7 +11,7 @@
 // Exit 1 when a cut was more than two frames off or a frame of the movie was missing.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -115,15 +115,15 @@ const told = (mixer, { rate, count, cut, video, name }, words) => words.exec(MIX
 
 // ── OBS ──────────────────────────────────────────────────────────────────────
 
-async function obsCalls(password) {
-  const hash = (s) => createHash('sha256').update(s).digest('base64');
+/** No password: this OBS lives for one run, on a machine of its own. */
+async function obsCalls() {
   const socket = new WebSocket('ws://127.0.0.1:4455');
   const waiting = new Map();
   await new Promise((ok, no) => {
     socket.onerror = () => no(new Error('OBS does not answer'));
     socket.onmessage = (m) => {
       const { op, d } = JSON.parse(m.data);
-      if (op === 0) socket.send(JSON.stringify({ op: 1, d: { rpcVersion: 1, eventSubscriptions: 0, authentication: d.authentication && hash(hash(password + d.authentication.salt) + d.authentication.challenge) } }));
+      if (op === 0) socket.send(JSON.stringify({ op: 1, d: { rpcVersion: 1, eventSubscriptions: 0 } }));
       if (op === 2) ok();
       if (op === 7) {
         const w = waiting.get(d.requestId);
@@ -148,7 +148,6 @@ async function obs() {
     fs.mkdirSync(path.dirname(path.join(config, file)), { recursive: true });
     fs.writeFileSync(path.join(config, file), text);
   };
-  const password = randomUUID();
   const scene = (name, picture) => {
     const uuid = randomUUID();
     return [
@@ -158,7 +157,7 @@ async function obs() {
   };
   fs.writeFileSync(path.join(home, 'portable_mode.txt'), '');
   write('global.ini', '[General]\nFirstRun=true\nEnableAutoUpdates=false\nInfoIncrement=99\n');
-  write('plugin_config/obs-websocket/config.json', JSON.stringify({ alerts_enabled: false, auth_required: true, first_load: false, server_enabled: true, server_password: password, server_port: 4455 }));
+  write('plugin_config/obs-websocket/config.json', JSON.stringify({ alerts_enabled: false, auth_required: false, first_load: false, server_enabled: true, server_port: 4455 }));
   let bad = 0;
   // OBS has no interlaced picture of its own.
   for (const run of RUNS.filter((r) => !r.video.interlaced)) {
@@ -178,7 +177,7 @@ async function obs() {
       let o = null;
       for (let i = 0; i < 60 && !o; i++) {
         await sleep(1000);
-        o = await obsCalls(password).catch(() => null);
+        o = await obsCalls().catch(() => null);
       }
       if (!o) throw new Error('OBS did not start');
       await sleep(4000);
@@ -267,6 +266,7 @@ async function caspar() {
   return bad;
 }
 
-const bad = await { obs, caspar }[program]();
+if (program !== 'obs' && program !== 'caspar') throw new Error('Say which program: obs or caspar.');
+const bad = program === 'obs' ? await obs() : await caspar();
 console.log(bad ? `\n${bad} went wrong` : '\nEvery cut where it was wanted, and every frame shown.');
 process.exit(bad ? 1 : 0);
