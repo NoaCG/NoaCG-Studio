@@ -75,6 +75,8 @@ export const AGENTS = {
     // It gives an outside tool one second, and then answers the first message without it. NoaCG's tools take
     // longer on a slow computer, or while a virus scanner looks at them. The wait ends when they are there.
     session: { _meta: { mcpStartupAwaitTimeoutMs: 60_000 } },
+    // Its other way to continue a conversation, which also tells all of it again, does not wait.
+    resumes: true,
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
     ways: [{ name: 'Sign in', args: ['login'], is: true }],
     signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },

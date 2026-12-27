@@ -644,10 +644,12 @@ function nameSelected() {
 let chosen = null; // the size that somebody chose, until the graphic shows it
 async function readAbout() {
   const at = selected;
-  const now = await creator.do('about', at.graphic, at.selector).catch(() => null);
+  let now = await creator.do('about', at.graphic, at.selector).catch(() => null);
   if (!same(selected, at)) return;
-  // Measured before the graphic had the size that was chosen just now: the next press goes on from the chosen one.
-  if (chosen && now?.size && now.size !== chosen.size && same(chosen, at) && (chosen.saving || Date.now() < chosen.until || view.undo === `Size: ${chosen.size}`)) now.size = chosen.size;
+  // Measured before the graphic had the size that was chosen just now, or while it loads: the next press goes on
+  // from the chosen one.
+  const holds = chosen && same(chosen, at) && (chosen.saving || Date.now() < chosen.until || view.undo === `Size: ${chosen.size}`);
+  if (holds && now?.size !== chosen.size && (now || about)) now = { ...(now?.size ? now : about ?? now), size: chosen.size };
   else chosen = null;
   about = now;
   if (now) {
