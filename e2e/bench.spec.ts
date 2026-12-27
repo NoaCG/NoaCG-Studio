@@ -573,7 +573,7 @@ test.describe('runtime bench detection fixtures', () => {
       + line('t', 'left:20px;top:20px', 'First line of text') + '</div>';
     expect(await found(rest + panel, visit), 'a panel covers the line').toEqual([]);
     // While the panel is wiped off, the line under it comes out bit by bit: that is a motion too.
-    const wiped = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { clipPath: 'inset(0% 0% 0% 100%)', duration: 1.4, ease: 'none' }, 2);";
+    const wiped = "gsap.timeline().to('#a', { y: 200, duration: 0.2 }).to('#a', { clipPath: 'inset(0% 0% 0% 100%)', duration: 1.4, ease: 'none' }, 2).set('#a', { autoAlpha: 0 });";
     expect(await found(rest + panel.replace('style="', 'style="clip-path:inset(0% 0% 0% 0%);'), wiped), 'a panel wiped off the line').not.toContain('bench-overlap');
     // Under a clear panel both are read, and that is a collision.
     expect(await found(rest + panel.replace('#c00', 'rgba(200,0,0,0.3)'), visit), 'a clear panel does not').toContain('bench-overlap');
