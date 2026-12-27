@@ -1,4 +1,4 @@
-// guards: src/export/noacgPackage.ts, src/export/targets/ograf.ts, src/export/targets/ografImport.ts, src/export/targets/spxStarter.ts, src/model/importTemplate.ts
+// guards: src/export/noacgPackage.ts, src/export/targets/ograf.ts, src/export/targets/ografImport.ts, src/export/targets/spxStarter.ts, src/model/importTemplate.ts, src/export/selfContained.ts, src/model/externalRefs.ts
 //
 // THE DUAL PACKAGE'S SPX HALF PLAYS ON ITS OWN LAYER, AS THE SPX EXPORT DOES (issue #1048).
 //
@@ -95,4 +95,32 @@ test('without both records the SPX half\'s layer imports, as before', async () =
   assert.deepEqual(layerOf(await imported({ playout: null })), before, 'a package written before #1048');
   assert.deepEqual(layerOf(await imported({ vSpx: null })), before, 'no record of what was written');
   assert.deepEqual(layerOf(await imported({ playout: { playlayer: 7 } })), before, 'a malformed record');
+});
+
+// The graphics of the ready productions hold only their markup. A playout program opens the file
+// itself, so without a whole page around it neither the styles nor the code were ever loaded.
+test('a graphic that holds only markup exports as a whole page', async () => {
+  const pack = JSON.parse(readFileSync(path.join(root, 'public/packs/duel-cup.noacgpack.json'), 'utf8'));
+  const { html, css, js, name, type } = pack.graphics[0];
+  assert.doesNotMatch(html, /<head|<body/i, 'the case this is about');
+  const { fields, settings } = D.parseDefinition(html);
+  const graphic = { ...hairline, name: 'Ångström & <Sons>', type, html, css, js, fields, settings, assets: [] };
+  const page = async (id, given) => {
+    const zip = await R.EXPORT_TARGETS.find((t) => t.id === id).build(given, {});
+    const file = Object.keys(zip.files).find((f) => /\.html$/.test(f) && !/control/.test(f));
+    return zip.file(file).async('string');
+  };
+  const count = (text, part) => text.split(part).length - 1;
+  const first = await page('spx', graphic);
+  assert.match(first, /^<!DOCTYPE html>\n<html>\n<head>\n {2}<meta charset="UTF-8" \/>\n {2}<title>Ångström &amp; &lt;Sons><\/title>/);
+  for (const part of ['href="css/template.css"', 'src="js/gsap.min.js"', 'src="js/template.js"', '<div id="root">', '</html>']) assert.equal(count(first, part), 1, part);
+  assert.ok(first.indexOf('<div id="root">') < first.indexOf('src="js/template.js"'), 'the code runs after the markup, as in Studio');
+  // Exported again after it was opened, it is the same page.
+  assert.equal(await page('spx', { ...graphic, html: I.importHtmlTemplate('a.html', first).template.html }), first);
+  // One file has everything in it, and nothing beside it.
+  const single = await page('casparcg', { ...graphic, css: '' });
+  assert.match(single, /^<!DOCTYPE html>\n<html>\n<head>\n {2}<meta charset="UTF-8" \/>/);
+  assert.doesNotMatch(single, /src="js\/template\.js"/);
+  // A page that is whole already keeps its own.
+  assert.equal(count(await page('spx', hairline), '<head>'), 1);
 });
