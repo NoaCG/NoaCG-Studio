@@ -36,7 +36,8 @@ for (const key of [
 }
 
 // Configured-mode E2E — the AUTHENTICATED community flows the offline suite (playwright.config.ts)
-// cannot cover, because that one pins Vite to offline mode. This config instead runs a dev server WITH
+// cannot cover, because that one pins Vite to offline mode. This config instead runs a dev server (or,
+// with NOACG_E2E_ON_BUILD=1, the e2e build) WITH
 // the real Supabase backend from .env; the specs sign in via the topbar dialog as a THROWAWAY test
 // account (E2E_EMAIL / E2E_PASSWORD) and exercise publish → browse → import → moderate against it.
 //
@@ -48,6 +49,7 @@ for (const key of [
 // hosted project is no longer a legitimate target for a developer run - the rule, its one
 // declared exception and the incident behind it are in scripts/configured-target.mjs.
 const cloudLimits = validateCloudWorkerRequest();
+const onBuild = process.env.NOACG_E2E_ON_BUILD === '1';
 
 export default defineConfig({
   ...cloudLimits,
@@ -83,7 +85,11 @@ export default defineConfig({
   },
   projects: [{ name: 'configured', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: `vite --host 127.0.0.1 --port ${livePort()} --strictPort`,
+    // NOACG_E2E_ON_BUILD=1 serves the e2e build instead, as the offline suite does in CI
+    // (playwright.config.ts): a page then loads the app's bundle, not about a thousand source files.
+    command: onBuild
+      ? `npm run build:e2e && npx vite preview --outDir dist-e2e --host 127.0.0.1 --port ${livePort()} --strictPort`
+      : `vite --host 127.0.0.1 --port ${livePort()} --strictPort`,
     url: `http://127.0.0.1:${livePort()}`,
     // ITS OWN SERVER, ALWAYS (issue #2495), as the endurance configs have had it: "one already on
     // this port may carry another backend". Adopting a server adopts its whole environment, and a
@@ -96,7 +102,7 @@ export default defineConfig({
     // run was admitted on. The cost is one Vite start per run, and a stray server on this port now
     // fails the run loudly (`--strictPort`) instead of quietly deciding where the writes go.
     reuseExistingServer: false,
-    timeout: 60_000,
+    timeout: onBuild ? 240_000 : 60_000,
     // NO Supabase override here (unlike the offline config): Vite loads VITE_SUPABASE_URL / _ANON_KEY
     // from .env, so the app runs in configured mode. The editor itself is open (no login wall);
     // account features gate themselves, and the specs sign in through the topbar dialog.
