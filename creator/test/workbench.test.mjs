@@ -678,6 +678,44 @@ test('one of three versions is kept under the name they share, as one step of un
   assert.match(heard(), /files were changed/);
 });
 
+test('three versions by several agents: one step of undo, and one that cannot does not keep the others from it', async () => {
+  const other = { ...agent, id: 'other', name: 'Other' };
+  const third = { ...agent, id: 'third', name: 'Third' };
+  let begin = () => { throw new Error('It does not start'); };
+  const { connect } = make();
+  await open({ agents: [agent, other, third], connect: async (start) => { if (start.agent.id === 'third') await begin(); return connect(start); } });
+  const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).filter((text) => /wants three versions/.test(text));
+  const names = () => bench.graphics.map(({ name }) => name);
+  await assert.rejects(bench.send('A clock', [], [{ agent: 'stand-in' }, { agent: 'gone' }, { agent: 'stand-in' }]), /cannot be used/);
+  await answerAll(bench.send('A clock', [], [{ agent: 'stand-in', model: 'small' }, { agent: 'other' }, { agent: 'stand-in', model: 'small' }]));
+  assert.equal(heard().length, 2, 'one agent makes all of its own in one go');
+  assert.match(heard()[0], /Make only versions 1 and 3\./);
+  assert.match(heard()[1], /Make only version 2\..*<name> is "clock"/);
+  assert.deepEqual(names(), ['clock-version-1', 'clock-version-2', 'clock-version-3', 'reporter', 'strap']);
+  const ends = async () => (await bench.view()).entries.filter(({ type }) => type === 'done').map(({ agent: by, maker, changed, untouched, end }) => [by, maker, changed.join(), untouched.join(), end]);
+  assert.deepEqual(await ends(), [['stand-in', 'Small', 'clock-version-1,clock-version-3', '', 'end_turn'], ['other', 'Large 3', 'clock-version-2', '', 'end_turn']]);
+  assert.equal((await bench.view()).agent, 'stand-in', 'the next message goes to the agent below it');
+  await bench.undo();
+  assert.deepEqual(names(), ['reporter', 'strap']);
+  await bench.redo();
+  assert.equal(names().length, 5);
+  await bench.keepVersion('clock-version-2');
+  assert.equal(read('clock', 'index.html'), '<b>clock-version-2</b>');
+
+  // The one that does not start is told, and the last one still makes its own.
+  await bench.removeGraphic('clock');
+  await answerAll(bench.send('A clock', [], [{ agent: 'other' }, { agent: 'third' }, { agent: 'stand-in' }]));
+  assert.deepEqual(names(), ['clock-version-1', 'clock-version-3', 'reporter', 'strap']);
+  const { entries } = await bench.view();
+  assert.deepEqual(entries.filter(({ type }) => type === 'trouble').map(({ agent: by }) => by), ['third']);
+  // Stop ends the whole message, here while the second one begins.
+  begin = () => bench.stop();
+  await bench.undo();
+  await answerAll(bench.send('A clock', [], [{ agent: 'other' }, { agent: 'third' }, { agent: 'stand-in' }]));
+  assert.deepEqual((await ends()).slice(-2).map(([by, , , , end]) => [by, end]), [['other', 'end_turn'], ['third', 'stopped']]);
+  assert.deepEqual(names(), ['clock-version-1', 'reporter', 'strap']);
+});
+
 test('the agent hears of an empty canvas, and which graphic is on the picture, also after a wait', async () => {
   await open();
   const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');

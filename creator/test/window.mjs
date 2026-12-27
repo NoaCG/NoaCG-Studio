@@ -124,16 +124,23 @@ async function versions() {
   const choose = window.locator('#strip .choose');
   await window.click('#versions');
   assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'true');
+  // Each is made by the agent and model of the message, until another one is picked for it.
+  const who = window.locator('#three select');
+  assert.deepEqual(await who.evaluateAll((all) => all.map((one) => one.selectedOptions[0].text)), Array(3).fill(await window.innerText('#agent')));
+  await who.nth(1).selectOption({ label: 'Small' });
   await see('6 versions asked');
   await say('A clock for the show');
   assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'false', 'it counts for one message');
+  assert.equal(await window.isVisible('#three'), false);
   await window.waitForSelector('#strip .set button:has-text("Version 2")');
   assert.equal(await choose.count(), 0, 'nothing is chosen while they are being made');
   // Three checks, each as long as one may take elsewhere.
   await until(async () => (await view()).state, 'idle', 75);
   await until(() => window.locator('#strip .set button').count(), 4);
-  await window.waitForSelector('#talk .person:has-text("3 versions"):has-text("A clock for the show")');
-  await window.waitForSelector('#talk .done:has-text("Version 1, Version 2, and Version 3")');
+  await window.waitForSelector('#talk .person:has-text("3 versions: "):has-text("Small"):has-text("A clock for the show")');
+  await window.waitForSelector('#talk .done:has-text("Changed Version 1 and Version 3")');
+  await window.waitForSelector('#talk .done:has-text("Changed Version 2")');
+  await until(() => window.locator('#strip .set button:has-text("Version 2") .by').innerText(), 'Small');
   await until(() => window.locator('#strip .set img').count(), 3);
   await window.click('#strip .set button:has-text("Version 2")');
   const color = () => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).color);
@@ -150,6 +157,7 @@ async function versions() {
   await until(async () => (await view()).graphics.filter(({ name }) => name.startsWith('clock')).map(({ name }) => name).join(), 'clock');
   await until(color, 'rgb(30, 120, 200)');
   await until(() => window.textContent('#which').then((text) => text.length > 0), true);
+  await window.waitForSelector('#talk .done:has-text("Do the buttons work for you too?")');
   await see('6b chosen');
   // One step of undo brings all of them back.
   await window.click('#undo');
@@ -263,6 +271,17 @@ async function upright() {
   await window.click('#tostudio');
   await window.waitForSelector('#studioplan :text("Only the upright graphics")');
   assert.match(await window.inputValue('#production'), / upright$/);
+  // An empty canvas is of no shape, so the shape of before stays, and what was typed with it.
+  await window.fill('#production', 'My upright show');
+  await window.keyboard.press('Escape');
+  await window.click('#another');
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan :text("Only the upright graphics")');
+  assert.equal(await window.inputValue('#production'), 'My upright show');
+  await window.keyboard.press('Escape');
+  await window.click('#strip button:has-text("Reporter upright")');
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan :text("Only the upright graphics")');
   await see('7b upright to studio');
   // Somebody new learns how it gets on air.
   await window.click('#studioplan button:has-text("Add to Studio")');
@@ -666,6 +685,11 @@ try {
   await until(() => field('f0').inputValue(), name);
   await see('1 made');
 
+  // Once a graphic is there, one question about what the person will work with.
+  await window.click('#talk .done:has-text("Do the buttons work for you too?") button:has-text("Change them")');
+  await until(() => window.inputValue('#message'), `Change the buttons of “${(await view()).graphics[0].title}”: `);
+  await see('1b2 the buttons');
+  await window.fill('#message', '');
   await another();
 
   // Its thinking is there to read along, and one line afterwards.
@@ -1095,7 +1119,8 @@ try {
   if (process.platform === 'win32') assert.equal(await away(), true);
   await versions();
   if (process.platform === 'win32') assert.equal(await away(), true);
-  assert.deepEqual((await view()).entries.findLast((one) => one.checks?.length).checks.map(({ ok }) => ok), [true, true, true]);
+  // Two agents made them, and each one's end tells of its own.
+  assert.deepEqual((await view()).entries.filter((one) => one.checks?.length).slice(-2).flatMap(({ checks }) => checks).map(({ ok }) => ok), [true, true, true]);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((one) => one.isMinimized())?.restore());
   await upright();
   // A folder from elsewhere starts in Ask, and the choice there is its own: neither changes the other's.

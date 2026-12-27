@@ -102,8 +102,12 @@ async function answer(sessionId, prompt) {
   const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
   if (prompt.some((part) => /the person wants three versions/.test(part.text))) {
     // Slowly enough to see them come one after the other.
+    const note = prompt.find((part) => /the person wants three versions/.test(part.text)).text;
+    const mine = /Make only versions? ([\d and]+)\./.exec(note)?.[1].split(' and ').map(Number) ?? [1, 2, 3];
+    const base = /<name> is "([^"]+)"/.exec(note)?.[1] ?? 'clock';
     for (const [i, color] of ['#c81e4a', '#1e78c8', '#1ea05a'].entries()) {
-      const name = `clock-version-${i + 1}`;
+      if (!mine.includes(i + 1)) continue;
+      const name = `${base}-version-${i + 1}`;
       await act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, false, () => {
         if (graphic) fs.cpSync(graphic, path.join(project, name), { recursive: true });
         else write(`${name}/index.html`, `<b>${name}</b>`)();
@@ -113,7 +117,7 @@ async function answer(sessionId, prompt) {
       });
       if (graphic) await new Promise((resolve) => { setTimeout(resolve, 700); });
     }
-    talk('Three versions.');
+    talk(mine.length === 3 ? 'Three versions.' : `Version ${mine.join(' and ')}, by ${model}.`);
   } else if (prompt.some((part) => /the person opened an empty canvas/.test(part.text))) {
     // Time for the window to show the empty canvas with a message under way.
     if (graphic) await new Promise((resolve) => { setTimeout(resolve, 1500); });

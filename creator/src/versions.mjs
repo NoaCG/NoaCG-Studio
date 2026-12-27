@@ -9,6 +9,18 @@ export const HOW = 'Make each version a complete graphic, in folders beside each
 /** Goes with a message that is sent with "three versions" on. */
 export const NOTE = `From Creator: the person wants three versions of this to choose from. ${HOW}`;
 
+/** The same for one agent of several that make them one after the other.
+ *  @param {number[]} numbers the versions that this one makes
+ *  @param {string|null} base the name that the earlier ones share, once there is one */
+export function noteFor(numbers, base) {
+  if (numbers.length === 3) return NOTE;
+  const mine = numbers.length > 1 ? `versions ${numbers.join(' and ')}` : `version ${numbers[0]}`;
+  return `From Creator: the person wants three versions of this to choose from, and several agents make them, one after the other. Make only ${mine}. ${HOW}${base ? ` An earlier version is there already: <name> is "${base}". Take over its title, its fields and its texts, leave its files as they are, and make a design of your own.` : ''} Decide open points yourself instead of asking, because the next agent begins when you are done.`;
+}
+
+/** The name that a version shares with the others, or undefined for another graphic. */
+export const baseOf = (name) => NAMED.exec(name)?.[1];
+
 /** The graphics that are versions of the same design.
  *  @param {string[]} names the folders of all graphics
  *  @returns {Map<string, { base: string, number: number, all: string[] }>} by folder. `number` is 0 for the

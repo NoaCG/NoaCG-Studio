@@ -270,7 +270,9 @@ export function startStudio(ask) {
 export function drawStudio(next, current) {
   view = next;
   graphic = current;
-  const shape = Boolean(graphic && shaped(graphic));
+  // With an empty canvas no graphic is chosen. The shape stays while the project has graphics of it.
+  const has = (tall) => view.graphics.some((one) => shaped(one) === tall);
+  const shape = graphic ? shaped(graphic) : project === view.project?.id && has(upright) ? upright : has(true) && !has(false);
   if (project !== view.project?.id || upright !== shape) { project = view.project?.id; upright = shape; by('production').value = ''; }
   const there = upright ? view.uprightInStudio : view.inStudio;
   by('openstudio').hidden = !there;

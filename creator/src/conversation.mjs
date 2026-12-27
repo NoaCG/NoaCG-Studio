@@ -13,7 +13,7 @@ import { commandOf, noacgCall } from './policy.mjs';
 import { changes, changeWords, missing, readRundown, RUNDOWN, strip } from './show.mjs';
 import { styleNote } from './style.mjs';
 import { plainly, warning } from './trouble.mjs';
-import { HOW, NOTE } from './versions.mjs';
+import { baseOf, HOW, NOTE, noteFor } from './versions.mjs';
 
 /** How often the words of an agent are kept while it works. */
 const SAVE_AFTER = 3000;
@@ -215,13 +215,17 @@ export class Conversation {
    *  can be lost: it tries again for minutes, without a word about it. */
   get quiet() { return this.state === 'working' && !this.#session?.running ? this.#heard : null; }
 
+  /** The agent of the running message, or of the last one. */
+  get by() { return this.#agent; }
+
   /** The questions that are open now. */
   get waiting() { return this.#questions.map(({ entry }) => entry); }
 
   /** Sends one message. Everything that happens until the graphics are checked is one step of undo.
    *  @param {object} about
    *  @param {{ graphic: string, selector: string, text: string }[]} [about.points] what the person points at
-   *  @param {boolean} [about.versions] three versions to choose from
+   *  @param {boolean|object[]} [about.versions] three versions to choose from, and who makes each when that was chosen
+   *  @param {{ agent: object, model?: string, numbers: number[] }[]} [about.makers] the agents that make them, one after the other
    *  @param {boolean} [about.fresh] it is for a new graphic, on an empty canvas
    *  @param {string} [about.on] the folder of the graphic on the picture
    *  @param {string} [about.model] one of the agent's own, when it is known
@@ -274,7 +278,7 @@ export class Conversation {
   }
 
   async #send(agent, text, about) {
-    const { points = [], versions, fresh, material, halted = false, auto = false } = about;
+    const { points = [], versions, makers, fresh, material, halted = false, auto = false } = about;
     this.auto = auto;
     this.#begin();
     if (halted) await this.stop();
@@ -295,14 +299,20 @@ export class Conversation {
       const order = await this.#order();
       const barely = this.bare;
       this.#ordered = false;
-      const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, about));
+      const { result: parts, step } = await this.history.turn({ label: shorten(text), by: agent.id }, async () => (makers ? this.#each(makers, text, about) : [await this.#work(agent, text, about)]));
       const all = this.#graphics();
       // One that an earlier message left as it began, and that this one worked on.
       await this.#keepWithout(changedIn(step, barely)).catch(() => { /* the next change keeps it */ });
       await this.look().catch(() => { /* the next change looks again */ });
       const finished = barely.filter((name) => !this.#bare.has(name));
       const changed = changedIn(step, all);
-      this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...(step && { kept: step.at }), titles: { ...were, ...this.titles() }, ...(finished.length > 0 && { finished }), ...await this.#ofShow(order, all.some((graphic) => !before.includes(graphic)) || finished.length > 0) });
+      const same = { titles: { ...were, ...this.titles() }, ...(step && { kept: step.at }) };
+      for (const { done } of parts.slice(0, -1)) this.#tell(done, same);
+      // Nobody could even begin.
+      if (!parts.length) return;
+      const { done, own } = parts.at(-1);
+      const made = changedIn(step, all.filter((graphic) => !before.includes(graphic) || finished.includes(graphic))).filter((graphic) => !this.#bare.has(graphic));
+      this.#tell(done, { ...(makers ? { changed: own, untouched: [] } : { changed, untouched: all.filter((graphic) => !changed.includes(graphic)) }), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...same, ...(finished.length > 0 && { finished }), ...(made.length > 0 && { made }), ...await this.#ofShow(order, all.some((graphic) => !before.includes(graphic)) || finished.length > 0) });
     } catch (error) {
       if (!told) this.#add(said);
       this.#trouble(agent, error, this.#sent);
@@ -311,7 +321,8 @@ export class Conversation {
       this.#set('idle');
     }
     try {
-      if (this.#sent) await this.#remember(agent);
+      // Each of several agents hears with its next message what the others made.
+      if (this.#sent && !makers) await this.#remember(agent);
       await this.#save();
     } catch (error) {
       // The next message keeps it. Said once, and the message is not to be sent again for it.
@@ -425,6 +436,28 @@ export class Conversation {
     if (this.#late) await Promise.race([this.#late, new Promise((resolve) => { setTimeout(resolve, 5000); })]);
   }
 
+  /** Several agents make the versions, one after the other in the same step of undo. One that cannot does not
+   *  keep the others from it. */
+  async #each(makers, text, about) {
+    const before = this.#graphics();
+    const parts = [];
+    let base = null;
+    for (const { agent, model, numbers } of makers) {
+      if (this.stopped && parts.length) break;
+      this.#speaking = null;
+      this.#refused = this.#silent = this.#sent = false;
+      this.#set('starting');
+      try {
+        const part = await this.#work(agent, text, { ...about, model, versions: noteFor(numbers, base), unchecked: parts.length ? [] : about.unchecked });
+        const { choices = [], value } = this.#session?.models ?? {};
+        this.#tell(part.done, { changed: part.own, untouched: [], gone: [], maker: choices.find((one) => one.value === value)?.name ?? agent.name });
+        parts.push(part);
+      } catch (error) { this.#trouble(agent, error, this.#sent); }
+      base ??= this.#graphics().filter((name) => !before.includes(name)).map(baseOf).find(Boolean) ?? null;
+    }
+    return parts;
+  }
+
   async #work(agent, text, { points = [], versions, fresh, on, style, unchecked = [], model, material }) {
     const start = touched(this.project);
     const session = await this.#ready(agent);
@@ -433,7 +466,7 @@ export class Conversation {
       try { await session.useModel(model); } catch (error) { this.#trouble(agent, error); }
     }
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}:\n${points.map((one) => `- in the folder "${one.graphic}": ${one.selector}${one.text ? `, which shows ${JSON.stringify(one.text)}` : ''}`).join('\n')}`;
-    const news = [await this.#news(agent, material?.first), at, fresh ? ANOTHER : !points.length && this.#graphics().includes(on) && onPicture(on), versions && NOTE, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
+    const news = [await this.#news(agent, material?.first), at, fresh ? ANOTHER : !points.length && this.#graphics().includes(on) && onPicture(on), versions && (typeof versions === 'string' ? versions : NOTE), styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
     this.#looks = new Looks(this.project, this.#looks);
     this.#files = start;
     this.#newest = { known: new Set(this.#graphics()), own: new Set(), from: new Map() };
@@ -480,10 +513,12 @@ export class Conversation {
     });
     const now = touched(this.project);
     const all = this.#graphics();
+    const own = [];
     for (const graphic of all) {
       const folder = path.join(this.project, graphic);
       const inside = (files) => new Map([...files].filter(([file]) => file.startsWith(folder + path.sep)));
       const changed = differs(inside(start), inside(now));
+      if (changed) own.push(graphic);
       if (changed) this.#tell(done, { looks: { ...done.looks, [graphic]: this.#looks.at(graphic, all) } });
       // An agent that stopped at a no can look in the next message at what it changed in this one.
       else if (this.#notSeen(graphic) && !differs(inside(this.#left), inside(now)) && this.#looks.at(graphic, all, true) === 'after') this.#tell(done, { looks: { ...done.looks, [graphic]: 'after' } });
@@ -494,7 +529,7 @@ export class Conversation {
     this.#left = touched(this.project);
     // In what order it happened, to find out why when one of these is wrong.
     if (Object.values(done.looks ?? {}).some((look) => look !== 'after')) this.#tell(done, { order: this.#looks.order });
-    return done;
+    return { done, own };
   }
 
   /** The newest word on this graphic is that nobody looked at its last change. */

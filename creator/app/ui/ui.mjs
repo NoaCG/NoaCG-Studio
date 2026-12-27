@@ -90,6 +90,8 @@ const titleOf = (name, titles) => {
   return number ? labelOf(number) : titles?.[name] ?? name;
 };
 const listOf = (names) => new Intl.ListFormat('en').format(names);
+/** The three versions of a message, and who makes them when that was chosen. */
+const threeOf = (versions) => (Array.isArray(versions) ? `3 versions: ${versions.map(({ agent, model }) => { const one = view.agents.find(({ id }) => id === agent); return one?.offers?.find(({ value }) => value === model)?.name ?? agentName(agent); }).join(', ')}` : '3 versions');
 const agentName = (id) => view.agents.find((one) => one.id === id)?.name ?? 'The agent';
 const did = (path, text, how = '') => make('div', { class: `did ${how === true ? 'bad' : how}` }, icon(path), make('span', {}, text));
 
@@ -233,7 +235,21 @@ function done(entry, open, last) {
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
   if (offer) lines.push(offer);
   else if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
+  const fields = !offer && !bad.length && buttonsOf(entry);
+  if (fields) lines.push(make('div', { class: 'row' }, make('span', {}, 'Do the buttons work for you too?'), make('button', { onclick: () => {
+    const message = by('message');
+    message.value = [message.value, `Change the buttons${fields.length === 1 ? ` of “${fields[0].title}”` : ''}: `].filter(Boolean).join('\n');
+    message.focus();
+  } }, 'Change them')));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
+}
+/** The graphics that a message made, once somebody can try their buttons: asked about once, after that message.
+ *  Of several versions one is chosen first. */
+function buttonsOf(entry) {
+  if (entry.end !== 'end_turn' || entry.asks || !newest(entry) || view.state !== 'idle') return null;
+  const made = new Set((entry.made ?? []).map((name) => view.graphics.find((one) => one.name === name) ?? view.graphics.find((one) => one.name === name.replace(/-version-\d+$/, ''))));
+  made.delete(undefined);
+  return made.size && [...made].every(({ panel, version }) => panel && !version) ? [...made] : null;
 }
 const more = (text) => make('details', {}, make('summary', {}, 'Details'), make('pre', {}, text));
 
@@ -270,7 +286,8 @@ function trouble(entry, _open, last) {
     last && view.state === 'idle' && make('div', { class: 'row' },
       ['sign-in', 'pays'].includes(entry.kind) && (signing === entry.agent ? make('span', { class: 'did' }, GO_ON) : since.get(entry.agent) > entry.at ? did(CHECK, 'Signed in now', 'good') : signInButtons(entry.agent, 'first')),
       entry.kind === 'long' && make('button', { class: 'first', onclick: () => act('fresh') }, 'New conversation'),
-      entry.kind && again && make('button', { onclick: () => act('send', again.text, again.points, again.versions, { fresh: again.fresh }) }, 'Try again')));
+      // Of several agents the others may have made theirs.
+      entry.kind && again && !(Array.isArray(again.versions) && view.entries.slice(view.entries.indexOf(again)).some(({ changed }) => changed?.length)) && make('button', { onclick: () => act('send', again.text, again.points, again.versions, { fresh: again.fresh }) }, 'Try again')));
 }
 
 /** Of what an agent thinks right now, one or two whole sentences, and each long enough to read them. */
@@ -295,7 +312,7 @@ function glimpse({ id, text }) {
 }
 
 const DRAW = {
-  person: (entry) => make('div', { class: 'person' }, entry.points && make('small', {}, entry.points.map((one) => one.text || titleOf(one.graphic)).join(', ')), entry.given && make('small', {}, entry.given.join(', ')), entry.fresh && make('small', {}, 'New graphic'), entry.versions && make('small', {}, '3 versions'), entry.text),
+  person: (entry) => make('div', { class: 'person' }, entry.points && make('small', {}, entry.points.map((one) => one.text || titleOf(one.graphic)).join(', ')), entry.given && make('small', {}, entry.given.join(', ')), entry.fresh && make('small', {}, 'New graphic'), entry.versions && make('small', {}, threeOf(entry.versions)), entry.text),
   agent: (entry) => make('div', { class: 'agent' }, formatted(entry.text)),
   question: (entry, open) => make('div', { class: open ? 'question open' : 'question' },
     open && make('strong', {}, 'Waiting for your answer'),
@@ -332,7 +349,7 @@ const pictured = () => (together ? layers().map((one) => one.name) : [shown]);
 function standing() {
   const { state, entries, graphics } = view;
   const last = entries.findLast(({ type }) => type === 'done' || type === 'trouble' || type === 'person');
-  const name = agentName((state === 'idle' ? last : null)?.agent ?? view.agent);
+  const name = agentName((state === 'idle' ? last : null)?.agent ?? view.by ?? view.agent);
   if (state === 'waiting') return ['ask', `Not finished yet. ${name} waits for your answer in the chat`];
   const { made, all } = view.show?.count ?? {};
   if (WORKING[state]) return ['now', made < all ? `${made} of ${all} graphics made. ${name} is still working` : graphics.length ? `Not finished yet. ${name} is still working` : `${name} is working. The first version comes here`];
@@ -373,7 +390,7 @@ function drawState() {
   const now = by('now');
   now.hidden = !WORKING[view.state];
   now.className = 'now';
-  now.textContent = now.hidden ? '' : `${agentName(view.agent)}: ${doingNow()}`;
+  now.textContent = now.hidden ? '' : `${agentName(view.by ?? view.agent)}: ${doingNow()}`;
   by('state').hidden = !text;
   by('canvas').classList.toggle('making', how === 'now' || how === 'ask');
   by('starts').hidden = view.state !== 'idle';
@@ -405,7 +422,7 @@ function drawTalk() {
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     // A picture never changes, and it is long.
     const { picture: _, ...told } = entry;
-    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.show?.rest, view.cannot], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
+    const key = JSON.stringify([told, open, last && view.state, titles, undone(entry), entry.type === 'done' && newest(entry) && [view.state, view.show?.rest, view.cannot, view.graphics.map(({ name, panel, version }) => [name, Boolean(panel), Boolean(version)])], entry.checks?.some(({ away }) => away) && [view.checks, view.kept], ['sign-in', 'pays'].includes(entry.kind) && [signing, since.get(entry.agent), view.agents.find(({ id }) => id === entry.agent)?.signedIn]]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
@@ -425,12 +442,12 @@ function drawTalk() {
     const back = async () => {
       const was = await act('back', id);
       if (was) by('message').value = [was, by('message').value].filter(Boolean).join('\n');
-      if (was && versions) wantVersions(true);
+      if (was && versions) wantVersions(true, versions);
       if (was && another) clear();
       return was;
     };
     talk.append(make('div', { class: 'person later' }, make('button', { title: 'Take it back', ariaLabel: 'Take it back', onclick: back }, '×'),
-      view.state === 'idle' && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), another && make('small', {}, 'New graphic'), versions && make('small', {}, '3 versions'), text));
+      view.state === 'idle' && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), another && make('small', {}, 'New graphic'), versions && make('small', {}, threeOf(versions)), text));
   }
   if (atEnd) talk.scrollTop = talk.scrollHeight;
 }
@@ -464,6 +481,9 @@ function keep(host, kept, wanted) {
     kept.set(name, { element, src, origin, ready: false });
   }
 }
+
+/** Who made a version, when several agents made them. */
+const madeBy = (name) => view.entries.findLast(({ maker, changed }) => maker && changed.includes(name))?.maker;
 
 function tile(title, src, pressed, onclick) {
   const button = make('button', { title, onclick }, make('i', {}, src && make('img', { src, alt: '' })), make('span', {}, title));
@@ -521,11 +541,13 @@ function drawPicture() {
   const { cannot, show } = view;
   const places = show?.tiles ?? [];
   by('strip').hidden = !graphic && !cannot.length && !places.length;
-  if (fresh('strip', !together && shown, together, blank, graphics, cannot, show, view.state)) {
+  if (fresh('strip', !together && shown, together, blank, view.entries.filter(({ maker }) => maker).map(({ maker, changed }) => [maker, changed]), graphics, cannot, show, view.state)) {
     const pictured = (one) => {
       const button = tile(one.version ? labelOf(one.version.number) : one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; if (view.state !== 'idle') stays = lastMessage(); select(null); draw(); });
       const mark = begun(one.name) ? 'Not finished' : show?.twice?.includes(one.title) && 'Same name twice';
       if (mark) button.append(make('small', {}, mark));
+      const maker = one.version && madeBy(one.name);
+      if (maker) button.append(make('small', { class: 'by' }, maker));
       return button;
     };
     by('strip').replaceChildren(...(places.length + cannot.length < 2 && !blank ? [] : places.flatMap((place) => {
@@ -798,6 +820,7 @@ above(by('style'), by('styles'));
 
 // ── Agent, model and conversation ──
 
+const isBilled = (id) => { const one = view.agents.find((agent) => agent.id === id); return Boolean(one) && (one.signedIn === 'key' || !['account', undefined].includes(one.pays)); };
 function drawAgent() {
   const { agent, agents, models, model, state } = view;
   const one = agents.find(({ id }) => id === agent);
@@ -806,7 +829,7 @@ function drawAgent() {
   const auto = view.auto && !one?.autoMissing;
   for (const [id, on] of [['ask', !auto], ['auto', auto]]) by(id).ariaChecked = String(on);
   by('auto').disabled = Boolean(one?.autoMissing);
-  by('rules').querySelector('span').textContent = [(one?.signedIn === 'key' || !['account', undefined].includes(one?.pays)) && `${one.name} is billed by use.`, one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules].filter(Boolean).join(' ');
+  by('rules').querySelector('span').textContent = [isBilled(agent) && `${one.name} is billed by use.`, one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules].filter(Boolean).join(' ');
   by('rules').querySelector('p').textContent = one?.more ?? '';
   by('agent').hidden = !agent;
   by('nobody').hidden = Boolean(agent);
@@ -979,6 +1002,7 @@ function draw() {
   by('which').disabled = state !== 'idle';
   by('which').textContent = graphic ? `${graphic.title} ⋯` : '';
   drawAgent();
+  drawThree();
   drawMaterial(view, current());
   drawStudio(view, current());
   drawTune(view, current());
@@ -1035,10 +1059,35 @@ function askName(on) {
 
 /** Whether the next message asks for three versions. It counts for one message. */
 let versions = false;
-function wantVersions(on) {
+function wantVersions(on, who = null) {
   versions = on;
+  if (Array.isArray(who)) makers = who.map(({ agent, model = null }) => makerOf(agent, model));
   by('versions').ariaPressed = String(on);
   by('versions').querySelector('span').hidden = !on;
+  drawThree();
+}
+/** Who makes each version, as the lists below name it. Null for the agent and model of the message. */
+let makers = [null, null, null];
+const makerOf = (agent, model) => JSON.stringify([agent, model]);
+const usual = () => makerOf(view.agent, view.agents.find(({ id }) => id === view.agent)?.model ?? null);
+/** The agents that can be used now, each with the models that it named last. */
+const canMake = () => view.agents.filter((one) => !one.problem && (one.id === view.agent || one.signedIn !== false || one.pays === 'key')).map(({ id, name, offers, model }) => ({ id, name, billed: isBilled(id), choices: offers?.length ? offers.map(({ value, name: called }) => [makerOf(id, value), called]) : [[makerOf(id, model), name]] }));
+function chosenMakers() {
+  const known = canMake().flatMap(({ choices }) => choices.map(([value]) => value));
+  return makers.map((one) => (known.includes(one) ? one : usual()));
+}
+function drawThree() {
+  const those = view?.agent ? canMake() : [];
+  const chosen = view?.agent ? chosenMakers() : [];
+  // With one agent and one model there is nothing to choose.
+  by('three').hidden = !versions || those.flatMap(({ choices }) => choices).length < 2;
+  if (!fresh('three', by('three').hidden, those, chosen) || by('three').hidden) return;
+  const billed = those.filter(({ id, billed: yes }) => yes && chosen.some((one) => JSON.parse(one)[0] === id)).map(({ name }) => name);
+  by('three').replaceChildren(...chosen.map((now, i) => make('label', {}, `Version ${i + 1}`, make('select', { onchange: ({ target }) => { makers[i] = target.value; drawThree(); } },
+    those.map(({ name, choices }) => {
+      const options = choices.map(([value, called]) => make('option', { value, selected: value === now }, called));
+      return choices.length > 1 ? make('optgroup', { label: name }, options) : options;
+    }).flat()))), ...(billed.length ? [make('small', {}, `Billed by use: ${listOf(billed)}`)] : []));
 }
 by('versions').addEventListener('click', () => { wantVersions(!versions); by('message').focus(); });
 
@@ -1048,7 +1097,8 @@ const send = async () => {
   if (!text) return;
   if (!view.agent) return void told(async () => { throw new Error('No agent is ready yet.'); });
   by('message').value = '';
-  const three = versions;
+  const who = chosenMakers();
+  const three = versions && (who.every((one) => one === usual()) || who.map((one) => { const [agent, model] = JSON.parse(one); return { agent, model }; }));
   wantVersions(false);
   // Without a part of it the agent does not know which one is meant.
   const about = { fresh: blank === 'new', ...(!together && view.graphics.length > 1 && { on: shown }) };
@@ -1056,7 +1106,7 @@ const send = async () => {
   by('talk').scrollTop = by('talk').scrollHeight;
   const sent = await act('send', text, [...points, selected].filter(Boolean).map((one) => ({ graphic: one.graphic, selector: one.selector, text: one.text })), three, about);
   // It was refused before it was sent: the words are not lost.
-  if (sent !== true && !by('message').value) { by('message').value = text; wantVersions(three); if (about.fresh) clear(); }
+  if (sent !== true && !by('message').value) { by('message').value = text; wantVersions(Boolean(three), three); if (about.fresh) clear(); }
 };
 // A press beside the text is meant for the text.
 by('write').addEventListener('mousedown', (event) => { if (event.target.closest('button, select, textarea')) return; event.preventDefault(); by('message').focus(); });

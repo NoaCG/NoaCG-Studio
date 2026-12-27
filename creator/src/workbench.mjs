@@ -112,9 +112,11 @@ export class Workbench {
         const signedIn = this.#signedIn[one.id] ?? null;
         const pays = this.#pays(one.id);
         const { needs, ways = [] } = this.#about(one.id);
-        return { ...one, needs, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, ...rules(this.#about(one.id), auto && !autoMissing) };
+        return { ...one, needs, ways: ways.map(({ name, is }) => ({ name, is })), signedIn, pays, asking: signedIn === null && this.#asking.has(one.id), autoMissing, offers: this.#models[one.id]?.choices.map(({ value, name }) => ({ value, name })) ?? null, model: this.#model(open, one.id) ?? null, ...rules(this.#about(one.id), auto && !autoMissing) };
       }),
       agent: this.#agent,
+      // Several agents can make the versions of one message.
+      by: talk && talk.state !== 'idle' ? talk.by : null,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing, work: runs.find((one) => one.id === id)?.work ?? null })),
       runs,
       project: open && { id: project.id, name: project.name },
@@ -611,12 +613,14 @@ export class Workbench {
 
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
    *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
-   *  @param {boolean} versions three versions to choose from
+   *  @param {boolean|{ agent: string, model?: string }[]} versions three versions to choose from, and who makes each when that was chosen
    *  @param {{ fresh?: boolean, on?: string | null }} [canvas] whether it is for a new graphic, or which one is on the picture */
   async send(text, points = [], versions = false, { fresh = false, on = null } = {}) {
     const open = this.#need();
     if (!this.#usable(open.agent)) throw new Error('No agent can be used yet.');
     if (!text.trim()) return;
+    const away = Array.isArray(versions) && versions.find((one) => !this.#usable(one.agent));
+    if (away) throw new Error(`${this.#about(away.agent)?.name ?? 'One of the agents'} cannot be used yet.`);
     await this.#job(open, async () => {
       // What is beside the message goes with this one, also when it has to wait.
       // That reads the disk, and two messages sent one after the other stay in their order.
@@ -685,6 +689,19 @@ export class Workbench {
     return done;
   }
 
+  /** Who makes which versions. One agent with one model makes all of its own in one go. */
+  #makers(open, versions) {
+    const makers = [];
+    for (const [i, one] of versions.entries()) {
+      const agent = this.#about(one.agent);
+      const model = one.model ?? this.#model(open, agent.id);
+      const same = makers.find((other) => other.agent === agent && other.model === model);
+      if (same) same.numbers.push(i + 1);
+      else makers.push({ agent, model, numbers: [i + 1] });
+    }
+    return makers;
+  }
+
   async #hand(open, message) {
     const { text, points, versions, fresh, on, material } = message;
     const { talk, project } = open;
@@ -703,13 +720,17 @@ export class Workbench {
       const brand = await this.own.brand(project);
       // Closed meanwhile. An agent that began now would work on with nobody to end it.
       if (open.leaving) return void await this.#keep(open, message);
-      await talk.send(agent, text, { points, versions, fresh, on, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
-      const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
-      // An answer is the best proof. Antigravity's program does not tell it in another way.
-      if (end === 'end_turn' && this.#signedIn[agent.id] !== 'key') this.#knowSignedIn(agent.id, ['account', undefined].includes(this.#pays(agent.id)) ? true : 'key');
-      for (const { kind } of talk.entries.slice(-2)) if (['sign-in', 'pays'].includes(kind)) this.#knowSignedIn(agent.id, kind === 'pays' ? 'key' : false);
+      await talk.send(agent, text, { points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions) }), fresh, on, style: project.style, unchecked: [...open.owed], model: this.#model(open, agent.id), auto: this.#autoOf(open), material, halted: open.halted });
+      const said = talk.entries.slice(Math.max(0, talk.entries.findLastIndex(({ type }) => type === 'person')));
+      for (const { agent: by, end, kind } of said) {
+        // An answer is the best proof. Antigravity's program does not tell it in another way.
+        if (end === 'end_turn' && this.#signedIn[by] !== 'key') this.#knowSignedIn(by, ['account', undefined].includes(this.#pays(by)) ? true : 'key');
+        if (['sign-in', 'pays'].includes(kind)) this.#knowSignedIn(by, kind === 'pays' ? 'key' : false);
+      }
+      const ends = said.filter(({ type }) => type === 'done');
+      const checks = ends.flatMap((one) => one.checks ?? []);
       // The agent never got it, so it stays beside the message.
-      if (last === 'person' && material) this.own.giveBack(material, project.id);
+      if (!ends.length && material) this.own.giveBack(material, project.id);
       for (const { graphic, away } of checks) open.owed[away ? 'add' : 'delete'](graphic);
       await this.#follow(open);
       // The message is through, so a trouble in keeping these is told and does not bring it back.
