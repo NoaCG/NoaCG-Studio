@@ -95,7 +95,8 @@ function paintsOver(el: Element, win: Window): boolean {
   }
   const bg = cs.backgroundColor;
   if (!bg || bg === 'transparent') return false;
-  const alpha = /rgba?\([^)]*,\s*([\d.]+)\s*\)/.exec(bg);
+  // Only rgba() carries an alpha: the last number of rgb(204, 0, 0) is its blue.
+  const alpha = /rgba\([^)]*,\s*([\d.]+)\s*\)/.exec(bg);
   return alpha ? Number(alpha[1]) >= COVER_OPACITY_FLOOR : true;
 }
 
@@ -165,6 +166,18 @@ function lineBoxes(el: Element, win: Window): Box[] {
   return out;
 }
 
+/** Make every element answer a hit test, whatever its `pointer-events`. Returns the way back. */
+export function hitEverything(doc: Document): () => void {
+  // Hit testing skips `pointer-events: none`, and a decorative overlay is exactly the kind of
+  // element a design marks that way - so without this the probe would be blind to the covers it
+  // is most likely to meet. Forced on for the probe's own duration and removed in `finally`, so
+  // a throw cannot leave the graphic's own pointer behaviour rewritten.
+  const hitAll = doc.createElement('style');
+  hitAll.textContent = '*{pointer-events:auto !important}';
+  doc.head.appendChild(hitAll);
+  return () => hitAll.remove();
+}
+
 /**
  * Measure every text-owning element in the frame for text painted over by something else.
  *
@@ -178,20 +191,17 @@ function lineBoxes(el: Element, win: Window): Box[] {
  * crawling item passing under the fixed label at the head of the crawl. That is the ticker
  * idiom - measured motion travelling behind something by design - and it is the same set the
  * overlap and overflow checks already exempt for the same reason one line up.
+ *
+ * The elements that cover something are added to `covers`.
  */
 export function measureOcclusion(
   win: Window,
   leaves: readonly Element[],
   exempt: readonly Element[] = [],
+  covers?: Set<Element>,
 ): OcclusionReading[] {
   const doc = win.document;
-  // Hit testing skips `pointer-events: none`, and a decorative overlay is exactly the kind of
-  // element a design marks that way - so without this the probe would be blind to the covers it
-  // is most likely to meet. Forced on for the probe's own duration and removed in `finally`, so
-  // a throw cannot leave the graphic's own pointer behaviour rewritten.
-  const hitAll = doc.createElement('style');
-  hitAll.textContent = '*{pointer-events:auto !important}';
-  doc.head.appendChild(hitAll);
+  const release = hitEverything(doc);
   try {
     const readings: OcclusionReading[] = [];
     const isExempt = (el: Element): boolean => exempt.some((r) => r === el || r.contains(el));
@@ -215,6 +225,7 @@ export function measureOcclusion(
             if (hit.contains(leaf)) break;                          // its own ancestor - behind it
             if (!paintsOver(hit, win)) continue;                    // a transparent layer - look under
             covered += 1;
+            covers?.add(hit);
             const name = describe(hit);
             by.set(name, (by.get(name) ?? 0) + 1);
             break;
@@ -231,6 +242,6 @@ export function measureOcclusion(
     }
     return readings;
   } finally {
-    hitAll.remove();
+    release();
   }
 }

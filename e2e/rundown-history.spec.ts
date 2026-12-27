@@ -12,6 +12,7 @@ import { settleDurableWrites } from './_durable';
 import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
 import { fakeBridge, seedSettings } from './_fakeBridge';
+import { makeFile, typeInFile } from './_cueBook';
 import { setCasparSwitch } from './_publish';
 import type { Show } from '../src/model/shows';
 
@@ -1132,6 +1133,25 @@ test('team inverse retries a failed save and refuses a conflicting teammate rund
   await key(page, 'Control+z');
   await expect(page.getByTestId('rundown-note')).toContainText('changed elsewhere'); await expect(row(page, 'Teammate')).toBeVisible(); await expect(row(page, 'Alpha copy')).toBeVisible();
   const remote = await snapshot(page, ids.show); await key(page, 'Control+z'); await expectSlice(page, ids.show, remote);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a teammate’s save that crosses the press of cues in a spreadsheet stands and is named (#4636)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await makeFile(page, 'History.xlsx');
+  await typeInFile(page, 'History.xlsx', 'Guests', { Alpha: { Title: 'From the file' }, Beta: { Title: 'From the file' } });
+  await page.getByTestId('cue-book-read').click();
+  await expect(page.getByTestId('cue-book-change')).toHaveText('Change 2 cues');
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const calls = state.calls;
+  try {
+    await page.getByTestId('cue-book-change').click();
+    await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
+    teammateValues(state, ids.cues[0], { f1: 'Theirs' }); advance();
+  } finally { release(); }
+  await expect(page.getByTestId('rundown-note')).toContainText('1 cue changed from History.xlsx. Changed by somebody else at the same time, so left as they are: Alpha.');
+  expect([serverValues(state, ids.cues[0])?.f1, serverValues(state, ids.cues[1])?.f1]).toEqual(['Theirs', 'From the file']);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
