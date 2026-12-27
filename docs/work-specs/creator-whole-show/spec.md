@@ -114,6 +114,9 @@ Everything below is a derived choice.
   rows, the order and the messages of that result. What the file leaves out is said in words: "every device", "the desk's next cue", port 8000. The labels, their
   order and what each row needs are compared with the plan of the command; when they differ, nothing can be added. For a production that exists
   the summary shows the cues of the plan as today: no equipment goes there.
+  Nothing of the project leaves the computer before the press (#4682). So for a new name the list shows the whole summary from the files on this computer
+  first: what is left out, the rows with their messages, folders and sheets. The press asks Studio for its plan. When that says just what the person read
+  and nothing else has to be decided, the show is added at once. Else the summary comes again, and only a second press adds.
 - **E3.** It is made from the copy that will be added, never from the project as it is now, and shown as text. A character that cannot be seen is
   written as its code. A long message is folded to its first line and opens; it is never cut.
 - **E4.** Creator has no way to send, test or allow a cue, and no such button. It says where that is done.

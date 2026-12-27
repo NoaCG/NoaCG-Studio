@@ -103,4 +103,15 @@ test('a change that is told late, or twice, loads the picture once', async (t) =
   fs.writeFileSync(page, '<title>First</title>');
   await stage.shownAlready('clock', () => fs.writeFileSync(page, '<title>First and second</title>'));
   assert.deepEqual(await told(), [4, 1, 'First and second']);
+  // The work is through, and nobody told of it yet: the picture is told to load by then, and only once.
+  fs.writeFileSync(page, '<title>Third</title>');
+  await stage.follow(['clock'], true);
+  assert.equal(stage.graphics[0].stamp, 4, 'somebody still writes');
+  await stage.follow(['clock']);
+  assert.deepEqual([stage.graphics[0].stamp, stage.graphics[0].title], [5, 'Third']);
+  assert.deepEqual(await told(), [5, 1, 'Third']);
+  // The check of a graphic writes its files again as they were.
+  fs.utimesSync(page, new Date(), new Date(Date.now() - 60_000));
+  fs.writeFileSync(path.join(project, 'clock', 'controlpanel.html'), 'panel');
+  assert.deepEqual(await told(), [5, 1, 'Third']);
 });

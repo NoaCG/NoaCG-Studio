@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { studioActions } from '../app/studio.mjs';
 import { readRundown, writeRundown } from '../src/show.mjs';
-import { CHANGED, Studio } from '../src/studio.mjs';
+import { beforehand, CHANGED, Studio } from '../src/studio.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-actions-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -181,6 +181,35 @@ test('what is not made, cannot be shown or has a fault is named first, and nothi
   assert.deepEqual((await set(null, { view: { checks: { goal: 'fault' } } }).plan()).held.list.map(({ title }) => title), ['Goal']);
   assert.equal((await set(null, { graphics: [{ name: 'goal', title: 'Goal' }], view: { checks: { goal: 'fault' } } }).plan()).held.goes, false);
   assert.equal((await set(null, { view: { checks: { goal: 'owed' } } }).plan()).id, 'a1', 'the save checks it');
+});
+
+test('the list before the press comes from this computer, and only an answer that says the same is as seen', async () => {
+  const cues = [SHOW.cues[0], SHOW.cues[1], SHOW.cues[2], SHOW.cues[3]];
+  const file = { ...SHOW, cues };
+  let answer = {};
+  const one = set(file, { studio: { plan: async (what) => { one.asked.push(what); return { id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: [] }, show: beforehand(await readRundown(one.folder), what), ...answer }; } } });
+  const asked = { graphics: ['strap', 'clock', 'goal'], production: 'News' };
+  const { show, key } = await one.actions.before(asked);
+  assert.deepEqual([show.rows.map(({ label, needs }) => [label, needs]), one.asked.length], [[['Anna', undefined], ['Goal', undefined], ['Goal light', 'approval'], ['Clock', undefined]], 0]);
+  assert.match(show.rows[2].take, /goal/);
+  await assert.rejects(one.actions.addtostudio('a1'), /Look at what will be added first/);
+  assert.equal((await one.plan({ seen: key })).asSeen, true);
+  assert.equal((await one.plan()).asSeen, undefined);
+  assert.equal((await one.plan({ seen: key, production: 'Other' })).asSeen, undefined, 'another name');
+  assert.equal((await one.plan({ seen: key, here: true })).asSeen, true, 'they went along anyway');
+  // A light that sends something else, a production that is there, and one that Studio reads in another way.
+  await writeRundown(one.folder, { ...file, cues: [cues[0], cues[1], { ...cues[2], osc: { device: 'Desk', address: '/other' } }, cues[3]] });
+  assert.equal((await one.plan({ seen: key })).asSeen, undefined);
+  await writeRundown(one.folder, file);
+  for (answer of [{ plan: { production: { isNew: false } } }, { show: { ...show, rows: show.rows.slice(1) } }, { id: null }]) assert.equal((await one.plan({ seen: key })).asSeen, undefined);
+  // What is held back and an answer that is missing are told before the press too.
+  assert.ok((await set(SHOW).actions.before(asked)).held);
+  assert.equal((await set(null, { more: { pending: { called: 'News', what: {} } } }).actions.before(asked)).unconfirmed.production, 'News');
+  // Without a running order the rows are compared with the plan.
+  const plain = set(null, { studio: { plan: async () => ({ id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: ['Strap', 'Clock', 'Goal'].map((name) => ({ graphic: name, label: name })) } }) } });
+  const first = await plain.actions.before({ ...asked, graphics: ['strap', 'clock', 'goal'] });
+  assert.equal((await plain.plan({ seen: first.key })).asSeen, true);
+  assert.equal((await plain.plan({ seen: first.key, graphics: ['clock', 'strap', 'goal'] })).asSeen, undefined);
 });
 
 test('an untouched template counts as missing, in its own shape', async () => {

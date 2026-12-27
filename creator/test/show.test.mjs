@@ -254,7 +254,10 @@ test('what a production got is remembered, and adds up', () => {
   assert.deepEqual(states(changed, sent), { C: 'before', A: 'before', 'Goal light': 'changed', B: 'before', Second: 'new', Moment: 'changed', data: 'changed', order: 'changed' });
   assert.deepEqual(againstSent(changed, sent, { titles: all, all })[4], { what: 'cue', row: 4, kind: 'osc', label: 'Second', state: 'new' });
   // A row that somebody took away is still there, and its light can still be sent. One that is only left out is not gone.
-  assert.deepEqual(againstSent({ ...rundown, cues: [row('A'), row('B')], folders: [] }, first, { titles: ['A'], all }).filter(({ state }) => state === 'gone'), [{ what: 'cue', kind: 'osc', label: 'Light', state: 'gone' }]);
+  assert.deepEqual(againstSent({ ...rundown, cues: [row('A'), row('B')], folders: [] }, first, { titles: ['A'], all }).filter(({ state }) => state === 'gone'), [{ what: 'cue', kind: 'osc', label: 'Light', state: 'gone' }, { what: 'folder', label: 'Moment', state: 'gone' }]);
+  // Folders, pins and shared values stay in Studio too.
+  const pinned = sentWith(undefined, { ...rundown, pins: [{ cue: 'A' }] }, ['A', 'B']);
+  assert.deepEqual(states({ cues: rundown.cues, devices }, pinned), { A: 'before', Light: 'before', B: 'before', Moment: 'gone', pins: 'gone', data: 'gone' });
   assert.deepEqual(states(rundown, undefined, { equipment: true }), { A: 'new', Light: 'new', B: 'new', Moment: 'new', data: 'new' });
   assert.deepEqual(renamedSince({ table: { title: 'Table' }, name: { title: 'Name' }, old: {} }, [{ name: 'table', title: 'League table' }, { name: 'name', title: 'Name' }, { name: 'old', title: 'Old' }]), [{ name: 'table', title: 'League table', before: 'Table' }]);
 
@@ -284,6 +287,14 @@ test('right after an adding nothing has changed, in either shape', () => {
   // The one that was left out comes later. Its place in the folder, its order and its values do not come along.
   const sent = sentWith(added(['Wide'], true), partFor(rundown, { titles: ['Left out'], all, existing: true }).rundown, ['Left out']);
   assert.deepEqual(againstSent(rundown, sent, { titles: ['Wide', 'Left out'], all }).filter(({ state }) => state !== 'before').map(({ what }) => what), ['folder', 'data']);
+  // Taken from this production while the other one keeps its own. A graphic that is only left out takes nothing with it.
+  const { data: _, ...rest } = rundown;
+  const bound = { ...rest, folders: [rundown.folders[1]], pins: [{ cue: 'Upright' }], bindings: { Upright: rundown.bindings.Upright } };
+  const wide = sentWith(undefined, partFor(rest, { titles: ['Wide'], all, equipment: true }).rundown, ['Wide']);
+  const told = (now, titles) => againstSent(now, wide, { titles, all }).filter(({ state }) => state !== 'before').map(({ what, state }) => `${what} ${state}`);
+  assert.deepEqual(told(bound, ['Wide']), ['folder gone', 'pins gone', 'data gone']);
+  assert.deepEqual(told({ ...rest, folders: [{ name: 'One', cues: ['Upright'] }] }, ['Wide']), ['folder changed']);
+  assert.deepEqual(told(rest, []), []);
 });
 
 // Studio's own reading of a delivery and its own plan, from the source: what the person reads must be what

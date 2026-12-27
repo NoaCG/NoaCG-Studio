@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "a28ed4500289d9ee630fb0756f04c9f5bb98724a43bc33a7136ebb30bcd890b1",
+  "specSha256": "ab94a3d762e0c2f61b6335497104390e1dfd54de8cba37b325bfc36f7eb12fc5",
   "authority": {
     "status": "agreed",
     "source": "Mirko asked for the spec and the three test shows on 27 December 2026 and approved the whole design the same day, with named empty tiles for graphics that are not made yet and \"Add without them\". Publishing Creator is a separate decision."

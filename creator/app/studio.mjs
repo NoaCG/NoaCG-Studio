@@ -1,11 +1,12 @@
-// The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. Nothing is
-// asked of NoaCG Studio before the person opens the list, and nothing is added before they saw the plan.
+// The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. When the person opens
+// the list, NoaCG Studio is asked only whether they are signed in. The graphics and the rundown go there, for the
+// plan and to be added, when they press the button.
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { doubles, fault, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, seen, sentWith, strip, writeRundown } from '../src/show.mjs';
-import { Studio } from '../src/studio.mjs';
+import { doubles, fault, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, samePlan, seen, sentWith, strip, writeRundown } from '../src/show.mjs';
+import { beforehand, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
 
 const HOME = 'https://noacg.studio/app';
@@ -149,8 +150,8 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return ended(project.id, project, sending.what.upright === true, await studio.settle(sending, kept.keep), kept);
   });
 
-  const plan = async (asked, second = false) => {
-    const mine = turn += 1;
+  /** Everything about an adding that this computer knows by itself. `stop` is what the page reads when it goes no further. */
+  const prepare = async (asked) => {
     planned = null;
     await ready;
     const { project } = bench;
@@ -162,43 +163,68 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (sending) {
       // An update can be looked at without sending anything: what landed is there already.
       const told = sending.what.repeat === 'update' ? await settle(project) : open(sending);
-      if (told.unconfirmed) return told;
+      if (told.unconfirmed) return { stop: told };
     }
     const production = String(asked.production).trim();
-    if (production === wentTo(project, !upright).production) return { ...nothing, error: `“${production}” holds the ${upright ? 'wide' : 'upright'} graphics. Name another production for these.` };
+    if (production === wentTo(project, !upright).production) return { stop: { ...nothing, error: `“${production}” holds the ${upright ? 'wide' : 'upright'} graphics. Name another production for these.` } };
 
     const [file, state, marks] = await Promise.all([readRundown(project.folder), bench.view(), bench.marks()]);
     const known = bench.graphics.map(({ title }) => title);
     const all = [...known, ...(file && state.cannot?.length ? nameless(file, known) : [])];
     const wrong = inTheWay(file, all);
-    if (wrong) return wrong;
+    if (wrong) return { stop: wrong };
     const held = heldBack(file, upright, state);
     const stays = (one) => held.some(({ name, title, why }) => (why === 'fault' && name === one.name) || (why === 'missing' && title === one.title.trim()));
     const going = asked.graphics.map((name) => bench.graphics.find((one) => one.name === name)).filter((one) => !stays(one));
     const titles = going.map(({ title }) => title);
-    if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { ...nothing, held: aboutHeld(held, file, titles, all) };
+    if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { stop: { ...nothing, held: aboutHeld(held, file, titles, all) } };
 
     // The shape of one that cannot be shown is not known, and it can be the wide one.
     const hasWide = bench.graphics.some((one) => !isUpright(one)) || Boolean(state.cannot?.length);
-    const told = await studio.plan({
+    const what = {
       project: project.folder,
       // Named from the project's folder: one can be that folder itself, or lie deeper in it.
       graphics: going.map(({ name }) => name), titles, all, production, upright,
       ...(file && { equipment: { upright, hasWide, taken: project[REMEMBERED.equipment] ?? null, here: asked.here === true }, sent: project[REMEMBERED.sent] ?? {} }),
       ...(asked.repeat === 'update' || asked.repeat === 'add' ? { repeat: asked.repeat } : {}),
-    });
+    };
+    return { project, upright, file, marks, held, going, what };
+  };
+  const without = (held) => (held.length ? { without: held.map(({ title }) => seen(title)) } : {});
+  /** Names all that the page shows before the press, to know it again in the answer. */
+  const keyOf = (production, held, show) => JSON.stringify([production, held, show]);
+
+  /** What the person reads before anything of the project goes to NoaCG Studio: what a new production would get. */
+  const before = async (asked) => {
+    const mine = turn += 1;
+    const { stop, project, file, held, what } = await prepare(asked);
+    if (stop) return stop;
+    const show = beforehand(file, what);
+    // Only its rows can be moved by this one: there is no plan yet that could be added.
+    if (mine === turn) planned = { id: project.id, file, show };
+    return { show: readable(show), key: keyOf(what.production, held, show), ...without(held) };
+  };
+
+  const plan = async (asked, second = false) => {
+    const mine = turn += 1;
+    const { stop, project, upright, file, marks, held, going, what } = await prepare(asked);
+    if (stop) return stop;
+    const told = await studio.plan(what);
     if (told.refused && !second) {
       await bench.keepChecks(told.refused.map((graphic) => ({ graphic, ok: false })), marks);
       return { ...await plan(asked, true), changed: told.error };
     }
     if (mine === turn) planned = { id: project.id, project, upright, marks, file, show: told.show, cues: told.plan?.cues ?? [] };
     const typed = await Promise.all(going.map(async ({ name, title }) => (await onlyTyped(name) ? title : null)));
+    // Whether the answer says about a new production just what the person read before the press.
+    const says = asked.seen && told.id && told.plan.production.isNew ? beforehand(file, what) : null;
+    const asSeen = Boolean(says) && asked.seen === keyOf(what.production, held, says) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
     const { added } = wentTo(project, upright);
     const renamed = added?.id && added.id === told.plan?.production.id ? renamedSince(added.graphics, going) : [];
     return {
-      ...told, typed: typed.filter(Boolean),
+      ...told, typed: typed.filter(Boolean), ...(asSeen && { asSeen }),
       ...(told.show && { show: readable(told.show), ...(told.error && { error: seen(told.error) }) }),
-      ...(held.length && { without: held.map(({ title }) => seen(title)) }),
+      ...without(held),
       ...(renamed.length && { renamed }),
       ...(told.repair && { repair: `“Add to Studio” cannot use the running order. ${told.repair} Repair it.` }),
     };
@@ -240,15 +266,19 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
           return [];
         });
       },
-      /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add', without?: string, here?: boolean }} asked
+      /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add', without?: string, here?: boolean, seen?: string }} asked
        *   `without`: the `key` of what is held back, once the person chose to go on without it. `here`: the equipment
-       *   cues go along though another production has them */
+       *   cues go along though another production has them. `seen`: the `key` of what `before` showed. The answer has
+       *   `asSeen` when it says nothing else */
       plan: (asked) => plan(asked),
+      /** The same question answered by this computer alone, for a new production.
+       *  @param {object} asked as for `plan` */
+      before: (asked) => before(asked),
       /** What was planned, and only that: anything else has to be planned first.
        *  @param {string} plan the id of the plan that the person sees */
       addtostudio: async (which) => {
         const { id, project, upright, marks } = planned ?? {};
-        if (!id || id !== bench.project?.id) throw new Error('Look at what will be added first.');
+        if (!project || id !== bench.project?.id) throw new Error('Look at what will be added first.');
         // It takes a while, and another project can be open by the end.
         return once(id, String(which), async () => {
           const kept = keeper(id);

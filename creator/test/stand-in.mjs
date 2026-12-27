@@ -191,7 +191,10 @@ async function answer(sessionId, prompt) {
       // All at once: the window may look at any moment, and between two steps of a real agent there is more time.
       const file = path.join(project, '..', 'own.html');
       fs.writeFileSync(file, '<b>OWN</b>');
-      fs.renameSync(file, path.join(there, 'index.html'));
+      // Windows refuses it while the window reads the old one.
+      for (let left = 40; ; left -= 1) {
+        try { fs.renameSync(file, path.join(there, 'index.html')); break; } catch (error) { if (!left) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); }
+      }
       return [];
     });
     await moment();

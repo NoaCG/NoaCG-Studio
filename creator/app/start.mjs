@@ -8,7 +8,7 @@ import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
-import { askForNewer, PAGE } from '../src/newer.mjs';
+import { askForNewer, whereTo } from '../src/newer.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
 import { findPath } from '../src/shell-path.mjs';
@@ -45,8 +45,10 @@ async function page(request) {
   return bytes ? new Response(bytes, { headers: { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'content-security-policy': POLICY } }) : new Response('Not found', { status: 404 });
 }
 
-/** Windows shows messages only for a program that it knows from the Start menu. */
-const ID = 'studio.noacg.creator';
+/** Windows shows messages only for a program that it knows from the Start menu. It also remembers the picture in the
+ *  taskbar by this name: "studio.noacg.creator" belongs to the first test builds, which still had Electron's. */
+const ID = 'NoaCG.Creator';
+const CONTACT = 'mailto:contact.noacg@gmail.com';
 function inStartMenu() {
   if (process.platform !== 'win32' || !app.isPackaged) return;
   const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'NoaCG Creator.lnk');
@@ -64,6 +66,8 @@ export async function start(options = {}) {
   // Two windows on one project would undo each other's work.
   if (!app.requestSingleInstanceLock()) return app.quit();
   protocol.registerSchemesAsPrivileged([{ scheme: 'noacg-creator', privileges: { standard: true, secure: true } }]);
+  // Electron fetches a dictionary from Google for each session as soon as it is there.
+  app.on('session-created', (one) => one.setSpellCheckerLanguages([]));
   await app.whenReady();
   inStartMenu();
   // A developer starts it in a terminal, which has them already.
@@ -82,6 +86,7 @@ export async function start(options = {}) {
     ...(!(app.isPackaged && process.platform === 'win32') && { icon: path.join(HERE, 'ui', 'icon.png') }),
     webPreferences: { session: own, preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
+  window.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   const { webContents } = window;
   window.removeMenu();
   if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenu(webContents)));
@@ -217,11 +222,11 @@ export async function start(options = {}) {
     datafolder: () => shell.openPath(data),
     // Its name goes along, so that the chosen one is also the one that is used.
     getpart: async (id) => { await getPart({ fetch }); await bench.findAgents(); await bench.pickAgent(String(id)); },
-    getnewer: () => shell.openExternal(PAGE),
-    report: () => shell.openExternal(`${PAGE}#report`),
+    getnewer: async () => shell.openExternal(await whereTo('get', fetch)),
+    report: async () => shell.openExternal(await whereTo('report', fetch)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
-    /** A link in an answer, in the person's own browser. */
-    link: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(new URL(url).href) : undefined),
+    /** A link in an answer or in the page, in the person's own browser. */
+    link: (url) => (/^https?:\/\//i.test(url) || url === CONTACT ? shell.openExternal(new URL(url).href) : undefined),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
     send: async (text, points = [], versions = false, { fresh = false, on = null } = {}) => {
       await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })), versions === true || (Array.isArray(versions) && versions.length === 3 && versions.map(({ agent, model }) => ({ agent: String(agent), ...(model && { model: String(model) }) }))), { fresh: fresh === true, on: on && String(on) });
