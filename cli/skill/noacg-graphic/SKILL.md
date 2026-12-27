@@ -172,7 +172,7 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    takes none. When it is off, send no brief and do not mention it.
    **Without an account** the show runs from the user's own computer, with no internet:
    `noacg pack ./opener ./name-strap --name "<the show>" --out ./show` (one graphic is enough;
-   `--rundown` as below) writes a folder with a launcher, an operator page with the rundown and one
+   `--rundown` as in `references/production.md`) writes a folder with a launcher, an operator page with the rundown and one
    address per graphic for OBS or vMix. Give the user the steps and addresses it prints, as they are.
    For CasparCG, SPX, an OGraf renderer or a later import, read `references/delivery.md`.
    A host that saves the graphic itself and asks you for a record instead
