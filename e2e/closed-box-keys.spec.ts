@@ -253,17 +253,20 @@ test('a box that goes away under its typing keeps the next letters from the keys
   await elsewhere(page, 'connect');
   await held();
 
-  // Nor is a new line in a text area, in a dialog that goes later.
-  await page.evaluate(() => {
-    const dialog = document.body.appendChild(document.createElement('div'));
-    dialog.setAttribute('role', 'dialog');
-    dialog.appendChild(document.createElement('textarea')).focus();
-    setTimeout(() => dialog.remove(), 1500);
-  });
-  await page.keyboard.type('Row 1');
-  await page.keyboard.press('Enter');
-  await expect(place).toBeFocused();
-  await held();
+  // Nor is a new line in a text area, in a dialog that goes at once or later.
+  for (const after of [50, 1000]) {
+    await page.evaluate((after) => {
+      const dialog = document.body.appendChild(document.createElement('div'));
+      dialog.setAttribute('role', 'dialog');
+      const box = dialog.appendChild(document.createElement('textarea'));
+      box.addEventListener('keydown', (e) => e.key === 'Enter' && setTimeout(() => dialog.remove(), after));
+      box.focus();
+    }, after);
+    await page.keyboard.type('Row 1');
+    await page.keyboard.press('Enter');
+    await expect(place).toBeFocused();
+    await held();
+  }
 
   // Switched off by another page.
   await elsewhere(page, 'disconnect');

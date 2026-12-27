@@ -234,8 +234,8 @@ function holdKeysOfClosedBox(): () => void {
       if (box && e.target === box) {
         clearTimeout(entered);
         // A key that belongs to a composed word is typing. Safari gives the last one away only by its code.
-        leaving = !e.isComposing && e.keyCode !== 229 && (e.key === 'Escape' || e.key === 'Enter');
-        // Enter in an input sends its dialog, which may close when the answer comes.
+        leaving = !e.isComposing && e.keyCode !== 229 && (e.key === 'Escape' || (e.key === 'Enter' && box instanceof HTMLInputElement));
+        // Enter sends a dialog, which may close when the answer comes.
         if (leaving && e.key === 'Enter' && !box.matches('[role="dialog"] input')) {
           entered = window.setTimeout(() => (gone() ? enter(null) : (leaving = false)), ENTER_TAKES_AWAY_MS);
         }
