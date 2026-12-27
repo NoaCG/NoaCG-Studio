@@ -884,6 +884,37 @@ test('the agent for a new project is one that somebody is signed in to', async (
   assert.equal((await bench.view()).agent, 'other');
 });
 
+test('what a person chose for a project stays, also when nobody is signed in there', async () => {
+  const told = { 'stand-in': true, other: null };
+  const answers = { other: Promise.withResolvers() };
+  const agents = [agent, { ...agent, id: 'other', name: 'Other' }];
+  await open({ agents, signedIn: async ({ id }) => (id === 'other' && answers.other ? answers.other.promise : told[id]) });
+  await until(async () => (await bench.view()).agents[0].signedIn === true);
+  await bench.pickAgent('other');
+  answers.other.resolve(false);
+  await until(async () => (await bench.view()).agents[1].signedIn === false);
+  assert.equal((await bench.view()).agent, 'other');
+});
+
+test('a sign-in that does not say what came of it chooses that agent, when nobody is signed in to the other', async () => {
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], signedIn: async ({ id }) => (id === 'other' ? null : false), signIn: async () => {} });
+  await until(async () => (await bench.view()).agents[0].signedIn === false);
+  assert.deepEqual(await bench.signInTo('other'), { known: null });
+  assert.equal((await bench.view()).agent, 'other');
+});
+
+test('an agent that is slow to be found does not undo the choice', async () => {
+  const slow = Promise.withResolvers();
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], signedIn: async ({ id }) => id === 'other' });
+  await until(async () => (await bench.view()).agent === 'other');
+  const look = bench.look;
+  bench.look = async (one) => { if (one.id === 'stand-in') await slow.promise; return look(one); };
+  const found = bench.findAgents();
+  slow.resolve();
+  await found;
+  assert.equal((await bench.view()).agent, 'other');
+});
+
 test('an agent without its auto mode here says so in every project, also after a restart', async () => {
   let version = '1';
   let modes = 'no-review';
