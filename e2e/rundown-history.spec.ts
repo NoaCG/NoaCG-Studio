@@ -1578,6 +1578,20 @@ test('a choice that landed hides no later one, in another tab and after a reload
   await page.waitForTimeout(500);
   expect(cue().handOrdered).toBeUndefined();
 
+  // Unticked, another cue opened before the save has landed, and ticked by a teammate since.
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  await tick.click();
+  await select(page, 'Beta');
+  release(); state.hold = null;
+  await expect.poll(() => cue().handOrdered).toEqual(['f0']);
+  await expect.poll(() => waiting(page)).toEqual([]);
+  await teammate(undefined, page);
+  await select(page, 'Alpha');
+  await expect(tick).toBeChecked();
+  await page.waitForTimeout(500);
+  expect(cue().handOrdered).toBeUndefined();
+
   // By hand; ticked here while the other tab shows another cue, then by hand again: so it opens there.
   await tick.click();
   await expect.poll(() => cue().handOrdered).toEqual(['f0']);

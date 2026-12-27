@@ -17,11 +17,13 @@ export interface SharedOrder {
   byHand: boolean;
   /** The name a press is kept under: production, cue and field. */
   key: string;
+  /** Answers whether the cue says so once the save has ended. */
   save: ((byHand: boolean) => Promise<boolean>) | null;
 }
 
 const KEPT = 'noacg-fixed-order:';
-/** By then every open tab has read a team's cue again (every 15 seconds, backend/teamProductions.ts). */
+/** By then every tab in view has read a team's cue again (every 15 seconds, backend/teamProductions.ts);
+ *  a hidden one reads it as it is shown. */
 const READ_MS = 20_000;
 const unstored = new Map<string, string>(); // for this tab, where the browser stores nothing or is full
 /** The saves on their way, by list. The table and the picture of one list share them. */
@@ -29,7 +31,7 @@ const saving = new Map<string, number>();
 /** The press on each list that this tab knows has landed. */
 const landed = new Map<string, string>();
 
-/** This tab, a reload of it included. */
+/** This tab, a reload of it included. One duplicated by the browser counts as the same. */
 const TAB = (() => {
   const fresh = Math.random().toString(36).slice(2);
   try {
@@ -97,15 +99,22 @@ const now = (key: string, said: boolean): boolean => {
   return !over && press.over === said ? press.byHand : said;
 };
 
+const stamp = (key: string, press: Press) => write(key, JSON.stringify({ ...press, landedAt: Date.now() }));
 const send = (key: string, byHand: boolean, save: (byHand: boolean) => Promise<boolean>) => {
+  const id = pressOn(key)?.id;
   saving.set(key, (saving.get(key) ?? 0) + 1);
   tell();
   // Started here and now: what follows a press is saved after it.
-  void (async () => save(byHand))().catch(() => false).then(() => {
+  void (async () => save(byHand))().catch(() => false).then((holds) => {
     const left = saving.get(key)! - 1;
     if (left) saving.set(key, left);
     else saving.delete(key);
     tell();
+    // The list may not be drawn any more, and one that is may be a moment behind the cue.
+    const press = pressOn(key);
+    if (!holds || !press || press.id !== id) return;
+    if (press.landedAt === undefined) stamp(key, press);
+    setTimeout(() => { landed.set(key, press.id); tell(); }, 100);
   });
 };
 
@@ -113,7 +122,7 @@ const send = (key: string, byHand: boolean, save: (byHand: boolean) => Promise<b
  *  is kept under, and every list was in the version before. */
 export function useHandOrder(mark: string, ranks: boolean, shared: SharedOrder | undefined): [boolean, (byHand: boolean) => void] {
   const key = shared?.key ?? mark;
-  const kept = useSyncExternalStore(hear, () => `${saving.has(key)} ${read(key)}`);
+  const kept = useSyncExternalStore(hear, () => `${saving.has(key)} ${landed.get(key)} ${read(key)}`);
   const said = shared?.byHand, maySave = !!shared?.save;
   const [later, setLater] = useState(0);
   // One left by a reload, by a save that failed or by the version before goes to the cue as it is opened.
@@ -141,7 +150,7 @@ export function useHandOrder(mark: string, ranks: boolean, shared: SharedOrder |
     const known = press.landedAt !== undefined || press.tab === TAB || since(press.at) > READ_MS;
     if (press.byHand === said || press.over !== said) {
       if (known) landed.set(key, press.id);
-      if (known && press.landedAt === undefined) return write(key, JSON.stringify({ ...press, landedAt: Date.now() }));
+      if (known && press.landedAt === undefined) return stamp(key, press);
     } else if (press.landedAt === undefined) return;
     const wait = setTimeout(() => {
       if (press.landedAt !== undefined && pressOn(key)?.id === press.id) write(key, null);

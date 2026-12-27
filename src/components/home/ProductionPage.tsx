@@ -4663,9 +4663,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const orderFor = (cue: ShowCue, key: string): SharedOrder => ({
     byHand: handOrdered(cue.handOrdered).includes(key),
     key: `${show.id}:${cue.id}:${key}`,
-    save: !authoringAllowed ? null : (byHand) => {
+    save: !authoringAllowed ? null : async (byHand) => {
       void flushDraft();
-      return history.write(() => setCueHandOrdered(show.id, cue.id, key, byHand), byHand ? 'Order by hand' : 'Order by itself');
+      await history.write(() => setCueHandOrdered(show.id, cue.id, key, byHand), byHand ? 'Order by hand' : 'Order by itself');
+      return handOrdered(storedCue(cue).handOrdered).includes(key) === byHand;
     },
   });
 
