@@ -85,9 +85,15 @@ export function useHandOrder(key: string, ranks: boolean, shared: SharedOrder | 
   const kept = useSyncExternalStore(hear, () => `${saving.has(key)} ${read(key)}`);
   const said = shared?.byHand, maySave = !!shared?.save;
   // One left by a reload, by a save that failed or by the version before goes to the cue as it is opened.
+  // After this mount: a page opening on the cue starts its saves anew once its boxes stand.
   useEffect(() => {
-    const choice = choiceOf(read(key));
-    if (ranks && shared?.save && choice && !saving.has(key) && choice.over === shared.byHand && choice.byHand !== shared.byHand) send(key, choice.byHand, shared.save);
+    const save = shared?.save, said = shared?.byHand;
+    if (!ranks || !save) return;
+    const opened = setTimeout(() => {
+      const choice = choiceOf(read(key));
+      if (choice && !saving.has(key) && choice.over === said && choice.byHand !== said) send(key, choice.byHand, save);
+    });
+    return () => clearTimeout(opened);
     // Only as the list is opened: a choice made since is saved by its own press.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, ranks, maySave]);
