@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { start } from '../app/start.mjs';
-import { AS_NODE } from '../src/agents.mjs';
+import { AS_NODE, ownSignIn } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
 import { AgentSession } from '../src/session.mjs';
 import { studioAnswers } from './studio-answers.mjs';
 
 const root = process.env.CREATOR_TEST;
-start({
+void start({
   data: path.join(root, 'data'),
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
   // The computer's own dictation is not here, so the press is only counted.
@@ -36,4 +36,4 @@ start({
       env: { ...process.env, ...AS_NODE, STAND_IN_MEMORY: path.join(root, 'memory.json') },
     }),
   },
-});
+}).then(() => fs.writeFileSync(path.join(root, 'sign-in.txt'), ownSignIn().NOACG_CREDENTIALS_DIR));

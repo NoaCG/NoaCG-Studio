@@ -58,18 +58,19 @@ const HARMLESS = /^\s*($|[#;]|\[(core|user|extensions|remote "[^"]*"|branch "[^"
 const isDir = (at) => fs.statSync(at, { throwIfNoEntry: false })?.isDirectory() ?? false;
 const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 
-/** The folders with the settings of the repository that Git finds from here: two for a second work tree. */
+/** Every folder that can hold the settings of a repository at this place. Git tries them one after the
+ *  other, by rules of its own, so none is left out here: one too many costs a needless question at most. */
 function repository(place) {
+  const line = (file) => read(file)?.replace(/[\r\n]+$/, '');
   const at = path.join(place, '.git');
-  let own = null;
-  if (isDir(at)) own = at;
+  const found = [at];
   // A file in its place says where it is.
-  else if (fs.existsSync(at)) own = path.resolve(place, read(at)?.match(/^gitdir:\s*(.+?)\s*$/m)?.[1] ?? '');
+  const elsewhere = isDir(at) ? null : line(at)?.replace(/^gitdir: /, '');
+  if (elsewhere) found.push(path.resolve(place, elsewhere));
   // One without a work tree is the folder itself.
-  else if (fs.lstatSync(path.join(place, 'HEAD'), { throwIfNoEntry: false }) && (['objects', 'refs'].every((name) => isDir(path.join(place, name))) || fs.existsSync(path.join(place, 'commondir')))) own = place;
-  if (!own) return [];
-  const shared = read(path.join(own, 'commondir'))?.trim();
-  return shared ? [own, path.resolve(own, shared)] : [own];
+  if (fs.lstatSync(path.join(place, 'HEAD'), { throwIfNoEntry: false })) found.push(place);
+  // A second work tree shares the settings of the first.
+  return found.flatMap((own) => { const shared = line(path.join(own, 'commondir')); return shared ? [own, path.resolve(own, shared)] : [own]; });
 }
 
 /** The settings and hooks of Git that can start programs here, in every folder of the project too.
@@ -77,7 +78,7 @@ function repository(place) {
 export function broughtForGit(project) {
   const files = [];
   const mark = createHash('sha256');
-  const add = (file, text) => { files.push(file); mark.update(`${file}\0`).update(text).update('\0'); };
+  const add = (file, text) => { if (files.includes(file)) return; files.push(file); mark.update(`${file}\0`).update(text).update('\0'); };
   const look = (place) => {
     for (const dir of repository(place)) {
       for (const name of ['config', 'config.worktree']) {

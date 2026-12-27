@@ -94,7 +94,8 @@ export async function start(options = {}) {
 
   const data = app.getPath('userData');
   keepPartsIn(path.join(data, 'parts'));
-  keepSignInIn(path.join(data, 'studio'));
+  // Not where the copies for Studio lie: that folder is emptied at every start.
+  keepSignInIn(path.join(data, 'sign-in'));
   let planned = null;
   let last = Promise.resolve();
   const tell = () => {

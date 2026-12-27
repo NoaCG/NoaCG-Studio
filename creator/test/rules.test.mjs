@@ -424,6 +424,13 @@ test('settings of Git that can start a program are named, and those of an ordina
     fs.symlinkSync('refs/heads/main', path.join(bare, 'HEAD'));
     assert.deepEqual(broughtForGit(inner).files, [path.join(bare, 'config')]);
   }
+  // An empty folder in the place of its own, and a part that is a file.
+  fs.mkdirSync(path.join(bare, '.git'));
+  assert.deepEqual(broughtForGit(inner).files, [path.join(bare, 'config')]);
+  fs.rmdirSync(path.join(bare, '.git'));
+  fs.rmSync(path.join(bare, 'refs'), { recursive: true });
+  fs.writeFileSync(path.join(bare, 'refs'), '');
+  assert.deepEqual(broughtForGit(inner).files, [path.join(bare, 'config')]);
   const part = path.join(inner, 'part');
   fs.mkdirSync(part);
   fs.writeFileSync(path.join(part, 'HEAD'), 'ref: refs/heads/main\n');
@@ -431,6 +438,12 @@ test('settings of Git that can start a program are named, and those of an ordina
   assert.equal(broughtForGit(inner), null);
   fs.writeFileSync(path.join(part, 'commondir'), '../../common\n');
   assert.deepEqual(broughtForGit(inner).files.map((file) => path.basename(path.dirname(file))), ['common']);
+  // A name is taken as Git takes it. Windows has no names that end with a space.
+  if (process.platform !== 'win32') {
+    fs.renameSync(path.join(top, 'common'), path.join(top, 'common '));
+    fs.writeFileSync(path.join(part, 'commondir'), '../../common \n');
+    assert.deepEqual(broughtForGit(inner).files.map((file) => path.basename(path.dirname(file))), ['common ']);
+  }
 });
 
 test('a picture that Codex makes in a shell and opens with its own tool is one of that graphic', () => {

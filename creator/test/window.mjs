@@ -685,9 +685,16 @@ try {
   await until(() => field('f0').inputValue(), name);
   assert.deepEqual(files(strap), made);
 
-  // The whole of it is still there after a restart.
+  // The whole of it is still there after a restart, and so is the sign-in to Studio.
+  const signedIn = path.join(fs.readFileSync(path.join(root, 'sign-in.txt'), 'utf8'), 'credentials.json');
+  fs.mkdirSync(path.dirname(signedIn), { recursive: true });
+  fs.writeFileSync(signedIn, '{}');
   await app.close();
   await open();
+  await window.waitForSelector('#list button:has-text("Evening news")');
+  await window.waitForTimeout(1000);
+  assert.ok(fs.existsSync(signedIn), 'the sign-in is kept');
+  fs.rmSync(signedIn);
   await window.click('#list button:has-text("Evening news")');
   await window.waitForSelector('text=Not allowed');
   await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
