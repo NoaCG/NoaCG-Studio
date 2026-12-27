@@ -29,6 +29,7 @@
 
 import { pageName, practised } from '../model/practicePage';
 import { noteBridge } from './clientSeen';
+import type { CueBridge, MidiOutputs } from './bridgeLook';
 import { pretendBridge, PRETEND_ADDRESS, PRETEND_TOKEN } from './pretendBridge';
 import type { ObsSceneAnswer } from './obsTally';
 import type { OgrafPlaceRow, OgrafReading } from './ografTally';
@@ -732,18 +733,19 @@ export function forgetBridges(): void {
   currentVmixMediaPairings.clear();
 }
 
-/** `reachBridge`, and what a current Bridge said it understands for CasparCG. */
-async function probeBridge(bridgeUrl: string): Promise<{
+/** `reachBridge`, and what a current Bridge said it understands for CasparCG. `slowIsKnown`: no answer
+ *  in time does not forget the Bridge, so a look at a slow one never makes the next Take ask first. */
+async function probeBridge(bridgeUrl: string, slowIsKnown = false): Promise<{
   unreachable: PlayoutResult | null; features: BridgeFeature[];
 }> {
   const probed = await probeHealth(bridgeUrl);
-  if (probed.unreachable) currentBridges.delete(bridgeUrl);
-  else currentBridges.set(bridgeUrl, probed.features);
+  if (!probed.unreachable) currentBridges.set(bridgeUrl, probed.features);
+  else if (!slowIsKnown || !probed.timedOut) currentBridges.delete(bridgeUrl);
   return probed;
 }
 
 async function probeHealth(bridgeUrl: string): Promise<{
-  unreachable: PlayoutResult | null; features: BridgeFeature[];
+  unreachable: PlayoutResult | null; features: BridgeFeature[]; timedOut?: boolean;
 }> {
   const health = await callBridge(bridgeUrl, '/health', null, BRIDGE_TIMEOUT_MS);
   if ('http' in health) {
@@ -756,7 +758,9 @@ async function probeHealth(bridgeUrl: string): Promise<{
     }
     return { unreachable: { state: 'bridge', detail: `Something is listening on ${bridgeUrl}, but it is not NoaCG Bridge.` }, features: [] };
   }
-  return { unreachable: await unreachableBridge(bridgeUrl, health), features: [] };
+  const unreachable = await unreachableBridge(bridgeUrl, health);
+  // A request held up by the permission prompt says nothing of a slow Bridge.
+  return { unreachable, features: [], timedOut: 'timedOut' in health && unreachable.state !== 'permission' };
 }
 
 function outdatedBridge(bridgeUrl: string, version?: string): PlayoutResult {
@@ -1320,12 +1324,13 @@ const sendName = (kind: CueSendKind) => (kind === 'companion' ? 'Companion' : ki
 const cannotSend = (kind: CueSendKind) =>
   `This NoaCG Bridge ${kind === 'midi' ? 'cannot send MIDI' : `is too old to send ${sendName(kind)}`} cues. Download the current NoaCG Bridge.`;
 
-/** Whether the paired Bridge can send a control cue of this kind now, for its editor's status line. An unpaired
+/** Whether the paired Bridge can send a control cue of this kind now, for its editor's status line
+ *  (./bridgeLook.ts) and before a reading. An unpaired
  *  browser asks nothing of any local address (docs/work-specs/osc-control-cues/spec.md D5). */
-export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: CueSendKind = 'osc'): Promise<{ ready: boolean; detail: string }> {
+export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: CueSendKind = 'osc'): Promise<CueBridge> {
   if (!bridgePaired(settings)) return { ready: false, detail: `Connect NoaCG Bridge in Playout settings to send ${sendName(kind)} cues.` };
-  const probed = await probeBridge(settings.agentUrl);
-  if (probed.unreachable) return { ready: false, detail: probed.unreachable.detail };
+  const probed = await probeBridge(settings.agentUrl, true);
+  if (probed.unreachable) return { ready: false, detail: probed.unreachable.detail, ...(probed.unreachable.state === 'permission' ? { permission: true } : {}) };
   if (!probed.features.includes(kind)) return { ready: false, detail: cannotSend(kind) };
   return { ready: true, detail: 'NoaCG Bridge ready' };
 }
@@ -1479,9 +1484,13 @@ export async function readObsScenes(settings: Pick<PlayoutSettings, 'agentUrl' |
 
 /** The MIDI outputs of the Bridge's computer, or why they cannot be read. Asking also starts the
  *  Bridge's MIDI process, so a later Take does not wait for it. */
-export async function readMidiPorts(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<{ ports: string[] } | { detail: string }> {
+export async function readMidiPorts(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<MidiOutputs> {
   const bridge = await oscBridgeState(settings, 'midi');
-  if (!bridge.ready) return { detail: bridge.detail };
+  return bridge.ready ? listMidiPorts(settings) : { detail: bridge.detail };
+}
+
+/** `readMidiPorts` of a Bridge that just said it can send MIDI. */
+export async function listMidiPorts(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<MidiOutputs> {
   const call = await callBridge(settings.agentUrl, '/midi/ports', {}, MIDI_CUE_TIMEOUT_MS, settings.agentToken);
   if ('http' in call) {
     if (call.http === 401) return { detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };

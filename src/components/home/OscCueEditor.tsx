@@ -10,8 +10,10 @@ import { readControl, type OscArg, type OscArgType, type OscControlV1, type OscD
 import { removeOscDestination, saveOscDestination, setCueControl, updateShowCueChecked, type Show, type ShowCue } from '../../model/shows';
 import { keptWrite } from '../../model/keptWrite';
 import { uuid } from '../../model/id';
-import { oscBridgeState, type PlayoutSettings } from '../../control/playoutLink';
+import type { PlayoutSettings } from '../../control/playoutLink';
+import type { LookTimers } from '../../control/bridgeLook';
 import { useDeferredEdits } from './useDeferredEdits';
+import { useCueBridge } from './useCueBridge';
 import InfoTip from './InfoTip';
 import { practised } from '../../model/practicePage';
 
@@ -31,6 +33,8 @@ interface Props {
   /** Unpublished: graphics play on this page only, while OSC reaches the device for real. */
   rehearsing: boolean;
   playoutSettings: PlayoutSettings;
+  /** The page's timers for asking the Bridge again (./useCueBridge.ts). */
+  timers: LookTimers;
   /** Send the cue's Take or On Out message once (the page's `controlSend`). Absent in a practice page, where a pretend answer would prove nothing. */
   onSendTest?: (cue: ShowCue, which: 'take' | 'out') => void;
   setNote: (note: string) => void;
@@ -44,22 +48,12 @@ interface Props {
 
 type Draft = { id: string; name: string; host: string; port: string };
 
-export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, rehearsing, playoutSettings, onSendTest, setNote, writeRundown, pendingRef }: Props) {
+export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, rehearsing, playoutSettings, timers, onSendTest, setNote, writeRundown, pendingRef }: Props) {
   const read = readControl(cue.control);
   const control = read?.kind === 'osc' ? read : null;
   const destinations = show.oscDestinations ?? [];
   const [destDraft, setDestDraft] = useState<Draft | null>(null);
-  const [bridge, setBridge] = useState<{ ready: boolean; detail: string } | null>(null);
-
-  // Asked once per cue opened and per pairing: an unpaired browser asks nothing (oscBridgeState).
-  const { agentUrl, agentToken } = playoutSettings;
-  useEffect(() => {
-    let live = true;
-    void oscBridgeState({ agentUrl, agentToken }).then((s) => live && setBridge(s));
-    return () => {
-      live = false;
-    };
-  }, [cue.id, agentUrl, agentToken]);
+  const bridge = useCueBridge('osc', playoutSettings, timers);
 
   /** One edit as a change to the message as stored when its write runs, never this render's copy:
    *  two edits queued back to back (a destination, then an address) both land. */

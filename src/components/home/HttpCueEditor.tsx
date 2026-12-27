@@ -5,12 +5,14 @@
 // Text boxes are deferred (home/useDeferredEdits): a keystroke is not a write, and nothing here
 // sends - only Send test and Take do.
 
-import { useEffect, useState, type MutableRefObject } from 'react';
+import { useEffect, type MutableRefObject } from 'react';
 import { HTTP_METHODS, type HttpControlV1, type HttpMethod } from '../../model/controlCue';
 import { setCueControl, updateShowCueChecked, type Show, type ShowCue } from '../../model/shows';
-import { oscBridgeState, type PlayoutSettings } from '../../control/playoutLink';
+import type { PlayoutSettings } from '../../control/playoutLink';
+import type { LookTimers } from '../../control/bridgeLook';
 import { httpControlOf } from '../../control/httpSend';
 import { useDeferredEdits } from './useDeferredEdits';
+import { useCueBridge } from './useCueBridge';
 import InfoTip from './InfoTip';
 import { practised } from '../../model/practicePage';
 
@@ -23,6 +25,8 @@ interface Props {
   /** Unpublished: graphics play on this page only, while the request reaches the device for real. */
   rehearsing: boolean;
   playoutSettings: PlayoutSettings;
+  /** The page's timers for asking the Bridge again (./useCueBridge.ts). */
+  timers: LookTimers;
   /** Send the cue's request once (the page's `controlSend`). */
   /** Absent in a practice page, where a pretend answer would prove nothing. */
   onSendTest?: (cue: ShowCue) => void;
@@ -33,19 +37,9 @@ interface Props {
   pendingRef: MutableRefObject<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>;
 }
 
-export default function HttpCueEditor({ show, cue, cueNo, takeBlocked, rehearsing, playoutSettings, onSendTest, writeRundown, pendingRef }: Props) {
+export default function HttpCueEditor({ show, cue, cueNo, takeBlocked, rehearsing, playoutSettings, timers, onSendTest, writeRundown, pendingRef }: Props) {
   const control = httpControlOf(cue);
-  const [bridge, setBridge] = useState<{ ready: boolean; detail: string } | null>(null);
-
-  // Asked once per cue opened and per pairing: an unpaired browser asks nothing.
-  const { agentUrl, agentToken } = playoutSettings;
-  useEffect(() => {
-    let live = true;
-    void oscBridgeState({ agentUrl, agentToken }, 'http').then((s) => live && setBridge(s));
-    return () => {
-      live = false;
-    };
-  }, [cue.id, agentUrl, agentToken]);
+  const bridge = useCueBridge('http', playoutSettings, timers);
 
   const writeControl = (change: (current: HttpControlV1) => HttpControlV1) =>
     void writeRundown(() => setCueControl(show.id, cue.id, change, 'http'), 'Edit HTTP cue', 'The HTTP cue was not saved');
