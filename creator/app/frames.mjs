@@ -53,11 +53,16 @@ function panel(look, files) {
     document.addEventListener('click', (event) => { if (event.isTrusted && event.target.closest('.actions, .events')) end(); }, true);
     // This page goes when another graphic is chosen, so the window hears of each value that was typed or pressed.
     let told = null;
-    setInterval(() => {
+    const tell = () => {
       const { data, typed } = JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null') ?? {};
       const { files: from, was } = window.creatorFrom ?? {};
       const values = JSON.stringify({ data: { ...data, ...typed }, was, files: from });
       if (was && values !== told) { told = values; parent.postMessage({ creatorValues: JSON.parse(values) }, '*'); }
+    };
+    // At once, after the panel's own handlers: the next click can be the one that takes this page away.
+    for (const kind of ['input', 'change', 'focusout', 'click', 'keydown']) window.addEventListener(kind, tell);
+    setInterval(() => {
+      tell();
       const on = document.querySelector('.card.on-air') !== null;
       if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
       const word = pending();

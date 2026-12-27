@@ -397,17 +397,19 @@ async function studio() {
   await see('5f1 only typed');
   // They go along to a new production, also from a graphic that is not on the screen any more.
   await window.keyboard.press('Escape');
-  await window.click('#strip button:has-text("Reporter")');
+  // The other graphic is chosen in the same moment, before the panel's own look every quarter of a second.
+  await panel.locator('.field[data-key="f0"] input').evaluate((input) => { input.value = 'Typed last'; input.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('.actions button')].find((one) => one.textContent.includes('Update')).click(); });
+  await window.locator('#strip button:has-text("Reporter")').evaluate((button) => button.click());
   await until(() => window.locator('#picture iframe').getAttribute('title'), 'Reporter');
   await window.click('#tostudio');
   await window.fill('#production', 'Quiz three');
   await window.press('#production', 'Enter');
   await window.click('#studioplan button:has-text("Add to Studio")');
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
-  assert.deepEqual(JSON.parse(fs.readFileSync(added, 'utf8')).cues.map(({ graphic, values }) => [graphic, values?.f0]), [['Strap', 'Only on air'], ['Reporter', undefined]]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(added, 'utf8')).cues.map(({ graphic, values }) => [graphic, values?.f0]), [['Strap', 'Typed last'], ['Reporter', undefined]]);
   await window.keyboard.press('Escape');
   await window.click('#strip button:has-text("Strap")');
-  await until(() => window.frameLocator('#picture iframe[title="Strap"]').locator('#f0').innerText(), 'Only on air');
+  await until(() => window.frameLocator('#picture iframe[title="Strap"]').locator('#f0').innerText(), 'Typed last');
   await window.keyboard.press('Escape');
   const still = path.join(root, 'strap.png');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
