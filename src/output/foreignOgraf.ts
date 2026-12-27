@@ -81,7 +81,7 @@ export interface ForeignOgrafLayer {
    *  step or Out was sent before it settled, so a play or stop answer still says where it is. */
   onAnswer(cb: (call: OgrafCall, answer: OgrafAnswer, newest: boolean) => void): void;
   /** Route one ControlMessage. Anything with no OGraf meaning (`snap`, `hello`) is dropped. */
-  /** `skip`: a Take or step lands at once (`skipAnimation`), as when it replays out of sight. */
+  /** `skip`: a Take, step or Out lands at once (`skipAnimation`), as when it replays out of sight. */
   send(msg: ControlMessage, skip?: boolean): void;
   /** The same, answered: what the Graphic said to this call, or null for a message with no OGraf
    *  meaning, which is sent nowhere. */
@@ -333,7 +333,7 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     // A step the operator pressed is judged first: one out of range never reaches the Graphic. One
     // forward is » Next with its animation skipped, so it goes as `next` does, never waiting to be judged.
     if (msg.t === 'step' && (msg.step.delta !== 1 || wentOut)) return step(skip ? { ...msg.step, skipAnimation: true } : msg.step);
-    if (skip && mapped.call === 'play') return post('play', [{ ...mapped.args[0], skipAnimation: true }]);
+    if (skip && (mapped.call === 'play' || mapped.call === 'stop')) return post(mapped.call, [{ ...mapped.args[0], skipAnimation: true }]);
     return post(mapped.call, mapped.args);
   };
 
