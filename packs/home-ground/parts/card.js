@@ -12,7 +12,7 @@
     el('disc').innerHTML = disc(c[side], val('f1'), 104);
     el('name').innerHTML = press(val('f2'));
     fitPress(el('name').firstChild, 80, 38, 940);
-    el('time').textContent = val('f3') + '\u2032';
+    el('time').textContent = val('f3') + "'";
     el('time').style.display = val('f3') ? '' : 'none';
     el('club').textContent = val(side ? 'f9' : 'f6');
     fit(el('club'), 46, 28);
