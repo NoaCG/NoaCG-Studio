@@ -91,8 +91,8 @@ export function graphicClocks(html: string, js: string): GraphicClocks {
 }
 
 /** The fields whose value sets a clock: every running clock's, a countdown's length and another city's
- *  UTC offset. Emptied they would set the clock on air, so a number box of one takes its old number
- *  back, where any other stays empty. */
+ *  UTC offset. Emptied they would set the clock on air, so a box of one takes its old value back,
+ *  where any other stays empty. */
 export function clockSettingFields(html: string, js: string): string[] {
   const { clock, pair, declared } = graphicClocks(html, js);
   return [...clockFieldsOf(clock, pair, declared), countdownField(js), zoneField(js)].filter((key): key is string => !!key);

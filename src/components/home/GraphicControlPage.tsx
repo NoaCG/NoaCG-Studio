@@ -1076,7 +1076,8 @@ export default function GraphicControlPage({ id }: { id: string }) {
                   orderKey={`${active.id}:${d.key}`}
                   value={String(active.values[d.key] ?? d.defaultValue ?? '')}
                   onChange={(v) => setEntryValue(active, d.key, String(v))}
-                  onEmpty={setsClock.includes(d.key) ? undefined : () => setEntryValue(active, d.key, '')}
+                  onEmpty={() => setEntryValue(active, d.key, '')}
+                  setsClock={setsClock.includes(d.key)}
                   overflow={overflowSet.has(d.key)}
                   testIdPrefix="entry-field"
                 />

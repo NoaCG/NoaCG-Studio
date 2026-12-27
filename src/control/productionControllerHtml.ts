@@ -2220,6 +2220,37 @@ function stageValues(cue, values) {
   // and the aired one on PGM — which is what makes the pair worth having.
   if (pvwLive[cue.graphic] === cue.id) send([cueRow(cue, 'preview')]);
 }
+// A BOX THAT SETS A CLOCK takes its old value back when it is emptied (#4579): the cue holds what it
+// held before this edit, and goes on following air where that was not typed. True for such a field.
+// An edit begins at the first letter, and again once what was typed here is sent.
+function setsClock(g, key) { return !!g && (g.setsClock || []).indexOf(key) !== -1; }
+function clockBox(cue, g, key, input, stage) {
+  if (!setsClock(g, key)) return false;
+  var before = null;
+  var marked = function () { return !!(typedHere[cue.id] || {})[key]; };
+  input.oninput = function () {
+    var draft = drafts[cue.id] || (drafts[cue.id] = {});
+    if (before && before.staged && !marked()) before = null;
+    if (!before) before = { drafted: has(draft, key), value: draft[key], typed: marked(), entry: (byHand[cue.id] || {})[key], staged: false };
+    if (!noClockValue(input.value)) { before.staged = true; stage(input.value); return; }
+    if (before.typed) { if (before.staged) stage(before.value); return; }
+    if (!before.staged) { before = null; return; }
+    if (before.drafted) draft[key] = before.value; else delete draft[key];
+    delete typedHere[cue.id][key];
+    keepTyped(cue.id, key);
+    if (before.entry) { byHand[cue.id][key] = before.entry; keepTyped(cue.id, key); }
+    before = null;
+    followAir(cue.graphic);
+    if (pvwLive[cue.graphic] === cue.id) send([cueRow(cue, 'preview')]);
+  };
+  input.onchange = input.onblur = function (e) {
+    if (e.type === 'blur' && document.activeElement === input) return;   // another window in front
+    before = null;
+    var held = cueValues(cue)[key];
+    if (noClockValue(input.value)) input.value = clockOn(g, key) ? clockPlain(held) : held;
+  };
+  return true;
+}
 // CLEAR ALL empties the table of the cue in the editor, as if each cell were typed empty: it airs on
 // ⟳ TAKE or ✎ Update and never by itself. Undo brings back every cell nobody has written in since.
 var undoClears = {};   // cueId -> field -> what Clear all took away
@@ -2407,8 +2438,8 @@ function paintEditor() {
       input = document.createElement('input');
       input.type = 'number';
       input.value = values[c.key] !== undefined ? values[c.key] : '';
-      input.oninput = function () { stage(input.value); };
-      repaint[c.key] = function (value) { input.value = value; };
+      if (!clockBox(cue, g, c.key, input, stage)) input.oninput = function () { stage(input.value); };
+      repaint[c.key] = function (value) { if (!setsClock(g, c.key) || !emptiedByHand(input)) input.value = value; };
       var numRow = document.createElement('div');
       numRow.className = 'numrow';
       var makeStep = function (dir, label) {
@@ -2452,10 +2483,10 @@ function paintEditor() {
     var isClock = clockOn(g, c.key);
     if (isClock) raw = clockPlain(raw);
     input.value = raw;
-    input.oninput = function () { stage(input.value); };
+    if (!clockBox(cue, g, c.key, input, stage)) input.oninput = function () { stage(input.value); };
     // A text box, a line list or a dropdown an ⚡ event moves (a set, an add, a remove) is
     // repainted like a number; the clock box shows the plain time of the value it is given.
-    repaint[c.key] = isClock ? function (value) { input.value = clockPlain(value); } : function (value) { input.value = value; };
+    repaint[c.key] = isClock ? function (value) { if (!emptiedByHand(input)) input.value = clockPlain(value); } : function (value) { input.value = value; };
     box.appendChild(input);
     fields.appendChild(box);
   });

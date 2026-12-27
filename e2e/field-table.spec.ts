@@ -7,8 +7,10 @@
 // hold on air: Clear all sends nothing. What it emptied goes out with Update (or Take), and until
 // then neither a letter typed with Live on nor a button of the graphic carries an emptied cell.
 
-import { test, expect } from '@playwright/test';
-import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from './_create';
+import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import JSZip from 'jszip';
+import { readFileSync } from 'node:fs';
+import { addCatalogGraphic, bootstrapGraphic, openExportWindow, openProductionWithCurrent } from './_create';
 import { installDoor } from './_door';
 import { relayServe, routeOrigin } from './_relay';
 
@@ -784,4 +786,303 @@ test('the exported controller: a ranking orders itself, airs on Update, and a bo
   await ctl.keyboard.type('7 ');
   await expect(box('Won, row 1')).toHaveValue('4');
   await expect(ctl.locator('#editor')).toHaveClass(/live/); // the space was no verb
+});
+
+/** The files of one graphic's exported package, and which of them is the graphic. */
+async function exportedFiles(page: Page, name: string) {
+  await bootstrapGraphic(page, { name });
+  await openExportWindow(page, 'SPX export');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Validate & download/ }).click()]);
+  const zip = await JSZip.loadAsync(readFileSync(await download.path()));
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) if (!zip.files[n].dir) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  return { files, own: [...files.keys()].find((n) => /^[^/]+\.html$/.test(n))! };
+}
+/** The panel and the graphic of it, open side by side on one origin. */
+async function exportedPair(page: Page, context: BrowserContext, name: string) {
+  const { files, own } = await exportedFiles(page, name);
+  const origin = `http://${name.toLowerCase().replace(/ /g, '-')}.local`;
+  const open = async (path: string) => {
+    const tab = await context.newPage();
+    await tab.route(`${origin}/**`, (r) => {
+      const file = new URL(r.request().url()).pathname.slice(1);
+      const body = files.get(file);
+      const type = file.endsWith('.js') ? 'application/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
+      return body == null ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: type, body });
+    });
+    await tab.goto(`${origin}/${path}`);
+    return tab;
+  };
+  const graphic = await open(own);
+  return { graphic, panel: await open('controlpanel.shtml') };
+}
+/** "4:58" as seconds. */
+const seconds = (text: string | null) => String(text).split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+
+/** A tap that leaves the focus where it is, as a tablet's may. */
+const tap = (button: Locator) => button.evaluate((el: HTMLElement) => el.click());
+
+test('the exported panel: a length emptied or half typed never reaches a running count, with Live on', async ({ page, context }) => {
+  const { graphic, panel } = await exportedPair(page, context, 'House Countdown');
+  const clock = graphic.locator('[class$="-clock"]').first();
+  const left = async () => seconds(await clock.textContent());
+  const box = panel.locator('.field[data-key="f1"] input.num-input').first();
+  const heading = panel.locator('.field[data-key="f0"] input');
+  await expect(panel.locator('#live')).toBeChecked();
+  await box.fill('10');
+  await box.press('Enter');
+  await panel.getByRole('button', { name: '▶ Play' }).click();
+  await expect.poll(left).toBeLessThan(599);
+
+  // Emptied, half typed, and a letter in another box with the half typed length still standing.
+  await box.press('End');
+  await box.press('Backspace');
+  await box.press('Backspace');
+  await expect(box).toHaveValue('');
+  await box.pressSequentially('1', { delay: 50 });
+  await heading.evaluate((el: HTMLInputElement) => { el.value = 'ROUND 2'; el.dispatchEvent(new Event('input')); });
+  await expect(graphic.locator('#f0')).toHaveText('ROUND 2');
+  expect(await left()).toBeGreaterThan(500);
+  await expect(box).toHaveValue('1');
+  // The whole of it moves the count by the difference, once.
+  await box.pressSequentially('5');
+  expect(await left()).toBeLessThan(600);
+  await box.press('Enter');
+  await expect.poll(left).toBeGreaterThan(800);
+  expect(await left()).toBeLessThan(900);
+
+  // Emptied after that, it is the length that was sent, not the one before.
+  await box.fill('');
+  await tap(panel.getByRole('button', { name: '✎ Update' }));
+  await box.press('Tab');
+  await expect(box).toHaveValue('15');
+  // Update from the box itself sends what stands in it.
+  await box.fill('20');
+  await tap(panel.getByRole('button', { name: '✎ Update' }));
+  await expect.poll(left).toBeGreaterThan(1100);
+  await box.fill('');
+  await box.press('Tab');
+  await expect(box).toHaveValue('20');
+  // Leaving sends it; a plus counts from what stands there.
+  await box.fill('12');
+  await heading.click();
+  await expect.poll(left).toBeLessThan(720);
+  await panel.locator('.field[data-key="f1"]').getByRole('button', { name: '+' }).click();
+  await expect.poll(left).toBeGreaterThan(720);
+  await expect(box).toHaveValue('13');
+  // With Live off a length typed and not sent yet comes back, and air has the other.
+  await panel.locator('#live').uncheck();
+  await box.fill('30');
+  await box.press('Tab');
+  await box.fill('');
+  await box.press('Tab');
+  await expect(box).toHaveValue('30');
+  await expect(panel.locator('.staged-chip')).toBeVisible();
+  expect(await left()).toBeLessThan(780);
+});
+
+test('the exported panel: a match clock emptied keeps its time, running and stopped, and a score still empties', async ({ page, context }) => {
+  const { graphic, panel } = await exportedPair(page, context, 'House Match Board');
+  const clock = graphic.locator('#f5');
+  const left = async () => seconds(await clock.textContent());
+  const box = panel.locator('.field[data-key="f5"] input');
+  const update = panel.getByRole('button', { name: '✎ Update' });
+  await panel.getByRole('button', { name: '▶ Play' }).click();
+  await panel.getByRole('button', { name: /Start clock/ }).click();
+  await box.fill('8:00');
+  await box.press('Enter');
+  await expect.poll(left).toBeLessThan(480);
+  for (const typed of ['', ':', '-']) {
+    await box.fill(typed);
+    await tap(update);
+    await graphic.waitForTimeout(300);
+    expect(await left()).toBeGreaterThan(400);
+    expect(await left()).toBeLessThan(480);
+  }
+  await panel.getByRole('button', { name: /Stop clock/ }).click();
+  await expect(box).toHaveValue(/^7:\d\d$/);
+  const stood = await clock.textContent();
+  await box.fill('');
+  await tap(update);
+  await box.press('Tab');
+  await expect(box).toHaveValue(stood!);
+  await panel.locator('.field[data-key="f0"] input').fill('HIFK');
+  await expect(graphic.locator('#f0')).toHaveText('HIFK');
+  await expect(clock).toHaveText(stood!);
+  // Any other box is empty when it is emptied.
+  const score = panel.locator('.field[data-key="f1"] input.num-input').first();
+  await score.fill('');
+  await expect(graphic.locator('#f1')).toHaveText('');
+  await score.press('Tab');
+  await expect(score).toHaveValue('');
+});
+
+test('the exported panel: a clock box emptied while a Start waits for the relay does not undo the Start', async ({ page, context }) => {
+  const { files } = await exportedFiles(page, 'House Match Board');
+  const { serve, rows } = relayServe(files);
+  const panel = await context.newPage();
+  let hold: Promise<void> | null = null;
+  await routeOrigin(panel, 'http://held-relay.local', (r) => (hold && r.request().url().includes('/relay/log') ? hold.then(() => serve(r)) : serve(r)));
+  await panel.goto('http://held-relay.local/controlpanel.shtml');
+  await expect.poll(() => panel.evaluate(() => (window as unknown as { relayOk?: boolean }).relayOk)).toBe(true);
+  const box = panel.locator('.field[data-key="f5"] input');
+  const last = () => rows.map((r) => (r.msg as { data?: Record<string, string> }).data?.f5).filter((v) => v !== undefined).at(-1);
+  await panel.getByRole('button', { name: '▶ Play' }).click();
+  await expect.poll(last).toBe('10:00');
+  let release = () => {};
+  hold = new Promise<void>((resolve) => { release = resolve; });
+  await panel.getByRole('button', { name: /Start clock/ }).click();
+  await box.pressSequentially('8');
+  await box.fill('');
+  await panel.waitForTimeout(200);
+  expect(last()).toBe('10:00');
+  hold = null;
+  release();
+  await expect.poll(last).toMatch(/^10:00@1\d{12}/);
+  const started = last();
+  await expect(box).toHaveValue('');
+  await box.press('Tab');
+  await expect(box).toHaveValue('10:00');
+  const before = rows.length;
+  await panel.getByRole('button', { name: '✎ Update' }).click();
+  await expect.poll(() => rows.length).toBeGreaterThan(before);
+  expect(last()).toBe(started);
+});
+
+test('the cue editor: a match clock emptied keeps its time, and a length deleted letter by letter comes back whole', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Match Board' });
+  const show = await openProductionWithCurrent(page, 'Clock Night');
+  await addCatalogGraphic(page, show, 'House Countdown');
+  const cue = (at: number) => page.getByTestId('cue-list').locator('.pd-cue').nth(at).locator('.pd-cue-label').click();
+  await cue(0);
+  await page.getByTestId('verb-take').click();
+  const clock = page.frameLocator('[data-testid="program-stage"] iframe[title="House Match Board"]').locator('#f5');
+  await page.getByRole('button', { name: /Start clock/ }).first().click();
+  await expect(clock).toHaveText('9:58');
+  await page.getByRole('button', { name: /Stop clock/ }).first().click();
+  const box = page.getByTestId('cue-field-f5');
+  const was = await box.inputValue();
+  const name = page.getByTestId('cue-field-f0');
+  await name.fill('HIFK');
+  await page.getByTestId('verb-update').click();
+  const home = page.frameLocator('[data-testid="program-stage"] iframe[title="House Match Board"]').locator('#f0');
+  await expect(home).toHaveText('HIFK');
+  const stood = await clock.textContent();
+  expect(seconds(stood)).toBeGreaterThan(590);
+  await box.fill('');
+  await expect(box).toHaveValue('');
+  await box.press('Tab');
+  await expect(box).toHaveValue(was);
+  await name.fill('TPS');
+  await page.getByTestId('verb-update').click();
+  await expect(home).toHaveText('TPS');
+  await expect(clock).toHaveText(stood!);
+  // A time typed after emptying is that time.
+  await box.fill('');
+  await box.pressSequentially('5:00');
+  await page.getByTestId('verb-update').click();
+  await expect(clock).toHaveText('5:00');
+
+  await cue(1);
+  const minutes = page.getByTestId('cue-field-f1');
+  await minutes.fill('10');
+  await minutes.press('Tab');
+  await minutes.press('End');
+  await minutes.press('Backspace');
+  await minutes.press('Backspace');
+  await minutes.press('Tab');
+  await expect(minutes).toHaveValue('10');
+});
+
+test('the exported controller: an emptied clock box sends what the cue held, and follows a clock moved meanwhile', async ({ page, context }) => {
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const files = await page.evaluate(async () => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const show = shows.createShowNamed('Clocks');
+    for (const id of ['gt05', 'sb09', 'ls30']) shows.addGraphicToShow(show.id, { ...variantById(id)!.create({}), name: id });
+    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+    const out: Record<string, string> = {};
+    for (const n of Object.keys(zip.files)) if (!zip.files[n].dir && /\.(html|json)$/.test(n)) out[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+    return out;
+  });
+  const { serve, rows } = relayServe(new Map(Object.entries(files)));
+  const open = async () => {
+    const ctl = await context.newPage();
+    await routeOrigin(ctl, 'http://clock-host.local', serve);
+    await ctl.goto('http://clock-host.local/controller.html', { waitUntil: 'load' });
+    await expect(ctl.locator('#mode')).toContainText('SHOW');
+    return ctl;
+  };
+  const ctl = await open();
+  const field = (at: Page, label: string) => at.locator('#editor-fields .field', { hasText: label }).locator('input').first();
+  const pick = (at: Page, n: number) => at.locator('[id^="cue-"]').nth(n).click();
+  /** The value of `key` in each program row since `from`. */
+  const sent = (from: number, key: string) => rows.slice(from).filter((r) => r.stream === 'program').map((r) => (r.msg as { data?: Record<string, string> }).data?.[key]).filter((v) => v !== undefined);
+  const update = async (key: string) => {
+    const from = rows.length;
+    await tap(ctl.locator('#v-update'));
+    await expect.poll(() => sent(from, key).length).toBeGreaterThan(0);
+    return sent(from, key).at(-1)!;
+  };
+
+  // A length: deleted digit by digit, sent without leaving the box, and typed anew after a send.
+  await pick(ctl, 0);
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#editor')).toHaveClass(/live/);
+  const minutes = field(ctl, 'Timer (minutes)');
+  await minutes.fill('10');
+  expect(await update('f1')).toBe('10');
+  await minutes.press('End');
+  await minutes.press('Backspace');
+  await minutes.press('Backspace');
+  await ctl.waitForTimeout(700); // a poll or two of the log: nothing is written into the box being typed in
+  await expect(minutes).toHaveValue('');
+  expect(await update('f1')).toBe('10');
+  await minutes.press('Tab');
+  await expect(minutes).toHaveValue('10');
+  await minutes.fill('30');
+  await minutes.press('Tab');
+  await minutes.fill('');
+  await minutes.press('Tab');
+  await expect(minutes).toHaveValue('30');
+
+  // A clock, moved by another window while the box stands empty.
+  await pick(ctl, 1);
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#editor')).toHaveClass(/live/);
+  await ctl.locator('#editor-events').getByRole('button', { name: /Start clock/ }).click();
+  await expect.poll(() => sent(0, 'f5').at(-1)).toMatch(/^10:00@1\d{12}/);
+  const other = await open();
+  await pick(other, 1);
+  const box = field(ctl, 'Clock');
+  await box.fill('9');
+  await box.fill('');
+  expect(await update('f5')).toMatch(/^10:00@1\d{12}/);
+  await ctl.waitForTimeout(1200);
+  await other.locator('#editor-events').getByRole('button', { name: /Stop clock/ }).click();
+  await expect.poll(() => sent(0, 'f5').at(-1)).toMatch(/^9:5\d@/);
+  const stopped = sent(0, 'f5').at(-1)!;
+  await ctl.waitForTimeout(1200);
+  await expect(box).toHaveValue('');
+  await box.press('Tab');
+  await expect(box).toHaveValue(stopped.split('@')[0]);
+  expect(await update('f5')).toBe(stopped);
+
+  // An offset is typed through a lone minus. A name, and a score, are empty when they are emptied.
+  await pick(ctl, 2);
+  const offset = field(ctl, 'UTC offset');
+  const was = await offset.inputValue();
+  await offset.fill('');
+  await offset.pressSequentially('-');
+  await offset.press('Tab');
+  await expect(offset).toHaveValue(was);
+  await offset.fill('');
+  await offset.pressSequentially('-5');
+  await offset.press('Tab');
+  await expect(offset).toHaveValue('-5');
+  await pick(ctl, 1);
+  await field(ctl, 'F1 ·').fill('');
+  expect(await update('f1')).toBe('');
 });
