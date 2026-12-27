@@ -13,11 +13,11 @@ const MOST = 2000;
 
 /** The project's folder and every one above it, up to the top of the disk. The person's own folder is not
  *  somebody else's. */
-function upwards(real) {
+function upwards(real, home = os.homedir()) {
   const all = [real];
   for (let at = all[0]; at !== path.dirname(at);) {
     at = path.dirname(at);
-    if (at !== os.homedir()) all.push(at);
+    if (at !== home) all.push(at);
   }
   return all;
 }
@@ -76,8 +76,9 @@ const read = (file) => { try { return fs.readFileSync(bytes(file), 'latin1'); } 
  *  leave them out here. */
 const namesIn = (dir) => { try { return fs.readdirSync(bytes(dir), { encoding: 'buffer' }).map((name) => name.toString('latin1')); } catch (error) { return isNone(error) ? [] : null; } };
 /** Where a file of Git leads. It ends at a zero byte, or before the new lines at its end. */
-const leads = (from, file, before = /^/) => {
-  const to = read(file)?.split('\0')[0].replace(/[\r\n]+$/, '').replace(before, '');
+const leads = (from, file, label = '') => {
+  const said = read(file)?.split('\0')[0].replace(/[\r\n]+$/, '');
+  const to = said?.startsWith(label) ? said.slice(label.length) : said;
   return to ? [path.isAbsolute(to) ? to : `${from}/${to}`] : [];
 };
 
@@ -85,7 +86,7 @@ const leads = (from, file, before = /^/) => {
  *  other, by rules of its own, so none is left out here: one too many costs a needless question at most. */
 function repository(place) {
   const at = `${place}/.git`;
-  return [at, place, ...isDir(at) ? [] : leads(place, at, /^gitdir: /)]
+  return [at, place, ...leadsToDir(at) ? [] : leads(place, at, 'gitdir: ')]
     // A second work tree shares the settings of the first.
     .flatMap((own) => [own, ...leads(own, `${own}/commondir`)])
     // Git takes no folder without these. A branch can be called "config" or "hooks/x" too, and lies in none.
@@ -119,7 +120,8 @@ export function broughtForGit(project) {
     }
   };
   const top = inBytes(fs.realpathSync.native(project));
-  for (const at of upwards(top)) look(at);
+  const home = inBytes(os.homedir());
+  for (const at of upwards(top, home)) look(at);
   // Also what lies inside ".git": a link or a pointer can lead there.
   const walk = (dir) => {
     const names = namesIn(dir);
@@ -129,7 +131,7 @@ export function broughtForGit(project) {
       const kind = kindOf(at);
       if (kind?.isDirectory()) { look(at); walk(at); }
       // Who goes through a link stands in the place that it leads to, and Git looks upwards from there.
-      else if (kind?.isSymbolicLink() && leadsToDir(at)) for (const up of upwards(fs.realpathSync.native(bytes(at), 'latin1'))) look(up);
+      else if (kind?.isSymbolicLink() && leadsToDir(at)) for (const up of upwards(fs.realpathSync.native(bytes(at), 'latin1'), home)) look(up);
     }
   };
   walk(top);

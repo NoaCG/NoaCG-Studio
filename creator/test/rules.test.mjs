@@ -485,6 +485,17 @@ test('settings of Git that can start a program are named, and those of an ordina
   assert.deepEqual(broughtForGit(inner).files, [path.join(beside, '.git', 'config')]);
   fs.rmSync(path.join(inner, 'link'));
   assert.equal(broughtForGit(inner), null);
+  // A pointer that leads in a circle, and a home whose name is not plain.
+  fs.symlinkSync('.git', path.join(inner, '.git'));
+  assert.deepEqual(broughtForGit(inner).files, [path.join(inner, '.git', 'hooks')]);
+  fs.rmSync(path.join(inner, '.git'));
+  const home = path.join(top, 'Jyväs');
+  git(top, 'init', '-q', home);
+  git(home, 'config', 'alias.st', 'status');
+  fs.mkdirSync(path.join(home, 'show'));
+  assert.equal(broughtForGit(path.join(home, 'show')).files.length, 1);
+  mock.method(os, 'homedir', () => home);
+  try { assert.equal(broughtForGit(path.join(home, 'show')), null); } finally { mock.restoreAll(); }
   // One that can be gone into and does not say what is in it. Whoever may do everything is told anyway.
   const closed = path.join(inner, 'closed');
   git(inner, 'init', '-q', closed);
