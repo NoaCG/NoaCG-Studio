@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { act, actVmix, actVmixMedia, finishCasparAllOut, forgetBridges, listVmixMedia, PLAYOUT_DEFAULTS, readVmixOverlays, readVmixPlayers, testVmix, vmixMediaFolder } = await import('../src/control/playoutLink.ts');
+const { act, actAtOnce, actVmix, actVmixMedia, finishCasparAllOut, forgetBridges, listVmixMedia, PLAYOUT_DEFAULTS, readVmixOverlays, readVmixPlayers, testVmix, vmixMediaFolder } = await import('../src/control/playoutLink.ts');
 const { gatherBridgeFacts } = await import('../src/control/prepareBridge.ts');
 const { bridgeChecks, finishedBridgeChecks, stampOf } = await import('../src/control/prepareLive.ts');
 const { changeVmixOutput, readVmixOutput, vmixOverlay } = await import('../src/control/vmixSetup.ts');
@@ -1123,6 +1123,21 @@ test('accepted All out after navigation reads the original CasparCG slot before 
       assert.deepEqual(paths, ['/health', '/state', ...(change === 'navigation' ? ['/act'] : [])]);
     });
   }
+});
+
+test('All out\'s cut of a Take still out is on its way before the call returns, also to a Bridge not heard yet (#4694)', async (t) => {
+  forgetBridges();
+  const action = { verb: 'clear', slot: { adapter: 'casparcg', channel: 2, layer: 10 } };
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const path = new URL(url).pathname;
+    asked.push(path);
+    assert.deepEqual(JSON.parse(options.body).action, action);
+    return Response.json({ ok: true, generation: 4, session: 's' });
+  });
+  const cut = actAtOnce(settings, action);
+  assert.deepEqual(asked, ['/act']);
+  assert.deepEqual([(await cut).state, (await cut).generation, asked.length], ['ok', 4, 1]);
 });
 
 test('vMix media routes use the paired token and a Take requires the current capability and session', async (t) => {

@@ -1399,6 +1399,27 @@ test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, an
   await page.getByTestId('verb-out-all').click();
   await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'out', slot, item });
   expect(obs.actions).toHaveLength(6);
+  // Pressed while a Take is still being answered, All out takes its source off once (#4694).
+  obs.hidden = [];
+  const answer = Promise.withResolvers<void>();
+  const taken = Promise.withResolvers<void>();
+  await page.route(BRIDGE + '/act', async (route) => {
+    if (route.request().method() === 'POST') {
+      taken.resolve();
+      // One source's actions run in the order they came, as in the Bridge.
+      await answer.promise;
+    }
+    await route.fallback();
+  });
+  await page.getByTestId('verb-take').click();
+  await taken.promise;
+  await page.getByTestId('verb-out-all').click();
+  answer.resolve();
+  await expect.poll(() => obs.actions.slice(6)).toMatchObject([{ verb: 'take', slot }, { verb: 'out', slot }]);
+  await expect(page.getByTestId('production-note')).toContainText('All out was pressed after it');
+  await expect(cue).not.toContainText('ON AIR');
+  await expect(page.getByTestId('verb-out-all')).toBeDisabled();
+  expect(obs.actions).toHaveLength(8);
   // Nothing of it went to CasparCG.
   expect(bridge.actions).toEqual([]);
 });
@@ -2358,5 +2379,53 @@ test('an accepted vMix All out finishes both original players after leaving the 
     ]);
   } finally {
     finish.resolve();
+  }
+});
+
+test('All out takes off a vMix clip whose Take is still being answered, with and without another clip up (#4694)', async ({ page }) => {
+  const folder = 'C:/Videos';
+  const vmix = fakeVmix(8, { folder, files: { [folder]: { '': [{ name: 'Clip.mp4', kind: 'movie' }, { name: 'Two.mp4', kind: 'movie' }] } } });
+  await slotBridge(page.context(), { vmix });
+  await seedSettings(page);
+  await productionPage(page);
+  const ids = await evaluateInPage(page, async () => {
+    const { addPlayoutItem, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find(s => s.name === 'Evening News')!;
+    return ['Clip.mp4', 'Two.mp4'].map(name => addPlayoutItem(show.id, { adapter: 'vmix', kind: 'media', name, mediaKind: 'movie', layer: 0 }).cueId!);
+  });
+  await page.getByTestId('production-status').click();
+  await page.getByTestId('production-status-panel').getByTestId('vmix-switch').click();
+  await page.keyboard.press('Escape');
+  const row = (i: number) => page.getByTestId('cue-' + ids[i]);
+  const allOut = page.getByTestId('verb-out-all');
+  let hold: { sent: PromiseWithResolvers<void>; answer: PromiseWithResolvers<void> } | null = null;
+  await page.route(BRIDGE + '/act', async route => {
+    if (hold && route.request().method() === 'POST' && route.request().postDataJSON()?.action?.verb === 'take') {
+      const { sent, answer } = hold;
+      hold = null;
+      sent.resolve();
+      await answer.promise;
+    }
+    await route.fallback();
+  });
+  for (const other of [false, true]) {
+    if (other) {
+      await row(1).getByTestId('select-cue').click();
+      await page.getByTestId('verb-take').click();
+      await expect(row(1)).toContainText('ON AIR');
+    }
+    await row(0).getByTestId('select-cue').click();
+    const held = hold = { sent: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
+    const before = vmix.media!.actions.length;
+    await page.getByTestId('verb-take').click();
+    await held.sent.promise;
+    await allOut.click();
+    held.answer.resolve();
+    // The clip's own playback is cut, once, by the instance its answer named.
+    await expect.poll(() => vmix.media!.actions.slice(before).map(a => a.action.verb)).toEqual(['take', 'out-player-held']);
+    await expect(allOut).toBeDisabled();
+    for (const i of [0, 1]) await expect(row(i)).not.toContainText('ON AIR');
+    expect(vmix.players.clips.instance).toBeFalsy();
+    await expect(page.getByTestId('production-note')).toContainText('All out was pressed after it');
   }
 });
