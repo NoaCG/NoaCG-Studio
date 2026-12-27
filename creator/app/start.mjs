@@ -8,7 +8,7 @@ import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
-import { askForNewer, PAGE, whereToReport } from '../src/newer.mjs';
+import { askForNewer, whereTo } from '../src/newer.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
 import { findPath } from '../src/shell-path.mjs';
 import { Stage } from '../src/stage.mjs';
@@ -215,8 +215,8 @@ export async function start(options = {}) {
     datafolder: () => shell.openPath(data),
     // Its name goes along, so that the chosen one is also the one that is used.
     getpart: async (id) => { await getPart({ fetch: (...request) => net.fetch(...request) }); await bench.findAgents(); await bench.pickAgent(String(id)); },
-    getnewer: () => shell.openExternal(PAGE),
-    report: async () => shell.openExternal(await whereToReport((...request) => net.fetch(...request))),
+    getnewer: async () => shell.openExternal(await whereTo('get', (...request) => net.fetch(...request))),
+    report: async () => shell.openExternal(await whereTo('report', (...request) => net.fetch(...request))),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(new URL(url).href) : undefined),

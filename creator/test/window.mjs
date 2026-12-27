@@ -270,6 +270,15 @@ async function studio() {
   await window.waitForSelector('#studioplan:has-text("press “Publish”")');
   assert.equal(JSON.parse(fs.readFileSync(added, 'utf8')).production, 'Quiz night');
   fs.rmSync(added);
+  // What came into the project after the list was drawn is shown first, and not added with the press.
+  await window.fill('#production', 'Quiz night');
+  await window.press('#production', 'Enter');
+  await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
+  await window.evaluate(() => window.creator.do('cue', 1, 0, false));
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan:has-text("A new production")');
+  assert.equal(fs.existsSync(added), false);
+  await window.evaluate(() => window.creator.do('undo'));
   // A production that has the graphic asks first, and only the answer brings the button to add.
   await window.fill('#production', THERE);
   await window.press('#production', 'Enter');

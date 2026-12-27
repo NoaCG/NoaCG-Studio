@@ -38,19 +38,22 @@ async function drawBefore() {
   const production = by('production').value.trim();
   if (!production) return say();
   const cues = await act('cues', upright);
-  if (mine !== asked || !cues) return;
+  if (mine !== asked) return;
+  if (!cues) return say();
   const known = production === (upright ? view.uprightInStudio : view.inStudio)?.production;
   say(
     bothShapes(),
     cueList(cues, !known && cues.length > 1, drawBefore),
     cannotBeShown(),
-    line('This sends your graphics and the rundown, with its texts, values and notes, to NoaCG Studio.', { class: 'dim' }),
-    make('div', { class: 'row' }, action('Add to Studio', () => look(null, true))),
+    !known && line('A name that is not there yet makes a new production.', { class: 'dim' }),
+    line('This sends your graphics and the rundown, with its texts, values, notes and links to sheets, to NoaCG Studio.', { class: 'dim' }),
+    make('div', { class: 'row' }, action('Add to Studio', () => look(null, known ? null : cues))),
   );
 }
 
-/** Whether a plan only says what the person saw already: a new production, and nothing to think about. */
-const isPlain = ({ id, plan, ask, error, leftOut, lost = [], typed = [] }) => Boolean(id && plan?.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
+/** Whether a plan only says what the person saw already: a new production, these cues, and nothing to think about. */
+const isPlain = ({ id, plan, ask, error, leftOut, lost = [], typed = [] }, seen) => Boolean(id && plan?.production.isNew && !ask && !error) && !nearlyFull(plan.storage) && !plan.cuesLeftOut
+  && plan.cues.length === seen.length && plan.cues.every(({ label, graphic: name }, i) => label === seen[i].label && name === seen[i].graphic)
   && ![leftOut, lost, typed].some((all) => all.length) && plan.graphics.every((one) => one.action === 'add' && one.askedLayer === undefined);
 
 /** What Studio says to it, before anything there changes. */
@@ -93,8 +96,9 @@ function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [], typed = []
 
 /** Asks what would happen, for the name that is there now.
  *  @param {'update'|'add'|null} [repeat] for what is there already
- *  @param {boolean} [pressed] the person pressed the button that adds: nothing new to read, and it is done */
-async function look(repeat, pressed = false) {
+ *  @param {{ label: string, graphic: string }[]|null} [seen] the cues above the button that was pressed: when the
+ *    answer says nothing else, they are added at once */
+async function look(repeat, seen = null) {
   const mine = asked += 1;
   const production = by('production').value.trim();
   if (!production) return say();
@@ -102,7 +106,7 @@ async function look(repeat, pressed = false) {
   const plan = await act('plan', { graphics: view.graphics.filter((one) => shaped(one) === upright).map(({ name }) => name), production, ...(repeat && { repeat }) });
   if (mine !== asked) return;
   if (!plan) return drawBefore();
-  if (pressed && isPlain(plan)) return add(plan.id, true);
+  if (seen && isPlain(plan, seen)) return add(plan.id, true);
   drawPlan(plan);
 }
 
