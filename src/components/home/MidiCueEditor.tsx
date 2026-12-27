@@ -5,12 +5,14 @@
 // Text boxes are deferred (home/useDeferredEdits): a keystroke is not a write, and nothing here
 // sends - only Send test and Take do.
 
-import { useEffect, useState, type MutableRefObject } from 'react';
+import { useEffect, type MutableRefObject } from 'react';
 import { emptyMidiShow, MIDI_SHOW_COMMANDS, MIDI_SHOW_FORMATS, MIDI_TYPES, midiDataNames, type MidiControlV1, type MidiShow } from '../../model/controlCue';
 import { setCueControl, updateShowCueChecked, type Show, type ShowCue } from '../../model/shows';
-import { readMidiPorts, type PlayoutSettings } from '../../control/playoutLink';
+import type { PlayoutSettings } from '../../control/playoutLink';
+import type { LookTimers } from '../../control/bridgeLook';
 import { MIDI_COMMAND_NAMES, MIDI_TYPE_NAMES, midiControlOf } from '../../control/midiSend';
 import { useDeferredEdits } from './useDeferredEdits';
+import { useMidiOutputs } from './useCueBridge';
 import InfoTip from './InfoTip';
 import { practised } from '../../model/practicePage';
 
@@ -25,6 +27,8 @@ interface Props {
   /** Unpublished: graphics play on this page only, while the message reaches the device for real. */
   rehearsing: boolean;
   playoutSettings: PlayoutSettings;
+  /** The page's timers for asking the Bridge again (./useCueBridge.ts). */
+  timers: LookTimers;
   /** Send the cue's message once (the page's `controlSend`). */
   /** Absent in a practice page, where a pretend answer would prove nothing. */
   onSendTest?: (cue: ShowCue) => void;
@@ -45,20 +49,9 @@ function withField(c: MidiControlV1, key: string, text: string): MidiControlV1 {
   return { ...c, show: { ...(c.show ?? emptyMidiShow()), [key]: text } };
 }
 
-export default function MidiCueEditor({ show, cue, cueNo, takeBlocked, rehearsing, playoutSettings, onSendTest, writeRundown, pendingRef }: Props) {
+export default function MidiCueEditor({ show, cue, cueNo, takeBlocked, rehearsing, playoutSettings, timers, onSendTest, writeRundown, pendingRef }: Props) {
   const control = midiControlOf(cue);
-  const [found, setFound] = useState<{ ports: string[] } | { detail: string } | null>(null);
-  const [asked, setAsked] = useState(0);
-
-  // Asked once per cue opened, per pairing and per Refresh: an unpaired browser asks nothing.
-  const { agentUrl, agentToken } = playoutSettings;
-  useEffect(() => {
-    let live = true;
-    void readMidiPorts({ agentUrl, agentToken }).then((r) => live && setFound(r));
-    return () => {
-      live = false;
-    };
-  }, [cue.id, agentUrl, agentToken, asked]);
+  const { look: found, renew } = useMidiOutputs(playoutSettings, timers);
 
   const writeControl = (change: (current: MidiControlV1) => MidiControlV1) =>
     void writeRundown(() => setCueControl(show.id, cue.id, change, 'midi'), 'Edit MIDI cue', 'The MIDI cue was not saved');
@@ -147,7 +140,7 @@ export default function MidiCueEditor({ show, cue, cueNo, takeBlocked, rehearsin
               {listed.map((p) => <option key={p} value={p}>{p}</option>)}
               {control.port && !listed.includes(control.port) && <option value={control.port}>{control.port}{ports ? ' (not found)' : ''}</option>}
             </select>
-            <button type="button" data-testid="midi-refresh" onClick={() => setAsked((n) => n + 1)}>Refresh</button>
+            <button type="button" data-testid="midi-refresh" onClick={renew}>Refresh</button>
           </span>
         </label>
         <label className="pd-field">

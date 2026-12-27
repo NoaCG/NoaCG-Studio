@@ -205,7 +205,7 @@ export interface PlayoutSession {
   /** The joins a scene on Program held (./sceneJoin.ts `HeldJoin`), which its Ready takes again:
    *  written only by the join, outside `apply` since no other fold reads them. */
   held: StorePart<readonly HeldJoin[]>;
-  /** The scenes and transitions in OBS: written only by ./obsSceneLook.ts, outside `apply` since no
+  /** The scenes and transitions in OBS: written only by ./bridgeLook.ts, outside `apply` since no
    *  fold reads them. */
   obsLook: StorePart<ObsScenesLook>;
   /** The commands applied here, by the id their press minted, on whichever road came first. */

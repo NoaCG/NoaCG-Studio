@@ -45,7 +45,7 @@ const noacg = (...args) => new Promise((done) => execFile(process.execPath, [cli
 
 test('a picture goes into images/, which is made when missing, and the answer is the path to use', async () => {
   const added = await addPicture(await put('Stadion yöllä (1).png', PNG), pkg);
-  assert.deepEqual(added, { path: 'images/Stadion-yo-lla-1.png', bytes: PNG.length, imagesBytes: PNG.length });
+  assert.deepEqual(added, { path: 'images/Stadion-yo-lla-1.png', bytes: PNG.length, imagesBytes: PNG.length, imagesFiles: 1 });
   assert.deepEqual(await fs.readFile(path.join(pkg, added.path)), PNG);
 });
 
@@ -58,6 +58,8 @@ test('the bytes decide what it is: four picture types, the extension corrected, 
   for (const bytes of [PNG, GIF, WEBP, JPEG]) assert.equal(pictureType(bytes.subarray(0, bytes.length - 12)), null);
   // A stray end byte or a thumbnail's end marker is not the picture's end; what follows the end is fine.
   assert.equal(pictureType(Buffer.concat([GIF.subarray(0, 19), Buffer.from([0x21, 0xfe, 9]), Buffer.from('so far;')])), null);
+  const signature = PNG.subarray(0, 8);
+  assert.equal(pictureType(Buffer.concat([signature, Buffer.from('notes\n'), PNG.subarray(-12)])), null);
   assert.equal(pictureType(Buffer.concat([JPEG, Buffer.from('phone data')])), 'jpg');
   assert.deepEqual(await images(), ['art.jpg']);
 });
@@ -84,6 +86,7 @@ test('the answer names the limits, and says when images/ is past what validate t
   assert.match(small, /^images\/a\.png \(from css\/template\.css: \.\.\/images\/a\.png\)\n1\.2 MB; .* one graphic may come to 9\.4 MB, in 24 files\.$/);
   assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 9_300_000 }), /24 files\.$/);
   assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 9_500_000 }), /Too large as it is/);
+  assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 1, imagesFiles: 25 }), /Too many files as it is: images\/ alone holds 25/);
   const huge = await put('huge.png', PNG);
   await fs.truncate(huge, 10_000_000);
   await assert.rejects(addPicture(huge, pkg), /huge\.png is 10\.0 MB; .* 9\.4 MB/);

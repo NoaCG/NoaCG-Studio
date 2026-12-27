@@ -32,6 +32,13 @@ function jpegEnds(b: Buffer): boolean {
   return false;
 }
 
+/** Whether a PNG reaches its end chunk, chunk by chunk. */
+function pngEnds(b: Buffer): boolean {
+  // A length, a name, that many bytes and a checksum.
+  for (let at = 8; at + 12 <= b.length; at += 12 + b.readUInt32BE(at)) if (b.toString('latin1', at + 4, at + 8) === 'IEND') return true;
+  return false;
+}
+
 /** Whether a GIF reaches its own end marker, block by block: the marker's byte is common inside them. */
 function gifEnds(b: Buffer): boolean {
   const colours = (flags: number) => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
@@ -51,7 +58,7 @@ function gifEnds(b: Buffer): boolean {
  *  file still being written begins like a picture too. */
 export function pictureType(b: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | null {
   const ascii = (from: number, to: number) => b.toString('latin1', from, to);
-  if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return b.includes('IEND\xaeB`\x82', 8, 'latin1') ? 'png' : null;
+  if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return pngEnds(b) ? 'png' : null;
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return jpegEnds(b) ? 'jpg' : null;
   if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return b.length >= b.readUInt32LE(4) + 8 ? 'webp' : null;
   if (/^GIF8[79]a$/.test(ascii(0, 6))) return gifEnds(b) ? 'gif' : null;
@@ -98,6 +105,7 @@ export interface AddedPicture {
   bytes: number;
   /** All files under `images/` now: they all count and are all saved, used or not. */
   imagesBytes: number;
+  imagesFiles: number;
 }
 
 export async function addPicture(file: string, dir: string): Promise<AddedPicture> {
@@ -115,8 +123,9 @@ export async function addPicture(file: string, dir: string): Promise<AddedPictur
   await mustBeInside(images);
   await fs.mkdir(images, { recursive: true });
   const name = await writeUnderFreeName(images, safeStem(file), type, bytes);
-  const sizes = await Promise.all((await fs.readdir(images, { recursive: true })).map(async (f) => fs.lstat(path.join(images, f)).then((s) => (s.isFile() ? s.size : 0))));
-  return { path: `images/${name}`, bytes: bytes.length, imagesBytes: sizes.reduce((a, b) => a + b, 0) };
+  const sizes = await Promise.all((await fs.readdir(images, { recursive: true })).map(async (f) => fs.lstat(path.join(images, f)).then((s) => (s.isFile() ? [s.size] : []))));
+  const all = sizes.flat();
+  return { path: `images/${name}`, bytes: bytes.length, imagesBytes: all.reduce((a, b) => a + b, 0), imagesFiles: all.length };
 }
 
 export function describePicture(p: AddedPicture): string {
@@ -124,6 +133,7 @@ export function describePicture(p: AddedPicture): string {
     `${p.path} (from css/template.css: ../${p.path})`,
     `${mb(p.bytes)}; images/ now holds ${mb(p.imagesBytes)}. The pictures, fonts and video of one graphic may come to ${mb(MOST)}, in ${PACKAGE_LIMITS.files} files.`,
     ...(p.imagesBytes > MOST ? ['Too large as it is: every file in images/ counts, used or not, and validate refuses the graphic. Add a smaller picture (JPEG or WebP where nothing is transparent) and delete the one it replaces.'] : []),
+    ...(p.imagesFiles > PACKAGE_LIMITS.files ? [`Too many files as it is: images/ alone holds ${p.imagesFiles}, and validate refuses the graphic. Delete the ones it does not use.`] : []),
   ].join('\n');
 }
 

@@ -185,6 +185,15 @@ test('a link made while a verb runs is still refused at the write', async () => 
   await mustBeInside(path.join(project, 'deep', 'and', 'new'));
 });
 
+test('a folder that another call makes meanwhile is not taken for a link that leaves', async () => {
+  await stayInside(project);
+  const images = path.join(project, 'made-meanwhile');
+  for (let n = 0; n < 200; n++) {
+    await Promise.all([mustBeInside(images), fs.mkdir(images), mustBeInside(images), mustBeInside(images)]);
+    await fs.rmdir(images);
+  }
+});
+
 test('--root needs one folder that exists, and a flag the server does not know is refused', async () => {
   const start = (...flags) => exec(process.execPath, [cli, 'mcp', ...flags], { timeout: 10_000 }).then(() => 'started', (e) => `${e.code} ${e.stderr}`);
   assert.match(await start('--root', path.join(base, 'missing')), /^2 .*no such folder/s);
@@ -255,15 +264,19 @@ test('fonts adds a Google family on a server held to a folder, and only there', 
   // Google's three doors, answered inside the server's own process.
   const web = path.join(base, 'google.mjs');
   await fs.writeFile(web, `
-    const licence = 'Copyright 2019 The Lexend Project Authors. SIL OPEN FONT LICENSE Version 1.1 '.repeat(5);
-    const metadata = 'name: "Lexend"\\nlicense: "OFL"\\ncategory: "SANS_SERIF"\\nfonts {\\n  style: "normal"\\n  weight: 400\\n}\\n';
-    const css = "/* latin */\\n@font-face {\\n  font-family: 'Lexend';\\n  font-weight: 400;\\n  src: url(https://fonts.gstatic.com/s/lexend/l.woff2) format('woff2');\\n}";
+    const licence = 'Copyright 2019 The Font Project Authors. SIL OPEN FONT LICENSE Version 1.1 '.repeat(5);
     globalThis.fetch = async (url) => {
       const at = String(url);
-      if (at.endsWith('/ofl/lexend/METADATA.pb')) return new Response(metadata);
-      if (at.endsWith('/ofl/lexend/OFL.txt')) return new Response(licence);
-      if (at.startsWith('https://fonts.googleapis.com/')) return new Response(css);
-      if (at.startsWith('https://fonts.gstatic.com/')) return new Response(new Uint8Array([1, 2, 3]));
+      const name = ['Lexend', 'Lora', 'Karla'].find((n) => at.toLowerCase().includes(n.toLowerCase()));
+      if (!name) return new Response('', { status: 404 });
+      const file = name.toLowerCase();
+      if (at.endsWith('/ofl/' + file + '/METADATA.pb')) return new Response('name: "' + name + '"\\nlicense: "OFL"\\ncategory: "SANS_SERIF"\\nfonts {\\n  style: "normal"\\n  weight: 400\\n}\\n');
+      if (at.endsWith('/ofl/' + file + '/OFL.txt')) return new Response(licence);
+      if (at.startsWith('https://fonts.googleapis.com/')) return new Response("/* latin */\\n@font-face {\\n  font-family: '" + name + "';\\n  font-weight: 400;\\n  src: url(https://fonts.gstatic.com/s/" + file + "/l.woff2) format('woff2');\\n}");
+      if (at.startsWith('https://fonts.gstatic.com/')) {
+        if (name !== 'Lexend') await new Promise((done) => setTimeout(done, 500));
+        return new Response(new Uint8Array([1, 2, 3]));
+      }
       return new Response('', { status: 404 });
     };`);
   await fs.cp(fixture, path.join(project, 'lettering'), { recursive: true });
@@ -275,6 +288,14 @@ test('fonts adds a Google family on a server held to a folder, and only there', 
       assert.ok(!added.isError, said(added));
       assert.match(said(added), /Added Lexend .*fonts\/lexend-400-latin\.woff2.*--font-heading: "Lexend"/s);
       assert.deepEqual([...(await fs.readFile(path.join(project, 'lettering', 'fonts', 'lexend-400-latin.woff2')))], [1, 2, 3]);
+      // Two at once, and an edit while they download: all three stay.
+      const sheet = path.join(project, 'lettering', 'css', 'template.css');
+      const two = Promise.all(['Lora', 'Karla'].map((font) => call({ command: 'fonts', font, path: 'lettering' })));
+      await new Promise((r) => setTimeout(r, 150));
+      await fs.appendFile(sheet, '\n.mine { color: red; }\n');
+      for (const r of await two) assert.ok(!r.isError, said(r));
+      const css = await fs.readFile(sheet, 'utf8');
+      for (const has of [/font-family: .Lexend/, /font-family: .Lora/, /font-family: .Karla/, /\.mine \{/]) assert.match(css, has);
       const unknown = await call({ command: 'fonts', font: 'No Such Face', path: 'lettering' });
       assert.equal(unknown.isError, true);
       assert.match(said(unknown), /its licence cannot be checked/);

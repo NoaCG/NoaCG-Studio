@@ -5,6 +5,7 @@
 // covers: src/model/heldCue.ts
 // covers: src/components/home/HttpCueEditor.tsx, src/control/httpSend.ts, src/control/controlSend.ts
 // covers: src/components/home/MidiCueEditor.tsx, src/control/midiSend.ts
+// covers: src/components/home/useCueBridge.ts, src/control/bridgeLook.ts
 // covers: src/components/home/CompanionCueEditor.tsx, src/components/home/useCompanionLook.ts, src/control/companionSend.ts, src/components/home/ObsSceneCueEditor.tsx, src/components/home/useObsScenes.ts, src/control/obsSceneSend.ts
 // covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
@@ -3277,6 +3278,48 @@ test('a MIDI cue is made from + Add, sends the exact message on Take, and a miss
   await expect(editor.getByTestId('midi-cue')).toHaveValue('12.5');
   await page.waitForTimeout(300);
   expect(fake.midi).toHaveLength(3);
+});
+
+test('the Bridge line of an open HTTP, OSC or MIDI cue follows a Bridge that stops and comes back', async ({ page }) => {
+  // Issue #4598: the line was asked once, when the cue was opened, and said ready long after the stop.
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc', 'http', 'midi'], midiPorts: ['Desk'] });
+  await production(page);
+  const looks = { timeout: 12_000 };
+  for (const kind of ['http', 'osc', 'midi']) {
+    await page.getByTestId('rundown-add').click();
+    await page.getByTestId(`menu-add-${kind}`).click();
+    const editor = page.getByTestId(`${kind}-cue-editor`);
+    const line = editor.getByTestId(`${kind}-bridge-status`);
+    await expect(line).toHaveText('NoaCG Bridge ready');
+    if (kind === 'http') await editor.getByTestId('http-url').fill('http://192.168.1.50/go');
+    if (kind === 'midi') await editor.getByTestId('midi-port').selectOption('Desk');
+    const asked = fake.midiPortsAsked;
+
+    // Typing not saved yet, and the box it is in, survive the line changing.
+    const name = editor.getByTestId('cue-label');
+    await name.fill(`Desk ${kind}`);
+    fake.missing = true;
+    await expect(line).toContainText('Could not reach', looks);
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue(`Desk ${kind}`);
+    if (kind === 'http') {
+      await page.getByTestId('verb-take').click();
+      await expect(page.getByText(/^Desk http was not sent: Could not reach/)).toBeVisible();
+    }
+    if (kind === 'midi') await expect(editor.getByTestId('midi-port')).toHaveValue('Desk');
+    if (kind === 'midi') await expect(editor.getByTestId('midi-port')).not.toContainText('not found');
+
+    fake.missing = false;
+    await expect(line).toHaveText('NoaCG Bridge ready', looks);
+    if (kind === 'midi') {
+      const back = fake.midiPortsAsked;
+      expect(back, 'listed again once it is back').toBeGreaterThan(asked);
+      await page.waitForTimeout(3500);
+      expect(fake.midiPortsAsked, 'a look does not list the outputs').toBe(back);
+    }
+  }
+  expect([fake.http.length, fake.osc.length, fake.midi.length], 'looking sends nothing').toEqual([0, 0, 0]);
 });
 
 test('a Companion cue is made by picking a button, presses it once on Take, and warns when it is renamed', async ({ page }) => {

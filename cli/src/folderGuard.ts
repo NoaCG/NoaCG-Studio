@@ -92,14 +92,17 @@ export async function mustBeInside(target: string): Promise<void> {
   const leaves = () => new UsageError(`${target} goes through a link that leaves ${root?.real}, the only folder this server works in, or leads nowhere. Use real files and folders inside it.`);
   // Then where it really is: the real path of the nearest part that exists.
   for (let at = abs; ; at = path.dirname(at)) {
-    const real = await fs.realpath(at).catch((e: NodeJS.ErrnoException) => e);
+    let real = await fs.realpath(at).catch((e: NodeJS.ErrnoException) => e);
+    const entry = typeof real === 'string' ? null : await fs.lstat(at).catch(() => null);
+    // Not there a moment ago and there now: another call made it.
+    if (entry && !entry.isSymbolicLink()) real = await fs.realpath(at).catch((e: NodeJS.ErrnoException) => e);
     if (typeof real === 'string') {
       if (holds(root.real, real)) return;
       throw leaves();
     }
     // Not there yet is fine. A link whose target is missing is not: writing to it creates the target.
     const missing = real.code === 'ENOENT' || real.code === 'ENOTDIR';
-    if (!missing || (await fs.lstat(at).catch(() => null)) || at === path.dirname(at)) throw leaves();
+    if (!missing || entry || at === path.dirname(at)) throw leaves();
   }
 }
 
