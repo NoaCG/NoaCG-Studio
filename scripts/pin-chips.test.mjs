@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { pinChips, folderPlayRefusal, CUE_GONE, FOLDER_GONE, FOLDER_UP } = await import('../src/control/pinChips.ts');
+const { cardPlays, onePinned, pinChips, playedCues, folderPlayRefusal, CUE_GONE, FOLDER_GONE, FOLDER_UP, PLAY_UP, TAKE_NOT_ANSWERED, TAKE_STILL_OUT } = await import('../src/control/pinChips.ts');
 
 const cues = [
   { id: 'sponsor', sourceId: 'g-sponsor', label: 'Sponsor', values: {} },
@@ -88,4 +88,47 @@ test('a folder that owes its OSC cues\' On Out messages keeps its Out ready whil
   assert.equal(onAir.outReady, true);
   const [cue] = pinChips([{ kind: 'cue', id: 'sponsor' }], input());
   assert.equal(cue.outReady, true, 'a cue\'s Out is ready while it is on air');
+});
+
+// ── The live card's Play and the one Pin (#4685) ──
+
+const halves = [
+  { id: 'h1', label: 'First half', values: {} },
+  { id: 'h2', label: 'Second half', values: {} },
+  { id: 'h3', label: 'Overtime', values: {} },
+];
+const pin = (id, kind = 'cue') => ({ kind, id });
+
+test('a card plays its pinned cues in pin order, else its only cue, and never guesses among several', () => {
+  const ids = (cues, pins) => playedCues(cues, pins).map((c) => c.id);
+  assert.deepEqual(ids(halves, [pin('h3'), pin('x'), pin('h1'), pin('h2', 'folder')]), ['h3', 'h1']);
+  assert.deepEqual(ids(halves, [pin('x')]), []);
+  assert.deepEqual(ids([halves[1]], []), ['h2']);
+  assert.deepEqual(ids([], []), []);
+});
+
+test('a Play is greyed while its own cue is up or a Take of the graphic is out, never for another cue that is up', () => {
+  const refused = (now) => cardPlays(halves.slice(0, 2), { several: true, up: null, out: undefined, refusal: () => null, ...now }).map((p) => p.refused);
+  assert.deepEqual(refused({}), [null, null]);
+  assert.deepEqual(refused({ up: 'h1' }), [PLAY_UP, null]);
+  assert.deepEqual(refused({ out: 'sending' }), [TAKE_STILL_OUT, TAKE_STILL_OUT]);
+  assert.deepEqual(refused({ up: 'h1', out: 'unanswered' }), [PLAY_UP, TAKE_NOT_ANSWERED]);
+  assert.deepEqual(refused({ refusal: (c) => (c.id === 'h2' ? 'Offline.' : null) }), [null, 'Offline.']);
+});
+
+test('a Play names its cue whenever the graphic has several, also when only one of them is pinned', () => {
+  const now = { several: true, up: null, out: undefined, refusal: () => null };
+  assert.deepEqual(cardPlays([halves[0]], { ...now, several: false }).map((p) => p.name), [null]);
+  assert.deepEqual(cardPlays([halves[0]], { ...now, up: 'h2' }).map((p) => p.name), ['First half']);
+  assert.deepEqual(cardPlays(halves.slice(0, 2), now).map((p) => p.name), ['First half', 'Second half']);
+});
+
+test('the one Pin reads Unpin for a pinned cue, and for a pinned graphic none of whose own cues is pinned', () => {
+  const own = halves.map((c) => c.id);
+  assert.equal(onePinned('h1', own, [], false), false);
+  assert.equal(onePinned('h1', own, [pin('h1')], false), true);
+  assert.equal(onePinned('h1', own, [], true), true);
+  assert.equal(onePinned('h1', own, [pin('h2')], true), false);
+  // A pin of a deleted cue is not one of the graphic's cues.
+  assert.equal(onePinned('h1', own, [pin('deleted')], true), true);
 });

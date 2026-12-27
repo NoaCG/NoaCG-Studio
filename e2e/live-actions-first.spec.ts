@@ -3,7 +3,8 @@
 // covers: src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/{CueActions,LiveCard}.tsx, src/control/liveCard.ts, src/model/liveCardTrial.ts, src/styles/live-card.css
-// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
+// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts, src/control/{takesOut,pinChips}.ts
+// covers: src/components/home/CueRundown.tsx, src/model/profile.ts
 // covers: src/control/cueDraft.ts
 // focus
 
@@ -341,6 +342,93 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   await page.getByTestId('arrange-name-final').press('Enter');
   await page.getByTestId('cue-actions-arrange').click();
   await expect(card.getByTestId('cue-action-final')).toHaveText('End the match');
+});
+
+test('the live card on trial: one Pin brings a cue and its buttons, and Play and Out keep their places', async ({ page }) => {
+  test.setTimeout(60_000);
+  await catalogProduction(page, 'sb26', 'Duel', '?livecard');
+  await page.evaluate(async () => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const show = shows.loadShows().find((s) => s.name === 'Duel show')!;
+    const first = show.cues![0];
+    shows.addShowCue(show.id, first.sourceId, { label: 'Second half', values: { ...first.values, f0: 'BEA' } });
+    const tpl = variantById('lt01')!.create({});
+    tpl.name = 'Strap';
+    shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name: 'Strap' }).doc!.id });
+  });
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(3);
+  const row = (name: string) => rows.filter({ has: page.getByText(name, { exact: true }) });
+  const card = page.locator('[data-testid="live-block"][data-graphic="Sticker Score"]');
+  const state = card.getByTestId('machine-state-chip');
+  const plays = card.getByTestId('live-block-play');
+  const out = card.getByTestId('live-block-out');
+  const pinItem = async (name: string) => {
+    await row(name).getByTestId('cue-menu').click();
+    return page.getByTestId('cue-pin');
+  };
+
+  // The operator prepares the strap; the score is pinned from its row, by one word.
+  await row('Strap').locator('.pd-cue-label').click();
+  await expect(card).toHaveCount(0);
+  const item = await pinItem('Sticker Score');
+  await expect(item).toHaveText('Pin');
+  await expect(page.getByTestId('cue-pin-live')).toHaveCount(0);
+  await item.click();
+  // Its buttons and its Play are one card, and it is no chip as well.
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('pin-chip')).toHaveCount(0);
+  await expect(plays).toHaveText(['Play Sticker Score']);
+  await expect(card.getByTestId('live-card-team').first()).toHaveAccessibleName('ALEX');
+
+  // Play, pressed twice, puts it up once; the strap stays selected. Out, pressed twice, leaves it off.
+  const places = async () => [await plays.first().boundingBox(), await out.boundingBox(), (await card.boundingBox())!.height];
+  const before = await places();
+  await plays.dblclick();
+  await expect(state).toContainText('Up, not live');
+  await expect(plays).toBeDisabled();
+  await expect(plays).toHaveAttribute('title', /Out takes it off/);
+  await expect(row('Strap')).toHaveClass(/\bselected\b/);
+  expect(await places()).toEqual(before);
+  await out.dblclick();
+  await expect(state).toHaveText('Off air');
+  await page.waitForTimeout(600);
+  await expect(state).toHaveText('Off air');
+  expect(await places()).toEqual(before);
+
+  // A second cue of it, pinned the same way: each Play says which, and one replaces the other.
+  await (await pinItem('Second half')).click();
+  await expect(plays).toHaveText(['Play Sticker Score', 'Play Second half']);
+  await plays.nth(0).click();
+  await expect(plays.nth(0)).toBeDisabled();
+  await expect(plays.nth(1)).toBeEnabled();
+  await plays.nth(1).click();
+  await expect(plays.nth(0)).toBeEnabled();
+  await expect(plays.nth(1)).toBeDisabled();
+  await expect(card.getByTestId('live-card-team').first()).toHaveAccessibleName('BEA');
+
+  // A strap has no buttons, so pinned it is the chip it always was.
+  await (await pinItem('Strap')).click();
+  await expect(page.getByTestId('pin-chip')).toHaveCount(1);
+
+  // Unpinning one cue keeps the card for the other. The card's own pin takes the rest, and says so.
+  const unpin = await pinItem('Sticker Score');
+  await expect(unpin).toHaveText('Unpin');
+  await unpin.click();
+  // What is up is Second half, and the one Play left says which cue it is. Another is pinned than is up.
+  await expect(plays).toHaveText(['Play Second half']);
+  await row('Sticker Score').locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  await expect(card.locator('.pd-card-cue')).toHaveText('Sticker Score');
+  await expect(plays).toHaveText(['Play Second half']);
+  await expect(plays).toBeEnabled();
+  await card.getByTestId('live-pin').click();
+  await expect(card.getByTestId('live-block-play')).toHaveCount(0);
+  await expect(page.getByTestId('production-page')).toContainText('Unpinned Sticker Score, Second half');
+  await expect(page.getByTestId('pin-chip')).toHaveCount(1);
+  await expect(await pinItem('Second half')).toHaveText('Pin');
 });
 
 // U and N are keys of their own (components/playoutKeys.ts), and until phase 12 of the
