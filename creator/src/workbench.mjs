@@ -857,9 +857,10 @@ export class Workbench {
       const [title] = this.#titlesOnlyOf([graphic]);
       const { title: from } = this.graphics.find((one) => one.name === graphic);
       const taken = this.graphics.some((one) => one.name !== graphic && one.title === name);
-      const { step } = title && !taken ? await history.turn({ label: `Name: ${name}`, by: 'person' }, () => follow(project.folder, (rundown) => renamed(rundown, title, name))) : {};
-      // Undo of the rundown takes the name back with it.
-      await this.#keepLabel(open, graphic, name, step && { labels: { ...Object.fromEntries(Object.entries(project.labels ?? {}).filter(([at]) => history.steps.some((one) => one.at === at))), [step.at]: { graphic, from, to: name } } });
+      if (name === from) return;
+      // The name is in no file, and still a step of its own.
+      const { step } = await history.turn({ label: `Name: ${name}`, by: 'person', even: true }, async () => { if (title && !taken) await follow(project.folder, (rundown) => renamed(rundown, title, name)); });
+      await this.#keepLabel(open, graphic, name, { labels: { ...Object.fromEntries(Object.entries(project.labels ?? {}).filter(([at]) => history.steps.some((one) => one.at === at))), [step.at]: { graphic, from, to: name } } });
     });
   }
   async #keepLabel(open, graphic, title, more) {

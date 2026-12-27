@@ -7,7 +7,7 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { graphicsIn } from './check.mjs';
 import { NOT_OURS, writeWhole } from './history.mjs';
-import { readZip } from './zip.mjs';
+import { decoded, readZip } from './zip.mjs';
 
 /** What the person reads for each. */
 export const FORMATS = { spx: 'SPX', ograf: 'OGraf' };
@@ -42,6 +42,8 @@ export function topOf(names) {
 const DEFINITION = /\bSPXGCTemplateDefinition\b/;
 /** What NoaCG writes into each of its pages. */
 const OURS = /name=["']noacg-project-format["']|id=["']spx-template-definition["']/i;
+/** The form that NoaCG writes. An agent can lose the mark, but not that. */
+const inOurForm = (beside) => beside('css/template.css') && beside('js/template.js');
 const text = (match) => match?.replace(/\\(["'\\])/g, '$1').replace(/\s+/g, ' ').trim() || null;
 const shorten = (title) => (title.length > 80 ? `${title.slice(0, 79)}…` : title);
 
@@ -58,9 +60,10 @@ function local(page, address) {
  * The graphics in some files that were made elsewhere, as an SPX server or an OGraf player would find them.
  * @param {string[]} names
  * @param {(name: string) => string} read
+ * @param {boolean} [own] whether these files were made here. Then the form of NoaCG's own is enough
  * @returns {{ format: 'spx'|'ograf', at: string, title: string }[]} `at` is the page or the manifest
  */
-export function templatesIn(names, read) {
+export function templatesIn(names, read, own = false) {
   const all = new Set(names);
   const found = [];
   const ours = new Set();
@@ -75,8 +78,8 @@ export function templatesIn(names, read) {
     const folder = dirOf(at);
     const beside = (name) => all.has(folder ? `${folder}/${name}` : name);
     const page = read(at);
-    if (ours.has(folder) || OURS.test(page) || (beside('css/template.css') && beside('js/template.js'))) continue;
-    const scripts = () => [...page.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)].map(([, address]) => local(at, address)).filter((name) => name && all.has(name));
+    if (ours.has(folder) || OURS.test(page) || (own && inOurForm(beside))) continue;
+    const scripts = () => [...page.matchAll(/<script\b[^<>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)].map(([, address]) => local(at, address)).filter((name) => name && all.has(name));
     const holds = [page, ...(DEFINITION.test(page) ? [] : scripts().map(read))].find((one) => DEFINITION.test(one));
     if (holds === undefined) continue;
     const said = /["']?description["']?\s*:\s*(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)')/.exec(holds.slice(holds.search(DEFINITION)));
@@ -86,15 +89,26 @@ export function templatesIn(names, read) {
 }
 
 /** The largest file that is read to find out what it is. */
-const READ = 4e6;
+export const READ = 4e6;
+
+/** The files in a folder, by their names from there. */
+function namesIn(folder) {
+  try { return readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join('/')).filter((name) => !name.split('/').some((part) => part.startsWith('.') || part === 'node_modules')); } catch { return []; }
+}
+const readsIn = (folder) => (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? '' : readFileSync(at, 'utf8'); } catch { return ''; } };
 
 /** The same for a folder of a project. Not for one with a mark of NoaCG in it.
+ *  @param {boolean} [own] as for `templatesIn`
  *  @returns {{ format: string, at: string, title: string }|null} the first of them */
-function templateAt(folder) {
-  let names = [];
-  try { names = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join('/')).filter((name) => !name.split('/').some((part) => part.startsWith('.') || part === 'node_modules')); } catch { return null; }
-  const read = (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? '' : readFileSync(at, 'utf8'); } catch { return ''; } };
-  return templatesIn(names, read).sort((a, b) => a.at.split('/').length - b.at.split('/').length)[0] ?? null;
+function templateAt(folder, own) {
+  return templatesIn(namesIn(folder), readsIn(folder), own).sort((a, b) => a.at.split('/').length - b.at.split('/').length)[0] ?? null;
+}
+
+/** Whether a note is still about what lies in this folder. After Undo another graphic can have come there. */
+function isStill(folder, { at }) {
+  // An agent can have given its page another name.
+  const pages = existsSync(path.join(folder, ...at.split('/'))) ? [at] : namesIn(folder).filter((name) => /\.(html?|ograf\.json)$/i.test(name));
+  return pages.length > 0 && !pages.map(readsIn(folder)).some((page) => OURS.test(page) || /"noacg-graphic"/.test(page));
 }
 
 /**
@@ -105,10 +119,10 @@ function templateAt(folder) {
  * @returns {{ names: string[], elsewhere: Record<string, { format: string, at: string, title: string, zip?: string }> }}
  */
 export function knownIn(project, { elsewhere = {}, ours = [] } = {}) {
-  const found = Object.fromEntries(Object.entries(elsewhere).filter(([name]) => existsSync(path.join(project, name))));
+  const found = Object.fromEntries(Object.entries(elsewhere).filter(([name, note]) => isStill(path.join(project, name), note)));
   const names = graphicsIn(project, Object.keys(found));
   if (Object.keys(elsewhere).length) for (const name of names) {
-    const one = !found[name] && !ours.includes(name) && templateAt(path.join(project, name));
+    const one = !found[name] && !ours.includes(name) && templateAt(path.join(project, name), true);
     if (one) found[name] = one;
   }
   return { names, elsewhere: found };
@@ -188,7 +202,7 @@ export async function outAgain(folder, { zip, top = '', out = [] }, store, besid
     removed: [...before.keys()].filter((name) => !wanted.has(name)),
   };
   if (came && !Object.values(differs).flat().length) return { bytes: came, ...differs, same: true };
-  const pack = came ? await JSZip.loadAsync(came) : new JSZip();
+  const pack = came ? await JSZip.loadAsync(came, { decodeFileName: decoded }) : new JSZip();
   // The names as the ZIP itself writes them: some have "\" between the folders.
   const written = new Map(Object.keys(pack.files).map((name) => [name.replaceAll('\\', '/'), name]));
   for (const name of differs.removed) pack.remove(written.get(name));

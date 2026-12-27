@@ -33,7 +33,7 @@ export class Stage {
   }
 
   /** The graphics that could not be shown at the last look. While an agent writes that can be for a moment. */
-  get failed() { return [...this.#failed].map(([name, why]) => ({ name, why })); }
+  get failed() { return [...this.#failed].map(([name, about]) => ({ name, ...about })); }
 
   /** Work on the files of a graphic whose picture shows the outcome already, so it does not load again for it:
    *  not when the preview tells of the change while the work still writes, and not after it. */
@@ -72,7 +72,7 @@ export class Stage {
       }
       for (const name of names) {
         if (this.#shown.has(name)) continue;
-        try { await this.#begin(name, elsewhere[name]); changed = true; } catch (error) { failed.set(name, error.message); /* the next look tries again */ }
+        try { await this.#begin(name, elsewhere[name]); changed = true; } catch (error) { failed.set(name, { why: error.message, ...(elsewhere[name] && { elsewhere: true }) }); /* the next look tries again */ }
       }
       changed ||= JSON.stringify([...failed]) !== JSON.stringify([...this.#failed]);
       this.#failed = failed;

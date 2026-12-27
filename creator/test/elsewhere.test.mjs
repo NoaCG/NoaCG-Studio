@@ -26,7 +26,8 @@ test('a ZIP that wants more than its place is refused as a whole', async () => {
   // The library cleans such a name, so it is put in afterwards.
   const named = async (name) => { const bytes = await zipOf({ ['x'.repeat(name.length)]: 'a' }); return Buffer.from(bytes.toString('latin1').replaceAll('x'.repeat(name.length), name), 'latin1'); };
   for (const name of ['../up.txt', 'a/../../up.txt', '/etc/passwd', 'C:\\x.txt', '..\\up.txt']) await assert.rejects(readZip(await named(name)), /names a file outside itself/, name);
-  for (const name of ['a\nb', 'a//b', './a']) await assert.rejects(readZip(await named(name)), /name that cannot be used/, name);
+  // On Windows most of these are another file than they say.
+  for (const name of ['a\nb', 'a//b', './a', 'CLAUDE.md::$DATA', 'CLAUDE.md.', 'run.bat ', 'x/aux.txt', 'what?.png']) await assert.rejects(readZip(await named(name)), /name that cannot be used/, name);
   await wrong({ [`${'d/'.repeat(17)}x`]: 'a' }, /too long/);
   await wrong({ ['x'.repeat(241)]: 'a' }, /too long/);
   await wrong({ 'Logo.png': 'a', 'logo.PNG': 'b' }, /holds "logo\.PNG" twice/);
@@ -41,6 +42,26 @@ test('a ZIP is read whichever kind of bytes it comes as', async () => {
   const larger = new Uint8Array(pack.length + 10);
   larger.set(pack, 7);
   assert.equal(String((await readZip(larger.subarray(7, 7 + pack.length))).get('a.txt')), 'A');
+});
+
+test('a name in the letters of an older program is the same name on the way in and out', async () => {
+  const old = (name) => Uint8Array.from(name, (sign) => ({ ä: 0x84, ö: 0x94 })[sign] ?? sign.charCodeAt(0));
+  const pack = async (...names) => {
+    const zip = new JSZip();
+    for (const name of names) zip.file(name, name);
+    const bytes = await zip.generateAsync({ type: 'nodebuffer', encodeFileName: old });
+    // The library says that the names are in UTF-8, which such a program does not.
+    for (const [mark, at] of [[0x04034b50, 6], [0x02014b50, 8]]) for (let i = 0; i < bytes.length - 4; i += 1) if (bytes.readUInt32LE(i) === mark) bytes.writeUInt16LE(bytes.readUInt16LE(i + at) & ~0x800, i + at);
+    return bytes;
+  };
+  const came = await pack('sää.png', 'söö.png', 'a.html');
+  assert.deepEqual([...(await readZip(came)).keys()], ['sää.png', 'söö.png', 'a.html']);
+  const [store, folder] = [path.join(root, 'store'), path.join(root, 'graphic')];
+  fs.mkdirSync(folder);
+  for (const name of ['sää.png', 'a.html']) fs.writeFileSync(path.join(folder, name), name);
+  const out = await outAgain(folder, { zip: await keepZip(store, came) }, store);
+  assert.deepEqual([out.changed, out.added, out.removed], [[], [], ['söö.png']]);
+  assert.deepEqual([...(await readZip(out.bytes)).keys()], ['sää.png', 'a.html']);
 });
 
 test('a ZIP that unpacks to more than it says is stopped', async () => {
@@ -80,7 +101,10 @@ test('what NoaCG made opens as before', () => {
   const definition = page('{}');
   assert.deepEqual(found({ 'a.html': definition.replace('<title>', '<meta name="noacg-project-format" content="width=1920; height=1080"><title>') }), []);
   assert.deepEqual(found({ 'a.html': definition.replace('<script>', '<script id="spx-template-definition">') }), []);
-  assert.deepEqual(found({ 'a.html': definition, 'css/template.css': '', 'js/template.js': '' }), []);
+  // Others name their files like that as well. Beside NoaCG's own an agent can have taken the mark away.
+  const files = { 'a.html': definition, 'css/template.css': '', 'js/template.js': '' };
+  assert.equal(found(files).length, 1);
+  assert.deepEqual(templatesIn(Object.keys(files), (name) => files[name], true), []);
   assert.deepEqual(found({ 'a.html': definition, 'a.ograf.json': JSON.stringify({ main: 'graphic.mjs', v_noacg: { format: 'noacg-graphic' } }), 'graphic.mjs': '' }), []);
 });
 
@@ -134,4 +158,30 @@ test('a copy beside one from elsewhere is protected too, and nothing in other pr
   assert.deepEqual(known, { names: ['came', 'copy', 'made', 'mine', 'strap'], elsewhere: { came: note, copy: { format: 'spx', at: 'a.html', title: 'A' }, strap: { format: 'ograf', at: 'strap.ograf.json', title: 'Strap' } } });
   assert.deepEqual(['came/README.md', 'made/README.md', 'camel/a.css', 'rundown.json'].map((name) => isForeign(name, known)), [true, false, false, false]);
   assert.deepEqual(['came', 'came/css', '', '.', 'made', 'made/a.html', 'new'].map((name) => touchesForeign(name, known)), [true, true, true, true, false, false, false]);
+});
+
+test('a note tells of the template that came, and not of what took its place', () => {
+  const put = (name, data) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), data); };
+  const note = { format: 'spx', at: 'a.html', title: 'A' };
+  const known = () => Object.keys(knownIn(root, { elsewhere: { came: note }, ours: [] }).elsewhere);
+  put('came/.DS_Store', '');
+  assert.deepEqual(known(), []);
+  put('came/b.html', page('{}'));
+  assert.deepEqual(known(), ['came'], 'an agent gave the page another name');
+  for (const name of ['a', 'b']) {
+    fs.rmSync(path.join(root, 'came'), { recursive: true });
+    put(`came/${name}.html`, page('{}').replace('<script>', '<script id="spx-template-definition">'));
+    assert.deepEqual(known(), [], name);
+  }
+});
+
+test('one that is the whole folder stays when a copy of it lies in it', () => {
+  for (const name of ['a.html', 'variant/a.html', 'variant/css/a.css']) { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), page('{ "description": "A" }')); }
+  assert.deepEqual(knownIn(root, { elsewhere: strangeIn(root) }).names, ['.', 'variant']);
+});
+
+test('a page made to be slow to read is read at once', () => {
+  const began = performance.now();
+  assert.deepEqual(found({ 'a.html': '<script '.repeat(200_000) }), []);
+  assert.ok(performance.now() - began < 2000);
 });

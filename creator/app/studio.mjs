@@ -64,8 +64,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
    *  left out. */
   const inTheWay = (file, titles) => {
     if (!file) return null;
-    const sets = versionsOf(bench.graphics.map(({ name }) => name));
-    const [two] = doubles(bench.graphics.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
+    const ours = bench.graphics.filter(({ elsewhere }) => !elsewhere);
+    const sets = versionsOf(ours.map(({ name }) => name));
+    const [two] = doubles(ours.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
     if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so the running order does not say which one it means. Rename one of them.` };
     const wrong = fault(file, titles);
     return wrong && { ...nothing, error: seen(wrong.text), repair: `“Add to Studio” cannot use the running order. ${wrong.text} Repair it.` };
@@ -80,7 +81,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return [
       ...missed.map((title) => ({ title, why: 'missing' })),
       // Its shape and its title are not known, so each shape names it.
-      ...cannot.map(({ name }) => ({ title: name, why: 'broken' })),
+      ...cannot.filter(({ elsewhere }) => !elsewhere).map(({ name }) => ({ title: name, why: 'broken' })),
       ...own.filter(({ name, title }) => checks[name] === 'fault' && !missed.includes(title.trim())).map(({ name, title }) => ({ name, title, why: 'fault' })),
     ];
   };
@@ -183,7 +184,7 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { stop: { ...nothing, held: aboutHeld(held, file, titles, all) } };
 
     // The shape of one that cannot be shown is not known, and it can be the wide one.
-    const hasWide = bench.graphics.some((one) => !one.elsewhere && !isUpright(one)) || Boolean(state.cannot?.length);
+    const hasWide = bench.graphics.some((one) => !one.elsewhere && !isUpright(one)) || Boolean(state.cannot?.some(({ elsewhere }) => !elsewhere));
     const what = {
       project: project.folder,
       // Named from the project's folder: one can be that folder itself, or lie deeper in it.

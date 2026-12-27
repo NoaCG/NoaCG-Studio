@@ -2,7 +2,7 @@
 // calls come from here, never from the page of the window, and nobody waits long for an answer.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ografControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
+import { line as oneLine, ografControls, presses, reads, saidOf, says, spxControls, valuesFor } from '../src/plays.mjs';
 
 const PATIENCE = 3000;
 const LOADING = 15_000;
@@ -45,7 +45,7 @@ export class Templates {
   of({ origin, changes, elsewhere: { format, came, out }, missing }) {
     const { controls = null, typed = {}, on = false, asked = [], faults = [] } = this.#all.get(origin) ?? {};
     const tried = this.#tries.get(origin);
-    const gone = missing().map((address) => { try { return decodeURIComponent(address).replace(/^\/+/, ''); } catch { return address; } });
+    const gone = missing().map((address) => { try { return oneLine(decodeURIComponent(address).replace(/^\/+/, '')); } catch { return address; } });
     return {
       format, came, controls, typed, asked, faults,
       // One without steps goes away by itself.
@@ -80,17 +80,18 @@ export class Templates {
     const what = Object.hasOwn(BUTTONS, button) ? BUTTONS[button] : one.controls.actions.some((own) => own.key === key) ? 'action' : null;
     if (!what) return;
     if (what === 'play' || what === 'stop') one.on = what === 'play';
-    await this.#press(frame, one, what, what === 'action' ? key : ['play', 'update'].includes(what) ? valuesFor(elsewhere, one.controls, one.typed) : undefined);
+    await this.#press(frame, one, what, valuesFor(elsewhere, one.controls, one.typed), key);
   }
 
-  /** Keeps what the person typed, until the next press sends it. */
+  /** Keeps what the person typed, until the next press sends it. The window hears of it, because it draws the
+   *  fields again when the person comes back to this graphic. */
   type({ origin }, key, value) {
     const one = this.#about(origin);
-    if (one.controls?.fields.some((field) => field.key === key)) one.typed = { ...one.typed, [key]: value };
+    if (one.controls?.fields.some((field) => field.key === key)) { one.typed = { ...one.typed, [key]: value }; this.onChange(); }
   }
 
-  async #press(frame, one, what, value) {
-    await ask(frame, presses(what, value));
+  async #press(frame, one, what, values, key) {
+    await ask(frame, presses(what, values, key));
     await this.#hear(frame, one);
     void later(LATER).then(() => this.#hear(frame, one)).catch(() => { /* it is gone */ });
   }

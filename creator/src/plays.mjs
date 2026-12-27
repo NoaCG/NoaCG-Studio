@@ -68,7 +68,7 @@ function asSpx({ offer, short }, most, choices) {
     next() { call('next'); tell('continue'); },
     stop() { call('stop'); tell('stop'); },
     // What a button does is a line of code in the definition.
-    action(at) { return (0, eval)(String(fields().filter((one) => one.ftype === 'button')[at].fcall)); },
+    action(values, at) { return (0, eval)(String(fields().filter((one) => one.ftype === 'button')[at].fcall)); },
   }, {
     read() {
       try {
@@ -110,9 +110,9 @@ function asOgraf({ offer }, { main, width, height }) {
       good(await element.playAction({}));
     },
     async update(data) { await ready(data); good(await element.updateAction({ data })); },
-    async next() { await loaded; good(await element.playAction({ delta: 1 })); },
-    async stop() { await loaded; on = false; good(await element.stopAction({})); },
-    async action(id) { await loaded; good(await element.customAction({ id, payload: {} })); },
+    async next(data) { await ready(data); on = true; good(await element.playAction({ delta: 1 })); },
+    async stop() { if (!loaded) return; await loaded; on = false; good(await element.stopAction({})); },
+    async action(data, id) { await ready(data); good(await element.customAction({ id, payload: {} })); },
   }, { read: () => null });
 }
 export const ografPlayer = `(size) => (${asOgraf})((${around})(), size)`;
@@ -120,7 +120,8 @@ export const ografPlayer = `(size) => (${asOgraf})((${around})(), size)`;
 // ── In Creator ──
 
 const text = (value, most) => (typeof value === 'string' ? value.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n]+/gu, ' ').slice(0, most) : '');
-const line = (value, most = 120) => text(value, most).replace(/\s+/g, ' ').trim();
+/** Text of a template on one line, shortened. */
+export const line = (value, most = 120) => text(value, most).replace(/\s+/g, ' ').trim();
 /** Text as it is typed: a template has its lines divided for a page. */
 const typed = (value) => text(value, VALUE).replace(/<br\s*\/?>/gi, '\n');
 
@@ -209,4 +210,4 @@ export const saidOf = (raw) => {
 const written = (value) => JSON.stringify(value ?? null).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const reads = () => 'globalThis.creatorTemplate?.read()';
 export const says = () => 'globalThis.creatorTemplate?.said()';
-export const presses = (what, value) => `globalThis.creatorTemplate?.press(${written(what)}, ${written(value)})`;
+export const presses = (what, values, key) => `globalThis.creatorTemplate?.press(${written(what)}, ${written(values)}, ${written(key)})`;

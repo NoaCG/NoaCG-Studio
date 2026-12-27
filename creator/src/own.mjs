@@ -722,7 +722,7 @@ export class Own {
   /** @returns {Promise<{ made: string[], sources: object }>} the folders of the graphics, and where their tables come from */
   async #write(folder, graphics, tables) {
     const making = graphics.some((one) => !one.files);
-    const made = await write(folder, graphics, { make: this.make, progress: (n, all) => { if (making) this.#work(all === 1 ? 'Making the graphic' : `Making graphic ${n} of ${all}`); } });
+    const made = await write(folder, graphics, { make: this.make, used: Object.keys(this.bench.project?.elsewhere ?? {}), progress: (n, all) => { if (making) this.#work(all === 1 ? 'Making the graphic' : `Making graphic ${n} of ${all}`); } });
     const sources = {};
     if (tables.length) {
       const links = await this.#links({ folder });

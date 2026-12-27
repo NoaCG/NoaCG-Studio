@@ -13,17 +13,38 @@ const KIND = 0o170000;
 
 const quoted = (name) => JSON.stringify(name.length > 60 ? `${name.slice(0, 59)}…` : name);
 
+/** Names that Windows cannot hold, or holds as another file: "CLAUDE.md::$DATA" and "CLAUDE.md." are CLAUDE.md there. */
+const NOT_ON_WINDOWS = /[<>:"|?*]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
+
+/** The letters above 127 of the old computers, which many programs still write into a ZIP. */
+const OLD = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';
+/** A name in a ZIP that does not say how it is written.
+ *  @param {Uint8Array} bytes */
+export function decoded(bytes) {
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return Array.from(bytes, (one) => (one < 128 ? String.fromCharCode(one) : OLD[one - 128])).join(''); }
+}
+
+/** The name in letters of today, which some programs put beside the old one, or null. */
+function besides(name, more) {
+  for (let at = 0; at + 4 <= more.length;) {
+    const size = more.readUInt16LE(at + 2);
+    if (more.readUInt16LE(at) === 0x7075 && size > 5 && at + 4 + size <= more.length && more.readUInt32LE(at + 5) === crc32(name)) return more.toString('utf8', at + 9, at + 4 + size);
+    at += 4 + size;
+  }
+  return null;
+}
+
 /** What is wrong with a name, or null. */
 function fault(name, { name: long, deep }) {
   const parts = name.replace(/\/$/, '').split('/');
   if (/^\/|^[a-z]:/i.test(name) || parts.includes('..')) return OUTSIDE;
-  if (/\p{Cc}/u.test(name) || parts.some((part) => part === '' || part === '.')) return `This ZIP holds a file with a name that cannot be used: ${quoted(name)}.`;
+  if (/\p{Cc}/u.test(name) || parts.some((part) => part === '' || NOT_ON_WINDOWS.test(part))) return `This ZIP holds a file with a name that cannot be used: ${quoted(name)}.`;
   if (name.length > long || parts.length > deep) return `This ZIP holds a file with a name that is too long: ${quoted(name)}.`;
   return null;
 }
 
 /** The list at the end of a ZIP names its files, and says where each one is.
- *  @returns {{ raw: string, name: string, dir: boolean, link: boolean, how: number, sum: number, packed: number, size: number, at: number }[]} */
+ *  @returns {{ name: string, dir: boolean, link: boolean, how: number, sum: number, packed: number, size: number, at: number }[]} */
 function listed(bytes, limits) {
   let end = bytes.length - 22;
   while (end >= Math.max(0, bytes.length - 22 - 0xffff) && bytes.readUInt32LE(end) !== 0x06054b50) end -= 1;
@@ -39,11 +60,11 @@ function listed(bytes, limits) {
   while (at < end) {
     if (all.length === count || at + 46 > end || bytes.readUInt32LE(at) !== 0x02014b50) throw new Error(DAMAGED);
     const [length, more, note] = [28, 30, 32].map((place) => bytes.readUInt16LE(at + place));
-    const raw = bytes.toString('utf8', at + 46, at + 46 + length);
-    const name = raw.replaceAll('\\', '/');
+    const written = bytes.subarray(at + 46, at + 46 + length);
+    const name = (bytes.readUInt16LE(at + 8) & 0x800 ? written.toString('utf8') : besides(written, bytes.subarray(at + 46 + length, at + 46 + length + more)) ?? decoded(written)).replaceAll('\\', '/');
     if (bytes.readUInt16LE(at + 8) & 1) throw new Error('This ZIP has a password. Unpack it, and pack it again without one.');
     all.push({
-      raw, name, dir: name.endsWith('/'), link: ((bytes.readUInt32LE(at + 38) >>> 16) & KIND) === LINK,
+      name, dir: name.endsWith('/'), link: ((bytes.readUInt32LE(at + 38) >>> 16) & KIND) === LINK,
       how: bytes.readUInt16LE(at + 10), sum: bytes.readUInt32LE(at + 16), packed: bytes.readUInt32LE(at + 20), size: bytes.readUInt32LE(at + 24), at: bytes.readUInt32LE(at + 42),
     });
     at += 46 + length + more + note;

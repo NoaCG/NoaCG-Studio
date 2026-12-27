@@ -32,7 +32,7 @@ export const besideItself = (text) => text
 
 /** Puts a script before all others of a page. Not before its first line, which says how the page is read. */
 function before(page, script) {
-  const at = /<head\b[^>]*>/i.exec(page) ?? /<html\b[^>]*>/i.exec(page) ?? /^\s*<!doctype[^>]*>/i.exec(page);
+  const at = /<head\b[^<>]*>/i.exec(page) ?? /<html\b[^<>]*>/i.exec(page) ?? /^\s*<!doctype[^<>]*>/i.exec(page);
   const end = at ? at.index + at[0].length : 0;
   return `${page.slice(0, end)}<script>${script}</script>${page.slice(end)}`;
 }
@@ -51,6 +51,15 @@ async function fileAt(root, address) {
   if (!parts.length || parts.some((part) => part.startsWith('.') || /[\\\0]/.test(part))) return null;
   const at = path.join(root, ...parts);
   try { return await fs.realpath(at) === at && (await fs.stat(at)).isFile() ? at : null; } catch { return null; }
+}
+
+/** The part of a file that a request asks for, or null for all of it. */
+function partOf(range, size) {
+  const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(range ?? '') ?? [];
+  if (!from && !to) return null;
+  const start = from ? Number(from) : Math.max(0, size - Number(to));
+  const end = from && to ? Math.min(Number(to), size - 1) : size - 1;
+  return start <= end ? { start, end } : null;
 }
 
 /** What is known of the graphic from its files. */
@@ -84,7 +93,12 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
       if (missing.size < MOST && address !== '/favicon.ico') missing.add(address.slice(0, 200));
       return void response.writeHead(404).end();
     }
-    response.writeHead(200, {
+    const { size } = file === PLAYER ? { size: 0 } : await fs.stat(file);
+    const written = file === PLAYER || (note.format === 'spx' && /\.(html?|js)$/i.test(file) && size <= PAGE);
+    // A video goes to a place in it only when that place can be asked for.
+    const part = written ? null : partOf(request.headers.range, size);
+    response.writeHead(part ? 206 : 200, {
+      ...(!written && { 'accept-ranges': 'bytes', 'content-length': part ? part.end - part.start + 1 : size }), ...(part && { 'content-range': `bytes ${part.start}-${part.end}/${size}` }),
       'content-type': file === PLAYER ? 'text/html; charset=utf-8' : typeOf(file), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'permissions-policy': FRAME_FEATURES.map((one) => `${one}=(self)`).join(', '),
       'content-security-policy': ["default-src 'self' data: blob:", "script-src 'self' 'unsafe-inline' 'unsafe-eval'", "style-src 'self' 'unsafe-inline'", "connect-src 'self'", "form-action 'none'", "base-uri 'none'", `frame-ancestors ${embedIn}`].join('; '),
     });
@@ -95,12 +109,13 @@ export async function serveTemplate({ dir, note, embedIn, onChange }) {
       const script = `(${ografPlayer})(${JSON.stringify({ main: main.origin === origin ? main.href : null, width, height }).replaceAll('<', '\\u003c')})`;
       return void response.end(withFrameClient(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;overflow:hidden}</style></head><body><script type="module">${script}</script></body></html>`, embedIn));
     }
-    const small = async () => (await fs.stat(file)).size <= PAGE;
-    if (note.format === 'spx' && /\.(html?|js)$/i.test(file) && await small()) {
+    if (written) {
       const text = besideItself(await fs.readFile(file, 'utf8'));
       return void response.end(first ? withFrameClient(before(text, `(${spxServer})()`), embedIn) : text);
     }
-    createReadStream(file).on('error', () => response.destroy()).pipe(response);
+    // It may have grown by now.
+    if (!size) return void response.end();
+    createReadStream(file, part ?? { end: size - 1 }).on('error', () => response.destroy()).pipe(response);
   };
   const server = http.createServer((request, response) => { answer(request, response).catch(() => response.destroy()); });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });

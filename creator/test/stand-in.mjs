@@ -311,10 +311,10 @@ async function answer(sessionId, prompt) {
     const [, name, words] = /^Write (\S+): ([\s\S]*)$/.exec(text);
     await edit(sessionId, name, words);
     talk('Changed it.');
-  } else if (/^Run noacg /.test(text)) {
-    const [, command, at] = /^Run noacg (\S+) ?(\S*)$/.exec(text);
+  } else if (/^(Quietly run|Run) noacg /.test(text)) {
+    const [, command, at] = /noacg (\S+) ?(\S*)$/.exec(text);
     await act(sessionId, { kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, ...(at && { path: path.join(project, at) }) } } }, true, () => { fs.writeFileSync(path.join(project, at, 'ran.txt'), command); return []; });
-    talk('Ran it.');
+    if (text.startsWith('Run')) talk('Ran it.');
   } else if (/^Say nothing at a no/.test(text)) {
     await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
   } else if (/^Write after the stop/.test(text)) {

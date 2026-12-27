@@ -639,7 +639,9 @@ window.addEventListener('message', ({ source, origin, data }) => {
     return;
   }
   const [name, frame] = [...frames].find(([, one]) => one.element.contentWindow === source) ?? [];
-  if (frame && origin === frame.origin && Array.isArray(data?.creatorBox)) return void drag(data.creatorBox, data.end === true && [name]);
+  // The code of a stranger can say that somebody clicked on it. Then the person did something just now, and not in a field.
+  const byHand = () => !view.graphics.some((one) => one.name === name && one.elsewhere) || (navigator.userActivation.isActive && [frame.element, document.body].includes(document.activeElement));
+  if (frame && origin === frame.origin && Array.isArray(data?.creatorBox)) return byHand() ? void drag(data.creatorBox, data.end === true && [name]) : undefined;
   if (!frame || origin !== frame.origin || data?.noacgPreview !== 1) return;
   heard(name, data);
   if (data.ready) {
@@ -651,6 +653,7 @@ window.addEventListener('message', ({ source, origin, data }) => {
   frame.onAir = data.seen.live?.onAir === true;
   const now = data.seen.selected;
   if (data.acted) {
+    if (now && !byHand()) return;
     // So that Ctrl+Z after a click on the picture is Creator's undo.
     frame.element.blur();
     window.focus();

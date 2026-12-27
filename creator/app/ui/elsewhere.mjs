@@ -41,7 +41,7 @@ function notes(view, { title, elsewhere: { controls, asked, faults, missing, lef
   if (empty && !faults.length && !controls.wrong) lines.push('Nothing was seen after Play.');
   const wants = [...asked, ...missing];
   return [...lines.map((text) => make('p', { class: 'note' }, text)),
-    wants.length > 0 && view.agent && make('button', { type: 'button', class: 'quiet', onclick: () => write(`“${title}” misses ${list(wants)}. Put what it needs into its own files.`) }, 'Ask the agent to bring them in')];
+    wants.length > 0 && view.agent && make('button', { type: 'button', class: 'quiet', onclick: () => write(`“${title}” misses something that it asks for: ${list(wants.map((name) => JSON.stringify(name)))}. Put what it needs into its own files.`) }, 'Ask the agent to bring them in')];
 }
 
 /** @param {object|null} graphic the one whose fields are shown */

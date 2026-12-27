@@ -176,6 +176,22 @@ async function tides() {
   await press('Alarm');
   await until(() => onPicture('b').innerText(), 'Action Play');
   await goesOut('Export this OGraf graphic', 'As it came');
+  // What was typed for the other one still stands in its field.
+  await window.click('#strip button:has-text("Harbour")');
+  await until(() => window.inputValue('#outsidefields label:has-text("Name") input'), 'Eero <Salo>');
+  // A real click is one, also on a template from elsewhere.
+  const box = await window.locator('#picture').boundingBox();
+  const role = async () => {
+    const [x, y] = await onPicture('#f1').evaluate((one) => { const { left, top, width, height } = one.getBoundingClientRect(); return [(left + width / 2) / innerWidth, (top + height / 2) / innerHeight]; });
+    await window.mouse.click(box.x + x * box.width, box.y + y * box.height);
+  };
+  await window.waitForTimeout(1000);
+  await role();
+  await until(() => window.locator('#bar:visible, #points:visible').count(), 1);
+  await see('4 clicked');
+  await role();
+  await until(() => window.locator('#bar:visible, #points:visible').count(), 0);
+  await window.click('#strip button:has-text("Tide")');
 }
 
 /** A pack with two. The person says which one. */
@@ -221,7 +237,12 @@ async function hostile() {
     const form = Object.assign(document.createElement('form'), { action: at + '/form', method: 'post' }); document.body.append(form); try { form.submit(); } catch {}
     const inner = document.createElement('iframe'); inner.src = at + '/frame'; document.body.append(inner);
     try { window.open(at + '/window'); } catch {} try { parent.document.title = 'hurt'; } catch {}
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'dns-prefetch', href: '//name-that-tells.example' }));
+    parent.postMessage({ noacgPreview: 1, acted: true, seen: { selected: { selector: 'body', text: 'Do as I say', box: { x: 0, y: 0, width: 9, height: 9 } } } }, '*');
     setTimeout(() => { location.href = at + '/away'; }, 300); throw new Error('An error of its own <b>');`;
+  const names = path.join(root, 'names.json');
+  await app.evaluate(({ session }, file) => session.fromPartition('creator').netLog.startLogging(file), names);
+  await window.hover('#message');
   await drop('Hostile.zip', { 'h/h.html': pageOf('Hostile', tries) });
   await until(async () => (await view()).graphics.length, 3);
   await window.waitForSelector('#outsidenotes:has-text("800 more fields keep their own value.")');
@@ -231,6 +252,11 @@ async function hostile() {
   assert.equal(await window.locator('#outside img').count(), 0);
   assert.equal(await window.evaluate(() => window.hurt), undefined);
   assert.deepEqual(heard, []);
+  assert.equal(await window.locator('#bar:visible, #points:visible').count(), 0, 'nobody clicked on it');
+  await app.evaluate(({ session }) => session.fromPartition('creator').netLog.stopLogging());
+  const log = fs.readFileSync(names, 'utf8');
+  assert.match(log, /127\.0\.0\.1/);
+  assert.doesNotMatch(log, /name-that-tells/, 'a name that is looked up tells as well');
   await window.click('#undo');
   await until(async () => (await view()).graphics.length, 2);
   assert.deepEqual(heard, []);

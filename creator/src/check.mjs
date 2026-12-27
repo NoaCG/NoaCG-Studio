@@ -67,7 +67,7 @@ export function packagesIn(project, known = []) {
   // Only with a style or a script beside it: a folder inside a graphic can hold a page as well.
   const inside = found.slice(1).filter(({ dir, known: sure }) => sure || ['css', 'js'].some((name) => fs.existsSync(path.join(dir, name))));
   // An agent that names the whole project to a NoaCG tool can leave a copy of its one graphic there.
-  const copy = inside.some(({ dir, pages }) => pages.some((name) => name !== 'controlpanel.html' && top.pages.includes(name) && named(path.join(dir, name)) === named(path.join(project, name))));
+  const copy = !known.includes('.') && inside.some(({ dir, pages }) => pages.some((name) => name !== 'controlpanel.html' && top.pages.includes(name) && named(path.join(dir, name)) === named(path.join(project, name))));
   return [...(copy ? [] : [top]), ...inside].map(({ dir }) => dir);
 }
 

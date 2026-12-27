@@ -69,6 +69,8 @@ export async function start(options = {}) {
   protocol.registerSchemesAsPrivileged([{ scheme: 'noacg-creator', privileges: { standard: true, secure: true } }]);
   // Electron fetches a dictionary from Google for each session as soon as it is there.
   app.on('session-created', (one) => one.setSpellCheckerLanguages([]));
+  // A graphic could tell a stranger's server something by the names that it has looked up, which no policy holds back.
+  app.commandLine.appendSwitch('blink-settings', 'dnsPrefetchingEnabled=false');
   await app.whenReady();
   inStartMenu();
   // A developer starts it in a terminal, which has them already.

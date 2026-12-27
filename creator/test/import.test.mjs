@@ -122,6 +122,10 @@ test('where all is from elsewhere, the agent has no NoaCG tools, and hears what 
   await bench.send('And again');
   assert.equal(started.length, before, 'it goes on with them');
   assert.equal(heard().join('\n').split('Make and check graphics with').length, 2, 'and hears of them once');
+  // An agent can ask before it makes anything.
+  fs.rmSync(path.join(project, 'results'), { recursive: true });
+  await bench.send('Football, blue');
+  assert.equal(started.at(-1).tools, true);
 });
 
 test('an agent that takes no pictures gets a file, and may read that one only', async () => {
@@ -144,6 +148,9 @@ test('NoaCG commands on it, above it, or on everything are refused without a que
   };
   for (const at of ['validate name-strap', 'validate name-strap/css', 'validate .', 'validate', 'scaffold name-strap']) assert.equal(await run(`Run noacg ${at}`), 0, at);
   assert.deepEqual([fs.existsSync(path.join(project, 'name-strap', 'ran.txt')), fs.existsSync(path.join(project, 'ran.txt'))], [false, false]);
+  // An agent can end at that no without a word, and the person can let it go on.
+  await run('Quietly run noacg validate name-strap');
+  assert.equal((await bench.view()).entries.findLast(({ type }) => type === 'done').end, 'refused');
   await run('Run noacg validate clock');
   assert.ok(fs.existsSync(path.join(project, 'clock', 'ran.txt')), 'the others work as ever');
 });
@@ -199,12 +206,33 @@ test('its name is only Creator’s, no version of it is kept, and no hand edit r
   assert.deepEqual(validated, []);
 });
 
+test('a new name is a step of its own, also when no file has it', async () => {
+  await bench.own.add([await zip('strap.zip', PACK)]);
+  await bench.settled();
+  await bench.renameGraphic('name-strap', 'Guest');
+  const titles = () => bench.graphics.map(({ title }) => title);
+  assert.equal((await bench.view()).undo, 'Name: Guest');
+  await bench.undo();
+  assert.deepEqual(titles(), ['Name strap']);
+  await bench.redo();
+  assert.deepEqual(titles(), ['Guest']);
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(titles(), []);
+});
+
 test('its folder’s name is never used again', async () => {
   const file = await zip('strap.zip', PACK);
   await bench.own.add([file]);
   await bench.undo();
   await bench.own.add([file]);
   assert.deepEqual(bench.graphics.map(({ name }) => name), ['name-strap-2']);
+  // Nor by one of NoaCG's own.
+  await bench.undo();
+  own('kit');
+  await bench.own.add([await zip('Name strap.zip', { 'a.html': fs.readFileSync(path.join(project, 'kit', 'index.html')) })]);
+  await bench.settled();
+  assert.deepEqual(bench.graphics.map(({ name, elsewhere }) => [name, Boolean(elsewhere)]), [['kit', false], ['name-strap-3', false]]);
 });
 
 test('a folder with such a template in it is opened with the same care, and other projects are as they were', async () => {

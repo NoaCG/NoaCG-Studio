@@ -275,6 +275,9 @@ test('two graphics with one name, or a row that cannot be used, stop it before a
   assert.match((await one.actions.plan({ graphics: ['a'], production: 'News' })).error, /Two graphics are called “Goal”/);
   const versions = set({ cues: [row('Goal')] }, { graphics: [{ name: 'goal', title: 'Goal' }, { name: 'goal-version-1', title: 'Goal', width: 1080, height: 1920 }] });
   assert.equal((await versions.actions.plan({ graphics: ['goal'], production: 'News' })).id, 'a1', 'versions share theirs on purpose');
+  // One from elsewhere never goes along, so it is not mixed up with any other.
+  const strange = set({ cues: [row('Goal')] }, { graphics: [{ name: 'goal', title: 'Goal' }, { name: 'goal-2', title: 'Goal', elsewhere: { format: 'spx' } }], view: { cannot: [{ name: 'gone', why: 'x', elsewhere: true }] } });
+  assert.equal((await strange.actions.plan({ graphics: ['goal'], production: 'News' })).id, 'a1');
   const wrong = set({ ...SHOW, cues: [...SHOW.cues, { label: 'Off', osc: { device: 'Desk', address: 'off' } }] });
   const told = await wrong.plan();
   assert.match(told.repair, /Row 6 of rundown\.json \(“Off”\)/);

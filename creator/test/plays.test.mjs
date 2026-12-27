@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import vm from 'node:vm';
-import { ografControls, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
+import { ografPlayer, ografControls, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
 import { aboutTemplate, addressOf, besideItself, serveTemplate } from '../src/serve.mjs';
 
 /** A page with only what the stand-in needs of a browser. */
@@ -33,7 +33,7 @@ test('a definition is read however it is written, and its values go as SPX sends
   const values = valuesFor({ format: 'spx' }, about, { name: 'Lee "L"', f1: 'A\nB\r\nC', f2: false, nobody: 'x', f4: 'x' });
   assert.deepEqual(values, { name: 'Lee "L"', f1: 'A\nB\nC', f2: '0' });
   for (const what of ['play', 'update', 'next', 'stop']) await run(presses(what, values));
-  await run(presses('action', 0));
+  await run(presses('action', values, 0));
   const sent = calls.filter(([what]) => what === 'update').map(([, data]) => JSON.parse(data));
   assert.deepEqual(sent, Array(2).fill({ name: 'Lee "L"', f1: 'A<br>B<br>C', f2: '0', f3: 'b', f4: '7', f5: '', f6: 'x' }));
   assert.deepEqual(calls.map(([what]) => what), ['update', 'play', 'update', 'next', 'stop', 'goal']);
@@ -110,11 +110,35 @@ test('its files are served as they are, and nothing else', async () => {
   assert.equal(await (await get('/js/x.js')).text(), 'if (window.spxRenderer) {}');
   for (const address of ['/media/logo.png', '/.secret/key', '/link/outside.txt', '/%2e%2e/outside.txt', '/js', '/js%5cx.js', '/%', '/.creator/other']) assert.equal((await get(address)).status, 404, address);
   assert.equal((await get('/js/x.js', { method: 'POST' })).status, 403);
+  // A video goes to a place in it.
+  put('spx/clip.mp4', '0123456789');
+  const parts = async (range) => { const said = await get('/clip.mp4', range && { headers: { range } }); return [said.status, said.headers.get('content-range'), said.headers.get('content-length'), await said.text()]; };
+  assert.deepEqual(await parts(), [200, null, '10', '0123456789']);
+  assert.deepEqual(await parts('bytes=2-4'), [206, 'bytes 2-4/10', '3', '234']);
+  assert.deepEqual(await parts('bytes=7-'), [206, 'bytes 7-9/10', '3', '789']);
+  assert.deepEqual(await parts('bytes=-2'), [206, 'bytes 8-9/10', '2', '89']);
+  put('spx/empty.css', '');
+  assert.deepEqual([(await get('/empty.css')).status, await (await get('/empty.css')).text()], [200, '']);
   assert.deepEqual(one.missing().slice(0, 2), ['/media/logo.png', '/.secret/key']);
   await get(one.page);
   assert.deepEqual(one.missing(), []);
   await one.close();
   await assert.rejects(get('/js/x.js'));
+});
+
+test('an OGraf graphic has loaded before anything else is asked of it', async () => {
+  const calls = [];
+  const window = { addEventListener() {}, setTimeout, customElements: { define() {} }, document: { body: { append() {} }, createElement: () => ({ style: {}, ...Object.fromEntries(['load', 'playAction', 'updateAction', 'stopAction', 'customAction'].map((name) => [name, async (about) => { calls.push([name, about.data ?? about.id ?? about.delta]); return { statusCode: 200 }; }])) }) } };
+  window.window = window;
+  const context = vm.createContext(window);
+  const run = (script) => vm.runInContext(script, context);
+  // The page of the frame is a module. Here it gets its graphic without one.
+  run(`(${ografPlayer.replace('await import(main)', '{ default: class {} }')})({ main: 'x', width: 1, height: 1 })`);
+  await run(presses('stop', { a: 1 }));
+  assert.deepEqual(calls, []);
+  await run(presses('action', { a: 1 }, 'goal'));
+  await run(presses('next', { a: 2 }));
+  assert.deepEqual(structuredClone(calls), [['load', { a: 1 }], ['customAction', 'goal'], ['playAction', 1]]);
 });
 
 test('an OGraf graphic gets a player around it, and keeps its own files', async () => {

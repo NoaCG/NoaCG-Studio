@@ -683,7 +683,8 @@ test('three versions by several agents: one step of undo, and one that cannot do
   const third = { ...agent, id: 'third', name: 'Third' };
   let begin = () => { throw new Error('It does not start'); };
   const { connect } = make();
-  await open({ agents: [agent, other, third], connect: async (start) => { if (start.agent.id === 'third') await begin(); return connect(start); } });
+  await open({ agents: [agent, other, third], connect: async (start) => { if (start.resume) resumed.push(start.agent.id); if (start.agent.id === 'third') await begin(); return connect(start); } });
+  const resumed = [];
   const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).filter((text) => /wants three versions/.test(text));
   const names = () => bench.graphics.map(({ name }) => name);
   await assert.rejects(bench.send('A clock', [], [{ agent: 'stand-in' }, { agent: 'gone' }, { agent: 'stand-in' }]), /cannot be used/);
@@ -701,6 +702,10 @@ test('three versions by several agents: one step of undo, and one that cannot do
   assert.equal(names().length, 5);
   await bench.keepVersion('clock-version-2');
   assert.equal(read('clock', 'index.html'), '<b>clock-version-2</b>');
+
+  // Each goes on with what it knows, also one that was not the last.
+  await answerAll(bench.send('Make yours larger'));
+  assert.equal(resumed.at(-1), 'stand-in');
 
   // The one that does not start is told, and the last one still makes its own.
   await bench.removeGraphic('clock');
