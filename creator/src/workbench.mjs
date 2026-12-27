@@ -191,12 +191,12 @@ export class Workbench {
     await this.#read;
     const seen = new Map(this.#agents.map((one) => [one.id, one]));
     const all = Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      const { problem, help, version, file = null, note = null, hasKey = false, part = false, missing = false, starting = false } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       if (!problem) {
         this.#asking.add(agent.id);
         void this.#askSignedIn(agent, file).catch(() => { /* the first message shows it */ }).finally(() => { this.#asking.delete(agent.id); this.onChange(); });
       }
-      const one = { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing };
+      const one = { id: agent.id, name: agent.name, version, problem, note, hasKey, help, part, missing, starting };
       seen.set(agent.id, one);
       return one;
     }));
@@ -561,7 +561,7 @@ export class Workbench {
   async askModels() {
     const open = this.#need();
     const agent = this.#about();
-    if (!agent || this.#models[agent.id] || open.talk.state !== 'idle' || open.sending) return;
+    if (!agent || !this.#usable(agent.id) || this.#models[agent.id] || open.talk.state !== 'idle' || open.sending) return;
     await this.#job(open, async () => {
       await open.talk.prepare(agent, this.#autoOf(open));
       await this.#sendLater(open);

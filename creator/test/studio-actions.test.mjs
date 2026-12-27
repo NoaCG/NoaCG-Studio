@@ -88,6 +88,11 @@ test('what was typed below a picture goes along, also of a graphic that is not o
   Object.assign(it, { action: 'add', isNew: true, on: null });
   it.values('http://b', { f0: 'Cid', f1: 3 });
   assert.deepEqual((await it.plan())[0], { Clock: { f0: 'Cid' } });
+  // The first one is on the screen again, and its panel loads: what it told before counts.
+  it.values('http://a', { f0: 'Eve', f1: 3 });
+  it.on = { was: undefined, data: { f0: 'Anna', f1: 3 } };
+  assert.deepEqual((await it.plan())[0], { Strap: { f0: 'Eve' }, Clock: { f0: 'Cid' } });
+  it.on = null;
   // A panel of a project that was closed since, and the same one opened again with new panels.
   it.values('http://old', { f0: 'Dan', f1: 3 });
   it.bench.graphics = it.bench.graphics.map((one) => ({ ...one, origin: `${one.origin}2` }));

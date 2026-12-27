@@ -221,7 +221,9 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
   /** The values below a picture that a person typed or pressed there: others than the ones that its panel started from.
    *  `shown` has nothing to say about a graphic whose panel is not on the screen. */
   const typedIn = async (project, { name, origin }) => {
-    const { data = {}, was, files } = await shown(name) ?? last.get(`${project.id} ${origin}`) ?? {};
+    // While its panel loads again it does not say yet what it started from.
+    const now = await shown(name);
+    const { data = {}, was, files } = (now?.was ? now : last.get(`${project.id} ${origin}`)) ?? {};
     const own = was && files && await bench.valuesOf(name).catch(() => null);
     if (!own || bench.project !== project) return {};
     const text = (value) => String(value ?? '');
