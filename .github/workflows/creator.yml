@@ -1,14 +1,17 @@
-# NoaCG Creator's agent test (creator/README.md): the rules and the steps against a stand-in agent,
-# then the real Claude Code and Codex programs with a pretend model. No account and no cost.
-# Windows is the system the test is made for, so both systems run everything.
+# NoaCG Creator's own test (creator/README.md): the rules and the steps against a stand-in agent, then
+# the real Claude Code and Codex programs with a pretend model. No account and no cost.
 # The second job walks through Creator's window, with a stand-in agent and the real NoaCG tools.
+# CI calls it for a change that can reach Creator ("Does this change touch Creator?" in ci.yml). A
+# branch without a pull request gets it alone, without the rest of CI.
 name: Creator agent test
 
 on:
+  workflow_call:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, 'gh-readonly-queue/**']
     # The window stands on the preview and starts the command line. Its tables and kits are made from
-    # Studio's own source (creator/scripts/shared*.ts), so a change there has to be taken over.
+    # Studio's own source (creator/scripts/shared*.ts), so a change there has to be taken over. The
+    # same list is in ci.yml, and creator/scripts/build-shared.mjs --check compares both with what it reads.
     paths:
       - 'creator/**'
       - '.github/workflows/creator.yml'
@@ -20,9 +23,13 @@ on:
       - 'src/model/**'
       - 'src/templates/packs.ts'
       - 'src/templates/types/**'
+      - 'src/blocks/behaviourData.ts'
+      - 'src/assets/assetUtils.ts'
+      - 'src/assets/paletteExtract.ts'
 
 concurrency:
-  group: creator-${{ github.ref }}
+  # A run of a branch cannot cancel the one that CI requires for landing.
+  group: creator-${{ github.workflow == 'CI' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
