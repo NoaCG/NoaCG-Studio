@@ -290,6 +290,11 @@ export interface GraphicPage {
   savedValues: (cueId: string) => Readonly<Record<string, string>> | undefined;
   /** Persist values a live event accepted, outside preparation history (when authoring is allowed). */
   writeLive: (cueId: string, values: Record<string, string>) => void;
+  /** A press that will write into its cue is sent: the answer is called once it has, or will not. An
+   *  Undo of the rundown waits for it (home/useRundownHistory.ts, #4592). */
+  pressOut?: () => () => void;
+  /** How many Undos and Redos of the rundown landed, and what one since `count` put into a field. */
+  restores?: { count: () => number; since: (count: number, cueId: string, key: string) => { value: string | undefined } | undefined };
   /** A server cue's verb, its outcome said on the note line; true when it went, 'uncertain' when it
    *  was sent and not answered in time, so may still happen (issue #2811). */
   playoutVerb: (cue: ShowCue, verb: ServerVerb, label: string, options?: { cut?: boolean }) => Promise<boolean | 'uncertain'>;
@@ -706,9 +711,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // (W1), so that save is the press's own, never an edit made while the send was out.
     const unsaved = p.unsavedValues?.(cueId);
     const before = Object.fromEntries(keys.map((key) => [key, unsaved && key in unsaved ? unsaved[key] : p.savedValues(cueId)?.[key]]));
+    const restores = p.restores?.count() ?? 0;
+    // A figure this page's own Undo put back meanwhile is no newer preparation either (#4592).
+    const undone = (key: string, value: string | undefined) => {
+      const put = p.restores?.since(restores, cueId, key);
+      return !!put && put.value === value;
+    };
     return (figures: Record<string, string>) => {
       const now = p.savedValues(cueId);
-      const kept = Object.fromEntries(Object.entries(figures).filter(([key]) => now?.[key] === before[key] || now?.[key] === pressWrote.get(`${cueId}:${key}`)));
+      const kept = Object.fromEntries(Object.entries(figures).filter(([key]) => now?.[key] === before[key] || now?.[key] === pressWrote.get(`${cueId}:${key}`) || undone(key, now?.[key])));
       for (const [key, figure] of Object.entries(kept)) pressWrote.set(`${cueId}:${key}`, figure);
       return kept;
     };
@@ -737,10 +748,23 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Per graphic, how many sends that take it off have left this page: a Take held for a reloaded
    *  page's resolve is not sent over an Out pressed after it (`takeSent`). */
   const outsSent = new Map<string, number>();
-  const writeAfter = (saved: Promise<unknown> | undefined, write: () => void) =>
-    void (saved ?? Promise.resolve()).then(() => {
+  const writeAfter = (saved: Promise<unknown> | undefined, write: () => void): Promise<void> =>
+    (saved ?? Promise.resolve()).then(() => {
       if (session.alive()) write();
     });
+  /** A press from its send until its figure is in the cue, or is not to be: an Undo of the rundown
+   *  waits for it. `run` hands `writes` the write that comes after it. */
+  const untilWritten = async <T>(p: GraphicPage, run: (writes: (write: Promise<void>) => void) => Promise<T>): Promise<T> => {
+    const done = p.pressOut?.();
+    let write: Promise<void> | undefined;
+    try {
+      return await run((later) => { write = later; });
+    } finally {
+      const end = () => done?.();
+      if (write) write.then(end, end);
+      else end();
+    }
+  };
   const typedFirst = (p: GraphicPage, cue: ShowCue | null) => (cue?.typed !== undefined ? p.flush() : undefined);
 
   /** Move the live marker for these graphics (a no-op once the session ended). */
@@ -1527,7 +1551,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       s.note(fixedNote);
       return refused(fixedNote);
     }
-    return afterPress(graphic, async (): Promise<PressDone> => {
+    return untilWritten(p, (writes) => afterPress(graphic, async (): Promise<PressDone> => {
       if (!still()) return refused(changedNote(graphic));
       if (fixed()) {
         s.note(fixedNote);
@@ -1550,13 +1574,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       // once the press's own save has landed, as the wait before the send did, and outside the
       // press order: the next press waits for this one's send, never its save (W1, `writeAfter`).
       if (sent.ok && reachedOutput(sent, graphic)) {
-        writeAfter(saved, () => {
+        writes(writeAfter(saved, () => {
           const write = unedited(unreplaced(graphic, { [fieldKey]: next }, stamp));
           if (Object.keys(write).length > 0) p.writeCue(editingCue.id, write);
-        });
+        }));
       }
       return doneOf(sent, graphic);
-    });
+    }));
   };
 
   const next = async (sel: VerbSelection): Promise<PressDone> => {
@@ -1795,7 +1819,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return Object.keys(data).length > 0 ? [{ graphic, msg: { t: 'update' as const, data } }] : [];
   };
 
-  const pressEvent = async (s: VerbSender, p: GraphicPage, sel: VerbSelection, button: ControlButton, graphic: string, bound: Record<string, string>, movedList: string[], still: () => boolean, reset: Reset | null): Promise<PressDone | Queued> => {
+  const pressEvent = async (s: VerbSender, p: GraphicPage, sel: VerbSelection, button: ControlButton, graphic: string, bound: Record<string, string>, movedList: string[], still: () => boolean, reset: Reset | null, writes: (write: Promise<void>) => void): Promise<PressDone | Queued> => {
     // An event may READ a live candidate's fields, never move one: that figure would be in no
     // revision (E7.1).
     // Asked after the wait for the press before it, which a Take may have moved.
@@ -1870,10 +1894,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Written once the press's own save has landed, outside the press order (`writeAfter`).
     const airCue = sel.airCue;
     if (went && unedited && airCue) {
-      writeAfter(saved, () => {
+      writes(writeAfter(saved, () => {
         const kept = unedited(unreplaced(graphic, adjusted, stamp));
         if (Object.keys(kept).length > 0) p.writeLive(airCue.id, kept);
-      });
+      }));
     }
     // ITS SHARED VALUES FOLLOW THE EVENT'S OUTCOME (fix-2617 R8a): went, they move; unknown (no
     // answer, so it may still commit), its relative presses are queued all the same, since each
@@ -1947,12 +1971,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const reset: Reset | null = button.set && sel.airCue ? { graphic, cueId: sel.airCue.id, label: button.label, at: io.now(), values: null, before } : null;
     if (reset) lastReset = reset;
     if (before) before.before = null;
-    return afterPress(graphic, () =>
-      pressEvent(s, p, sel, button, graphic, bound, moved, still, reset).finally(() => {
+    return untilWritten(p, (writes) => afterPress(graphic, () =>
+      pressEvent(s, p, sel, button, graphic, bound, moved, still, reset, writes).finally(() => {
         // Refused, or it had nothing to replace: the reset before it stands.
         if (reset && !reset.values && !reset.unknown && lastReset === reset) lastReset = before?.values || before?.unknown ? before : null;
       }),
-    ).then(outcomeOf);
+    )).then(outcomeOf);
   };
 
   /**
@@ -2030,10 +2054,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return done;
     };
     // The reset itself first, then its shared values, then the comparison: each in the press order.
-    return afterPress(graphic, async () => undefined)
+    return untilWritten(page(), () => afterPress(graphic, async () => undefined)
       .then(() => (lastReset?.values?.some(({ path }) => path) ? Promise.allSettled([...boundOut].map(({ landed }) => landed)) : undefined))
       .then(() => afterPress(graphic, run))
-      .then(outcomeOf);
+      .then(outcomeOf));
   };
   const cuesRead: GraphicVerbs['cuesRead'] = (cues) => {
     corrections.read(cues);

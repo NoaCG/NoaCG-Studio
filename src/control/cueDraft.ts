@@ -40,6 +40,7 @@
 import type { CueFields, DraftCommitId } from '../model/cueDraftCommit.ts';
 import { carriedCueText, cueFieldsKey } from '../model/rundownHistory.ts';
 import type { DraftPart, PlayoutSession } from './playoutSession';
+import { typedUnderPress, type CuePress } from '../model/cuePress.ts';
 
 /** How long typing must pause before the draft is saved. */
 export const FLUSH_DELAY_MS = 300;
@@ -189,6 +190,9 @@ export interface CueDraft {
    *  both changed the same part (with `oneText`, the name or any value). True too when this cue is
    *  not the one typed in. */
   carried: (cueId: string, from: CueFields, to: CueFields, oneText?: boolean) => boolean;
+  /** A press of this page wrote values into its cue, which moved from `from` to `to` (#4592). The typing
+   *  goes on over them; a field typed otherwise than the cue held it keeps what was typed. */
+  pressed: (press: CuePress, from: CueRecord, to: CueRecord) => void;
 }
 
 /** A cue's text from the draft when the draft is this cue's, else from the record. */
@@ -497,6 +501,33 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     return live ? { ...text, values: { ...text.values, ...live } } : text;
   };
 
+  const rebased: CueDraft['rebased'] = (from, to) => {
+    if (startedFrom?.cueId !== to.id) return;
+    const moved = textOf(to);
+    // A tracked typing is recovered over its first text with no save committed, else over its
+    // committed save's text or a listed move (model/shows.ts `recoveredCueFields`). A move of its
+    // first text replaces it; a move of a saved text, or of an earlier move, is listed (#2885).
+    // Both when a save held the first text again. Any other lists the new text with the rest.
+    if (startedFrom.stream) {
+      const { original } = startedFrom;
+      const fromOriginal = holds(from, original);
+      const fromMove = startedFrom.texts.find(entry => entry.moved && holds(from, entry.text));
+      // Listed right after the newest save it moved, so a save handed later and confirmed drops it.
+      let fromSaved = -1;
+      startedFrom.texts.forEach((entry, at) => { if (!entry.moved && entry.text !== original && holds(from, entry.text)) fromSaved = at; });
+      if (!fromOriginal && !fromMove && fromSaved < 0) return;
+      if (fromOriginal) {
+        for (const entry of startedFrom.texts) if (entry.text === original) entry.text = moved;
+        startedFrom.original = moved;
+      }
+      if (fromMove) fromMove.text = moved;
+      else if (fromSaved >= 0) startedFrom.texts.splice(fromSaved + 1, 0, { text: moved, moved: true });
+    } else if (startedFrom.texts.some(entry => holds(from, entry.text))) startedFrom.texts.push({ text: moved });
+    else return;
+    // A record this page already wrote (a hide before the move) is moved with it.
+    refreshOwn(to.id);
+  };
+
   // The session's end: what is owed is saved now, the idle save never comes, and every answer
   // after this changes nothing (the part takes no fold once the session ended).
   session.onDispose(() => {
@@ -609,31 +640,21 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       }
       void io.writeCue(e.cueId, e.fields, cue).then(saved => { if (saved) clear(); });
     },
-    rebased: (from, to) => {
-      if (startedFrom?.cueId !== to.id) return;
-      const moved = textOf(to);
-      // A tracked typing is recovered over its first text with no save committed, else over its
-      // committed save's text or a listed move (model/shows.ts `recoveredCueFields`). A move of its
-      // first text replaces it; a move of a saved text, or of an earlier move, is listed (#2885).
-      // Both when a save held the first text again. Any other lists the new text with the rest.
-      if (startedFrom.stream) {
-        const { original } = startedFrom;
-        const fromOriginal = holds(from, original);
-        const fromMove = startedFrom.texts.find(entry => entry.moved && holds(from, entry.text));
-        // Listed right after the newest save it moved, so a save handed later and confirmed drops it.
-        let fromSaved = -1;
-        startedFrom.texts.forEach((entry, at) => { if (!entry.moved && entry.text !== original && holds(from, entry.text)) fromSaved = at; });
-        if (!fromOriginal && !fromMove && fromSaved < 0) return;
-        if (fromOriginal) {
-          for (const entry of startedFrom.texts) if (entry.text === original) entry.text = moved;
-          startedFrom.original = moved;
-        }
-        if (fromMove) fromMove.text = moved;
-        else if (fromSaved >= 0) startedFrom.texts.splice(fromSaved + 1, 0, { text: moved, moved: true });
-      } else if (startedFrom.texts.some(entry => holds(from, entry.text))) startedFrom.texts.push({ text: moved });
-      else return;
-      // A record this page already wrote (a hide before the move) is moved with it.
-      refreshOwn(to.id);
+    rebased,
+    pressed: (press, from, to) => {
+      rebased(from, to);
+      const owed = recorded !== null ? io.owed.read() : null;
+      if (owed?.cueId === press.cueId && JSON.stringify(owed) === recorded) {
+        io.owed.keep({ ...owed, fields: typedUnderPress(owed.fields, press) });
+        recorded = JSON.stringify(io.owed.read());
+      }
+      const d = part.get();
+      if (!d || d.cueId !== press.cueId) return;
+      const next: DraftPart = { ...d, values: typedUnderPress(fieldsOf(d), press).values };
+      const commit = commits.get(d);
+      if (commit) commits.set(next, commit);
+      for (const sending of unanswered) if (sending.draft === d) sending.draft = next;
+      replaceDraft(next);
     },
     carried: (cueId, from, to, oneText) => {
       const d = part.get();

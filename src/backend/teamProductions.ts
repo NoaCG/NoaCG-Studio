@@ -18,7 +18,7 @@
 // OFFLINE THIS CANNOT RUN. Every verb begins at `getSupabase()`, null without a backend, and the
 // controller is only started by components/teams/TeamSync.tsx behind `useTeamsAvailable()`.
 
-import { getSupabase, hasSession, NO_SESSION } from './supabase';
+import { CLOUD_NO_ANSWER, cloudFailureWords, getSupabase, hasSession, NO_SESSION } from './supabase';
 import { listMyTeamMembers, listMyTeams, toMember, toTeam, type MemberRow, type Team, type TeamMember, type TeamRow } from './teams';
 import { deleteShow, readablePersonalShowIds, separateMergedScenes, type Show } from '../model/shows';
 import {
@@ -35,7 +35,8 @@ import { settleGraphics } from '../model/copySettle';
 import { canAuthorAccount, commitDurableKey, isDurableStoreActive, libraryInUse } from '../model/durableStore';
 import { libraryHasArrived } from './sync';
 import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
-import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
+import { pressed, type CuePress } from '../model/cuePress';
+import { cueTextKey, replaceRundown, rundownView, sameOutsideRundown, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets, StoredKeys } from './assets';
 import { backoffDelay } from './pacing';
 import { applyPatch, applyToMap, diff, PatchRefused, storedMap, type PatchOp, type UnitMap } from './unitPatch';
@@ -58,11 +59,13 @@ export function bindTeamCueDraft(receipt: TeamRundownReceipt, cueId: string, tex
 }
 
 /** A clean global saving flag alone cannot acknowledge a specific edit. */
-export async function commitTeamRundownEdit(receipt: TeamRundownReceipt, intended: RundownSlice): Promise<string | null> {
+export async function commitTeamRundownEdit(receipt: TeamRundownReceipt, meant: () => RundownSlice): Promise<string | null> {
   const error = await flushTeamProduction(receipt.id);
   if (error) return error;
   const known = server.get(receipt.id), local = loadTeamShows().find(s => s.id === receipt.id);
   if (receipt.owner !== running || !receipt.token || !known || known.token === receipt.token) return 'This rundown save has not been confirmed.';
+  // Read after the wait: a press of this page meanwhile belongs to it.
+  const intended = meant();
   if (!local || !sameRundown(rundownView(known.doc), intended) || !sameRundown(rundownView(local), intended)) return RUNDOWN_CHANGED;
   return null;
 }
@@ -80,6 +83,8 @@ export interface TeamRestoreResult { status: 'saved' | 'refused' | 'failed'; err
 /** Share the save pump's lock, but never merge an inverse onto somebody else's rundown. */
 export async function restoreTeamRundown(
   id: string, expected: RundownSlice, replacement: RundownSlice, stillValid: () => boolean,
+  /** This page's presses since this began (model/cuePress.ts): they are put over the inverse. */
+  presses: () => readonly CuePress[] = () => [],
 ): Promise<TeamRestoreResult> {
   const owner = running;
   const refused = (error: string): TeamRestoreResult => ({ status: 'refused', error });
@@ -90,34 +95,53 @@ export async function restoreTeamRundown(
   if (!known || !local || !sameRundown(rundownView(local), expected) || !sameRundown(rundownView(known.doc), expected)) return refused(RUNDOWN_CHANGED);
   inflight.add(id);
   setSaving(id, 'pending');
-  let base = known.doc, token = known.token;
+  let base = known.doc, token = known.token, began = loadTeamShows().find(s => s.id === id);
+  const over = <T extends { cues?: Show['cues'] }>(record: T): T => presses().reduce(pressed, record);
+  /** Nothing here but what this began with and this page's presses since. An edit beside the rundown (the
+   *  production's name, its data) waits with a press for the ordinary save, which merges it. */
+  const ours = (show: Show | undefined): show is Show =>
+    !!show && (!dirty.has(id) || (presses().length > 0 && !!began && sameOutsideRundown(show, began))) && sameRundown(rundownView(show), over(expected));
+  let sent: RundownSlice | null = null;
+  /** The server holds the inverse: it is the base from here on, also of the edit kept for a reload
+   *  (`scheduleSave`, below). */
+  const accept = (doc: Show, answer: { updatedAt: string; updatedBy: string | null }): TeamRestoreResult => {
+    server.set(id, { token: answer.updatedAt, doc: teamDoc(doc), updatedBy: answer.updatedBy, teamId: known.teamId });
+    setState({ heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } } });
+    applyServerTeamShow(over({ ...doc, teamId: known.teamId }));
+    return { status: 'saved', error: null };
+  };
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       const now = loadTeamShows().find(s => s.id === id);
-      if (!valid() || dirty.has(id) || !now || !sameRundown(rundownView(now), expected)) return refused(RUNDOWN_CHANGED);
+      if (!valid() || !ours(now)) return refused(RUNDOWN_CHANGED);
       const next = replaceRundown({ ...base, teamId: known.teamId }, expected, replacement);
       if (!next.show) return refused(next.refused!);
       const { answer, error } = await saveTeamProduction(id, token, teamDoc(next.show), known.teamId);
       if (!valid()) return refused('The editing session changed. Undo history was cleared.');
-      if (!answer) return { status: 'failed', error: error ?? 'Undo was not saved to the team.' };
+      if (!answer) {
+        // The server may have taken it all the same: asked once more, it answers with what it holds.
+        if (sent || cloudFailureWords(error ?? '') !== CLOUD_NO_ANSWER) return { status: 'failed', error: error ?? 'Undo was not saved to the team.' };
+        sent = rundownView(teamDoc(next.show));
+        attempt--;
+        continue;
+      }
       const current = loadTeamShows().find(s => s.id === id);
       if (answer.saved) {
         // Keep the old base/token if newer work is waiting. Its ordinary save must encounter
         // this accepted inverse as a CAS conflict and merge that newer work onto it.
-        if (dirty.has(id) || !current || !sameRundown(rundownView(current), expected)) return refused(RUNDOWN_CHANGED);
-        server.set(id, { token: answer.updatedAt, doc: teamDoc(next.show), updatedBy: answer.updatedBy, teamId: known.teamId });
-        setState({ heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } } });
-        applyServerTeamShow(next.show);
-        return { status: 'saved', error: null };
+        if (!ours(current)) return refused(RUNDOWN_CHANGED);
+        return accept(next.show, answer);
       }
       // A newer local edit keeps its old base for the normal merge pump; do not adopt over it.
-      if (dirty.has(id) || !current || !sameRundown(rundownView(current), expected)) return refused(RUNDOWN_CHANGED);
+      if (!ours(current)) return refused(RUNDOWN_CHANGED);
       if (!answer.doc || answer.doc.version !== 2 || !Array.isArray(answer.doc.graphics)) return { status: 'failed', error: 'The team revision could not be read safely.' };
       const fresh = teamDoc(teamRecord(answer.doc, { id, team_id: known.teamId, updated_at: answer.updatedAt, updated_by: answer.updatedBy }));
+      if (sent && sameRundown(rundownView(fresh), sent)) return accept(fresh, answer);
       server.set(id, { token: answer.updatedAt, doc: fresh, updatedBy: answer.updatedBy, teamId: known.teamId });
-      applyServerTeamShow({ ...fresh, teamId: known.teamId });
+      applyServerTeamShow(over({ ...fresh, teamId: known.teamId }));
       setState({ heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } } });
       if (!sameRundown(rundownView(fresh), expected)) return refused(RUNDOWN_CHANGED);
+      began = loadTeamShows().find(s => s.id === id);
       base = fresh; token = answer.updatedAt;
     }
     return refused('The team production keeps changing. Try again after it settles.');

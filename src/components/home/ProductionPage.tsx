@@ -22,7 +22,6 @@ import {
   setOwnReaderStops,
   publishedReaderStops,
   productionsContaining,
-  updateShowCue,
   updateShowCueChecked,
   playoutItemOf,
   productionPlayoutSystem,
@@ -2359,6 +2358,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     cueDraft.rebased,
     (before, after) => rundownEdited.current(before, after),
     cueDraft.carried,
+    cueDraft.pressed,
   );
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);
@@ -4658,6 +4658,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     clearedCues.wrote(editingCue.id, Object.keys(patch.values ?? {}));
   };
   editingCueIdRef.current = editingCue?.id ?? null;
+  /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */
+  const pressIntoCue = (cueId: string, values: Record<string, string>) => {
+    history.cuePress(cueId, values, () => {
+      setShows(updateShowCueChecked(id, cueId, { values }).shows);
+    });
+  };
   /** The choice to order a list by hand, kept with its cue. What is typed is saved before it, so Undo takes
    *  back one at a time, and neither save waits for the other's answer. */
   const orderFor = (cue: ShowCue, key: string): SharedOrder => ({
@@ -5183,7 +5189,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     pressBound,
     writeCue: (cueId, values) => {
       clearedCues.wrote(cueId, Object.keys(values));
-      if (practised === null) setShows(updateShowCueChecked(id, cueId, { values }).shows);
+      if (practised === null) pressIntoCue(cueId, values);
       else practice.pressed(cueId, values);
     },
     savedValues: (cueId) => cuesRef.current.find((c) => c.id === cueId)?.values,
@@ -5194,8 +5200,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     writeLive: (cueId, values) => {
       clearedCues.wrote(cueId, Object.keys(values));
       if (practised !== null) practice.pressed(cueId, values);
-      else if (canAuthorAccount()) setShows(updateShowCue(id, cueId, { values }));
+      else if (canAuthorAccount()) pressIntoCue(cueId, values);
     },
+    pressOut: history.pressOut,
+    restores: { count: history.restores, since: history.restoredSince },
     playoutVerb,
     controlSend,
     oweOut: oweOscOut,

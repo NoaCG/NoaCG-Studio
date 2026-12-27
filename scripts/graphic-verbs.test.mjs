@@ -5807,3 +5807,39 @@ test('AC-9: a move heard from another screen counts, this page\'s own row and a 
   r.verbs.heard([{ graphic: 'Strap', msg: { t: 'next' } }]);
   assert.notEqual(r.verbs.movedBy('Strap'), seen);
 });
+
+test('a press is out from its send until its figure is in the cue, or will not be (#4592)', async () => {
+  const banner = graphicCue('b1', 'Score', { home: '7' });
+  for (const press of ['bump', 'event']) {
+    for (const answer of [noneLeft, null]) {
+      const r = rig({ flushHeld: true, seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7' } }, saved: { b1: { home: '7' } } });
+      r.page.pressOut = () => { r.log.push(['out']); return () => r.log.push(['in']); };
+      const view = liveSelection('Score', [banner], r.liveCue());
+      const pressing = press === 'bump' ? r.verbs.bump(view, 'home', 1) : r.verbs.event(view, goal);
+      const order = () => r.log.map(([k]) => k).filter((k) => ['out', 'in', 'send', 'writeCue', 'writeLive'].includes(k));
+      await settle();
+      assert.deepEqual(order(), ['out', 'send']);
+      if (answer) r.sends[0].answer.resolve({ ...answer });
+      else r.sends[0].answer.reject(new Error('down'));
+      await settle();
+      if (answer) assert.deepEqual(order(), ['out', 'send'], 'its save is still on its way');
+      for (const flush of r.flushes) flush.resolve();
+      await pressing; await settle();
+      assert.deepEqual(order(), answer ? ['out', 'send', press === 'bump' ? 'writeCue' : 'writeLive', 'in'] : ['out', 'send', 'in']);
+    }
+  }
+});
+
+test('a figure this page\'s own Undo put back while a press was out is no newer edit; a typed one is (#4592)', async () => {
+  const banner = graphicCue('b1', 'Score', { home: '7' });
+  for (const undone of [true, false]) {
+    const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7' } }, saved: { b1: { home: '7' } } });
+    r.page.restores = { count: () => 0, since: () => (undone ? { value: '3' } : undefined) };
+    const pressing = r.verbs.event(liveSelection('Score', [banner], r.liveCue()), goal);
+    await settle();
+    r.saved.b1 = { home: '3' };
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await pressing; await settle();
+    assert.deepEqual(r.log.filter(([k]) => k === 'writeLive'), undone ? [['writeLive', 'b1', '{"home":"8"}']] : []);
+  }
+});

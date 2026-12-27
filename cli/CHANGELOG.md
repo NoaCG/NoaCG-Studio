@@ -12,6 +12,7 @@ internal names.
 
 ## Unreleased
 
+- **`noacg bridge` says in plain words when a Bridge is already running.** Before, it printed "listen EADDRINUSE".
 - `noacg picture <file> <dir>` copies a picture into a graphic's `images/` folder and prints the path
   to use in it, so a picture your agent made with its own image tool goes straight into the graphic.
   It takes a PNG, JPEG, WebP or GIF, never replaces a file, and says how large pictures may be. The

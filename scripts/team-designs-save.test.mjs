@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { rolldown } from 'rolldown';
+import * as cuePress from '../src/model/cuePress.ts';
 import * as history from '../src/model/rundownHistory.ts';
 import * as teamMerge from '../src/model/teamShowMerge.ts';
 import * as pacing from '../src/backend/pacing.ts';
@@ -85,6 +86,7 @@ function harness({ state, inParts = false }) {
     './sync': { libraryHasArrived: () => false },
     '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: (doc) => { local = doc; }, clearTeamShows: () => {} },
     '../model/rundownHistory': history,
+    '../model/cuePress': cuePress,
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (g) => ({ graphics: g, changed: false }) },
     '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => false, libraryInUse: () => 'owner', commitDurableKey: async () => null },
