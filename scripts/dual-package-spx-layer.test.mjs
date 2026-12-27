@@ -101,7 +101,7 @@ test('without both records the SPX half\'s layer imports, as before', async () =
 // itself, so without a whole page around it neither the styles nor the code were ever loaded.
 test('a graphic that holds only markup exports as a whole page', async () => {
   const pack = JSON.parse(readFileSync(path.join(root, 'public/packs/duel-cup.noacgpack.json'), 'utf8'));
-  const { html, css, js, name, type } = pack.graphics[0];
+  const { html, css, js, type } = pack.graphics[0];
   assert.doesNotMatch(html, /<head|<body/i, 'the case this is about');
   const { fields, settings } = D.parseDefinition(html);
   const graphic = { ...hairline, name: 'Ångström & <Sons>', type, html, css, js, fields, settings, assets: [] };
