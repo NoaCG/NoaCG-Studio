@@ -141,7 +141,7 @@ export class Workbench {
   }
 
   /** The graphics that are shown, in the order of the show, and how far the show is. */
-  async #showOf({ project, talk }, idle) {
+  async #showOf({ project, talk, begun }, idle) {
     const rundown = await readRundown(project.folder).catch(() => null);
     // While an agent works, what it only began is an empty place. Without a running order an older one stays.
     const hidden = idle ? [] : rundown ? [...talk.begun, ...talk.bare] : talk.begun;
@@ -152,8 +152,9 @@ export class Workbench {
       graphics: tiles.filter(({ name }) => name).map(({ name }) => graphics.find((one) => one.name === name)),
       about: {
         tiles,
-        ...(rundown && { count: made(tiles), twice: doubles(graphics.map(({ title, version }) => ({ title, set: version?.all[0] }))) }),
-        ...(idle && left.length && { rest: makeTheRest(left) }),
+        // While the project is being opened nobody knows yet what is missing.
+        ...(rundown && begun && { count: made(tiles), twice: doubles(graphics.map(({ title, version }) => ({ title, set: version?.all[0] }))) }),
+        ...(idle && begun && left.length && { rest: makeTheRest(left) }),
       },
     };
   }

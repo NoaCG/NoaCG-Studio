@@ -197,7 +197,12 @@ function done(entry, open, last) {
   }
   // What failed is told just above.
   if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
-  if (undone(entry)) return make('div', { class: 'done' }, lines, did(UNDO, `Undone: ${changed.length || gone.length ? named([...changed, ...gone]) : what(entry)}`));
+  const rest = newest(entry) && view.state === 'idle' && view.show?.rest;
+  // One that cannot be shown may be one of those that seem to be missing, so its repair comes first.
+  const offer = rest && make('div', { class: 'row' },
+    view.cannot.length > 0 && make('button', { class: 'first', onclick: () => act('send', view.cannot.map(({ name }) => repair(name)).join('\n')) }, 'Repair'),
+    make('button', { class: view.cannot.length ? '' : 'first', onclick: () => act('send', rest) }, 'Make the rest'));
+  if (undone(entry)) return make('div', { class: 'done' }, lines, did(UNDO, `Undone: ${changed.length || gone.length ? named([...changed, ...gone]) : what(entry)}`), offer);
   if (changed.length) lines.push(did(PEN, `Changed ${named(changed)}.${untouched.length ? ` Untouched: ${named(untouched)}.` : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${named(gone)}.`));
   for (const row of rows) lines.push(did(PEN, row));
@@ -214,9 +219,7 @@ function done(entry, open, last) {
   for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), check.output && more(check.output));
   if (away && !told) lines.push(did(WARN, notRun(away.away)));
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
-  const rest = newest(entry) && view.state === 'idle' && view.show?.rest;
-  // One that cannot be shown may be one of those that seem to be missing, so its repair comes first.
-  if (rest) lines.push(make('div', { class: 'row' }, view.cannot.length > 0 && make('button', { class: 'first', onclick: () => act('send', view.cannot.map(({ name }) => repair(name)).join('\n')) }, 'Repair'), make('button', { class: view.cannot.length ? '' : 'first', onclick: () => act('send', rest) }, 'Make the rest')));
+  if (offer) lines.push(offer);
   else if (['interrupted', 'lost'].includes(entry.end) && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on with it.') }, 'Go on with it'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
 }
