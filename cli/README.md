@@ -145,7 +145,8 @@ refused, 2 usage/IO error. Environment: `NOACG_URL` (default `https://noacg.stud
 or self-host works), `NOACG_BROWSER` (a Chromium executable; otherwise the system Chrome/Edge or a
 Playwright-installed Chromium is used), `NOACG_AGENT_KEY` (a key for CI - beats the stored one),
 `NOACG_CREDENTIALS_DIR` (the folder `login` keeps its key in, for more than one login on one
-account; default the per-user config directory).
+account; default the per-user config directory), `NOACG_KEPT_PAGE` (for a program that keeps copies of
+NoaCG's page and checks graphics with them while the site cannot be reached, as NoaCG Creator does).
 
 ## The package on disk
 
