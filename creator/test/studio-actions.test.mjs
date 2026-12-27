@@ -202,7 +202,7 @@ test('for SPX go the graphics of one shape and their cues, in their order', asyn
   after(() => fs.rmSync(folder, { recursive: true, force: true }));
   const beside = path.join(folder, 'beside');
   fs.mkdirSync(beside);
-  const graphics = [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }, { name: 'phone', title: 'Phone', width: 1080, height: 1920 }];
+  const graphics = [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }, { name: 'phone', title: 'Phone', width: 1080, height: 1920 }, { name: 'theirs', title: 'Clock', elsewhere: { format: 'spx' } }];
   const run = [];
   let typed = null;
   const { actions, also } = studioActions({ ...rest,

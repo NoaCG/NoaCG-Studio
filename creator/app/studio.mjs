@@ -7,7 +7,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { besides, doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, strip, withTyped, writeRundown } from '../src/show.mjs';
+import { doubles, fault, isOnly, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, RUNDOWN, samePlan, seen, sentWith, strip, withTyped, writeRundown } from '../src/show.mjs';
 import { beforehand, KNOWN_FOR, NOT_FOUND, plainly, sourcesOf, Studio } from '../src/studio.mjs';
 import { versionsOf } from '../src/versions.mjs';
 import { inLibrary, inLibraryNow, lastOf, otherShape, rundownsOf, sameName, wentTo } from '../src/where.mjs';
@@ -459,11 +459,11 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
       /** The graphics of one shape for SPX, with the cues in their order as an SPX rundown. */
       spx: async (upright) => {
-        const [own, others] = [true, false].map((mine) => bench.graphics.filter((one) => (!one.elsewhere && isUpright(one) === (upright === true)) === mine));
+        const own = ours(bench.graphics).filter((one) => isUpright(one) === (upright === true));
         const { name } = bench.project;
         const typed = await typedOf(bench.project, own);
         return write(`${name} for SPX.zip`, own.map((one) => one.name), async (file, folders, beside) => {
-          const arranged = besides(await readRundown(bench.project.folder), others.map(({ title }) => title));
+          const arranged = await readRundown(bench.project.folder);
           const cues = path.join(beside, RUNDOWN);
           const made = own.map(({ title }) => title.trim());
           // SPX plays only graphics: a clip or a device has no place in its rundown, and one that is not made yet neither.
