@@ -5580,7 +5580,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       setNote('This production’s control profile was written by a newer build, so it cannot be changed here.');
       return;
     }
-    const { kept, ...written } = keptWrite(() => ({ ...storeProfile(withPins(show.profile, pins, pinned, poolNames)), error: null }));
+    const { kept, ...written } = keptWrite(() => storeProfile(withPins(show.profile, pins, pinned, poolNames)));
     profileWritten(written);
     if (written.refused) return;
     const failure = await kept;
