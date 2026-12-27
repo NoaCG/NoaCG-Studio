@@ -10,8 +10,8 @@ on:
   push:
     branches-ignore: [main, 'gh-readonly-queue/**']
     # The window stands on the preview and starts the command line. Its tables and kits are made from
-    # Studio's own source (creator/scripts/shared*.ts), so a change there has to be taken over. The
-    # same list is in ci.yml, and creator/scripts/build-shared.mjs --check compares both with what it reads.
+    # Studio's own source (creator/scripts/shared*.ts), so a change there is tried in Creator. The
+    # same list is in ci.yml, and creator/scripts/build-shared.mjs compares both with what it reads.
     paths:
       - 'creator/**'
       - '.github/workflows/creator.yml'
@@ -58,6 +58,8 @@ jobs:
           (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
           npm ci --omit=optional --no-audit --no-fund
           npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
+      - name: The parts from Studio, made from this very source
+        run: node scripts/build-shared.mjs
       - run: npm test
       - name: Many jobs in a row, with stops, undo and power cuts
         run: node test/many-jobs.mjs 150
@@ -112,8 +114,8 @@ jobs:
           (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
           npm ci --omit=optional --no-audit --no-fund
           npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
-      - name: The parts from Studio are up to date
-        run: node scripts/build-shared.mjs --check
+      - name: The parts from Studio, made from this very source
+        run: node scripts/build-shared.mjs
       - name: Walk through the window
         if: ${{ runner.os == 'Linux' }}
         run: |

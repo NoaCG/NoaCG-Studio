@@ -146,6 +146,16 @@ test('an imported quiz board with answer rows takes from two answers up to its o
   assert.deepEqual(readGraphicSheet([QUIZ_HEAD, ['', 'Which?', 'x', '', '', 'A']], quizBoard(quizTable(true))), { ok: false, error: 'Row 2 needs at least two answers.' });
 });
 
+// Issue #4623. That every built-in quiz carries the function is held in e2e/quiz-show.spec.ts.
+test('a built-in quiz that draws nothing for an answer with no text takes fewer answers, and one saved before that does not', () => {
+  const rows = [QUIZ_HEAD, ['', 'True or false?', 'True', 'False', '', 'A', '']];
+  const read = readGraphicSheet(rows, quizBoard('function applyEmptyAnswers() {\n}\n'));
+  assert.equal(read.ok, true, read.error);
+  assert.deepEqual([read.cues[0].values.f2, read.cues[0].values.f3, read.cues[0].values.f5], ['False', '', 'A']);
+  assert.deepEqual(readGraphicSheet([QUIZ_HEAD, ['', 'Which?', 'x', 'y', '', 'C', '']], quizBoard('function applyEmptyAnswers() {\n}\n')), { ok: false, error: 'Row 2: the correct answer must be A or B.' });
+  assert.deepEqual(readGraphicSheet(rows, quizBoard('function revealAnswer() {\n}\n')), { ok: false, error: 'Row 2 has 2 answers. This graphic shows 3.' });
+});
+
 test('a quiz board\'s other fields: an empty cell empties the text, and a column that cannot fill one field never does', () => {
   const rows = [QUIZ_HEAD, ['', 'Which?', 'x', 'y', 'z', 'C']];
   assert.equal(readGraphicSheet(rows, quizBoard('')).cues[0].values.f7, '');

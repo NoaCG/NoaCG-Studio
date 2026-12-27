@@ -347,7 +347,8 @@ src/                     (* = has its own AGENTS.md; read it, this line is only 
                the DIALOG ANATOMY every dialog shares is binding and lives there
   app/         router.ts - HASH ROUTING for /app (docs/SAVED_CONTENT_MODEL.md §3); deploySkew.ts -
                reloads a page left open across a deploy, never with anything on air (#758)
-  preview/     composeDocument.ts - inlines CSS + GSAP + JS + assets into the iframe srcdoc
+  preview/     composeDocument.ts - inlines CSS + GSAP + JS + assets into the iframe srcdoc;
+               hiddenTime.ts - its clock while the page is hidden (#4619)
   editor/      Monaco VIEW-only helpers (comment visibility as decorations, never edits)
   video/       the video pipeline: compile, validate, fonts (SINGLE source, so preview == render)
   validation/  validateTemplate.ts (export + AI gate) + runtimeBench.ts (the live-iframe bench)
