@@ -516,6 +516,7 @@ async function studio() {
   await window.locator('#strip button:has-text("Reporter")').evaluate((button) => button.click());
   await until(() => window.locator('#picture iframe').getAttribute('title'), 'Reporter');
   await window.click('#tostudio');
+  await window.click('#studiowhere label:has-text("New rundown")');
   await window.fill('#production', 'Quiz three');
   await window.press('#production', 'Enter');
   await window.click('#studioplan button:has-text("Add to Studio")');
