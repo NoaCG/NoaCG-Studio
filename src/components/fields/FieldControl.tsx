@@ -39,7 +39,8 @@ export interface FieldControlProps {
   /** data-testid for the control's primary input. */
   testId?: string;
   /** `number` only: the box was emptied (or holds text that is no number), which `onChange` never
-   *  reports. A surface whose value may be absent says so here; others fall back on blur. */
+   *  reports. A surface whose value may be absent says so here; others fall back on blur, and so does
+   *  a number that sets a clock (control/airState.ts `clockSettingFields`). */
   onEmpty?: () => void;
   /** `lines` only: the rule of a list that ranks itself, and what this device keeps the operator's
    *  choice for it under (./ListTable.tsx). */

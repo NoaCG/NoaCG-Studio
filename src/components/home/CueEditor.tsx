@@ -16,12 +16,11 @@ import LibMenu from './LibMenu';
 import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
 import { clearedCells, fieldTable, tableCells, type ClearedStore } from '../../control/fieldTable';
-import { graphicClocks } from '../../control/airState';
+import { clockSettingFields, graphicClocks } from '../../control/airState';
 import { clockFieldsOf } from '../../control/matchClockWire';
 import { eventButtons } from '../../control/controlModel';
 import { listColumns, listEdits } from '../../control/listTable';
 import { orderRuleOf } from '../../control/listOrder';
-import { countdownField, zoneField } from '../../templates/shared/clock';
 import { isForeignGraphic } from '../../model/foreignPackage';
 import { sharedLayerSays } from '../../control/ografOutcome';
 import { hidePicture, pictureHidden, pictureTrial } from '../../model/pictureTrial';
@@ -1916,7 +1915,8 @@ export default function CueEditor({
     );
   };
   /** An empty clock field would set the clock on air, so it is no text to type on the picture either. */
-  const setsClock = (key: string) => clocks.includes(key) || [countdownField, zoneField].some((of) => key === of(poolGraphic.template.js));
+  const clockSetting = clockSettingFields(poolGraphic.template.html, poolGraphic.template.js);
+  const setsClock = (key: string) => clockSetting.includes(key);
   /** What is typed for a field, in its box or on the picture. Undo of a Clear all keeps a list's rows. */
   const typeValue = (key: string, value: string, list: boolean) => {
     const was = clearedCues.of(editingCue.id)[key];
