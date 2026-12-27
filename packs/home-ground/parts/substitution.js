@@ -9,7 +9,7 @@
     for (var i = 0; i < 2; i += 1) { el(names[i][0]).innerHTML = press(val(names[i][1])); fitPress(el(names[i][0]).firstChild, 68, 34, 820); }
     el('offname').firstChild.style.textShadow = 'none';
     el('disc').innerHTML = disc(c[side], '', 112);
-    el('time').textContent = val('f4') + '\u2032';
+    el('time').textContent = val('f4') + "'";
     el('time').style.display = val('f4') ? '' : 'none';
   }
   stage(paint, function (t) {

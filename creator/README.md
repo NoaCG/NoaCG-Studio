@@ -23,11 +23,8 @@ fields are the control panel that NoaCG generated, in the window's colors, so wh
 an operator gets. `npm run test:window` walks through all of it with a stand-in agent and the real NoaCG
 tools (on Linux without a screen: `xvfb-run npm run test:window`).
 
-It needs `embedIn` of `startPreview` and `noacg picture`, which no released `@noacg/cli` has yet. Until then install the one of
-this repository over it, as `.github/workflows/creator.yml` does.
-
 `node scripts/package-window.mjs <folder>` makes a folder for Windows with the window and everything it
-needs except the agents. `scripts/package-installer.mjs` makes the installer from it, and
+needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts/package-installer.mjs` makes the installer from it, and
 `.github/workflows/release-creator.yml` tries that on Windows and publishes it when it is started by hand.
 
 | File | What it does |

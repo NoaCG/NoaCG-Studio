@@ -23,6 +23,7 @@ let together = false; // all graphics are on the picture
 let selected = null; // { graphic, selector, text, box }
 let points = []; // other parts that go with the message, chosen with Ctrl or Shift
 let own = null; // a notice of this page itself
+const pressed = { messages: null, sounds: null }; // the last press, until a view shows it
 
 const act = (name, ...args) => told(() => creator.do(name, ...args));
 /** Does something, and shows what went wrong. */
@@ -445,23 +446,24 @@ const broken = ({ name, why }) => make('button', { class: 'broken', title: why, 
 } }, make('i', {}, icon(WARN), 'Cannot be shown'), make('span', {}, name));
 
 function drawPicture() {
-  const { graphics } = view;
-  // One that was not there before comes to the front.
+  const { graphics, opening } = view;
+  // One that was not there before comes to the front, but not while the project is still being opened.
   const names = graphics.map((one) => one.name);
-  const added = seen?.length && names.find((name) => !seen.includes(name));
+  const added = !opening && seen?.length && names.find((name) => !seen.includes(name));
   if (added && !together) { shown = added; select(null); }
   // So does one that a message changed, once, when the message is through.
   const through = view.entries.findLast((one) => one.type === 'done');
-  if (view.state === 'idle' && (through?.id ?? null) !== brought) {
+  if (!opening && view.state === 'idle' && (through?.id ?? null) !== brought) {
     const changed = (through?.changed ?? []).filter((name) => names.includes(name));
     if (brought !== undefined && !added && !together && changed.length && !changed.includes(shown)) { shown = changed[0]; select(null); }
     brought = through?.id ?? null;
   }
-  seen = names;
-  if (!graphics.some((one) => one.name === shown)) { shown = graphics[0]?.name ?? null; select(null); }
+  if (!opening) seen = names;
+  // The one that was open here before is waited for.
+  if (!graphics.some((one) => one.name === shown) && !(opening && shown)) { shown = graphics[0]?.name ?? null; select(null); }
   const graphic = current();
   const layered = graphic ? layers() : [];
-  if (layered.length < 2) together = false;
+  if (layered.length < 2 && !opening) together = false;
   by('empty').hidden = Boolean(graphic);
   by('empty').querySelector('p').textContent = view.state === 'idle' ? 'Your graphics appear here.' : 'The first version shows here as soon as it is ready. That can take a few minutes.';
   for (const id of ['room', 'fields']) by(id).hidden = !graphic;
@@ -864,8 +866,11 @@ function draw() {
   if (fresh('others', others.map(({ id, name, work }) => [id, name, work]))) by('others').replaceChildren(...others.map(({ id, name, work }) => make('button', { class: 'quiet', title: `Open ${name}`, onclick: () => act('open', id) }, make('span', {}, name), workOf(work))));
   drawAgents(needed);
   if (first !== before && !project) begin();
-  // Only when it changed: an older view can still come right after a press.
-  for (const what of ['messages', 'sounds']) if (fresh(what, view[what])) by(what).checked = view[what];
+  for (const what of ['messages', 'sounds']) {
+    // A view from before a press would take the press back for a moment.
+    if (pressed[what]?.taken && pressed[what].on === view[what]) pressed[what] = null;
+    if (!pressed[what]) by(what).checked = view[what];
+  }
   const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
   by('notice').textContent = notice ?? '';
@@ -986,7 +991,14 @@ by('settings').addEventListener('click', () => by('options').showModal());
 by('home').addEventListener('click', () => act('close'));
 by('goback').addEventListener('click', goBack);
 by('folder').addEventListener('click', () => act('folder'));
-for (const what of ['messages', 'sounds']) by(what).addEventListener('change', ({ target }) => { if (what === 'sounds' && target.checked) sound('done'); void act('news', what, target.checked); });
+for (const what of ['messages', 'sounds']) by(what).addEventListener('change', async ({ target }) => {
+  if (what === 'sounds' && target.checked) sound('done');
+  const press = pressed[what] = { on: target.checked, taken: false };
+  press.taken = await act('news', what, press.on) === true;
+  if (press.taken || press !== pressed[what]) return;
+  pressed[what] = null;
+  draw();
+});
 by('toprivacy').addEventListener('click', () => by('privacy').showModal());
 for (const what of ['getnewer', 'report']) by(what).addEventListener('click', () => act(what));
 by('datafolder').addEventListener('click', () => act('datafolder'));

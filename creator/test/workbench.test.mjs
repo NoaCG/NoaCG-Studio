@@ -40,7 +40,7 @@ const make = (options) => new Workbench({
   },
   addTypeface: async () => { throw new Error('The typeface could not be added. No network'); },
   // The preview servers belong to the window's own test.
-  stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: titleOf(name) })); }, shows() {}, async close() {} }),
+  stage: () => ({ graphics: [], async follow(names) { this.graphics = names.map((name) => ({ name, entry: 'index.html', title: titleOf(name) })); }, shownAlready: (name, work) => work(), async close() {} }),
   connect: (start) => AgentSession.start({
     ...start, mcpServers: [], stopLimit: 500,
     start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
@@ -854,6 +854,15 @@ test('what pays for an agent is the choice of the person, and only that', async 
   bench = make(options);
   await bench.findAgents();
   assert.equal(await pays(), 'key');
+});
+
+test('of choices made in the same instant the last one is on the disk', async () => {
+  await open();
+  for (let round = 0; round < 30; round += 1) {
+    await Promise.all([bench.setNews('sounds', false), bench.setNews('messages', false), bench.setNews('sounds', true), bench.setNews('messages', round % 2 === 0)]);
+    const { sounds, messages } = JSON.parse(fs.readFileSync(path.join(root, 'data', 'choices.json'), 'utf8'));
+    assert.deepEqual([sounds, messages], [true, round % 2 === 0]);
+  }
 });
 
 test('nobody is asked to sign in while the program is still telling it', async () => {
