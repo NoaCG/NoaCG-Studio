@@ -210,6 +210,17 @@ test('two numbers that read as one are not a search word left there', async ({ p
   await expect(picture.locator('iframe')).toBeVisible();
 });
 
+test('a number that the graphic always draws takes no box from a value', async ({ page }) => {
+  // The first number looked for is 11. One graphic draws a small 11 beside the value, one a large.
+  for (const size of [20, 200]) {
+    const { on, picture } = await onAir(page, 'Hairline', { fields: { f0: { title: 'Score', value: '40' } }, js: drawnAs(`e.textContent = v.f0; var s = document.getElementById('still') || document.body.appendChild(document.createElement('div')); s.id = 'still'; s.textContent = '11'; s.style.cssText = 'position:fixed;left:900px;top:200px;color:#fff;font:${size}px sans-serif';`) });
+    await expect(on('Score')).toBeVisible();
+    const box = (await on('Score').boundingBox())!;
+    const place = (await picture.boundingBox())!;
+    expect(box.x + box.width / 2).toBeLessThan(place.x + place.width / 2);
+  }
+});
+
 test('a value that is a number the picture looks with has its box', async ({ page }) => {
   const { on } = await onAir(page, 'House Standings', { ...STANDINGS, fields: { f2: { ...STANDINGS.fields!.f2, value: 'Timber | 11 | 12 | 13 | 14\nCopper | 3 | 2 | 6 | 9' } } });
   await expect(on('Won, row 1')).toHaveValue('11');

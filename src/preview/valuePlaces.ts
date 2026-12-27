@@ -91,7 +91,7 @@ const PLACES_JS = `
   // By value: the element that draws it, where that stood while it held the word, and for elements that
   // draw several ("66-41") the values in the order they stand there.
   var paths = [], spots = [], shared = [], words = [], texts = new Map();
-  // By number: the text it reads as in the graphic's own values, "1" beside "8:00" being an 18.
+  // By number: the elements that read as it with the graphic's own values, "1" beside "8:00" being an 18.
   var before = [];
   function squeezed(text) { return String(text || '').toLowerCase().replace(/\\s+/g, ''); }
   function holds(text, word) {
@@ -121,7 +121,9 @@ const PLACES_JS = `
     if (text === undefined) texts.set(e, text = e.parentNode === document.body && unseen.test(e.tagName) ? '' : squeezed(e.textContent));
     return text;
   }
-  function find(word) {
+  function known(e) { return pathOf(e).join('.') + ' ' + e.textContent; }
+  /** The largest element that draws the word, but for the ones in 'old', which read as it anyway. */
+  function find(word, old, all) {
     var best = null, size = 0, one = squeezed(word);
     (function walk(e) {
       var inside = false, below = false;
@@ -135,6 +137,8 @@ const PLACES_JS = `
       if (e === document.body || unseen.test(e.tagName) || !holds(e.textContent, word)) return false;
       var box = e.getBoundingClientRect();
       if (box.width < 1 || box.height < 1 || !seen(e)) return false;
+      if (all) all.push(known(e));
+      if (old && old.indexOf(known(e)) >= 0) return true;
       if (box.width * box.height > size) { best = e; size = box.width * box.height; }
       return true;
     }(document.body));
@@ -158,8 +162,8 @@ const PLACES_JS = `
     try { window.update && window.update(probe.data); } catch (e) {}
     texts.clear();
     missed.forEach(function (word, i) {
-      var e = word && find(word);
-      if (!e || e.textContent === before[i]) { paths[i] = paths[i] || null; return; }
+      var e = word && find(word, before[i]);
+      if (!e) { paths[i] = paths[i] || null; return; }
       paths[i] = pathOf(e);
       spots[i] = placeOf(e, e.getBoundingClientRect(), true);
       spots[i].at = squeezed(e.textContent).indexOf(squeezed(word));
@@ -204,7 +208,7 @@ const PLACES_JS = `
       paths = []; spots = []; words = msg.probes[0].words;
       try { window.update && window.update(msg.data); } catch (e) {}
       texts.clear();
-      before = words.map(function (word) { var e = /^\\d/.test(word) && find(word); return e ? e.textContent : null; });
+      before = words.map(function (word) { var all = []; if (/^\\d/.test(word)) find(word, null, all); return all; });
       msg.probes.forEach(look);
       share();
       try { window.update && window.update(msg.data); } catch (e) {}
