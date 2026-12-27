@@ -76,6 +76,9 @@ const answer = ({ stdout, stderr }, folder) => {
 /** What is left of an answer without the room for text: whether it passes, and every other finding. */
 const withoutRoom = ({ ok, said, error, normalize, validation }) => ({ ok, said, error, normalize, errors: validation?.merged.errors, warnings: validation?.merged.warnings.filter(({ rule }) => rule !== 'text-room') });
 
+/** An answer that the site and the copy both gave. */
+const both = ({ site, kept }) => { const same = site.find((said) => kept.some((other) => isDeepStrictEqual(said, other))); return same && [same, same]; };
+
 /** Checks one folder with both pages. A new version of the site in the middle of it starts it over. */
 async function compare(name, make) {
   for (let left = 3; left; left -= 1) {
@@ -88,17 +91,24 @@ async function compare(name, make) {
       run(['validate', kept, '--json'], { env: copy.env, alone: off }),
     ]);
     if (online.page[1] !== copy.commit && left > 1) { copy = await keep(); continue; }
-    let [one, other] = [answer(online, site), answer(without, kept)];
-    // A graphic that clears itself gets another answer about the room for its text each time (#4656), from the site too.
-    for (let again = 4; again && !isDeepStrictEqual(one, other); again -= 1) {
-      const more = path.join(root, 'site', `${seen.size}-${again}`);
-      await make(more);
-      const site = answer(await run(['validate', more, '--json'], { env }), more);
-      if (!isDeepStrictEqual(site, one)) { console.log(`${name}: the site does not agree with itself about the room for text`); [one, other] = [one, other].map(withoutRoom); again = 1; }
+    const one = answer(online, site);
+    const answers = { site: [one], kept: [answer(without, kept)] };
+    // The check looks at some graphics while they still move (#4640, #4656), so a few get another answer now
+    // and then, from the site too. Then both are asked again, and an answer that both gave is the same.
+    for (let again = 1; again < 5 && !both(answers); again += 1) {
+      for (const [from, own] of [['site', { env }], ['kept', { env: copy.env, alone: off }]]) {
+        const more = path.join(root, from, `${seen.size}-${again}`);
+        await make(more);
+        answers[from].push(answer(await run(['validate', more, '--json'], own), more));
+      }
+      if (both(answers)) console.log(`${name}: the same answer after ${again + 1} tries`);
     }
+    const steady = answers.site.every((said) => isDeepStrictEqual(said, one));
+    const [of, other] = both(answers) ?? (steady ? [one, answers.kept[0]] : [answers.site, answers.kept].map(([said]) => withoutRoom(said)));
+    if (!steady && !both(answers)) console.log(`${name}: the site itself says something else each time about the room for text`);
     try {
       assert.deepEqual([online.page, without.page], [['site', copy.commit], ['kept', copy.commit]]);
-      assert.deepEqual(other, one);
+      assert.deepEqual(other, of);
       assert.deepEqual(files(kept), files(site));
     } catch (error) { trouble.push(name); console.error(`${name}: ${error.message.slice(0, 2000)}`); }
     for (const folder of [site, kept]) fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
