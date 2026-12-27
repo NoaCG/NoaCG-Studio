@@ -32,7 +32,18 @@ function asSpx({ offer, short }, most, choices) {
   const definition = () => (typeof SPXGCTemplateDefinition === 'undefined' ? null : SPXGCTemplateDefinition);
   const fields = () => { const all = definition()?.DataFields; return Array.isArray(all) ? all.filter((one) => one && typeof one === 'object') : []; };
   const lines = (value) => value.replace(/\r?\n/g, '<br>');
+  const KEPT = 'creatorTyped';
   let typed = {};
+  try { typed = JSON.parse(sessionStorage.getItem(KEPT)) ?? {}; } catch { /* nothing was typed */ }
+  const began = JSON.stringify(typed);
+  /** SPX loads the page for each Play, and a template can read its texts only then. One that cannot be told of new
+   *  ones is loaded again with them. */
+  const anew = (values) => {
+    typed = values;
+    const now = JSON.stringify(values);
+    if (now === began || typeof window.update === 'function' || heard.update?.length) return false;
+    try { sessionStorage.setItem(KEPT, now); location.reload(); return true; } catch { return false; }
+  };
   const data = () => ({
     ...Object.fromEntries(fields().flatMap((one) => { try { return one.field === undefined ? [] : [[String(one.field), lines(String(one.value ?? ''))]]; } catch { return []; } })),
     ...Object.fromEntries(Object.entries(typed).map(([field, value]) => [field, lines(value)])),
@@ -52,8 +63,8 @@ function asSpx({ offer, short }, most, choices) {
   const call = (name, ...args) => { if (typeof window[name] === 'function' && !/\{\s*\[native code\]\s*\}\s*$/.test(Function.prototype.toString.call(window[name]))) return window[name](...args); return undefined; };
   const tell = (name) => { for (const work of heard[name] ?? []) work(data()); };
   offer({
-    play(values) { typed = values; call('update', inForm()); call('play'); tell('play'); },
-    update(values) { typed = values; call('update', inForm()); tell('update'); },
+    play(values) { if (anew(values)) return; call('update', inForm()); call('play'); tell('play'); },
+    update(values) { if (anew(values)) return; call('update', inForm()); tell('update'); },
     next() { call('next'); tell('continue'); },
     stop() { call('stop'); tell('stop'); },
     // What a button does is a line of code in the definition.

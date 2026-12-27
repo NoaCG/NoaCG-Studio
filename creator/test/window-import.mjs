@@ -180,7 +180,9 @@ async function tides() {
 
 /** A pack with two. The person says which one. */
 async function several() {
-  const pack = { 'pack/one/one.html': SPX.replaceAll('Harbour strap', 'First'), 'pack/two/two.html': SPX.replaceAll('Harbour strap', 'Second <b>one</b>') };
+  const pack = { 'pack/one/one.html': SPX.replaceAll('Harbour strap', 'First'), 'pack/two/two.html': `${SPX.slice(0, SPX.indexOf('<body>')).replaceAll('Harbour strap', 'Second <b>one</b>')}<body><h1 id="name" style="color:#fff"></h1><script>
+    document.getElementById('name').textContent = spxData.f0;
+    window.top.spxRenderer.on('play', () => { document.getElementById('name').textContent = spxData.f0 + (spxData.f0 === 'Maya Lindqvist' ? '' : ' played'); });</script></body></html>` };
   await drop('Pack.zip', pack);
   await window.waitForSelector('#several[open]');
   await see('5 which one');
@@ -191,6 +193,14 @@ async function several() {
   await window.click('#several button:has-text("Second <b>one</b>")');
   await until(async () => (await view()).graphics.length, 3);
   await until(() => window.isVisible('#several'), false);
+  // This one reads its texts only while it loads, as SPX's own guide shows it.
+  await until(() => onPicture('#name').innerText(), 'Maya Lindqvist');
+  await window.fill('#outsidefields label:has-text("Name") input', 'Aino');
+  await press('Play');
+  await until(() => onPicture('#name').innerText(), 'Aino played');
+  await window.fill('#outsidefields label:has-text("Name") input', 'Lee');
+  await press('Update');
+  await until(() => onPicture('#name').innerText(), 'Lee played');
   await window.click('#undo');
   await until(async () => (await view()).graphics.length, 2);
 }

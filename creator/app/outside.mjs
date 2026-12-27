@@ -17,7 +17,7 @@ const GROUND = 'html { background: #4b5563 !important; }';
 const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const within = (ms, work) => Promise.race([work, later(ms)]);
 /** Runs code in the page of a graphic. @returns {Promise<unknown>} undefined when it did not answer, null when that failed */
-const ask = (page, code) => within(PATIENCE, page.executeJavaScript(code).then((answer) => answer ?? null, () => null));
+const ask = (page, code) => within(PATIENCE, (async () => await page.executeJavaScript(code) ?? null)().catch(() => null));
 
 /** The controls of a graphic, or null when its page did not answer. */
 async function controlsOf(page, { format, manifest }) {
@@ -96,7 +96,9 @@ export class Templates {
   }
 
   async #hear(frame, one) {
-    Object.assign(one, saidOf(await ask(frame, says())));
+    const said = await ask(frame, says());
+    // Its page can be gone, or load again. Then the next one tells.
+    if (said) Object.assign(one, saidOf(said));
     this.onChange();
   }
 
