@@ -788,6 +788,9 @@ ${design.plainMask ? PLAIN_MASK_CSS : REVEAL_MASK_CSS}
 .quiz-option-empty {
   visibility: hidden;
 }
+.quiz-option-empty .quiz-text::before {
+  content: '\\200b';                /* the line the text will stand on: a row is as tall empty as filled */
+}
 
 ${content.variableAnswers ? `/* ── A row this question does not use (applyAnswerCount). Taken OUT OF THE FLOW rather than
       faded, so a three-answer question is a shorter board and not a board with a hole in it -
