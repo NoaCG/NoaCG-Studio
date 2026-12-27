@@ -2,7 +2,7 @@
 // test/shows, as a real agent would: the running order first, then graphic by graphic, each looked at.
 //   STAND_IN_SHOW   the folder of one built show, with `first` and `second` in it (test/shows/make.mjs)
 //   STAND_IN_WAY    one thing to do otherwise: see WAYS
-//   STAND_IN_PAUSE  milliseconds between two graphics, so that somebody can watch the set grow
+//   STAND_IN_PAUSE  milliseconds before each graphic, so that somebody can watch the set grow
 // What it does follows from the project and the message: an empty project gets the show, "Make the rest" gets
 // what is missing, the request of `second` gets the second version, and anything else gets an answer only.
 import fs from 'node:fs';
@@ -65,14 +65,17 @@ const order = (sessionId, value) => edit(sessionId, 'rundown.json', () => { fs.w
 /** The ones that it only began. */
 const bare = new Set();
 async function graphic(sessionId, version, { folder }, { spoil, unseen } = {}) {
+  if (pause) await wait(pause);
+  const begun = bare.has(folder);
   bare[unseen ? 'add' : 'delete'](folder);
   const begin = (_, name, work) => act(sessionId, { kind: 'other', title: 'noacg scaffold', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command: 'scaffold', out: path.join(project, name) } } }, work);
   await (unseen ? begin : edit)(sessionId, folder, () => {
     fs.cpSync(path.join(from, version, folder), path.join(project, folder), { recursive: true });
+    // What it began it now makes its own.
+    if (begun) fs.appendFileSync(path.join(project, folder, 'js', 'template.js'), '\n// Made.\n');
     if (spoil) fs.appendFileSync(path.join(project, folder, 'js', 'template.js'), '\nwindow.play = function () { throw new Error("broken on purpose"); };\n');
   });
   if (!unseen) await look(sessionId, folder);
-  if (pause) await wait(pause);
 }
 
 /** The first request. @returns how the turn ended */

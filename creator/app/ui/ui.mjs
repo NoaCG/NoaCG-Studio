@@ -342,7 +342,7 @@ function standing() {
   const about = ends.find(({ changed = [] }) => (together ? changed.length : changed.includes(shown))) ?? ends.find(({ end }) => end === 'end_turn');
   if (!about) return alone;
   if (about.end !== 'end_turn' && about.changed?.length) return ['bad', `Not finished. ${about.end === 'stopped' ? 'It was stopped' : `${agentName(about.agent)} stopped before the end`}`];
-  return checked ?? (passed ? ['good', 'Done'] : ['', 'Not checked']);
+  return checked ?? (!passed ? ['', 'Not checked'] : made < all ? ['ask', `${made} of ${all} graphics made`] : ['good', 'Done']);
 }
 function doingNow() {
   const { state, quiet, doing } = view;
@@ -514,6 +514,8 @@ function drawPicture() {
       make('button', { class: 'all', ariaPressed: String(together), onclick: () => { together = true; select(null); draw(); } }, layered.length === 2 ? 'Both together' : `All ${layered.length} together`),
     ]));
   }
+  // A long show does not fit, and the one on the picture is seen in it too.
+  if (fresh('front', shown)) by('strip').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const drawn = together ? layered : graphics.filter((one) => one === graphic);
   // The part after the question mark only makes the frame load again when files changed.
   keep(by('picture'), frames, drawn.map((one) => ({ ...one, src: `${one.origin}/${encodeURIComponent(one.entry)}?v=${one.stamp}` })));

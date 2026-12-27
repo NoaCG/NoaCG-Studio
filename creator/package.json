@@ -16,6 +16,7 @@
     "test:programs": "node test/programs.mjs",
     "test:stranger": "node test/stranger.mjs",
     "test:window": "node test/window.mjs",
+    "test:show": "node test/window-show.mjs",
     "window": "electron ."
   },
   "dependencies": {

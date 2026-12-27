@@ -122,6 +122,7 @@ jobs:
           # Electron's own protection needs this on Ubuntu.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a -s "-screen 0 1600x1000x24" node test/window.mjs "$RUNNER_TEMP/pictures"
+          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window-show.mjs "$RUNNER_TEMP/pictures"
       - name: Walk through the window
         if: ${{ runner.os != 'Linux' }}
         run: node test/window.mjs "$RUNNER_TEMP/pictures"
