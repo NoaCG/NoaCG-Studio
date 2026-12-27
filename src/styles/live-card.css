@@ -1,0 +1,62 @@
+/* THE LIVE CARD (home/LiveCard.tsx, #4685, on trial behind `?livecard`): one compact card for a graphic's
+   live controls, and the pinned cues' chips in the same shape above it. Every button is one height.
+   Nothing here takes its width from a name or a figure, so a change on air moves no button. */
+.pd-card-stack { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+.pd-card { container-type: inline-size; background: var(--bg-2, #14161c); border: 1px solid var(--border); border-radius: 9px; padding: 5px 9px; }
+.pd-card.live { --up: #ef4444; border-color: var(--up); }
+.pd-card.live .pd-card-head > .pd-pin-dot { background: var(--up); border-color: var(--up); }
+/* Nothing in a practice is on air, so nothing in it is red (teams.css). */
+.pd-practice ~ .pd-body .pd-card.live { --up: #7cc4ff; }
+.pd-card.live.local { border-style: dashed; }
+.pd-card.selected { box-shadow: inset 3px 0 0 var(--accent); }
+.pd-card button, .pd-card-stack .pd-pin-chip button { font-size: 12.5px; line-height: 1; height: 28px; padding: 0 9px; }
+.pd-card-stack .pd-pin-chip { padding: 2px 3px 2px 9px; }
+.pd-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.pd-card-head > .pd-live-name { max-width: 22em; }
+.pd-card-cue { max-width: 14em; font-size: 12.5px; color: var(--text-dim, #9aa1ad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card-cue.slot { width: 9em; }
+.pd-card-head > .pd-pin-dot { width: 8px; height: 8px; }
+/* A fixed place for the state, so the buttons after it stand still as it changes. */
+.pd-card-state { flex: 0 1 170px; min-width: 70px; font-size: 12px; color: var(--text-dim, #9aa1ad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card.live .pd-card-state { color: var(--text); }
+.pd-card-section, .pd-card-figure { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.pd-card-head > .pd-card-section, .pd-card-head > .pd-card-figure { margin-right: 8px; }
+.pd-card-caption { font-size: 11.5px; color: var(--text-dim, #9aa1ad); white-space: nowrap; }
+.pd-card-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.pd-card-tools .quiet { background: none; color: var(--text-dim, #9aa1ad); }
+.pd-card-tools .quiet:hover:not(:disabled) { color: var(--text); }
+.pd-card .pd-card-step { width: 28px; padding: 0; font-size: 15px; }
+.pd-card-value { width: 44px; font-size: 15px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card .pd-action { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pd-card-value.long { width: 84px; }
+.pd-card-value.small { font-size: 12px; }
+/* A press's mark sits in the button's corner, so it widens nothing. */
+.pd-card .pd-action[data-press] { position: relative; }
+.pd-card .pd-action[data-press]::after { position: absolute; top: 2px; right: 3px; margin: 0; font-size: 9px; line-height: 1; }
+.pd-card .pd-action:is([data-press='unheard'], [data-press='unknown']) { border-color: var(--amber); }
+.pd-card .pd-action:is([data-press='refused'], [data-press='failed']) { border-color: var(--danger); }
+/* A button that reads a name from air holds its place; beside its team it says only its own word. */
+.pd-card-head .pd-action.named { width: 9.5em; }
+.pd-card-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 500px), 1fr)); gap: 4px 16px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border); }
+.pd-card-teams.cells { grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 3px 22px; }
+.pd-card-team { display: flex; align-items: center; gap: 5px; min-width: 0; }
+/* The name gives way before the buttons wrap, by the room there is and never by its own length. */
+.pd-card-team-name { flex: 0 1000 7em; min-width: 2.7em; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-card-teams.cells .pd-card-team-name { flex: 1 1 7em; }
+.pd-card-team-controls { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.pd-card-team .pd-action { padding: 0 7px; }
+@container (min-width: 1400px) {
+  .pd-card-teams.cells { grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
+}
+@container (max-width: 560px) {
+  .pd-card-teams:not(.cells) .pd-card-team { flex-direction: column; align-items: stretch; gap: 3px; }
+  .pd-card-teams:not(.cells) .pd-card-team-name { flex: none; }
+}
+@media (max-width: 900px) {
+  /* In the phone's column: with nothing pinned, below the monitors with the editor (playout-dashboard.css). */
+  .pd-card-stack { margin: 10px 12px 0; }
+  .pd-card-stack.below { order: 3; }
+  /* A finger's height on a phone. */
+  .pd-card button, .pd-card-stack .pd-pin-chip button { min-height: 40px; }
+  .pd-card .pd-card-step { width: 40px; }
+}
