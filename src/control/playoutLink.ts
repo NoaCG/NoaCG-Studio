@@ -40,6 +40,7 @@ import { isOgrafItem, ografManifestRefusal, ografPlaceOf, type OgrafItemData } f
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
 import { throughPlayer } from '../model/showFolders';
+import { keptUses, type BridgeOffer, type BridgeUse } from './bridgeUses';
 import { DEFAULT_STUDIO, defaultChannelName, sameServer, sameStudio, studioFields, studioOf, studioStep } from './studioSetup';
 import {
   MAX_VMIX_OVERLAYS,
@@ -158,6 +159,9 @@ export interface PlayoutSettings {
   /** The studio's OGraf server (docs/work-specs/bridge-ograf-cues D2): the address of its Server API,
    *  and the renderer a new graphic starts on. This browser only, never published. Absent = none. */
   ograf?: { baseUrl: string; rendererId?: string };
+  /** What the person said they use NoaCG with, for the pairing page alone (./bridgeUses.ts). Absent =
+   *  never asked. */
+  uses?: BridgeUse[];
 }
 
 /** One CasparCG channel as the studio names it. */
@@ -210,7 +214,7 @@ function normalized(s: PlayoutSettings): PlayoutSettings {
   const address = typeof s.ograf?.baseUrl === 'string' ? s.ograf.baseUrl.trim() : '';
   const renderer = typeof s.ograf?.rendererId === 'string' ? s.ograf.rendererId.trim() : '';
   const ograf = address ? { baseUrl: address, ...(renderer ? { rendererId: renderer } : {}) } : undefined;
-  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}) };
+  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}), ...(s.uses !== undefined ? { uses: keptUses(s.uses) } : {}) };
 }
 
 /** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/action.ts). */
@@ -2203,6 +2207,16 @@ function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): P
   }
   if (route === '/act') return { result: { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer. Look at OBS before trying again.', uncertain: true } };
   return { result: { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OBS reading. Try again.' } };
+}
+
+/** What the paired Bridge can do, as it says on `/health`; null when it did not say. */
+export async function bridgeOffer(settings: PlayoutSettings): Promise<BridgeOffer | null> {
+  if (!bridgePaired(settings)) return null;
+  const call = await callBridge(settings.agentUrl, '/health', null, BRIDGE_TIMEOUT_MS);
+  if (!('http' in call) || call.bodyKind !== 'object') return null;
+  const { agent, v, adapters, features } = call.body;
+  if (agent !== 'noacg-bridge' || typeof v !== 'number' || v < MIN_PLAYOUT_V) return null;
+  return { adapters: Array.isArray(adapters) ? adapters : [], features: Array.isArray(features) ? features : [] };
 }
 
 /** Whether this paired Bridge has the OBS adapter (`/health` lists it). */
