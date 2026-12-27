@@ -27,6 +27,22 @@ export interface LinkedFile {
   config: FileChoice;
 }
 
+// ── What is kept of the show's cues in a spreadsheet (./cueBookMemory.ts) ──
+
+/** One record beside the handles, under a key no source has. */
+export const keepNote = (key: string, note: unknown): Promise<boolean> => run('readwrite', (s) => s.put(note, key)).then(() => true, () => false);
+/** Undefined when there is none, and when the browser cannot say. */
+export const readNote = (key: string): Promise<unknown> => run('readonly', (s) => s.get(key)).catch(() => undefined);
+
+/** Forget every record whose key begins so. */
+export async function dropNotes(prefix: string): Promise<void> {
+  for (const key of await run('readonly', (s) => s.getAllKeys()).catch(() => [])) {
+    if (typeof key !== 'string' || !key.startsWith(prefix)) continue;
+    memory.delete(key);
+    await run('readwrite', (s) => s.delete(key)).catch(() => undefined);
+  }
+}
+
 /** Under the production too, because the Bridge keeps a choice for each. An id has no colon. */
 const bridgePrefix = (production: string) => `bridge:${production}:`;
 /** A JSON file's, which an earlier page would read as a CSV: it does not look here. */
