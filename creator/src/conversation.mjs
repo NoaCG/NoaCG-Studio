@@ -127,6 +127,7 @@ export class Conversation {
   entries = [];
   #heard = 0;
   #session = null;
+  #late = null; // the end of an agent that was stopped while it was starting
   #agent = null;
   #questions = [];
   #looks = null;
@@ -343,6 +344,8 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
     }
     await this.#running.catch(() => {});
     await this.#session?.close();
+    // One that was still starting ends too, before the folder is let go.
+    if (this.#late) await Promise.race([this.#late, new Promise((resolve) => { setTimeout(resolve, 5000); })]);
   }
 
   async #work(agent, text, { points = [], versions, style, unchecked = [], model, material }) {
@@ -453,9 +456,11 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
     this.#session = null;
     this.#agent = agent.id;
     const connect = async (resume) => {
+      const stop = new AbortController();
       const starting = this.connect({
         agent,
         resume,
+        signal: stop.signal,
         auto: this.auto,
         answer: async (request, call) => {
           const about = explain(agent.name, request, call);
@@ -465,7 +470,10 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
         onEvent: (event) => this.#hear(agent, event),
       });
       const session = await Promise.race([starting, this.#halt.promise]);
-      if (!session) void starting.then((late) => late.close(), () => {});
+      if (!session) {
+        stop.abort();
+        this.#late = Promise.all([this.#late, starting.then((late) => late.close(), () => {})]);
+      }
       else if (session.models) this.onModels(agent.id, session.models, !resume);
       return session;
     };

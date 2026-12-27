@@ -3,6 +3,7 @@
 // must be at rest, every message must have its result, and what is told must be plain.
 //   node test/many-jobs.mjs [jobs] [number]
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -134,6 +135,8 @@ const ACTIONS = {
     await wait(chance() * 500);
     for (const name of ['data', 'documents']) fs.cpSync(path.join(root, name), path.join(root, `${name} kept`), { recursive: true });
     await old.end();
+    // Also one that was only starting.
+    if (process.platform !== 'win32') assert.doesNotMatch(execFileSync('ps', ['-A', '-o', 'ppid=', '-o', 'args='], { encoding: 'utf8' }), new RegExp(`^ *${process.pid} .*stand-in`, 'm'), 'an agent went on after the end');
     for (const name of ['data', 'documents']) {
       fs.rmSync(path.join(root, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       fs.cpSync(path.join(root, `${name} kept`), path.join(root, name), { recursive: true });

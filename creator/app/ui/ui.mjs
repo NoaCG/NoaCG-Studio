@@ -628,10 +628,14 @@ function nameSelected() {
   }, `${one.text || 'Selected part'} ×`)));
 }
 
+let chosen = null; // the size that somebody chose, until the graphic shows it
 async function readAbout() {
   const at = selected;
   const now = await creator.do('about', at.graphic, at.selector).catch(() => null);
   if (!same(selected, at)) return;
+  // Measured before the graphic had the size that was chosen just now: the next press goes on from the chosen one.
+  if (chosen && now?.size && now.size !== chosen.size && same(chosen, at) && (chosen.saving || Date.now() < chosen.until || view.undo === `Size: ${chosen.size}`)) now.size = chosen.size;
+  else chosen = null;
   about = now;
   if (now) {
     const text = by('text');
@@ -678,7 +682,8 @@ for (const [id, step] of [['smaller', -1], ['larger', 1]]) by(id).addEventListen
   if (!about?.size) return;
   const pixels = about.size + step * Math.max(1, Math.round(about.size * 0.06));
   about.size = pixels;
-  void edit('size', pixels);
+  const mine = chosen = { ...selected, size: pixels, saving: true };
+  void act('size', selected.graphic, selected.selector, pixels).then(() => { Object.assign(mine, { saving: false, until: Date.now() + 300 }); if (selected) return readAbout(); });
 });
 by('color').addEventListener('change', () => edit('color', by('color').value));
 

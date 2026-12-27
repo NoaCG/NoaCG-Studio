@@ -52,7 +52,8 @@ async function versions() {
   assert.equal(await window.getAttribute('#versions', 'aria-pressed'), 'false', 'it counts for one message');
   await window.waitForSelector('#strip .set button:has-text("Version 2")');
   assert.equal(await choose.count(), 0, 'nothing is chosen while they are being made');
-  await until(async () => (await view()).state, 'idle');
+  // Three checks, each as long as one may take elsewhere.
+  await until(async () => (await view()).state, 'idle', 75);
   await until(() => window.locator('#strip .set button').count(), 4);
   await window.waitForSelector('#talk .person:has-text("3 versions"):has-text("A clock for the show")');
   await window.waitForSelector('#talk .done:has-text("Version 1, Version 2, and Version 3")');
@@ -658,6 +659,11 @@ try {
   await window.click('#larger');
   await window.click('#larger');
   await until(async () => await size() > before * 1.1, true);
+  // Each press counts, however fast they come.
+  let larger = 0;
+  await until(async () => { larger = await size(); return larger > before * 1.1; }, true);
+  await window.evaluate(async () => { for (let n = 0; n < 3; n += 1) { document.getElementById('larger').click(); await new Promise((resolve) => { setTimeout(resolve, n * 60); }); } });
+  await until(async () => await size() > larger * 1.15, true);
   await window.selectOption('#typeface', 'JetBrains Mono');
   await until(() => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).fontFamily.includes('JetBrains Mono') && document.fonts.check('20px "JetBrains Mono"')), true);
   // The check that follows an edit writes the graphic's own control panel anew.
@@ -669,7 +675,7 @@ try {
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);
   const edited = files(strap);
 
-  for (const label of ['Typeface: JetBrains Mono', /^Size/, /^Size/, 'Color: #ff8800', 'Text: Anna Virtanen']) {
+  for (const label of ['Typeface: JetBrains Mono', /^Size/, /^Size/, /^Size/, /^Size/, /^Size/, 'Color: #ff8800', 'Text: Anna Virtanen']) {
     await until(async () => { const { undo } = await view(); return undo && (label.test?.(undo) ?? undo === label); }, true);
     if (label === 'Text: Anna Virtanen') await window.click('#undo');
     // The keys work after a click on the picture too.

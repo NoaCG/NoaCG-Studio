@@ -659,6 +659,20 @@ test('an edited graphic that the agent takes away does not end the checks of the
   assert.deepEqual([checked, (await bench.view()).notice], [['reporter'], null]);
 });
 
+test('an agent that is ended while it is starting leaves no program behind', async () => {
+  const project = fs.mkdtempSync(path.join(root, 'starting-'));
+  const quiet = path.join(root, 'quiet.mjs');
+  fs.writeFileSync(quiet, "import fs from 'node:fs'; fs.writeFileSync('here.txt', String(process.pid)); setInterval(() => {}, 1000);");
+  const stop = new AbortController();
+  const starting = AgentSession.start({ agent, project, mcpServers: [], answer: async () => 'allow', signal: stop.signal, start: { file: process.execPath, args: [quiet], options: {} }, env: process.env });
+  const failed = assert.rejects(starting);
+  await until(() => fs.existsSync(path.join(project, 'here.txt')) && fs.readFileSync(path.join(project, 'here.txt'), 'utf8'));
+  stop.abort();
+  await failed;
+  assert.throws(() => process.kill(Number(fs.readFileSync(path.join(project, 'here.txt'), 'utf8')), 0));
+  await assert.rejects(AgentSession.start({ agent, project, mcpServers: [], signal: stop.signal, start: { file: 'none', args: [], options: {} }, env: {} }), { name: 'AbortError' });
+});
+
 test('an agent that does not listen to Stop is ended, and the next message goes out', async () => {
   let wrong = 'ignores-cancel';
   await open({ connect: (start) => AgentSession.start({

@@ -94,15 +94,19 @@ export async function start(options = {}) {
   keepPartsIn(path.join(data, 'parts'));
   keepSignInIn(path.join(data, 'studio'));
   let planned = null;
+  let last = Promise.resolve();
   const tell = () => {
-    // An answer arrives word by word, so the page hears of it a few times a second.
-    planned ??= setTimeout(async () => {
-      planned = null;
-      thumbnails.follow(bench.graphics);
-      const now = await view().catch(() => null);
-      if (!now || webContents.isDestroyed()) return;
-      webContents.send('view', now);
-      notices.follow(now, window.isFocused());
+    // An answer arrives word by word, so the page hears of it a few times a second. One look after another:
+    // an older one that took longer would come last, and stay on the screen.
+    planned ??= setTimeout(() => {
+      last = last.then(async () => {
+        planned = null;
+        thumbnails.follow(bench.graphics);
+        const now = await view().catch(() => null);
+        if (!now || webContents.isDestroyed()) return;
+        webContents.send('view', now);
+        notices.follow(now, window.isFocused());
+      }).catch(() => {});
     }, 80);
   };
   const thumbnails = new Thumbnails(tell);

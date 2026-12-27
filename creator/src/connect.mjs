@@ -42,14 +42,14 @@ export const toolServer = (agent, project, env = process.env) => {
 /** @param {object} options
  *  @param {boolean} [options.auto] the agent reviews its own steps
  *  @param {boolean} [options.key] the person chose their own paid key for this agent */
-export async function connect({ agent, project, resume, auto, key, answer, ask, onEvent }) {
+export async function connect({ agent, project, resume, signal, auto, key, answer, ask, onEvent }) {
   const { file, problem, help } = await look(agent);
   if (problem) throw new Error([problem, help].filter(Boolean).join('. '));
   const { env } = agentEnv(process.env, key ? agent : null);
   const start = launch(agent, file, project, env);
   try {
     return await AgentSession.start({
-      agent, start, project, resume, auto, answer, ask, onEvent,
+      agent, start, project, resume, signal, auto, answer, ask, onEvent,
       ...(key && { signIns: WITH_KEY }),
       env: { ...env, ...start.env, ...noLibrary() },
       mcpServers: [toolServer(agent, project, env)],

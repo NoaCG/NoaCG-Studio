@@ -94,6 +94,7 @@ export class AgentSession {
    * @param {string} options.project the folder the agent works in
    * @param {object[]} options.mcpServers
    * @param {string|null} options.resume an earlier session id
+   * @param {AbortSignal} [options.signal] ends it while it is still starting
    * @param {(request: object, call: object) => Promise<'allow'|'refuse'>} options.answer the person's answer
    * @param {(form: object) => Promise<object|null>} [options.ask] the person's answers to a question of the agent's own, null for none. Without it the agent is told that there is nobody to ask
    * @param {string[]} options.signIns the kinds of sign-in that may be used
@@ -101,12 +102,18 @@ export class AgentSession {
    */
   static async start(options) {
     const session = new AgentSession(options);
+    // Its program ends then, and the start fails.
+    const end = () => void session.close();
+    options.signal?.addEventListener('abort', end);
     try {
+      options.signal?.throwIfAborted();
       await session.#open(options);
     } catch (error) {
       await session.close();
       error.detail = session.#stderr;
       throw error;
+    } finally {
+      options.signal?.removeEventListener('abort', end);
     }
     return session;
   }
