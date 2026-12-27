@@ -1249,7 +1249,7 @@ changed file is rewritten from the exe. Each Release carries the licence text, `
 commit and configure line), the recipe and the exact source archive. Outside the exe,
 `NOACG_FFMPEG_DIR` names a folder with the same two programs; CI builds the Linux variant from the
 same recipe for the CLI tests. `--measure <file> [--in s] [--out s]` prints the reading Normalize
-uses, for checking a recording in the studio.
+uses, for checking a recording in the studio; it exits 1 when the file is too short, silent or has no sound.
 
 
 ### The MIDI driver inside the exe
