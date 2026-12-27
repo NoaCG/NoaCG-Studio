@@ -1,6 +1,6 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -190,7 +190,9 @@ export async function start(options = {}) {
   const studio = studioActions({
     bench, scratch: path.join(data, 'studio'), onChange: tell, open: (url) => shell.openExternal(url),
     shown: (name) => run(panelOf(name), nowShown()),
-    where: async (name) => (await dialog.showSaveDialog(window, { defaultPath: name })).filePath || null,
+    where: async (name) => (await dialog.showSaveDialog(window, { defaultPath: name, filters: [{ name: path.extname(name).slice(1).toUpperCase(), extensions: [path.extname(name).slice(1)] }] })).filePath || null,
+    sound: async () => (await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'Sound (WAV)', extensions: ['wav'] }] })).filePaths[0] ?? null,
+    copy: (text) => clipboard.writeText(text),
     ...options.studio,
   });
   const actions = {
@@ -302,6 +304,7 @@ export async function start(options = {}) {
     notices.close();
     thumbnails.close();
     watch.close();
+    studio.end();
     // What an agent changed is still kept, but it cannot hold this up for ever.
     const patience = new Promise((resolve) => setTimeout(resolve, 30_000));
     void Promise.race([bench.end().catch(() => {}), patience]).finally(() => window.destroy());
