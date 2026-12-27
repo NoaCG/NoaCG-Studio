@@ -170,6 +170,7 @@ export class Workbench {
     // A list from an earlier build does not say what each model is for, so it is asked for again.
     this.#models = await fs.readFile(this.#modelsFile, 'utf8').then((text) => Object.fromEntries(Object.entries(JSON.parse(text)).filter(([, { choices }]) => choices.every(({ about }) => about !== undefined)))).catch(() => ({}));
     this.#take(this.#usable(this.#open?.project.agent) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
+    this.#takeSignedIn();
     this.onChange();
   }
 
@@ -210,9 +211,18 @@ export class Workbench {
   #knowSignedIn(id, known) {
     if (this.#signedIn[id] === known) return;
     this.#signedIn[id] = known;
-    // Nobody has written to the chosen one yet, and it cannot be used: the one that can is meant.
-    if (this.#signedIn[this.#agent] === false && !this.#pays(this.#agent) && !this.#open?.talk.entries.length) this.#take(this.#agents.find((one) => !one.problem && this.#signedIn[one.id])?.id ?? this.#agent);
+    this.#takeSignedIn();
     this.onChange();
+  }
+
+  /** Nobody is signed in to the chosen agent, so the one that somebody is signed in to is meant. What a person
+   *  chose for a project stays, and so does what a project worked with, or is about to.
+   *  @param {string} [just] the one whose sign-in was opened last, when its program does not say what came of it */
+  #takeSignedIn(just) {
+    const { project, talk, jobs, sending } = this.#open ?? {};
+    if (this.#signedIn[this.#agent] !== false || !['account', undefined].includes(this.#pays(this.#agent)) || project?.agent || talk?.entries.length || jobs || sending) return;
+    const other = just ?? this.#agents.find((one) => !one.problem && this.#signedIn[one.id])?.id;
+    if (other) this.#take(other);
   }
 
   get #choicesFile() { return path.join(this.data, 'choices.json'); }
@@ -501,7 +511,9 @@ export class Workbench {
     try {
       await this.signIn(agent, { way });
       this.#restart();
-      return { known: await this.#askSignedIn(agent, file) };
+      const known = await this.#askSignedIn(agent, file);
+      if (known === null) this.#takeSignedIn(agent.id);
+      return { known };
     } finally {
       if (this.#signing === signing) this.#signing = null;
       // Nothing changed, and the key on this computer still pays.

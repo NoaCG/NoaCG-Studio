@@ -796,7 +796,7 @@ function goTo(where) {
 
 const wayOf = (one) => {
   if (one.help) return make('button', { onclick: () => act('help', one.id) }, 'Install');
-  if (one.part) return make('button', { onclick: ({ target }) => { target.disabled = true; target.textContent = 'Getting it'; void act('getpart', one.id).then(() => { if (!own) return; target.disabled = false; target.textContent = 'Try again'; target.closest('.row').querySelector('small').textContent = own; }); } }, 'Get it');
+  if (one.part) return make('button', { onclick: ({ target }) => { target.disabled = true; target.textContent = 'Getting it'; void act('getpart', one.id).then(() => { if (!own) return; target.disabled = false; target.textContent = 'Try again'; if (document.activeElement === document.body) target.focus(); target.closest('.row').querySelector('small').textContent = own; }); } }, 'Get it');
   return !one.problem && !one.signedIn && one.pays !== 'key' && !one.asking && signInButtons(one.id, '');
 };
 function stateOf(one, needed) {
@@ -816,10 +816,10 @@ function drawAgents(needed) {
   if (held && activeElement.closest('.row')) at = { id: activeElement.closest('.row').dataset.id, text: activeElement.textContent };
   for (const about of document.querySelectorAll('.claude')) about.hidden = view.agents.some(({ id, missing }) => id === 'claude' && missing);
   if (needed !== by('needed').contains(list)) { if (needed) by('tip').before(list); else by('heard').before(list); }
-  const tip = !needed ? '' : !navigator.onLine ? 'There is no internet now. Signing in needs it.' : view.agents.some((one) => one.help) ? 'On the page of the agent, take the version for the terminal. Then come back here.' : '';
+  const tip = !needed ? '' : !view.agents.length ? 'Looking for them on this computer…' : !navigator.onLine ? 'There is no internet now. Signing in needs it.' : view.agents.some((one) => one.help) ? 'On the page of the agent, take the version for the terminal. Then come back here.' : '';
   if (fresh('tip', tip)) { by('tip').textContent = tip; by('tip').hidden = !tip; }
   // It may turn out that one is signed in after all.
-  by('without').textContent = perhaps(view) || view.agents.some((one) => one.asking) ? 'Continue' : 'Continue without an agent';
+  by('without').textContent = perhaps(view) || !view.agents.length || view.agents.some((one) => one.asking) ? 'Continue' : 'Continue without an agent';
   if (!fresh('settings', view.agents, needed, signing)) return;
   list.replaceChildren(
     ...view.agents.map((one) => {
@@ -846,7 +846,7 @@ function draw() {
   by('wait').hidden = Boolean(first);
   by('needed').hidden = !needed;
   by('projects').hidden = Boolean(project) || first !== 'projects';
-  by('tosignin').hidden = ready(view) || perhaps(view) || !view.agents.length || view.agents.some((one) => one.asking);
+  by('tosignin').hidden = ready(view) || !view.agents.length || view.agents.some((one) => one.asking);
   by('work').hidden = !project;
   by('title').textContent = project?.name ?? 'NoaCG Creator';
   by('home').hidden = !project;
@@ -1000,6 +1000,8 @@ const KEYS = { ' ': 'Play', r: 'Play', u: 'Update', n: 'Next', 0: 'Stop' };
 window.addEventListener('keydown', (event) => {
   // An open list or window closes first.
   if (event.key === 'Escape' && !view.project && !event.isComposing && !document.querySelector(':popover-open:not(#news), dialog[open]')) return first === 'agents' ? goTo('projects') : goBack();
+  // A key that is held down presses a button once. The next screen has another one in its place.
+  if (event.key === 'Enter' && event.repeat && event.target.closest?.('button')) return event.preventDefault();
   const name = KEYS[event.key.toLowerCase()];
   const typing = event.target.closest?.('input, textarea, select, button, summary, [popover]');
   if (name && shown && view.project && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {

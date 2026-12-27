@@ -501,6 +501,13 @@ try {
   await window.waitForSelector('#needed button:has-text("Sign in")');
   await until(focused, 'Sign in');
   await see('0c sign in');
+  // Held down, the key does not press what comes next in its place.
+  await window.keyboard.press('Escape');
+  await window.focus('#tosignin');
+  for (let left = 3; left; left -= 1) await window.keyboard.down('Enter');
+  await window.keyboard.up('Enter');
+  await until(focused, 'Sign in');
+  assert.equal(fs.existsSync(path.join(root, 'signing.txt')), false);
   await app.context().setOffline(true);
   await window.waitForSelector('#tip:has-text("There is no internet now")');
   await see('0d no internet');
