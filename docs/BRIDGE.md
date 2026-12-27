@@ -200,12 +200,14 @@ that needs no browser at all (`noacg caspar play`, §4).
    once and gives the link for another browser.
    **The same page then says what NoaCG Bridge found** and asks nothing, because everything the Bridge
    can do works without being chosen: OBS, vMix (Windows) and Companion on this computer, the OGraf
-   server set up in this browser, and CasparCG. Each is asked what it is and nothing more, and one that
-   is not there is not a fault unless this browser used it before. An address on another computer, which
+   server set up in this browser, and CasparCG. Each is asked what it is and nothing more. A program that
+   is not running is not a fault. One that runs and cannot be used, such as an OBS with its server off,
+   is said while nothing else plays, and always to a browser that had it before. An address on another computer, which
    nothing can find, waits behind one line, **Is something on another computer?**, and that line opens
-   by itself when a server used before does not answer. Companion's look is one read of its first
-   page's name on port 8000; CasparCG's is a `VERSION` on `127.0.0.1:5250`, which connects only when it
-   answers.
+   by itself when a server used before does not answer. Companion's look reads its first
+   page's name and first button on port 8000 and presses nothing; CasparCG's is a `VERSION` on
+   `127.0.0.1:5250`. A CasparCG found that way is shown, not connected, so the Bridge does not remember
+   a server nobody chose.
    **For CasparCG it connects to the server** (0.7.0, owner decisions of 2026-09-30,
    docs/work-specs/bridge-casparcg-connect/spec.md). The Bridge remembers the servers the page
    CONNECTED to (`caspar-servers.json` beside its token, host and port, most recent first, at most

@@ -1614,6 +1614,8 @@ export interface VmixConnection {
   media?: boolean;
   result?: PlayoutResult;
   info?: VmixInfo;
+  /** Why vMix could not be reached, when the Bridge named it. */
+  setup?: AgentError['setup'];
 }
 
 const vmixCapabilityProblem: PlayoutResult = { state: 'bridge', detail: 'NoaCG Bridge did not return a valid playout capability response. Try again.' };
@@ -1851,7 +1853,7 @@ export async function testVmix(settings: PlayoutSettings, reconnect = false): Pr
       const { result, body } = readVmixReply(settings, call, route);
       return {
         supported: true, keyed: features.includes('vmix-output-key'), media: features.includes('vmix-media'),
-        result: { ...result, features }, info: result.state === 'ok' ? body?.vmix : undefined,
+        result: { ...result, features }, info: result.state === 'ok' ? body?.vmix : undefined, setup: body?.error?.setup,
       };
     }
   }

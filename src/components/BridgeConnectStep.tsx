@@ -39,8 +39,8 @@ import { COMPANION_ADDRESS } from '../model/controlCue';
  *
  * CasparCG: the last server it connected to is tried at once - NoaCG Bridge remembers it on disk, and
  * since 0.8.0 its channels too, so a browser that forgets its storage, a second browser and another
- * account all open with the same setup. Without one, this computer is tried, and nothing is said when no
- * CasparCG is there. Every look is a question (VERSION, a status, one variable): nothing goes on air from
+ * account all open with the same setup. Without one, this computer is asked, and nothing is said when no
+ * CasparCG is there. One found that way is shown and not remembered: found is not chosen. Every look is a question (VERSION, a status, one variable): nothing goes on air from
  * here. Put on air stays in the production.
  */
 export default function BridgeConnectStep() {
@@ -70,7 +70,9 @@ export default function BridgeConnectStep() {
   /** The newest CasparCG try: an address the person pressed meanwhile is never answered by an older one. */
   const newest = useRef(0);
 
-  /** `quiet`: nobody chose this server, so a CasparCG that is not there is not a fault to show. */
+  /** `quiet`: nobody chose this server. It is asked and not connected, because connecting makes it the
+   *  studio's server for every browser, and one that is not there is not a fault to show. This browser's
+   *  settings already name it, so it works without that. */
   const connect = async (server: RememberedServer, quiet = false) => {
     const mine = ++newest.current;
     if (!quiet) {
@@ -82,11 +84,15 @@ export default function BridgeConnectStep() {
     setFailure(null);
     try {
       if (quiet) {
-        // Asked first and connected only when it answers, because connecting makes it the studio's server:
-        // a look must never do that to an address the person connected meanwhile.
-        const there = await testConnection({ ...loadPlayoutSettings(), host: server.host, amcpPort: server.port });
+        const there = await testConnection({ ...own, host: server.host, amcpPort: server.port });
         if (mine !== newest.current || there.state === 'server') return;
-        setBusy(true);
+        if (there.state === 'ok') {
+          setConnected({ server, version: there.version, setup: null });
+        } else {
+          setFailure(there);
+          setOpen(true);
+        }
+        return;
       }
       const { result, servers: remembered, studio } = await connectServer({ ...loadPlayoutSettings(), host: server.host, amcpPort: server.port });
       if (mine !== newest.current) return;
@@ -96,9 +102,6 @@ export default function BridgeConnectStep() {
         setOpen(true);
         return;
       }
-      // An address typed while the look was out stays in its box.
-      setHost((typed) => (quiet && typed ? typed : server.host));
-      setPort((typed) => (quiet ? typed : server.port));
       // With a Bridge that keeps the setup, say what came with the server, so a second browser sees
       // that its channels are already there.
       const now = loadPlayoutSettings();
@@ -156,9 +159,9 @@ export default function BridgeConnectStep() {
       own.ograf && can?.features.includes('ograf-cues')
         ? connectOgraf(own, own.ograf.baseUrl).then(({ server }) => (server ? setOgraf(server.baseUrl) : setOpen(true)))
         : undefined,
-      // Its first page always has a name, which tells Companion from another program on that port.
+      // Its first page always has a name. A web page answering on that port is not one.
       can?.features.includes('companion')
-        ? lookAtCompanion(own, COMPANION_ADDRESS, [{ page: 1, row: 0, column: 0 }]).then((it) => setCompanion('found' in it && it.found.pages.length > 0))
+        ? lookAtCompanion(own, COMPANION_ADDRESS, [{ page: 1, row: 0, column: 0 }]).then((it) => setCompanion('found' in it && it.found.pages.some(({ name }) => !name.includes('<'))))
         : undefined,
     ]);
   };
@@ -182,10 +185,16 @@ export default function BridgeConnectStep() {
 
   const playout = !!connected || !!obs?.info || !!vmix?.info;
   const found = playout || !!ograf || companion;
-  // A program that does not answer is said to somebody who used it here before. OBS with its server off
-  // is said while nothing else plays, because one tick in OBS is all that is missing.
-  const obsProblem = !obs?.info && (own.obs || (!looking && !playout && obs?.setup === 'server-off')) ? obs?.result : undefined;
-  const vmixProblem = !vmix?.info && own.vmix ? vmix?.result : undefined;
+  const nothingPlays = !looking && !playout;
+  /** A program that is not running is no fault: it is said, quietly, to somebody who had it here before,
+   *  and only while nothing else plays. One that runs and cannot be used is always said to them, and to
+   *  anybody while nothing else plays. */
+  const worthSaying = (had: boolean, supported: boolean | undefined, setup?: string) =>
+    setup === 'not-running' || setup === 'not-found' ? had && nothingPlays : had || (!!supported && nothingPlays);
+  const obsProblem = !obs?.info && worthSaying(!!own.obs, obs?.supported, obs?.setup) ? obs?.result : undefined;
+  const vmixProblem = !vmix?.info && worthSaying(!!own.vmix, vmix?.supported, vmix?.setup) ? vmix?.result : undefined;
+  /** With nothing found, one button looks for everything again. */
+  const again = (one: (press: boolean) => Promise<void>) => void (found ? one(true) : look(true));
   return (
     <>
       <h1 className="bridge-step" data-testid="bridge-pair-done">
@@ -237,24 +246,24 @@ export default function BridgeConnectStep() {
       )}
       {!looking && !found && !busy && !failure && !obsProblem && !vmixProblem && (
         <p className="hint" data-testid="bridge-found-nothing">
-          Found no CasparCG, OBS or other playout program on this computer.{' '}
+          {obs?.supported ? 'Found no CasparCG, OBS or other playout program on this computer.' : 'Found no playout program on this computer.'}{' '}
           <button type="button" className="bridge-copy-btn" onClick={() => void look(true)} data-testid="bridge-look-again">
             Look again
           </button>
         </p>
       )}
       {vmixProblem && (
-        <p className="status-bad" data-testid="bridge-vmix-problem">
+        <p className={own.vmix && vmix?.setup !== 'not-running' ? 'status-bad' : 'hint'} data-testid="bridge-vmix-problem" data-setup={vmix?.setup}>
           {vmixProblem.detail}{' '}
-          <button type="button" onClick={() => void connectToVmix(true)} disabled={vmixBusy} data-testid="bridge-vmix-retry">
+          <button type="button" onClick={() => again(connectToVmix)} disabled={vmixBusy} data-testid="bridge-vmix-retry">
             {vmixBusy ? 'Connecting…' : 'Try again'}
           </button>
         </p>
       )}
       {obsProblem && (
-        <p className={own.obs ? 'status-bad' : 'hint'} data-testid="bridge-obs-problem" data-setup={obs?.setup}>
+        <p className={own.obs && obs?.setup !== 'not-running' && obs?.setup !== 'not-found' ? 'status-bad' : 'hint'} data-testid="bridge-obs-problem" data-setup={obs?.setup}>
           {obsProblem.detail}{' '}
-          <button type="button" className="bridge-copy-btn" onClick={() => void connectToObs(true)} disabled={obsBusy} data-testid="bridge-obs-retry">
+          <button type="button" className="bridge-copy-btn" onClick={() => again(connectToObs)} disabled={obsBusy} data-testid="bridge-obs-retry">
             {obsBusy ? 'Connecting…' : 'Try again'}
           </button>
         </p>

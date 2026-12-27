@@ -36,7 +36,10 @@ export function pairingUrl(port: number, code: string): string {
 }
 
 /** The window's second step: the page says what it found. */
-export const CONNECT_STEP = ['  2. That page shows what it found on this computer. Enter the address of anything on another one there.'];
+export const CONNECT_STEP = [
+  '  2. That page shows what it found on this computer.',
+  '     Enter the address of anything on another computer there.',
+];
 
 /** Why a second Bridge does not start, in an operator's words. */
 const portTaken = (port: number) =>
