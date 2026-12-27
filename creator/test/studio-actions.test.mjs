@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { studioActions } from '../app/studio.mjs';
-import { readRundown } from '../src/studio.mjs';
+import { readRundown, writeRundown } from '../src/show.mjs';
+import { beforehand, CHANGED, Studio } from '../src/studio.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-actions-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -16,6 +17,8 @@ const bench = {
   graphic(name) { if (!this.graphics.some((one) => one.name === name)) throw new Error('This graphic is not there any more'); return { folder: path.join(root, name) }; },
   step: (label, work) => work({ project }),
   say: () => {},
+  view: async () => ({ cannot: [], checks: {} }),
+  marks: async () => ({}),
   rememberFor: async (_id, change) => { Object.assign(project, change); },
 };
 const rest = { bench, scratch: root, onChange: () => {}, open: () => {}, where: async () => null, command: async () => ({ ok: true, output: '' }) };
@@ -30,7 +33,7 @@ test('nothing is added before its plan was seen, and then exactly that', async (
   await actions.plan({ graphics: ['clock', 'strap'], production: ' News ', repeat: 'update' });
   await assert.rejects(actions.addtostudio('a0'), /Look at what/);
   await actions.addtostudio('a1');
-  assert.deepEqual(asked, [{ project: root, graphics: ['clock', 'strap'], production: 'News', repeat: 'update' }, 'a0', 'a1']);
+  assert.deepEqual(asked, [{ project: root, graphics: ['clock', 'strap'], titles: ['Clock', 'Strap'], all: ['Strap', 'Clock'], production: 'News', upright: false, repeat: 'update' }, 'a0', 'a1']);
   assert.equal(actions.production(), 'News', 'offered the next time');
   actions.openstudio();
   assert.equal(opened.length, 1);
@@ -51,7 +54,7 @@ test('what Studio calls the graphics is kept, also after half an update, and the
     ...rest,
     bench: { ...bench, project: own, rememberFor: async (_id, change) => { Object.assign(own, change); }, valuesOf: async () => files },
     shown: async (name) => (hidden ? null : { data: name === 'strap' ? { f0: 'Bo', f1: '3' } : { f1: 3, other: 'x' } }),
-    studio: { plan: async (what) => { asked.push(what); return { id: 'a1', plan: { graphics: [{ name: 'Strap', action }] } }; }, add: async () => results.shift() },
+    studio: { plan: async (what) => { asked.push(what); return { id: 'a1', plan: { production: {}, graphics: [{ name: 'Strap', action }] } }; }, add: async () => results.shift() },
   });
   for (const ok of [false, true]) {
     assert.deepEqual((await actions.plan({ graphics: ['strap', 'clock'], production: 'News' })).typed, ['Strap']);
@@ -79,14 +82,24 @@ test('a set is planned also when only one of its graphics is on the screen', asy
 });
 
 test('the order is kept with the project, from the graphics when nobody arranged them', async () => {
-  const { actions } = studioActions({ ...rest, studio: {} });
-  assert.deepEqual(await actions.cues(false), [{ label: 'Strap', graphic: 'Strap' }, { label: 'Clock', graphic: 'Clock' }], 'told without asking Studio');
-  await actions.cue(1, 0);
+  const cues = [{ graphic: 'Strap', label: 'Strap' }, { graphic: 'Clock', label: 'Clock' }];
+  const studio = { plan: async () => ({ id: 'a1', plan: { production: {}, graphics: [], cues } }) };
+  const { actions } = studioActions({ ...rest, studio });
+  await actions.cue(1, -1);
+  assert.equal(await readRundown(root), null, 'not before a plan shows the rows');
+  await actions.plan({ graphics: ['strap', 'clock'], production: 'Next' });
+  await actions.cue(1, -1);
+  assert.deepEqual((await readRundown(root)).cues.map((one) => one.label), ['Clock', 'Strap']);
+  // The rows on the screen are older than the file now, so nothing moves by them.
+  await actions.cue(1, -1);
   assert.deepEqual((await readRundown(root)).cues.map((one) => one.label), ['Clock', 'Strap']);
   // One that came later stands at the end, and can be moved from there.
-  const more = studioActions({ ...rest, bench: { ...bench, graphics: [...bench.graphics, { name: 'bug', title: 'Bug' }] }, studio: {} }).actions;
-  await more.cue(2, 1);
+  const rows = [{ row: 0, graphic: 'Clock', label: 'Clock' }, { row: 1, graphic: 'Strap', label: 'Strap' }, { row: null, graphic: 'Bug', label: 'Bug' }];
+  const more = studioActions({ ...rest, bench: { ...bench, graphics: [...bench.graphics, { name: 'bug', title: 'Bug' }] }, studio: { plan: async () => ({ id: 'a1', show: { rows } }) } }).actions;
+  await more.plan({ graphics: ['strap', 'clock', 'bug'], production: 'Next' });
+  await more.cue(2, -1);
   assert.deepEqual((await readRundown(root)).cues.map((one) => one.label), ['Clock', 'Bug', 'Strap']);
+  fs.rmSync(path.join(root, 'rundown.json'));
 });
 
 test('the button is there only when the command can plan, and the exports go where the person says', async () => {
@@ -140,12 +153,211 @@ test('wide and upright graphics go to a production each', async () => {
   await assert.rejects(actions.addtostudio('a1'), /Look at what/);
   assert.equal(actions.production(true), null);
   await actions.plan({ graphics: ['tall'], production: 'Phones' });
-  assert.deepEqual(asked, [{ project: own.project.folder, graphics: ['tall'], production: 'Phones', apart: ['Strap', 'Clock'] }]);
+  assert.deepEqual(asked, [{ project: own.project.folder, graphics: ['tall'], titles: ['Strap upright'], all: ['Strap', 'Strap upright', 'Clock'], production: 'Phones', upright: true }]);
   await actions.addtostudio('a1');
   assert.deepEqual([actions.production(), actions.production(true)], ['News', 'Phones']);
   assert.deepEqual([also().inStudio, also().uprightInStudio], [{ production: 'News' }, { production: 'Phones' }]);
-  // The places are counted among the graphics of one shape.
-  assert.deepEqual([(await actions.cues(false)).map((one) => one.label), (await actions.cues(true)).map((one) => one.label)], [['Strap', 'Clock'], ['Strap upright']]);
-  await actions.cue(1, 0, false);
-  assert.deepEqual((await readRundown(own.project.folder)).cues.map((one) => one.label), ['Clock', 'Strap', 'Strap upright']);
+});
+
+/** A project of its own with a show, and a Studio that says what it is told to. */
+function set(rundown, { graphics = [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }, { name: 'goal', title: 'Goal' }], view = {}, more = {}, studio = {} } = {}) {
+  const folder = fs.mkdtempSync(path.join(root, 'show-'));
+  if (rundown) fs.writeFileSync(path.join(folder, 'rundown.json'), JSON.stringify(rundown));
+  const asked = [];
+  const kept = [];
+  const own = {
+    ...bench, graphics, project: { id: 'show', name: 'Evening', folder, ...more },
+    view: async () => ({ cannot: [], checks: {}, ...view }), marks: async () => ({ goal: 'm1' }),
+    keepChecks: async (results, marks) => { kept.push([results, marks]); view.checks = Object.fromEntries(results.map(({ graphic }) => [graphic, 'fault'])); },
+  };
+  own.step = (label, work) => work({ project: own.project });
+  own.rememberFor = async (_id, change) => { Object.assign(own.project, change); };
+  const { actions } = studioActions({ ...rest, bench: own, studio: { plan: async (what) => { asked.push(what); return { id: 'a1' }; }, ...studio } });
+  const all = graphics.map(({ name }) => name);
+  return { actions, asked, kept, own, folder, plan: (extra) => actions.plan({ graphics: all, production: 'News', ...extra }) };
+}
+const row = (graphic, label = graphic) => ({ graphic, label });
+const SHOW = { cues: [row('Strap', 'Anna'), row('Goal'), { label: 'Goal light', osc: { device: 'Desk', address: '/goal' } }, row('Clock'), row('Table')], folders: [{ name: 'Goal moment', cues: ['Goal', 'Goal light'] }], devices: [{ name: 'Desk' }] };
+
+test('what is not made, cannot be shown or has a fault is named first, and nothing goes without a choice', async () => {
+  const { plan, asked } = set(SHOW, { view: { checks: { goal: 'fault' }, cannot: [{ name: 'broken-one', why: 'x' }] } });
+  const { held, id } = await plan();
+  assert.equal(id, null);
+  assert.deepEqual(held.list, [{ title: 'Table', why: 'missing' }, { title: 'broken-one', why: 'broken' }, { title: 'Goal', why: 'fault' }]);
+  assert.deepEqual([held.goes, held.later, held.torn], [true, true, [{ name: 'Goal moment', without: ['Goal'] }]]);
+  assert.equal(held.repair, 'The graphic “broken-one” cannot be shown. Repair it.\nThe check found something in “Goal”. Repair it.');
+  assert.equal(asked.length, 0);
+  assert.ok((await plan({ without: 'something else' })).held, 'only what the person saw');
+  const told = await plan({ without: held.key });
+  assert.deepEqual([told.without, asked[0].graphics, asked[0].all], [['Table', 'broken-one', 'Goal'], ['strap', 'clock'], ['Strap', 'Clock', 'Goal']]);
+  // With nothing broken the rest can be made, and a project without a running order is held back by its faults alone.
+  const { held: rest } = await set(SHOW).plan();
+  assert.match(rest.make, /^Make the rest: “Table”\./);
+  assert.deepEqual((await set(null, { view: { checks: { goal: 'fault' } } }).plan()).held.list.map(({ title }) => title), ['Goal']);
+  assert.equal((await set(null, { graphics: [{ name: 'goal', title: 'Goal' }], view: { checks: { goal: 'fault' } } }).plan()).held.goes, false);
+  assert.equal((await set(null, { view: { checks: { goal: 'owed' } } }).plan()).id, 'a1', 'the save checks it');
+});
+
+test('the list before the press comes from this computer, and only an answer that says the same is as seen', async () => {
+  const cues = [SHOW.cues[0], SHOW.cues[1], SHOW.cues[2], SHOW.cues[3]];
+  const file = { ...SHOW, cues };
+  let answer = {};
+  const one = set(file, { studio: { plan: async (what) => { one.asked.push(what); return { id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: [] }, show: beforehand(await readRundown(one.folder), what), ...answer }; } } });
+  const asked = { graphics: ['strap', 'clock', 'goal'], production: 'News' };
+  const { show, key } = await one.actions.before(asked);
+  assert.deepEqual([show.rows.map(({ label, needs }) => [label, needs]), one.asked.length], [[['Anna', undefined], ['Goal', undefined], ['Goal light', 'approval'], ['Clock', undefined]], 0]);
+  assert.match(show.rows[2].take, /goal/);
+  await assert.rejects(one.actions.addtostudio('a1'), /Look at what will be added first/);
+  assert.equal((await one.plan({ seen: key })).asSeen, true);
+  assert.equal((await one.plan()).asSeen, undefined);
+  assert.equal((await one.plan({ seen: key, production: 'Other' })).asSeen, undefined, 'another name');
+  assert.equal((await one.plan({ seen: key, here: true })).asSeen, true, 'they went along anyway');
+  // A light that sends something else, a production that is there, and one that Studio reads in another way.
+  await writeRundown(one.folder, { ...file, cues: [cues[0], cues[1], { ...cues[2], osc: { device: 'Desk', address: '/other' } }, cues[3]] });
+  assert.equal((await one.plan({ seen: key })).asSeen, undefined);
+  await writeRundown(one.folder, file);
+  for (answer of [{ plan: { production: { isNew: false } } }, { show: { ...show, rows: show.rows.slice(1) } }, { id: null }]) assert.equal((await one.plan({ seen: key })).asSeen, undefined);
+  // What is held back and an answer that is missing are told before the press too.
+  assert.ok((await set(SHOW).actions.before(asked)).held);
+  assert.equal((await set(null, { more: { pending: { called: 'News', what: {} } } }).actions.before(asked)).unconfirmed.production, 'News');
+  // Without a running order the rows are compared with the plan.
+  const plain = set(null, { studio: { plan: async () => ({ id: 'a1', plan: { production: { isNew: true }, graphics: [], cues: ['Strap', 'Clock', 'Goal'].map((name) => ({ graphic: name, label: name })) } }) } });
+  const first = await plain.actions.before({ ...asked, graphics: ['strap', 'clock', 'goal'] });
+  assert.equal((await plain.plan({ seen: first.key })).asSeen, true);
+  assert.equal((await plain.plan({ seen: first.key, graphics: ['clock', 'strap', 'goal'] })).asSeen, undefined);
+});
+
+test('an untouched template counts as missing, in its own shape', async () => {
+  const graphics = [{ name: 'strap', title: 'Strap', width: 1920, height: 1080 }, { name: 'tall', title: 'Tall', width: 1080, height: 1920 }];
+  const one = set({ cues: [row('Strap'), row('Tall')] }, { graphics, view: { show: { tiles: [{ title: 'Strap', name: 'strap', state: 'made' }, { title: 'Tall', name: 'tall', state: 'bare' }] } } });
+  assert.equal((await one.actions.plan({ graphics: ['strap'], production: 'News' })).id, 'a1');
+  assert.deepEqual((await one.actions.plan({ graphics: ['tall'], production: 'Phones' })).held.list, [{ title: 'Tall', why: 'missing' }]);
+});
+
+test('two graphics with one name, or a row that cannot be used, stop it before any command', async () => {
+  const twice = [{ name: 'a', title: 'Goal' }, { name: 'b', title: 'Goal', width: 1080, height: 1920 }];
+  const one = set({ cues: [row('Goal')] }, { graphics: twice });
+  assert.match((await one.actions.plan({ graphics: ['a'], production: 'News' })).error, /Two graphics are called “Goal”/);
+  const versions = set({ cues: [row('Goal')] }, { graphics: [{ name: 'goal', title: 'Goal' }, { name: 'goal-version-1', title: 'Goal', width: 1080, height: 1920 }] });
+  assert.equal((await versions.actions.plan({ graphics: ['goal'], production: 'News' })).id, 'a1', 'versions share theirs on purpose');
+  const wrong = set({ ...SHOW, cues: [...SHOW.cues, { label: 'Off', osc: { device: 'Desk', address: 'off' } }] });
+  const told = await wrong.plan();
+  assert.match(told.repair, /Row 6 of rundown\.json \(“Off”\)/);
+  assert.equal(wrong.asked.length + one.asked.length, 0);
+});
+
+test('a graphic that Studio refuses is held back the next time, with its check kept', async () => {
+  let n = 0;
+  const one = set(null, { studio: { plan: async () => { n += 1; return n === 1 ? { id: null, error: 'found', refused: ['goal'] } : { id: 'a2' }; }, add: async () => ({ ok: false, error: 'found', refused: ['strap'] }) } });
+  const { held, changed } = await one.plan();
+  assert.deepEqual([held.list, changed, one.kept], [[{ title: 'Goal', why: 'fault' }], 'found', [[[{ graphic: 'goal', ok: false }], { goal: 'm1' }]]]);
+  assert.equal((await one.plan({ without: held.key })).id, 'a2');
+  assert.deepEqual(await one.actions.addtostudio('a2'), { ok: false, error: 'found', again: true });
+  assert.deepEqual(one.kept[1][0], [{ graphic: 'strap', ok: false }]);
+});
+
+test('what a production got adds up, and the equipment stays with the one that took it', async () => {
+  const about = (titles, cues, more = {}) => ({ ok: true, production: 'News', url: 'https://studio/x', about: { production: { id: 'p1', name: 'News', url: 'https://studio/x' }, graphics: Object.fromEntries(titles.map((title) => [title.toLowerCase(), { id: title, title }])), sent: { rundown: { cues }, titles }, ...more } });
+  const results = [about(['Strap'], [SHOW.cues[0], SHOW.cues[2]], { equipment: true }), about(['Clock'], [SHOW.cues[3]])];
+  const { devices, folders } = SHOW;
+  results[0].about.sent.rundown.devices = devices;
+  const one = set({ cues: SHOW.cues.slice(0, 4), devices, folders }, { studio: { add: async () => results.shift() } });
+  await one.plan();
+  await one.actions.addtostudio('a1');
+  await one.plan();
+  assert.deepEqual([one.asked[1].equipment.taken, one.asked[1].sent.p1.cues.length], [{ id: 'p1', name: 'News' }, 2]);
+  await one.actions.addtostudio('a1');
+  assert.deepEqual([one.own.project.sent.p1.cues.map(({ label }) => label), one.own.project.equipment.id], [['Anna', 'Goal light', 'Clock'], 'p1']);
+  // Studio knows a graphic by its name.
+  one.own.graphics[0].title = 'Name strap';
+  await writeRundown(one.folder, { cues: [row('Name strap')] });
+  const renamed = set(null, { graphics: one.own.graphics, more: one.own.project, studio: { plan: async () => ({ id: 'a1', plan: { production: { id: 'p1' }, graphics: [], cues: [] } }) } });
+  assert.deepEqual((await renamed.plan()).renamed, [{ name: 'strap', title: 'Name strap', before: 'Strap' }]);
+});
+
+test('while an answer is missing the project adds nothing else, until it is found or a person has looked', async () => {
+  const sending = { called: 'News', at: '2027-01-01T00:00:00Z', url: 'https://studio/x', what: { upright: false } };
+  const settled = [{ ok: false, unconfirmed: true, error: 'no connection' }, { ok: false, asks: true }];
+  const forgot = [];
+  const one = set(null, { studio: {
+    add: async (_id, keep) => { await keep(sending); return { ok: false, unconfirmed: true, error: 'No answer came.' }; },
+    settle: async () => settled.shift(), forget: async (it) => { forgot.push(it); },
+  } });
+  await one.plan();
+  assert.deepEqual((await one.actions.addtostudio('a1')).unconfirmed, { production: 'News', at: sending.at, error: 'No answer came.' });
+  assert.equal((await one.plan()).unconfirmed.production, 'News');
+  assert.equal(one.asked.length, 1);
+  assert.equal((await one.actions.settle()).unconfirmed.error, 'no connection');
+  assert.equal((await one.actions.settle()).unconfirmed.asks, true);
+  assert.deepEqual([one.own.project.pending, one.own.project.production], [sending, undefined]);
+  assert.equal((await one.actions.looked(false)).none, true);
+  assert.deepEqual([one.own.project.pending, forgot], [null, [sending]]);
+  assert.equal((await one.plan()).id, 'a1');
+});
+
+test('an update that waits for its answer is looked at by itself, and a second press sends nothing', async () => {
+  let adds = 0;
+  const waits = Promise.withResolvers();
+  const one = set(null, { more: { pending: { called: 'News', what: { repeat: 'update', upright: false } } }, studio: {
+    settle: async () => ({ ok: false, none: true, about: { production: { id: 'p1', name: 'News', url: 'https://studio/x' }, graphics: {} } }),
+    add: async () => { adds += 1; await waits.promise; return { ok: true, production: 'News', url: 'https://studio/x' }; },
+  } });
+  assert.equal((await one.plan()).id, 'a1');
+  assert.deepEqual([one.own.project.pending, one.own.project.production], [null, 'News']);
+  const [first, second, next] = [one.actions.addtostudio('a1'), one.actions.addtostudio('a1'), one.plan()];
+  waits.resolve();
+  assert.equal((await first).ok, true);
+  assert.equal((await second).ok, true);
+  await next;
+  assert.deepEqual([adds, one.asked.length], [1, 2]);
+});
+
+test('a project that changed after the look gets a new one, with everything that a look asks', async () => {
+  const page = (title) => `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: title, DataFields: [{ field: 'f0', ftype: 'textfield', title: 'Name' }] })};</script>`;
+  for (const [change, says] of [
+    [(one) => { one.own.graphics[0].title = 'Name'; }, ({ held }) => assert.deepEqual(held.list, [{ title: 'Strap', why: 'missing' }])],
+    [(one) => writeRundown(one.folder, { cues: [row('Strap'), row('Clock'), row('Table')] }), ({ held }) => assert.deepEqual(held.list, [{ title: 'Table', why: 'missing' }])],
+    [(one) => writeRundown(one.folder, { cues: [row('Strap', 'An\u202ena'), row('Clock')] }), ({ show }) => assert.ok(!show.rows[0].label.includes('\u202e'), 'a character that turns the text round is shown')],
+  ]) {
+    const saved = [];
+    let one;
+    const studio = new Studio({ scratch: path.join(root, 'scratch'), answer: async (args) => {
+      if (args[0] !== 'save') return { ok: true, loggedIn: true };
+      if (!args.includes('--plan')) saved.push(args);
+      const { cues } = await readRundown(one.folder);
+      return { ok: true, plan: { production: { isNew: true, name: 'News' }, graphics: ['Strap', 'Clock'].map((name) => ({ name, poolName: name, action: 'add' })), cues: cues.map(({ graphic, label }) => ({ graphic, label })) } };
+    } });
+    one = set({ cues: [row('Strap'), row('Clock')] }, { graphics: [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }], studio: { plan: (what) => studio.plan(what), add: (...all) => studio.add(...all) } });
+    for (const { name, title } of one.own.graphics) { fs.mkdirSync(path.join(one.folder, name)); fs.writeFileSync(path.join(one.folder, name, 'index.html'), page(title)); }
+    const { id } = await one.plan();
+    assert.ok(id);
+    fs.appendFileSync(path.join(one.folder, 'strap', 'index.html'), '<!-- -->');
+    await change(one);
+    const told = await one.actions.addtostudio(id);
+    assert.deepEqual([told, saved], [{ ok: false, error: CHANGED, again: true }, []]);
+    says(await one.plan());
+  }
+});
+
+test('an adding that ends after its project was closed is kept with that project, and nothing waits', async () => {
+  const sending = { called: 'News', at: '2027-01-01T00:00:00Z', what: { upright: false } };
+  for (const [result, pending] of [
+    [{ ok: true, production: 'News', url: 'https://studio/x' }, null],
+    [{ ok: false, error: 'no' }, null],
+    [{ ok: false, unconfirmed: true, error: 'No answer came.' }, sending],
+  ]) {
+    const meta = { id: 'show' };
+    const one = set(null, { studio: { add: async (_id, keep) => { one.own.project = null; await keep(sending); return result; } } });
+    one.own.rememberFor = async (id, change) => { assert.equal(id, 'show'); Object.assign(meta, change); };
+    await one.plan();
+    const told = await one.actions.addtostudio('a1');
+    assert.deepEqual([meta.pending, told.unconfirmed?.production], [pending, pending ? 'News' : undefined]);
+  }
+});
+
+test('one that cannot be shown may be the wide one, so upright ones do not take the equipment', async () => {
+  const graphics = [{ name: 'tall', title: 'Tall', width: 1080, height: 1920 }];
+  const one = set({ cues: [row('Tall')] }, { graphics, view: { cannot: [{ name: 'wide', why: 'x' }] } });
+  await one.plan({ without: (await one.plan()).held.key });
+  assert.equal(one.asked[0].equipment.hasWide, true);
 });

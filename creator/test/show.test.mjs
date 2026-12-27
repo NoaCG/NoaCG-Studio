@@ -1,0 +1,348 @@
+// What a running order means, for the strip, the chat and "Add to Studio".
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { SHOW_ROW_KINDS } from '../src/shared/studio.mjs';
+import { addedBy, againstSent, changes, changeWords, count, doubles, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, renamedSince, rowsInStudio, samePlan, seen, sentWith, shown, strip, waiting } from '../src/show.mjs';
+import { SHOWS } from './shows/shows.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const row = (graphic, label = graphic, more = {}) => ({ graphic, label, ...more });
+const light = (label, address = '/go', more = {}) => ({ label, osc: { device: 'Desk', address, ...more } });
+const devices = [{ name: 'Desk', host: '10.0.0.5', port: 53000 }];
+const graphics = (...titles) => titles.map((title) => ({ name: title.toLowerCase().replaceAll(' ', '-'), title }));
+const labels = (rundown) => rundown.cues.map(({ label }) => label);
+const frozen = (value) => { if (typeof value === 'object' && value !== null) Object.values(Object.freeze(value)).forEach(frozen); return value; };
+
+/** One of every kind of row, with as much left out as may be. */
+const every = frozen({
+  cues: [
+    row('Winner'),
+    { label: 'Lights', osc: { device: 'Desk', address: '/go', args: ['main', 5, { f: 0.5 }], out: { address: '/off' } } },
+    { label: 'Dimmer', osc: { device: 'Later', address: '/dim' } },
+    { label: 'Marker', http: { url: 'http://10.0.0.6/mark', body: 'a\nb' } },
+    { label: 'Note', midi: { type: 'note-on', channel: 2, data1: 60 } },
+    { label: 'Program', midi: { type: 'program', channel: 1, data1: 4, port: 'X32' } },
+    { label: 'Next cue', midi: { type: 'show', show: { command: 'go' } } },
+    { label: 'Cue 12.10', midi: { type: 'show', show: { command: 'go', cue: '12.10', list: '1', device: '3', format: 'sound' } } },
+    { label: 'Camera', companion: { page: 1, row: 0, column: 2, name: 'Wide', pageName: 'Cameras' } },
+    { label: 'Timer', companion: { address: '10.0.0.7:8000', page: 2, row: 1, column: 0, anyName: true, pageName: 'Clocks' } },
+    { label: 'Film', clip: { name: 'Sponsor film' }, note: 'After the first round' },
+    { label: 'Applause', clip: { name: 'Applause', kind: 'sound' } },
+  ],
+  devices: [...devices, { name: 'Later' }],
+});
+
+test('the strip follows the running order, with a place for what is not made', () => {
+  const rundown = { cues: [row('Title'), light('Light'), row('Name', 'Host'), row('Table'), row('Name', 'Guest')], devices };
+  const there = [...graphics('Extra', 'Name'), { name: 'title', title: ' Title ' }];
+  const tiles = strip(rundown, there);
+  assert.deepEqual(tiles.map(({ title, state }) => `${title} ${state}`), ['Title made', 'Name made', 'Table planned', 'Extra made']);
+  assert.deepEqual([missing(tiles), count(tiles)], [['Table'], { made: 3, all: 4 }]);
+  // An untouched template is there and still to be made, also without a running order.
+  assert.deepEqual(count(strip(rundown, there, ['name'])), { made: 2, all: 4 });
+  assert.deepEqual(strip(null, there, ['name']).map(({ name, state }) => [name, state]), [['extra', 'made'], ['name', 'bare'], ['title', 'made']]);
+  // The order stays when the last one is made.
+  assert.deepEqual(strip(rundown, [...there, ...graphics('Table')]).map(({ title }) => title), ['Title', 'Name', 'Table', 'Extra']);
+});
+
+test('one title for two graphics is told, and versions of one graphic are not two', () => {
+  assert.deepEqual(doubles([{ title: 'Name' }, { title: 'Name ' }, { title: 'Title' }]), ['Name']);
+  assert.deepEqual(doubles([{ title: 'Name', set: 'one' }, { title: 'Name', set: 'one' }]), []);
+  assert.deepEqual(doubles([{ title: 'Name', set: 'one' }, { title: 'Name', set: 'one' }, { title: 'Name' }]), ['Name']);
+});
+
+test('the finished shows have no fault, and their equipment and clip are read', () => {
+  for (const { graphics: made, rundown, second } of Object.values(SHOWS)) {
+    assert.equal(fault(rundown, made.map(({ name }) => name)), null);
+    assert.equal(fault(second.rundown(rundown), [...made, ...second.graphics ?? []].map(({ name }) => name)), null);
+  }
+  const { graphics: made, rundown } = SHOWS.hockey;
+  const rows = rowsInStudio(rundown, made.map(({ name }) => name));
+  assert.deepEqual(rows[6], { row: 6, label: 'Goal light', note: 'Not tested yet.', folder: 'Goal moment', needs: 'approval', kind: 'osc', to: 'Lighting desk, 192.168.1.50, port 53000', take: '/cue/goal/start' });
+  assert.deepEqual(waiting(rundown, rows), [{ folder: 'Goal moment', graphics: ['Goal'], for: ['Goal light'] }]);
+});
+
+test('a fault names its row in the file, and a name must be one row in the whole file', () => {
+  const wrong = (cues, more = {}) => fault({ cues, devices, ...more }, ['Goal', 'Title'])?.text;
+  assert.match(wrong([row('Title'), row('Goal'), light('Light', 'go')]), /^Row 3 of rundown\.json \(“Light”\) .*starts with \//);
+  assert.match(wrong([{ label: 'Both', graphic: 'Goal', clip: { name: 'x' } }]), /^Row 1 .*holds `graphic` and `clip`/);
+  assert.match(wrong([{ label: 'Unlocked', ...light('x'), control: {} }]), /only NoaCG Studio writes/);
+  assert.match(wrong([null]), /^Row 1 .*is not an object/);
+  assert.match(wrong([{ graphic: 'Goal' }]), /needs a `label`/);
+  assert.match(wrong([row('Goal', 'Goal', { duration: 0 })]), /duration/);
+  assert.match(wrong([row('Goal', 'Goal', { values: { f0: 1 } })]), /texts only/);
+  assert.match(wrong([light('Light')], { devices: [] }), /names the device "Desk"/);
+  // The light and the graphic have one label: without the graphic, the folder would quietly mean the light.
+  assert.match(wrong([row('Goal'), light('Goal')], { folders: [{ name: 'Moment', cues: ['Goal'], mode: 'together' }] }), /2 cues share/);
+  assert.equal(wrong([row('Goal'), light('Goal')]), undefined);
+  // What a part of the file would lose without a word is told from the whole.
+  assert.match(wrong([row('Goal')], { bindngs: {} }), /has "bindngs"/);
+  for (const name of ['Gaol', ' Goal']) assert.match(wrong([row('Goal')], { data: { x: 1 }, bindings: { [name]: { f0: 'x' } } }), /no graphic has exactly that name/);
+  assert.equal(wrong([row('Later')], { data: { x: 1 }, bindings: { Later: { f0: 'x' }, Goal: { f0: 'x' } } }), undefined);
+  // A name that may be the one of a graphic that cannot be read holds up nothing else.
+  const broken = { cues: [row('Goal')], devices, data: { x: 1 }, folders: [{ name: 'Moment', cues: ['Goal', 'Broken'] }], bindings: { Broken: { f0: 'x' }, Goal: { f0: 'x' } } };
+  assert.ok(fault(broken, ['Goal']));
+  assert.deepEqual(nameless(broken, ['Goal']), ['Broken']);
+  const all = ['Goal', ...nameless(broken, ['Goal'])];
+  assert.equal(fault(broken, all), null);
+  assert.deepEqual(partFor(broken, { titles: ['Goal'], all }).torn, [{ name: 'Moment', without: ['Broken'] }]);
+  assert.match(wrong([row('Goal ')]), /^Row 1 .*a space before or after/);
+  assert.match(wrong([row('Goal', 'x'.repeat(121))]), /more than 120/);
+  assert.match(wrong([row('Goal', 'Goal', { note: 'x'.repeat(501) })]), /more than 500/);
+  assert.equal(wrong([row('Goal', 'Goal', { values: null })]), undefined);
+  // Studio makes a row for a graphic without one, and a folder can name it.
+  assert.equal(wrong([row('Goal')], { folders: [{ name: 'Start', cues: ['Title'] }] }), undefined);
+});
+
+test('a sentence of the command names the row of the project\'s file', () => {
+  const rundown = { cues: [row('Left out'), row('Goal'), light('Light')] };
+  assert.equal(inTheFile('Production cue 2 ("Light") `osc` needs an address.', rundown, [1, 2]), 'Row 3 of rundown.json (“Light”) `osc` needs an address.');
+  assert.equal(inTheFile('--rundown cue 1: "values" must all be strings.', rundown, [1, 2]), 'Row 2 of rundown.json (“Goal”): "values" must all be strings.');
+  assert.equal(inTheFile('Not signed in.', rundown, [1, 2]), 'Not signed in.');
+});
+
+test('a graphic that is left out takes what is its own, and nothing else', () => {
+  const rundown = frozen({
+    cues: [row('Title'), row('Goal'), light('Light'), row('Table'), row('Goal', 'Goal again')],
+    folders: [{ name: 'Moment', cues: ['Goal', 'Light'], mode: 'together' }, { name: 'Only goals', cues: ['Goal again'] }, { name: 'Start', cues: ['Title', 'Name'] }],
+    pins: [{ cue: 'Goal' }, { cue: 'Light' }, { folder: 'Only goals' }, { graphic: 'Goal' }, { graphic: 'Table' }, { folder: 'Moment' }],
+    devices: [...devices, { name: 'Spare' }],
+    data: { home: 1 }, bindings: { Goal: { f0: 'home', f1: 'sheet.goals.values.a' }, Table: { f0: 'sheet.table.lines' } },
+    sheets: [{ name: 'goals' }, { name: 'table' }, { name: 'nobody' }],
+  });
+  const all = ['Title', 'Goal', 'Table', 'Name'];
+  const part = partFor(rundown, { titles: ['Title', 'Table'], all, equipment: true });
+  assert.deepEqual([labels(part.rundown), part.rows], [['Title', 'Light', 'Table'], [0, 2, 3]]);
+  assert.deepEqual(part.rundown.folders, [{ name: 'Moment', cues: ['Light'], mode: 'together' }, { name: 'Start', cues: ['Title'] }]);
+  assert.deepEqual(part.torn, [{ name: 'Moment', without: ['Goal'] }, { name: 'Start', without: ['Name'] }]);
+  assert.deepEqual(part.rundown.pins, [{ cue: 'Light' }, { graphic: 'Table' }, { folder: 'Moment' }]);
+  assert.deepEqual([part.rundown.bindings, part.rundown.sheets, part.rundown.data, part.idle], [{ Table: { f0: 'sheet.table.lines' } }, [{ name: 'table' }], { home: 1 }, ['nobody']]);
+  assert.deepEqual(part.rundown.devices, rundown.devices);
+  // What is left makes a production without a complaint.
+  assert.equal(fault({ ...part.rundown, sheets: undefined }, ['Title', 'Table']), null);
+
+  // The other shape: no light, no device, and the folder that held nothing else is gone.
+  const other = partFor(rundown, { titles: ['Name'], all });
+  assert.deepEqual([labels(other.rundown), other.rundown.devices, other.rundown.folders], [['Name'], undefined, [{ name: 'Start', cues: ['Name'] }]]);
+  assert.equal(rowsInStudio(other.rundown, ['Name'], other.rows)[0].row, null);
+  // One that is there takes graphics and their cues only.
+  assert.deepEqual(partFor(rundown, { titles: ['Goal'], all, equipment: true, existing: true }).rundown, { cues: [rundown.cues[1], rundown.cues[4]] });
+});
+
+test('equipment goes to one production, whichever graphics come or go', () => {
+  const goes = (now) => { const { goes: yes, where, offer } = equipmentGoes({ taken: null, ...now }); return [yes, where, offer]; };
+  assert.deepEqual(goes({ upright: false, hasWide: true }), [true, null, false]);
+  assert.deepEqual(goes({ upright: true, hasWide: true }), [false, null, true]);
+  assert.deepEqual(goes({ upright: true, hasWide: false }), [true, null, false]);
+  // The upright one took them. A wide graphic was made later, and then deleted.
+  const taken = { id: 'p1', name: 'Phone show' };
+  assert.deepEqual(goes({ upright: false, hasWide: true, taken }), [false, 'Phone show', true]);
+  assert.deepEqual(goes({ upright: true, hasWide: false, taken }), [false, 'Phone show', true]);
+  assert.deepEqual(goes({ upright: false, hasWide: true, taken, here: true }), [true, 'Phone show', false]);
+  assert.deepEqual(goes({ upright: false, hasWide: true, existing: true, here: true }), [false, null, false]);
+});
+
+test('every kind of message is said whole, with what the file left out', () => {
+  const rows = rowsInStudio(every, ['Winner', 'Unnamed']);
+  const said = Object.fromEntries(rows.filter(({ take }) => take).map(({ label, to, take, out }) => [label, [to, take, ...(out ? [out] : [])]]));
+  assert.deepEqual(said, {
+    Lights: ['Desk, 10.0.0.5, port 53000', '/go “main” 5 0.5 (decimal)', '/off'],
+    Dimmer: ['Later, address to fill in, port 8000', '/dim'],
+    Marker: ['http://10.0.0.6/mark', 'POST, with the text: a\nb'],
+    Note: ['MIDI output to choose in Studio', 'Note on, channel 2, note 60, velocity 127'],
+    Program: ['X32', 'Program change, channel 1, program 4'],
+    'Next cue': ['MIDI output to choose in Studio', 'Show Control: go, the desk\'s next cue, lighting, every device'],
+    'Cue 12.10': ['MIDI output to choose in Studio', 'Show Control: go, cue 12.10 of list 1, sound, device 3'],
+    Camera: ['Companion, 127.0.0.1:8000', 'Press the button in row 0, column 2 of page 1, “Cameras”: “Wide”'],
+    Timer: ['Companion, 10.0.0.7:8000', 'Press the button in row 1, column 0 of page 2, “Clocks”: whatever its text is then'],
+  });
+  assert.deepEqual(rows.filter(({ needs }) => needs === 'file').map(({ label, kind, file, note }) => [label, kind, file, note]), [['Film', 'clip', 'Sponsor film', 'After the first round'], ['Applause', 'sound', 'Applause', undefined]]);
+  assert.deepEqual(rows.at(-1), { row: null, label: 'Unnamed', graphic: 'Unnamed' });
+  // A new kind of row in Studio needs words here.
+  assert.deepEqual(SHOW_ROW_KINDS.filter((kind) => !every.cues.some((cue) => cue[kind])), []);
+});
+
+test('two cues with one label keep their own messages when a folder gathers the rows', () => {
+  const rundown = { cues: [light('Light', '/one'), row('Title'), light('Light', '/two'), row('Goal'), light('Third', '/three')], devices, folders: [{ name: 'Moment', cues: ['Title', 'Goal'] }] };
+  const rows = rowsInStudio(rundown, ['Title', 'Goal'], [3, 4, 6, 7, 9]);
+  assert.deepEqual(rows.map((one) => [one.row, one.label, one.take]), [[3, 'Light', '/one'], [4, 'Title', undefined], [7, 'Goal', undefined], [6, 'Light', '/two'], [9, 'Third', '/three']]);
+});
+
+test('a character that cannot be seen is its code, and an emoji stays one', () => {
+  assert.equal(seen('a\u202Eb\nc\u00A0d\u200Be\u2028'), 'a⟨U+202E⟩b⟨U+000A⟩c⟨U+00A0⟩d⟨U+200B⟩e⟨U+2028⟩');
+  assert.equal(seen('Åkerlind-Öhrnberg <b> ❤️ 👩‍🚀'), 'Åkerlind-Öhrnberg <b> ❤️ 👩‍🚀');
+  assert.equal(seen('a\u200Db\uFE0F'), 'a⟨U+200D⟩b⟨U+FE0F⟩');
+  assert.equal(seen('x'.repeat(2000)).length, 2000);
+  assert.equal(seen('👩🏽‍🚀a\u2800'), '👩🏽‍🚀a⟨U+2800⟩');
+  // A text cannot look like two.
+  const said = (args) => rowsInStudio({ cues: [light('Light', '/go', { args })], devices }, [])[0].take;
+  assert.notEqual(said(['a” 5 “b']), said(['a', 5, 'b']));
+  assert.match(rowsInStudio({ cues: [{ label: 'Stop', midi: { type: 'show', show: { command: 'stop', device: '0127' } } }] }, [])[0].take, /every device$/);
+  assert.deepEqual(shown({ row: 2, label: 'a\tb', take: '/go' }), { row: 2, label: 'a⟨U+0009⟩b', take: '/go' });
+});
+
+test('a row goes up and down as the person sees the rows', () => {
+  const rundown = { cues: [row('A'), row('Hidden'), row('B'), light('Light'), row('C'), row('D')], devices, folders: [{ name: 'Moment', cues: ['B', 'C'] }] };
+  const all = ['A', 'B', 'C', 'D', 'Hidden', 'E'];
+  const view = (now) => { const { rundown: part, rows } = partFor(now, { titles: ['A', 'B', 'C', 'D', 'E'], all, equipment: true }); return rowsInStudio(part, ['A', 'B', 'C', 'D', 'E'], rows); };
+  const seenLabels = (now) => view(now).map(({ label }) => label).join(' ');
+  const press = (now, label, by) => { const rows = view(now); return moved(now, rows, rows.findIndex((one) => one.label === label), by); };
+  assert.equal(seenLabels(rundown), 'A B C Light D E');
+  assert.equal(seenLabels(press(rundown, 'C', -1)), 'A C B Light D E');
+  // At its edge the folder goes as a whole, and another row passes it as a whole.
+  assert.equal(seenLabels(press(rundown, 'C', 1)), 'A Light B C D E');
+  assert.equal(seenLabels(press(rundown, 'A', 1)), 'B C A Light D E');
+  assert.equal(seenLabels(press(rundown, 'Light', -1)), 'A Light B C D E');
+  assert.equal(seenLabels(press(rundown, 'E', -1)), 'A B C Light E D');
+  // The one that is not shown keeps its place in the file, and the ends stay the ends.
+  assert.equal(press(rundown, 'A', 1).cues[1].label, 'Hidden');
+  for (const [label, by] of [['A', -1], ['E', 1]]) assert.equal(seenLabels(press(rundown, label, by)), 'A B C Light D E');
+  assert.equal(new Set(labels(press(rundown, 'A', 1))).size, 7);
+  assert.equal(press(rundown, 'A', -1), rundown);
+});
+
+test('what a message changed is said from the files', () => {
+  const say = (before, now) => changeWords(changes(before, now));
+  for (const [name, { rundown, second }] of Object.entries(SHOWS)) {
+    const next = second.rundown(rundown);
+    const told = changes(rundown, next);
+    const { added = [], removed = [], moved: gone = [], message = [] } = second.changed;
+    assert.deepEqual([told.added, told.removed, told.order, told.messages.map(({ label }) => label)], [added, removed, gone.length > 0, message], name);
+    assert.equal(changes(rundown, structuredClone(rundown)), null);
+  }
+  const base = { cues: [row('A'), light('Light'), { label: 'Film', clip: { name: 'Old' } }], devices };
+  assert.deepEqual(say(base, { ...base, devices: [{ ...devices[0], host: '10.0.0.9' }] }), ['“Light” sends something else now.']);
+  assert.deepEqual(say(base, { ...base, cues: [...base.cues.slice(0, 2), { label: 'Film', clip: { name: 'New' } }] }), ['“Film” waits for another file now.']);
+  assert.deepEqual(say(null, base), ['Added to the running order: “A”, “Light”, and “Film”.']);
+  assert.deepEqual(say(base, null), ['Removed from the running order: “A”, “Light”, and “Film”.']);
+  // Written another way it is the same message, and a note is no message.
+  for (const same of [{ ...base, cues: [row('A'), light('Light', ' /go ', { args: [] }), base.cues[2]] }, { ...base, cues: [row('A', 'A', { values: {} }), ...base.cues.slice(1)] }]) assert.equal(changes(base, same), null);
+  assert.deepEqual(say({ ...base, devices: [{ name: 'Desk', host: '10.0.0.5' }] }, { ...base, devices: [{ name: 'Desk', host: '10.0.0.5', port: 8000 }] }), []);
+  // One that no cue uses is told, also beside a changed message. A cue without a device is not told for a broken list.
+  assert.deepEqual(say({ ...base, devices: [...devices, { name: 'Spare' }] }, { ...base, cues: [row('A'), light('Light', '/other'), base.cues[2]] }), ['“Light” sends something else now.', 'Changed in the running order: the devices.']);
+  const web = { cues: [{ label: 'H', http: { url: 'http://10.0.0.6/a' } }], devices };
+  assert.deepEqual(say(web, { ...web, devices: [{ name: 'Desk', host: 'a:b' }] }), ['Changed in the running order: the devices.']);
+  assert.deepEqual(say(base, { ...base, cues: [row('A'), { ...light('Light'), note: 'After the whistle' }, base.cues[2]] }), ['Changed in the running order: the notes.']);
+  // A light that now goes with a graphic is told beside a new row.
+  assert.deepEqual(say(base, { ...base, cues: [row('A', 'A', { values: { f0: 'x' } }), ...base.cues.slice(1), row('B')], folders: [{ name: 'M', cues: ['A', 'Light'], mode: 'together' }] }),
+    ['Added to the running order: “B”.', 'Changed in the running order: the texts of cues and the folders.']);
+  // An agent may have written anything.
+  for (const odd of [{ devices: { Desk: {} } }, { devices: [null] }, { devices: 'x' }, { cues: [null, 3, 'x', { graphic: 4 }, { label: 'L', osc: 'x' }] }, { folders: 3, pins: 'x', bindings: null }]) {
+    assert.ok(Array.isArray(say(base, { ...base, ...odd })));
+    assert.ok(Array.isArray(say({ ...base, ...odd }, base)));
+  }
+  assert.deepEqual(say(base, { ...base, pins: [{ cue: 'A' }] }), ['Changed in the running order: the pinned cues.']);
+});
+
+test('what a production got is remembered, and adds up', () => {
+  const rundown = { cues: [row('A'), light('Light'), row('B')], devices, folders: [{ name: 'Moment', cues: ['A', 'Light'] }], data: { x: 1 }, bindings: { A: { f0: 'x' } } };
+  const all = ['A', 'B', 'C'];
+  const first = sentWith(undefined, rundown, ['A', 'B']);
+  // Later one graphic is made and added alone. The light stays known.
+  const later = { ...rundown, cues: [...rundown.cues, row('C')] };
+  const sent = sentWith(first, { cues: [row('C')] }, ['C']);
+  assert.deepEqual(labels(sent), ['A', 'Light', 'B', 'C']);
+  const states = (now, was, more) => Object.fromEntries(againstSent(now, was, { titles: all, all, ...more }).map((one) => [one.label ?? one.what, one.state]));
+  assert.deepEqual(states(later, sent), { A: 'before', Light: 'before', B: 'before', C: 'before', Moment: 'before', data: 'before' });
+  assert.deepEqual(states(later, first, { adding: ['C'] }), { A: 'before', Light: 'before', B: 'before', Moment: 'before', data: 'before' });
+  const changed = { ...later, cues: [row('C'), row('A'), light('Goal light'), row('B'), light('Second', '/two')], data: { x: 2 }, folders: [{ name: 'Moment', cues: ['A', 'Goal light'] }] };
+  assert.deepEqual(states(changed, sent), { C: 'before', A: 'before', 'Goal light': 'changed', B: 'before', Second: 'new', Moment: 'changed', data: 'changed', order: 'changed' });
+  assert.deepEqual(againstSent(changed, sent, { titles: all, all })[4], { what: 'cue', row: 4, kind: 'osc', label: 'Second', state: 'new' });
+  // A row that somebody took away is still there, and its light can still be sent. One that is only left out is not gone.
+  assert.deepEqual(againstSent({ ...rundown, cues: [row('A'), row('B')], folders: [] }, first, { titles: ['A'], all }).filter(({ state }) => state === 'gone'), [{ what: 'cue', kind: 'osc', label: 'Light', state: 'gone' }, { what: 'folder', label: 'Moment', state: 'gone' }]);
+  // Folders, pins and shared values stay in Studio too.
+  const pinned = sentWith(undefined, { ...rundown, pins: [{ cue: 'A' }] }, ['A', 'B']);
+  assert.deepEqual(states({ cues: rundown.cues, devices }, pinned), { A: 'before', Light: 'before', B: 'before', Moment: 'gone', pins: 'gone', data: 'gone' });
+  assert.deepEqual(states(rundown, undefined, { equipment: true }), { A: 'new', Light: 'new', B: 'new', Moment: 'new', data: 'new' });
+  assert.deepEqual(renamedSince({ table: { title: 'Table' }, name: { title: 'Name' }, old: {} }, [{ name: 'table', title: 'League table' }, { name: 'name', title: 'Name' }, { name: 'old', title: 'Old' }]), [{ name: 'table', title: 'League table', before: 'Table' }]);
+
+  // Studio made a row for a graphic without one. A row for it in the file later is no new cue.
+  assert.deepEqual(labels(sentWith(undefined, { cues: [row('A')] }, ['A', 'C'])), ['A', 'C']);
+  // Added again with another text: the newer one counts.
+  const again = { cues: [row('A', 'A', { values: { f0: 'new' } })] };
+  assert.deepEqual(states(again, sentWith({ cues: [row('A', 'A', { values: { f0: 'old' } })] }, again, ['A'])), { A: 'before' });
+  // An updated graphic brings no cues.
+  assert.deepEqual(addedBy({ graphics: [{ name: 'A', action: 'update' }, { name: 'C', action: 'add' }] }), ['C']);
+});
+
+test('right after an adding nothing has changed, in either shape', () => {
+  const rundown = {
+    cues: [row('Wide'), light('Light'), row('Upright'), row('Left out')], devices,
+    folders: [{ name: 'One', cues: ['Wide', 'Light', 'Left out'] }, { name: 'Two', cues: ['Upright'] }], pins: [{ cue: 'Wide' }, { cue: 'Upright' }],
+    data: { x: 1 }, bindings: { Wide: { f0: 'sheet.w.values.a' }, Upright: { f0: 'sheet.u.values.a' }, 'Left out': { f0: 'x' } }, sheets: [{ name: 'w' }, { name: 'u' }],
+  };
+  const all = ['Wide', 'Upright', 'Left out'];
+  const added = (titles, equipment) => sentWith(undefined, partFor(rundown, { titles, all, equipment }).rundown, titles);
+  for (const [titles, equipment] of [[['Wide'], true], [['Upright'], false]]) {
+    const told = againstSent(rundown, added(titles, equipment), { titles, all });
+    assert.deepEqual([...new Set(told.map(({ state }) => state))], ['before']);
+    // Equipment that another production has is no new cue here.
+    assert.equal(told.some(({ kind }) => kind), equipment);
+  }
+  // The one that was left out comes later. Its place in the folder, its order and its values do not come along.
+  const sent = sentWith(added(['Wide'], true), partFor(rundown, { titles: ['Left out'], all, existing: true }).rundown, ['Left out']);
+  assert.deepEqual(againstSent(rundown, sent, { titles: ['Wide', 'Left out'], all }).filter(({ state }) => state !== 'before').map(({ what }) => what), ['folder', 'data']);
+  // Taken from this production while the other one keeps its own. A graphic that is only left out takes nothing with it.
+  const { data: _, ...rest } = rundown;
+  const bound = { ...rest, folders: [rundown.folders[1]], pins: [{ cue: 'Upright' }], bindings: { Upright: rundown.bindings.Upright } };
+  const wide = sentWith(undefined, partFor(rest, { titles: ['Wide'], all, equipment: true }).rundown, ['Wide']);
+  const told = (now, titles) => againstSent(now, wide, { titles, all }).filter(({ state }) => state !== 'before').map(({ what, state }) => `${what} ${state}`);
+  assert.deepEqual(told(bound, ['Wide']), ['folder gone', 'pins gone', 'data gone']);
+  assert.deepEqual(told({ ...rest, folders: [{ name: 'One', cues: ['Upright'] }] }, ['Wide']), ['folder changed']);
+  assert.deepEqual(told(rest, []), []);
+});
+
+// Studio's own reading of a delivery and its own plan, from the source: what the person reads must be what
+// the server stores, and the comparison with the plan must hold for a set that nothing is wrong with.
+test('the rows are the ones that the server stores and the command plans', async (t) => {
+  let build;
+  try { ({ build } = createRequire(path.join(root, 'cli', 'package.json'))('esbuild')); } catch {
+    if (process.env.CI) throw new Error('cli/ is not installed, so the server\'s own reading cannot be compared.');
+    return t.skip('needs `npm ci` in cli/');
+  }
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-show-'));
+  try {
+    const outfile = path.join(folder, 'server.mjs');
+    await build({ stdin: { contents: 'export { productionRequestShape } from "./api/_lib/me/packageShape";\nexport { planDelivery } from "./src/model/deliveryPlan";\nexport { deliveredProduction } from "./src/model/productionDelivery";', resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'error' });
+    const { productionRequestShape, planDelivery, deliveredProduction } = await import(pathToFileURL(outfile));
+    const cases = [[every, ['Winner', 'Unnamed']], ...Object.values(SHOWS).map(({ graphics: made, rundown }) => [rundown, made.map(({ name }) => name)])];
+    for (const [rundown, titles] of cases) {
+      const read = productionRequestShape({ name: 'Show', ...rundown }, titles.map((name) => ({ name, fields: ['f0'], ownReader: false })));
+      assert.equal(read.reason, undefined);
+      for (const one of titles) {
+        const part = partFor(rundown, { titles: [one], all: titles, equipment: true });
+        assert.equal(productionRequestShape({ name: 'Show', ...part.rundown }, [{ name: one, fields: ['f0'], ownReader: false }]).reason, undefined, one);
+      }
+      const rows = rowsInStudio(rundown, titles);
+      const { cues } = planDelivery({ show: null, request: read.request, graphics: titles.map((name) => ({ name, type: 'blank' })), records: [] });
+      assert.ok(samePlan(rows, cues));
+      assert.ok(!samePlan(rows, cues.toReversed()));
+      // The same for a production that is there and has some of them.
+      const [has, ...comes] = titles;
+      const part = partFor(rundown, { titles: comes, all: titles, existing: true });
+      const asked = productionRequestShape({ name: 'Show', cues: rundown.cues.filter(({ graphic }) => graphic) }, titles.map((name) => ({ name, fields: ['f0'], ownReader: false }))).request;
+      const plan = planDelivery({ show: { name: 'Show', graphics: [{ name: has, graphicId: 'g', layer: 1 }], cues: [] }, request: asked, graphics: titles.map((name) => ({ name, type: 'blank' })), records: [{ id: 'g', name: has, type: 'blank', origin: { tool: 'x' }, edited: false }], repeat: 'update' });
+      assert.deepEqual(addedBy(plan), comes);
+      assert.ok(samePlan(rowsInStudio(part.rundown, comes, part.rows), plan.cues));
+      let n = 0;
+      const stored = deliveredProduction({ id: 'x', at: '', mintId: () => String(n += 1), request: read.request, graphics: titles.map((name) => ({ id: name, name, template: { name, type: 'blank', fields: [] } })) });
+      // The stored message, from what the person reads: nothing in it may be missing there.
+      for (const [i, { control, label }] of stored.cues.entries()) {
+        if (!control) continue;
+        assert.equal(rows[i].label, label);
+        if (control.kind === 'wanted') { assert.deepEqual([rows[i].kind, rows[i].file], [control.file, control.name]); continue; }
+        assert.equal(control.kind, 'held');
+        const { v, kind, destinationId, port, type, out, show, args, ...plain } = control.message;
+        const words = [rows[i].to, rows[i].take, rows[i].out].join('\n');
+        const parts = type === 'show' ? [show.command, show.format, show.cue || 'next cue', show.list, show.device === '127' ? 'every device' : show.device]
+          : [...Object.entries(plain).filter(([key, value]) => !(key === 'anyName' || (key === 'data2' && type === 'program'))).map(([, value]) => value), ...(args ?? []).map(({ value }) => value), port, out?.address];
+        for (const part of parts) if (part !== undefined) assert.ok(words.includes(String(part)), `${label}: ${part}`);
+      }
+    }
+  } finally { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); }
+});

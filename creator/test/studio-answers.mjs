@@ -4,20 +4,12 @@
 // Any other name is a new production.
 import fs from 'node:fs';
 import path from 'node:path';
+import { readPreviewPackage } from '@noacg/cli/dist/preview/server.js';
+import { rowsInStudio } from '../src/show.mjs';
 import { Studio } from '../src/studio.mjs';
 
 export const THERE = 'Late show';
 export const LIVE = 'Live show';
-
-/** As Studio names them: by the title of the graphic. */
-const titled = { 'lower-third': 'Strap', reporter: 'Reporter', upright: 'Reporter upright', table: 'Table' };
-
-const rundownIn = (args) => { const at = args.indexOf('--rundown'); return at < 0 ? [] : JSON.parse(fs.readFileSync(args[at + 1], 'utf8')).cues ?? []; };
-/** The rundown's cues of these graphics in its order, then one for each graphic that it does not name. */
-function cuesOf(args, graphics) {
-  const rows = rundownIn(args).filter(({ graphic }) => graphics.includes(graphic));
-  return [...rows.map(({ graphic, label }) => ({ graphic, label })), ...graphics.filter((name) => !rows.some(({ graphic }) => graphic === name)).map((name) => ({ graphic: name, label: name }))];
-}
 
 /** @param {string} root what was added is written to studio.json there */
 export function studioAnswers(root) {
@@ -39,12 +31,16 @@ export function studioAnswers(root) {
           fs.rmSync(half);
           return { ok: false, reason: 'unverified', production: { id: 'p1', name: THERE, url: 'https://noacg.studio' }, graphics: [{ id: 'g2', input: args[1], name: path.basename(args[1]) }], error: '"lower-third": NoaCG Studio did not answer. Done before it: "reporter". Run the same command again to finish the rest.' };
         }
-        fs.writeFileSync(path.join(root, 'studio.json'), JSON.stringify({ production: production.name, repeat, graphics: args.slice(0, at), cues: rundownIn(args) }));
+        fs.writeFileSync(path.join(root, 'studio.json'), JSON.stringify({ production: production.name, repeat, graphics: args.slice(0, at), cues: args.includes('--rundown') ? JSON.parse(fs.readFileSync(args[args.indexOf('--rundown') + 1], 'utf8')).cues : [] }));
         return { ok: true, production: { name: production.name, url: 'https://noacg.studio' }, updated: repeat === 'update' ? [{ name: 'lower-third', dropped: ['f9'], alsoIn: ['Morning show'] }] : [] };
       }
       fs.writeFileSync(path.join(root, 'planned.txt'), production.name);
-      const graphics = args.slice(0, at).map((folder) => path.basename(folder)).map((name, i) => ({
-        name: titled[name] ?? name, poolName: name, layer: 20 + i,
+      // With a running order the names are the real ones, because its rows go by them.
+      const file = args.indexOf('--rundown');
+      const rundown = file < 0 ? null : JSON.parse(fs.readFileSync(args[file + 1], 'utf8'));
+      const titles = await Promise.all(args.slice(0, at).map(async (folder) => (await readPreviewPackage(folder)).name));
+      const graphics = args.slice(0, at).map((folder, i) => (rundown ? titles[i] : path.basename(folder))).map((name, i) => ({
+        name, poolName: name, layer: 20 + i,
         action: production.isNew || i ? 'add' : repeat ?? 'ask',
         ...(!production.isNew && !i && repeat === 'update' && { alsoIn: ['Morning show'] }),
       }));
@@ -52,7 +48,7 @@ export function studioAnswers(root) {
         ...(!production.isNew && !repeat ? { ok: false, reason: 'already-there', error: 'It is there already.' } : { ok: true }),
         plan: {
           production, graphics,
-          cues: cuesOf(args, graphics.filter((one) => one.action === 'add').map(({ name }) => name)),
+          cues: production.isNew ? rowsInStudio(rundown ?? { cues: [] }, titles).map(({ graphic, label, duration, needs }) => ({ graphic, label, duration, needs })) : graphics.filter((one) => one.action === 'add').map(({ name }) => ({ graphic: name, label: name })),
           ...(!production.isNew && { position: { place: 'last', beside: 'Goodbye' } }),
           storage: { used: 0, limit: 50 * 1024 * 1024, adds: 0 },
         },

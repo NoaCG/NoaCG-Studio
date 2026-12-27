@@ -1,0 +1,602 @@
+// What the running order of a show means (docs/work-specs/creator-whole-show/spec.md). The file is
+// rundown.json in the project, in the format of `noacg save --rundown`. The strip, the chat and "Add to
+// Studio" all ask here and hold no rule about rows of their own, so they cannot say different things.
+//
+// Without the clock and without the window. Only `readRundown`, `writeRundown` and `follow` touch the file.
+// A row is known by its place in the project's file, counted from 0, also where fewer rows are shown or
+// folders gather them.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { writeWhole } from './history.mjs';
+import { deliveredDuration, deliveredProduction, DURATION_RULE, handoverRows, midiDataNames, readDeliveredData, readDeliveredSheets, readDevices, readHandover, readShowRow, resolveHandover, SHOW_ROW_KINDS, STUDIO_KEYS } from './shared/studio.mjs';
+
+/** In the project's folder, so that the agent can read and change it, and undo covers it. The format is
+ *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings?, sheets?, devices? }. */
+export const RUNDOWN = 'rundown.json';
+
+/** What Creator remembers with a project, outside undo, by the names in the workbench's `rememberFor`. */
+export const REMEMBERED = {
+  /** Folders of starting templates that no agent looked at and no person changed. */
+  bare: 'bare',
+  /** The adding whose answer is not known yet. */
+  pending: 'pending',
+  /** The production that took the equipment cues: { id, name }. */
+  equipment: 'equipment',
+  /** What each production got, by its id: see `sentWith`. */
+  sent: 'sent',
+};
+
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const titleOf = (row) => text(row?.graphic);
+/** The kind of a row that is no graphic's, or undefined. */
+export const kindOf = (row) => (isRecord(row) ? SHOW_ROW_KINDS.find((kind) => row[kind] !== undefined) : undefined);
+const labelOf = (row) => text(row?.label) || titleOf(row);
+const unique = (list) => [...new Set(list)];
+const list = (names) => new Intl.ListFormat('en').format(names.map((name) => `“${name}”`));
+/** Without the keys that hold nothing. */
+const filled = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined && !(Array.isArray(value) && !value.length) && !(isRecord(value) && !Object.keys(value).length)));
+
+// ── The file ───────────────────────────────────────────────────────────────────────────────────
+
+/** @returns {Promise<object | null>} what the person or the agent arranged; null when nobody has */
+export async function readRundown(project) {
+  const text = await fs.readFile(path.join(project, RUNDOWN), 'utf8').catch((error) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+  if (text === null) return null;
+  try {
+    const read = JSON.parse(text);
+    const rundown = Array.isArray(read) ? { cues: read } : read;
+    if (Array.isArray(rundown?.cues)) return rundown;
+  } catch { /* said below */ }
+  throw new Error(`${RUNDOWN} in the project's folder cannot be read. Ask the agent to repair it, or delete it to start from the graphics.`);
+}
+
+/** Call it inside `history.turn()`, so that it can be undone. */
+export const writeRundown = (project, rundown) => writeWhole(path.join(project, RUNDOWN), `${JSON.stringify(rundown, null, 2)}\n`);
+
+/** The rundown after a graphic got another name. A cue that had the graphic's name gets the new one too,
+ *  unless another cue has it. */
+export function renamed(rundown, from, to) {
+  const same = (label) => label === from && !rundown.cues.some((cue) => cue.label === to || (cue.label === from && cue.graphic !== from));
+  const said = (label) => (same(label) ? to : label);
+  return {
+    ...rundown,
+    cues: rundown.cues.map((cue) => (cue.graphic === from ? { ...cue, graphic: to, ...(cue.label && { label: said(cue.label) }) } : cue)),
+    ...(rundown.folders && { folders: rundown.folders.map((one) => ({ ...one, ...(one.cues && { cues: one.cues.map(said) }) })) }),
+    ...(rundown.pins && { pins: rundown.pins.map((pin) => ({ ...pin, ...(pin.cue && { cue: said(pin.cue) }) })) }),
+    ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).map(([title, one]) => [title === from ? to : title, one])) }),
+  };
+}
+
+/** The rundown after a version of a graphic took the place of the original, and with it the original's cues.
+ *  Cues that say nothing but the name are there for each version, and one of them is enough. */
+export function replaced(rundown, original, kept) {
+  const of = (title) => rundown.cues.filter((cue) => cue.graphic === title);
+  const plain = (title) => of(title).every((cue) => cue.label === title && Object.keys(cue).length === 2);
+  if (original === kept || !of(original).length) return rundown;
+  if (plain(kept)) return renamed(besides(rundown, [kept]), original, kept);
+  return plain(original) ? besides(rundown, [original]) : renamed(rundown, original, kept);
+}
+
+const cuesFor = (rundown, title) => (rundown?.cues ?? []).filter((row) => titleOf(row) === text(title));
+/** Whether a graphic has no more than one cue, so that it is known which one is meant. */
+export const isOnly = (rundown, title) => cuesFor(rundown, title).length < 2;
+
+/** The rundown with the values that a person typed below a picture, in the cue of that graphic. With several
+ *  cues nobody can tell which one is meant, so they stay as they are. A graphic without a cue gets the one that
+ *  Studio would make, at the end.
+ *  @param {string[]} titles the graphics that go, in their order
+ *  @param {Record<string, Record<string, string>>} [typed] by the title of the graphic, then by field */
+export function withTyped(rundown, titles, typed = {}) {
+  if (!Object.keys(typed).length) return rundown;
+  const own = titles.filter((title) => !cuesFor(rundown, title).length).map((title) => ({ graphic: text(title), label: text(title) }));
+  const values = new Map(Object.entries(typed).filter(([title]) => isOnly(rundown, title)).map(([title, all]) => [text(title), all]));
+  return { ...rundown, cues: [...rundown?.cues ?? [], ...own].map((row) => (values.has(titleOf(row)) ? { ...row, values: { ...row.values, ...values.get(titleOf(row)) } } : row)) };
+}
+
+/** After the words in a graphic's files changed: its only cue says the new ones too, where it said the old. */
+export function rewritten(rundown, title, was, is) {
+  if (!isOnly(rundown, title)) return rundown;
+  const said = (values) => Object.fromEntries(Object.entries(values).map(([field, value]) => [field, field in is && value === String(was[field] ?? '') ? String(is[field] ?? '') : value]));
+  return { ...rundown, cues: rundown.cues.map((row) => (titleOf(row) === text(title) && isRecord(row.values) ? { ...row, values: said(row.values) } : row)) };
+}
+
+/** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
+ *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */
+export async function follow(project, change) {
+  let next;
+  try {
+    const rundown = await readRundown(project);
+    next = rundown && change(rundown);
+    if (isDeepStrictEqual(next, rundown)) return;
+  } catch { return; }
+  await writeRundown(project, next);
+}
+
+/** The rundown for a part of the graphics: without the cues of the others, which go to another production.
+ *  @param {string[]} apart the titles of the others */
+export function besides(rundown, apart = []) {
+  if (!rundown || !apart.length) return rundown;
+  const others = (cue) => apart.includes(cue.graphic);
+  const labels = new Set(rundown.cues.filter((cue) => !others(cue)).map(({ label }) => label));
+  const gone = new Set(rundown.cues.filter(others).map(({ label }) => label).filter((label) => !labels.has(label)));
+  // A folder that held nothing else goes too, and what is pinned with it.
+  const empty = new Set((rundown.folders ?? []).filter(({ cues }) => cues?.length && cues.every((label) => gone.has(label))).map(({ name }) => name));
+  // A Google Sheet that only the others follow goes with them: Studio takes none that nothing follows.
+  const follows = (titles, name) => titles.some((title) => Object.values(rundown.bindings?.[title] ?? {}).some((where) => String(where).startsWith(`sheet.${name}.`)));
+  const [away, rest] = [true, false].map((is) => Object.keys(rundown.bindings ?? {}).filter((title) => apart.includes(title) === is));
+  return {
+    ...rundown,
+    cues: rundown.cues.filter((cue) => !others(cue)),
+    ...(rundown.sheets && { sheets: rundown.sheets.filter(({ name }) => follows(rest, name) || !follows(away, name)) }),
+    ...(rundown.folders && { folders: rundown.folders.filter(({ name }) => !empty.has(name)).map((one) => ({ ...one, ...(one.cues && { cues: one.cues.filter((label) => !gone.has(label)) }) })) }),
+    ...(rundown.pins && { pins: rundown.pins.filter(({ cue, folder }) => !gone.has(cue) && !empty.has(folder)) }),
+    ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).filter(([title]) => !apart.includes(title))) }),
+  };
+}
+
+// ── What is there and what is missing ──────────────────────────────────────────────────────────
+
+/**
+ * The graphics of a show in its order: by the first row that names them, then the ones that no row names.
+ * @param {object | null} rundown null for a project without a running order, or with one that cannot be read
+ * @param {{ name: string, title: string }[]} graphics the ones that can be shown, in the order of their folders
+ * @param {string[]} [bare] the folders of untouched starting templates
+ * @returns {{ title: string, name?: string, state: 'made' | 'bare' | 'planned' }[]} `planned` has no folder yet
+ */
+export function strip(rundown, graphics, bare = []) {
+  const tile = ({ name, title }) => ({ title: text(title), name, state: bare.includes(name) ? 'bare' : 'made' });
+  const named = unique((rundown?.cues ?? []).map(titleOf).filter(Boolean));
+  return [
+    ...named.flatMap((title) => {
+      const found = graphics.filter((one) => text(one.title) === title);
+      return found.length ? found.map(tile) : [{ title, state: 'planned' }];
+    }),
+    ...graphics.filter(({ title }) => !named.includes(text(title))).map(tile),
+  ];
+}
+
+/** The titles that still have to be made. */
+export const missing = (tiles) => unique(tiles.filter(({ state }) => state !== 'made').map(({ title }) => title));
+
+/** "4 of 6 graphics made", as numbers. Versions of one graphic are one. */
+export function count(tiles) {
+  const all = unique(tiles.map(({ title }) => title));
+  return { made: all.length - missing(tiles).length, all: all.length };
+}
+
+/** The message that asks an agent for them. */
+export const makeTheRest = (titles) => `Make the rest: ${list(titles.map(seen))}. ${titles.length > 1 ? 'They are' : 'It is'} not made yet.`;
+
+/** The titles that several graphics have. Versions that wait for a choice share theirs on purpose.
+ *  @param {{ title: string, set?: string }[]} graphics `set`: what the versions of one graphic have in common */
+export function doubles(graphics) {
+  const seen = new Map();
+  for (const [i, { title, set }] of graphics.entries()) seen.set(text(title), (seen.get(text(title)) ?? new Set()).add(set ?? i));
+  return [...seen].filter(([, of]) => of.size > 1).map(([title]) => title);
+}
+
+// ── Whether it can be used ─────────────────────────────────────────────────────────────────────
+
+/** What the file may hold. Another key would be lost without a word. */
+const KEYS = ['cues', 'folders', 'pins', 'data', 'bindings', 'devices', 'sheets'];
+/** Studio's own limits for a cue. */
+const LONGEST = { label: 120, note: 500 };
+const spaced = (name) => name !== name.trim();
+
+const rowFault = (row, devices) => {
+  if (!isRecord(row)) return 'is not an object.';
+  const studio = STUDIO_KEYS.find((key) => row[key] !== undefined);
+  if (studio) return `has \`${studio}\`, which only NoaCG Studio writes.`;
+  if (!text(row.label)) return 'needs a `label`.';
+  if (row.note !== undefined && typeof row.note !== 'string') return '`note` is a text.';
+  if (text(row.label).length > LONGEST.label) return `has a \`label\` of more than ${LONGEST.label} characters.`;
+  if (row.note?.length > LONGEST.note) return `has a \`note\` of more than ${LONGEST.note} characters.`;
+  if (kindOf(row)) {
+    const read = readShowRow(row, devices);
+    return typeof read === 'string' ? read : null;
+  }
+  if (!titleOf(row)) return `needs a \`graphic\`, or one of ${SHOW_ROW_KINDS.map((kind) => `\`${kind}\``).join(', ')}.`;
+  if (spaced(row.graphic)) return 'has a space before or after the name in `graphic`.';
+  if (row.values !== undefined && row.values !== null && (!isRecord(row.values) || Object.values(row.values).some((value) => typeof value !== 'string'))) return '`values` holds texts only.';
+  return row.duration !== undefined && deliveredDuration(row.duration) === null ? DURATION_RULE : null;
+};
+
+/** A row as a person and an agent find it in the project's file. */
+const placed = (rundown, row) => `Row ${row + 1} of rundown.json (“${labelOf(rundown.cues[row]) || 'no label'}”)`;
+
+/**
+ * What is wrong with the whole file, before anything of it is left out: a name must not come to mean
+ * another row because its own went.
+ * @param {string[]} titles of all the graphics of the project, with `nameless` when one cannot be read
+ * @returns {{ text: string, row?: number } | null}
+ */
+export function fault(rundown, titles) {
+  if (!rundown) return null;
+  const stray = Object.keys(rundown).find((key) => !KEYS.includes(key));
+  if (stray) return { text: `rundown.json has "${stray}", which means nothing there. It takes ${KEYS.map((key) => `"${key}"`).join(', ')}.` };
+  const devices = readDevices(rundown.devices);
+  if (typeof devices === 'string') return { text: `rundown.json: ${devices}` };
+  for (const [row, cue] of rundown.cues.entries()) {
+    const said = rowFault(cue, devices);
+    if (said) return { row, text: `${placed(rundown, row)} ${said}` };
+  }
+  const handover = readHandover(rundown);
+  const resolved = typeof handover === 'string' ? handover : resolveHandover(rowsOf(rundown, titles), handover);
+  const sheets = readDeliveredSheets(rundown.sheets);
+  const data = readDeliveredData(rundown);
+  const said = [resolved, sheets, data].find((one) => typeof one === 'string');
+  if (said) return { text: `rundown.json: ${said}` };
+  const known = [...titles, ...rundown.cues.map(titleOf)].map(text);
+  const lost = Object.keys(rundown.bindings ?? {}).find((name) => spaced(name) || !known.includes(name));
+  return lost === undefined ? null : { text: `rundown.json: \`bindings\` names “${lost}”, and no graphic has exactly that name.` };
+}
+
+/** The names in the file that neither a row nor a graphic has. When the project has a graphic whose title cannot
+ *  be read, one of them may be its: they then count as titles that do not go, and hold up nothing else. */
+export function nameless(rundown, titles) {
+  const { folders = [], pins = [] } = readHandover(rundown);
+  const named = [...folders.flatMap(({ cues }) => cues), ...pins.flatMap(({ cue, graphic }) => [cue ?? graphic]), ...Object.keys(rundown.bindings ?? {}).map(text)].filter(Boolean);
+  const known = rowsOf(rundown, titles).flatMap(({ label, graphic }) => [label, graphic]);
+  return unique(named).filter((name) => !known.includes(name));
+}
+
+/** A sentence of the command about "cue 3" counts the rows it was given. In the project's file that is
+ *  another one as soon as something was left out.
+ *  @param {number[]} rows the places in the project's file of the rows that were sent */
+export const inTheFile = (sentence, rundown, rows) => String(sentence).replace(/(?:\bProduction|--rundown(?: "[^"]*"| \S+)??) cue (\d+)(?: \("[^"]*"\))?/g,
+  (all, n) => (rundown.cues[rows[n - 1]] ? placed(rundown, rows[n - 1]) : all));
+
+/** The rows that a production gets: the file's, then one for each graphic that no row names. */
+const rowsOf = (rundown, titles) => handoverRows(rundown.cues.map((row) => ({ label: labelOf(row), ...(titleOf(row) && { graphic: titleOf(row) }) })), titles.map(text));
+
+// ── What one production gets ───────────────────────────────────────────────────────────────────
+
+/**
+ * The part of a running order that goes along with some of the graphics.
+ * @param {object} rundown one without a `fault`
+ * @param {object} what
+ * @param {string[]} what.titles the graphics that go, in their order
+ * @param {string[]} what.all every title of the project, these included
+ * @param {boolean} [what.equipment] whether the rows without a graphic go to this production: see `equipmentGoes`
+ * @param {boolean} [what.existing] a production that is there takes graphics and their cues, and nothing else.
+ *   The titles are then the ones that `addedBy` finds in the plan: an updated graphic brings no cues
+ * @returns {{ rundown: object, rows: number[], torn: { name: string, without: string[] }[], idle: string[] }}
+ *   `rows`: the places in the project's file of the rows that go. `torn`: folders that lost a part, and what.
+ *   `idle`: sheets that nothing in the whole file follows, so Studio would refuse them.
+ */
+export function partFor(rundown, { titles, all, equipment = false, existing = false }) {
+  const going = new Set(titles.map(text));
+  const built = rowsOf(rundown, all);
+  const goes = (row) => (built[row].graphic ? going.has(built[row].graphic) : equipment && !existing);
+  const rows = rundown.cues.flatMap((_, row) => (goes(row) ? [row] : []));
+  const cues = rows.map((row) => rundown.cues[row]);
+  const sheets = rundown.sheets ?? [];
+  const follows = (name, only) => Object.entries(rundown.bindings ?? {}).some(([title, fields]) => only(text(title)) && Object.values(fields).some((at) => String(at).trim().startsWith(`sheet.${text(name)}.`)));
+  const idle = sheets.map(({ name }) => text(name)).filter((name) => !follows(name, () => true));
+  if (existing) return { rundown: { cues }, rows, torn: [], idle };
+
+  const { folders = [], pins = [] } = readHandover(rundown);
+  const { folders: held } = resolveHandover(built, { folders });
+  const kept = folders.flatMap((folder, i) => {
+    const stay = held[i].rows.filter(goes);
+    return stay.length ? [{ ...folder, cues: folder.cues.filter((label) => stay.some((row) => built[row].label === label)) }] : [];
+  });
+  const torn = kept.flatMap((folder) => {
+    const without = folders.find(({ name }) => name === folder.name).cues.filter((label) => !folder.cues.includes(label));
+    return without.length ? [{ name: folder.name, without }] : [];
+  });
+  const pinned = pins.filter((pin) => (pin.cue ? built.some(({ label }, row) => label === pin.cue && goes(row)) : pin.folder ? kept.some(({ name }) => name === pin.folder) : going.has(pin.graphic)));
+  // Studio takes folders and pins only beside rows, and all that is left can be graphics without one.
+  const own = !cues.length && (kept.length || pinned.length) ? titles.map((title) => ({ graphic: text(title), label: text(title) })) : cues;
+  return {
+    rundown: { cues: own, ...filled({
+      folders: kept,
+      pins: pinned,
+      devices: equipment ? rundown.devices : [],
+      sheets: sheets.filter(({ name }) => follows(name, (title) => going.has(title))),
+      data: rundown.data,
+      bindings: Object.fromEntries(Object.entries(rundown.bindings ?? {}).filter(([title]) => going.has(text(title)))),
+    }) },
+    rows, torn, idle,
+  };
+}
+
+/** The graphics that come into a production as new ones, by the command's plan. */
+export const addedBy = (plan) => plan.graphics.filter(({ action }) => action === 'add').map(({ name }) => name);
+
+/**
+ * Whether the equipment cues of a project go along with this adding. They belong to one production.
+ * @param {object} now
+ * @param {boolean} now.upright whether this adding is the one of the upright graphics
+ * @param {boolean} now.hasWide whether the project has a wide graphic
+ * @param {{ id: string, name: string } | null} now.taken the production that took them before
+ * @param {boolean} [now.existing] whether this adding goes to a production that is there
+ * @param {boolean} [now.here] whether the person pressed "Add them here too"
+ * @returns {{ goes: boolean, where: string | null, offer: boolean }} `where`: the production that has them; null
+ *   when none has them yet. `offer`: whether "Add them here too" can be pressed
+ */
+export function equipmentGoes({ upright, hasWide, taken, existing = false, here = false }) {
+  const goes = !existing && (here || (!taken && upright !== hasWide));
+  return { goes, where: taken?.name ?? null, offer: !existing && !goes };
+}
+
+// ── What a person reads before it is added ─────────────────────────────────────────────────────
+
+// What joins the parts of an emoji is left alone there, and only there.
+const HIDDEN = /(?!(?<=\p{Extended_Pictographic})\uFE0F)(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D(?=\p{Extended_Pictographic}))(?:[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|[^\S ])/gu;
+/** A text in which every character can be seen: one that cannot, or that turns the others around, is its code. */
+export const seen = (value) => String(value).replace(HIDDEN, (one) => `⟨U+${one.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`);
+
+/** A row of `rowsInStudio` for the screen. */
+export const shown = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === 'string' ? seen(value) : value]));
+
+/** In quotation marks that the text itself cannot close. */
+const quoted = (value) => `“${value.replace(/[“”\\]/g, '\\$&')}”`;
+const oscWords = ({ address, args }) => [address, ...args.map(({ type, value }) => (type === 's' ? quoted(value) : type === 'f' ? `${value} (decimal)` : value))].join(' ');
+const MIDI = { 'note-on': 'Note on', 'note-off': 'Note off', control: 'Controller', program: 'Program change' };
+const FORMAT = { lighting: 'lighting', sound: 'sound', all: 'every kind of device' };
+/** What each kind of message sends, in words. What the file left out is said as Studio filled it in. */
+const WORDS = {
+  osc: (message, devices) => {
+    const { name, host, port } = devices.find(({ id }) => id === message.destinationId);
+    return { to: `${name}, ${host ? `${host}, port ${port}` : `address to fill in, port ${port}`}`, take: oscWords(message), ...(message.out?.address && { out: oscWords(message.out) }) };
+  },
+  http: ({ method, url, body }) => ({ to: url, take: `${method}${body ? `, with the text: ${body}` : ''}` }),
+  midi: ({ port, type, channel, data1, data2, show }) => {
+    const to = port || 'MIDI output to choose in Studio';
+    if (type === 'show') {
+      const what = show.cue ? `cue ${show.cue}${show.list ? ` of list ${show.list}` : ''}` : 'the desk\'s next cue';
+      return { to, take: `Show Control: ${show.command}, ${show.command !== 'go' && !show.cue ? 'everything that runs' : what}, ${FORMAT[show.format]}, ${Number(show.device) === 127 ? 'every device' : `device ${show.device}`}` };
+    }
+    const [first, second] = midiDataNames(type);
+    return { to, take: `${MIDI[type]}, channel ${channel}, ${first.toLowerCase()} ${data1}${second ? `, ${second.toLowerCase()} ${data2}` : ''}` };
+  },
+  companion: ({ address, page, row, column, name, pageName, anyName }) => ({
+    to: `Companion, ${address}`,
+    take: `Press the button in row ${row}, column ${column} of page ${page}, ${quoted(pageName)}: ${anyName ? 'whatever its text is then' : quoted(name)}`,
+  }),
+};
+
+/**
+ * The rows as Studio will have them in a new production, or the ones that come to one that is there, made by Studio's own function from what will be
+ * sent. The message of a cue is read there and not in the file, so that what the file leaves out is seen too.
+ * @param {object} rundown the `rundown` of `partFor`
+ * @param {string[]} titles the graphics that go, in their order
+ * @param {number[]} [places] the `rows` of `partFor`
+ * @returns {{ row: number | null, label: string, graphic?: string, duration?: number, note?: string, folder?: string,
+ *   needs?: 'approval' | 'file', kind?: string, to?: string, take?: string, out?: string, file?: string }[]}
+ *   `row`: its place in the project's file; null for the one that Studio makes for a graphic without a row.
+ *   The texts are as they are sent: `shown` makes them ready for the screen.
+ */
+export function rowsInStudio(rundown, titles, places = rundown.cues.map((_, row) => row)) {
+  const devices = readDevices(rundown.devices);
+  const names = titles.map(text);
+  const { folders, pins } = readHandover(rundown);
+  const cues = rundown.cues.map((cue) => ({
+    label: text(cue.label), ...(cue.note && { note: cue.note }),
+    ...(kindOf(cue) ? readShowRow(cue, devices) : { graphic: titleOf(cue), values: cue.values ?? {}, ...(cue.duration !== undefined && { duration: deliveredDuration(cue.duration) }) }),
+  }));
+  let last = 0;
+  const made = deliveredProduction({
+    id: 'show', at: '1970-01-01T00:00:00.000Z', mintId: () => String(last += 1),
+    request: filled({ name: 'Show', cues, folders, pins, devices }),
+    graphics: names.map((name) => ({ id: name, name, template: { name, type: 'blank', fields: [] } })),
+  });
+  // The ids count up in the order in which the rows were read, before a folder gathered any.
+  const read = made.cues.map(({ id }) => Number(id)).sort((a, b) => a - b);
+  return made.cues.map(({ id, label, note, sourceId, control, auto, folderId }) => {
+    const about = {
+      row: places[read.indexOf(Number(id))] ?? null, label, ...(note && { note }),
+      ...(folderId && { folder: made.folders.find((one) => one.id === folderId).name }),
+    };
+    if (!control) return { ...about, graphic: made.graphics.find((one) => one.id === sourceId).name, ...(auto && { duration: auto.after }) };
+    if (control.kind === 'wanted') return { ...about, needs: 'file', kind: control.file, file: control.name };
+    return { ...about, needs: 'approval', kind: control.message.kind, ...WORDS[control.message.kind](control.message, made.oscDestinations ?? []) };
+  });
+}
+
+/** Whether the command plans the very rows that the person sees. Its Studio may be newer than this Creator.
+ *  @param {object[]} rows of `rowsInStudio` @param {object[]} planned `plan.cues` of the command */
+export const samePlan = (rows, planned) => isDeepStrictEqual(rows.map(({ graphic, label, duration, needs }) => filled({ graphic, label, duration, needs })), (planned ?? []).map(({ graphic, label, duration, needs }) => filled({ graphic, label, duration, needs })));
+
+/** The graphics that a Take leaves off air until something else in their folder is settled.
+ *  @param {object} rundown the `rundown` of `partFor` @param {object[]} rows of `rowsInStudio` for it */
+export function waiting(rundown, rows) {
+  const together = new Set((readHandover(rundown).folders ?? []).filter(({ mode }) => mode === 'together').map(({ name }) => name));
+  const open = (folder) => rows.filter((row) => row.folder === folder && row.needs);
+  return [...together].filter((folder) => open(folder).length && rows.some((row) => row.folder === folder && row.graphic)).map((folder) => ({
+    folder, graphics: unique(rows.filter((row) => row.folder === folder && row.graphic).map(({ graphic }) => graphic)), for: open(folder).map(({ label }) => label),
+  }));
+}
+
+/** The running order after a row went one place up or down, as the person sees the rows: rows that are not
+ *  shown stay where they are, and a folder is passed, or taken along, as a whole.
+ *  @param {object[]} rows of `rowsInStudio`
+ *  @param {number} at the place among them @param {-1 | 1} by */
+export function moved(rundown, rows, at, by) {
+  const blocks = [];
+  for (const [i, { folder }] of rows.entries()) {
+    if (folder && blocks.at(-1)?.folder === folder) blocks.at(-1).rows.push(i);
+    else blocks.push({ folder, rows: [i] });
+  }
+  const swap = (those, i) => { [those[i], those[i + by]] = [those[i + by], those[i]]; };
+  const block = blocks.findIndex((one) => one.rows.includes(at));
+  if (block < 0) return rundown;
+  const within = blocks[block].rows.indexOf(at);
+  if (blocks[block].rows[within + by] !== undefined) swap(blocks[block].rows, within);
+  else if (blocks[block + by]) swap(blocks, block);
+  else return rundown;
+  // A graphic without a row gets one now, because its place says something.
+  const cues = [...rundown.cues];
+  const places = rows.map(({ row, graphic, label }) => row ?? cues.push({ graphic, label }) - 1);
+  const slots = [...places].sort((a, b) => a - b);
+  const order = blocks.flatMap((one) => one.rows).map((i) => cues[places[i]]);
+  slots.forEach((slot, i) => { cues[slot] = order[i]; });
+  return { ...rundown, cues };
+}
+
+// ── What changed ───────────────────────────────────────────────────────────────────────────────
+
+const of = (row) => titleOf(row) || kindOf(row);
+/** What each row does, with what the file leaves out filled in, and with the address that its message goes to.
+ *  An agent may have written anything: a row that cannot be read is compared as it stands. */
+function doing({ cues, devices }) {
+  const there = readDevices(devices);
+  return cues.map((row) => {
+    if (!kindOf(row)) return { graphic: titleOf(row), values: row?.values ?? {}, duration: deliveredDuration(row?.duration) ?? row?.duration };
+    const read = row.osc && typeof there === 'string' ? there : readShowRow(row, typeof there === 'string' ? [] : there);
+    if (typeof read === 'string') return row;
+    if (!read.osc) return read;
+    const { device, ...message } = read.osc;
+    const { name, host, port = 8000 } = there.find((one) => one.name === device);
+    return { osc: message, sentTo: host ? { host, port } : { name, port } };
+  });
+}
+
+/** Finds each row again in another version of the file. First by its label and kind, then one that does the
+ *  same under another label. @returns {Map<number, number>} the place now, and the place before */
+function pairs(before, now) {
+  const found = new Map();
+  const free = new Set(before.cues.keys());
+  const [did, does] = [doing(before), doing(now)];
+  const look = (same) => {
+    for (const [i, row] of now.cues.entries()) {
+      if (found.has(i)) continue;
+      const at = [...free].find((one) => of(before.cues[one]) === of(row) && same(one, i));
+      if (at !== undefined) { found.set(i, at); free.delete(at); }
+    }
+  };
+  const label = (a, b) => labelOf(before.cues[a]) === labelOf(now.cues[b]);
+  const deed = (a, b) => isDeepStrictEqual(did[a], does[b]);
+  look((a, b) => label(a, b) && deed(a, b));
+  look(label);
+  look(deed);
+  return found;
+}
+const inOrder = (places) => places.every((place, i) => !i || places[i - 1] < place);
+
+/** What a message changed in the running order. Null when nothing did.
+ *  @param {object | null} before @param {object | null} now
+ *  @returns {{ added: string[], removed: string[], order: boolean, messages: { label: string, file: boolean }[], also: string[] } | null}
+ *   `also`: the other parts that changed, in words */
+export function changes(before, now) {
+  if (isDeepStrictEqual(before, now)) return null;
+  const [was, is] = [before ?? { cues: [] }, now ?? { cues: [] }];
+  const same = pairs(was, is);
+  const kept = new Set(same.values());
+  const [did, does] = [doing(was), doing(is)];
+  const changed = (row) => !isDeepStrictEqual(does[row], did[same.get(row)]);
+  const told = {
+    added: is.cues.filter((_, row) => !same.has(row)).map(labelOf),
+    removed: was.cues.filter((_, row) => !kept.has(row)).map(labelOf),
+    order: !inOrder([...same.keys()].sort((a, b) => a - b).map((row) => same.get(row))),
+    messages: [...same.keys()].filter((row) => kindOf(is.cues[row]) && changed(row)).sort((a, b) => a - b).map((row) => ({ label: labelOf(is.cues[row]), file: kindOf(is.cues[row]) === 'clip' })),
+  };
+  const some = (differs) => [...same].some(([row, at]) => differs(is.cues[row], was.cues[at], does[row], did[at]));
+  const other = (...keys) => keys.some((key) => !isDeepStrictEqual(is[key], was[key]));
+  const graphic = (key) => (a, _, now, then) => !kindOf(a) && !isDeepStrictEqual(now[key], then[key]);
+  // A device that a cue sends to is told with that cue.
+  const used = new Set([...was.cues, ...is.cues].map((row) => text(row?.osc?.device)));
+  const spare = ({ devices }) => (Array.isArray(devices) ? devices.filter((one) => !used.has(text(one?.name))) : devices);
+  const also = !before || !now ? [] : Object.entries({
+    'the names of cues': some((a, b) => labelOf(a) !== labelOf(b)),
+    'the texts of cues': some(graphic('values')),
+    'the times on air': some(graphic('duration')),
+    'the notes': some((a, b) => text(a?.note) !== text(b?.note)),
+    'the folders': other('folders'),
+    'the pinned cues': other('pins'),
+    'the shared values': other('data', 'bindings', 'sheets'),
+    'the devices': !isDeepStrictEqual(spare(is) ?? [], spare(was) ?? []),
+  }).filter(([, differs]) => differs).map(([words]) => words);
+  return told.added.length || told.removed.length || told.order || told.messages.length || also.length ? { ...told, also } : null;
+}
+
+/** The same in words, a line each, for the chat. */
+export function changeWords(change) {
+  if (!change) return [];
+  const { added, removed, order, messages, also } = change;
+  return [
+    ...(added.length ? [`Added to the running order: ${list(added.map(seen))}.`] : []),
+    ...(removed.length ? [`Removed from the running order: ${list(removed.map(seen))}.`] : []),
+    ...(order ? ['Order changed.'] : []),
+    ...messages.map(({ label, file }) => `${list([seen(label)])} ${file ? 'waits for another file' : 'sends something else'} now.`),
+    ...(also.length ? [`Changed in the running order: ${new Intl.ListFormat('en').format(also)}.`] : []),
+  ];
+}
+
+/** What a production has got so far. A later adding is put to it and takes nothing away.
+ *  @param {object | undefined} was from an earlier adding
+ *  @param {object} rundown the `rundown` of `partFor` that was sent now
+ *  @param {string[]} titles the graphics that went with it. Studio makes a row for one without any */
+export function sentWith(was, rundown, titles) {
+  const { cues: _, ...rest } = rundown;
+  const now = { ...rest, cues: rowsOf(rundown, titles).map((row, i) => rundown.cues[i] ?? row) };
+  if (!was) return now;
+  const known = pairs(was, now);
+  const cues = [...was.cues];
+  // A graphic that was added again came with its cues as they are now.
+  now.cues.forEach((row, i) => { if (known.has(i)) cues[known.get(i)] = row; else cues.push(row); });
+  return { ...was, cues };
+}
+
+/**
+ * How the running order differs from what a production that is there got. Folders, pins, shared values,
+ * the order and equipment do not go to it any more, so a person changes them in Studio.
+ * @param {object} rundown the project's, one without a `fault`
+ * @param {object | undefined} sent of `sentWith`
+ * @param {object} what
+ * @param {string[]} what.titles the graphics that come now or are updated. The ones in `sent` count too
+ * @param {string[]} what.all every title of the project
+ * @param {string[]} [what.adding] the ones that come now, with their cues
+ * @param {boolean} [what.equipment] whether the equipment cues belong to this production
+ * @returns {{ what: 'cue' | 'folder' | 'pins' | 'data' | 'order', row?: number, kind?: string, label?: string, state: 'before' | 'changed' | 'new' | 'gone' }[]}
+ *   `row`: its place in the project's file. `kind`: of a cue that is no graphic's. 'gone': in the production, and
+ *   not in the file any more
+ */
+export function againstSent(rundown, sent, { titles, all, adding = [], equipment = (sent?.cues ?? []).some(kindOf) }) {
+  const was = sent ?? { cues: [] };
+  // One that went there before and is left out now is still there.
+  const there = new Set([...titles, ...was.cues.filter((cue) => !kindOf(cue)).map(titleOf)].map(text));
+  const { rundown: now, rows } = partFor(rundown, { titles: all.filter((title) => there.has(text(title))), all, equipment });
+  const same = pairs(was, now);
+  const brought = new Set(adding.map(text));
+  const [did, does] = [doing(was), doing(now)];
+  const found = rows.flatMap((row, i) => {
+    const cue = now.cues[i];
+    if (!kindOf(cue) && brought.has(titleOf(cue))) return [];
+    const before = same.has(i) && was.cues[same.get(i)];
+    const alike = before && labelOf(before) === labelOf(cue) && text(before.note) === text(cue.note) && isDeepStrictEqual(did[same.get(i)], does[i]);
+    return [{ what: 'cue', row, ...(kindOf(cue) && { kind: kindOf(cue) }), label: labelOf(cue), state: !before ? 'new' : alike ? 'before' : 'changed' }];
+  });
+  // By the whole file: a cue whose graphic is left out now is not one that somebody took away.
+  const whole = { ...rundown, cues: rowsOf(rundown, all).map((row, i) => rundown.cues[i] ?? row) };
+  const still = new Set(pairs(was, whole).values());
+  const gone = was.cues.filter((_, i) => !still.has(i)).map((cue) => ({ what: 'cue', ...(kindOf(cue) && { kind: kindOf(cue) }), label: labelOf(cue), state: 'gone' }));
+  const [asked, had, left] = [now, was, whole].map(readHandover);
+  const compare = (one, before) => (before === undefined ? 'new' : isDeepStrictEqual(one, before) ? 'before' : 'changed');
+  const shared = ({ data, bindings, sheets }) => filled({ data, bindings, sheets });
+  const [values, got, kept] = [now, was, whole].map((one) => shared(one));
+  const some = (one) => Object.keys(one).length > 0;
+  // What Studio has and this part of the file does not. By the whole file too: what only waits for a graphic is not gone.
+  const lost = (had.folders ?? []).filter(({ name }) => !asked.folders?.some((folder) => folder.name === name)).flatMap(({ name, cues }) => {
+    const folder = left.folders?.find((one) => one.name === name);
+    if (folder && cues.every((cue) => folder.cues.includes(cue))) return [];
+    return [{ what: 'folder', label: name, state: folder ? 'changed' : 'gone' }];
+  });
+  const stays = (one, there) => (there ?? []).some((other) => isDeepStrictEqual(one, other));
+  if (had.pins && !asked.pins && !had.pins.every((pin) => stays(pin, left.pins))) lost.push({ what: 'pins', state: 'gone' });
+  if (some(got) && !some(values) && !(isDeepStrictEqual(got.data, kept.data) && Object.keys(got.bindings ?? {}).every((name) => kept.bindings?.[name]))) lost.push({ what: 'data', state: 'gone' });
+  return [
+    ...found, ...gone, ...lost,
+    ...(asked.folders ?? []).map((folder) => ({ what: 'folder', label: folder.name, state: compare(folder, had.folders?.find(({ name }) => name === folder.name)) })),
+    ...(asked.pins ? [{ what: 'pins', state: compare(asked.pins, had.pins) }] : []),
+    ...(some(values) ? [{ what: 'data', state: compare(values, some(got) ? got : undefined) }] : []),
+    ...(inOrder([...same.keys()].sort((a, b) => a - b).map((row) => same.get(row))) ? [] : [{ what: 'order', state: 'changed' }]),
+  ];
+}
+
+/** Graphics that were added under another name: Studio would take them for new ones.
+ *  @param {Record<string, { title?: string }>} added by folder @param {{ name: string, title: string }[]} graphics */
+export const renamedSince = (added, graphics) => graphics.flatMap(({ name, title }) => (added?.[name]?.title && text(added[name].title) !== text(title) ? [{ name, title, before: added[name].title }] : []));

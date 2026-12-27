@@ -321,7 +321,7 @@ async function studio() {
   await window.fill('#production', 'Quiz two');
   await window.press('#production', 'Enter');
   await window.waitForSelector('#studioplan button:has-text("Add to Studio")');
-  await window.evaluate(() => window.creator.do('cue', 1, 0, false));
+  await window.evaluate(() => window.creator.do('cue', 1, -1));
   await window.click('#studioplan button:has-text("Add to Studio")');
   await window.waitForSelector('#studioplan:has-text("A new production")');
   assert.equal(fs.existsSync(added), false);

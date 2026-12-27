@@ -2,27 +2,21 @@
 // `noacg save`, the same as in a terminal or an agent's. Here is only what the window adds: the order,
 // folders and pins that the person keeps with the project, and one answer it can show.
 // What is added is a copy, made when the plan was asked for. The plan speaks about that copy, so nothing
-// that changed since can go along unseen.
+// that changed since can go along unseen. What a row of the running order means is asked of show.mjs.
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { noacgUrl } from '@noacg/cli/dist/config.js';
-import { agentEnv, AS_NODE, noacgEntry, ownSignIn } from './agents.mjs';
+import { agentEnv, AS_NODE, noacgEntry, ownSignIn, packageVersion } from './agents.mjs';
 import { inWords, SAID } from './check.mjs';
 import { fieldsIn } from './handedit.mjs';
-import { writeWhole } from './history.mjs';
 import { freshPage } from './page.mjs';
+import { addedBy, againstSent, equipmentGoes, fault, inTheFile, kindOf, partFor, readRundown, rowsInStudio, RUNDOWN, samePlan, waiting, withTyped } from './show.mjs';
 
-/** In the project's folder, so that the agent can read and change it, and undo covers it. The format is
- *  the one of `noacg save --rundown`: { cues, folders?, pins?, data?, bindings?, sheets?, devices? }. */
-export const RUNDOWN = 'rundown.json';
 export const ADDED = 'Added. Nothing is on air until you press Take.';
-/** What an existing production cannot take from outside, by the name the plan has for it. */
-const ONLY_NEW = { folders: ['folders'], pins: ['pins'], data: ['data', 'bindings', 'sheets'], cues: ['devices'] };
-
-/** One `noacg` command with its answer as an object. `onLine` hears its progress. */
+/** One `noacg` command with its answer as an object. `onLine` hears its progress. `lost`: it ended without one. */
 export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve) => {
   const child = spawn(process.execPath, [noacgEntry(), ...args, '--json'], { env: { ...agentEnv().env, ...ownSignIn(), ...AS_NODE }, signal, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
@@ -34,7 +28,7 @@ export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve)
   });
   const end = (problem) => {
     let answer;
-    try { answer = JSON.parse(out); } catch { answer = { ok: false, error: problem ?? said.trim().split('\n').at(-1) ?? '' }; }
+    try { answer = JSON.parse(out); } catch { answer = { ok: false, lost: true, error: problem ?? said.trim().split('\n').at(-1) ?? '' }; }
     void freshPage();
     resolve({ ...answer, ...(answer.error && { error: inWords(String(answer.error)) }) });
   };
@@ -42,119 +36,26 @@ export const answerOf = (args, { onLine, signal } = {}) => new Promise((resolve)
   child.on('close', () => end());
 });
 
-/** @returns {Promise<object | null>} what the person or the agent arranged; null when nobody has */
-export async function readRundown(project) {
-  const text = await fs.readFile(path.join(project, RUNDOWN), 'utf8').catch((error) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
-  if (text === null) return null;
-  try {
-    const read = JSON.parse(text);
-    const rundown = Array.isArray(read) ? { cues: read } : read;
-    if (Array.isArray(rundown?.cues)) return rundown;
-  } catch { /* said below */ }
-  throw new Error(`${RUNDOWN} in the project's folder cannot be read. Ask the agent to repair it, or delete it to start from the graphics.`);
-}
-
-/** The cues as Studio would make them: a graphic that nobody arranged gets one at the end. */
-export function whole(rundown, titles) {
-  const { cues } = rundown ?? { cues: [] };
-  return { ...rundown, cues: [...cues, ...titles.filter((title) => !cues.some((cue) => cue.graphic === title)).map((title) => ({ graphic: title, label: title }))] };
-}
-
-/** The rundown with the values that a person typed below a picture, in the cue of that graphic. With several
- *  cues nobody can tell which one is meant, so they stay as they are.
- *  @param {Record<string, Record<string, string>>} typed by the title of the graphic, then by field */
-export function withTyped(rundown, titles, typed = {}) {
-  if (!Object.keys(typed).length) return rundown;
-  const all = whole(rundown, titles);
-  return { ...all, cues: all.cues.map((cue) => (typed[cue.graphic] && isOnly(all, cue.graphic) ? { ...cue, values: { ...cue.values, ...typed[cue.graphic] } } : cue)) };
-}
-/** The rundown after the words in a graphic's files changed: its only cue says the new ones too, where it said the old. */
-export function rewritten(rundown, title, was, is) {
-  if (!isOnly(rundown, title)) return rundown;
-  const said = (values) => Object.fromEntries(Object.entries(values).map(([field, value]) => [field, field in is && value === String(was[field] ?? '') ? String(is[field] ?? '') : value]));
-  return { ...rundown, cues: rundown.cues.map((cue) => (cue.graphic === title && cue.values ? { ...cue, values: said(cue.values) } : cue)) };
-}
-export const isOnly = (rundown, title) => (rundown?.cues ?? []).filter((cue) => cue.graphic === title).length <= 1;
-
-/** Call it inside `history.turn()`, so that it can be undone. */
-export const writeRundown = (project, rundown) => writeWhole(path.join(project, RUNDOWN), `${JSON.stringify(rundown, null, 2)}\n`);
-
-/** The rundown with one cue in another place. */
-export function moved(rundown, from, to) {
-  const cues = [...rundown.cues];
-  const [cue] = cues.splice(from, 1);
-  if (cue) cues.splice(to, 0, cue);
-  return { ...rundown, cues };
-}
-
-/** The rundown after a graphic got another name. A cue that had the graphic's name gets the new one too,
- *  unless another cue has it. */
-export function renamed(rundown, from, to) {
-  const same = (label) => label === from && !rundown.cues.some((cue) => cue.label === to || (cue.label === from && cue.graphic !== from));
-  const said = (label) => (same(label) ? to : label);
-  return {
-    ...rundown,
-    cues: rundown.cues.map((cue) => (cue.graphic === from ? { ...cue, graphic: to, ...(cue.label && { label: said(cue.label) }) } : cue)),
-    ...(rundown.folders && { folders: rundown.folders.map((one) => ({ ...one, ...(one.cues && { cues: one.cues.map(said) }) })) }),
-    ...(rundown.pins && { pins: rundown.pins.map((pin) => ({ ...pin, ...(pin.cue && { cue: said(pin.cue) }) })) }),
-    ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).map(([title, one]) => [title === from ? to : title, one])) }),
-  };
-}
-
-/** The rundown after a version of a graphic took the place of the original, and with it the original's cues.
- *  Cues that say nothing but the name are there for each version, and one of them is enough. */
-export function replaced(rundown, original, kept) {
-  const of = (title) => rundown.cues.filter((cue) => cue.graphic === title);
-  const plain = (title) => of(title).every((cue) => cue.label === title && Object.keys(cue).length === 2);
-  if (original === kept || !of(original).length) return rundown;
-  if (plain(kept)) return renamed(besides(rundown, [kept]), original, kept);
-  return plain(original) ? besides(rundown, [original]) : renamed(rundown, original, kept);
-}
-
-/** Call it inside `history.turn()`: the rundown of a project follows its graphics, because it knows them by
- *  name. One that is not as it should be stays as it is, and "Add to Studio" says so. */
-export async function follow(project, change) {
-  let next;
-  try {
-    const rundown = await readRundown(project);
-    next = rundown && change(rundown);
-    if (isDeepStrictEqual(next, rundown)) return;
-  } catch { return; }
-  await writeRundown(project, next);
-}
-
-/** The rundown for a part of the graphics: without the cues of the others, which go to another production.
- *  @param {string[]} apart the titles of the others */
-export function besides(rundown, apart = []) {
-  if (!rundown || !apart.length) return rundown;
-  const others = (cue) => apart.includes(cue.graphic);
-  const labels = new Set(rundown.cues.filter((cue) => !others(cue)).map(({ label }) => label));
-  const gone = new Set(rundown.cues.filter(others).map(({ label }) => label).filter((label) => !labels.has(label)));
-  // A folder that held nothing else goes too, and what is pinned with it.
-  const empty = new Set((rundown.folders ?? []).filter(({ cues }) => cues?.length && cues.every((label) => gone.has(label))).map(({ name }) => name));
-  // A Google Sheet that only the others follow goes with them: Studio takes none that nothing follows.
-  const follows = (titles, name) => titles.some((title) => Object.values(rundown.bindings?.[title] ?? {}).some((where) => String(where).startsWith(`sheet.${name}.`)));
-  const [away, rest] = [true, false].map((is) => Object.keys(rundown.bindings ?? {}).filter((title) => apart.includes(title) === is));
-  return {
-    ...rundown,
-    cues: rundown.cues.filter((cue) => !others(cue)),
-    ...(rundown.sheets && { sheets: rundown.sheets.filter(({ name }) => follows(rest, name) || !follows(away, name)) }),
-    ...(rundown.folders && { folders: rundown.folders.filter(({ name }) => !empty.has(name)).map((one) => ({ ...one, ...(one.cues && { cues: one.cues.filter((label) => !gone.has(label)) }) })) }),
-    ...(rundown.pins && { pins: rundown.pins.filter(({ cue, folder }) => !gone.has(cue) && !empty.has(folder)) }),
-    ...(rundown.bindings && { bindings: Object.fromEntries(Object.entries(rundown.bindings).filter(([title]) => !apart.includes(title))) }),
-  };
-}
-
 /** Whether the files have room. A plan that says nothing about it is not in the way: Studio refuses too. */
 const fits = (storage) => !storage?.adds || storage.used + storage.adds <= storage.limit;
 
 const PUBLISHED = 'This production is published, so Creator does not change its graphics. Add them again as new, or choose another production.';
 const UNKNOWN = 'NoaCG Studio did not say what this update would change, so nothing is updated from here. Add the graphics again, or sign in again and try once more.';
-export const CHANGED = 'Something changed since you looked, so nothing was added. This is what would be added now.';
+export const CHANGED = 'Something changed since you looked, so nothing was added. Look at it again.';
+const DELETED = 'This was added before, but it or a part of it was deleted in NoaCG Studio since. Look there, or try again to add it as new.';
+/** Whether the production of a receipt is still there. */
+const stands = (receipt) => receipt?.resources?.some(({ kind, state }) => kind === 'production' && state !== 'missing') === true;
+const FAULTS = 'The check found something, so nothing was added.';
+const UNLIKE = 'NoaCG Studio would make other cues than the ones Creator can show you, so nothing can be added from here. Look for a newer Creator.';
+/** How long the command knows an adding again, and so does it only once. */
+const KNOWN_FOR = 24 * 60 * 60 * 1000;
 const list = (names) => new Intl.ListFormat('en').format(names);
 
 /** Everything that a plan promises. How full the storage is can change without changing the promise. */
-const promise = ({ plan, leftOut, ask, error, lost }) => ({ plan: plan && { ...plan, storage: null }, leftOut, ask, error, lost });
+const promise = ({ plan, ...told }) => ({ ...told, plan: plan && { ...plan, storage: null } });
+
+/** What the command leaves for a person, said to that person. */
+const toYou = (line) => line.replace(/\b(t)he user (\w+?)s\b/gi, (_, t, does) => `${t === 'T' ? 'You' : 'you'} ${does}`).replace(/\bor allows\b/g, 'or allow').replaceAll('the user', 'you');
 
 /** What belongs to a graphic or its arrangement. Git and an agent's own folders do not. */
 const goes = (from) => (source) => source === from || !(path.basename(source).startsWith('.') || path.basename(source) === 'node_modules');
@@ -232,16 +133,23 @@ export class Studio {
    * @param {object} what
    * @param {string} what.project the project's folder
    * @param {string[]} what.graphics the graphics' folders in it, in order
-   * @param {string[]} [what.apart] the titles of the project's other graphics
-   * @param {string[]} [what.titles] their titles, in the same order
-   * @param {Record<string, Record<string, string>>} [what.typed] values that only the picture has, by title and field
+   * @param {string[]} what.titles their titles, in the same order
+   * @param {string[]} what.all every title of the project
+   * @param {{ upright: boolean, hasWide: boolean, taken: object | null, here?: boolean }} [what.equipment] where the
+   *  equipment cues of the project belong: see `equipmentGoes`
+   * @param {Record<string, object>} [what.sent] what each production got before, by its id
    * @param {string} what.production a new name, or the name or id of one that is there
+   * @param {Record<string, Record<string, string>>} [what.typed] what the person typed below the pictures, by title and
+   *  field. It goes into the cues and not into what `sent` remembers, which is compared with the file
    * @param {'update' | 'add'} [what.repeat] for graphics that are there already
-   * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], error?: string, reason?: string }>}
+   * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], error?: string, reason?: string, repair?: string, refused?: string[], show?: object }>}
    *   `id`: names this plan to `add`; null when another one was asked for since, or when it cannot be done.
    *   `leftOut`: what stays behind because the production is there already: folders, pins, data.
    *   `ask`: some graphics are there already, so the person chooses to update them or to add them again.
    *   `lost`: the fields that an update takes away from graphics that are there.
+   *   `repair`: what is wrong with the running order, in words for an agent.
+   *   `refused`: the graphics that the check of the command found a fault in.
+   *   `show`: with a running order, what it means for this production: see `#meaning`.
    */
   async plan(what) {
     const turn = this.#asked += 1;
@@ -266,18 +174,29 @@ export class Studio {
     return { ...told, id };
   }
 
-  /** What goes along with these graphics. */
-  async #rundown({ apart, titles, typed }, copy) { return withTyped(besides(await readRundown(copy), apart), titles, typed); }
-
   async #planOf({ what, copy }) {
-    const rundown = await this.#rundown(what, copy);
-    let result = await this.#save(what, copy, rundown, ['--plan', '--no-bench']);
+    const file = await readRundown(copy);
+    const wrong = fault(file, what.all);
+    if (wrong) return { leftOut: [], ask: false, lost: [], error: wrong.text, reason: 'rundown', repair: wrong.text };
+    let part = partOf(file, what);
+    const ask = () => this.#save(what, copy, part?.rundown, ['--plan', '--no-bench']);
+    let result = await ask();
+    // What a production that is there takes of a running order is less.
     const leftOut = result.plan?.onlyForNew ?? [];
-    if (leftOut.length) result = await this.#save(what, copy, without(rundown, leftOut), ['--plan', '--no-bench']);
-    const { plan, error, reason } = result;
-    const about = { ...(plan && { plan }), leftOut, ask: reason === 'already-there', lost: [] };
-    if (plan && !error && !fits(plan.storage)) return { ...about, error: 'These files do not fit in your NoaCG Studio storage. Make them smaller, or delete some there.', reason: 'quota' };
-    if (error || !plan?.graphics?.some((one) => one.action === 'update')) return { ...about, ...(error && { error, reason }) };
+    if (leftOut.length) { part = partOf(file, what, true); result = await ask(); }
+    const { reason } = result;
+    const plan = result.plan && { ...result.plan, ...(result.plan.cuesLeftOut && { cuesLeftOut: result.plan.cuesLeftOut - madeFor(result.plan, part, what) }) };
+    const refused = refusedBy(result, copy, what.graphics);
+    const error = result.error && (part ? inTheFile(result.error, file, part.rows).replace(/--rundown (?:"[^"]*"|\S+)/g, RUNDOWN) : result.error);
+    const about = {
+      ...(plan && { plan }), leftOut, ask: reason === 'already-there', lost: [],
+      ...(part && plan && { show: meaning(file, part, plan, what) }),
+      ...(result.leftToDo && { leftToDo: result.leftToDo.map(toYou) }),
+    };
+    if (error) return { ...about, error, reason, ...(refused.length ? { refused } : part && error !== result.error && { repair: error }) };
+    if (plan && !fits(plan.storage)) return { ...about, error: 'These files do not fit in your NoaCG Studio storage. Make them smaller, or delete some there.', reason: 'quota' };
+    if (about.show && plan.production.isNew && !samePlan(about.show.rows, plan.cues)) return { ...about, error: UNLIKE, reason: 'unlike' };
+    if (!plan?.graphics?.some((one) => one.action === 'update')) return about;
     if (plan.production.published) return { ...about, error: PUBLISHED, reason: 'published' };
     return { ...about, ...await this.#changes(what, copy, plan) };
   }
@@ -307,61 +226,169 @@ export class Studio {
   }
 
   /** Does what the plan with this id said. When the project or the production changed since, nothing is
-   *  added, and the answer holds the new plan as `next`. Pressed twice, it is done once. Another plan, for
-   *  example of another project, waits for its turn. */
-  add(id, onLine) {
+   *  added, and the answer says `changed`: the new look goes by all that is asked of a first one. Pressed
+   *  twice, it is done once. Another plan, for example of another project, waits for its turn.
+   *  @param {(sending: object) => Promise<unknown>} [keep] keeps what is being sent, before it is sent. An answer
+   *   with `unconfirmed` leaves it to `settle` */
+  add(id, keep = async () => {}) {
     const same = this.#adding.get(id);
     if (same) return same;
     // Taken now: until its turn comes, somebody can look at another plan.
     const shown = this.#shown;
     if (!id || shown?.id !== id) return Promise.reject(new Error('Look at what will be added first.'));
-    const turn = this.#asked;
     this.#inUse.add(shown.copy);
     const before = [...this.#adding.values()].at(-1);
-    const done = Promise.resolve(before).catch(() => {}).then(() => this.#add(shown, turn, onLine)).finally(async () => {
+    let open = false;
+    const done = Promise.resolve(before).catch(() => {}).then(() => this.#add(shown, keep)).then((result) => { open = Boolean(result.unconfirmed); return result; }).finally(async () => {
       this.#adding.delete(id);
       this.#inUse.delete(shown.copy);
-      if (this.#shown?.copy !== shown.copy) await gone(shown.copy);
+      if (!open && this.#shown?.copy !== shown.copy) await gone(shown.copy);
     });
     this.#adding.set(id, done);
     return done;
   }
 
-  async #add(shown, turn, onLine) {
+  async #add(shown, keep) {
     const { what, copy, had, told } = shown;
     const now = await this.#copy(what.project, what.graphics).catch(() => null);
-    const same = now && isDeepStrictEqual(await contents(now), had);
-    if (!same) {
-      if (!now) return { ok: false, error: 'The project cannot be read now, so nothing was added.' };
-      return { ok: false, error: CHANGED, next: await this.#show({ what, copy: now, had: await contents(now) }, turn) };
-    }
+    if (!now) return { ok: false, error: 'The project cannot be read now, so nothing was added.' };
+    const same = isDeepStrictEqual(await contents(now), had);
     await gone(now);
+    const over = () => { if (this.#shown === shown) this.#shown = null; return { ok: false, error: CHANGED, changed: true }; };
+    if (!same) return over();
     // From here on by its own id: another one can get the same name.
     const target = { ...what, production: told.plan.production.id ?? what.production };
-    const again = await this.#planOf({ what: target, copy });
-    if (!isDeepStrictEqual(promise(again), promise(told))) {
-      const next = turn === this.#asked ? { ...again, id: again.plan && !again.ask && !again.error ? randomUUID() : null } : { ...again, id: null };
-      if (turn === this.#asked) this.#shown = { what: target, copy, had, id: next.id, told: again };
-      return { ok: false, error: CHANGED, next };
-    }
-    const result = await this.#save(target, copy, without(await this.#rundown(target, copy), told.leftOut), [], onLine);
+    const [again, who] = await Promise.all([this.#planOf({ what: target, copy }), this.#who()]);
+    if (!isDeepStrictEqual(promise(again), promise(told))) return over();
+    const { production, graphics } = told.plan;
+    const comes = addedBy(told.plan);
+    const file = await readRundown(copy);
+    const part = partOf(file, target, !production.isNew);
+    const { sent: _, ...asks } = target;
+    const sending = {
+      at: new Date().toISOString(), copy: path.relative(this.scratch, copy), what: asks, called: production.name, isNew: production.isNew, ...(production.url && { url: production.url }),
+      version: packageVersion('@noacg/cli'), who, hasRundown: Boolean(part), planned: graphics.map(({ action, poolName }) => ({ action, poolName })),
+      graphics: Object.fromEntries(what.graphics.map((name, i) => [name, { title: what.titles[i], version: versionOf(had, name) }])),
+      // What a graphic that is there already keeps is not a part of it.
+      ...(part && { sent: { rundown: production.isNew ? part.rundown : partFor(file, { titles: comes, all: what.all, existing: true }).rundown, titles: comes } }),
+      ...(told.show?.equipment?.goes && { equipment: true }),
+      ...(told.leftToDo && { leftToDo: told.leftToDo }), lost: told.lost,
+    };
+    // Before it goes: Creator can be closed at any moment from here on.
+    await keep(sending);
+    const result = await this.#send(sending, copy, part?.rundown, keep);
     if (this.#shown === shown) this.#shown = null;
+    return result;
+  }
+
+  /** Sends it, and says what came of it. */
+  async #send(sending, copy, rundown, keep) {
+    const { what } = sending;
+    let operation = sending.operation ?? null;
+    const heard = (line) => {
+      const [, named] = /\bunder operation ([0-9a-f-]{36})\b/.exec(line) ?? [];
+      // An update is several of them, and none says that it is done.
+      if (!named || named === operation || what.repeat === 'update') { operation ??= named ?? null; return; }
+      operation = named;
+      void keep({ ...sending, operation }).catch(() => { /* the command knows it for a day by itself */ });
+    };
+    const result = await this.#save(what, copy, rundown, [], heard);
+    // The command names the operation before it sends anything, so without one nothing was sent.
+    const unconfirmed = !result.ok && (result.reason === 'unverified' || Boolean(result.lost) || (!result.reason && operation !== null));
+    return { ...this.#outcome(sending, copy, result), ...(unconfirmed && { unconfirmed: true }) };
+  }
+
+  #outcome(sending, copy, result) {
     const { ok, production, error, reason, graphics: added = [], updated = [], kept = [], leftOut = [] } = result;
-    const ids = Object.fromEntries([...added, ...updated, ...kept].filter((one) => one.id && one.input).map((one) => { const name = path.relative(copy, one.input).split(path.sep).join('/') || '.'; return [name, { id: one.id, version: versionOf(had, name) }]; }));
-    const about = production?.id && { about: { production: { id: production.id, name: production.name, url: production.url }, graphics: ids } };
+    const nameOf = (one) => path.relative(copy, one.input).split(path.sep).join('/') || '.';
+    const ids = Object.fromEntries([...added, ...updated, ...kept].filter((one) => one.id && one.input).map((one) => [nameOf(one), { id: one.id, ...sending.graphics[nameOf(one)] }]));
+    const about = production?.id && { about: aboutOf(sending, production, ids) };
     if (!ok) {
       const done = [...added, ...updated].map(({ name }) => name);
-      const left = told.plan.graphics.filter((one) => one.action !== 'keep' && !done.includes(one.poolName)).map((one) => one.poolName);
+      const left = sending.planned.filter((one) => one.action !== 'keep' && !done.includes(one.poolName)).map((one) => one.poolName);
+      const refused = refusedBy(result, copy, sending.what.graphics);
+      if (refused.length) return { ok: false, error: FAULTS, reason, refused };
+      // The very same was added before, and something of it is not there any more. The command forgets it now, so a
+      // new look can add it. A production that is still there keeps what it got.
+      if (reason === 'deleted') return { ok: false, error: DELETED, reason, ...(stands(result.receipt) && about) };
       // What the command says after this is for a terminal.
-      return { ok: false, error: String(error ?? 'NoaCG Studio did not answer.').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...about }) };
+      return { ok: false, error: String(error || 'NoaCG Studio did not answer.').replace(/^Unconfirmed: /, '').replace(/\s*(Done before it:.*|Run the same command again.*)$/s, ''), reason, ...(done.length && { done, left, ...about }) };
     }
-    const titles = new Map(told.lost.map((one) => [one.graphic, one.fields]));
+    const titles = new Map(sending.lost.map((one) => [one.graphic, one.fields]));
     const notes = [
       ...updated.filter((one) => one.dropped?.length).map((one) => `${one.name} no longer has ${list(titles.get(one.name) ?? one.dropped)}.`),
       ...[...new Set(updated.flatMap((one) => one.alsoIn ?? []))].map((name) => `“${name}” has the new version too.`),
       ...leftOut,
     ];
-    return { ok: true, message: ADDED, production: production.name, url: production.url, notes, ...about };
+    // An answer that came a second time does not say what is left to do.
+    const todo = result.leftToDo?.map(toYou) ?? sending.leftToDo ?? [];
+    return { ok: true, message: ADDED, production: production.name, url: production.url, notes, ...(todo.length && { leftToDo: todo }), ...about };
+  }
+
+  /** Which sign-in it is, without saying whose. The command knows an adding again only with the same one. */
+  async #who() {
+    const { ok, loggedIn, url, account, key } = await this.answer(['whoami']);
+    return ok && loggedIn ? createHash('sha256').update(JSON.stringify([url, account, key?.prefix])).digest('hex').slice(0, 24) : null;
+  }
+
+  /** What became of an adding whose answer was lost. It is sent again only where the command does it once.
+   *  @param {object} sending what `keep` got last
+   *  @param {(sending: object) => Promise<unknown>} [keep]
+   *  @returns {Promise<object>} what `add` answers; or `unconfirmed` while nothing is known; `asks` when only the
+   *   person can see it; `none` when a new plan says the rest */
+  async settle(sending, keep = async () => {}) {
+    const copy = this.#kept(sending);
+    const done = await this.#settle(sending, copy, keep);
+    if (!done.unconfirmed && !done.asks) await gone(copy);
+    return done;
+  }
+
+  async #settle(sending, copy, keep) {
+    const { what, operation, at, version, who } = sending;
+    const is = await this.#who();
+    if (!is) return { ok: false, unconfirmed: true, reason: 'not-logged-in', error: 'NoaCG Studio could not be asked. Look at your connection, or sign in again.' };
+    const whole = await fs.stat(copy).then(() => true, () => false);
+    if (what.repeat === 'update') {
+      if (!whole) return { ok: false, none: true };
+      const { plan, error } = await this.#planOf({ what, copy });
+      if (!plan) return { ok: false, unconfirmed: true, error };
+      // What landed is there already. The rest gets a new look, with all that a first one has.
+      const there = new Set(plan.graphics.filter(({ action }) => action === 'keep').map(({ name }) => name));
+      const names = what.graphics.filter((_, i) => there.has(plan.graphics[i]?.name));
+      const sent = sending.sent && { ...sending.sent, titles: sending.sent.titles.filter((title) => there.has(title)) };
+      if (sent) sent.rundown = { cues: sent.rundown.cues.filter(({ graphic }) => sent.titles.includes(graphic)) };
+      const about = aboutOf({ ...sending, sent }, plan.production, Object.fromEntries(names.map((name) => [name, sending.graphics[name]])));
+      const all = there.size === plan.graphics.length;
+      return { ok: all, ...(all ? { message: ADDED, production: plan.production.name, url: plan.production.url, notes: [] } : { none: true }), ...(there.size && { about }) };
+    }
+    if (operation) {
+      const { ok, receipt, reason, error } = await this.answer(['status', operation]);
+      const production = ok && receipt?.resources?.find(({ kind }) => kind === 'production');
+      // The receipt names no graphic, so they are known by their files and names alone.
+      if (production && receipt.resources.some(({ state }) => state === 'missing')) return { ok: false, error: DELETED, reason: 'deleted', ...(stands(receipt) && { about: aboutOf(sending, { id: production.id, name: sending.called, url: production.link }, sending.graphics) }) };
+      if (production) return { ...this.#outcome(sending, copy, { ok: true, production: { id: production.id, name: sending.called, url: production.link } }), about: aboutOf(sending, { id: production.id, name: sending.called, url: production.link }, sending.graphics) };
+      if (!ok && reason !== 'not-found') return { ok: false, unconfirmed: true, error };
+    }
+    if (!whole || what.repeat === 'add' || Date.now() - Date.parse(at) > KNOWN_FOR || version !== packageVersion('@noacg/cli') || who !== is) return { ok: false, asks: true };
+    const rundown = sending.hasRundown ? JSON.parse(await fs.readFile(path.join(path.dirname(copy), RUNDOWN), 'utf8')) : null;
+    return this.#send(sending, copy, rundown, keep);
+  }
+
+  /** The person looked and saw it there: finds which production it is. */
+  async found(sending) {
+    const { productions = [] } = await this.answer(['productions']);
+    const [one, ...more] = productions.filter(({ id, name }) => (sending.what.production === id || name === sending.called));
+    await this.forget(sending);
+    return { ok: true, message: ADDED, notes: [], ...(sending.leftToDo && { leftToDo: sending.leftToDo }), ...(one?.id && !more.length ? { production: one.name, url: one.url, about: aboutOf(sending, one, sending.graphics) } : { production: sending.called, about: aboutOf(sending, { name: sending.called }, {}) }) };
+  }
+
+  /** The copy of an adding that is settled. */
+  forget(sending) { return gone(this.#kept(sending)); }
+  /** Its place is read from a file, and that folder is removed in the end: only one of Creator's own. */
+  #kept({ copy }) {
+    const [holder, name, ...more] = String(copy).split(/[\\/]/);
+    if (!/^studio-\w+$/.test(holder) || !name || /^\.*$/.test(name) || more.length) throw new Error('What was kept of the last adding cannot be read.');
+    return path.join(this.scratch, holder, name);
   }
 
   /** The graphics and their arrangement as they are now, in a folder of Creator's own. */
@@ -384,7 +411,8 @@ export class Studio {
     }
   }
 
-  async #save({ graphics, production, repeat }, copy, rundown, more, onLine) {
+  async #save({ graphics, titles, production, repeat, typed }, copy, arranged, more, onLine) {
+    const rundown = withTyped(arranged, titles, typed);
     const args = ['save', ...graphics.map((name) => path.join(copy, name)), '--production', production, ...more];
     if (repeat) args.push(repeat === 'update' ? '--update' : '--again');
     if (!rundown) return this.answer(args, { onLine });
@@ -394,21 +422,64 @@ export class Studio {
     return this.answer([...args, '--rundown', file], { onLine });
   }
 
-  /** Removes the copies, also the ones that an earlier start left behind. */
-  async clear() {
+  /** Removes the copies that an earlier start left behind, but for the ones that wait for their answer.
+   *  @param {object[]} [waiting] what `keep` got last */
+  async clear(waiting = []) {
     this.#asked += 1;
     this.#shown = null;
-    await fs.rm(this.scratch, { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* the next start */ });
+    const stay = waiting.map((one) => path.basename(path.dirname(this.#kept(one))));
+    const there = await fs.readdir(this.scratch).catch(() => []);
+    await Promise.all(there.filter((name) => !stay.includes(name)).map((name) => fs.rm(path.join(this.scratch, name), { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* the next start */ })));
   }
 }
 
 /** A copy that cannot be removed now goes with the next start. */
 const gone = (copy) => fs.rm(path.dirname(copy), { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 
-function without(rundown, names) {
-  if (!rundown) return rundown;
-  const drop = new Set(names.flatMap((name) => ONLY_NEW[name] ?? []));
-  const rest = Object.fromEntries(Object.entries(rundown).filter(([key]) => !drop.has(key)));
-  // Of the cues, only those of a device or a clip.
-  return names.includes('cues') ? { ...rest, cues: rest.cues.filter(({ graphic }) => graphic !== undefined) } : rest;
+/** What goes along of the running order, or null for a project without one. */
+const partOf = (file, { titles, all, equipment }, existing = false) => file && partFor(file, { titles, all, existing, equipment: Boolean(equipment) && equipmentGoes({ ...equipment, existing }).goes });
+
+/** How many cues of graphics that are there already exist only because something was typed: nobody misses them. */
+const madeFor = (plan, part, { titles, typed }) => {
+  const [own, comes] = [part?.rundown.cues ?? [], addedBy(plan)];
+  return withTyped({ cues: own }, titles, typed).cues.slice(own.length).filter(({ graphic }) => !comes.includes(graphic)).length;
+};
+
+/** What a new production would get, read on this computer alone. `what` is that of `Studio.plan`.
+ *  @param {object | null} file the running order, one without a `fault` */
+export const beforehand = (file, what) => {
+  const whole = file ?? { cues: [] };
+  return meaning(whole, partOf(whole, what), { production: { isNew: true } }, what);
+};
+
+/** The graphics that a refusal is about, by their folders: several are named, and one is meant. */
+function refusedBy({ ok, failures = [], validation }, copy, graphics) {
+  if (ok) return [];
+  if (failures.length) return failures.map(({ input }) => path.relative(copy, input).split(path.sep).join('/') || '.');
+  return validation?.ok === false ? graphics.slice(0, 1) : [];
+}
+
+const aboutOf = ({ sent, equipment }, { id, name, url }, graphics) => ({ production: { id, name, url }, graphics, ...(sent?.titles.length && { sent }), ...(equipment && { equipment: true }) });
+
+/**
+ * What a running order means for one production, for the person to read.
+ * @returns {{ rows: object[], torn: object[], idle: string[], waits: object[], against?: object[], known?: boolean,
+ *   equipment?: { goes: boolean, where: string | null, offer: boolean } }} `against`: how the order differs from
+ *   what a production that is there got, and `known`: whether Creator put something into it before
+ */
+function meaning(file, part, plan, { titles, all, equipment, sent }) {
+  const { production, cues = [] } = plan;
+  const { rundown, rows: places, torn, idle } = part;
+  const has = file.cues.some(kindOf);
+  const goes = has && equipment && equipmentGoes({ ...equipment, existing: !production.isNew });
+  if (production.isNew) {
+    const rows = rowsInStudio(rundown, titles, places);
+    return { rows, torn, idle, waits: waiting(rundown, rows), ...(goes && { equipment: goes }) };
+  }
+  const was = sent?.[production.id];
+  const here = equipment && (equipment.taken ? equipment.taken.id === production.id : equipment.upright !== equipment.hasWide);
+  const against = againstSent(file, was, { titles, all, adding: addedBy(plan), ...(here && { equipment: true }) })
+    // Of a graphic that somebody else put there, Creator does not know the cues.
+    .filter(({ what, kind }) => was || what !== 'cue' || kind);
+  return { rows: cues, torn: [], idle: [], waits: [], against, known: Boolean(was), ...(goes && !against.some(({ kind }) => kind) && { equipment: goes }) };
 }

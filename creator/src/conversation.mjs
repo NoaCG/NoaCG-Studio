@@ -10,6 +10,7 @@ import { writeWhole } from './history.mjs';
 import { folderOf, Looks, placeOf, SHOWS } from './looks.mjs';
 import { formsOf, madeAt, madePicture, namedFiles, savedPicture, takenPicture } from './pictures.mjs';
 import { commandOf, noacgCall } from './policy.mjs';
+import { changes, changeWords, missing, readRundown, RUNDOWN, strip } from './show.mjs';
 import { styleNote } from './style.mjs';
 import { plainly, warning } from './trouble.mjs';
 import { HOW, NOTE } from './versions.mjs';
@@ -38,6 +39,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - The person tries a graphic with the buttons under its picture: Play, Stop, Update and Next. Call them that.
 - Under "Tune", below the picture, the person changes position, colors, sizes, the speed, and how the graphic comes in and goes out, by hand. Keep what they set there unless they ask for something else.
 - The person can save a graphic as a picture, with "Picture (PNG)" in "Add to Studio" under "Other ways". Tell them that when they ask for one.
+- When the person asks for several graphics of one show, write its running order first: the file "rundown.json" in this folder, with every graphic you are going to make by its title. Then make them. The docs, topic "show", explain the file, also for equipment cues. The window shows which are still to come, and an order that is there changes only when the person asks for it.
 - When a detail is missing, choose what fits the show and say what you chose. When you would recommend an answer yourself, do that instead of asking. Ask only when a wrong guess would waste the work. Put such questions in one message, and make the graphic after the answer to them, whatever is still open. Only when the person wants to be asked, ask more.
 - Make every graphic at 1920 by 1080, and do not ask about it: on air it scales itself to 720p, 4K and any other size of that shape. Another shape, such as upright video for phones, needs a layout of its own: make it as a second graphic when it is asked for. Upright is 1080 by 1920: give that to "scaffold" as its "resolution". Keep the look of the first one, but lay it out anew for a phone that is held upright: larger type, and nothing important at the very top, at the very bottom or at the right edge, where the apps put their own buttons. Say "upright" in its title.
 - When the person asks for several versions to choose from: ${HOW}
@@ -54,11 +56,11 @@ const LABEL = /^\s*(?:[-*•]|\d+[.)])\s+\*\*[^*\n]*\*\*(?=\s*\S)/gm;
  *  tool, and its turn is over then. */
 export const asksIn = (entry) => entry?.type === 'agent' && /[?？؟]/.test(entry.text.trim().split(/\n\s*\n/).at(-1).replace(/`[^`]*`|https?:\/\/\S+/g, '').replace(LABEL, ''));
 /** It asked before it did anything, so the person is the next one to do something. */
-export const waitsIn = (entry) => entry?.type === 'done' && Boolean(entry.asks && !entry.changed?.length && !entry.gone?.length);
+export const waitsIn = (entry) => entry?.type === 'done' && Boolean(entry.asks && !entry.changed?.length && !entry.gone?.length && !entry.rows?.length);
 
-/** What came of a message that went through to its end: 'done' only when no check of it found a fault, and
- *  each one ran. */
-export const cameOf = ({ checks = [] }) => (checks.some(({ ok, away }) => !ok && !away) ? 'fault' : checks.some(({ away }) => away) ? 'unchecked' : 'done');
+/** What came of a message that went through to its end: 'done' only when no check of it found a fault, each one
+ *  ran, and nothing is still to be made. */
+export const cameOf = ({ checks = [], missing: left, lost }) => (checks.some(({ ok, away }) => !ok && !away) ? 'fault' : left?.length || lost ? 'unfinished' : checks.some(({ away }) => away) ? 'unchecked' : 'done');
 
 /** What the noacg command makes from the rest of a package, and renews without being told. */
 const GENERATED = /(^|\/)(\.[^/]*|[^/]*\.ograf\.json|graphic\.mjs|FIELDS\.md|README\.md|GETTING-ON-AIR\.md|controlpanel\.html|thumbnail\.png)$/;
@@ -116,6 +118,8 @@ export function graphicsWith(names, graphics) {
   return graphics.filter((graphic) => changed.has(graphic));
 }
 
+const changedIn = (step, graphics) => graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], graphics);
+
 export class Conversation {
   /** 'idle' | 'starting' | 'working' | 'waiting' | 'checking' */
   state = 'idle';
@@ -136,6 +140,9 @@ export class Conversation {
   /** What is new in this message: `known` was there before, `own` is what the agent made and looked at,
    *  `from` the files, by name, that a graphic began with. */
   #newest = null;
+  #bare;
+  /** Whether a running order was there at some time in this message. */
+  #ordered = false;
   /** The files as the last message left them. */
   #left = new Map();
   #files = new Map();
@@ -172,10 +179,14 @@ export class Conversation {
    * @param {(agent: object, pays: string) => Promise<void>} [options.choose] hears what the person chose: 'account', 'key', or a kind of sign-in that is billed by use
    * @param {(picture: Buffer) => string|null} [options.shrink] makes a small picture for the chat, as a data address
    * @param {() => Record<string, string>} [options.titles] the names of the graphics as the person knows them, by folder
+   * @param {() => Promise<unknown>} [options.look] looks at the project's graphics anew, so that `titles` is right
+   * @param {string[]} [options.bare] what `keepBare` got last
+   * @param {(names: string[]) => Promise<unknown>} [options.keepBare] keeps the untouched starting templates
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), onChange = () => {} }) {
-    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, brought, undecided, pays, choose, shrink, titles, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, undecided = () => false, pays = () => undefined, choose = async () => {}, shrink = () => null, titles = () => ({}), look = async () => {}, bare = [], keepBare = async () => {}, onChange = () => {} }) {
+    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, brought, undecided, pays, choose, shrink, titles, look, keepBare, onChange });
+    this.#bare = new Set(bare);
     this.#looks = new Looks(project);
     try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
     this.#endOpen();
@@ -188,7 +199,7 @@ export class Conversation {
     if (last?.type !== 'person') return;
     for (const entry of this.entries) if (entry.type === 'asked') entry.answer ??= [];
     const all = this.#graphics();
-    this.interrupted = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
+    this.interrupted = changedIn(step, all);
     const agent = by ?? this.entries.findLast((entry) => entry.agent)?.agent;
     this.entries.push({ id: randomUUID(), at: new Date().toISOString(), type: 'done', agent, end: 'interrupted', pictures: 0, checks: [], changed: this.interrupted, untouched: [], gone: [], ...(step && { kept: step.at }) });
     // What was interrupted is known only this once.
@@ -274,10 +285,17 @@ export class Conversation {
       await this.#save();
       const before = this.#graphics();
       const were = this.titles();
+      const order = await this.#order();
+      const barely = this.bare;
+      this.#ordered = false;
       const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, about));
       const all = this.#graphics();
-      const changed = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
-      this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...(step && { kept: step.at }), titles: { ...were, ...this.titles() } });
+      // One that an earlier message left as it began, and that this one worked on.
+      await this.#keepWithout(changedIn(step, barely)).catch(() => { /* the next change keeps it */ });
+      await this.look().catch(() => { /* the next change looks again */ });
+      const finished = barely.filter((name) => !this.#bare.has(name));
+      const changed = changedIn(step, all);
+      this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step), ...(step && { kept: step.at }), titles: { ...were, ...this.titles() }, ...(finished.length > 0 && { finished }), ...await this.#ofShow(order, all.some((graphic) => !before.includes(graphic)) || finished.length > 0) });
     } catch (error) {
       if (!told) this.#add(said);
       this.#trouble(agent, error, this.#sent);
@@ -292,6 +310,22 @@ export class Conversation {
       // The next message keeps it. Said once, and the message is not to be sent again for it.
       if (this.entries.at(-1).type !== 'trouble') this.#trouble(agent, error, true);
     }
+  }
+
+  /** The running order as it is now: null without one, and undefined when it cannot be read. */
+  #order() { return readRundown(this.project).catch(() => undefined); }
+
+  /** What a message did to the show, from the files and not from the agent's own words.
+   *  @param {object | null | undefined} before the running order before it @param {boolean} added whether it made a graphic */
+  async #ofShow(before, added) {
+    const now = await this.#order();
+    const titles = Object.entries(this.titles()).map(([name, title]) => ({ name, title }));
+    const left = missing(strip(now, titles, this.bare));
+    // One that could not be read before says nothing about what it was.
+    const said = !now ? [] : before === undefined ? ['The running order can be read again.'] : changeWords(changes(before, now));
+    const lost = now === undefined && before !== undefined ? 'unreadable' : now === null && (before !== null || this.#ordered) ? 'deleted' : null;
+    // A message about something else is judged by its own graphics. The empty place stays.
+    return { ...(said.length > 0 && { rows: said }), ...(lost && { lost }), ...((added || said.length > 0) && left.length && { missing: left }) };
   }
 
   /** @param {'allow'|'refuse'|object|null} answer for this one time; to a question of the agent's own the answers, or null for none */
@@ -316,10 +350,37 @@ export class Conversation {
     return session?.autoMissing ? false : session?.auto && session.mode === session.agent.auto ? true : null;
   }
 
-  /** Whether a graphic is new and the agent did not look at it yet, or only as the template that it starts
-   *  from. Nobody needs to see those. */
-  isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && !this.#newest.own.has(name); }
-  get bare() { return this.#newest ? this.#graphics().filter((name) => this.isBare(name)) : []; }
+  /** Whether a graphic is new in this message and the agent did not look at it yet, or only as the template that
+   *  it starts from. Nobody needs to see those while it works. */
+  isBegun(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && !this.#newest.own.has(name); }
+  get begun() { return this.#newest ? this.#graphics().filter((name) => this.isBegun(name)) : []; }
+  /** The starting templates that nobody touched, also from earlier messages. They are not made yet. */
+  get bare() { return this.#graphics().filter((name) => this.#bare.has(name)); }
+
+  /** A person changed these, so they are theirs. */
+  touched(names) { return this.#keepWithout(names); }
+  /** A message was taken back or brought back, and with it the templates that it made into graphics. */
+  async moved(step, way) {
+    const { finished = [] } = this.entries.findLast(({ kept }) => kept === step.at) ?? {};
+    if (way === 'redo') return this.#keepWithout(finished);
+    for (const name of finished) this.#bare.add(name);
+    if (finished.length) await this.keepBare([...this.#bare]);
+  }
+  async #keepWithout(names) {
+    const gone = names.filter((name) => this.#bare.delete(name));
+    if (gone.length) await this.keepBare([...this.#bare]);
+  }
+  /** Which of the new ones are still as they began. Kept at once: Creator can be ended at any moment. */
+  #starts(files) {
+    const was = this.#bare.size;
+    let more = false;
+    for (const [name, from] of this.#newest.from) {
+      if (this.#newest.own.has(name) || this.#filesOf(name, files) !== from) this.#bare.delete(name);
+      else if (!this.#bare.has(name)) { this.#bare.add(name); more = true; }
+    }
+    if (more || this.#bare.size !== was) void this.keepBare([...this.#bare]).catch(() => { /* the next change keeps it */ });
+  }
+  #filesOf(name, files) { return JSON.stringify([...files].filter(([file]) => file.startsWith(path.join(this.project, name) + path.sep))); }
 
   /** After each NoaCG command: whether a new graphic is the agent's own by now. */
   #grows(call, files) {
@@ -328,12 +389,15 @@ export class Conversation {
     const at = made ? args.out : SHOWS.has(args?.command) ? args.path : null;
     if (!this.#newest || call.status !== 'completed' || typeof at !== 'string') return;
     const place = folderOf(this.project, at);
-    const name = this.bare.find((one) => placeOf(this.project, one) === place);
+    const name = [...this.begun, ...this.bare].find((one) => placeOf(this.project, one) === place);
     if (!name) return;
-    const now = JSON.stringify([...files].filter(([file]) => file.startsWith(path.join(this.project, name) + path.sep)));
+    const now = this.#filesOf(name, files);
     // A drawing of the person's is not a template, and looks as it should from the start.
     if (made && !args.svg) this.#newest.from.set(name, now);
-    else if (this.#newest.from.get(name) !== now) this.#newest.own.add(name);
+    else if (this.#newest.from.get(name) !== now) {
+      this.#newest.own.add(name);
+      void this.#keepWithout([name]).catch(() => { /* the next change keeps it */ });
+    }
   }
 
   async stop() {
@@ -387,12 +451,13 @@ export class Conversation {
         }
       } catch (error) {
         // An error in place of an answer, such as a used up limit. What was changed before it stays.
-        if (!error.sent) { this.#newest = null; throw error; }
+        if (!error.sent) { this.#starts(touched(this.project)); this.#newest = null; throw error; }
         this.#sent = true;
         this.#trouble(agent, error);
         end = 'failed';
       }
     }
+    if (this.#newest) this.#starts(touched(this.project));
     this.#newest = null;
     this.#set('checking');
     if (this.stopped && session) await this.#quiet(session);
@@ -630,6 +695,7 @@ export class Conversation {
       const own = this.#session?.pictures ?? null;
       this.#looks.hear(event.call, { at, changed, made: madeAt(event.call, this.project, at, own), own, assets: [...now.keys()] });
       this.#grows(event.call, now);
+      if (!reads && this.#newest) { this.#starts(now); this.#ordered ||= now.has(path.join(this.project, RUNDOWN)); }
       if (event.unasked && ['command', 'web'].includes(event.unasked.what)) this.#ran(agent, event.call, event.unasked);
       const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, own) ?? takenPicture(event.call, this.project));
       if (made) this.#show(agent, made);

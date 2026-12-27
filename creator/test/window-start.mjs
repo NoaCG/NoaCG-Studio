@@ -1,4 +1,4 @@
-// The window for the journey in window.mjs. Everything is the real program, except the agent.
+// The window for the journeys in window.mjs and window-show.mjs. Everything is the real program, except the agent.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,7 @@ void start({
     signIn: async () => { fs.writeFileSync(path.join(root, 'signing.txt'), ''); while (fs.existsSync(path.join(root, 'signing.txt'))) await new Promise((resolve) => { setTimeout(resolve, 100); }); },
     connect: (options) => AgentSession.start({
       ...options, mcpServers: [],
-      start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+      start: { file: process.execPath, args: [fileURLToPath(new URL(process.env.STAND_IN_SHOW ? 'stand-in-show.mjs' : 'stand-in.mjs', import.meta.url))], options: {} },
       env: { ...process.env, ...AS_NODE, STAND_IN_MEMORY: path.join(root, 'memory.json') },
     }),
   },
