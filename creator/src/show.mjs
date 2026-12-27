@@ -2,8 +2,9 @@
 // rundown.json in the project, in the format of `noacg save --rundown`. The strip, the chat and "Add to
 // Studio" all ask here and hold no rule about rows of their own, so they cannot say different things.
 //
-// Without the clock and without the window. Only `readRundown`, `writeRundown` and `follow` touch the file. A row is known by its place in the project's file,
-// counted from 0, also where fewer rows are shown or folders gather them.
+// Without the clock and without the window. Only `readRundown`, `writeRundown` and `follow` touch the file.
+// A row is known by its place in the project's file, counted from 0, also where fewer rows are shown or
+// folders gather them.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -141,6 +142,9 @@ export function count(tiles) {
   const all = unique(tiles.map(({ title }) => title));
   return { made: all.length - missing(tiles).length, all: all.length };
 }
+
+/** The message that asks an agent for them. */
+export const makeTheRest = (titles) => `Make the rest: ${list(titles.map(seen))}. The running order names ${titles.length > 1 ? 'them' : 'it'}, and ${titles.length > 1 ? 'they are' : 'it is'} not made yet.`;
 
 /** The titles that several graphics have. Versions that wait for a choice share theirs on purpose.
  *  @param {{ title: string, set?: string }[]} graphics `set`: what the versions of one graphic have in common */

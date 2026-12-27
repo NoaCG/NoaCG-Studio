@@ -4,6 +4,8 @@
 // Any other name is a new production.
 import fs from 'node:fs';
 import path from 'node:path';
+import { readPreviewPackage } from '@noacg/cli/dist/preview/server.js';
+import { rowsInStudio } from '../src/show.mjs';
 import { Studio } from '../src/studio.mjs';
 
 export const THERE = 'Late show';
@@ -31,7 +33,11 @@ export function studioAnswers(root) {
         fs.writeFileSync(path.join(root, 'studio.json'), JSON.stringify({ production: production.name, repeat, graphics: args.slice(0, at) }));
         return { ok: true, production: { name: production.name, url: 'https://noacg.studio' }, updated: repeat === 'update' ? [{ name: 'lower-third', dropped: ['f9'], alsoIn: ['Morning show'] }] : [] };
       }
-      const graphics = args.slice(0, at).map((folder) => path.basename(folder)).map((name, i) => ({
+      // With a running order the names are the real ones, because its rows go by them.
+      const file = args.indexOf('--rundown');
+      const rundown = file < 0 ? null : JSON.parse(fs.readFileSync(args[file + 1], 'utf8'));
+      const titles = rundown && await Promise.all(args.slice(0, at).map(async (folder) => (await readPreviewPackage(folder)).name));
+      const graphics = args.slice(0, at).map((folder, i) => titles?.[i] ?? path.basename(folder)).map((name, i) => ({
         name, poolName: name, layer: 20 + i,
         action: production.isNew || i ? 'add' : repeat ?? 'ask',
         ...(!production.isNew && !i && repeat === 'update' && { alsoIn: ['Morning show'] }),
@@ -40,7 +46,7 @@ export function studioAnswers(root) {
         ...(!production.isNew && !repeat ? { ok: false, reason: 'already-there', error: 'It is there already.' } : { ok: true }),
         plan: {
           production, graphics,
-          cues: graphics.filter((one) => one.action === 'add').map(({ name }) => ({ graphic: name, label: name })),
+          cues: rundown && production.isNew ? rowsInStudio(rundown, titles).map(({ graphic, label, duration, needs }) => ({ graphic, label, duration, needs })) : graphics.filter((one) => one.action === 'add').map(({ name }) => ({ graphic: name, label: name })),
           ...(!production.isNew && { position: { place: 'last', beside: 'Goodbye' } }),
           storage: { used: 0, limit: 50 * 1024 * 1024, adds: 0 },
         },

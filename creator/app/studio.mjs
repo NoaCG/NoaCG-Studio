@@ -1,10 +1,14 @@
 // The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. Nothing is
 // asked of NoaCG Studio before the person opens the list, and nothing is added before they saw the plan.
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { folderName } from '../src/projects.mjs';
-import { readRundown, writeRundown } from '../src/show.mjs';
-import { moved, Studio } from '../src/studio.mjs';
+import { doubles, fault, makeTheRest, missing, moved, nameless, partFor, readRundown, REMEMBERED, renamedSince, seen, sentWith, strip, writeRundown } from '../src/show.mjs';
+import { Studio } from '../src/studio.mjs';
+import { versionsOf } from '../src/versions.mjs';
+
+const HOME = 'https://noacg.studio/app';
 
 /** Upright graphics have a production of their own: one production has one picture, and that would become
  *  a square as large as both. So a project remembers up to two. */
@@ -13,12 +17,12 @@ const isUpright = ({ width, height }) => height > width;
 const wentTo = (project, upright) => (upright ? project?.upright : project) ?? {};
 const pageOf = (project, upright) => { const { page } = wentTo(project, upright); return /^https?:\/\//.test(page) ? page : null; };
 const inStudio = (project, upright) => (pageOf(project, upright) ? { production: wentTo(project, upright).production } : null);
-/** The cues as Studio would make them: a graphic that nobody arranged gets one at the end. */
-const cuesOf = async (bench) => {
-  const rundown = await readRundown(bench.project.folder) ?? { cues: [] };
-  const rest = bench.graphics.filter(({ title }) => !rundown.cues.some((cue) => cue.graphic === title));
-  return { ...rundown, cues: [...rundown.cues, ...rest.map(({ title }) => ({ graphic: title, label: title }))] };
-};
+const list = (names) => new Intl.ListFormat('en').format(names.map((name) => `“${seen(name)}”`));
+/** Every text in it, so that each character of it can be seen. */
+const readable = (value) => (typeof value === 'string' ? seen(value) : Array.isArray(value) ? value.map(readable) : typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, readable(one)])) : value);
+const nothing = { id: null, leftOut: [], ask: false, lost: [] };
+/** What the page needs of an adding whose answer is not known. */
+const open = (sending, more = {}) => ({ ...nothing, unconfirmed: { production: sending.called, at: sending.at, ...more } });
 
 /**
  * @param {object} parts
@@ -31,25 +35,166 @@ const cuesOf = async (bench) => {
  * @param {Studio} [parts.studio]
  * @param {typeof noacg} [parts.command]
  */
-export function studioActions({ bench, scratch, onChange, open, where, shown = async () => null, studio = new Studio({ scratch }), command = noacg }) {
+export function studioActions({ bench, scratch, onChange, open: openPage, where, shown = async () => null, studio = new Studio({ scratch }), command = noacg }) {
   /** Whether the installed `noacg` can say what a save would do. Without that the button is not there. */
   let able = false;
-  void studio.clear?.();
+  // What still waits for its answer keeps its copy, also when Creator was closed in between.
+  const ready = Promise.resolve(bench.projects?.list({ removed: true })).then((all = []) => studio.clear?.(all.map((one) => one[REMEMBERED.pending]).filter(Boolean))).catch(() => { /* the next start */ });
   void command(['--help']).then(({ output }) => { able = output.includes('--plan'); if (able) onChange(); });
-  /** The project that the last plan was made for. */
+  let turn = 0;
+  /** The last plan: its project, and what the page was shown of it. */
   let planned = null;
+  /** What is being added now, by the project. One project adds one thing at a time. */
+  const adding = new Map();
   let page = null;
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => bench.graphic(String(name)).folder;
-  const apart = (upright) => bench.graphics.filter((one) => isUpright(one) !== upright).map(({ title }) => title);
-  const what = ({ graphics, production, repeat }, upright) => ({
-    project: bench.project.folder,
-    // Named from the project's folder: one can be that folder itself, or lie deeper in it.
-    graphics: graphics.map((name) => folderOf(name) && String(name)),
-    production: String(production).trim(),
-    ...(apart(upright).length && { apart: apart(upright) }),
-    ...(repeat === 'update' || repeat === 'add' ? { repeat } : {}),
+  const pendingOf = (project) => project?.[REMEMBERED.pending] ?? null;
+  const keepFor = (id) => (sending) => bench.rememberFor(id, { [REMEMBERED.pending]: sending });
+
+  /** What stands in the way of the whole project, or null. The whole file is looked at before anything of it is
+   *  left out. */
+  const inTheWay = (file, titles) => {
+    if (!file) return null;
+    const sets = versionsOf(bench.graphics.map(({ name }) => name));
+    const [two] = doubles(bench.graphics.map(({ name, title }) => ({ title, set: sets.get(name)?.base })));
+    if (two !== undefined) return { ...nothing, error: `Two graphics are called ${list([two])}, so the running order does not say which one it means. Rename one of them.` };
+    const wrong = fault(file, titles);
+    return wrong && { ...nothing, error: seen(wrong.text), repair: `“Add to Studio” cannot use the running order. ${wrong.text} Repair it.` };
+  };
+
+  /** The graphics that cannot go along now, each with its reason. One that is not checked yet goes: the save checks it.
+   *  `why`: 'missing', 'broken' for one that cannot be shown, or 'fault' */
+  const heldBack = (file, upright, { cannot = [], checks = {} }) => {
+    const { [REMEMBERED.bare]: bare = [] } = bench.project;
+    const own = bench.graphics.filter((one) => isUpright(one) === upright);
+    const missed = missing(strip(file, bench.graphics, bare)).filter((title) => !bench.graphics.some((one) => one.title.trim() === title && isUpright(one) !== upright));
+    return [
+      ...missed.map((title) => ({ title, why: 'missing' })),
+      // Its shape and its title are not known, so each shape names it.
+      ...cannot.map(({ name }) => ({ title: name, why: 'broken' })),
+      ...own.filter(({ name, title }) => checks[name] === 'fault' && !missed.includes(title.trim())).map(({ name, title }) => ({ name, title, why: 'fault' })),
+    ];
+  };
+  /** What the person reads about them, and the messages that ask for them. */
+  const aboutHeld = (held, file, going, all) => {
+    const [missed, broken, faulty] = ['missing', 'broken', 'fault'].map((which) => held.filter(({ why }) => why === which).map(({ title }) => title));
+    return {
+      list: held.map(({ title, why }) => ({ title: seen(title), why })), key: JSON.stringify(held), goes: going.length > 0,
+      // One that cannot be shown may be one of those that seem to be missing, so it comes first.
+      ...(broken.length + faulty.length ? { repair: [...broken.map((name) => `The graphic “${name}” cannot be shown. Repair it.`), ...(faulty.length ? [`The check found something in ${new Intl.ListFormat('en').format(faulty.map((name) => `“${name}”`))}. Repair it.`] : [])].join('\n') } : { make: makeTheRest(missed) }),
+      ...(file && going.length && { torn: partFor(file, { titles: going, all, equipment: true }).torn.map(({ name, without }) => ({ name: seen(name), without: without.map(seen) })) }),
+      later: Boolean(file),
+    };
+  };
+
+  /** Keeps what came of an adding, in one step. */
+  const landed = async (id, project, upright, { ok, done, about, production, url }) => {
+    if (!ok && !done && !about && !pendingOf(project)) return;
+    const went = about?.production ?? { name: production, url };
+    const was = wentTo(project, upright).added;
+    // Studio's own names for what is there now, to find it again later.
+    const added = went.id && { id: went.id, at: new Date().toISOString(), graphics: { ...(was?.id === went.id && was.graphics), ...about.graphics } };
+    const to = { production: went.name, page: went.url, ...(added && { added }) };
+    const all = project?.[REMEMBERED.sent];
+    await bench.rememberFor(id, {
+      ...(ok || done || about ? (upright ? { upright: to } : to) : {}),
+      ...(about?.equipment && { [REMEMBERED.equipment]: { id: went.id, name: went.name } }),
+      ...(about?.sent && went.id && { [REMEMBERED.sent]: { ...all, [went.id]: sentWith(all?.[went.id], about.sent.rundown, about.sent.titles) } }),
+      ...(pendingOf(project) && { [REMEMBERED.pending]: null }),
+    });
+    onChange();
+  };
+
+  /** One adding, or the look at what became of one, from its start until everything of it is kept. */
+  const once = (id, name, work) => {
+    const same = adding.get(id);
+    if (same) return same.name === name ? same.done : same.done.catch(() => {}).then(() => once(id, name, work));
+    const done = work().finally(() => adding.delete(id));
+    adding.set(id, { name, done });
+    return done;
+  };
+
+  /** What the page hears of an adding that ended. */
+  const ended = async (id, was, upright, result, marks) => {
+    // Closed and opened again in the meantime, it is another object.
+    const project = bench.project?.id === id ? bench.project : was;
+    if (result.unconfirmed && !result.done) return { ok: false, ...open(pendingOf(project) ?? {}, { error: result.error }) };
+    if (result.asks) return { ok: false, ...open(pendingOf(project), { asks: true }) };
+    if (result.unconfirmed) return result;
+    await landed(id, project, upright, result);
+    const { about: _, refused, ...told } = result;
+    if (refused) {
+      if (marks && bench.project?.id === id) await bench.keepChecks(refused.map((graphic) => ({ graphic, ok: false })), marks);
+      return { ...told, again: true };
+    }
+    if (!result.ok) return told;
+    // Studio reads the same spreadsheet, but only a person can give it the file.
+    const { sheets = {} } = bench.project?.id === id ? bench.project : {};
+    const filled = bench.graphics.filter((one) => sheets[one.name] && isUpright(one) === upright);
+    const notes = [...told.notes ?? [], ...filled.map(({ name, title }) => `To fill “${title}” from its spreadsheet in Studio: select its cue, press “Connect data” and choose ${sheets[name].file ? `${sheets[name].label}. Close it in Excel for that moment` : 'your Google Sheet'}.`)];
+    return { ...told, ...(notes.length && { notes }) };
+  };
+
+  /** Finds out about an adding whose answer was lost. */
+  const settle = (project) => once(project.id, 'settle', async () => {
+    const sending = pendingOf(project);
+    if (!sending) return { ok: false, none: true };
+    return ended(project.id, project, sending.what.upright === true, await studio.settle(sending, keepFor(project.id)));
   });
+
+  const plan = async (asked, second = false) => {
+    const mine = turn += 1;
+    planned = null;
+    await ready;
+    const { project } = bench;
+    await adding.get(project.id)?.done.catch(() => {});
+    const shapes = new Set(asked.graphics.map((name) => folderOf(name) && isUpright(bench.graphics.find((one) => one.name === name))));
+    if (shapes.size > 1) throw new Error('Upright graphics go to a production of their own.');
+    const upright = shapes.has(true);
+    const sending = pendingOf(project);
+    if (sending) {
+      // An update can be looked at without sending anything: what landed is there already.
+      const told = sending.what.repeat === 'update' ? await settle(project) : open(sending);
+      if (told.unconfirmed) return told;
+    }
+    const production = String(asked.production).trim();
+    if (production === wentTo(project, !upright).production) return { ...nothing, error: `“${production}” holds the ${upright ? 'wide' : 'upright'} graphics. Name another production for these.` };
+
+    const [file, state, marks] = await Promise.all([readRundown(project.folder), bench.view(), bench.marks()]);
+    const known = bench.graphics.map(({ title }) => title);
+    const all = [...known, ...(file && state.cannot?.length ? nameless(file, known) : [])];
+    const wrong = inTheWay(file, all);
+    if (wrong) return wrong;
+    const held = heldBack(file, upright, state);
+    const stays = (one) => held.some(({ name, title, why }) => (why === 'fault' && name === one.name) || (why === 'missing' && title === one.title.trim()));
+    const going = asked.graphics.map((name) => bench.graphics.find((one) => one.name === name)).filter((one) => !stays(one));
+    const titles = going.map(({ title }) => title);
+    if (held.length && (asked.without !== JSON.stringify(held) || !going.length)) return { ...nothing, held: aboutHeld(held, file, titles, all) };
+
+    const told = await studio.plan({
+      project: project.folder,
+      // Named from the project's folder: one can be that folder itself, or lie deeper in it.
+      graphics: going.map(({ name }) => name), titles, all, production, upright,
+      ...(file && { equipment: { upright, hasWide: bench.graphics.some((one) => !isUpright(one)), taken: project[REMEMBERED.equipment] ?? null, here: asked.here === true }, sent: project[REMEMBERED.sent] ?? {} }),
+      ...(asked.repeat === 'update' || asked.repeat === 'add' ? { repeat: asked.repeat } : {}),
+    });
+    if (told.refused && !second) {
+      await bench.keepChecks(told.refused.map((graphic) => ({ graphic, ok: false })), marks);
+      return { ...await plan(asked, true), changed: told.error };
+    }
+    if (mine === turn) planned = { id: project.id, project, upright, marks, file, show: told.show, cues: told.plan?.cues ?? [] };
+    const typed = await Promise.all(going.map(async ({ name, title }) => (await onlyTyped(name) ? title : null)));
+    const { added } = wentTo(project, upright);
+    const renamed = added?.id && added.id === told.plan?.production.id ? renamedSince(added.graphics, going) : [];
+    return {
+      ...told, typed: typed.filter(Boolean),
+      ...(told.show && { show: readable(told.show), ...(told.error && { error: seen(told.error) }) }),
+      ...(held.length && { without: held.map(({ title }) => seen(title)) }),
+      ...(renamed.length && { renamed }),
+      ...(told.repair && { repair: `“Add to Studio” cannot use the running order. ${told.repair} Repair it.` }),
+    };
+  };
   /** Whether the picture shows other values than the files have. What is typed below it stays there.
    *  `shown` has nothing to say about a graphic whose panel is not on the screen: all but one of a set. */
   const onlyTyped = async (name) => {
@@ -72,56 +217,52 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
       account: () => studio.account(),
       signinstudio: () => studio.signIn((address) => { page = address; }).finally(() => { page = null; }),
       /** The page of the sign-in once more, for a browser that did not open or was closed. */
-      signinpage: () => (page ? open(page) : undefined),
+      signinpage: () => (page ? openPage(page) : undefined),
       /** Where the graphics of this shape went last. */
       production: (upright) => wentTo(bench.project, upright === true).production ?? null,
-      /** Puts one cue in another place, as one step of undo. The places are those of one shape. */
-      cue: (from, to, upright) => bench.step('Order of the cues', async ({ project }) => {
-        const rundown = await cuesOf(bench);
-        const others = apart(upright === true);
-        const places = rundown.cues.flatMap((cue, i) => (others.includes(cue.graphic) ? [] : [i]));
-        await writeRundown(project.folder, moved(rundown, places[Number(from)], places[Number(to)]));
-        return [];
-      }),
-      /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add' }} asked */
-      plan: async (asked) => {
-        const shapes = new Set(asked.graphics.map((name) => folderOf(name) && isUpright(bench.graphics.find((one) => one.name === name))));
-        if (shapes.size > 1) throw new Error('Upright graphics go to a production of their own.');
-        const [upright] = shapes;
-        const wanted = what(asked, upright);
-        if (wanted.production === wentTo(bench.project, !upright).production) return { id: null, leftOut: [], ask: false, lost: [], error: `“${wanted.production}” holds the ${upright ? 'wide' : 'upright'} graphics. Name another production for these.` };
-        planned = { id: bench.project.id, upright };
-        const told = await studio.plan(wanted);
-        const typed = await Promise.all(asked.graphics.map(async (name) => (await onlyTyped(String(name)) ? bench.graphics.find((one) => one.name === name).title : null)));
-        return { ...told, typed: typed.filter(Boolean) };
+      /** Puts one cue of the plan that is shown a place up or down, as one step of undo. When the order changed since
+       *  that plan, nothing moves: the row there can be another one.
+       *  @param {number} at @param {-1 | 1} by */
+      cue: async (at, by) => {
+        const { id, file, show, cues } = planned ?? {};
+        if (id !== bench.project?.id || !isDeepStrictEqual(await readRundown(bench.project.folder), file)) return;
+        const rows = show?.rows ?? cues.map((cue) => ({ ...cue, row: null }));
+        await bench.step('Order of the cues', async ({ project }) => {
+          await writeRundown(project.folder, moved(file ?? { cues: [] }, rows, Number(at), Number(by) < 0 ? -1 : 1));
+          return [];
+        });
       },
+      /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add', without?: string, here?: boolean }} asked
+       *   `without`: the `key` of what is held back, once the person chose to go on without it. `here`: the equipment
+       *   cues go along though another production has them */
+      plan: (asked) => plan(asked),
       /** What was planned, and only that: anything else has to be planned first.
        *  @param {string} plan the id of the plan that the person sees */
-      addtostudio: async (plan) => {
-        const { id, upright } = planned ?? {};
+      addtostudio: async (which) => {
+        const { id, project, upright, marks } = planned ?? {};
         if (!id || id !== bench.project?.id) throw new Error('Look at what will be added first.');
-        const result = await studio.add(String(plan));
-        const { graphics, production = { name: result.production, url: result.url } } = result.about ?? {};
-        // An update that stopped half way did a part of it, too.
-        if (result.ok || result.done) {
-          const was = wentTo(bench.project?.id === id ? bench.project : null, upright).added;
-          // Studio's own names for what is there now, to find it again later.
-          const added = production.id && { id: production.id, at: new Date().toISOString(), graphics: { ...(was?.id === production.id && was.graphics), ...graphics } };
-          const to = { production: production.name, page: production.url, ...(added && { added }) };
-          const went = upright ? { upright: to } : to;
-          // It takes a while, and another project can be open by now.
-          await bench.rememberFor(id, went);
-          onChange();
-          if (!result.ok) return result;
-          // Studio reads the same spreadsheet, but only a person can give it the file.
-          const { sheets = {} } = bench.project?.id === id ? bench.project : {};
-          const filled = bench.graphics.filter((one) => sheets[one.name] && isUpright(one) === upright);
-          if (filled.length) return { ...result, notes: [...result.notes ?? [], ...filled.map(({ name, title }) => `To fill “${title}” from its spreadsheet in Studio: select its cue, press “Connect data” and choose ${sheets[name].file ? `${sheets[name].label}. Close it in Excel for that moment` : 'your Google Sheet'}.`)] };
-        }
-        return result;
+        // It takes a while, and another project can be open by the end.
+        return once(id, String(which), async () => ended(id, project, upright, await studio.add(String(which), keepFor(id)), marks));
       },
+      /** Asks what became of the adding whose answer was lost. */
+      settle: () => settle(bench.project),
+      /** The person looked in Studio.
+       *  @param {boolean} there */
+      looked: (there) => {
+        const { project } = bench;
+        return once(project.id, 'looked', async () => {
+          const sending = pendingOf(project);
+          if (!sending) return { ok: false, none: true };
+          if (there === true) return ended(project.id, project, sending.what.upright === true, await studio.found(sending));
+          await bench.rememberFor(project.id, { [REMEMBERED.pending]: null });
+          await studio.forget(sending);
+          return { ok: false, none: true };
+        });
+      },
+      /** Where to look for it. */
+      lookinstudio: () => openPage(pendingOf(bench.project)?.url ?? HOME),
       /** The production where the graphics of this shape went last. */
-      openstudio: (upright) => (pageOf(bench.project, upright === true) ? open(pageOf(bench.project, upright === true)) : undefined),
+      openstudio: (upright) => (pageOf(bench.project, upright === true) ? openPage(pageOf(bench.project, upright === true)) : undefined),
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
       /** One graphic as it stands on the picture, in its full size and with nothing around it. */
