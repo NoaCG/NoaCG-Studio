@@ -24,6 +24,9 @@
 .pd-card .pd-card-step { width: 28px; padding: 0; font-size: 15px; }
 .pd-card-value { width: 2.6em; font-size: 15px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-card .pd-action { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* A press's mark sits in the button's corner, so it widens nothing. */
+.pd-card .pd-action[data-press] { position: relative; }
+.pd-card .pd-action[data-press]::after { position: absolute; top: 2px; right: 3px; margin: 0; font-size: 9px; line-height: 1; }
 /* A button that reads a name from air holds its place; beside its team it says only its own word. */
 .pd-card-head .pd-action.named { width: 9.5em; }
 .pd-card-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 500px), 1fr)); gap: 4px 16px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border); }
