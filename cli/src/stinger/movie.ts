@@ -13,7 +13,10 @@ export interface Sound {
   samples: Buffer;
 }
 
-export const soundMs = (s: Sound): number => (s.samples.length / (2 * s.channels) / s.rate) * 1000;
+const samplesOf = (s: Sound): number => s.samples.length / (2 * s.channels);
+export const soundMs = (s: Sound): number => (samplesOf(s) / s.rate) * 1000;
+/** Compared in samples, so a sound made to the very length of the stinger fits. */
+export const soundFits = (s: Sound, frames: number, rate: FrameRate): boolean => samplesOf(s) <= Math.ceil((frames * rate.den * s.rate) / rate.num);
 
 /** Read a WAV file: 16-bit PCM, mono or stereo. */
 export function readWav(file: Buffer): Sound {
@@ -31,6 +34,8 @@ export function readWav(file: Buffer): Sound {
       const bits = body.readUInt16LE(14);
       if (kind !== 1 || bits !== 16 || channels < 1 || channels > 2) throw new Error(`Its sound is ${bits}-bit with ${channels} channel${channels === 1 ? '' : 's'}${kind === 1 ? '' : ', not PCM'}. ${wrong}`);
       format = { channels, rate: body.readUInt32LE(4) };
+      // A QuickTime sound track has 16 bits for this.
+      if (format.rate < 8000 || format.rate > 48000) throw new Error(`Its sound has ${format.rate} samples a second. Save it at 48000 or 44100.`);
     }
     if (id === 'data' && format) {
       const whole = body.length - (body.length % (2 * format.channels));

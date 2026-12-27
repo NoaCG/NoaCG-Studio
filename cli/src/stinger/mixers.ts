@@ -2,6 +2,8 @@
 // 2026-12-26; only OBS and CasparCG were tried. Where one maker gives two lengths for one model,
 // the shorter one is here.
 
+import { frameMs, type FrameRate } from './judge.js';
+
 export type StingerFormat = 'mov' | 'png' | 'tga' | 'prores' | 'webm';
 
 export interface Mixer {
@@ -25,7 +27,23 @@ export interface Setup {
   frames: number;
   cut: number;
   clip: string;
-  rate: string;
+  rate: FrameRate;
+  /** What the mixer runs at, when it was said. */
+  video: { height: number; interlaced: boolean } | null;
+}
+
+/** OBS 32.2.2 shows a movie three of its own frames after it starts counting to the cut, at every rate
+ *  measured (23.98 to 59.94). Its other way to say the point, "Frame", cuts later the further into the
+ *  movie the point is: it adds a quarter of a second to the length it takes the share of. */
+const OBS_LATE_FRAMES = 3;
+
+/** CasparCG counts to the cut in fields on an interlaced channel, so the number doubles there. */
+function casparcg({ cut, clip, rate, video }: Setup): string {
+  const perSecond = video?.interlaced ? { num: rate.num * 2, den: rate.den } : rate;
+  const channel = video
+    ? `a ${video.height}${video.interlaced ? 'i' : 'p'}${Math.round((perSecond.num / perSecond.den) * 100)} channel`
+    : `a channel at ${rate.name} whole frames a second (for an interlaced one give --video, because the number differs)`;
+  return `CasparCG, on ${channel}: put the file in its media folder. Load it as soon as you know the next clip, well before you need it (the cut shows if the file is still opening), then play: LOADBG 1-10 "NEXT CLIP" STING empty ${video?.interlaced ? cut * 2 : cut} "${clip}", then PLAY 1-10`;
 }
 
 const STILLS_ONLY = 'It holds still pictures only, no clip, so it has no stinger of its own.';
@@ -42,12 +60,12 @@ const atem = (name: string, most: Record<number, number>, shared?: number): Mixe
 const none = (name: string, refuse: string): Mixer => ({ name, format: 'tga', refuse });
 
 export const MIXERS: Record<string, Mixer> = {
-  obs: { name: 'OBS', format: 'mov', setup: ({ cut }) => `OBS: Scene Transitions, +, Stinger. Pick the file, Transition Point Type "Frame", Transition Point ${cut}.` },
+  obs: { name: 'OBS', format: 'mov', setup: ({ cut, rate }) => `OBS, running at ${rate.name} frames a second: Scene Transitions, +, Stinger. Pick the file, Transition Point Type "Time", Transition Point ${frameMs(rate, cut + OBS_LATE_FRAMES)} ms. It is a little after the cut because OBS shows the movie that much late.` },
   casparcg: {
     name: 'CasparCG',
     format: 'mov',
     // A plain PLAY counts to the cut before the file is open, so CasparCG 2.5.1 cuts some frames early.
-    setup: ({ cut, clip, rate }) => `CasparCG, on a channel at ${rate} frames a second: put the file in its media folder. Load it as soon as you know the next clip, well before you need it (the cut shows if the file is still opening), then play: LOADBG 1-10 "NEXT CLIP" STING empty ${cut} "${clip}", then PLAY 1-10`,
+    setup: casparcg,
   },
   vmix: {
     name: 'vMix',

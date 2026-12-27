@@ -46,7 +46,7 @@ jobs:
           mkdir -p "$dir"
           node cli/dist/index.js scaffold --type transition --design tr04 --out "$dir/my stinger"
           time node cli/dist/index.js stinger "$dir/my stinger" --out "$dir/my stinger.mov" --silent | tee "$RUNNER_TEMP/said.txt"
-          grep -q "Cut on frame 15 " "$RUNNER_TEMP/said.txt"
+          grep -q "Cut on frame 25 " "$RUNNER_TEMP/said.txt"
           cp "$dir"/*.mov "$dir"/*.jpg "$RUNNER_TEMP/"
       - name: ProRes 4444 and WebM with an FFmpeg that holds no GPL part
         env:

@@ -15,24 +15,31 @@ const RATES: Record<string, [number, number]> = {
   '23.98': [24000, 1001], '29.97': [30000, 1001], '59.94': [60000, 1001],
 };
 export const RATE_NAMES = Object.keys(RATES).sort((a, b) => Number(a) - Number(b));
+/** How other programs write the same rates. */
+const ALSO: Record<string, string> = { '23.976': '23.98', '24000/1001': '23.98', '30000/1001': '29.97', '60000/1001': '59.94' };
 
-export function frameRate(name: string): FrameRate | null {
+/** Never the nearest one: a file at 30 played as 29.97 is a file at the wrong rate. */
+export function frameRate(written: string): FrameRate | null {
+  const name = Object.hasOwn(ALSO, written) ? ALSO[written] : written;
   const rate = Object.hasOwn(RATES, name) ? RATES[name] : null;
   return rate && { name, num: rate[0], den: rate[1] };
 }
 
 /** What a mixer runs at, as its own settings write it: "1080i50" is 25 whole frames a second. */
-export function videoFormat(name: string): { height: number; rate: FrameRate } | null {
+export function videoFormat(name: string): { height: number; rate: FrameRate; interlaced: boolean } | null {
   const [, height, scan, number] = /^(720|1080|2160)([pi])([\d.]+)$/.exec(name) ?? [];
   if (!height || (scan === 'i' && height !== '1080')) return null;
   const rate = frameRate(scan === 'i' ? { 50: '25', 59.94: '29.97', 60: '30' }[number] ?? '' : number);
-  return rate && { height: Number(height), rate };
+  return rate && { height: Number(height), rate, interlaced: scan === 'i' };
 }
 
 export const frameMs = (rate: FrameRate, frame: number): number => Math.round((frame * 1000 * rate.den) / rate.num);
 
 /** Frames kept covered on each side of the cut: a switcher can be a frame early or late. */
 const SAFE_FRAMES = 2;
+/** The cut stands in the middle of the cover, or this far into a long one: more room gains nothing,
+ *  and the next picture should be running before it is seen. */
+const ROOM_MS = 240;
 const LONGEST_MS = 3000;
 /** A frame this solid at its weakest spot covers everything, only not enough. */
 const SEE_THROUGH = 0.5;
@@ -83,7 +90,7 @@ export function judge(frames: FrameAlpha[], same: boolean[], rate: FrameRate, en
       notes.push(`Nothing moves from ${at(still.start - 1)} to ${at(still.end)}, while the picture is covered. Let the design keep moving there.`);
     }
   }
-  return { errors, notes, frames: frames.length, cover: covered, cut: errors.length || !covered ? null : covered.start + SAFE_FRAMES };
+  return { errors, notes, frames: frames.length, cover: covered, cut: errors.length || !covered ? null : covered.start + Math.min(Math.floor((covered.end - covered.start) / 2), Math.round((ROOM_MS * rate.num) / rate.den / 1000)) };
 }
 
 function longest(count: number, is: (i: number) => boolean): { start: number; end: number } | null {

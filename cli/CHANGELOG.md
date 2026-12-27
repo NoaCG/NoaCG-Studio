@@ -16,8 +16,9 @@ internal names.
   --for obs --video 1080p50 --out my-stinger.mov --sound whoosh.wav` draws a transition graphic frame by frame on
   your computer. Name the mixer and what it runs at, and the kind of file follows: a movie for OBS and CasparCG, PNG
   pictures for vMix, TARGA pictures with a WAV for the ATEMs that have a stinger. `--format` writes ProRes 4444 or
-  WebM too, when FFmpeg is on the computer. It refuses one that would show the cut, says what to change, and prints
-  the frame to cut on with the setup. The skill has a recipe for it: `noacg docs recipe stinger`.
+  WebM too, when FFmpeg is on the computer. Rates such as 59.94 and 23.98 are written exactly. It refuses
+  one that would show the cut, says what to change, and prints the setup with the moment of the cut as that program
+  counts it. The skill has a recipe for it: `noacg docs recipe stinger`.
 
 ## 0.23.0 - 2026-12-27
 

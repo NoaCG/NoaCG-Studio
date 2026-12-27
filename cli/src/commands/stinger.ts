@@ -9,7 +9,7 @@ import { drawStinger } from '../stinger/draw.js';
 import { encode, findFfmpeg } from '../stinger/encode.js';
 import { frameMs, frameRate, judge, RATE_NAMES, videoFormat } from '../stinger/judge.js';
 import { MIXERS, type Mixer, type StingerFormat } from '../stinger/mixers.js';
-import { movie, readWav, soundMs, writeWav, type Sound } from '../stinger/movie.js';
+import { movie, readWav, soundFits, soundMs, writeWav, type Sound } from '../stinger/movie.js';
 import { tga } from '../stinger/tga.js';
 import { readPackageInput } from '../workspace.js';
 import { dataFromFlags } from './screenshot.js';
@@ -77,8 +77,9 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     const { cover, cut, frames } = verdict;
     const errors = [...drawn.threw, ...verdict.errors];
     const notes = [...missingPictures(template, data ?? {}), ...verdict.notes];
+    if (!videoName && !fpsName) notes.unshift(`Drawn at ${rate.name} frames a second, because no rate was given. If the show runs at another, give --fps.`);
     const lengthMs = frameMs(rate, frames);
-    if (sound && soundMs(sound) > lengthMs + 1) errors.push(`The sound is ${Math.round(soundMs(sound))} ms and the stinger ${lengthMs} ms: the switcher would cut it off. Shorten the sound.`);
+    if (sound && !soundFits(sound, frames, rate)) errors.push(`The sound is ${Math.round(soundMs(sound))} ms and the stinger ${lengthMs} ms: the switcher would cut it off. Shorten the sound.`);
 
     const most = mixer?.most?.[size.height];
     if (most && frames > most) errors.push(`${mixer!.name} holds ${most} frames of this size in a clip, and the stinger has ${frames}. Make it shorter.`);
@@ -93,7 +94,7 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
     await fs.writeFile(picture, await composeStrip(moments.map((n) => ({ atMs: frameMs(rate, n), image: drawn.pictures[n] })), size));
 
     if (errors.length || cut === null || !cover) {
-      out.result({ ok: false, errors, notes, picture, frames, fps: rate.name });
+      out.result({ ok: false, errors, notes, picture, frames, fps: rate.name, rate: `${rate.num}/${rate.den}` });
       out.say('Not a stinger yet, so no movie was written:');
       for (const line of [...errors, ...notes]) out.say(`- ${line}`);
       out.say(`Its moments: ${picture}`);
@@ -115,14 +116,14 @@ export async function runStinger(args: ParsedArgs, out: Out): Promise<number> {
       bytesOut = (await fs.stat(file)).size;
     }
     const cutMs = frameMs(rate, cut);
-    out.result({ ok: true, file, picture, soundFile, format, for: wantedFormat ? null : (wantedMixer ?? 'obs'), ...size, fps: rate.name, frames, lengthMs, cutFrame: cut, cutMs, cover: { start: cover.start, end: cover.end }, sound: Boolean(sound), bytes: bytesOut, notes });
+    // The command's own default is a movie both read.
+    const setup = (wantedMixer ? [mixer!] : wantedFormat ? [] : [MIXERS.obs, MIXERS.casparcg]).map((m) => m.setup!({ frames, cut, clip: name, rate, video }));
+    out.result({ ok: true, file, picture, soundFile, format, for: wantedFormat ? null : (wantedMixer ?? 'obs'), ...size, fps: rate.name, rate: `${rate.num}/${rate.den}`, frames, lengthMs, cutFrame: cut, cutMs, cover: { start: cover.start, end: cover.end }, sound: Boolean(sound), bytes: bytesOut, setup, notes });
     out.say(`Wrote ${file} (${size.width}x${size.height}, ${rate.name} fps, ${frames} frames, ${(lengthMs / 1000).toFixed(2)} s, ${(bytesOut / 1e6).toFixed(1)} MB, ${!sound ? 'silent' : soundFile ? `sound in ${soundFile}` : 'with sound'}).`);
     out.say(`Cut on frame ${cut} (${cutMs} ms). The picture is fully covered from frame ${cover.start} to ${cover.end}.`);
     for (const line of notes) out.say(`- ${line}`);
     out.say(`Its moments: ${picture}`);
-    // The command's own default is a movie both read.
-    const setups = wantedMixer ? [mixer!] : wantedFormat ? [] : [MIXERS.obs, MIXERS.casparcg];
-    for (const m of setups) out.say(m.setup!({ frames, cut, clip: name, rate: rate.name }));
+    for (const line of setup) out.say(line);
     return EXIT_OK;
   } finally {
     await bridge.close();

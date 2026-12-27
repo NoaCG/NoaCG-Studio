@@ -17,7 +17,7 @@ import { test } from 'node:test';
 import { readFrame, readPixels, third } from '../dist/stinger/alpha.js';
 import { frameMs, frameRate, judge, videoFormat } from '../dist/stinger/judge.js';
 import { MIXERS } from '../dist/stinger/mixers.js';
-import { movie, readWav, writeWav } from '../dist/stinger/movie.js';
+import { movie, readWav, soundFits, writeWav } from '../dist/stinger/movie.js';
 import { tga } from '../dist/stinger/tga.js';
 
 const exec = promisify(execFile);
@@ -91,11 +91,15 @@ const run = (...parts) => parts.flatMap(([frame, n]) => Array(n).fill(frame));
 const moving = (frames) => frames.map(() => false);
 const fifty = frameRate('50');
 
-test('the cut lands two frames into the cover', () => {
+test('the cut stands in the middle of the cover, or a quarter of a second into a long one', () => {
   const frames = run([clear, 1], [part, 9], [full, 20], [part, 9], [clear, 1]);
   const v = judge(frames, moving(frames), fifty, true);
   assert.deepEqual(v.errors, []);
-  assert.deepEqual([v.cover, v.cut], [{ start: 10, end: 29 }, 12]);
+  assert.deepEqual([v.cover, v.cut], [{ start: 10, end: 29 }, 19]);
+  const cutOf = (n, rate) => { const f = run([clear, 1], [full, n], [part, 5], [clear, 1]); return judge(f, moving(f), rate, true).cut; };
+  assert.equal(cutOf(5, fifty), 3);
+  assert.equal(cutOf(60, fifty), 13);
+  assert.equal(cutOf(60, frameRate('25')), 7);
 });
 
 test('whatever would show the cut is refused, with no cut frame', () => {
@@ -120,9 +124,14 @@ test('a cover that stops moving is said', () => {
 });
 
 test('frame times do not drift at 59.94', () => {
-  const rate = frameRate('59.94');
-  assert.equal(frameMs(rate, 60000), 1001000);
-  assert.equal(frameRate('55'), null);
+  assert.equal(frameMs(frameRate('59.94'), 60000), 1001000);
+});
+
+test('a rate is taken as other programs write it, and never rounded to a neighbour', () => {
+  for (const same of ['23.976', '24000/1001']) assert.deepEqual(frameRate(same), { name: '23.98', num: 24000, den: 1001 });
+  assert.deepEqual(frameRate('60000/1001'), frameRate('59.94'));
+  assert.equal(videoFormat('1080p23.976').rate.name, '23.98');
+  for (const wrong of ['55', '29.98', '30.0', '59.9', '', 'constructor']) assert.equal(frameRate(wrong), null, wrong);
 });
 
 /** The boxes of a QuickTime file, by path. */
@@ -152,14 +161,29 @@ test('the movie holds every frame and every sample where its tables say', () => 
   assert.equal(boxes(movie(frames, { width: 1920, height: 1080 }, fifty, null))['/moov/trak'].length, 1);
 });
 
-const wav = (kind, channels, bits, data) => {
+test('the movie says its rate as the exact fraction, and keeps every sample of the sound', () => {
+  for (const [name, num, den] of [['23.98', 24000, 1001], ['25', 25, 1], ['29.97', 30000, 1001], ['50', 50, 1], ['59.94', 60000, 1001]]) {
+    for (const hz of [44100, 48000]) {
+      const frames = Array.from({ length: 100 }, () => Buffer.from('x'));
+      const total = Math.floor((100 * den * hz) / num);
+      const found = boxes(movie(frames, { width: 1920, height: 1080 }, frameRate(name), { channels: 1, rate: hz, samples: Buffer.alloc(total * 2) }));
+      const [picture, sound] = found['/moov/trak/mdia/mdhd'].map((b) => [b.readUInt32BE(12), b.readUInt32BE(16)]);
+      assert.deepEqual(picture, [num, 100 * den], name);
+      assert.deepEqual(sound, [hz, total], name);
+      const times = found['/moov/trak/mdia/minf/stbl/stts'][0];
+      assert.deepEqual([times.readUInt32BE(4), times.readUInt32BE(8), times.readUInt32BE(12)], [1, 100, den], name);
+    }
+  }
+});
+
+const wav = (kind, channels, bits, data, hz = 48000) => {
   const b = Buffer.alloc(44 + data.length);
   b.write('RIFF', 0, 'latin1');
   b.write('WAVEfmt ', 8, 'latin1');
   b.writeUInt32LE(16, 16);
   b.writeUInt16LE(kind, 20);
   b.writeUInt16LE(channels, 22);
-  b.writeUInt32LE(48000, 24);
+  b.writeUInt32LE(hz, 24);
   b.writeUInt16LE(bits, 34);
   b.write('data', 36, 'latin1');
   b.writeUInt32LE(data.length, 40);
@@ -170,6 +194,7 @@ const wav = (kind, channels, bits, data) => {
 test('a WAV is read, and one a player could get wrong is refused in words', () => {
   assert.deepEqual(readWav(wav(1, 2, 16, Buffer.alloc(8, 5))), { channels: 2, rate: 48000, samples: Buffer.alloc(8, 5) });
   assert.throws(() => readWav(wav(1, 2, 24, Buffer.alloc(12))), /24-bit.*16-bit PCM WAV/);
+  assert.throws(() => readWav(wav(1, 2, 16, Buffer.alloc(8), 96000)), /96000 samples a second.*48000 or 44100/);
   assert.throws(() => readWav(wav(1, 2, 16, Buffer.alloc(0))), /no sound/);
   assert.throws(() => readWav(Buffer.from('ID3 not a wav at all')), /not a WAV/);
 });
@@ -205,19 +230,38 @@ test('a frame made smaller keeps a full cover full, and an edge its colour', () 
 });
 
 test('an interlaced mixer gets whole frames at half its field rate', () => {
-  assert.deepEqual(videoFormat('1080i50'), { height: 1080, rate: frameRate('25') });
-  assert.deepEqual(videoFormat('1080i59.94'), { height: 1080, rate: frameRate('29.97') });
-  assert.deepEqual(videoFormat('2160p50'), { height: 2160, rate: fifty });
+  assert.deepEqual(videoFormat('1080i50'), { height: 1080, rate: frameRate('25'), interlaced: true });
+  assert.deepEqual(videoFormat('1080i59.94'), { height: 1080, rate: frameRate('29.97'), interlaced: true });
+  assert.deepEqual(videoFormat('2160p50'), { height: 2160, rate: fifty, interlaced: false });
   for (const wrong of ['1080', '1080p55', '720i50', '1080i25', '1080x50']) assert.equal(videoFormat(wrong), null, wrong);
 });
 
 test('every mixer that plays a stinger says how to set it up, and one that cannot says why', () => {
   for (const [id, m] of Object.entries(MIXERS)) {
     if (m.refuse) continue;
-    const words = m.setup({ frames: 92, cut: 23, clip: 'x', rate: '50' });
-    assert.match(words, /23/, id);
+    const words = m.setup({ frames: 92, cut: 23, clip: 'x', rate: fifty, video: null });
+    if (id !== 'obs') assert.match(words, /23/, id);
     if (m.most) assert.match(words, /Clip Duration 92, Trigger Point 23, Mix Rate 1/, id);
   }
+});
+
+// Measured by playing numbered movies in OBS 32.2.2 and CasparCG 2.5.1 (scripts/stinger-proof).
+test('the cut is said as each program counts it', () => {
+  const said = (id, cut, wanted) => { const video = videoFormat(wanted); return MIXERS[id].setup({ frames: 92, cut, clip: 'x', rate: video.rate, video }); };
+  assert.match(said('obs', 60, '1080p50'), /Type "Time", Transition Point 1260 ms/);
+  assert.match(said('obs', 27, '1080p59.94'), /59\.94 frames .* Transition Point 501 ms/);
+  assert.match(said('casparcg', 30, '1080p59.94'), /a 1080p5994 channel.*LOADBG 1-10 "NEXT CLIP" STING empty 30 "x", then PLAY 1-10/);
+  assert.match(said('casparcg', 30, '1080p23.98'), /a 1080p2398 channel/);
+  assert.match(said('casparcg', 30, '1080i50'), /a 1080i5000 channel.*empty 60 /);
+  assert.match(said('casparcg', 30, '1080i59.94'), /a 1080i5994 channel.*empty 60 /);
+});
+
+test('a sound of exactly the length fits, one sample more does not', () => {
+  const rate = frameRate('59.94');
+  const samples = Math.ceil((110 * 1001 * 48000) / 60000);
+  const sound = (n) => ({ channels: 2, rate: 48000, samples: Buffer.alloc(n * 4) });
+  assert.equal(soundFits(sound(samples), 110, rate), true);
+  assert.equal(soundFits(sound(samples + 1), 110, rate), false);
 });
 
 async function stinger(...args) {
@@ -252,17 +296,22 @@ test('a see-through cover is refused and writes no movie; the same design made s
     await exec(process.execPath, [cli, 'scaffold', '--type', 'transition', '--design', 'tr01', '--out', pkg]);
     const cssDir = path.join(pkg, 'css');
     const css = path.join(cssDir, (await fs.readdir(cssDir)).find((f) => f.endsWith('.css')));
-    const paint = async (colour) => fs.writeFile(css, (await fs.readFile(css, 'utf8')).replace(/--panel-bg:[^;]*;/, `--panel-bg: ${colour};`));
-    await paint('rgba(8, 10, 14, 0.9)');
+    // The design as it comes stands on an opaque base; without that, its panels are 94% solid.
+    const solid = await fs.readFile(css, 'utf8');
+    const open = solid.replace(/background-color: #[0-9a-f]{6};  \/\* opaque/g, 'background-color: transparent;  /* open');
+    assert.notEqual(open, solid);
+    await fs.writeFile(css, open);
     const gap = await stinger(pkg, '--out', out, '--silent', '--fps', '25');
     assert.equal(gap.code, 1, gap.stderr);
     assert.match(gap.stdout, /see-through/);
     await assert.rejects(fs.stat(out));
-    await paint('#080a0e');
+    await fs.writeFile(css, solid);
     const made = await stinger(pkg, '--out', out, '--silent', '--fps', '25', '--json');
     assert.equal(made.code, 0, made.stdout + made.stderr);
     const json = JSON.parse(made.stdout);
-    assert.equal(json.cutFrame, json.cover.start + 2);
+    assert.ok(json.cutFrame - json.cover.start >= 2 && json.cover.end - json.cutFrame >= 2);
+    assert.deepEqual([json.rate, json.setup.length], ['25/1', 2]);
+    assert.doesNotMatch(json.notes.join(), /no rate was given/);
     const file = await fs.readFile(out);
     assert.equal(boxes(file)['/moov/trak/mdia/minf/stbl/stco'][0].readUInt32BE(4), json.frames);
     await fs.stat(json.picture);

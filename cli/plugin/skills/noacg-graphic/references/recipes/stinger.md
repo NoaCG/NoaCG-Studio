@@ -30,7 +30,7 @@ None beyond Take. The graphic must clear itself, or `noacg stinger` refuses it.
 ## The movie
 
 Ask which mixer it is for and what that runs at (`1080p50`, `1080i50`): the kind of file, the size
-and the rate follow. For an ATEM ask the exact model, since some take no stinger.
+and the rate follow. A show at 29.97 or 59.94 is never written as 30 or 60. For an ATEM ask the exact model, since some take no stinger.
 
 `noacg stinger ./my-stinger --for obs --video 1080p50 --out ./my-stinger.mov --sound ./whoosh.wav`
 draws every frame, and writes nothing unless:
@@ -49,7 +49,8 @@ user's own or one you made, a 16-bit WAV no longer than the stinger. `--silent` 
 
 ## Offer unasked
 
-- The setup lines the command prints, copied into the report with the cut frame.
+- The setup lines the command prints, copied word for word: each program counts to the cut in its own
+  way, so never work the number out from the cut frame.
 - For any mixer but OBS and CasparCG: say that the files follow the maker's manual and that nobody
   has tried them on the mixer itself, so load them before the day of the show.
 
