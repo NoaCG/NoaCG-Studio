@@ -499,6 +499,61 @@ function alignNames(base: Show, ours: Show, theirs: Show, given: readonly string
  *  another published, is no edit lost. */
 const PUBLISH_BOOKKEEPING = new Set(['publishedAt', 'publishedRecord', 'outputOpenedAt', 'hostedSlug', 'outputSlug', 'joinSlug', 'presenterSlug']);
 
+/** Stamps that move with other members and are nobody's edit by themselves. */
+const STAMPS = new Set([...IGNORED, 'savedAt', 'designAt']);
+
+/** Whether `result` holds a change of our side, made since `base`, that `theirs` does not have. */
+function tookOurs(base: unknown, ours: unknown, theirs: unknown, result: unknown): boolean {
+  if (same(ours, base) || same(result, theirs)) return false;
+  if (same(result, ours)) return true;
+  const sides = [base, ours, theirs, result];
+  if (sides.every(isItemList)) {
+    const [b, o, t, r] = sides.map((list) => new Map(list.map((item) => [item.id, item])));
+    return [...new Set([...b.keys(), ...o.keys()])].some((id) => tookOurs(b.get(id), o.get(id), t.get(id), r.get(id))) || tookOrder(sides);
+  }
+  if (!sides.every((side) => side !== null && typeof side === 'object' && !Array.isArray(side))) return false;
+  const [b, o, t, r] = sides as Record<string, unknown>[];
+  return [...new Set([...Object.keys(b), ...Object.keys(o)])].some((key) => !STAMPS.has(key) && tookOurs(b[key], o[key], t[key], r[key]));
+}
+
+/** Whether the merged list stands in an order our side gave it. */
+function tookOrder([b, o, t, r]: Item[][]): boolean {
+  const all = [b, o, t, r].map((list) => new Set(list.map((item) => item.id)));
+  const order = (list: Item[]) => list.map((item) => item.id).filter((id) => all.every((ids) => ids.has(id)));
+  return !same(order(o), order(b)) && !same(order(r), order(t)) && same(order(r), order(o));
+}
+
+/**
+ * What of our side's edit the merged record `result` holds over `theirs`, named as `lost` is (#4591).
+ * What the merge tidied by itself is not our edit, so it is not named.
+ */
+export function putOver(base: Show, ours: Show, theirs: Show, result: Show): string[] {
+  const [b, o, t, r] = [base, ours, theirs, result] as unknown as Record<string, unknown>[];
+  const lists = [base, ours, theirs, result].map((show) => (show.cues ?? []) as unknown as Item[]);
+  const [was, mine, stored, merged] = lists.map((list) => new Map(list.map((item) => [item.id, item as unknown as ShowCue])));
+  const cues: LostCue[] = [];
+  for (const id of new Set([...was.keys(), ...mine.keys()])) {
+    const [bc, oc, tc, rc] = [was.get(id), mine.get(id), stored.get(id), merged.get(id)];
+    if (!tookOurs(bc, oc, tc, rc)) continue;
+    if (!bc || !oc || !tc || !rc) {
+      cues.push({ cue: (oc ?? bc)!, parts: [] });
+      continue;
+    }
+    const [edited, over, kept] = [textDiffers(oc, bc), textDiffers(rc, tc), textDiffers(rc, oc)];
+    const parts = edited.filter((part) => over.includes(part) && !kept.includes(part));
+    const without = ({ label: _label, note: _note, values: _values, ...rest }: ShowCue) => rest;
+    if (tookOurs(without(bc), without(oc), without(tc), without(rc))) parts.push('settings');
+    cues.push({ cue: rc, parts });
+  }
+  const names = lostCues(cues, result.graphics);
+  if (tookOrder(lists)) names.push('the order of the rundown');
+  for (const key of new Set([...Object.keys(b), ...Object.keys(o)])) {
+    if (key === 'cues' || IGNORED.has(key) || PUBLISH_BOOKKEEPING.has(key)) continue;
+    if (tookOurs(b[key], o[key], t[key], r[key])) names.push(FIELD_LABEL[key] ?? 'the production');
+  }
+  return [...new Set(names)];
+}
+
 /**
  * Merge a refused local document onto the one a teammate saved. `at` becomes the result's
  * `updatedAt`, so the merged record reads as the newest edit it is.
