@@ -6,18 +6,24 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { noacgUrl, SUPPORTED_BRIDGE_V } from '@noacg/cli/dist/config.js';
-import { findKeptPage, noted } from '@noacg/cli/dist/keptPage.js';
+import { findKeptPage, noted, noteSite } from '@noacg/cli/dist/keptPage.js';
+import { patiently } from './history.mjs';
 
 /** More than this is not the page. Today it is 98 files with 7.4 MB. */
-const MOST = { files: 200, bytes: 30e6 };
+const MOST = { files: 200, bytes: 30e6, list: 1e6 };
 const PATH = /^(?:\/[\w-][\w.-]*)+$/;
 const COMMIT = /^[0-9a-f]{7,64}$/;
 const read = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 
+const remove = (dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+
 let folder = null;
-/** Where the copies lie, for every `noacg` command that this program starts. */
-export function keepPagesIn(to) {
-  folder = to;
+let asks = null;
+/** The page that this program saw to be whole itself, or fetched. */
+let whole = null;
+/** Where the copies lie, for every `noacg` command that this program starts, and what fetches them. */
+export function keepPagesIn(to, fetch) {
+  [folder, asks, whole] = [to, fetch, null];
   process.env.NOACG_KEPT_PAGE = to;
 }
 
@@ -44,39 +50,49 @@ async function pagesIn(at) {
 /**
  * Fetches the page of `from` as a whole into a folder named by its commit, or changes nothing.
  * @param {(url: string, options: object) => Promise<Response>} fetch
+ * @param {(list: { commit: string, made: string }) => void} [onList] hears which page the site has, before its files are here
  * @returns {Promise<{ commit: string, fetched: boolean }>}
  */
-export async function getPage({ fetch, to, from = noacgUrl() }) {
-  const get = async (name) => {
-    const answer = await fetch(`${from}${name}`, { credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(60_000) });
+export async function getPage({ fetch, to, from = noacgUrl(), onList = () => {} }) {
+  const stop = new AbortController();
+  const get = async (name, most) => {
+    const answer = await fetch(`${from}${name}`, { credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.any([stop.signal, AbortSignal.timeout(60_000)]) });
     if (!answer.ok) throw new Error(`${name} was answered with ${answer.status}`);
-    return Buffer.from(await answer.arrayBuffer());
+    const parts = [];
+    let size = 0;
+    for await (const part of answer.body ?? []) {
+      size += part.length;
+      if (size > most) throw new Error(`${name} is larger than it can be`);
+      parts.push(part);
+    }
+    return Buffer.concat(parts);
   };
-  const list = looked(JSON.parse((await get('/bridge-files.json')).toString('utf8')));
+  const list = looked(JSON.parse((await get('/bridge-files.json', MOST.list)).toString('utf8')));
+  onList(list);
   // It is there only when every file of it is whole.
   if (findKeptPage(to, from)?.commit === list.commit) return { commit: list.commit, fetched: false };
   const place = path.join(to, list.commit);
   const fresh = path.join(to, `.${randomUUID()}`);
   try {
     const left = [...list.files];
-    const worker = async () => {
-      for (let one = left.shift(); one; one = left.shift()) {
-        const bytes = await get(one.path);
+    let wrong = null;
+    const each = async () => {
+      for (let one = left.shift(); one && !wrong; one = left.shift()) {
+        const bytes = await get(one.path, one.bytes);
         // A new version of the site can come out in the middle of this.
         if (bytes.length !== one.bytes || createHash('sha256').update(bytes).digest('hex') !== one.sha256) throw new Error(`${one.path} is not the file in the list`);
         await fs.mkdir(path.dirname(path.join(fresh, one.path)), { recursive: true });
         await fs.writeFile(path.join(fresh, one.path), bytes);
       }
     };
-    await Promise.all(Array.from({ length: 6 }, worker));
+    // After the first one that is wrong the others stop, and only then is the folder removed.
+    await Promise.all(Array.from({ length: 6 }, () => each().catch((error) => { wrong ??= error; stop.abort(); })));
+    if (wrong) throw wrong;
     await fs.writeFile(path.join(fresh, 'kept.json'), JSON.stringify({ from, list }));
     // One with this name that is no whole page.
-    await fs.rm(place, { recursive: true, force: true, maxRetries: 5 });
-    await fs.rename(fresh, place);
-  } catch (error) {
-    await fs.rm(fresh, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
-    throw error;
-  }
+    await remove(place);
+    await patiently(() => fs.rename(fresh, place));
+  } finally { await remove(fresh).catch(() => {}); }
   return { commit: list.commit, fetched: true };
 }
 
@@ -90,23 +106,31 @@ export async function readyPages(shipped) {
   const [here, brought] = [await newest(folder), await newest(shipped)];
   if (brought && !(here?.made >= brought.made)) {
     const fresh = path.join(folder, `.${randomUUID()}`);
-    await fs.cp(brought.dir, fresh, { recursive: true });
-    await fs.rm(path.join(folder, brought.name), { recursive: true, force: true, maxRetries: 5 });
-    await fs.rename(fresh, path.join(folder, brought.name));
+    try {
+      await fs.cp(brought.dir, fresh, { recursive: true });
+      await remove(path.join(folder, brought.name));
+      await patiently(() => fs.rename(fresh, path.join(folder, brought.name)));
+    } finally { await remove(fresh).catch(() => {}); }
   }
   // The one that the site had last stays also when a newer one is there: the site can go back to an older one.
   const stays = [(await newest(folder))?.name, noted(folder, site)?.commit];
-  for (const entry of await fs.readdir(folder, { withFileTypes: true })) if (entry.isDirectory() && !stays.includes(entry.name)) await fs.rm(path.join(folder, entry.name), { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+  for (const entry of await fs.readdir(folder, { withFileTypes: true })) if (entry.isDirectory() && !stays.includes(entry.name)) await remove(path.join(folder, entry.name)).catch(() => {});
 }
 
 let fetching = null;
-/** Has the page that the site has now, as far as the `noacg` command noted it. `ask` looks at the site
- *  itself. It never fails: without it the copies stay as they are, and the next check asks again. */
-export function freshPage({ fetch, ask = false }) {
+/** Has the page that the site has now, as far as the `noacg` command noted it: after every command, for the
+ *  time without the site. `ask` looks at the site itself. It never fails: without it the copies stay as they
+ *  are, and the next command asks again. */
+export function freshPage({ fetch = asks, ask = false } = {}) {
+  if (!folder) return Promise.resolve(null);
   fetching ??= (async () => {
-    const last = noted(folder, noacgUrl())?.commit;
-    const have = last && (await pagesIn(folder)).some((one) => one.name === last && one.from === noacgUrl());
-    return ask || (last && !have) ? await getPage({ fetch, to: folder }) : null;
+    const site = noacgUrl();
+    const last = noted(folder, site)?.commit;
+    if (!ask && (!last || last === whole)) return null;
+    // From then on an older copy is out of date, also when the files of this one do not arrive.
+    const got = await getPage({ fetch, to: folder, onList: ({ commit, made }) => noteSite(folder, site, { commit, made }) });
+    whole = got.commit;
+    return got;
   })().catch(() => null).finally(() => { fetching = null; });
   return fetching;
 }

@@ -14,7 +14,8 @@ void start({
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
   // The computer's own dictation is not here, so the press is only counted.
   material: { open: { openPath: async (file) => { fs.appendFileSync(path.join(root, 'opened.txt'), file); return ''; } }, start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
-  studio: { studio: studioAnswers(root) },
+  // Without the site it is the real thing: nobody is there to add anything to.
+  studio: process.env.NOACG_URL ? {} : { studio: studioAnswers(root) },
   bench: {
     // What the check says is the real thing, unless a step of the journey wrote something else down.
     validate: async (folder, signal) => {

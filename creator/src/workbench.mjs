@@ -26,6 +26,7 @@ const AGAIN_AFTER = 60_000;
 const AWAY = {
   studio: 'noacg.studio cannot be reached, so this graphic is not checked yet. Creator tries again every minute.',
   browser: 'The check needs Google Chrome or Microsoft Edge, and neither was found, so this graphic is not checked yet. Install one of them, and Creator checks it then.',
+  old: 'noacg.studio needs a newer version of Creator, so this graphic is not checked yet. Get that one, and Creator checks it then.',
   slow: 'The check took too long and was stopped, so this graphic is not checked yet. It runs again after the next change.',
 };
 /** So many results of checks are kept with a project, the newest. */

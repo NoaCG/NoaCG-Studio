@@ -3,9 +3,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import promises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test, { after, beforeEach } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { findKeptPage, noteSite } from '@noacg/cli/dist/keptPage.js';
 import { freshPage, getPage, keepPagesIn, readyPages } from '../src/page.mjs';
 
@@ -84,10 +86,49 @@ test('a list or a file that is not right changes nothing', async () => {
   assert.equal(fs.existsSync(path.join(root, 'away.js')), false);
 });
 
+test('after a file that is wrong the other downloads stop, and nothing stays behind', async () => {
+  const names = Array.from({ length: 20 }, (_none, i) => `/assets/more-${i}.js`);
+  const more = (list) => ({ ...list, files: [...list.files.filter((one) => one.path !== '/fonts/a.woff2'), ...names.map((name) => ({ ...list.files[2], path: name }))] });
+  const whole = site(NEW, { change: more, instead: { '/version.json': undefined, ...Object.fromEntries(names.map((name) => [name, filesOf(NEW)['/assets/a-1.js']])) } });
+  let running = 0;
+  const slow = async (url, { signal }) => {
+    if (!/more|assets/.test(url)) return whole(url);
+    running += 1;
+    try { await setTimeout(150, null, { signal }); return await whole(url); } finally { running -= 1; }
+  };
+  await assert.rejects(getPage({ fetch: slow, to }), /version\.json was answered with 404/);
+  assert.equal(running, 0);
+  assert.ok(whole.asked.length < 5, `${whole.asked}`);
+  await setTimeout(300);
+  assert.deepEqual(kept(), []);
+});
+
+test('an answer that is longer than the list says is not read to its end', async () => {
+  let sent = 0;
+  const endless = () => new Response(new ReadableStream({ pull(to) { sent += 1; to.enqueue(new Uint8Array(1000)); } }));
+  const normal = site(NOW);
+  await assert.rejects(getPage({ fetch: async (url) => (url.endsWith('/bridge') ? endless() : normal(url)), to }), /larger than/);
+  await assert.rejects(getPage({ fetch: async () => endless(), to }), /larger than/);
+  assert.ok(sent < 1100, `${sent}`);
+  assert.deepEqual(kept(), []);
+});
+
+test('a page of the installer that cannot be copied leaves nothing behind', async () => {
+  const shipped = fs.mkdtempSync(path.join(root, 'shipped-'));
+  await getPage({ fetch: site(NOW), to: shipped });
+  fs.writeFileSync(path.join(to, NOW.commit), 'a file in its place');
+  const { rename } = promises;
+  promises.rename = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
+  try { await assert.rejects(readyPages(shipped), /full/); } finally { promises.rename = rename; }
+  assert.deepEqual(kept(), []);
+});
+
 test('after a check with a newer page of the site, that page is fetched', async () => {
   await getPage({ fetch: site(NOW), to });
   noteSite(to, SITE, NOW);
   const same = site(NOW);
+  assert.equal((await freshPage({ fetch: same })).fetched, false);
+  same.asked.length = 0;
   assert.equal(await freshPage({ fetch: same }), null);
   assert.deepEqual(same.asked, [], 'nothing is asked while the page is the same');
   noteSite(to, SITE, NEW);
@@ -98,6 +139,32 @@ test('after a check with a newer page of the site, that page is fetched', async 
   assert.equal(one, other, 'one at a time');
   assert.equal(findKeptPage(to, SITE)?.commit, NEW.commit);
   assert.deepEqual(kept(), [NOW.commit, NEW.commit], 'a check can still be reading the one before');
+});
+
+test('at the start the site is asked, and from then on an older copy is out of date', async () => {
+  await getPage({ fetch: site(NOW), to });
+  noteSite(to, SITE, NOW);
+  assert.equal(await freshPage({ fetch: site(NEW, { instead: { '/fonts/a.woff2': undefined } }), ask: true }), null);
+  assert.equal(findKeptPage(to, SITE), null);
+  assert.equal((await freshPage({ fetch: site(NEW) })).commit, NEW.commit);
+});
+
+test('a copy that was damaged since the last start is fetched again', async () => {
+  await getPage({ fetch: site(NOW), to });
+  noteSite(to, SITE, NOW);
+  fs.rmSync(path.join(to, NOW.commit, 'assets'), { recursive: true });
+  const fetch = site(NOW);
+  keepPagesIn(to, fetch);
+  assert.deepEqual(await freshPage(), { commit: NOW.commit, fetched: true });
+  assert.equal(await freshPage(), null, 'once in a run');
+});
+
+test('without a folder for copies nothing is fetched', async () => {
+  const fetch = site(NOW);
+  keepPagesIn('', fetch);
+  delete process.env.NOACG_KEPT_PAGE;
+  assert.equal(await freshPage({ ask: true }), null);
+  assert.deepEqual(fetch.asked, []);
 });
 
 test('at the start the page of the installer is taken when it is the newest, and old ones go', async () => {

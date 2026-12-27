@@ -95,11 +95,11 @@ export async function start(options = {}) {
 
   const data = app.getPath('userData');
   keepPartsIn(path.join(data, 'parts'));
-  keepPagesIn(path.join(data, 'page'));
   const fetch = (...request) => net.fetch(...request);
+  keepPagesIn(path.join(data, 'page'), fetch);
   // The installer brings the first one, which is in its place before any check begins.
   await readyPages(path.join(HERE, '..', 'page')).catch(() => {});
-  void freshPage({ fetch, ask: true });
+  void freshPage({ ask: true });
   // Not where the copies for Studio lie: that folder is emptied at every start.
   keepSignInIn(path.join(data, 'sign-in'));
   let planned = null;
@@ -142,8 +142,7 @@ export async function start(options = {}) {
     connect: async (request) => { await ready; return connect(request); },
     signIn,
     signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null).env),
-    // Each check notes which page the site has. A new one is fetched for the time without the site.
-    validate: (folder, signal) => noacg(['validate', folder], { signal }).finally(() => { void freshPage({ fetch }); }),
+    validate: (folder, signal) => noacg(['validate', folder], { signal }),
     addTypeface: async (family, folder) => {
       const result = await noacg(['fonts', 'add', family, folder]);
       if (!result.ok) throw new Error(`The typeface could not be added. ${wentWrong(result)}`);

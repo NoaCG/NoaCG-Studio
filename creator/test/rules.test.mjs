@@ -8,7 +8,7 @@ import { after, mock, test } from 'node:test';
 import { askShell, findPath } from '../src/shell-path.mjs';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
-import { noacg, wentWrong } from '../src/check.mjs';
+import { inWords, noacg, wentWrong } from '../src/check.mjs';
 import { onlyLabel } from '../src/files.mjs';
 import { warning } from '../src/trouble.mjs';
 import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
@@ -349,6 +349,10 @@ test('a check that could not run is told apart from a fault', async () => {
   assert.match(wentWrong(none), /^The check took too long\./);
   assert.match(wentWrong({ away: 'browser', output: '' }), /Google Chrome or Microsoft Edge/);
   assert.equal(wentWrong({ output: 'The text is too small\nmore' }), 'The text is too small');
+  assert.match(inWords('No NoaCG bridge at https://noacg.studio/bridge - is NOACG_URL right? (net::ERR_INTERNET_DISCONNECTED)'), /^noacg\.studio could not be reached\./);
+  assert.match(inWords('This NoaCG speaks bridge v2 and this noacg speaks v1 - update noacg (npm i -g @noacg/cli@latest).'), /needs a newer version of Creator/);
+  assert.match(inWords('"clock": fetch failed Done before it: "strap".'), /^"clock": noacg\.studio could not be reached Done before it/);
+  assert.equal(inWords('Not saved: it is in the trash.'), 'Not saved: it is in the trash.');
 });
 
 test('what a folder would start with an agent is named, up to the top of its repository', () => {

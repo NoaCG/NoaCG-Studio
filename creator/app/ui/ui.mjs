@@ -150,6 +150,7 @@ const ENDS = {
 const NOT_RUN = {
   studio: 'noacg.studio could not be reached',
   browser: 'Google Chrome or Microsoft Edge was not found. Install one of them',
+  old: 'noacg.studio needs a newer version of Creator',
   slow: 'the check took too long',
 };
 const notRun = (how) => `Not checked yet, because ${NOT_RUN[how] ?? NOT_RUN.studio}`;

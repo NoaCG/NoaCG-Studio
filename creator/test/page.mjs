@@ -69,6 +69,8 @@ const BROKEN = {
 let copy = await keep();
 const trouble = [];
 const seen = new Set();
+/** The designs whose first answers were not the same. */
+const unsteady = new Set();
 
 const answer = ({ stdout, stderr }, folder) => {
   try { const { page: _page, ...rest } = JSON.parse(stdout.replaceAll(JSON.stringify(folder).slice(1, -1), 'FOLDER')); return rest; } catch { return { said: `${stdout}${stderr}`.replace(/^Page: .*\n/gm, '').replaceAll(folder, 'FOLDER') }; }
@@ -96,6 +98,7 @@ async function compare(name, make) {
     // The check looks at some graphics while they still move (#4640, #4656), so a few get another answer now
     // and then, from the site too. Then both are asked again, and an answer that both gave is the same.
     for (let again = 1; again < 5 && !both(answers); again += 1) {
+      unsteady.add(name);
       for (const [from, at, own] of [['site', site, { env }], ['kept', kept, { env: copy.env, alone: off }]]) {
         const more = path.join(path.dirname(at), `again-${again}`);
         await make(more);
@@ -139,5 +142,9 @@ try {
   const worker = async () => { for (let one = left.shift(); one; one = left.shift()) if ((await compare(one.join(' '), scaffold(...one)))?.ok) passed += 1; };
   await Promise.all([worker(), worker()]);
   console.log(`${chosen.length} designs of ${every.length} compared, ${passed} of them pass. The page is ${copy.commit}, made for ${noacgUrl()}.`);
+  console.log(`Not the same at the first try: ${[...unsteady].join('; ') || 'none'}`);
+  // A few are the check's own, which looks at a moving picture. More of them would hide a difference.
+  const most = Math.max(2, chosen.length * 0.05);
+  if (unsteady.size > most) trouble.push(`${unsteady.size} were not the same at the first try, and at most ${most} may be`);
 } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); }
 if (trouble.length) { console.error(`Not the same: ${trouble.join('; ')}`); process.exitCode = 1; }

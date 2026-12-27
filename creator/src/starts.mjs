@@ -4,8 +4,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
+import { inWords } from './check.mjs';
 import { fieldsOf } from './handedit.mjs';
 import kits from './shared/kits.json' with { type: 'json' };
+import { freshPage } from './page.mjs';
 import { toCsv } from './tables.mjs';
 
 export const KITS = kits;
@@ -145,15 +147,13 @@ export async function maker() {
   const [{ BridgeClient }, { closeBrowser }] = await Promise.all([import('@noacg/cli/dist/bridgeClient.js'), import('@noacg/cli/dist/browser.js')]);
   const bridge = await BridgeClient.connect().catch(async ({ message }) => {
     await closeBrowser();
-    throw new Error(/No Chromium found/.test(message)
-      ? 'Making graphics from templates and packages needs Google Chrome or Microsoft Edge. Install one of them, then try again.'
-      : 'noacg.studio could not be reached, and this computer has no newest copy of its page. Check the internet connection, then try again.');
+    throw new Error(inWords(message));
   });
   return {
     /** @param {{ type: string, design: string, name: string, palette?: string }} one */
     scaffold: async ({ type, design, name, palette }) => (await bridge.scaffold({ type, design, name, ...(palette && { style: { palette } }) })).template,
     files: async (template) => unpack(await bridge.exportPackage(template)),
-    close: async () => { await bridge.close(); await closeBrowser(); },
+    close: async () => { await bridge.close(); await closeBrowser(); void freshPage(); },
   };
 }
 
