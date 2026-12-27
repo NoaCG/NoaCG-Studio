@@ -479,6 +479,15 @@ test('an update whose answer is lost is looked at again from its copy, and never
   assert.deepEqual([all.ok, all.none], [true, undefined]);
 });
 
+test('only a copy of Creator\'s own is ever removed', async () => {
+  // Everything stays inside the folder of this test, also if the names were taken as they are.
+  const other = path.join(root, 'someone', 'else');
+  fs.mkdirSync(other, { recursive: true });
+  const { one } = later({});
+  for (const copy of ['../someone/else', 'someone/else', 'studio-a']) assert.throws(() => one.forget({ copy }), /cannot be read/, copy);
+  assert.ok(fs.existsSync(other));
+});
+
 test('a person who saw it there is believed', async () => {
   const { kept } = await lost();
   const { one } = later({ productions: () => ({ ok: true, productions: [{ id: 'p1', name: 'News', url: 'https://studio/x' }, { id: 'p2', name: 'Else' }] }) });

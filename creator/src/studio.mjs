@@ -365,7 +365,12 @@ export class Studio {
 
   /** The copy of an adding that is settled. */
   forget(sending) { return gone(this.#kept(sending)); }
-  #kept({ copy }) { return path.join(this.scratch, ...String(copy).split(/[\\/]/).slice(-2)); }
+  /** Its place is read from a file, and that folder is removed in the end: only one of Creator's own. */
+  #kept({ copy }) {
+    const [holder, name, ...more] = String(copy).split(/[\\/]/);
+    if (!/^studio-\w+$/.test(holder) || !name || /^\.*$/.test(name) || more.length) throw new Error('What was kept of the last adding cannot be read.');
+    return path.join(this.scratch, holder, name);
+  }
 
   /** The graphics and their arrangement as they are now, in a folder of Creator's own. */
   async #copy(project, graphics) {
