@@ -162,13 +162,15 @@ export default function BridgeConnectStep() {
   /** On the page: chosen, or without a saved choice CasparCG and what this browser had. */
   const wanted = (use: BridgeUse) => (saved ? saved.includes(use) : use === 'casparcg' || !!setUp[use]);
   /** What connected by itself is shown, chosen or not. */
-  const shown = (use: BridgeUse) => offered.includes(use) && (wanted(use) || (use === 'casparcg' ? casparAnswered : !!answers[use]));
+  const shown = (use: BridgeUse) => !!answers[use] || (offered.includes(use) && (wanted(use) || (use === 'casparcg' && casparAnswered)));
   const marked = (use: BridgeUse) => pressed[use] ?? (saved ? saved.includes(use) : (use === 'casparcg' && usesCaspar) || !!setUp[use] || !!answers[use]);
   const picked = offered.filter(marked);
 
   const goOn = () => {
-    savePlayoutSettings({ uses: picked });
-    setChoice(picked);
+    // What this Bridge cannot do was not on the list, so it was not taken away either.
+    const uses = [...picked, ...(choice ?? []).filter((use) => !offered.includes(use))];
+    savePlayoutSettings({ uses });
+    setChoice(uses);
     setAsking(false);
     setPressed({});
     // Started since the page looked, or its server switched on since.
@@ -178,9 +180,16 @@ export default function BridgeConnectStep() {
 
   if (!ready) {
     return (
-      <p className="hint" data-testid="bridge-connect-checking">
-        Looking for what you use…
-      </p>
+      <>
+        <p className="hint" data-testid="bridge-connect-checking">
+          Looking for what you use…
+        </p>
+        <div className="agent-consent-actions">
+          <button onClick={openNoacg} data-testid="bridge-pair-open">
+            Open NoaCG
+          </button>
+        </div>
+      </>
     );
   }
 
@@ -300,6 +309,7 @@ export default function BridgeConnectStep() {
         </>
       )}
       {!shown('casparcg') && <h1 className="bridge-step">Your next step</h1>}
+      {shown('vmix') && !vmix && <p className="hint">Looking for vMix…</p>}
       {shown('vmix') && (vmix?.info ? (
         <Part>
           <p className="status-ok" data-testid="bridge-vmix-connected">
@@ -317,6 +327,7 @@ export default function BridgeConnectStep() {
           </p>
         </Part>
       ))}
+      {shown('obs') && !obs && <p className="hint">Looking for OBS…</p>}
       {shown('obs') && (obs?.info ? (
         <Part>
           <p className="status-ok" data-testid="bridge-obs-connected">

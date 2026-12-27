@@ -30,7 +30,7 @@ export default function BridgePairPage({ params }: { params: URLSearchParams }) 
   // (docs/BRIDGE.md §1b), so it is said before a press, unless this Safari knows the permission.
   const [permission, setPermission] = useState<PermissionState | 'unknown'>('unknown');
   useEffect(() => void localNetworkPermission().then(setPermission), []);
-  const cannotPair = gated && permission === 'unknown' && isSafari();
+  const cannotPair = gated && window.location.protocol === 'https:' && permission === 'unknown' && isSafari();
 
   const connect = async () => {
     if (!request) return;

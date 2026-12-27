@@ -1009,7 +1009,7 @@ test('an answer that comes late never puts back a mark the person took away, and
   await expect(page.getByTestId('bridge-obs-problem')).toHaveCount(0);
 });
 
-test('a saved choice this Bridge cannot do is asked again, and leaving without an answer saves none', async ({ page }) => {
+test('a saved choice this Bridge cannot do is asked again', async ({ page }) => {
   await seedSettings(page, { uses: ['vmix', 'nonsense'] });
   await fakeBridge(page, { pairCode: CODE, features: WITH_ALL.filter((f) => f !== 'ograf-cues') });
   await pair(page);
@@ -1017,8 +1017,35 @@ test('a saved choice this Bridge cannot do is asked again, and leaving without a
   await expect(page.getByTestId('bridge-use-ograf')).toHaveCount(0);
   await expect(page.getByTestId('bridge-uses').getByRole('checkbox', { checked: true })).toHaveCount(0);
   await expect(page.getByTestId('bridge-uses-continue')).toBeDisabled();
+});
+
+test('leaving the list without an answer saves none', async ({ page }) => {
+  await fakeBridge(page, { pairCode: CODE, features: WITH_ALL });
+  await pair(page);
+  await page.getByTestId('bridge-use-devices').check();
   await page.getByTestId('bridge-pair-open').click();
   await expect(page).toHaveURL(/#\/home/);
+  expect(await storedUses(page)).toBeUndefined();
+});
+
+test('while the Bridge is slow to answer, NoaCG is one press away, and a program that answered is shown without its list', async ({ page }) => {
+  await fakeBridge(page, { pairCode: CODE, features: WITH_ALL, obs: fakeObs() });
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  let healths = 0;
+  await page.route(`${BRIDGE}/health`, async (route) => {
+    // Pairing, vMix and OBS each ask first; the fourth is the list's own question.
+    if (++healths !== 4) return route.fallback();
+    await held;
+    return route.abort('connectionrefused');
+  });
+  await pair(page);
+  await expect(page.getByTestId('bridge-connect-checking')).toBeVisible();
+  await expect(page.getByTestId('bridge-pair-open')).toBeVisible();
+  await expect.poll(() => healths).toBeGreaterThanOrEqual(4);
+  answer();
+  await expect(page.getByTestId('bridge-connect-host')).toBeVisible();
+  await expect(page.getByTestId('bridge-obs-connected')).toBeVisible();
 });
 
 test('a Bridge that stops answering after pairing leaves the CasparCG step, as before', async ({ page }) => {
@@ -1032,6 +1059,17 @@ test('a Bridge that stops answering after pairing leaves the CasparCG step, as b
 
 test.describe('in Safari', () => {
   test.use({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15' });
+
+  test('a studio without https still offers Pair, as Safari only stops a secure page', async ({ page, baseURL }) => {
+    const site = 'http://studio.example';
+    await page.route(`${site}/**`, async (route) => {
+      const asked = new URL(route.request().url());
+      await route.fulfill({ response: await route.fetch({ url: `${baseURL}${asked.pathname}${asked.search}` }) });
+    });
+    await page.goto(`${site}/app?bridge=8899&code=${CODE}`);
+    await expect(page.getByTestId('bridge-pair-connect')).toBeVisible();
+    await expect(page.getByTestId('bridge-pair-safari')).toHaveCount(0);
+  });
 
   test('the hosted pairing page says at once that Safari cannot connect, and gives the link for another browser', async ({ page, baseURL }) => {
     // The hosted studio is a public origin, where the browser gates a program on this computer.
