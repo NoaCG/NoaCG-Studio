@@ -37,7 +37,7 @@ const KINDS = ['account', 'api_key', 'gateway', 'external'];
  *  that the agent's own image model made. */
 export const toolServer = (agent, project, env = process.env) => {
   const pictures = agent.pictures?.(env);
-  return { name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp', '--root', project, '--no-save', ...(pictures ? ['--pictures-from', pictures] : [])], env: Object.entries(AS_NODE).map(([name, value]) => ({ name, value })) };
+  return { name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp', '--root', project, '--no-save', ...(pictures ? ['--pictures-from', pictures] : [])], env: Object.entries({ ...AS_NODE, ...(env.NOACG_KEPT_PAGE && { NOACG_KEPT_PAGE: env.NOACG_KEPT_PAGE }) }).map(([name, value]) => ({ name, value })) };
 };
 
 /** @param {object} options

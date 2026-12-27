@@ -227,6 +227,7 @@ async function opened() {
   say(line('One moment…', { class: 'now' }));
   const [account, last] = await Promise.all([act('account'), act('production', upright)]);
   if (mine !== asked) return;
+  if (account?.problem) return say(line(account.problem, { class: 'bad' }), action('Try again', opened, false));
   if (!account?.signedIn) return say(line('NoaCG Studio plays these graphics on air, for example through OBS. Sign in to add them to a production.'), make('div', { class: 'row' }, action('Sign in', signIn)));
   by('studioname').hidden = false;
   if (!by('production').value) by('production').value = last ?? `${view.project.name}${upright && view.graphics.some((one) => !shaped(one)) ? ' upright' : ''}`;

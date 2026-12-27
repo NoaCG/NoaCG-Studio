@@ -11,7 +11,9 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { _electron } from 'playwright-core';
 import { noacg } from '../src/check.mjs';
+import { getPage } from '../src/page.mjs';
 import { LIVE, THERE } from './studio-answers.mjs';
+import { withoutSite } from './without-site.mjs';
 
 const pictures = process.argv[2];
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator window ')));
@@ -27,13 +29,45 @@ async function graphic(name, label, ...more) {
   }
   return folder;
 }
+/** A table whose graphic says that three points a win decide, as an agent writes it. */
+async function rankedTable() {
+  const folder = path.join(root, 'ready', 'table');
+  const made = await noacg(['scaffold', '--fields', 'Table (Team | Won | Points):lines=Ash | 2 | 6', '--name', 'Table', '--out', folder]);
+  assert.ok(made.ok, made.output);
+  const page = path.join(folder, 'table.html');
+  const rule = { by: [{ column: 'Points', top: 'high' }], count: { Points: { Won: 3 } } };
+  const text = fs.readFileSync(page, 'utf8');
+  fs.writeFileSync(page, text.replace('id="f1"', `id="f1" data-order='${JSON.stringify(rule)}'`).replace('Ash | 2 | 6"', 'Ash | 2 | 6\\nElm | 1 | 3"'));
+  const checked = await noacg(['validate', folder]);
+  assert.ok(checked.ok && !checked.output.includes('list-order'), checked.output);
+}
+/** In Controls a win is typed, and the ranking orders itself: in the boxes, and on the picture with Update. */
+async function ranking() {
+  await window.click('#strip button:has-text("Table")');
+  const controls = window.frameLocator('#fields iframe');
+  const box = (row, column) => controls.locator('.flist tbody tr').nth(row).locator('input, textarea').nth(column);
+  const itself = controls.locator('.flist-order input');
+  await until(() => itself.isChecked(), true);
+  await until(() => box(1, 0).inputValue(), 'Elm');
+  await box(1, 1).fill('4');
+  await box(1, 1).press('Tab');
+  await until(() => box(1, 2).inputValue(), '12', 5);
+  await see('6c a ranking, typed');
+  await controls.locator('button:has-text("Play")').first().click();
+  await until(shown('#f1'), 'Elm | 4 | 12 Ash | 2 | 6');
+  await box(1, 1).fill('5');
+  await controls.locator('button:has-text("Update")').first().click();
+  await until(shown('#f1'), 'Ash | 5 | 15 Elm | 4 | 12');
+  assert.deepEqual([await box(0, 0).inputValue(), await itself.isChecked()], ['Ash', true]);
+  await see('6d a ranking on air');
+}
 
 let app; let window; let step = 'start';
-async function open() {
+async function open(more = {}) {
   app = await _electron.launch({
     executablePath: electron,
     args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), fileURLToPath(new URL('window-start.mjs', import.meta.url))],
-    env: { ...process.env, CREATOR_TEST: root, STAND_IN_GRAPHIC: path.join(root, 'ready', 'lower-third'), STAND_IN_UPRIGHT: path.join(root, 'ready', 'upright') },
+    env: { ...process.env, CREATOR_TEST: root, STAND_IN_GRAPHIC: path.join(root, 'ready', 'lower-third'), STAND_IN_UPRIGHT: path.join(root, 'ready', 'upright'), ...more },
   });
   window = await app.firstWindow();
   window.setDefaultTimeout(20_000);
@@ -496,7 +530,7 @@ async function own() {
 
 try {
   if (pictures) fs.mkdirSync(pictures, { recursive: true });
-  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter'), graphic('upright', 'Reporter upright', '--resolution', '1080x1920')]);
+  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter'), graphic('upright', 'Reporter upright', '--resolution', '1080x1920'), rankedTable()]);
   const part = (...name) => fs.readFileSync(path.join(reporter, ...name), 'utf8');
   const id = '0008065d-8af7-42e6-a51c-0da2ff6ffb4e';
   fs.mkdirSync(path.join(root, 'old', id), { recursive: true });
@@ -832,8 +866,19 @@ try {
   await window.waitForSelector('#talk .done:last-child:has-text("Needs attention"):has-text("The check found problems in Strap")');
   assert.equal(await window.locator('#talk .done:last-child .did.good:has-text("Done")').count(), 0);
   await see('3b3 needs attention');
+  // The same words, and a quiet line, when the kept copy of the page did it.
+  const copied = 'Checked without noacg.studio, with the page of 1 November 2025';
+  check('fault 2025-11-01T10:00:00.000Z');
+  await say('Touch the lower third');
+  await window.waitForSelector(`#state.bad:has-text("Needs attention") small:text-is("${copied}")`);
+  await window.waitForSelector(`#talk .done:last-child:has-text("Needs attention"):has-text("${copied}")`);
+  check('passed 2025-11-01T10:00:00.000Z');
+  await say('Touch the lower third');
+  await window.waitForSelector(`#state.good:has-text("Done") small:text-is("${copied}")`);
+  await window.waitForSelector(`#talk .done:last-child:has-text("Done"):has-text("${copied}")`);
+  await see('3b4 with the kept page');
   check('');
-  for (let left = 2; left; left -= 1) {
+  for (let left = 4; left; left -= 1) {
     await until(() => window.isEnabled('#undo'), true);
     const { undo } = await view();
     await window.click('#undo');
@@ -1016,6 +1061,7 @@ try {
   await until(mode, 'auto');
   const strange = path.join(root, 'From a friend');
   fs.cpSync(path.join(root, 'documents', ours, 'reporter'), path.join(strange, 'reporter'), { recursive: true });
+  fs.cpSync(path.join(root, 'ready', 'table'), path.join(strange, 'table'), { recursive: true });
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, strange);
   const visit = async (name) => { await home(); await window.click(`#list li button:has-text("${name}")`); await until(async () => (await view()).project?.name, name); };
   await home();
@@ -1023,6 +1069,7 @@ try {
   await until(async () => (await view()).project?.name, 'From a friend');
   await until(mode, 'ask');
   await see('6b a folder from elsewhere');
+  await ranking();
   await visit(ours);
   await until(mode, 'auto');
   await window.click('#ask');
@@ -1071,6 +1118,26 @@ try {
   assert.deepEqual([await window.getAttribute('#ask', 'aria-checked'), await window.isDisabled('#auto'), (await view()).auto], ['true', true, true]);
   assert.match(await window.innerText('#rules'), /Stand-in has no Auto here, so it asks/);
   await see('7 no auto');
+  await app.close();
+  // The site cannot be reached, and Creator has a copy of its page from before.
+  const kept = path.join(root, 'data', 'page');
+  const nowhere = 'http://127.0.0.1:47';
+  assert.ok(fs.readdirSync(kept).some((name) => fs.existsSync(path.join(kept, name, 'kept.json'))), 'Creator fetched the page of the site by itself');
+  fs.rmSync(kept, { recursive: true, force: true });
+  const { commit } = await getPage({ fetch, to: kept });
+  const list = path.join(kept, commit, 'kept.json');
+  fs.writeFileSync(list, JSON.stringify({ ...JSON.parse(fs.readFileSync(list, 'utf8')), from: nowhere }));
+  await open({ NOACG_URL: nowhere });
+  await window.click('#newproject');
+  await window.fill('#name', 'Without the site');
+  await window.click('#new button');
+  await window.waitForSelector('#starts');
+  const line = await withoutSite(window);
+  await see('8a without the site');
+  await app.close();
+  await open({ NOACG_URL: nowhere });
+  await window.click('#list li button:has-text("Without the site")');
+  await window.waitForSelector(`#state.good small:text-is("${line}")`);
   await app.close();
   app = null;
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });

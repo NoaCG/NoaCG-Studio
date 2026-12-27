@@ -26,6 +26,7 @@ const AGAIN_AFTER = 60_000;
 const AWAY = {
   studio: 'noacg.studio cannot be reached, so this graphic is not checked yet. Creator tries again every minute.',
   browser: 'The check needs Google Chrome or Microsoft Edge, and neither was found, so this graphic is not checked yet. Install one of them, and Creator checks it then.',
+  old: 'noacg.studio needs a newer version of Creator, so this graphic is not checked yet. Get that one, and Creator checks it then.',
   slow: 'The check took too long and was stopped, so this graphic is not checked yet. It runs again after the next change.',
 };
 /** So many results of checks are kept with a project, the newest. */
@@ -132,6 +133,7 @@ export class Workbench {
       graphics: show?.graphics ?? [],
       show: show?.about ?? null,
       checks: idle ? await this.#checksOf(open).catch(() => ({})) : {},
+      kept: idle ? await this.#keptOf(open).catch(() => ({})) : {},
       // Half written by an agent is no fault yet.
       cannot: idle ? stage.failed : [],
       ...await this.own.view(project),
@@ -363,12 +365,18 @@ export class Workbench {
     return Object.fromEntries(Object.entries(marks).map(([name, mark]) => [name, open.owed.has(name) ? open.why.get(name) ?? 'owed' : known.get(mark)]).filter(([, how]) => how));
   }
 
+  /** The graphics that were checked without noacg.studio, each with the date of the page that did it. */
+  async #keptOf(open) {
+    const known = new Map((open.project.checked ?? []).map(([mark, , made]) => [mark, made]));
+    return Object.fromEntries(Object.entries(await this.#marksOf(open)).map(([name, mark]) => [name, !open.owed.has(name) && known.get(mark)]).filter(([, made]) => made));
+  }
+
   /** Keeps what checks found, with the files that they looked at. */
   async #found(open, results) {
     for (const { graphic, away } of results) if (away) open.why.set(graphic, away); else open.why.delete(graphic);
     const marks = await this.#marksOf(open);
-    const news = results.filter(({ graphic, away }) => !away && marks[graphic]).map(({ graphic, ok }) => [marks[graphic], ok ? 'passed' : 'fault']);
-    if (news.length) await this.rememberFor(open.project.id, { checked: [...new Map([...open.project.checked ?? [], ...news])].slice(-CHECKS) });
+    const news = results.filter(({ graphic, away }) => !away && marks[graphic]).map(({ graphic, ok, kept }) => [marks[graphic], ok ? 'passed' : 'fault', ...(kept ? [kept] : [])]);
+    if (news.length) await this.rememberFor(open.project.id, { checked: [...new Map([...open.project.checked ?? [], ...news].map((one) => [one[0], one])).values()].slice(-CHECKS) });
   }
 
   /** A name for each graphic as its files are now, for `keepChecks`. */

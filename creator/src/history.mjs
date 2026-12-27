@@ -22,7 +22,8 @@ const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const gone = (error) => (error.code === 'ENOENT' ? null : Promise.reject(error));
 const same = (a, b) => a?.hash === b?.hash && a?.link === b?.link;
 
-async function patiently(work, tries = 40) {
+/** Windows refuses a moment while another program reads the file. */
+export async function patiently(work, tries = 40) {
   for (let left = tries - 1; ; left -= 1) {
     try { return await work(); } catch (error) {
       if (!left || !BUSY.has(error.code)) throw error;

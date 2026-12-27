@@ -9,6 +9,7 @@ import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs'
 import { noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { askForNewer, PAGE } from '../src/newer.mjs';
+import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
 import { findPath } from '../src/shell-path.mjs';
 import { Stage } from '../src/stage.mjs';
@@ -94,6 +95,11 @@ export async function start(options = {}) {
 
   const data = app.getPath('userData');
   keepPartsIn(path.join(data, 'parts'));
+  const fetch = (...request) => net.fetch(...request);
+  keepPagesIn(path.join(data, 'page'), fetch);
+  // The installer brings the first one, which is in its place before any check begins.
+  await readyPages(path.join(HERE, '..', 'page')).catch(() => {});
+  void freshPage({ ask: true });
   // Not where the copies for Studio lie: that folder is emptied at every start.
   keepSignInIn(path.join(data, 'sign-in'));
   let planned = null;
@@ -210,7 +216,7 @@ export async function start(options = {}) {
     keepversion: (graphic) => bench.keepVersion(String(graphic)),
     datafolder: () => shell.openPath(data),
     // Its name goes along, so that the chosen one is also the one that is used.
-    getpart: async (id) => { await getPart({ fetch: (...request) => net.fetch(...request) }); await bench.findAgents(); await bench.pickAgent(String(id)); },
+    getpart: async (id) => { await getPart({ fetch }); await bench.findAgents(); await bench.pickAgent(String(id)); },
     getnewer: () => shell.openExternal(PAGE),
     report: () => shell.openExternal(`${PAGE}#report`),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },

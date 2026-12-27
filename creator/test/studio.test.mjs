@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import { keepSignInIn } from '../src/agents.mjs';
 import { besides, readRundown, renamed, replaced, RUNDOWN, writeRundown } from '../src/show.mjs';
-import { ADDED, CHANGED, Studio } from '../src/studio.mjs';
+import { ADDED, answerOf, CHANGED, Studio } from '../src/studio.mjs';
 
 let root; let project; let asked; let answers;
 const page = (...fields) => `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: 'x', DataFields: fields.map((field) => ({ field, ftype: 'textfield', title: field })) })};</script>`;
@@ -20,6 +21,7 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 /** What `noacg` is asked, with the places in the copy named as in the project, and what it finds there. */
 const studio = (say = () => answers.shift()) => new Studio({
   scratch: path.join(root, 'scratch'),
+  reach: async () => true,
   answer: async (args) => {
     // Which sign-in it is, asked with every adding.
     if (args[0] === 'whoami' && answers[0]?.loggedIn === undefined) return WHO;
@@ -287,7 +289,27 @@ test('the arrangement: none, a plain list, and a broken file', async () => {
 test('whether someone is signed in', async () => {
   answers = [{ ok: true, loggedIn: true, url: 'https://studio', account: { email: 'a@b.c' } }, { ok: false, loggedIn: false, url: 'https://studio' }];
   assert.deepEqual(await studio().account(), { signedIn: true });
-  assert.equal((await studio().account()).signedIn, false);
+  assert.deepEqual(await studio().account(), { signedIn: false });
+});
+
+test('without the internet it says so, signed in or not', async () => {
+  const words = 'noacg.studio could not be reached. Check the internet connection, then try again.';
+  const [url, sign] = [process.env.NOACG_URL, path.join(root, 'sign-in')];
+  // Nobody listens there. This is the real command, and the real question whether the site is there.
+  process.env.NOACG_URL = 'http://127.0.0.1:47';
+  try {
+    keepSignInIn(sign);
+    const one = new Studio({ scratch: path.join(root, 'scratch') });
+    assert.deepEqual(await one.account(), { signedIn: false, problem: words });
+    const key = `noacg_ak_${'a'.repeat(43)}`;
+    fs.mkdirSync(sign, { recursive: true });
+    fs.writeFileSync(path.join(sign, 'credentials.json'), JSON.stringify({ version: 1, deployments: { [process.env.NOACG_URL]: { key, prefix: 'noacg_ak_a', name: 'Creator', createdAt: '2026-12-27T10:00:00.000Z' } } }));
+    assert.deepEqual(await one.account(), { signedIn: false, problem: words });
+    assert.equal((await answerOf(['productions'])).error, words);
+  } finally {
+    keepSignInIn(null);
+    if (url === undefined) delete process.env.NOACG_URL; else process.env.NOACG_URL = url;
+  }
 });
 
 test('nothing of the account or its key comes back from a sign-in', async () => {

@@ -14,12 +14,14 @@ void start({
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
   // The computer's own dictation is not here, so the press is only counted.
   material: { open: { openPath: async (file) => { fs.appendFileSync(path.join(root, 'opened.txt'), file); return ''; } }, start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
-  studio: { studio: studioAnswers(root) },
+  // Without the site it is the real thing: nobody is there to add anything to.
+  studio: process.env.NOACG_URL ? {} : { studio: studioAnswers(root) },
   bench: {
     // What the check says is the real thing, unless a step of the journey wrote something else down.
     validate: async (folder, signal) => {
       const said = fs.readFileSync(path.join(root, 'check.txt'), { encoding: 'utf8', flag: 'a+' });
-      return said ? { ok: false, output: 'The text is too small', ...(said !== 'fault' && { away: said }) } : noacg(['validate', folder], { signal });
+      const [how, kept] = said.split(' ');
+      return how ? { ok: how === 'passed', output: 'The text is too small', ...(!['passed', 'fault'].includes(how) && { away: how }), ...(kept && { kept }) } : noacg(['validate', folder], { signal });
     },
     againAfter: 1000,
     own: { old: path.join(root, 'old') },

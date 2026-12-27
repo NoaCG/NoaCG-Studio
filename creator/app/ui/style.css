@@ -121,6 +121,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #state.ask, .did.ask { color: var(--amber); }
 #state.good, .did.good { color: var(--green); }
 #state.bad { color: var(--red); }
+#state small { color: var(--dim); font-size: 12.5px; font-weight: 400; }
 #others { display: flex; gap: 4px; min-width: 0; }
 #others button { max-width: 330px; font-size: 12.5px; }
 #others button span, #list button > span { overflow: hidden; text-overflow: ellipsis; }
