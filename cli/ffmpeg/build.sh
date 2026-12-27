@@ -50,7 +50,8 @@ CONFIG=(
   --enable-encoder=pcm_f32le,pcm_s16le --enable-muxer=pcm_f32le,pcm_s16le,null
 )
 case "$TARGET" in
-  linux) EXTRA=() ; EXE="" ;;
+  # Static, or it would need the C library of the machine that built it, which an older Linux lacks.
+  linux) EXTRA=(--extra-ldflags=-static) ; EXE="" ;;
   # The oldest macOS the Bridge's own Node 24 runs on.
   macos) EXTRA=(--arch=arm64 --extra-cflags=-mmacosx-version-min=13.5 --extra-ldflags=-mmacosx-version-min=13.5) ; EXE="" ;;
   win64) EXTRA=(--arch=x86_64 --target-os=mingw32 --cross-prefix=x86_64-w64-mingw32- --extra-ldflags=-static) ; EXE=".exe" ;;

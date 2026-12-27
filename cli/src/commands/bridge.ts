@@ -154,10 +154,18 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     // Closing a terminal window on macOS or Linux hangs up, which would end the Bridge at once and could
-    // leave a Take half done. The window is gone by then, so what is still printed must not stop it either.
+    // leave a Take half done. It can be told more than once, and nobody pressed anything, so a repeat never
+    // hurries the stop. Reading or printing in a window that is gone fails, and must not end it either.
     if (process.platform !== 'win32') {
-      process.on('SIGHUP', stop);
-      for (const stream of [process.stdin, process.stdout, process.stderr]) stream.on('error', () => undefined);
+      const hangUp = () => {
+        if (!since) stop();
+      };
+      process.on('SIGHUP', hangUp);
+      for (const stream of [process.stdin, process.stdout, process.stderr]) {
+        stream.on('error', (e: NodeJS.ErrnoException) => {
+          if (e.code === 'EIO') hangUp();
+        });
+      }
     }
   });
   return EXIT_OK;

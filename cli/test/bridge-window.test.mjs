@@ -147,8 +147,7 @@ test('a stopped Bridge exits while a browser holds a connection it never used', 
   }
 });
 
-// SIGHUP is a terminal window being closed.
-for (const signal of ['SIGTERM', 'SIGHUP']) test(`a Bridge told ${signal} while a server does not answer finishes that answer first, and a second signal ends it`, { skip: process.platform === 'win32' && 'a signal there kills the process at once' }, async () => {
+test('a Bridge stopped while a server does not answer finishes that answer first, and a second signal ends it', { skip: process.platform === 'win32' && 'a signal there kills the process at once' }, async () => {
   const bridge = await startBridge({ keyboard: false });
   let asked;
   const reached = new Promise((r) => { asked = r; });
@@ -160,9 +159,9 @@ for (const signal of ['SIGTERM', 'SIGHUP']) test(`a Bridge told ${signal} while 
     const { token } = await (await fetch(`http://127.0.0.1:${bridge.port}/pair`, { method: 'POST', headers, body: JSON.stringify({ code }) })).json();
     const reply = fetch(`http://127.0.0.1:${bridge.port}/amcp`, { method: 'POST', headers: { ...headers, Authorization: `Bearer ${token}` }, body: JSON.stringify({ target: { adapter: 'casparcg', host: '127.0.0.1', port: silent.address().port }, command: 'VERSION' }) }).then((r) => r.status, () => 'cut');
     const socket = await reached;
-    bridge.child.kill(signal);
+    bridge.child.kill('SIGTERM');
     assert.equal(await Promise.race([bridge.exited, new Promise((r) => setTimeout(r, 300, 'waiting'))]), 'waiting');
-    bridge.child.kill(signal);
+    bridge.child.kill('SIGTERM');
     assert.equal(await bridge.exited, 0);
     assert.equal(await reply, 'cut');
     socket.destroy();
@@ -171,6 +170,65 @@ for (const signal of ['SIGTERM', 'SIGHUP']) test(`a Bridge told ${signal} while 
     await bridge.stop();
   }
 });
+
+// Runs a program in a terminal of its own (its arguments), passes on what it prints, closes the
+// terminal at the first line it is sent, and says how the program ended.
+const TERMINAL = `
+import os, pty, select, sys
+pid, fd = pty.fork()
+if pid == 0: os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    ready = select.select([fd, 0], [], [])[0]
+    if 0 in ready: break
+    os.write(1, os.read(fd, 65536))
+os.close(fd)
+print('ended', os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), flush=True)
+`;
+
+for (const [what, program] of [['the one-file Bridge', [ENTRY]], ['noacg bridge', [fileURLToPath(new URL('../dist/index.js', import.meta.url)), 'bridge']]]) {
+  test(`closing the terminal window lets every action in progress finish, then stops ${what}`, { skip: process.platform === 'win32' && 'Windows ends the program with its window' }, async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'noacg-terminal-'));
+    const token = 'terminal-test-token-0123456789abcdef';
+    const sockets = [];
+    const slow = createServer((socket) => { socket.on('error', () => {}); sockets.push(socket); });
+    await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+    const port = await freePort();
+    const terminal = spawn('python3', ['-c', TERMINAL, process.execPath, ...program, '--no-open', '--port', String(port), '--token', token], {
+      env: { ...process.env, HOME: dir, XDG_CONFIG_HOME: dir, NOACG_URL: 'https://noacg.studio' },
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    let text = '';
+    terminal.stdout.on('data', (b) => (text += b.toString()));
+    const until = async (what, done) => {
+      for (let i = 0; i < 200 && !done(); i += 1) await new Promise((r) => setTimeout(r, 50));
+      assert.ok(done(), `${what}:\n${text}`);
+    };
+    try {
+      await until('started', () => READY.test(text));
+      const ask = () => fetch(`http://127.0.0.1:${port}/amcp`, {
+        method: 'POST',
+        headers: { Origin: 'https://noacg.studio', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ target: { adapter: 'casparcg', host: '127.0.0.1', port: slow.address().port }, command: 'VERSION' }),
+      }).then(async (r) => (await r.json()).ok, () => 'cut');
+      const replies = [ask(), ask()];
+      await until('both reached the server', () => sockets.length === 2);
+      terminal.stdin.write('close\n');
+      // One after the other: the first answer is logged to a window that is gone.
+      for (const socket of sockets) {
+        await new Promise((r) => setTimeout(r, 400));
+        socket.write('201 VERSION OK\r\n2.5.0\r\n');
+      }
+      assert.deepEqual(await Promise.all(replies), [true, true]);
+      await until('ended', () => /ended/.test(text));
+      assert.match(text, /ended 0/);
+    } finally {
+      terminal.kill('SIGKILL');
+      for (const socket of sockets) socket.destroy();
+      slow.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 test('a stop lets an answer finish, and does not wait for one that never comes', async () => {
   for (const [graceMs, answers] of [[10_000, true], [50, false]]) {
