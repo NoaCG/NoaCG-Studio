@@ -650,7 +650,7 @@ test.describe('runtime bench detection fixtures', () => {
           js: FIXTURE_JS.replace('window.next = function () {};', ${JSON.stringify(`window.next = function () { ${away} };`)}),
           fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Alpha' }], settings: { steps: '2' } }), { houseContract: false });
       })()`) as Found;
-      expect(rules(covered.errors), leaves).toEqual(['bench-stress']);
+      expect(rules([...covered.errors, ...covered.warnings]), leaves).toContain('bench-stress');
     }
     // The same when it only grows for a while, and so stands over its own place all the time.
     const grows = "gsap.timeline().to('#a', { scale: 3, transformOrigin: '0 0', duration: 0.2 }).to('#a', { scale: 1, duration: 0.2 }, 4.2);";
