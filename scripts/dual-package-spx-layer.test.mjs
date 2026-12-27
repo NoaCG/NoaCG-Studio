@@ -117,6 +117,8 @@ test('a graphic that holds only markup exports as a whole page', async () => {
   assert.ok(first.indexOf('<div id="root">') < first.indexOf('src="js/template.js"'), 'the code runs after the markup, as in Studio');
   // Exported again after it was opened, it is the same page.
   assert.equal(await page('spx', { ...graphic, html: I.importHtmlTemplate('a.html', first).template.html }), first);
+  // Markup that brings its own link to the code keeps that one, so the code runs once.
+  assert.equal(count(await page('spx', { ...graphic, html: `${html}<script src="js/template.js"></script>` }), 'src="js/template.js"'), 1);
   // One file has everything in it, and nothing beside it.
   const single = await page('casparcg', { ...graphic, css: '' });
   assert.match(single, /^<!DOCTYPE html>\n<html>\n<head>\n {2}<meta charset="UTF-8" \/>/);

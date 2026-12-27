@@ -9,7 +9,8 @@
 export function wholePage(html: string, name: string): string {
   if (/<(?:!doctype|html|head|body)\b/i.test(html)) return html;
   const title = name.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  return `<!DOCTYPE html>\n<html>\n<head>\n  <meta charset="UTF-8" />\n  <title>${title}</title>\n</head>\n<body>\n${html.trim()}\n<script src="js/template.js"></script>\n</body>\n</html>\n`;
+  const code = /src=["'](?:\.\/)?js\/template\.js["']/i.test(html) ? '' : '<script src="js/template.js"></script>\n';
+  return `<!DOCTYPE html>\n<html>\n<head>\n  <meta charset="UTF-8" />\n  <title>${title}</title>\n</head>\n<body>\n${html.trim()}\n${code}</body>\n</html>\n`;
 }
 
 /** Ensure the HTML references the external css/js/gsap files that ship beside it. */
