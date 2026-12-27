@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { askForNewer, compare as compareFor } from '../src/newer.mjs';
+import { askForNewer, PAGE, whereTo, compare as compareFor } from '../src/newer.mjs';
 
 const compare = (version, list) => compareFor(version, list, { platform: 'win32' });
 
@@ -42,4 +42,13 @@ test('no internet and an answer of another kind are no news', async () => {
   assert.deepEqual(await askForNewer('0.1.0', async () => { throw new Error('ENOTFOUND'); }), nothing);
   assert.deepEqual(await askForNewer('0.1.0', async () => ({ ok: false })), nothing);
   assert.deepEqual(await askForNewer('0.1.0', async () => ({ ok: true, json: async () => ({ message: 'rate limit' }) })), nothing);
+});
+
+test('faults and newer versions lead to the page of Creator, or on GitHub while that page is not there', async () => {
+  assert.equal(await whereTo('report', async () => ({ ok: true })), `${PAGE}#report`);
+  assert.equal(await whereTo('get', async () => ({ ok: true })), PAGE);
+  for (const answer of [async () => ({ ok: false }), async () => { throw new Error('ENOTFOUND'); }]) {
+    assert.match(await whereTo('report', answer), /^https:\/\/github\.com\/NoaCG\/NoaCG-Studio\/issues\/new/);
+    assert.match(await whereTo('get', answer), /\/releases$/);
+  }
 });
