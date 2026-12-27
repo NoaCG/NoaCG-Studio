@@ -172,24 +172,38 @@ function closedBoxAt(x: number, y: number): Element | null {
   return at?.closest('[inert]') && typingInto(at) ? at : null;
 }
 
+/** A box somebody writes in, or gives a key to: no list, slider, colour or file. */
+const writtenIn = (el: Element): boolean =>
+  el.matches('[role="textbox"]') || (typingInto(el) && !el.matches('select, [type="range"], [type="color"], [type="file"]'));
+/** A box that goes away this soon after Enter went because of it. */
+const ENTER_TAKES_AWAY_MS = 300;
+
 /**
  * Who types in a box that closes to edits (`inert`: the account's session ran out, the cue became
- * read-only) is still typing, and the browser takes the focus from the box. The next Space would take a
- * graphic off air (https://github.com/NoaCG/NoaCG-Studio/issues/4532), so the keys are held until its
- * person leaves: Escape, a press elsewhere, or another control.
+ * read-only) or goes away (another page connected its field, removed its folder) is still typing, and the
+ * browser takes the focus from the box. The next Space would take a graphic off or on air
+ * (https://github.com/NoaCG/NoaCG-Studio/issues/4532, https://github.com/NoaCG/NoaCG-Studio/issues/4572),
+ * so the keys are held until its person leaves: Escape, a press elsewhere, or another control.
  */
 function holdKeysOfClosedBox(): () => void {
   /** The box typed in, until its person leaves it, and what it stands in. */
   let box: Element | null = null;
   let around: Element[] = [];
-  const enter = (entered: Element | null) => {
-    box = entered;
+  /** The last thing they did takes the box away, if it goes: Escape, a press outside it, Enter for a moment. */
+  let leaving = false;
+  let entered = 0;
+  const enter = (into: Element | null) => {
+    box = into;
+    leaving = false;
+    clearTimeout(entered);
     around = [];
-    for (let el = entered; el; el = el.parentElement) around.push(el);
+    for (let el = into; el; el = el.parentElement) around.push(el);
   };
   /** Its area is closed to edits. The same change may have taken the box out of it. */
   const closed = () => !!around.find((el) => el.isConnected)?.closest('[inert]');
-  const lost = () => !!box && document.activeElement === document.body && (box.isConnected || closed());
+  const gone = () => !!box && !(box.isConnected && box.checkVisibility() && !box.matches(':disabled'));
+  const lost = () => !!box && document.activeElement === document.body
+    && (closed() || !gone() || (!leaving && writtenIn(box)));
   const on = <K extends keyof WindowEventMap>(type: K, listen: (e: WindowEventMap[K]) => void) => {
     window.addEventListener(type, listen, true);
     return () => window.removeEventListener(type, listen, true);
@@ -197,7 +211,7 @@ function holdKeysOfClosedBox(): () => void {
   const off = [
     on('focusin', (e) => {
       if (isHolding(e.target)) return;
-      enter(typingInto(e.target) ? (e.target as Element) : null);
+      enter(e.target instanceof Element && (typingInto(e.target) || writtenIn(e.target)) ? e.target : null);
     }),
     on('focusout', (e) => {
       // Another window in front, or the holding place itself: nobody left the box.
@@ -206,16 +220,26 @@ function holdKeysOfClosedBox(): () => void {
       // Asked when the page has finished its change.
       queueMicrotask(() => {
         if (box !== left || document.activeElement === left) return;
-        if (closed() && lost()) holdFocus();
+        if ((closed() || gone()) && lost()) holdFocus();
         else enter(null);
       });
     }),
     on('pointerdown', (e) => {
-      // A press that leaves the focus in the box, as a Shift-click on a row, does not leave it.
+      // A press may leave the focus in the box, as a Shift-click on a row does: it can still be typed in.
       enter(closedBoxAt(e.clientX, e.clientY) ?? (document.activeElement === box ? box : null));
       if (!box) releaseFocus();
+      else leaving = !e.composedPath().includes(box);
     }),
     on('keydown', (e) => {
+      if (box && e.target === box) {
+        clearTimeout(entered);
+        // A key that belongs to a composed word is typing. Safari gives the last one away only by its code.
+        leaving = !e.isComposing && e.keyCode !== 229 && (e.key === 'Escape' || e.key === 'Enter');
+        // Enter in an input sends its dialog, which may close when the answer comes.
+        if (leaving && e.key === 'Enter' && !box.matches('[role="dialog"] input')) {
+          entered = window.setTimeout(() => (gone() ? enter(null) : (leaving = false)), ENTER_TAKES_AWAY_MS);
+        }
+      }
       if (e.key === 'Tab' || !(isHolding(e.target) || lost())) return;
       if (e.key === 'Escape') {
         enter(null);
@@ -226,6 +250,7 @@ function holdKeysOfClosedBox(): () => void {
   ];
   return () => {
     off.forEach((stop) => stop());
+    enter(null);
     releaseFocus();
   };
 }
