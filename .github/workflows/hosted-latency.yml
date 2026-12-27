@@ -157,9 +157,8 @@ jobs:
       #
       # THE BUILT APP, NOT THE DEV SERVER (NOACG_E2E_ON_BUILD, playwright.live.config.ts). On the dev
       # server each cold page asks for about a thousand source files, and the slower of GitHub's runners
-      # could not drive five such pages inside the five-person walk's limit (#4605). On the build the
-      # suite's tests took 118 minutes instead of 159, and the walk 79 s. configured-suite.yml keeps the
-      # dev server, so both are covered.
+      # could not drive five such pages inside the five-person walk's 120 s (#4605). On the build the walk
+      # took 74 to 85 s on ten runners. configured-suite.yml keeps the dev server, so both are covered.
       #
       # TMPDIR ON THE RUNNER'S DISK. The runner's /tmp is a 7.9 GB tmpfs, and Playwright starts
       # Chromium with --disable-dev-shm-usage, so Chromium's shared memory lives in TMPDIR. A dev
