@@ -312,8 +312,9 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   // only once the durable write has landed (components/surface-reports-save-only-once-storage). ──
   /** One authoring write of the rundown, said only once it lands. True when it did. */
   const writeRundown = async (write: () => { shows: Show[]; error: string | null; refused?: string | null }, label: string, failed = 'The edit was not saved'): Promise<boolean> => {
+    const at = Date.now();
     if (!(await flushDraft())) return false;
-    return history.write(write, label, failed);
+    return history.write(write, label, failed, at);
   };
 
   // ── EDITING THE RUNDOWN (docs/CLIP_PLAYBACK_PLAN.md §20.2): the selection's menu actions, and copy,

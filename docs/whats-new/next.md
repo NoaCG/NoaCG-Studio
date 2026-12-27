@@ -12,6 +12,7 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 - Rankings in exported pages: The control panel and the controller in an export now order a league table by its points as you change it, and you can sort and move the rows of any list. Export your graphics again to get it.
 - Order by hand, for everyone: Turn off Order by itself on a league table, or move a row, and the table keeps your order on every device and for your whole team.
 - Safer clocks: Empty a clock, a countdown's minutes or a time zone by mistake and the old value comes back, so the clock on air keeps its time. In an exported control panel with Live on, a new time now goes out when you press Enter or leave the box. Export your graphics again to get it there.
+- Undo keeps going through a goal: Score buttons, plus and minus and Reset no longer clear Undo on the rundown. Undo and Redo take back your edits and leave the score as it is on air.
 
 ## The website
 

@@ -1,6 +1,6 @@
 // covers: src/components/home/{ProductionPage,useRundownHistory,CueRundown}.ts*, src/components/playoutKeys.ts
 // covers: src/components/home/CueEditor.tsx
-// covers: src/model/{rundownHistory,shows,durableStore}.ts, src/backend/teamProductions.ts
+// covers: src/model/{rundownHistory,cuePress,shows,durableStore}.ts, src/backend/teamProductions.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/useRundownAuthoring.ts
 // covers: src/components/fields/{handOrder,useListRows}.ts, src/model/handOrdered.ts
@@ -22,7 +22,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(async ({ page }) => { expect(pageFaults.get(page)).toEqual([]); });
 
-async function teamBackend(page: Page, server = false) {
+async function teamBackend(page: Page, server = false, make: (page: Page) => Promise<{ show: string; cues: string[] }> = page => seed(page, server)) {
   const owner = '00000000-0000-4000-8000-000000000001', team = '00000000-0000-4000-8000-000000000010';
   const user = { id: owner, aud: 'authenticated', role: 'authenticated', email: 'history@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
   const expires = Math.floor(Date.now() / 1000) + 3600;
@@ -65,7 +65,7 @@ async function teamBackend(page: Page, server = false) {
     return respond([]);
   };
   await join(page);
-  const ids = await seed(page, server);
+  const ids = await make(page);
   state.doc = await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!, ids.show);
   await page.evaluate(async owner => { const m = await __noacgImport('/src/backend/teamProductions.ts'); m.startTeamSync(owner); await m.refreshTeams(); }, owner);
   await expect.poll(() => page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)?.teamId, ids.show)).toBe(team);
@@ -1376,6 +1376,143 @@ test('Undo after New game brings the scores back on air and in the cue, once the
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('1');
   await expect(air).toContainText(/KETUT\s*1/);
   await expect(row(page, 'Four teams copy')).toBeVisible();
+});
+
+/** A production with one score cue, taken: its goal button puts KETUT's figure on air and into the cue. */
+async function scoreOnAir(page: Page) {
+  await page.goto('/app');
+  await dropSvg(page, SCORE_SVG);
+  await intoProduction(page, 'Four teams', 'Four teams night');
+  await settleDurableWrites(page);
+  const ids = await page.evaluate(async () => {
+    const show = (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.name === 'Four teams night')!;
+    return { show: show.id, cues: show.cues!.map(c => c.id) };
+  });
+  return ids;
+}
+const air = (page: Page) => page.frameLocator('[data-testid="program-stage"] iframe').locator('body');
+/** `count` goals, each on air before the next; the cue holds the last one. */
+async function goals(page: Page, from: number, count = 1) {
+  for (let score = from + 1; score <= from + count; score++) {
+    await page.getByTestId('cue-action-score1').click();
+    await expect(air(page)).toContainText(new RegExp(`KETUT\\s*${score}\\b`));
+  }
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue(String(from + count));
+}
+const elsewhere = (page: Page) => page.getByTestId('rundown-note').filter({ hasText: 'changed elsewhere' });
+/** What the store holds of the score cue: its name and KETUT's figure. */
+const stored = async (page: Page, ids: { show: string; cues: string[] }) => {
+  await settleDurableWrites(page);
+  return page.evaluate(async ids => {
+    const cue = (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === ids.show)!.cues!.find(c => c.id === ids.cues[0])!;
+    return [cue.label, cue.values.f2];
+  }, ids);
+};
+
+test('goals keep the undo history: Undo and Redo go on over them and never move the score (#4592)', async ({ page }) => {
+  const ids = await scoreOnAir(page);
+  await page.getByTestId('verb-take').click();
+  await goals(page, 0);
+  await duplicate(page, 'Four teams'); await select(page, 'Four teams');
+  await goals(page, 1, 2);
+  await expect(elsewhere(page)).toHaveCount(0);
+  await key(page, 'Control+z');
+  await expect(row(page, 'Four teams copy')).toHaveCount(0);
+  await goals(page, 3);
+  await key(page, 'Control+y');
+  await expect(row(page, 'Four teams copy')).toBeVisible();
+  await select(page, 'Four teams');
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('4');
+  await expect(air(page)).toContainText(/KETUT\s*4/);
+
+  // Typed in the score cue with a goal at once after it: one Undo takes the name back, the goal stays.
+  await page.getByTestId('cue-label').fill('Semi final');
+  await goals(page, 4);
+  await expect(page.getByTestId('cue-label')).toHaveValue('Semi final');
+  await expect.poll(() => stored(page, ids)).toEqual(['Semi final', '5']);
+  await key(page, 'Control+z');
+  await expect.poll(() => stored(page, ids)).toEqual(['Four teams', '5']);
+  await expect(air(page)).toContainText(/KETUT\s*5/);
+  await expect(elsewhere(page)).toHaveCount(0);
+
+  // Typed, a goal and a reload at once: both are kept.
+  await page.getByTestId('cue-label').fill('Final');
+  await page.getByTestId('cue-action-score1').click();
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('6');
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await expect.poll(() => stored(page, ids)).toEqual(['Final', '6']);
+});
+
+test('a change made elsewhere before or after a goal still ends the undo history (#4592)', async ({ page }) => {
+  const ids = await scoreOnAir(page);
+  await page.getByTestId('verb-take').click();
+  await goals(page, 0);
+  for (const [first, score] of [[true, 1], [false, 2]] as const) {
+    await duplicate(page, 'Four teams'); await select(page, 'Four teams');
+    const rename = () => page.evaluate(async ([id, label]) => {
+      const m = await __noacgImport('/src/model/shows.ts');
+      const copy = m.loadShows().find(s => s.id === id)!.cues!.find(c => c.label === 'Four teams copy')!;
+      m.updateShowCue(id, copy.id, { label });
+    }, [ids.show, `Theirs ${score}`] as const);
+    if (first) await rename();
+    await goals(page, score);
+    if (!first) await rename();
+    await expect(elsewhere(page)).toBeVisible();
+    await key(page, 'Control+z');
+    await expect(row(page, `Theirs ${score}`)).toBeVisible();
+    await expect.poll(() => stored(page, ids)).toEqual(['Four teams', String(score + 1)]);
+  }
+});
+
+test('team: goals while a save or an Undo is on its way keep the history and the score (#4592)', async ({ page }) => {
+  const { state } = await teamBackend(page, false, scoreOnAir);
+  const server = () => state.doc!.cues!.map(cue => `${cue.label} ${cue.values.f2}`);
+  /** `act` while the server holds its answers. */
+  const slowly = async (act: () => Promise<void>) => {
+    let release!: () => void;
+    const calls = state.calls;
+    state.hold = new Promise<void>(resolve => { release = resolve; });
+    try { await act(); await expect.poll(() => state.calls).toBeGreaterThan(calls); } finally { release(); state.hold = null; }
+  };
+  await page.getByTestId('verb-take').click();
+  await goals(page, 0);
+  await synced(page);
+  await slowly(async () => {
+    await page.getByTestId('cue-label').fill('Semi final');
+    await parkFocusOffControls(page);
+    await expect(row(page, 'Semi final')).toBeVisible();
+    await goals(page, 1);
+  });
+  await expect.poll(server).toEqual(['Semi final 2']);
+  await synced(page);
+  const calls = state.calls;
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  await key(page, 'Control+z');
+  await expect.poll(() => state.calls, { message: 'the Undo is out' }).toBeGreaterThan(calls);
+  await goals(page, 2);
+  release(); state.hold = null;
+  await expect.poll(server).toEqual(['Four teams 3']);
+  await synced(page);
+  // Redo right after a goal waits for the goal's save.
+  await goals(page, 3);
+  await key(page, 'Control+y');
+  await expect.poll(server).toEqual(['Semi final 4']);
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('4');
+  await expect(air(page)).toContainText(/KETUT\s*4/);
+  // Typing begun while the Undo waits for the goal's save is kept, and the Undo asks to be pressed again.
+  await synced(page);
+  await slowly(async () => {
+    await goals(page, 4);
+    await key(page, 'Control+z');
+    await page.getByTestId('cue-label').fill('Final');
+  });
+  await expect(page.getByTestId('rundown-note')).toContainText('Press Undo again');
+  await expect(page.getByTestId('cue-label')).toHaveValue('Final');
+  await expect.poll(server).toEqual(['Final 5']);
+  await expect(elsewhere(page)).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 /** The first cue's graphic with a ranking for its f0: Ann, Bo and Cy by their points. */

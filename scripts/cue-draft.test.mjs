@@ -1443,3 +1443,31 @@ test('#4125: on a question\'s result cue only the note goes on beside a teammate
   assert.deepEqual(typing({ note: 'late' }), { cueId: 'c1', label: 'Opener', note: 'late', values: { ...OPENER.values, f1: '60%' } });
   assert.equal(typing({ values: { f0: 'Typed' } }), false);
 });
+
+test('a press of this page into the typed cue: the typing goes on over it, and a field typed since keeps what was typed (#4592)', async () => {
+  const goal = (h, was, value) => {
+    const from = h.records.get('c1'), to = { ...from, values: { ...from.values, f1: value } };
+    h.records.set('c1', to);
+    h.draft.pressed({ cueId: 'c1', values: { f1: value }, was: { f1: was } }, from, to);
+  };
+  const h = harness();
+  h.draft.listen(h.adapters);
+  type(h, OPENER, 'f0', 'Typed');
+  // The page hides first, so the record for a reload takes the value as well.
+  for (const run of h.listeners.hide) run(true);
+  assert.equal(h.owed.fields.values.f1, 'Host');
+  goal(h, 'Host', '1');
+  assert.deepEqual(h.session.draft.get().values, { f0: 'Typed', f1: '1' });
+  assert.deepEqual(h.owed.fields.values, { f0: 'Typed', f1: '1' });
+  assert.ok(h.owed.bases.some(base => base.values.f1 === '1' && base.values.f0 === OPENER.values.f0), 'the record applies over the pressed cue');
+  h.draft.edit(h.records.get('c1'), { values: { f0: 'Typed on' } });
+  const saved = h.draft.flush();
+  assert.deepEqual(h.writes.at(-1).fields.values, { f0: 'Typed on', f1: '1' });
+  h.writes.at(-1).answer(true, { ...OPENER, values: { f0: 'Typed on', f1: '1' } });
+  await saved;
+
+  const own = harness();
+  type(own, OPENER, 'f1', '7');
+  goal(own, 'Host', '1');
+  assert.equal(own.session.draft.get().values.f1, '7');
+});
