@@ -104,10 +104,9 @@ test('what NoaCG made opens as before', () => {
   for (const one of marked) assert.deepEqual(found({ 'a.html': one, ...form }), []);
   // The mark alone is a text that anybody can write, also into a remark.
   for (const one of [...marked, `${definition}<!-- id="spx-template-definition" -->`]) assert.equal(found({ 'a.html': one, 'css/a.css': '' }).length, 1);
-  // Others name their files like that as well. Beside NoaCG's own an agent can have taken the mark away.
+  // Others name their files like that as well.
   const files = { 'a.html': definition, ...form };
   assert.equal(found(files).length, 1);
-  assert.deepEqual(templatesIn(Object.keys(files), (name) => files[name], { own: true }), []);
   const manifest = JSON.stringify({ main: 'graphic.mjs', v_noacg: { format: 'noacg-graphic' } });
   assert.deepEqual(found({ 'a.html': definition, 'a.ograf.json': manifest, 'graphic.mjs': '', ...form }), []);
   assert.deepEqual(found({ 'a.ograf.json': manifest, 'graphic.mjs': '' }).length, 1);
@@ -157,14 +156,14 @@ test('a copy beside one from elsewhere is protected too, and nothing in other pr
   put('made/a.html', page('{}').replace('<script>', '<script id="spx-template-definition">'));
   put('made/css/template.css', '');
   put('made/js/template.js', '');
-  assert.deepEqual(knownIn(root), { names: ['came', 'copy', 'made', 'mine'], elsewhere: {} });
+  assert.deepEqual(knownIn(root), { names: ['came', 'copy', 'made', 'mine'], elsewhere: {}, noted: [] });
   assert.deepEqual(Object.keys(strangeIn(root)), ['came', 'copy', 'mine']);
   // One without a page, as OGraf allows, counts beside another one.
   put('strap/strap.ograf.json', '{ "main": "graphic.mjs", "name": "Strap" }');
   put('strap/graphic.mjs', '');
   const note = { format: 'spx', at: 'a.html', title: 'My name' };
   const known = knownIn(root, { elsewhere: { came: note, gone: note }, ours: ['mine'] });
-  assert.deepEqual(known, { names: ['came', 'copy', 'made', 'mine', 'strap'], elsewhere: { came: note, copy: { format: 'spx', at: 'a.html', title: 'A' }, strap: { format: 'ograf', at: 'strap.ograf.json', title: 'Strap' } } });
+  assert.deepEqual(known, { names: ['came', 'copy', 'made', 'mine', 'strap'], elsewhere: { came: note, copy: { format: 'spx', at: 'a.html', title: 'A' }, strap: { format: 'ograf', at: 'strap.ograf.json', title: 'Strap' } }, noted: ['came', 'gone'] });
   assert.deepEqual(['came/README.md', 'made/README.md', 'camel/a.css', 'rundown.json'].map((name) => isForeign(name, known)), [true, false, false, false]);
   assert.deepEqual(['came', 'came/css', '', '.', 'made', 'made/a.html', 'new'].map((name) => touchesForeign(name, known)), [true, true, true, true, false, false, false]);
 });
@@ -187,7 +186,13 @@ test('a note holds for as long as there is a graphic in its folder, whatever its
 
 test('one that is the whole folder stays when a copy of it lies in it', () => {
   for (const name of ['a.html', 'variant/a.html', 'variant/css/a.css']) { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), page('{ "description": "A" }')); }
-  assert.deepEqual(knownIn(root, { elsewhere: strangeIn(root) }).names, ['.', 'variant']);
+  const elsewhere = strangeIn(root);
+  assert.deepEqual(knownIn(root, { elsewhere }).names, ['.', 'variant']);
+  // Without its page it is gone, whatever is in the folders of the others.
+  fs.rmSync(path.join(root, 'a.html'));
+  assert.deepEqual(knownIn(root, { elsewhere }).names, ['variant']);
+  fs.writeFileSync(path.join(root, 'b.html'), page('{}'));
+  assert.deepEqual(knownIn(root, { elsewhere }).names, ['.', 'variant']);
 });
 
 test('a page made to be slow to read is read at once', () => {

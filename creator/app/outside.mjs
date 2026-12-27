@@ -148,9 +148,10 @@ export class Templates {
     if (await within(PATIENCE, page.insertCSS(GROUND)) === undefined) return bad(STUCK);
     await later(150);
     const picture = await within(PATIENCE, page.capturePage());
-    if (!picture) return bad(STUCK);
+    // On a busy computer a picture can take longer than an answer.
+    if (!picture && await ask(page, '1') === undefined) return bad(STUCK);
     this.onChange();
-    return { ok: !faults.length, output: faults.map((text) => `Its page reports: “${text}”`).join('\n'), picture: !picture.isEmpty() ? picture.resize({ width: Math.min(1280, width) }).toPNG() : null };
+    return { ok: !faults.length, output: faults.map((text) => `Its page reports: “${text}”`).join('\n'), picture: picture && !picture.isEmpty() ? picture.resize({ width: Math.min(1280, width) }).toPNG() : null };
   }
 
   /** How it looks now, for an agent that cannot look by itself.

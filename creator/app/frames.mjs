@@ -214,3 +214,20 @@ function shownNow() {
   return { data: log?.data ?? {}, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
 }
 export const nowShown = () => `(${shownNow})()`;
+
+const originOf = (url) => URL.parse(url)?.origin.replace(/^ws:/, 'http:');
+
+/** Whether a page may ask for this: Creator's own for what its policy lets through, and a graphic only for what
+ *  its own address has. Other programs on this computer listen at addresses of the same kind. */
+export function mayAsk({ url, resourceType, frame }, origins) {
+  if (!/^(http|ws)s?:/.test(url) || resourceType === 'mainFrame') return true;
+  const to = originOf(url);
+  let from;
+  try {
+    let one = resourceType === 'subFrame' ? frame.parent : frame;
+    // An empty frame in a graphic has no address of its own, and it asks for that graphic.
+    while (one.parent && !/^https?:/.test(one.url)) one = one.parent;
+    from = one.url;
+  } catch { /* A frame on its way out has no address any more. It is told apart below. */ }
+  return from && /^https?:/.test(from) ? to === originOf(from) : origins().includes(to);
+}

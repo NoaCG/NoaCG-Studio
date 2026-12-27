@@ -44,8 +44,8 @@ export function topOf(names) {
 const DEFINITION = /\bSPXGCTemplateDefinition\b/;
 /** What NoaCG writes into each of its pages. Anybody can write it too, so it never counts alone. */
 const OURS = /name=["']noacg-project-format["']|id=["']spx-template-definition["']/i;
-/** The form that NoaCG writes. An agent can lose the mark, but not that. Somebody who copies both gets a graphic
- *  that is treated as NoaCG's: this tells what a graphic is, and not whether its maker can be trusted. */
+/** The form that NoaCG writes. Somebody who copies the mark and this gets a graphic that is treated as NoaCG's: they
+ *  tell what a graphic is, and not whether its maker can be trusted. */
 const inOurForm = (beside) => beside('css/template.css') && beside('js/template.js');
 const text = (match) => match?.replace(/\\(["'\\])/g, '$1').replace(/\s+/g, ' ').trim() || null;
 const shorten = (title) => (title.length > 80 ? `${title.slice(0, 79)}…` : title);
@@ -63,11 +63,10 @@ function local(page, address) {
  * The graphics in some files that were made elsewhere, as an SPX server or an OGraf player would find them.
  * @param {string[]} names
  * @param {(name: string) => string} read
- * @param {{ own?: boolean, has?: (name: string) => boolean }} [more] `own`: whether these files were made here. Then
- *   the form of NoaCG's own is enough. Others need its mark as well. `has`: whether a file is there, when `names` are not all of them
+ * @param {(name: string) => boolean} [has] whether a file is there, when `names` are not all of them
  * @returns {{ format: 'spx'|'ograf', at: string, title: string }[]} `at` is the page or the manifest
  */
-export function templatesIn(names, read, { own = false, has } = {}) {
+export function templatesIn(names, read, has) {
   const all = has ? { has } : new Set(names);
   const besideOf = (folder) => (name) => all.has(folder ? `${folder}/${name}` : name);
   const found = [];
@@ -82,7 +81,7 @@ export function templatesIn(names, read, { own = false, has } = {}) {
   for (const at of names.filter((name) => /\.html?$/i.test(name) && !/(^|\/)controlpanel\.html$/i.test(name))) {
     const folder = dirOf(at);
     const page = read(at);
-    if (ours.has(folder) || (inOurForm(besideOf(folder)) && (own || OURS.test(page)))) continue;
+    if (ours.has(folder) || (inOurForm(besideOf(folder)) && OURS.test(page))) continue;
     const scripts = () => [...page.matchAll(/<script\b[^<>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)].map(([, address]) => local(at, address)).filter((name) => name && all.has(name));
     const holds = [page, ...(DEFINITION.test(page) ? [] : scripts().map(read))].find((one) => DEFINITION.test(one));
     if (holds === undefined) continue;
@@ -119,12 +118,11 @@ function* pagesIn(folder) {
 const readsIn = (folder) => (name) => { try { const at = path.join(folder, name); return lstatSync(at).size > READ ? 'SPXGCTemplateDefinition' : readFileSync(at, 'utf8'); } catch { return ''; } };
 
 /** The same for a folder of a project.
- *  @param {boolean} [own] as for `templatesIn`
  *  @returns {{ format: string, at: string, title: string }|null} the highest of them */
-function templateAt(folder, own) {
+function templateAt(folder) {
   const has = (name) => existsSync(path.join(folder, name));
   for (const pages of pagesIn(folder)) {
-    const [one] = templatesIn(pages, readsIn(folder), { own, has });
+    const [one] = templatesIn(pages, readsIn(folder), has);
     if (one) return one;
   }
   return null;
@@ -132,23 +130,30 @@ function templateAt(folder, own) {
 
 /** Whether there is still a graphic in the folder of a note. What its files say does not count: a template, or an
  *  agent that follows one, could free itself of all that holds for it. */
-const isStill = (folder, { at }) => existsSync(path.join(folder, ...at.split('/'))) || !pagesIn(folder).next().done;
+function isStill(project, name, { at }) {
+  const folder = path.join(project, name);
+  if (existsSync(path.join(folder, ...at.split('/')))) return true;
+  // A project that is one itself can hold others, and theirs do not count.
+  const own = (page) => name !== '.' || !dirOf(page) || !['css', 'js'].some((one) => existsSync(path.join(folder, dirOf(page), one)));
+  return pagesIn(folder).some((pages) => pages.some(own));
+}
 
 /**
  * The graphics of a project by their folders, and what is known of those that were made elsewhere. The notes tell
  * of the ones that came in. Beside them, one that looks like it is one too, such as a copy that an agent made.
  * @param {string} project its folder
  * @param {{ elsewhere?: Record<string, object>, ours?: string[] }} [notes] `ours`: graphics that were NoaCG's before
- * @returns {{ names: string[], elsewhere: Record<string, { format: string, at: string, title: string, zip?: string }> }}
+ * @returns {{ names: string[], elsewhere: Record<string, { format: string, at: string, title: string, zip?: string }>, noted: string[] }}
+ *   `noted`: the folders of all that ever came in, also of those that are gone
  */
 export function knownIn(project, { elsewhere = {}, ours = [] } = {}) {
-  const found = Object.fromEntries(Object.entries(elsewhere).filter(([name, note]) => isStill(path.join(project, name), note)));
+  const found = Object.fromEntries(Object.entries(elsewhere).filter(([name, note]) => isStill(project, name, note)));
   const names = graphicsIn(project, Object.keys(found));
   if (Object.keys(elsewhere).length) for (const name of names) {
-    const one = !found[name] && !ours.includes(name) && templateAt(path.join(project, name), true);
+    const one = !found[name] && !ours.includes(name) && templateAt(path.join(project, name));
     if (one) found[name] = one;
   }
-  return { names, elsewhere: found };
+  return { names, elsewhere: found, noted: Object.keys(elsewhere) };
 }
 
 /** What was there already when a folder is opened as a project, or null. */
@@ -159,9 +164,16 @@ export function strangeIn(project) {
 }
 
 /** The graphic that a file belongs to. */
-export const ownerOf = (file, names) => names.filter((name) => file === name || file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0] ?? '.';
+const ownerOf = (file, names) => names.filter((name) => file === name || file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0] ?? '.';
 /** Whether a file of the project belongs to a graphic from elsewhere. There every file is somebody's own. */
 export const isForeign = (file, { names, elsewhere }) => Object.keys(elsewhere).length > 0 && Object.hasOwn(elsewhere, ownerOf(file, names));
+
+/** The folder of such a graphic, for a file in it, or null. Also when the graphic is not there any more: the names
+ *  of its files are words of somebody else, and nobody is to take them for Creator's. */
+export function strangerOf(file, { names, elsewhere, noted = [] }) {
+  const owner = ownerOf(file, [...names, ...noted]);
+  return noted.includes(owner) || Object.hasOwn(elsewhere, owner) ? owner : null;
+}
 
 /** Whether a place is such a graphic, lies in one, or holds one.
  *  @param {string} place in the project, with "/" between the folders, '' or '.' for all of it

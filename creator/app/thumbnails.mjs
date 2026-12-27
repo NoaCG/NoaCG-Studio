@@ -1,6 +1,6 @@
 // The small pictures above the large one: each graphic is played once out of sight, at its own size.
 import { BrowserWindow, session } from 'electron';
-import { firstPlay } from './frames.mjs';
+import { firstPlay, mayAsk } from './frames.mjs';
 import { playOnce } from './outside.mjs';
 
 const WIDTH = 300; // twice what the page shows, for sharp screens
@@ -93,23 +93,6 @@ export function outOfSight(origins) {
     window.webContents.on('will-navigate', (event) => event.preventDefault());
     return window;
   };
-}
-
-const originOf = (url) => URL.parse(url)?.origin.replace(/^ws:/, 'http:');
-
-/** Whether a page may ask for this: Creator's own for what its policy lets through, and a graphic only for what
- *  its own address has. Other programs on this computer listen at addresses of the same kind. */
-function mayAsk({ url, resourceType, frame }, origins) {
-  if (!/^(http|ws)s?:/.test(url) || resourceType === 'mainFrame') return true;
-  const to = originOf(url);
-  let from;
-  try {
-    let one = resourceType === 'subFrame' ? frame.parent : frame;
-    // An empty frame in a graphic has no address of its own, and it asks for that graphic.
-    while (one.parent && !/^https?:/.test(one.url)) one = one.parent;
-    from = one.url;
-  } catch { /* A frame on its way out has no address any more. It is told apart below. */ }
-  return from && /^https?:/.test(from) ? to === originOf(from) : origins().includes(to);
 }
 
 /** A graphic gets no camera, no notifications and no downloads, and nothing fetches dictionaries.

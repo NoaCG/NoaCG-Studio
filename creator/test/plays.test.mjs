@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import vm from 'node:vm';
 import { ografPlayer, ografControls, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
+import { mayAsk } from '../app/frames.mjs';
 import { STUCK, Templates } from '../app/outside.mjs';
 import { aboutTemplate, addressOf, besideItself, serveTemplate } from '../src/serve.mjs';
 
@@ -85,6 +86,19 @@ test('a page that stops answering at any moment is given up, and the next one ha
     for (const { ok, output } of await Promise.all(both)) assert.deepEqual([ok, output], stuck && stuck !== 'capture' ? [false, STUCK] : [true, ''], `${stuck}`);
     assert.equal(ended, stuck ? 22 : 2);
   }
+});
+
+test('a frame in a template asks for what that template may ask for', () => {
+  const [mine, other] = ['http://127.0.0.1:1', 'http://127.0.0.1:2'];
+  const creator = { url: 'noacg-creator://app/index.html', parent: null };
+  const top = { url: `${mine}/a.html`, parent: creator };
+  const empty = { url: 'about:blank', parent: top };
+  const deep = { url: 'blob:null/1', parent: empty };
+  const may = (url, frame, resourceType = 'xhr') => mayAsk({ url, resourceType, frame }, () => [mine, other]);
+  for (const frame of [top, empty, deep]) assert.deepEqual([may(`${mine}/b.js`, frame), may(`${other}/b.js`, frame), may('http://127.0.0.1:3/', frame), may('https://example.com/', frame)], [true, false, false, false], frame.url);
+  assert.deepEqual([may(`${other}/`, { url: '', parent: empty }, 'subFrame'), may(`${mine}/`, { url: '', parent: empty }, 'subFrame')], [false, true]);
+  // Creator's own page shows all of them, and nothing else.
+  assert.deepEqual([may(`${other}/a.html`, { url: '', parent: creator }, 'subFrame'), may('http://127.0.0.1:3/', { url: '', parent: creator }, 'subFrame')], [true, false]);
 });
 
 test('nothing that a page says of itself is believed', async () => {
