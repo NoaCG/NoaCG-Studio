@@ -13,7 +13,7 @@ const SURFACE_MIN_ALPHA = 0.15;
 
 /** The alpha of a computed colour: `rgba(r, g, b, a)`, the slash form of the newer colour
  *  functions (`none` there is 0), and 1 for a colour that states no alpha. */
-function alphaOf(color: string): number {
+export function alphaOf(color: string): number {
   if (color === 'transparent') return 0;
   const legacy = /^rgba\([^,]*,[^,]*,[^,]*,\s*([\d.]+)\s*\)$/.exec(color);
   if (legacy) return Number(legacy[1]);
