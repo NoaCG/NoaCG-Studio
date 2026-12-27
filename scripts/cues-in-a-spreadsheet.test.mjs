@@ -573,7 +573,7 @@ test('the same after another program has saved it', { skip: !office && 'LibreOff
     upsertShow(showOf({ cues: [...showOf().cues, cue('e', 'g1', ' ', { f0: 'a\r\nb\u0007', f1: '   ' }), cue('f', 'g1', '_x0041_', { f0: '=1+1 & <b>', f1: ' both ends ' })] }));
     const book = makeBook(bookView(show()), newId);
     writeFileSync(path.join(folder, 'cues.xlsx'), await bookFile(book.sheets));
-    execFileSync(office, ['--headless', `-env:UserInstallation=file://${folder}/profile`, '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', path.join(folder, 'out'), path.join(folder, 'cues.xlsx')], { stdio: 'ignore', timeout: 100_000 });
+    execFileSync(office, ['--headless', `-env:UserInstallation=file://${folder}/profile`, '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', path.join(folder, 'out'), path.join(folder, 'cues.xlsx')], { windowsHide: true, stdio: 'ignore', timeout: 100_000 });
     const read = await parseWorkbook(readFileSync(path.join(folder, 'out', 'cues.xlsx')));
     const { list } = look({ memory: newMemory(book), sheets: read.sheets });
     assert.deepEqual([list.lines, list.differs, list.problems], [[], [], []]);
