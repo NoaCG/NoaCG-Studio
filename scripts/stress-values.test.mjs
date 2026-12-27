@@ -134,3 +134,20 @@ test('the parts before a list line\'s last one are grown on their own, but never
   assert.equal(leadStressData(agenda).f1, '1', 'a number that chooses the row keeps choosing it');
   assert.equal(list('Only words\n# Heading'), null);
 });
+
+test('a table\'s field is judged by its column, whatever its row and its remark say (#4584)', () => {
+  const titled = (title, value) => stressData(template([{ field: 'f0', ftype: 'textfield', title, value }])).f0;
+  const person = 'Alexandra Konstantopoulos-Vandermeulen';
+  const team = 'Borussia Mönchengladbach';
+  for (const title of ['Place 1: name', 'Final, upper: name (winner of semi-final 1)', 'Short track, lane 1: Name', 'Heat 2: lane 4: name', 'Home, player 1: name', 'Place 1: name (optional)']) {
+    assert.equal(titled(title, 'Kalle Virta'), person, title);
+  }
+  for (const title of ['Place 1: club', 'Home: name', 'Away team: name', 'Match 1: home']) assert.equal(titled(title, 'Ridge AC'), team, title);
+  // The column is a tag, a role or a time: a long name there cannot occur.
+  for (const title of ['Player 1: tag', 'Name: role', 'Player 1: team colour', 'Place 1: time', 'Name 1: country', 'Winner: name | club']) {
+    assert.equal(titled(title, 'ABC'), 'ABC ABC', title);
+  }
+  // No column: read whole, as before.
+  assert.equal(titled('Start time of the host (HH:MM)', '19:00'), '19:00 19:00');
+  assert.equal(titled('Name (first and last)', 'Al'), 'Al Al');
+});
