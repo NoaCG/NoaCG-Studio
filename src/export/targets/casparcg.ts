@@ -20,6 +20,7 @@ import { composeSelfContainedHtml } from '../selfContained';
 import type { AppliedAppearance } from '../../control/cueAdjust';
 import { addControlPanel, appendToBody, withControlReceiver } from '../common';
 import { bakeAppearance } from '../../control/appearanceRuntime';
+import { HIDDEN_PAGE_ID, HIDDEN_PAGE_JS } from '../../control/hiddenPage';
 import { spxTextScript } from '../spxText';
 import { CASPAR_DATA_SCRIPT_ID, CASPAR_DATA_SHIM } from '../casparData';
 import { slug } from '../../model/slug';
@@ -36,6 +37,7 @@ import { casparReportedFieldRulesMd } from '../spxLeftBehind';
  *  play this file from SPX. A CasparCG client's XML passes it untouched to the shim under it. */
 export async function composeCasparHtml(template: SpxTemplate, appearance?: AppliedAppearance): Promise<string> {
   const html = await composeSelfContainedHtml(withControlReceiver(template), [
+    { id: HIDDEN_PAGE_ID, js: HIDDEN_PAGE_JS },
     { id: CASPAR_DATA_SCRIPT_ID, js: CASPAR_DATA_SHIM },
     ...bakeAppearance(appearance),
   ]);

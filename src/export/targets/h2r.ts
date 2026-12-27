@@ -10,6 +10,7 @@ import JSZip from 'jszip';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { composeSelfContainedHtml } from '../selfContained';
 import { bakeAppearance } from '../../control/appearanceRuntime';
+import { HIDDEN_PAGE_ID, HIDDEN_PAGE_JS } from '../../control/hiddenPage';
 import { slug } from '../../model/slug';
 import { fieldReferenceMd } from '../fieldReference';
 import type { ExportTarget } from '../registry';
@@ -116,7 +117,7 @@ export const h2rTarget: ExportTarget = {
         ? template.html.replace(/<\/head>/i, () => `${gddScript(template)}</head>`)
         : gddScript(template) + template.html,
     };
-    root.file(`${name}.html`, await composeSelfContainedHtml(withGdd, [{ id: 'noacg-h2r-toggle', js: H2R_TOGGLE_SHIM }, ...bakeAppearance(ctx?.appearance)]));
+    root.file(`${name}.html`, await composeSelfContainedHtml(withGdd, [{ id: HIDDEN_PAGE_ID, js: HIDDEN_PAGE_JS }, { id: 'noacg-h2r-toggle', js: H2R_TOGGLE_SHIM }, ...bakeAppearance(ctx?.appearance)]));
     root.file('README.md', h2rReadme(template));
     root.file(
       'FIELDS.md',

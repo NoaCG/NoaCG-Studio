@@ -120,7 +120,7 @@ export type PreviewCmd =
   | { cmd: 'warm'; data?: string }
   /** Commands of one read of the log that were sent before the page was shown again (#4619), oldest
    *  first, each with the time it was sent on this computer's clock: they run at those times, in one
-   *  task, and what they start is moved on to now (preview/hiddenTime.ts `runLate`). */
+   *  task, and what they start is moved on to now (assets/hiddenTime.ts `runLate`). */
   | { cmd: 'late'; items: { at: number; cmd: PreviewCmd }[] }
   /**
    * TAKE THIS DOCUMENT OFF AIR WITHOUT STOPPING IT: its root paints fully transparent while
