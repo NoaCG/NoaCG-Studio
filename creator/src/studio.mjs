@@ -146,7 +146,8 @@ function versionOf(files, graphic) {
 }
 
 export class Studio {
-  #adding = null;
+  #adding = new Map(); // by the id of its plan
+  #inUse = null; // the copy that is being added
   /** The plan that was asked for last, and the copy it speaks about. */
   #shown = null;
   #asked = 0;
@@ -204,7 +205,7 @@ export class Studio {
     const turn = this.#asked += 1;
     const before = this.#shown;
     this.#shown = null;
-    if (before) await gone(before.copy);
+    if (before && before.copy !== this.#inUse) await gone(before.copy);
     const copy = await this.#copy(what.project, what.graphics);
     try {
       return await this.#show({ what, copy, had: await contents(copy) }, turn);
@@ -261,22 +262,34 @@ export class Studio {
   }
 
   /** Does what the plan with this id said. When the project or the production changed since, nothing is
-   *  added, and the answer holds the new plan as `next`. Pressed twice, it is done once. */
+   *  added, and the answer holds the new plan as `next`. Pressed twice, it is done once. Another plan, for
+   *  example of another project, waits for its turn. */
   add(id, onLine) {
-    this.#adding ??= this.#add(id, onLine).finally(() => { this.#adding = null; });
-    return this.#adding;
+    const same = this.#adding.get(id);
+    if (same) return same;
+    const before = [...this.#adding.values()].at(-1);
+    const done = Promise.resolve(before).catch(() => {}).then(() => this.#add(id, onLine)).finally(() => this.#adding.delete(id));
+    this.#adding.set(id, done);
+    return done;
   }
 
   async #add(id, onLine) {
     const shown = this.#shown;
     if (!id || shown?.id !== id) throw new Error('Look at what will be added first.');
+    this.#inUse = shown.copy;
+    try { return await this.#addShown(shown, onLine); } finally {
+      this.#inUse = null;
+      if (this.#shown?.copy !== shown.copy) await gone(shown.copy);
+    }
+  }
+
+  async #addShown(shown, onLine) {
     const { what, copy, had, told } = shown;
     const turn = this.#asked;
     const now = await this.#copy(what.project, what.graphics).catch(() => null);
     const same = now && isDeepStrictEqual(await contents(now), had);
     if (!same) {
       if (!now) return { ok: false, error: 'The project cannot be read now, so nothing was added.' };
-      await gone(copy);
       return { ok: false, error: CHANGED, next: await this.#show({ what, copy: now, had: await contents(now) }, turn) };
     }
     await gone(now);
@@ -290,7 +303,6 @@ export class Studio {
     }
     const result = await this.#save(target, copy, without(besides(await readRundown(copy), what.apart), told.leftOut), [], onLine);
     if (this.#shown === shown) this.#shown = null;
-    await gone(copy);
     const { ok, production, error, reason, graphics: added = [], updated = [], kept = [], leftOut = [] } = result;
     const ids = Object.fromEntries([...added, ...updated, ...kept].filter((one) => one.id && one.input).map((one) => { const name = path.relative(copy, one.input).split(path.sep).join('/') || '.'; return [name, { id: one.id, version: versionOf(had, name) }]; }));
     const about = production?.id && { about: { production: { id: production.id, name: production.name, url: production.url }, graphics: ids } };

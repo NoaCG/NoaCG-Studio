@@ -189,6 +189,26 @@ test('pressed twice, it is added once; a refusal is passed on', async () => {
   assert.equal(asked.filter(({ args }) => !args.includes('--plan')).length, 2);
 });
 
+test('a plan of another project waits for the one that is being added, and takes nothing away from it', async () => {
+  const other = path.join(root, 'other');
+  fs.cpSync(project, other, { recursive: true });
+  const waits = Promise.withResolvers();
+  const one = studio(async ({ args, folders }) => {
+    const name = args[args.indexOf('--production') + 1];
+    if (args.includes('--plan')) return { ok: true, plan: { ...NEW.plan, production: { isNew: true, name } } };
+    if (name === 'News') { await waits.promise; assert.ok(folders.every((folder) => fs.existsSync(folder)), 'the copy is still there'); }
+    return { ok: true, production: { name, url: 'https://studio/x' } };
+  });
+  const saves = () => asked.filter(({ args }) => !args.includes('--plan')).length;
+  const first = one.add((await one.plan(what())).id);
+  while (!saves()) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  const second = one.add((await one.plan({ ...what(), project: other, production: 'Sports' })).id);
+  assert.equal(saves(), 1);
+  waits.resolve();
+  assert.deepEqual([(await first).production, (await second).production], ['News', 'Sports']);
+  assert.deepEqual([saves(), left()], [2, []]);
+});
+
 test('files that have no room are refused in the plan already, and a full storage takes what adds nothing', async () => {
   const planned = async (storage) => { answers = [{ ok: true, plan: { ...NEW.plan, storage } }]; return studio().plan(what()); };
   const refused = await planned({ used: 40, limit: 50, adds: 11 });
