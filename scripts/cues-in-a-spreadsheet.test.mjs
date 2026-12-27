@@ -486,6 +486,16 @@ test('where a new cue goes: after an All together folder, and never ticked where
   assert.deepEqual([show().cues.map((c) => c.id).indexOf(row), show().cues.find((c) => c.id === row).folderId], [3, undefined]);
 });
 
+test('a cue added after the last one while the list is open: the new cue would copy another, so look again', async () => {
+  const file = await made();
+  type(file, empties(file)[0], 'Name', 'Dora');
+  const seen = look(file);
+  upsertShow({ ...show(), cues: [...show().cues, { ...show().cues[2], id: 'd', label: 'Dan' }] });
+  assert.equal(press(file, seen), LOOK_AGAIN);
+  assert.equal(show().cues.length, 4);
+  assert.equal(press(file, look(file)), null);
+});
+
 test('what changed in NoaCG since the file was made', async () => {
   const file = await made();
   for (const id of ['a', 'b', 'c']) type(file, id, 'Title', 'New');

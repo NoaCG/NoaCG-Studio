@@ -428,6 +428,8 @@ export interface CueLine {
   why: string | null;
   /** The cue whose picture a new one takes along. */
   pictureOf: string | null;
+  /** What a new one copies and where it goes: the graphic's last cue, its words and its place. */
+  takes: string | null;
 }
 
 export interface CueList {
@@ -486,7 +488,7 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
       if (!known) first = true;
       if (shifted.has(id)) moved = true;
       const stop = onAir || running || !air.cues || shifted.has(id) || !!held;
-      return { id, graphicId: g.id, graphic: g.name, name, kind, fields: changes, onAir, running, held: stop, tick: !stop && known, why: running ? 'Its folder is running.' : typeof held === 'string' ? held : null, pictureOf: kind === 'new' ? g.place.picture : null };
+      return { id, graphicId: g.id, graphic: g.name, name, kind, fields: changes, onAir, running, held: stop, tick: !stop && known, why: running ? 'Its folder is running.' : typeof held === 'string' ? held : null, pictureOf: kind === 'new' ? g.place.picture : null, takes: kind === 'new' ? takesOf(g) : null };
     };
 
     for (const cue of g.cues) {
@@ -562,6 +564,11 @@ export function listChanges(view: BookView, book: ReadBook, { chosen, memory }: 
   return { lines, differs, problems, missing, moved, first: first && lines.length > 0, airUnknown: !air.cues, agreed };
 }
 
+const takesOf = (g: BookGraphic) => {
+  const last = g.cues[g.cues.length - 1];
+  return JSON.stringify([last.id, last.words, g.place]);
+};
+
 /** Its own name, or the first filled text. */
 function newName(g: BookGraphic, changes: readonly FieldChange[]): string {
   const text = changes.find((c) => c.key === NAME) ?? changes.find((c) => /^(text|lines)$/.test(g.fields.find((d) => d.key === c.key)!.kind)) ?? changes[0];
@@ -613,7 +620,7 @@ export function bookEdit(view: BookView, list: CueList, ticked: ReadonlySet<stri
   };
 }
 
-const wordsKey = (list: CueList) => JSON.stringify([...list.lines, ...list.differs].map((l) => [l.id, l.kind, l.name, l.graphic, l.why !== null && !l.running, l.fields]));
+const wordsKey = (list: CueList) => JSON.stringify([...list.lines, ...list.differs].map((l) => [l.id, l.kind, l.name, l.graphic, l.why !== null && !l.running, l.fields, l.takes]));
 
 /** Whether a list made now is the one the person looked at: the same words, and no ticked cue that has gone
  *  on air, or whose folder has started, since. */
