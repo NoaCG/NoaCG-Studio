@@ -206,7 +206,7 @@ test('a publish that met a failed switch read goes out in parts once the server 
   const standIn = {
     name: 'stand-in-supabase',
     resolveId: (source) => (/(^|\/)(backend\/)?supabase(\.ts)?$/.test(source) ? '\0stand-in-supabase' : null),
-    load: (id) => (id === '\0stand-in-supabase' ? { code: "const sb = async () => globalThis.__partsBackend; export const getSupabase = sb; export const getSignedInSupabase = sb; export const hasSession = async () => true; export const sessionState = async () => 'live'; export const answeredFetch = async () => { throw new Error('a whole write'); }; export const NO_SESSION = '';", moduleType: 'js' } : null),
+    load: (id) => (id === '\0stand-in-supabase' ? { code: "const sb = async () => globalThis.__partsBackend; export const getSupabase = sb; export const getSignedInSupabase = sb; export const hasSession = async () => true; export const sessionState = async () => 'live'; export const answeredFetch = async (url) => { globalThis.__partsBackend.whole.push(url); return new Response('[{}]'); }; export const NO_SESSION = '';", moduleType: 'js' } : null),
   };
   const entry = path.join(dir, 'entry.ts');
   const from = (file) => JSON.stringify(path.join(root, file));
@@ -226,7 +226,11 @@ test('a publish that met a failed switch read goes out in parts once the server 
   let online = false;
   const landed = [];
   const q = { select: () => q, eq: () => q, delete: () => q, lt: async () => ({ error: null }), maybeSingle: async () => ({ data: { ver: { n: 7, at: '2026-12-27T11:00:00.000Z', h: 'h', g: {} }, hver: null, published_rev: 48, scenes: [] }, error: null }) };
+  /** Writes of the whole publication: an automatic publish makes none (#2670). */
+  const whole = [];
   globalThis.__partsBackend = {
+    whole,
+    auth: { getSession: async () => ({ data: { session: { access_token: 'token' } } }) },
     from: () => q,
     rpc: async (name, args) => {
       if (name === 'partial_writes_state') return online ? { data: { installed: true, on: true }, error: null } : { data: null, error: { message: 'Failed to fetch' } };
@@ -253,7 +257,7 @@ test('a publish that met a failed switch read goes out in parts once the server 
     catchUp: async () => {},
     publish: async (rev) => {
       const outcome = await app.publishRevision(show, rev);
-      outcomes.push(outcome.kind);
+      outcomes.push(outcome.reason ?? outcome.kind);
       return outcome;
     },
     changed: () => {},
@@ -263,14 +267,14 @@ test('a publish that met a failed switch read goes out in parts once the server 
   };
   publisher.saved();
   await settled(1);
-  assert.deepEqual(outcomes, ['transient']);
+  assert.deepEqual(outcomes, ['publishing in parts is off']);
   assert.deepEqual(landed, []);
   online = true;
   now += 2_000;
   for (const timer of timers.filter((x) => x.at <= now)) timer.run();
   await settled(2);
   publisher.stop();
-  assert.deepEqual(outcomes, ['transient', 'published']);
+  assert.deepEqual(outcomes, ['publishing in parts is off', 'published']);
   assert.deepEqual(landed, [[7, 50]], 'in parts, over the stamp just read');
 
   // The answer changes from "off" to "on" inside one publish: the same, on the stamp it read.
@@ -284,4 +288,5 @@ test('a publish that met a failed switch read goes out in parts once the server 
   });
   assert.equal(outcome.kind, 'published');
   assert.deepEqual(landed, [[7, 50]]);
+  assert.deepEqual(whole, []);
 });

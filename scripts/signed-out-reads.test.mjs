@@ -126,6 +126,14 @@ test('a failed switch read is asked again after 2 s, and never taken for the ser
   assert.equal(await p.knownNow(), false);
 });
 
+test('a switch read that throws is unknown too', async () => {
+  const p = switchPage();
+  p.sb.rpc = async () => {
+    throw new Error('Failed to fetch dynamically imported module');
+  };
+  assert.equal(await p.knownNow(), null);
+});
+
 test('the server\'s own answer, on or off, is kept for 30 s', async () => {
   for (const on of [true, false]) {
     const p = switchPage();
@@ -204,6 +212,23 @@ test('a question asked before a sign-out leaves nothing behind', async () => {
     assert.deepEqual([await after, await joined, await p.knownNow()], [false, false, false]);
     assert.equal(p.asked.length, 2);
   }
+});
+
+test('a signed-out answer still on its way does not erase the next account\'s', async () => {
+  const p = switchPage();
+  let session;
+  const { getSession } = p.sb.auth;
+  p.sb.auth.getSession = () => new Promise((resolve) => (session = resolve));
+  const before = p.on();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.signOut();
+  p.sb.auth.getSession = getSession;
+  p.sb.session = live();
+  assert.equal(await p.on(), true);
+  session({ data: { session: null }, error: null });
+  assert.equal(await before, false);
+  assert.equal(await p.on(), true);
+  assert.equal(p.asked.length, 1);
 });
 
 test('a server without the switch, and a page without Web Crypto, are off and not asked again', async () => {

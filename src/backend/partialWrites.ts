@@ -4,8 +4,8 @@
 // `partial_writes` switch is on. Off, unreadable or missing means whole saves and whole publishes,
 // as before phase 7. The server's answer is kept for 30 s, so turning the switch off reaches every
 // open page within that. A read that FAILED is kept only as long as the read itself took (at least
-// 2 s, at most 30 s): after a short loss of connection the next use asks again, while a server that
-// answers slowly never keeps a page waiting for most of its time (#4627).
+// 2 s, at most 30 s): after a short loss of connection the next use asks again, and a server that
+// hangs is not waited for again and again (#4627).
 
 import { getSupabase, sessionState } from './supabase';
 
