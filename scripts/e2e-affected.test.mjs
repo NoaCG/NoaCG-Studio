@@ -1579,6 +1579,26 @@ test('cf14: the mapped #1862 paths never escalate or raise the catalog gate', ()
   for (const file of ['e2e/instruments/new.spec.ts', 'e2e/endurance/new.spec.ts', 'e2e/walkthroughs/new.spec.ts', 'e2e/instruments/new.test.ts', 'e2e/endurance/new.test.mts']) assert.deepEqual(planFor([file]).unmapped, [file], file);
 });
 
+// NoaCG Creator has its own test, required by ci.yml (scripts/ci-creator.test.mjs), and nothing of
+// Studio's suite can observe it.
+test('a change in creator/ alone plans no spec, and never hides what stands beside it', () => {
+  for (const file of ['creator/src/session.mjs', 'creator/app/ui/ui.mjs', 'creator/package.json', 'creator/package-lock.json', 'creator/test/window.mjs']) {
+    const plan = planFor([file], { sprintFocus: true });
+    assert.equal(plan.mode, 'none', file);
+    assert.deepEqual(plan.unmapped, [], file);
+    assert.equal(plan.catalog, false, file);
+    assert.equal(isProductFile(file), false, file);
+  }
+  // Beside it, a file of Studio plans what it plans alone, and one that nobody knows escalates.
+  for (const file of ['src/control/controlModel.ts', 'src/store/useStore.ts', 'cli/src/index.ts', 'something-new/file.ts', 'creator.ts', 'src/creator/x.ts']) {
+    const alone = planFor([file], { sprintFocus: true });
+    const beside = planFor([file, 'creator/src/session.mjs'], { sprintFocus: true });
+    assert.deepEqual([beside.mode, beside.specs, beside.unmapped, beside.focusApplied, beside.catalog], [alone.mode, alone.specs, alone.unmapped, alone.focusApplied, alone.catalog], file);
+  }
+  assert.deepEqual(planFor(['something-new/file.ts', 'creator/src/session.mjs']).unmapped, ['something-new/file.ts']);
+  assert.equal(planFor(['something-new/file.ts', 'creator/src/session.mjs']).mode, 'full');
+});
+
 // THE OTHER DIRECTION, pinned beside it: every kind of change that can move a design still raises
 // the gate, alone and beside a #1862 path. The catalog reach is asked before CENTRAL, so the corpus
 // fixture the catalog's ograf-parity spec reads, and the control code the OGraf target imports, stay in.
