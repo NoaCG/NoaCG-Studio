@@ -457,7 +457,8 @@ export class Workbench {
       validate: (folder) => this.validate(folder),
       look: () => this.#follow(open),
       bare: project[REMEMBERED.bare],
-      keepBare: (names) => this.rememberFor(id, { [REMEMBERED.bare]: names }),
+      byHand: project[REMEMBERED.byHand],
+      keepBare: (names, byHand) => this.rememberFor(id, { [REMEMBERED.bare]: names, [REMEMBERED.byHand]: byHand }),
       titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
       shrink: this.shrink,
       sessions: project.sessions,
@@ -862,6 +863,7 @@ export class Workbench {
       const { title } = this.graphics.find((one) => one.name === graphic);
       const original = this.graphics.find((one) => one.name === base)?.title;
       const titles = this.#titlesOnlyOf(all.filter((name) => name !== graphic));
+      let chosen = null;
       // Their previews hold the folders open.
       await stage.follow(this.graphics.map((one) => one.name).filter((name) => !all.includes(name)));
       const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
@@ -880,11 +882,12 @@ export class Workbench {
           await remove(graphic);
           kept = base;
         });
+        chosen = step;
         await this.own.recorded(step, was, history.steps);
       } finally { await this.#follow(open); }
       // Its check was told of a folder that is gone, so it gets one of its own.
       for (const name of all) open.owed.delete(name);
-      await open.talk.touched(all);
+      await open.talk.touched(all, chosen);
       open.owed.add(kept);
       await this.#keepOwed(open);
       this.#planCheck(open);
@@ -932,7 +935,7 @@ export class Workbench {
         return made;
       });
       if (step) for (const name of graphics) open.why.delete(name);
-      if (step) await open.talk.touched(graphics);
+      if (step) await open.talk.touched(graphics, step);
       if (step && graphics.some((name) => !open.owed.has(name))) {
         for (const name of graphics) open.owed.add(name);
         await this.#keepOwed(open);
