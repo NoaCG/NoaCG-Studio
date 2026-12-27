@@ -251,7 +251,7 @@ export class Workbench {
     const agent = this.#about(id);
     if (!agent) return;
     // This is newer than a sign-in that is still open, and than what was known.
-    this.#signing = null;
+    if (this.#signing?.id === id) this.#signing = null;
     delete this.#signedIn[id];
     await this.#choose({ pays: { ...this.#choices.pays, [id]: key ? 'key' : 'account' } });
     this.#restart();
@@ -384,7 +384,7 @@ export class Workbench {
       brought: (agent) => this.#brought(project, agent),
       undecided: ({ id }) => Boolean(this.#agents.find((one) => one.id === id)?.hasKey) && !this.#pays(id),
       pays: ({ id }) => this.#pays(id),
-      choose: async ({ id }, pays) => { this.#signing = null; if (pays !== 'account') this.#knowSignedIn(id, 'key'); await this.#choose({ pays: { ...this.#choices.pays, [id]: pays } }); },
+      choose: async ({ id }, pays) => { if (this.#signing?.id === id) this.#signing = null; if (pays !== 'account') this.#knowSignedIn(id, 'key'); await this.#choose({ pays: { ...this.#choices.pays, [id]: pays } }); },
       validate: (folder) => this.validate(folder),
       titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
       shrink: this.shrink,

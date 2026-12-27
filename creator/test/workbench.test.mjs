@@ -746,7 +746,7 @@ test('what pays for an agent is the choice of the person, and only that', async 
   const asked = [];
   let after = async () => {};
   const options = {
-    agents: [{ ...agent, ways }],
+    agents: [{ ...agent, ways }, { ...agent, id: 'other', name: 'Other', ways }],
     look: async () => ({ version: '1', problem: null, help: '', hasKey: told.hasKey }),
     signedIn: async (_, __, key) => { asked.push(key); return key ? 'key' : told.value; },
     signIn: async (_, { way }) => { await after(way); },
@@ -801,6 +801,12 @@ test('what pays for an agent is the choice of the person, and only that', async 
     await bench.findAgents();
     assert.equal(await pays(), end);
   }
+  // A choice for another agent leaves an open sign-in alone.
+  await bench.setKey('stand-in', true);
+  told.value = false;
+  after = async () => { await bench.setKey('other', false); told.value = true; };
+  await bench.signInTo('stand-in', 0);
+  assert.equal(await pays(), 'account');
   // Read again while it is being changed: the newest choice stays.
   await Promise.all([bench.findAgents(), bench.setKey('stand-in', true)]);
   await Promise.all([bench.findAgents(), bench.setKey('stand-in', false)]);
