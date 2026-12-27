@@ -276,7 +276,7 @@ async function driveAnswers(page: Page, id: string, steps: ['update' | 'snap' | 
       update(data: string): void; play(): void; stop(): void;
       noacgDispatch(event: string, payload?: Record<string, string>): void;
       noacgMachineState(): { groups: Record<string, string> };
-      noacgSnap(state: { groups: Record<string, string> }): void;
+      noacgSnap(groups: Record<string, string>): void;
       gsap: { ticker: { tick(): void }; globalTimeline: { timeScale(n: number): void }; fromTo(...args: unknown[]): unknown };
     };
     await doc.fonts.ready;
@@ -307,7 +307,7 @@ async function driveAnswers(page: Page, id: string, steps: ['update' | 'snap' | 
     const out = [read()];
     for (const [verb, data] of steps) {
       if (verb === 'update') win.update(JSON.stringify(data));
-      else if (verb === 'snap') { win.noacgSnap(win.noacgMachineState()); win.update(JSON.stringify(data ?? {})); }
+      else if (verb === 'snap') { win.noacgSnap(win.noacgMachineState().groups); win.update(JSON.stringify(data ?? {})); }
       else if (verb === 'stopPlay') { win.stop(); await settle(); win.play(); }
       else win.noacgDispatch(verb, data);
       await settle();
