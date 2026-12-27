@@ -5547,14 +5547,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const profileWritten = ({ shows: next, refused }: { shows: Show[]; refused: boolean }) => {
     if (refused) setNote('This production’s control profile was written by a newer build, so it cannot be changed here.');
     else setShows(next);
-    return !refused;
   };
   const poolNames = show.graphics.map((g) => g.name);
   /** The LAST arrangement or pin cleared removes the key rather than storing an empty profile, so
    *  "no profile" stays one state: a production that never had one and one whose every
    *  arrangement was cleared are byte-identical, and every surface downstream recognises a single
    *  "none". Both writes drop a pin whose graphic left the pool (pinned live controls D7). */
-  const writeProfile = (profile: ShowProfile) => profileWritten(profileIsEmpty(profile) ? deleteShowProfile(id) : setShowProfile(id, profile));
+  const storeProfile = (profile: ShowProfile) => (profileIsEmpty(profile) ? deleteShowProfile(id) : setShowProfile(id, profile));
+  const writeProfile = (profile: ShowProfile) => profileWritten(storeProfile(profile));
   const writeArrange = (graphic: string, entries: Record<string, ArrangeEntry>) => writeProfile(withGraphicArrange(show.profile, graphic, entries, poolNames));
   /** Pin or unpin one graphic's live controls, from its block head or its rundown row. */
   const writePin = (graphic: string, pinned: boolean) => {
@@ -5575,12 +5575,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** The one Pin (#4685, on trial): a cue and its graphic's live controls together. Unpinning a cue keeps
    *  its graphic's pin while another cue of it is pinned; unpinning a card takes its cues' pins too. */
   const cuesOf = (graphic: string | null) => (graphic ? cues.filter((c) => isGraphicCue(c) && cueGraphicName(c) === graphic) : []);
-  const writePins = (pins: { cues: string[]; graphic: string | null }, pinned: boolean, names: string[]) => {
+  const writePins = async (pins: { cues: string[]; graphic: string | null }, pinned: boolean, names: string[]) => {
     if (readOnlyProfile) {
       setNote('This production’s control profile was written by a newer build, so it cannot be changed here.');
       return;
     }
-    if (writeProfile(withPins(show.profile, pins, pinned, poolNames)) && !pinned) setNote(`✓ Unpinned ${names.join(', ')}`);
+    const { kept, ...written } = keptWrite(() => ({ ...storeProfile(withPins(show.profile, pins, pinned, poolNames)), error: null }));
+    profileWritten(written);
+    if (written.refused) return;
+    const failure = await kept;
+    if (failure) setNote(`The pin was not saved: ${failure}`);
+    else if (!pinned) setNote(`✓ Unpinned ${names.join(', ')}`);
   };
   const isCuePinned = (cueId: string) => pinnedItemsOf(show.profile).some((p) => p.kind === 'cue' && p.id === cueId);
   const onePin = {
@@ -5590,16 +5595,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     press: (cue: ShowCue, pinned: boolean) => {
       const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
-      if (pinned) return writePins({ cues: [cue.id], graphic: graphic && liveGraphics.has(graphic) ? graphic : null }, true, []);
+      if (pinned) return void writePins({ cues: [cue.id], graphic: graphic && liveGraphics.has(graphic) ? graphic : null }, true, []);
       const others = cuesOf(graphic).some((c) => c.id !== cue.id && isCuePinned(c.id));
       const card = !others && graphic && pinnedGraphicsOf(show.profile).includes(graphic) ? graphic : null;
-      writePins({ cues: [cue.id], graphic: card }, false, [...new Set([...(isCuePinned(cue.id) ? [cue.label] : []), ...(card ? [card] : [])])]);
+      void writePins({ cues: [cue.id], graphic: card }, false, [...new Set([...(isCuePinned(cue.id) ? [cue.label] : []), ...(card ? [card] : [])])]);
     },
   };
   const pinCard = (graphic: string, pinned: boolean) => {
     if (pinned) return writePin(graphic, true);
     const own = cuesOf(graphic).filter((c) => isCuePinned(c.id));
-    writePins({ cues: own.map((c) => c.id), graphic }, false, [...new Set([graphic, ...own.map((c) => c.label)])]);
+    void writePins({ cues: own.map((c) => c.id), graphic }, false, [...new Set([graphic, ...own.map((c) => c.label)])]);
   };
   /** Every graphic's arrangement at once, including one for a graphic no longer in the pool,
    *  which no block can reach any more. Pins are not arrangements and stay; with none, the profile

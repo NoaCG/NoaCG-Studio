@@ -11,6 +11,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { settleDurableWrites } from './_durable';
+import { refuseNextProductionSave } from './_storage';
 import { parkFocusOffControls } from './_keys';
 
 // LIVE ACTIONS FIRST (docs/research/control-surfaces-review-2026-10-02 slice 4; the AC of the
@@ -424,6 +425,12 @@ test('the live card on trial: one Pin brings a cue and its buttons, and Play and
   await expect(card.locator('.pd-card-cue')).toHaveText('Sticker Score');
   await expect(plays).toHaveText(['Play Second half']);
   await expect(plays).toBeEnabled();
+  // An unpin storage refused is said to be not saved, never done.
+  await settleDurableWrites(page);
+  await refuseNextProductionSave(page);
+  await card.getByTestId('live-pin').click();
+  await expect(page.getByTestId('production-note')).toContainText('The pin was not saved');
+  await expect(plays).toHaveText(['Play Second half']);
   await card.getByTestId('live-pin').click();
   await expect(card.getByTestId('live-block-play')).toHaveCount(0);
   await expect(page.getByTestId('production-page')).toContainText('Unpinned Sticker Score, Second half');
