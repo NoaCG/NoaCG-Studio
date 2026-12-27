@@ -1101,6 +1101,16 @@ against it for now, because it would cost more in broken presets than it saves i
 
 ## Known limits (deliberate, documented)
 
+- **A hidden output page draws nothing, but its time passes** (#4619). An OBS source whose scene is
+  not shown says `hidden` and gets no frames, while commands still arrive. The live-control script
+  moves each graphic's GSAP clock on by the time that passed (`src/preview/hiddenTime.ts`), so at the
+  return what went off is over and a Take from just now is part way. OGraf packages get
+  `skipAnimation` instead. Left as they are: a graphic that animates with its own
+  `requestAnimationFrame` loop, a credits roll of imported artwork taken while hidden (it starts at
+  the return), commands that arrive only after the return because the connection was down, and
+  exported pages, which carry their own receiver. OBS may show the last picture it drew until the
+  page's first new frame.
+
 - **The command log is not publicly readable** since migration 0066 (2026-09-24). Until then
   `0008`'s `using (true)` read let any holder of the anon key page through every production's
   log via PostgREST. Followers now receive rows as `row` broadcasts on the private
