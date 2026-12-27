@@ -1,4 +1,5 @@
 // covers: src/components/home/CueBookDialog.tsx, src/control/{cueBook,cueBookMemory,bookFile,fileHandles}.ts
+// covers: src/templates/**
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { makeFile as makeBook, openCueBook as open, typeInFile as typeIn, type Cells } from './_cueBook';
