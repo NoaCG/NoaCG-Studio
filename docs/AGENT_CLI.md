@@ -281,7 +281,7 @@ answered with 403, 429 or 5xx, ends the command with `No NoaCG bridge at ... any
 that part is written, and an MCP session opens the page anew with its next call. A 404 stays a finding about the graphic,
 and what the containment refuses or the page cancels does not count. A network that swallows requests
 fails none of them: when the site gives no sign of life for 30 seconds while a part of the page is outstanding,
-the command ends in the same way. Every answer starts that time anew, so a slow site is not a silent one, and
+the command ends in the same way. Every answer, and every piece of one, starts that time anew, so a slow site is not a silent one, and
 a graphic that blocks its own page is reported as that.
 
 `NOACG_KEPT_PAGE=<folder>` is for a program that keeps copies of the page, as NoaCG Creator does. Nobody

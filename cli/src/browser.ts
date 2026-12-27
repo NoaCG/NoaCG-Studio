@@ -119,7 +119,7 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
   });
   // On a network that swallows requests nothing fails: a part of the page just never comes, and whoever
   // waits for it waits without an end. A slow site is not silent, and neither is one that a graphic asks
-  // for more than it can answer at once: every answer starts the time anew.
+  // for more than it can answer at once: every answer, and every piece of one, starts the time anew.
   const outstanding = new Set<Request>();
   const limit = () => site.silentMs ?? SILENT_MS;
   let quiet: NodeJS.Timeout | undefined;
@@ -139,6 +139,20 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
     signs += 1;
     if (done) outstanding.delete(request);
     listen();
+  };
+  // A large part on a slow line can take longer than the limit, and only the bytes say that it is coming.
+  const hearBytes = async (page: Page) => {
+    const session = await context.newCDPSession(page);
+    const ofSite = new Set<string>();
+    session.on('Network.requestWillBeSent', ({ requestId, request }) => {
+      if (request.url.startsWith(`${origin}/`)) ofSite.add(requestId);
+    });
+    session.on('Network.dataReceived', ({ requestId }) => {
+      if (!ofSite.has(requestId)) return;
+      signs += 1;
+      if (outstanding.size) listen();
+    });
+    await session.send('Network.enable');
   };
   const silent = async () => {
     const before = signs;
@@ -206,6 +220,7 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
     async newPage() {
       const page = await context.newPage();
       own.add(page);
+      if (!site.kept) await hearBytes(page);
       return page;
     },
     allow(pattern) {

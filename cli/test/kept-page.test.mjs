@@ -55,6 +55,7 @@ const pageOf = (build, types = []) => ({
       fonts: async () => { await get('/fonts/a.woff2'); return []; },
       unasked: async () => { void get('/fonts/a.woff2'); setInterval(() => get('https://elsewhere.test/'), 200); await new Promise((next) => setTimeout(next, 100)); return 'a verdict'; },
       busy: async () => { const font = get('/fonts/a.woff2'); await new Promise((next) => setTimeout(next, 50)); for (const end = Date.now() + 2500; Date.now() < end;); return font; },
+      whole: async (url) => (await (await fetch(url)).arrayBuffer()).byteLength,
       several: async () => Promise.all(['a', 'b', 'c'].map((name) => get('/fonts/' + name))),
       wander: async () => [await get('/font/other.woff2'), await get('/api/picture'), await get('/version.json', { method: 'POST' })],
     };
@@ -64,8 +65,8 @@ const pageOf = (build, types = []) => ({
   '/fonts/a.woff2': 'a font',
 });
 
-/** A site. `state.answer(url)` can answer instead of the page: a status, 'silent', 'cut', 'late', or a
- *  number of milliseconds as { after }. */
+/** A site. `state.answer(url)` can answer instead of the page: a status, 'silent', 'cut', 'late', 'drips'
+ *  (a piece every 600 ms, four of them), 'stalls' (one piece and no more), or { after } so many ms. */
 async function site(t, build = NOW) {
   const state = { build, answer: () => null, asked: [] };
   const held = new Set();
@@ -75,6 +76,13 @@ async function site(t, build = NOW) {
     if (instead === 'silent') return;
     if (instead === 'cut') return void req.socket.destroy();
     if (instead === 'late') return void setTimeout(() => req.socket.destroy(), 4500);
+    if (instead === 'drips' || instead === 'stalls') {
+      res.writeHead(200, { 'Content-Length': 4 * 65536 });
+      const piece = (last) => res[last ? 'end' : 'write'](Buffer.alloc(65536));
+      piece();
+      if (instead === 'drips') for (const n of [1, 2, 3]) setTimeout(piece, n * 600, n === 3);
+      return;
+    }
     if (instead?.after) return void setTimeout(() => res.end('slow'), instead.after);
     const body = pageOf(state.build)[req.url];
     res.writeHead(instead ?? (body === undefined ? 404 : 200), req.url === '/bridge' ? HTML : {});
@@ -334,6 +342,10 @@ test('a site that falls silent after its page is ready ends what waits for it', 
     await assert.rejects(client.call(call), /^Error: No NoaCG bridge at .*a\.woff2: no answer for 1 s/, call);
     assert.ok(Date.now() - began < 6000, `${call} ended after ${Date.now() - began} ms`);
   }
+  const client = await connect(t, s.url);
+  client.site.silentMs = 1000;
+  s.answer = () => 'stalls';
+  await assert.rejects(client.call('whole', '/fonts/a.woff2'), /no answer for 1 s/, 'it stops in the middle of a file');
 });
 
 test('a slow site and a graphic that blocks its page are not a silent site', needsBrowser, async (t) => {
@@ -342,6 +354,9 @@ test('a slow site and a graphic that blocks its page are not a silent site', nee
   client.site.silentMs = 1000;
   s.answer = (url) => ({ '/fonts/a': { after: 800 }, '/fonts/b': { after: 1600 }, '/fonts/c': { after: 2400 } })[url] ?? null;
   assert.deepEqual(await client.call('several'), [200, 200, 200]);
+  s.answer = () => 'drips';
+  assert.equal(await client.call('whole', '/fonts/a.woff2'), 4 * 65536);
+  s.answer = () => null;
   assert.equal(await client.call('busy'), 200);
   assert.equal(client.site.broke, undefined);
 });
