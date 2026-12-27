@@ -4,7 +4,7 @@
 // (protocol 2); only the backend is stood in for, as in output-ready.spec.ts. Each graphic's own
 // update() writes what it was sent, value by value with its JSON type, so what is read here is
 // what the renderer's browser host received and painted, never a mock of it.
-// covers: src/output/main.ts, src/output/stage.ts, src/control/outputRecovery.ts, src/model/ografTyped.ts
+// covers: src/output/main.ts, src/output/lateness.ts, src/output/stage.ts, src/control/outputRecovery.ts, src/model/ografTyped.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';

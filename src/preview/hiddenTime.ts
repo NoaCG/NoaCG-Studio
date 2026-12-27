@@ -201,11 +201,12 @@ export const HIDDEN_TIME_JS = `
         var item = items.shift();
         if (level && item.at >= now) { bringUp(now); level = null; }
         bringUp(item.at);
+        var had = level && item.cmd.cmd === 'update' && !taken ? g && g.globalTimeline.getChildren(false, true, true) : null;
         inItsTime(function () { run(item); });
         taken = taken || item.cmd.cmd === 'play';
-        /* New values on a graphic that was up already: motion that never ends and is built again for
-           them (a crawl) goes on from where it was. A number that rolls to its value has ended. */
-        if (item.cmd.cmd === 'update' && !taken) keepLevel(g, true);
+        /* New values on a graphic that was up already: a loop built again for them (a crawl) goes on
+           from where it was. A number that rolls to its value has ended. */
+        if (had) keepLevel(g, had);
       }
       bringUp(now);
     } finally {
@@ -214,11 +215,11 @@ export const HIDDEN_TIME_JS = `
     }
     return items;
   }
-  function keepLevel(g, endless) {
+  function keepLevel(g, had) {
     if (!level || !g) return;
     stillLevel();
     g.globalTimeline.getChildren(false, true, true).forEach(function (kid) {
-      if (endless && kid.totalDuration() < 1e9) return;
+      if (had && (had.indexOf(kid) >= 0 || kid.repeat() >= 0)) return;
       if (!level.some(function (l) { return l.kid === kid; })) level.push({ kid: kid, as: standsAs(kid) });
     });
   }

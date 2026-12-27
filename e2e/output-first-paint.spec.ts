@@ -1419,6 +1419,15 @@ test.describe('the /output shell, hidden and shown again', () => {
     await motionOf(page, 'chain');
     expect((await parts(doc)).card).toBe(1);
     expect(await doc.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('spin')!).transform).m41), 'at most 100 from its loop, and a moment on').toBeLessThan(130);
+    // A step with a loop of its own, and values right behind it: the step is over, not part way.
+    await doc.evaluate(() => {
+      type T = { to(s: string, v: object, at?: number): T };
+      const w = window as unknown as W & { next(): void; gsap: { timeline(): T } };
+      w.next = () => { w.gsap.timeline().to('#goal', { opacity: 1, duration: 1 }, 0).to('#goal', { x: 9, duration: 1, repeat: -1 }, 1); };
+    });
+    await read(page, [['chain', 60_000, { t: 'next' }], ['chain', 59_800, { t: 'update', data: { a: '2' } }]]);
+    await motionOf(page, 'chain');
+    expect((await parts(doc)).goal).toBe(1);
   });
 
   test('late: a parked exit that a callback lets go, seconds after a late command, ends at its own time', async ({ page }) => {

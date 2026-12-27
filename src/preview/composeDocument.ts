@@ -865,7 +865,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     Promise.all(loads).then(function () {
       if (seq !== styleSeq) return release();
       styleOwed = false;
-      var late = released;
+      var late = released && loads.length > 0;
       /* THE REFIT is the template's own update(), never its font-ready callbacks: a staged
          design's (templates/shared/stageFit.ts, 312 of the 325 that have one) is a one-time
          calibration that, run again, keeps one row of each reserve, and a credits roll's
