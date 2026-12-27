@@ -10,6 +10,16 @@ Write a section the way you would tell a colleague what they get by updating: wh
 missing, what it does now, and anything they have to do. No pull request lists, no usernames, no
 internal names.
 
+## Unreleased
+
+- **`noacg stinger` makes a transparent transition a mixer can play over a cut.** `noacg stinger ./my-stinger
+  --for obs --video 1080p50 --out my-stinger.mov --sound whoosh.wav` draws a transition graphic frame by frame on
+  your computer. Name the mixer and what it runs at, and the kind of file follows: a movie for OBS and CasparCG, PNG
+  pictures for vMix, TARGA pictures with a WAV for the ATEMs that have a stinger. `--format` writes ProRes 4444 or
+  WebM too, when FFmpeg is on the computer. Rates such as 59.94 and 23.98 are written exactly. It refuses
+  one that would show the cut, says what to change, and prints the setup with the moment of the cut as that program
+  counts it. The skill has a recipe for it: `noacg docs recipe stinger`.
+
 ## 0.23.0 - 2026-12-27
 
 This version puts a picture your agent made straight into a graphic, and gives an agent held to one folder more of

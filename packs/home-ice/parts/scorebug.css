@@ -10,13 +10,13 @@
 .side .much { position: absolute; right: 16px; top: 0; font-size: 100px; line-height: 88px; }
 /* Too small for the face with a line inside each letter: the same letters solid, and a little apart. */
 .side .short .twill { font-family: var(--font-body); font-weight: 900; letter-spacing: 0.05em; }
-.side .twill, .shout .twill { line-height: 1; vertical-align: middle; margin-top: -0.06em; }
+.side .twill, .shout .twill { line-height: 0.8; vertical-align: middle; margin-top: -0.06em; }
 .time { position: absolute; left: 608px; top: 0; width: 254px; height: 88px; background: var(--ice); display: flex; align-items: center; justify-content: space-between; padding: 8px 20px 0 18px; z-index: 2; }
 .period { font-size: 42px; color: var(--line); white-space: nowrap; }
 .digits { font-size: 72px; white-space: nowrap; }
 .digits i { display: inline-block; font-style: normal; text-align: center; width: 0.45em; }
 .digits i.dot { width: 0.22em; }
-.time.end { background: var(--red); color: #fff; }
+.time.end { background: var(--accent); color: #fff; }
 .time.end .period { color: #fff; }
 /* What hangs under a team: its penalty times, or its power play. */
 .tab { position: absolute; top: 88px; width: 300px; height: 54px; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 44px; padding-top: 6px; z-index: 1; white-space: nowrap; }

@@ -52,7 +52,7 @@ test('a page, a written file, a route or one segment of a catch-all that stops a
     // Still in the repository, but no longer in the site's build.
     ['/bridge', edit('vite.config.ts', "bridge: 'bridge.html'", "bridged: 'bridged.html'")],
     ['/panel.json', edit('vite.config.ts', 'panelBackendPlugin()', '// panelBackendPlugin()')],
-    ['/version.json', edit('package.json', 'node scripts/prerender.mjs && node scripts/write-version.mjs && node scripts/check-client-secrets.mjs dist"', 'node scripts/prerender.mjs"')],
+    ['/version.json', edit('package.json', 'node scripts/prerender.mjs && node scripts/write-version.mjs && node scripts/write-bridge-files.mjs && node scripts/check-client-secrets.mjs dist"', 'node scripts/prerender.mjs"')],
   ]) {
     assert.ok(answers(tree, path), path);
     assert.match(pathProblems(changed(files), record, record).join('\n'), new RegExp(`no longer answer ${path}`), path);
