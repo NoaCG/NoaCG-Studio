@@ -523,8 +523,9 @@ test('the live card, published: a reload while on air shows what air was sent, a
   await expect(card.getByTestId('cue-action-pointA')).toBeDisabled();
 
   await page.getByTestId('verb-take').click();
+  // On air by the send's answer; what it carried is read from the log, which is not heard here.
   await expect(state).toHaveText(/^On air/);
-  await expect(score).toHaveText('0');
+  await expect(score).toHaveText('–');
 
   const cue = await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.hostedSlug)!.cues![0].id);
   let release!: (air: object) => void;
