@@ -244,9 +244,10 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
   operator edits on air. `"duration": 8` on a cue takes its graphic out by itself after 8 seconds:
   only when the user asked for timing. To hand the operator folders and pins too, write it as
   `{ "cues": [ … ], "folders": [{ "name": "Breaks", "cues": ["Sponsor", "Halftime"], "mode": "together" }],
-  "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }] }`: labels must be unique (a label two cues
+  "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }, { "graphic": "Scorebug" }] }`: labels must be unique (a label two cues
   share is refused, naming both), `mode` is `manual` (One by one, the default) or `together`, and pins
-  show in that order above the live controls. `noacg validate --rundown` checks it; `pack` takes it too.
+  show in that order above the live controls. A graphic pin keeps that graphic's own buttons (a score, a
+  clock) on screen whatever is selected. `noacg validate --rundown` checks it; `pack` takes it too.
 - Values several graphics share (a score, a team name) go in the same object, for `save` and a new
   production only: `"data": { "match": { "home": 0 } }`, and which field follows which value,
   `"bindings": { "Scorebug": { "f1": "match.home" }, "Result": { "f0": "match.home" } }`.
@@ -330,7 +331,7 @@ user gave a brand, the report ends with its lines ("The user's brand" below): wh
 from where, what you could not use or that you used all of it, and the logo's rights.
 
 The commands above are the NoaCG CLI, reached two ways. In a terminal: `noacg <command>`
-(`npx -y @noacg/cli@0.21.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.21.0` once makes every
+(`npx -y @noacg/cli@0.22.0 <command>` when nothing is installed; `npm i -g @noacg/cli@0.22.0` once makes every
 call faster). As an MCP tool, when your client has one named `noacg` (the `noacg-mcp` plugin, or
 `noacg mcp` added as a server): call that ONE tool with `command` set to the verb and the flags as
 arguments - `{ "command": "validate", "path": "./my-graphic", "screenshots": true }` returns the
