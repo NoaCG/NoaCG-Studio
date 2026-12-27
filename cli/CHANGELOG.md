@@ -12,6 +12,23 @@ internal names.
 
 ## Unreleased
 
+- `noacg picture <file> <dir>` copies a picture into a graphic's `images/` folder and prints the path
+  to use in it, so a picture your agent made with its own image tool goes straight into the graphic.
+  It takes a PNG, JPEG, WebP or GIF, never replaces a file, and says how large pictures may be. The
+  MCP tool has it too. A server started with `--root` reads pictures from that folder only, plus any
+  you name with `--pictures-from <dir>`.
+
+- An MCP server started with `--root` can now turn an SVG drawing in that folder into a graphic with
+  fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
+  answers with the same Mapping.
+
+- An MCP server started with `--root` now has `fonts`: it lists the faces NoaCG ships, and adds a
+  Google Fonts family with its licence to a graphic in that folder, as `noacg fonts add` does in a
+  terminal.
+
+- **Your agent does not make up facts.** The skill now says never to invent an episode, topic, date, time or place
+  you did not give, and to look at the graphic with a cleared field too.
+
 ## 0.22.0 - 2026-12-27
 
 This version says which agent asks to operate a show, keeps the live preview easier to find and read, and lets a show
