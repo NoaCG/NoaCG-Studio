@@ -1514,7 +1514,7 @@ export async function benchTemplateRuntime(
       if (moving && motionEndsIn(g) > 0) {
         // Reading the looks takes about a second of the animation, so that stands still meanwhile,
         // and until GSAP has seen that the time went by.
-        const root = g.gsap!.globalTimeline;
+        const root = g.gsap!.globalTimeline as unknown as Playing & { timeScale(to: number): void };
         const speed = root.timeScale();
         root.timeScale(0);
         try {
