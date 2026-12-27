@@ -207,9 +207,10 @@ test('a rule is read from an element alone, however its attributes are written',
   assert.equal(top(`<div id="f2" data-order="${text('high').replaceAll('"', '&#34;')}">`), 'high');
   assert.equal(top(`<div id="f2" data-order="${text('high').replaceAll('"', '&#x22;')}">`), 'high');
   assert.equal(top(`<!-- <div id="f2" data-order='${text('high')}'>`), undefined);
-  for (const hostile of ['<!--', '<a ', '<a x="', "<a x='<a ", '<script>', '<a x=y ', '<', '<a b ']) {
+  for (const hostile of ['<!--', '<a ', '<a x="', "<a x='<a ", '<script>', '<a x=y ', '<', '<a b ', ' data-order="']) {
     const from = performance.now();
     orderRuleOf(`${hostile.repeat(20_000)}data-order`, 'f2', ['A']);
+    orderRuleProblems(`${hostile.repeat(20_000)}data-order`, new Map());
     assert.ok(performance.now() - from < 1000, `slow on ${hostile}`);
   }
 });
@@ -252,6 +253,7 @@ nodeTest('a rule that cannot be read is said, with what is wrong with it', () =>
   assert.match(said('{by:[]}').join(), /it is no JSON/);
   assert.match(orderRuleProblems('<div id="f2" data-order="{"by":[]}"></div>', columns).join(), /in single quotes/);
   assert.deepEqual(orderRuleProblems('<!-- <div id="f2" data-order="{"by":[]}"> -->', columns), []);
+  assert.deepEqual(orderRuleProblems('<!-- <div id="f2" data-order="{"by":[]}">', columns), []);
   assert.match(said({ by: [{ column: 'Pts', top: 'high' }], count: { Points: { Drawn: 1 } } }).join(), /names "Pts" and "Drawn", and the columns are Team \| Won \| Points/);
   for (const by of [undefined, [], [{ column: 'Points' }], [{ column: 'Points', top: 'highest' }], [{ top: 'high' }], [{ sum: { Won: '3' }, top: 'high' }]]) assert.match(said({ by }).join(), /"top": "high" or "low"/);
   assert.match(said({ ...points, count: { Points: { Won: '3' } } }).join(), /are numbers/);

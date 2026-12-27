@@ -109,7 +109,8 @@ const QUOTES = 'it is no JSON. Write the attribute in single quotes and everythi
 export function orderRuleProblems(html: string, columns: ReadonlyMap<string, string[] | null>): string[] {
   if (!html.includes('data-order')) return [];
   // The first inner quote ends such an attribute, and the element is not read at all.
-  const broken = [...html.matchAll(/<!--[\s\S]*?-->|\s(data-order)\s*=\s*"\s*\{\s*"/g)].some(([, outsideComments]) => outsideComments);
+  // A comment without an end takes the rest, as in a page, so the text is read only once.
+  const broken = [...html.matchAll(/<!--(?:[\s\S]*?-->|[\s\S]*)|\s(data-order)\s*=\s*"\s*\{\s*"/g)].some(([, outsideComments]) => outsideComments);
   const problems = broken ? [`data-order: ${QUOTES}`] : [];
   for (const { id = '', 'data-order': text } of elementsOf(html)) {
     // Others use the attribute for a number of their own.
