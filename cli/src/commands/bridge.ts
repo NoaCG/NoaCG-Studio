@@ -41,6 +41,10 @@ export function connectStep(platform: NodeJS.Platform = process.platform): strin
   return ['  2. OBS on this computer connects by itself. For CasparCG, enter the IP address', '     of your server on that page.'];
 }
 
+/** Why a second Bridge does not start, in an operator's words. */
+const portTaken = (port: number) =>
+  `another program on this computer already uses port ${port}, most likely a NoaCG Bridge that is already running. Use that one, or close it and start this one again.`;
+
 export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   refuseStray('bridge', args._.slice(1), 'no argument');
   const bind = flagString(args, 'host') ?? '127.0.0.1';
@@ -86,7 +90,7 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   const stopServer = stopper(server);
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
+    server.once('error', (e: NodeJS.ErrnoException) => reject(e.code === 'EADDRINUSE' ? new Error(portTaken(port)) : e));
     server.listen(port, '127.0.0.1', resolve);
   });
   await vmixStorage.claim?.();

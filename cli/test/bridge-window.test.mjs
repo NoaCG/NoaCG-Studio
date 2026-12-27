@@ -35,7 +35,7 @@ const freePort = () =>
 
 /**
  * Start the Bridge until it is listening, on a fresh port each time the one picked was taken
- * before it bound (run 37118148332: EADDRINUSE, and the window never said "Press Ctrl+C").
+ * before it bound (run 37118148332: the port was in use, and the window never said "Press Ctrl+C").
  * Any other refusal to start fails the test with the window's own words.
  */
 async function startBridge(opts, attempts = 5) {
@@ -43,7 +43,7 @@ async function startBridge(opts, attempts = 5) {
     const bridge = await launchBridge(opts, await freePort());
     const started = await bridge.settled();
     if (started) return bridge;
-    const taken = /EADDRINUSE/.test(bridge.text());
+    const taken = /already uses port/.test(bridge.text());
     await bridge.stop();
     if (!taken || attempt >= attempts) assert.fail(`the Bridge did not start (attempt ${attempt}):\n${bridge.text()}`);
   }
@@ -120,7 +120,7 @@ test('a Bridge that cannot start says why, and promises only what its window doe
   const second = await launchBridge({ keyboard: false }, bridge.port);
   try {
     assert.equal(await Promise.race([second.exited, new Promise((r) => setTimeout(r, 10_000, 'still running').unref())]), 2);
-    assert.match(second.text(), /could not start: .*EADDRINUSE/);
+    assert.match(second.text(), /could not start: another program on this computer already uses port \d+, most likely a NoaCG Bridge that is already running\./);
     assert.doesNotMatch(second.text(), /window closes/);
     assert.equal((await fetch(`http://127.0.0.1:${bridge.port}/health`)).ok, true, 'and the first goes on');
   } finally {

@@ -24,6 +24,7 @@ what the terminal has. Nothing to do besides updating.
   `scaffold` takes `svg`, `as` and `fill`, and answers with the same Mapping as `noacg scaffold --svg` in a terminal.
 - **It can add fonts too.** `fonts` lists the faces NoaCG ships, and adds a Google Fonts family with its licence to a
   graphic in that folder, as `noacg fonts add` does in a terminal.
+- **`noacg bridge` says in plain words when a Bridge is already running.** Before, it printed "listen EADDRINUSE".
 - **Your agent does not make up facts.** The skill now says never to invent an episode, topic, date, time or place
   you did not give, and to look at the graphic with a cleared field too.
 
