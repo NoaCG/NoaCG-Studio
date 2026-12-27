@@ -51,6 +51,35 @@
 .bridge-copy-link { margin-top: 8px; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
 .bridge-copy-link + .hint { margin-top: 6px; }
 
+/* WHAT TO USE NOACG WITH (components/BridgeConnectStep.tsx): the whole row is the press, and the chosen
+   systems follow each other as short parts under one another. */
+.bridge-uses { display: grid; gap: 6px; margin-top: 14px; }
+.agent-consent-card .bridge-use {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+.bridge-use:has(input:checked) { border-color: var(--accent); }
+.bridge-use > span { display: grid; gap: 1px; }
+.agent-consent-card .bridge-use .hint,
+.agent-consent-card .bridge-use .status-ok { margin: 0; font-size: 12px; }
+.bridge-part { margin-top: 14px; }
+.bridge-part-name { margin: 0; font-size: 13px; font-weight: 600; }
+.agent-consent-card .bridge-part .status-ok,
+.agent-consent-card .bridge-part .status-bad { margin-top: 0; }
+.bridge-part .hint { margin: 4px 0 0; }
+.agent-consent-card .status-ok + .hint { margin: 4px 0 0; }
+.bridge-uses-change { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--border); }
+.agent-consent-card .bridge-uses-change + .bridge-copy { margin-top: 8px; padding-top: 0; border-top: 0; }
+
 /* ONE LINE AND AN INFO BUTTON (components/InfoLine.tsx): SectionHead's ⓘ and body (.wz-why-btn,
    .wz-why in wizard-and-dialogs.css), sat at the end of a line of text rather than in a heading row. */
 .info-line > p,

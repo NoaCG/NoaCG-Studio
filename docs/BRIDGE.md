@@ -196,8 +196,15 @@ that needs no browser at all (`noacg caspar play`, §4).
    page in your browser; one click pairs the browser with the Bridge. The link carries a one-time
    code that lives two minutes; the token never travels in a URL. On the hosted studio that click
    is also where Chrome asks whether the site may reach your local network, and the page says so
-   first.
-   **The same page then connects to CasparCG** (0.7.0, owner decisions of 2026-09-30,
+   first. In Safari, which cannot reach the Bridge from the hosted studio (§1b), the page says so at
+   once and gives the link for another browser.
+   **The same page then asks "What do you want to use NoaCG with?"** (#4616) and walks through only
+   what is chosen. The list holds what this Bridge can do (`usesOffered`, `src/control/bridgeUses.ts`),
+   what answers already is marked, and the choice stays in this browser's playout settings (`uses`)
+   and can be changed there on the page. It decides what the page SHOWS and nothing else: OBS, vMix
+   and the last CasparCG server are looked for whatever was chosen, and a studio that already used
+   CasparCG is not asked.
+   **For CasparCG it connects to the server** (0.7.0, owner decisions of 2026-09-30,
    docs/work-specs/bridge-casparcg-connect/spec.md). The Bridge remembers the servers the page
    CONNECTED to (`caspar-servers.json` beside its token, host and port, most recent first, at most
    eight), so the page asks it for them, tries the last one at once and, when it answers, just says
