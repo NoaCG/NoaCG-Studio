@@ -178,7 +178,7 @@ interface TemplateGlobals {
   stop?: () => void;
   update?: (data: string) => void;
   next?: () => void;
-  gsap?: { globalTimeline?: { timeScale: (v: number) => void }; ticker?: { lagSmoothing(threshold: number, adjusted: number): void } };
+  gsap?: { globalTimeline?: { timeScale: (v: number) => void }; ticker?: { lagSmoothing?(threshold: number, adjusted: number): void } };
 }
 
 /** The machine engine's globals (src/templates/shared/animRuntime.ts). All optional: a template
@@ -1491,7 +1491,7 @@ export async function benchTemplateRuntime(
       let release = hitEverything(doc);
       const first = new Map(collectLeaves(win).map((el) => [el, poseOf(el, win)]));
       release();
-      await waitFor(() => clock.time() > from, MOTION_READ_MS, 4);
+      await waitFor(() => clock.time() > from, PRESS_MOTION_MS, 4);
       const seconds = clock.time() - from;
       // No frame was drawn in between, so nothing says what stands still.
       if (!(seconds > 0)) return [];
@@ -1513,15 +1513,15 @@ export async function benchTemplateRuntime(
      * wrong with those. `moving` is called once when a motion is still under way after the 80 ms.
      */
     const pressSettles = async (check?: (leaves: Element[]) => FrameIssues[], moving?: () => void): Promise<FrameIssues[]> => {
+      await wait(80);
+      if (moving && motionEndsIn(g) > 0) moving();
       // Reading a frame takes time, and a busy machine takes more: GSAP counts such a gap as one
       // frame, so what holds for a while is not over before it was looked at.
-      g.gsap?.ticker?.lagSmoothing(2 * FRAME_MS, FRAME_MS);
+      g.gsap?.ticker?.lagSmoothing?.(2 * FRAME_MS, FRAME_MS);
       try {
-        await wait(80);
-        if (moving && motionEndsIn(g) > 0) moving();
         const stood = new Map<string, FrameIssues>();
         const clock = g.gsap?.globalTimeline as unknown as Playing;
-        const speed = clock?.timeScale() || 1;
+        const speed = clock?.timeScale?.() || 1;
         /** The time of the animation, as the milliseconds it takes at the bench's speed. */
         const now = () => (clock.time() * 1000) / speed;
         const started = motionEndsIn(g) > 0 ? now() : 0;
@@ -1536,12 +1536,14 @@ export async function benchTemplateRuntime(
             }
           }
           await waitFor(() => now() - read >= MOTION_READ_MS || motionEndsIn(g) <= 0, PRESS_MOTION_MS, 5);
+          // The graphic stopped the clock itself: nothing more is going to happen.
+          if (now() === read) break;
         }
         if (started) motionLeft -= now() - started;
         wallLeft -= Date.now() - since;
         return [...stood.values()];
       } finally {
-        g.gsap?.ticker?.lagSmoothing(500, 33);
+        g.gsap?.ticker?.lagSmoothing?.(500, 33);
       }
     };
     /** Record a frame at rest, and what stood wrong on the way there and is gone from it, or is less
