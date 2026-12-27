@@ -1096,6 +1096,48 @@ test.describe('the /output shell, hidden and shown again', () => {
     expect(Math.abs(behind), `the entrance is ${behind} ms behind`).toBeLessThan(100);
   });
 
+  test('a count that starts with the Take starts at the Take, however long the page is not looked at', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await doc.evaluate(() => {
+      type G = { timeline(): { call(run: () => void): { to(what: string, vars: object): void } }; delayedCall(s: number, run: () => void): void; to(what: string, vars: object): void };
+      const w = window as unknown as W & { play(): void; noacgSoundStart(s: unknown): void; gsap: G };
+      w.play = () => {
+        w.takenAt = Date.now();
+        w.gsap.timeline().call(() => { w.countFrom = Date.now(); w.noacgSoundStart({ mode: 'one' }); }).to('#card', { opacity: 1, duration: 1 });
+        // Nothing looks at the page for the next minute.
+        w.__pass(60_000);
+      };
+    });
+    await out.hide();
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('idle', { t: 'play' }));
+    await expect.poll(() => doc.evaluate(() => (window as unknown as W).takenAt), { intervals: [20] }).toBeGreaterThan(0);
+    await out.show();
+    const got = await doc.evaluate(() => { const w = window as unknown as W; return { late: w.countFrom - w.takenAt, heard: w.heard }; });
+    expect(got.late).toBeLessThan(120);
+    expect(got.heard).toEqual([]);
+  });
+
+  test('a move that another starts right after a command keeps its time in a short absence', async ({ page }) => {
+    const out = await open(page, 'idle');
+    const doc = out.doc('idle');
+    await doc.evaluate(() => {
+      type G = { delayedCall(s: number, run: () => void): void; to(what: string, vars: object): void };
+      const w = window as unknown as W & { play(): void; gsap: G };
+      w.play = () => { w.takenAt = Date.now(); w.gsap.delayedCall(0.02, () => w.gsap.to('#card', { opacity: 1, duration: 1, ease: 'none' })); };
+    });
+    await out.hide();
+    await page.evaluate(() => (window as unknown as { __stage: Stage }).__stage.apply('idle', { t: 'play' }));
+    const behind = await doc.evaluate(async () => {
+      const w = window as unknown as W;
+      while (!w.takenAt) await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+      while (Date.now() - w.takenAt < 480);
+      w.__hide(false);
+      return Math.round(Date.now() - w.takenAt - 20 - Number(getComputedStyle(document.getElementById('card')!).opacity) * 1000);
+    });
+    expect(Math.abs(behind), `the move is ${behind} ms behind`).toBeLessThan(60);
+  });
+
   test('the sound of a countdown that ran out long before the return is not played', async ({ page }) => {
     const out = await open(page, 'chain');
     const doc = out.doc('chain');

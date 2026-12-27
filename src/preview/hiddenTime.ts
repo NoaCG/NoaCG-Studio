@@ -37,9 +37,18 @@ export const HIDDEN_TIME_JS = `
     return g && g.ticker && g.globalTimeline && typeof g.updateRoot === 'function' ? g : null;
   }
   /* GSAP adds the time since its last look to its own clock, all of it up to half a second and only
-     33 ms of anything longer. It looks now, so what it adds is known here and never comes on top. */
+     33 ms of anything longer. It looks now, so its next frame adds nothing on top of what is moved
+     here. It looks without drawing, and what it gained is taken off again: time moves only in
+     bringUp's steps, or what falls due would run at the wrong time. */
   function gsapLooks(g) {
-    try { g.ticker.tick(); } catch (e) { console.error(e); }
+    var tick = g.ticker.time;
+    g.ticker.remove(g.updateRoot);
+    try { g.ticker.tick(); } catch (e) { console.error(e); } finally {
+      var gained = g.ticker.time - tick;
+      g.globalTimeline.startTime(g.globalTimeline.startTime() + gained);
+      stoodTick += gained;
+      g.ticker.add(g.updateRoot, false, true);
+    }
   }
   function standHere(g) {
     stoodAt = Date.now();
@@ -134,7 +143,8 @@ export const HIDDEN_TIME_JS = `
   }
   function leave() {
     var g = animations();
-    if (g && !still) gsapLooks(g);
+    /* The page was shown until now, so this is a frame like any other. */
+    if (g && !still) { try { g.ticker.tick(); } catch (e) { console.error(e); } }
     standHere(g);
   }
   /* Back: level with now. */
