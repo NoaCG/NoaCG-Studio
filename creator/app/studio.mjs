@@ -21,6 +21,12 @@ const inStudio = (project, upright) => (pageOf(project, upright) ? { production:
 const list = (names) => new Intl.ListFormat('en').format(names.map((name) => `“${seen(name)}”`));
 /** Every text in it, so that each character of it can be seen. */
 const readable = (value) => (typeof value === 'string' ? seen(value) : Array.isArray(value) ? value.map(readable) : typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, readable(one)])) : value);
+/** A clock that was tried out carries the moment of its start, and would count from there on. What goes along is the time
+ *  that it was set to: the last part, where there is one (src/control/matchClockWire.ts of NoaCG Studio). */
+const unstarted = (value) => {
+  const [, time, set] = /^\s*([\d:]+)@(?:\d{10,}|[^\s/]*\/[\d:]+\/([\d:]*))$/.exec(value) ?? [];
+  return time === undefined ? value : set || time;
+};
 const nothing = { id: null, leftOut: [], ask: false, lost: [] };
 /** What the page needs of an adding whose answer is not known. */
 const open = (sending, more = {}) => ({ ...nothing, unconfirmed: { production: sending.called, at: sending.at, ...more } });
@@ -205,26 +211,26 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     return { show: readable(show), key: keyOf(what.production, held, show), ...without(held) };
   };
 
-  /** By project and graphic: the values below its picture when it was last on the screen, and those in the files then. */
+  /** What stood below a picture when its panel was last on the screen, by the address of its preview. That one is new
+   *  each time a project is opened, as the panel is. */
   const last = new Map();
-  /** The values below a picture that are others than those in the files. `shown` has nothing to say about a graphic
-   *  whose panel is not on the screen. */
-  const typedIn = async (name) => {
-    const now = await shown(name);
-    const before = last.get(`${bench.project.id} ${name}`);
-    const own = (now ?? before) && await bench.valuesOf(name).catch(() => null);
-    if (!own) return {};
+  /** The values below a picture that a person typed or pressed there: others than the ones that its panel started from.
+   *  `shown` has nothing to say about a graphic whose panel is not on the screen. */
+  const typedIn = async (project, { name, origin }) => {
+    const { data = {}, was, files } = await shown(name) ?? last.get(`${project.id} ${origin}`) ?? {};
+    const own = was && files && await bench.valuesOf(name).catch(() => null);
+    if (!own || bench.project !== project) return {};
     const text = (value) => String(value ?? '');
+    const say = Object.fromEntries(Object.entries(data).map(([field, value]) => [field, unstarted(text(value))]));
     // One that changed in the files since then wins, as it does below the picture.
-    const counts = ([field, value]) => field in own && text(value) !== text(own[field]) && (now || text(before.own[field]) === text(own[field]));
-    return Object.fromEntries(Object.entries((now ?? before).data).filter(counts).map(([field, value]) => [field, text(value)]));
+    return Object.fromEntries(Object.entries(say).filter(([field, value]) => field in own && value !== text(was[field]) && text(files[field]) === text(own[field])));
   };
 
   const plan = async (asked, second = false) => {
     const mine = turn += 1;
     const { stop, project, upright, file, marks, held, going, what } = await prepare(asked);
     if (stop) return stop;
-    const all = await Promise.all(going.map(({ name }) => typedIn(name)));
+    const all = await Promise.all(going.map((one) => typedIn(project, one)));
     const typed = Object.fromEntries(going.map(({ title }, i) => [title, all[i]]).filter(([, values]) => Object.keys(values).length));
     const told = await studio.plan({ ...what, ...(Object.keys(typed).length && { typed }) });
     if (told.refused && !second) {
@@ -234,13 +240,16 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     if (mine === turn) planned = { id: project.id, project, upright, marks, file, show: told.show, cues: told.plan?.cues ?? [] };
     // A graphic that is there keeps its cues, and with several nobody can tell which one is meant.
     const stay = Object.keys(typed).filter((title) => !isOnly(file, title) || told.plan?.graphics.some((one) => one.name === title.trim() && one.action !== 'add'));
+    // In a new production a shared value stands over the one of the cue.
+    const shared = (title) => Object.keys(Object.entries(file?.bindings ?? {}).find(([one]) => one.trim() === title.trim())?.[1] ?? {});
+    const follow = told.plan?.production.isNew ? Object.keys(typed).filter((title) => shared(title).some((field) => field in typed[title])) : [];
     // Whether the answer says about a new production just what the person read before the press.
     const says = asked.seen && told.id && told.plan.production.isNew ? beforehand(file, what) : null;
     const asSeen = Boolean(says) && asked.seen === keyOf(what.production, held, says) && (told.show ? isDeepStrictEqual(told.show, says) : samePlan(says.rows, told.plan.cues));
     const { added } = wentTo(project, upright);
     const renamed = added?.id && added.id === told.plan?.production.id ? renamedSince(added.graphics, going) : [];
     return {
-      ...told, typed: stay, ...(asSeen && { asSeen }),
+      ...told, typed: stay, ...(follow.length && { follow }), ...(asSeen && { asSeen }),
       ...(told.show && { show: readable(told.show), ...(told.error && { error: seen(told.error) }) }),
       ...without(held),
       ...(renamed.length && { renamed }),
@@ -260,11 +269,10 @@ export function studioActions({ bench, scratch, onChange, open: openPage, where,
     also: () => ({ studio: able, inStudio: inStudio(bench.project), uprightInStudio: inStudio(bench.project, true) }),
     actions: {
       account: () => studio.account(),
-      /** What stands below the picture of a graphic now, told by its panel. */
-      values: async (name, data) => {
-        const key = `${bench.project.id} ${name}`;
-        const own = await bench.valuesOf(String(name)).catch(() => null);
-        if (own) last.set(key, { own, data: { ...Object(data) } });
+      /** What stands below the picture of a graphic now, told by its panel: see `nowShown` for `told`.
+       *  @param {string} origin the address of the panel. One of a project that was closed since is not known any more */
+      values: (origin, told) => {
+        if (bench.graphics.some((one) => one.origin === origin)) last.set(`${bench.project.id} ${origin}`, Object(told));
       },
       signinstudio: () => studio.signIn((address) => { page = address; }).finally(() => { page = null; }),
       /** The page of the sign-in once more, for a browser that did not open or was closed. */

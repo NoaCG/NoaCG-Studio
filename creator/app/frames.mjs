@@ -55,8 +55,9 @@ function panel(look, files) {
     let told = null;
     setInterval(() => {
       const { data, typed } = JSON.parse(localStorage.getItem(`noacg-log-${graphics[0].channel}`) ?? 'null') ?? {};
-      const values = JSON.stringify({ ...data, ...typed });
-      if (values !== told) { told = values; parent.postMessage({ creatorValues: JSON.parse(values) }, '*'); }
+      const { files: from, was } = window.creatorFrom ?? {};
+      const values = JSON.stringify({ data: { ...data, ...typed }, was, files: from });
+      if (was && values !== told) { told = values; parent.postMessage({ creatorValues: JSON.parse(values) }, '*'); }
       const on = document.querySelector('.card.on-air') !== null;
       if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
       const word = pending();
@@ -109,6 +110,10 @@ function panel(look, files) {
     });
     again = true;
   }
+  // What the values below the picture started from: only others than these were typed. Not while this page goes,
+  // because it still has the values of before.
+  const [first] = graphics;
+  window.creatorFrom = again || !first ? null : { files, was: JSON.parse(localStorage.getItem(`creator-${first.channel}`)) };
   if (!again) return window.creatorRun?.();
   if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
   location.reload();
@@ -217,6 +222,6 @@ function shownNow() {
   const sent = (log?.sent ?? []).map(({ msg }) => msg);
   const since = sent.slice(sent.findLastIndex(({ t }) => t === 'play' || t === 'stop') + 1);
   // A row of a list that is still being typed waits beside the rest.
-  return { data: { ...log?.data, ...log?.typed }, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
+  return { data: { ...log?.data, ...log?.typed }, ...window.creatorFrom, presses: since.filter(({ t, payload }) => t === 'next' || (t === 'event' && !payload)).map(({ t, event }) => event ?? t) };
 }
 export const nowShown = () => `(${shownNow})()`;

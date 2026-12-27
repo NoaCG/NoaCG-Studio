@@ -44,36 +44,80 @@ test('nothing is added before its plan was seen, and then exactly that', async (
   assert.equal(opened.length, 2);
 });
 
-test('what Studio calls the graphics is kept, also after half an update, and the values below a picture go along', async () => {
+test('what Studio calls the graphics is kept, also after half an update', async () => {
   const own = { ...project, id: 'two' };
-  const asked = [];
-  let [action, hidden, files] = ['update', false, { f0: 'Anna', f1: 3 }];
   const about = (graphics) => ({ about: { production: { id: 'p1', name: 'News', url: 'https://noacg.studio/1' }, graphics } });
   const results = [{ ok: false, error: 'no', done: ['Strap'], left: ['Clock'], ...about({ strap: { id: 'g1' } }) }, { ok: true, production: 'News', url: 'https://noacg.studio/1', ...about({ clock: { id: 'g2' } }) }];
   const { actions } = studioActions({
     ...rest,
-    bench: { ...bench, project: own, rememberFor: async (_id, change) => { Object.assign(own, change); }, valuesOf: async () => files },
-    shown: async (name) => (hidden ? null : { data: name === 'strap' ? { f0: 'Bo', f1: '3' } : { f1: 3, other: 'x' } }),
-    studio: { plan: async (what) => { asked.push(what); return { id: 'a1', plan: { production: {}, graphics: [{ name: 'Strap', action }] } }; }, add: async () => results.shift() },
+    bench: { ...bench, project: own, rememberFor: async (_id, change) => { Object.assign(own, change); } },
+    studio: { plan: async () => ({ id: 'a1' }), add: async () => results.shift() },
   });
   for (const ok of [false, true]) {
-    assert.deepEqual((await actions.plan({ graphics: ['strap', 'clock'], production: 'News' })).typed, ['Strap']);
-    assert.deepEqual([asked.at(-1).titles, asked.at(-1).typed], [['Strap', 'Clock'], { Strap: { f0: 'Bo' } }]);
+    await actions.plan({ graphics: ['strap', 'clock'], production: 'News' });
     assert.equal((await actions.addtostudio('a1')).ok, ok);
   }
-  action = 'add';
-  assert.deepEqual((await actions.plan({ graphics: ['strap', 'clock'], production: 'Other' })).typed, [], 'a cue of its own takes them');
-  // One that is not on the screen any more, until its files say something else.
-  await actions.values('clock', { f0: 'Cid', f1: 3 });
-  await actions.plan({ graphics: ['clock'], production: 'Other' });
-  assert.deepEqual(asked.at(-1).typed, undefined, 'its panel is on the screen here, and that one counts');
-  hidden = true;
-  await actions.plan({ graphics: ['clock'], production: 'Other' });
-  assert.deepEqual(asked.at(-1).typed, { Clock: { f0: 'Cid' } });
-  files = { f0: 'Dora', f1: 3 };
-  await actions.plan({ graphics: ['clock'], production: 'Other' });
-  assert.equal(asked.at(-1).typed, undefined);
   assert.deepEqual([own.added.id, own.added.graphics], ['p1', { strap: { id: 'g1' }, clock: { id: 'g2' } }]);
+});
+
+/** Two graphics, the first with its panel on the screen, and what is asked of Studio. */
+function typing({ rundown = null } = {}) {
+  const at = fs.mkdtempSync(path.join(root, 'typing-'));
+  if (rundown) fs.writeFileSync(path.join(at, 'rundown.json'), JSON.stringify(rundown));
+  const it = { asked: [], files: { f0: 'Anna', f1: 3 }, action: 'add', isNew: true, on: { data: { f0: 'Anna', f1: 3 } } };
+  it.bench = { ...bench, project: { id: 'three', name: 'Points', folder: at }, graphics: [{ name: 'strap', title: 'Strap', origin: 'http://a' }, { name: 'clock', title: 'Clock', origin: 'http://b' }], valuesOf: async () => it.files };
+  const was = { was: { f0: 'Anna', f1: 3 }, files: { f0: 'Anna', f1: '3' } };
+  const { actions } = studioActions({
+    ...rest, bench: it.bench,
+    shown: async (name) => (name === 'strap' && it.on ? { ...was, ...it.on } : null),
+    studio: { plan: async (what) => { it.asked.push(what); return { id: 'a1', plan: { production: { isNew: it.isNew }, cues: [], graphics: [{ name: 'Strap', action: it.action }] } }; } },
+  });
+  it.values = (origin, data) => actions.values(origin, { ...was, data });
+  it.plan = async () => { const told = await actions.plan({ graphics: ['strap', 'clock'], production: 'News' }); return [it.asked.at(-1).typed, told.typed, told.follow]; };
+  return it;
+}
+
+test('what was typed below a picture goes along, also of a graphic that is not on the screen any more', async () => {
+  const it = typing();
+  assert.deepEqual(await it.plan(), [undefined, [], undefined]);
+  it.on.data = { f0: 'Bo', f1: '3', other: 'x' };
+  assert.deepEqual(await it.plan(), [{ Strap: { f0: 'Bo' } }, [], undefined]);
+  // One that is there keeps its cues, and the person hears it.
+  Object.assign(it, { action: 'update', isNew: false });
+  assert.deepEqual((await it.plan())[1], ['Strap']);
+  Object.assign(it, { action: 'add', isNew: true, on: null });
+  it.values('http://b', { f0: 'Cid', f1: 3 });
+  assert.deepEqual((await it.plan())[0], { Clock: { f0: 'Cid' } });
+  // A panel of a project that was closed since, and the same one opened again with new panels.
+  it.values('http://old', { f0: 'Dan', f1: 3 });
+  it.bench.graphics = it.bench.graphics.map((one) => ({ ...one, origin: `${one.origin}2` }));
+  assert.equal((await it.plan())[0], undefined);
+});
+
+test('a word that changed in the files wins over the one below the picture, on the screen or not', async () => {
+  const it = typing();
+  it.files = { f0: 'Dora', f1: 3 };
+  it.values('http://b', { f0: 'Cid', f1: 4 });
+  // Nothing was typed in the first one: its panel has not loaded again yet.
+  assert.deepEqual((await it.plan())[0], { Clock: { f1: '4' } });
+});
+
+test('a clock that was tried out goes along with the time it was set to, and not running', async () => {
+  const it = typing();
+  it.files = { f0: '0:00', f1: 3 };
+  const say = async (f0) => { it.on = { was: { f0: '0:00', f1: 3 }, files: { f0: '0:00', f1: '3' }, data: { f0, f1: 3 } }; return (await it.plan())[0]; };
+  for (const tried of ['0:00@1798402231716/0:00/0:00', '0:18@/0:30/0:00', '0:18@p700/0:30/0:00', '0:00@1798402231716']) assert.equal(await say(tried), undefined, tried);
+  assert.deepEqual([await say('45:00@1798402231716/0:00/45:00'), await say('45:00@1798402231716'), await say('mail@home.fi'), await say('5@home')], ['45:00', '45:00', 'mail@home.fi', '5@home'].map((f0) => ({ Strap: { f0 } })));
+});
+
+test('a typed value that shared data stands over in a new production is named', async () => {
+  const it = typing({ rundown: { cues: [], data: { a: { b: '1' } }, bindings: { Strap: { f1: 'a.b' } } } });
+  it.on.data = { f0: 'Bo', f1: 3 };
+  assert.equal((await it.plan())[2], undefined);
+  it.on.data = { f0: 'Anna', f1: '95' };
+  assert.deepEqual((await it.plan())[2], ['Strap']);
+  it.isNew = false;
+  assert.equal((await it.plan())[2], undefined);
 });
 
 test('a set is planned also when only one of its graphics is on the screen', async () => {

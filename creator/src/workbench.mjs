@@ -202,7 +202,7 @@ export class Workbench {
     }));
     // One program that is slow to start does not keep the person from the others.
     const soon = setTimeout(() => {
-      this.#agents = this.agents.map(({ id, name }) => seen.get(id) ?? { id, name, version: null, problem: 'Starting. The first time can take a minute', note: null, hasKey: false, help: '', part: false, missing: false });
+      this.#agents = this.agents.map(({ id, name }) => seen.get(id) ?? { id, name, version: null, problem: 'Starting. The first time can take a minute', note: null, hasKey: false, help: '', part: false, missing: false, starting: true });
       this.#takeFound();
     }, this.startsWithin);
     this.#agents = await all.finally(() => clearTimeout(soon));
@@ -211,8 +211,11 @@ export class Workbench {
     this.#takeFound();
   }
 
+  /** The one that works in a project, also while it still starts: no other one takes its place unasked. */
+  #agentOf(project) { return this.#agents.find(({ id, problem, starting }) => id === project?.agent && (!problem || starting))?.id ?? null; }
+
   #takeFound() {
-    this.#take(this.#usable(this.#open?.project.agent) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
+    this.#take(this.#agentOf(this.#open?.project) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null);
     this.#takeSignedIn();
     this.onChange();
   }
@@ -493,7 +496,7 @@ export class Workbench {
   #show(open) {
     this.#open = open;
     this.own.enter(open.project.id);
-    this.#take(this.#usable(open.project.agent) ?? this.#agent);
+    this.#take(this.#agentOf(open.project) ?? this.#agent);
     this.onChange();
   }
 
@@ -624,12 +627,18 @@ export class Workbench {
     this.onChange();
   }
 
+  #mustWork({ agent }) {
+    if (this.#usable(agent)) return;
+    const one = this.#agents.find(({ id }) => id === agent);
+    throw new Error(one?.starting ? `${one.name} is still starting. Send it again in a moment, or choose another agent.` : 'No agent can be used yet.');
+  }
+
   /** Sends a message. While the agent works it waits, and goes out when the agent is done.
    *  @param {{ graphic: string, selector: string, text: string }[]} points what the person points at
    *  @param {boolean} versions three versions to choose from */
   async send(text, points = [], versions = false) {
     const open = this.#need();
-    if (!this.#usable(open.agent)) throw new Error('No agent can be used yet.');
+    this.#mustWork(open);
     if (!text.trim()) return;
     await this.#job(open, async () => {
       // What is beside the message goes with this one, also when it has to wait.
@@ -659,7 +668,7 @@ export class Workbench {
   /** Sends a waiting message now, as after a stop. */
   async sendWaiting(id) {
     const open = this.#need();
-    if (!this.#usable(open.agent)) throw new Error('No agent can be used yet.');
+    this.#mustWork(open);
     const message = open.project.later?.find((one) => one.id === id);
     if (!message || open.sending || open.talk.state !== 'idle') return;
     await this.#job(open, async () => {

@@ -102,6 +102,19 @@ test('an edit by hand and the check after it are one step, and nothing else chan
   assert.deepEqual([read('reporter', 'index.html'), fs.readdirSync(path.join(project, 'reporter')).sort()], [before, ['css', 'index.html']]);
 });
 
+test('a text that is changed on the picture is changed in its cue too, as one step', async () => {
+  await open();
+  const { title } = bench.graphics.find(({ name }) => name === 'strap');
+  const { f0 } = await bench.valuesOf('strap');
+  const cues = (value) => JSON.stringify({ cues: [{ graphic: title, label: 'One', values: { f0: value } }] });
+  fs.writeFileSync(path.join(project, 'rundown.json'), cues(f0));
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  const said = () => JSON.parse(read('.', 'rundown.json')).cues[0].values.f0;
+  assert.equal(said(), 'Anna');
+  await bench.undo();
+  assert.equal(said(), f0);
+});
+
 test('an edit that was undone before its check is checked when it comes back', async () => {
   await open({ checkAfter: 200 });
   await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
@@ -974,6 +987,33 @@ test('an agent that is slow to start does not keep the person from the others', 
   slow.resolve();
   await found;
   assert.deepEqual([await agents(), (await bench.view()).agent], [[['other', null], ['stand-in', null]], 'stand-in']);
+});
+
+test('while the agent of a project still starts, no other one takes its place unasked', async () => {
+  let slow = { promise: null };
+  await open({ agents: [agent, { ...agent, id: 'other', name: 'Other' }], startsWithin: 20, look: async ({ id }) => { if (id === 'other') await slow.promise; return { version: '1', problem: null, help: '' }; } });
+  await bench.pickAgent('other');
+  slow = Promise.withResolvers();
+  const found = bench.findAgents();
+  // It was known already, so this start does not doubt it.
+  await wait(60);
+  assert.equal((await bench.view()).agent, 'other');
+  slow.resolve();
+  await found;
+  // After a restart it is not known yet.
+  const { id } = bench.project;
+  slow = Promise.withResolvers();
+  others.push(bench);
+  bench = make({ agents: bench.agents, startsWithin: 20, look: bench.look });
+  await others.pop().end();
+  const again = bench.findAgents();
+  await until(async () => (await bench.view()).agents.length === 2);
+  await bench.open(id);
+  assert.equal((await bench.view()).agent, 'other');
+  await assert.rejects(bench.send('Hello'), /Other is still starting/);
+  slow.resolve();
+  await again;
+  assert.equal((await bench.view()).agent, 'other');
 });
 
 test('an agent without its auto mode here says so in every project, also after a restart', async () => {
