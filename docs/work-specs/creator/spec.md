@@ -216,7 +216,8 @@ of the wording with operators and newcomers.
 - Fields that an update takes away are named before it, and what was left out is named after it.
 - Shared data, bindings, folders and pins arrive. Large media does not depend on the size of one
   request. Unused files are found and cleaned up without touching a used one.
-- Export OGraf stays available.
+- Export OGraf stays available. Export for SPX writes all graphics of one shape and an SPX project with the
+  cues in their order, through `noacg pack --for spx`.
   The NoaCG package can be downloaded from the menu.
 - The person sets the order, folders and pins of the set in the summary, or asks the agent for them.
 - The result says "Added. Nothing is on air until you press Take." and has "Open in Studio".
