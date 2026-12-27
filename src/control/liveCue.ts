@@ -115,10 +115,15 @@ export function pressOuts(
 interface MarkerPress {
   n: number;
   cue: string | null;
+  /** Protocol 1: its own row was heard, so another screen's cue row heard after it replaces it. */
+  heard?: true;
+  /** Protocol 1: another screen's cue row was heard after its own. It is on the output no more. */
+  replaced?: true;
 }
 
 /**
  * THIS PAGE'S MARKER PRESSES ON ONE GRAPHIC, from the first one pressed while none was out (#1696).
+ * An own row heard on the numbered log settles its press before its answer (`ownRow`, #4565).
  * The fast road moves the marker at the press (./airState.ts `claimAndApply`), so the answers must
  * leave it where this page's presses left the output: on the newest that landed, never under a
  * newer one still out, and back when one fails.
@@ -132,6 +137,8 @@ export interface MarkerTrack {
   landed: MarkerPress | null;
   /** Every cue they and `before` named: a marker naming another was moved by another screen. */
   named: (string | null)[];
+  /** The newest of this page's presses whose row was heard since: it stands over the older ones out. */
+  row?: number;
 }
 
 /** Per graphic, while a marker press of this page is out on it. */
@@ -165,13 +172,14 @@ export function answerMarker(book: MarkerBook, live: LiveCueMap, graphic: string
   if (!t || !press) return { book };
   const out = t.out.filter((p) => p.n !== n);
   const newerLanded = ordered && t.landed !== null && t.landed.n > n;
-  const kept = landed && !newerLanded ? press : t.landed;
+  const kept = landed && !newerLanded && !press.replaced ? press : t.landed;
   let next: MarkerBook;
   if (out.length > 0) next = { ...book, [graphic]: { ...t, out, landed: kept } };
   else {
     const { [graphic]: _done, ...rest } = book;
     next = rest;
   }
+  if (press.replaced) return { book: next };
   if (landed && !newerLanded && (!ordered || !out.some((p) => p.n > n))) return { book: next, write: press.cue };
   if (landed || newerLanded || out.some((p) => p.n > n)) return { book: next };
   const now = live[graphic] ?? null;
@@ -190,14 +198,54 @@ export function landedLate(book: MarkerBook, graphic: string, n: number, cue: st
 
 /** Another screen's cue marker naming `cue` was heard on `graphic` while a press of this page is out
  *  there: it is what stands over the presses out until one of them lands, so a failure gives it back,
- *  whichever press of this page moved the marker since. */
+ *  whichever press of this page moved the marker since. A press whose own row was heard before it is
+ *  replaced (`ownRowHeard`; on the numbered log `ownRow` has settled it). */
 export function foreignMarker(book: MarkerBook, graphic: string, cue: string | null): MarkerBook {
   const t = book[graphic];
-  return t ? { ...book, [graphic]: { ...t, before: cue, landed: null, named: [cue] } } : book;
+  if (!t) return book;
+  const out = t.out.some((p) => p.heard) ? t.out.map((p) => (p.heard ? { ...p, replaced: true as const } : p)) : t.out;
+  return { ...book, [graphic]: { ...t, out, before: cue, landed: null, named: [cue] } };
+}
+
+/** Protocol 1: press `n`'s own row was heard while it is out. Its answer still decides, unless
+ *  another screen's row follows (`foreignMarker`): there rows are not always heard in commit order. */
+export function ownRowHeard(book: MarkerBook, graphic: string, n: number): MarkerBook {
+  const t = book[graphic];
+  if (!t?.out.some((p) => p.n === n)) return book;
+  return { ...book, [graphic]: { ...t, out: t.out.map((p) => (p.n === n ? { ...p, heard: true as const } : p)) } };
+}
+
+/**
+ * THIS PAGE'S OWN ROW HEARD ON THE NUMBERED LOG (#4565): press `n` landed, after every cue row heard
+ * before it and before every one still to come, so it is what the marker names and its answer has
+ * nothing left to say. Two of this page's newer presses stand over it: one still out, which its own
+ * answer or row decides, and one answered as landed whose row is still to come (`stands`).
+ */
+export function ownRow(book: MarkerBook, live: LiveCueMap, graphic: string, n: number, cue: string | null, stands: boolean): { book: MarkerBook; write?: string | null } {
+  const t = book[graphic];
+  const out = t?.out.filter((p) => p.n !== n) ?? [];
+  const { [graphic]: _done, ...rest } = book;
+  let next: MarkerBook = rest;
+  if (t && out.length > 0) {
+    const landed = t.landed && t.landed.n > n ? t.landed : null;
+    // A newer landed press answered before this track began is what `before` names already.
+    const before = stands ? t.before : cue;
+    next = { ...rest, [graphic]: { out, before, landed, named: [...t.named, cue], row: Math.max(t.row ?? 0, n) } };
+  }
+  const wait = stands || out.some((p) => p.n > n);
+  return wait || (live[graphic] ?? null) === cue ? { book: next } : { book: next, write: cue };
+}
+
+/** The cue the layer holds once the presses out there land, undefined when none of them can: the
+ *  newest one out, past those another screen's row replaced and those older than an own row heard. */
+export function markerOut(book: MarkerBook, graphic: string): string | null | undefined {
+  const t = book[graphic];
+  const standing = t?.out.filter((p) => !p.replaced && p.n > (t.row ?? 0));
+  return standing?.length ? standing[standing.length - 1].cue : undefined;
 }
 
 /** Commands heard back from the server, without the cue markers `own` claims: the sender writes
- *  those from its answers and from the rows of presses that got none (graphicVerbs.ts `heard`). */
+ *  those itself (markerSender.ts `heardOwn`). */
 export function withoutOwnMarkers<T extends { graphic: string; msg: { t: string } }>(items: readonly T[], own: (item: T) => boolean): T[] {
   return items.filter((item) => item.msg.t !== 'cue' || !own(item));
 }

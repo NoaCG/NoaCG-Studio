@@ -2866,7 +2866,7 @@ async function markerWalk(seed, steps) {
     // A row still to come: of a press whose answer was lost, or of any press that landed.
     const late = presses.filter((p) => !p.heard && (p.lost || p.reached));
     // Another screen's Take, on a graphic where no press of this page has committed with its answer
-    // or row still to come (one that did is the documented trap: its late answer marks over it).
+    // still to come. The orders this leaves out are scripts/marker-sender.test.mjs's log walk (#4565).
     const calm = graphics.filter((g) => !presses.some((p) => p.graphic === g && p.committed && p.reached && !p.answered));
     const kinds = ['press', 'press', ...(uncommitted.length ? ['commit', 'commit', 'refuse'] : []), ...(open.length ? ['lose'] : []), ...(open.some((p) => p.committed) ? ['answer', 'answer'] : []), ...(late.length ? ['late', 'late'] : []), ...(calm.length ? ['foreign'] : [])];
     const kind = pick(kinds);
@@ -2950,7 +2950,8 @@ test(`${MARKER_WALKS} seeded walks of presses and answers on two graphics: the m
  * The same against sends of one or two batches, each carrying one or two graphics of three (an Out
  * of several graphics, All out's waves, a timed cue's Out and Next): each batch commits on its own,
  * the send is refused or loses its answer at the batch it reached, and the batches after it never
- * go (hostedControl.ts `sendControlVerbs`). Rows come after the answers.
+ * go (hostedControl.ts `sendControlVerbs`). Rows come after the answers, in the order they
+ * committed on their graphic, as the numbered log is heard.
  */
 async function batchWalk(seed, steps) {
   const { clearCueItems, takeCueItems } = await import('../src/control/cueItems.ts');
@@ -2963,15 +2964,23 @@ async function batchWalk(seed, steps) {
   const sends = [];
   const recs = [];
   const trace = [];
+  let commits = 0;
   const commit = (rec) => {
     rec.committed = true;
+    rec.order = commits += 1;
     rec.reached = rec.n > (applied[rec.graphic] ?? 0);
     if (rec.reached) {
       applied[rec.graphic] = rec.n;
       output[rec.graphic] = rec.cue;
     }
   };
+  /** The rows before this one on its graphic that have not been heard. */
+  const earlier = (rec) => recs.filter((o) => o !== rec && o.graphic === rec.graphic && o.reached && !o.heard && (!rec.committed || o.order < rec.order)).sort((a, b) => a.order - b.order);
   const hear = (rec) => {
+    for (const o of earlier(rec)) hearOne(o);
+    hearOne(rec);
+  };
+  const hearOne = (rec) => {
     rec.heard = true;
     const rest = r.verbs.heard([{ graphic: rec.graphic, msg: { t: 'cue', cue: rec.cue, oid: `oid-${rec.n}` } }], () => false);
     for (const item of rest) r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: withLiveCue(parts.air.liveCue, item.graphic, item.msg.cue) } }));
@@ -3004,7 +3013,7 @@ async function batchWalk(seed, steps) {
   for (let step = 0; step < steps; step++) {
     const open = sends.filter((s) => !s.answered);
     const committing = open.filter((s) => s.done < s.batches);
-    const rows = recs.filter((rec) => !rec.heard && rec.send.answered && (rec.lost || rec.reached));
+    const rows = recs.filter((rec) => !rec.heard && rec.send.answered && (rec.lost || rec.reached) && earlier(rec).every((o) => o.send.answered));
     const kinds = ['press', 'press', ...(committing.length ? ['commit', 'commit'] : []), ...(open.some((s) => s.done === s.batches) ? ['answer', 'answer'] : []), ...(committing.length ? ['refuse', 'lose'] : []), ...(rows.length ? ['row', 'row'] : [])];
     const kind = pick(kinds);
     if (kind === 'press') {
@@ -3052,7 +3061,7 @@ async function batchWalk(seed, steps) {
     await settle();
   }
   await Promise.all(sends.map((s) => s.sending));
-  for (const rec of recs.filter((one) => one.reached && !one.heard)) hear(rec);
+  for (const rec of recs.filter((one) => one.reached)) if (!rec.heard) hear(rec);
   check('at the end');
 }
 

@@ -272,6 +272,7 @@ test('THE BOOT\'S CATCH-UP (#3132): a Take on a shared layer reads the rows afte
     // The page's own door: the claim drops the follow's later copy (./airState.ts `claimAndApply`).
     const page = fakePage({
       hear: (items) => {
+        assert.equal(items.length, 1, 'one row at a time, in log order, as the follow hands them (#4565)');
         heard.push(...items.map((i) => `${i.graphic}:${i.msg.t}`));
         session.apply((parts) => ({ ...parts, air: claimAndApply(parts.air, items, session.applied, NO_CLOCKS, 0).air }));
       },
