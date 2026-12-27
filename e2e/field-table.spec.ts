@@ -1,5 +1,5 @@
 // covers: src/control/{fieldTable,fieldTablePageJs,listTable,listOrder,controlPanelHtml,productionControllerHtml}.ts
-// covers: src/components/fields/{FieldControl,FieldTable,ListTable}.tsx, src/components/home/CueEditor.tsx
+// covers: src/components/fields/{FieldControl,FieldTable,ListTable}.tsx, src/components/home/{CueEditor,OperateText,GraphicControlPage}.tsx
 // covers: src/templates/**
 // focus
 //
@@ -348,7 +348,7 @@ test('the cue editor: an emptied number stays empty, and airs empty with Update'
     const fields = template.fields.map((f) => (f.field === 'f0' ? { ...f, ftype: 'number' as const, title: 'Score', value: '71' } : f));
     useTemplateStore.setState({ template: { ...template, fields } });
   });
-  await openProductionWithCurrent(page, 'Score Night');
+  const show = await openProductionWithCurrent(page, 'Score Night');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await page.getByTestId('verb-take').click();
   const air = page.frameLocator('[data-testid="program-stage"] iframe[title="House Forecast"]').locator('body');
@@ -360,7 +360,72 @@ test('the cue editor: an emptied number stays empty, and airs empty with Update'
   await page.getByTestId('verb-update').click();
   await expect(air).not.toContainText('71');
 
-  // A countdown's length is the one that does not: empty, it would set the count that is on air.
+  // Operate has the same draft and the same answer: nothing airs before Update, and nothing comes back.
+  await score.fill('48');
+  await page.getByTestId('verb-update').click();
+  await expect(air).toContainText('48');
+  await page.evaluate((id) => (window.location.hash = `#/operate/${id}`), show);
+  const text = page.getByTestId('operate-text');
+  const typed = text.getByTestId('operate-field-f0');
+  await expect(typed).toHaveValue('48');
+  await expect(text).toHaveAttribute('data-live', 'true');
+  await typed.fill('');
+  await typed.press('Tab');
+  await expect(typed).toHaveValue('');
+  await expect(text.getByTestId('operate-update')).toHaveClass(/primary/);
+  const program = page.locator('[data-testid="operate"] iframe[title="House Forecast"]').last().contentFrame().locator('body');
+  await expect(program).toContainText('48');
+  await text.getByTestId('operate-update').click();
+  await expect(program).not.toContainText('48');
+  await expect(typed).toHaveValue('');
+  await page.evaluate((id) => (window.location.hash = `#/production/${id}`), show);
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue('');
+});
+
+test('one graphic’s control page: an emptied number stays empty and airs empty, and a countdown’s length comes back', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Score' });
+  const open = (variant: string) => page.evaluate(async (id) => {
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { doc } = createGraphic(variantById(id)!.create({}), { name: id });
+    const failure = await commitDurableWrites();
+    if (failure || !doc) throw new Error(failure ?? 'not created');
+    window.location.hash = `#/control/${doc.id}`;
+  }, variant);
+  const { score, length } = await page.evaluate(async () => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    return { score: Object.values(CATALOG).flat().find((v) => v.name === 'House Score')!.id, length: 'ss01' };
+  });
+  await open(score);
+  await page.getByTestId('add-entry').click();
+  const home = page.getByTestId('entry-field-f1');
+  await home.fill('37');
+  await page.getByTestId('control-play').click();
+  const air = page.locator('.control-page-preview iframe').contentFrame().locator('body');
+  await expect(air).toContainText('37');
+  await home.fill('');
+  await home.press('Tab');
+  await expect(home).toHaveValue('');
+  await expect(air).toContainText('37');
+  await page.getByTestId('control-update').click();
+  await expect(air).not.toContainText('37');
+  // A press counts an empty score from nought.
+  await page.getByRole('button', { name: 'Goal A' }).click();
+  await expect(home).toHaveValue('1');
+
+  await open(length);
+  await page.getByTestId('add-entry').click();
+  const minutes = page.getByRole('spinbutton', { name: 'Countdown (minutes)' });
+  const was = await minutes.inputValue();
+  expect(was).not.toBe('');
+  await minutes.fill('');
+  await minutes.press('Tab');
+  await expect(minutes).toHaveValue(was);
+});
+
+test('a countdown’s length is the number that does not stay empty: it would set the count that is on air', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Forecast' });
   const lengths = await page.evaluate(async () => {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { countdownField } = await __noacgImport('/src/templates/shared/clock.ts');
