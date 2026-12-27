@@ -5991,10 +5991,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const own = cues.filter((c) => cueGraphicName(c) === b.graphic);
     const pinnedOwn = own.filter((c) => pinnedItemsOf(show.profile).some((p) => p.kind === 'cue' && p.id === c.id));
     const meant = !b.pinned ? selectedCue : pinnedOwn.length === 1 ? pinnedOwn[0] : own.length === 1 ? own[0] : null;
+    const liveId = liveCue[b.graphic];
+    const shown = liveId ? cues.find((c) => c.id === liveId) : meant;
+    const slot = own.some((c) => c.label !== own[0].label);
+    const figures = liveNumbersOf(m.descriptors, m.buttons);
     return {
       fields: m.descriptors,
-      figures: liveNumbersOf(m.descriptors, m.buttons),
-      values: liveCue[b.graphic] ? (airedData[b.graphic] ?? null) : meant ? takeValuesOf(meant, meant.values) : null,
+      cue: slot || (shown && shown.label !== b.graphic) ? { label: shown?.label ?? '', slot } : null,
+      figures,
+      long: new Set(figures.flatMap((f) => (own.some((c) => String(c.values[f.key] ?? f.defaultValue).length > 4) ? [f.key] : []))),
+      // While the page cannot tell what is on air, a prepared figure would read as the one there.
+      values: liveId ? (airedData[b.graphic] ?? null) : meant && airKnown.current ? takeValuesOf(meant, meant.values) : null,
       airKnown: airKnown.current,
       published: !!hostedSlug,
     };

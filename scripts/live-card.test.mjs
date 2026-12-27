@@ -52,6 +52,13 @@ test('a press about two teams, and one whose label names two, stay in their sect
   assert.deepEqual(l.sections.flatMap((s) => s.controls.map((c) => c.control.button.event)).sort(), ['own', 'start', 'swap', 'versus']);
 });
 
+test('a button that names a figure, not a team, heads no row and stays in its section', () => {
+  const undo = (n, score) => button(`undo${n}`, `Undo {${score}|0}`, 'Goals', { adjust: { [score]: -1 } });
+  const l = layout([...PRESSES, undo(1, 'f1'), undo(2, 'f3')], HOCKEY);
+  assert.deepEqual(rows(l).map(([name]) => name), ['f0', 'f2']);
+  assert.deepEqual(said(l.sections), ['Start clock', 'Goals: Undo 0, Undo 0']);
+});
+
 test('unless every team has enough for a row, nothing is grouped', () => {
   const oneSided = layout([PRESSES[0], PRESSES[1]], HOCKEY.slice(0, 2));
   assert.deepEqual(oneSided.teams, []);

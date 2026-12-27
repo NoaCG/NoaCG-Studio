@@ -316,6 +316,25 @@ test('the live card on trial: a row per player with name, figure and buttons, an
   await page.waitForTimeout(600);
   await expect(state).toHaveText('Off air');
 
+  // A second cue of the pinned graphic, under its own name and with a long figure. Which of them is meant
+  // is not said, so no figure is shown; whichever goes up is named, and nothing moves.
+  await page.evaluate(async () => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const show = shows.loadShows().find((s) => s.name === 'Duel show')!;
+    const { cue } = shows.addShowCue(show.id, show.cues![0].sourceId);
+    shows.updateShowCue(show.id, cue!.id, { label: 'Second half', values: { ...show.cues![0].values, f1: '124213' } });
+  });
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(2);
+  await expect(card.getByTestId('live-value-f1')).toHaveText('–');
+  const two = await read();
+  await rows.nth(1).locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  await expect(card.locator('.pd-card-cue')).toHaveText('Second half');
+  await expect(card.getByTestId('live-value-f1')).toHaveText('124213');
+  expect(await card.getByTestId('live-value-f1').evaluate((v) => v.scrollWidth <= v.clientWidth), 'the figure is read whole').toBe(true);
+  expect(await read()).toEqual(two);
+
   // Editing the buttons is today's block, and the card comes back with the new word.
   await card.getByTestId('cue-actions-arrange').click();
   await page.getByTestId('arrange-name-final').fill('End the match');

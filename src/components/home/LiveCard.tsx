@@ -12,8 +12,14 @@ export interface LiveCardFacts {
   fields: readonly FieldDescriptor[];
   /** Every ± figure the graphic has, one its live candidate supplies too. */
   figures: readonly FieldDescriptor[];
+  /** The cue the values are of. `slot`: the graphic has several, so its name holds a place of its own
+   *  and swapping them moves no button. Null where its name says nothing the graphic's does not. */
+  cue: { label: string; slot: boolean } | null;
   /** On air what it was last sent; off air what a Take of the one meant cue would send; or null. */
   values: Readonly<Record<string, string>> | null;
+  /** The figures one of the graphic's cues holds in more than four characters: their place is wider,
+   *  whichever cue is up. */
+  long: ReadonlySet<string>;
   /** The page knows what is on air. While it does not, the card never says "Off air". */
   airKnown: boolean;
   /** Unpublished, a graphic is up on this page and on no output, as its rundown row says. */
@@ -27,8 +33,8 @@ export interface LiveCardFacts {
  * and every press the page's. While its actions are being arranged, today's block is drawn.
  */
 export default function LiveCard({ block, card, pin }: { block: LiveBlockView; card: LiveCardFacts; pin: BlockPin }) {
-  const { actions: a, graphic, cue, out } = block;
-  if (a.arranging) return <CueActions {...a} pin={pin} heading={{ graphic, cue, out }} />;
+  const { actions: a, graphic, out } = block;
+  if (a.arranging) return <CueActions {...a} pin={pin} heading={{ graphic, cue: block.cue, out }} />;
   const layout = liveCardLayout(a.arranged, card.figures, card.fields);
   const live = a.selectedLayerLive;
   const steppable = new Set(a.liveNumberFields.map((d) => d.key));
@@ -49,6 +55,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
           ? said('Another cue is on air. Select the live cue to bump its numbers.')
           : undefined;
     const name = of ? `${of}, ${field.label}` : field.label;
+    const value = cardFigure(field.key, card.values);
     const step = (delta: 1 | -1) => (
       <button
         type="button"
@@ -67,7 +74,7 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
       <span key={field.key} className="pd-card-figure" data-testid={`live-number-${field.key}`}>
         {words && <span className="pd-card-caption">{words}</span>}
         {step(-1)}
-        <span className="pd-card-value" data-testid={`live-value-${field.key}`}>{cardFigure(field.key, card.values)}</span>
+        <span className={`pd-card-value${card.long.has(field.key) || value.length > 4 ? ' long' : ''}`} title={value} data-testid={`live-value-${field.key}`}>{value}</span>
         {step(1)}
       </span>
     );
@@ -94,8 +101,8 @@ export default function LiveCard({ block, card, pin }: { block: LiveBlockView; c
         <span className="pd-pin-dot" aria-hidden="true" />
         <span className="pd-live-name" data-testid="live-block-name">
           {graphic}
-          {cue && cue !== graphic && <span className="pd-live-cue"> · {cue}</span>}
         </span>
+        {card.cue && <span className={`pd-card-cue${card.cue.slot ? ' slot' : ''}`} title={card.cue.label}>{card.cue.label}</span>}
         {out && (
           <button type="button" disabled={!out.live} title={out.live ? said(`Take ${graphic} off air`, [graphic]) : said(`${graphic} is not on air`, [graphic])} onClick={out.press} data-testid="live-block-out" data-sends-first>
             Out

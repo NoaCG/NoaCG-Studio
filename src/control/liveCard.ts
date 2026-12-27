@@ -99,12 +99,12 @@ function titledBands(fields: readonly FieldDescriptor[]): Band[] {
 }
 
 /** The one field a control's declared label names, with the label's other words, or null. A pick, a
- *  label naming several fields and one that is nothing but the name are not a team's button. */
-function namedTeam(control: ArrangedControl): { field: string; words: string } | null {
+ *  label naming several fields, a figure ("Undo {score}") or nothing but the name is not a team's button. */
+function namedTeam(control: ArrangedControl, isName: (key: string) => boolean): { field: string; words: string } | null {
   const declared = control.button.labelTemplate;
   if (!declared || control.options) return null;
   const named = labelFields(declared);
-  if (named.length !== 1) return null;
+  if (named.length !== 1 || !isName(named[0].key)) return null;
   const words = tidy(declared.replace(/\{[^{}]*\}/, ' '));
   return words ? { field: named[0].key, words } : null;
 }
@@ -128,6 +128,7 @@ function sectioned(entries: readonly { section: string; control: CardControl }[]
 
 export function liveCardLayout(arranged: ArrangedControls, numbers: readonly FieldDescriptor[], fields: readonly FieldDescriptor[]): CardLayout {
   const labelOf = new Map(fields.map((f) => [f.key, f.label]));
+  const isName = (key: string) => fields.some((f) => f.key === key && f.kind === 'text');
   const whole = (control: ArrangedControl): CardControl => ({ control, words: control.label });
   const entries = arranged.sections.flatMap(([section, controls]) => controls.map((control) => ({ section, control })));
   const flat: CardLayout = {
@@ -144,8 +145,8 @@ export function liveCardLayout(arranged: ArrangedControls, numbers: readonly Fie
   const everyControl = [...entries.map((e) => e.control), ...arranged.pinned, ...arranged.more];
   const claims = new Map<string, Set<Band>>();
   for (const control of everyControl) {
-    const named = namedTeam(control);
-    if (!named || !labelOf.has(named.field)) continue;
+    const named = namedTeam(control, isName);
+    if (!named) continue;
     let band = bandOf.get(named.field);
     if (!band) {
       band = { key: `field-${named.field}`, title: labelOf.get(named.field)!, keys: [named.field], nameField: named.field, wordOf: (k) => labelOf.get(k) ?? k };
@@ -165,8 +166,8 @@ export function liveCardLayout(arranged: ArrangedControls, numbers: readonly Fie
   /** The one team a control is about, by its label and by what it moves. */
   const teamOf = (control: ArrangedControl): { band: Band; words: string } | null => {
     if (control.options) return null;
-    const named = namedTeam(control);
-    // Two names in one label are two teams.
+    const named = namedTeam(control, isName);
+    // Two names in one label are two teams, and a figure's is none.
     if (!named && labelFields(control.button.labelTemplate ?? '').length > 0) return null;
     const moved = movedKeys(control.button);
     const touched = new Set(moved.map((k) => bandOf.get(k)));

@@ -31,7 +31,7 @@ export default function LiveControls({ blocks, onPin, readOnly }: { blocks: Live
   const pin = (b: LiveBlockView) => ({ pinned: b.pinned, disabled: readOnly, toggle: () => onPin(b.graphic, !b.pinned) });
   if (blocks.some((b) => b.card)) {
     return (
-      <div className="pd-card-stack" data-testid="live-stack" data-renders={renders.current}>
+      <div className={`pd-card-stack${blocks.some((b) => b.pinned) ? '' : ' below'}`} data-testid="live-stack" data-renders={renders.current}>
         {blocks.map((b) =>
           b.card ? (
             <LiveCard key={b.graphic} block={b} card={b.card} pin={pin(b)} />
