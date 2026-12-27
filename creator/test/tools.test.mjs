@@ -21,6 +21,8 @@ test('a picture from the image model of the agent goes into the graphic, and one
   fs.writeFileSync(path.join(graphic, 'index.html'), '<script>window.SPXGCTemplateDefinition = { "DataFields": [] };</script>');
 
   const { command, args } = toolServer(AGENTS.codex, project, { CODEX_HOME: path.join(root, 'codex') });
+  const given = (kept) => toolServer(AGENTS.codex, project, { NOACG_KEPT_PAGE: kept }).env.find(({ name }) => name === 'NOACG_KEPT_PAGE')?.value;
+  assert.deepEqual([given('/data/page'), given(undefined)], ['/data/page', undefined], 'its tools find the kept page');
   const server = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] });
   const ended = new Promise((resolve) => { server.once('exit', resolve); });
   t.after(async () => { server.kill(); await ended; fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });

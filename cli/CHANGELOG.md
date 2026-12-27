@@ -26,6 +26,9 @@ Nothing to do besides updating.
   a graphic is checked. When one was lost on the way, the graphic was judged, or written, without it, and nothing
   said so. Now the command stops with "could not be reached" and writes nothing that was made without it. Run it
   again.
+- **A command ends when the site falls silent under it.** On a network that swallows requests, `validate` and
+  `scaffold` waited without an end for a font or another part of NoaCG. After 30 seconds without a sign of life
+  they now stop with "could not be reached" too.
 - **Your agent can make a table that puts itself in order.** The skill now shows how a league table, a leaderboard or
   a race says what decides, such as points, then goal difference. The operator then has "Order by itself" beside the
   table: type a win, and the points follow and the team moves. `noacg validate` warns with `list-order` when that

@@ -416,8 +416,8 @@ export class Conversation {
       // An agent that stopped at a no can look in the next message at what it changed in this one.
       else if (this.#notSeen(graphic) && !differs(inside(this.#left), inside(now)) && this.#looks.at(graphic, all, true) === 'after') this.#tell(done, { looks: { ...done.looks, [graphic]: 'after' } });
       if (!unchecked.includes(graphic) && !changed) continue;
-      const { ok, output, away } = await this.validate(folder);
-      this.#tell(done, { checks: [...done.checks, { graphic, ok, ...(away && { away }), ...(!ok && !away && { output: output.slice(-4000) }) }] });
+      const { ok, output, away, kept } = await this.validate(folder);
+      this.#tell(done, { checks: [...done.checks, { graphic, ok, ...(away && { away }), ...(kept && { kept }), ...(!ok && !away && { output: output.slice(-4000) }) }] });
     }
     this.#left = touched(this.project);
     // In what order it happened, to find out why when one of these is wrong.

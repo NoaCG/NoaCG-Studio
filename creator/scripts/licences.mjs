@@ -33,6 +33,7 @@ export function licences(folder) {
     '',
     'Electron and Chromium: LICENSE.electron.txt and LICENSES.chromium.html in this folder.',
     'IBM Plex Sans: resources\\app\\app\\ui\\ibm-plex-sans-LICENSE.txt.',
+    'The page of noacg.studio: bridge-licences.txt in its folder in resources\\app\\page.',
     '',
     ...all.flatMap(({ name, version, license, text }) => ['-'.repeat(80), `${name} ${version}: ${license}`, '', text || `This package names its licence, ${license}, and brings no text of it.`, '']),
   ].join('\n').replace(/\r?\n/g, '\r\n');

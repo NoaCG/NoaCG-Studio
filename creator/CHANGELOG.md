@@ -9,6 +9,8 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
 - Works with the Claude Code, Codex or Antigravity on your computer, on your own account.
 - Add a finished set to a production in NoaCG Studio, or save it as OGraf, as a NoaCG package or as a picture.
+- Makes graphics from templates and checks them also while noacg.studio cannot be reached. The agents, signing in and
+  "Add to Studio" need the internet.
 - Windows 10 and 11, 64-bit, and Macs with an Apple chip (M1 or newer). There is no version for Linux yet.
 - It is not signed yet. Windows warns that it does not know the publisher, and Apple has not checked the Mac version. The guide says what to press.
 
