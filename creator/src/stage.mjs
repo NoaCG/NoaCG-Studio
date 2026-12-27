@@ -36,8 +36,7 @@ export class Stage {
   shows(name) {
     const one = this.#shown.get(name);
     if (!one) return;
-    one.seen = marks(path.join(this.project, name));
-    one.calm = one.seen.graphic;
+    one.seen.graphic = marks(path.join(this.project, name)).graphic;
     one.about.changes += 1;
     this.onChange();
   }
@@ -112,16 +111,18 @@ export class Stage {
         text = whole.pop();
         for (const message of whole) {
           if (!message.startsWith('data: ')) continue;
-          const change = JSON.parse(message.slice(6));
-          await this.#renew(one, dir, change.graphic || change.page, change.panel);
+          await this.#renew(one, dir);
         }
       }
     } catch { /* it ended, with its graphic or with the window */ }
   }
 
-  async #renew(one, dir, graphic, panel) {
-    one.seen = marks(dir);
-    if (one.seen.graphic === one.calm) graphic = false;
+  /** A frame loads again only when its files are others than those it shows: on a slow computer the preview
+   *  tells of a change after Creator saw it by itself, and that is not a second one. */
+  async #renew(one, dir) {
+    const now = marks(dir);
+    const [graphic, panel] = [now.graphic !== one.seen.graphic, now.panel !== one.seen.panel];
+    one.seen = now;
     // Half written: what was known stays.
     Object.assign(one.about, await this.#read(dir).catch(() => null), {
       stamp: one.about.stamp + (graphic ? 1 : 0),
@@ -139,8 +140,7 @@ export class Stage {
       if (this.#shown.get(name) !== one) return;
       const dir = path.join(this.project, name);
       const now = marks(dir);
-      const [graphic, panel] = [now.graphic !== one.seen.graphic, now.panel !== one.seen.panel];
-      if (graphic || panel) void this.#renew(one, dir, graphic, panel);
+      if (now.graphic !== one.seen.graphic || now.panel !== one.seen.panel) void this.#renew(one, dir);
     }, PATIENCE);
   }
 

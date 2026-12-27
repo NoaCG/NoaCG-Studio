@@ -60,3 +60,36 @@ test('a port that the system keeps for itself is not the end of a graphic', asyn
   assert.ok(kept < 2, 'one was refused');
   assert.deepEqual([stage.graphics.length, stage.failed], [1, []]);
 });
+
+test('a change that is told late, or twice, loads the picture once', async (t) => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-stage-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
+  const page = path.join(project, 'clock', 'clock.html');
+  fs.mkdirSync(path.dirname(page));
+  fs.writeFileSync(page, '<title>Clock</title>');
+  let changes = 0;
+  const stage = new Stage({ project, embedIn: 'http://127.0.0.1:1', state: path.join(project, '.state'), onChange: () => { changes += 1; } });
+  t.after(() => stage.close());
+  // What the preview tells of its files comes from this test.
+  let events;
+  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({ start: (one) => { events = one; } })));
+  const told = async () => {
+    const before = changes;
+    events.enqueue(new TextEncoder().encode('data: {"graphic":true,"panel":true}\n\n'));
+    while (changes === before) await new Promise((next) => { setTimeout(next, 5); });
+    const [{ stamp, panelStamp, title }] = stage.graphics;
+    return [stamp, panelStamp, title];
+  };
+  await stage.follow(['clock']);
+  fs.writeFileSync(page, '<title>Big clock</title>');
+  assert.deepEqual(await told(), [1, 0, 'Big clock']);
+  assert.deepEqual(await told(), [1, 0, 'Big clock']);
+  // The picture shows this one already.
+  fs.writeFileSync(page, '<title>Small clock</title>');
+  stage.shows('clock');
+  assert.deepEqual(await told(), [1, 0, 'Small clock']);
+  fs.writeFileSync(path.join(project, 'clock', 'controlpanel.html'), 'panel');
+  assert.deepEqual(await told(), [1, 1, 'Small clock']);
+  fs.writeFileSync(page, '<title>Clock</title>');
+  assert.deepEqual(await told(), [2, 1, 'Clock']);
+});
