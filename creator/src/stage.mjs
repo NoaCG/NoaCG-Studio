@@ -75,8 +75,11 @@ export class Stage {
   async #begin(name) {
     const dir = path.join(this.project, name);
     const folder = folderAt(dir);
-    // Any free port: the window finds it, and nobody types this address.
-    const preview = await startPreview({ dir, port: 0, idleMs: 2 ** 31 - 1, stateDir: this.state, embedIn: this.embedIn });
+    // Any free port: the window finds it, and nobody types this address. The preview also takes the one after it,
+    // and Windows keeps some for itself. Then it starts again, with others.
+    const begin = (tries) => startPreview({ dir, port: 0, idleMs: 2 ** 31 - 1, stateDir: this.state, embedIn: this.embedIn })
+      .catch((error) => { if (error.code === 'EACCES' && tries > 1) return begin(tries - 1); throw error; });
+    const preview = await begin(5);
     const { hostname, port } = new URL(preview.contentUrl);
     const one = { preview, folder, stop: new AbortController(), seen: marks(dir), about: { ...await this.#read(dir), origin: `http://${hostname}:${port}`, stamp: 0, panelStamp: 0, changes: 0 } };
     this.#shown.set(name, one);

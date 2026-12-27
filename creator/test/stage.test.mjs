@@ -1,6 +1,7 @@
 // The previews of a project, where one look that fails does not end the looks after it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -34,4 +35,26 @@ test('a folder that cannot be shown is named with the reason, until it can', asy
   fs.rmSync(path.join(project, 'clock', 'two.html'));
   await stage.follow(['clock']);
   assert.deepEqual([stage.graphics.length, stage.failed], [1, []]);
+});
+
+test('a port that the system keeps for itself is not the end of a graphic', async (t) => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-stage-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
+  fs.mkdirSync(path.join(project, 'clock'));
+  fs.writeFileSync(path.join(project, 'clock', 'clock.html'), '<title>Clock</title>');
+  const stage = new Stage({ project, embedIn: 'http://127.0.0.1:1', state: path.join(project, '.state'), onChange: () => {} });
+  const servers = new Set();
+  // The page of a start that did not work stays open until the program ends, and here that is the test.
+  t.after(async () => { await stage.close(); for (const server of servers) server.close(); });
+  const listen = net.Server.prototype.listen;
+  let kept = 2;
+  t.mock.method(net.Server.prototype, 'listen', function (port, ...rest) {
+    servers.add(this);
+    if (!port || !kept) return listen.call(this, port, ...rest);
+    kept -= 1;
+    process.nextTick(() => this.emit('error', Object.assign(new Error('listen EACCES: permission denied'), { code: 'EACCES' })));
+    return this;
+  });
+  await stage.follow(['clock']);
+  assert.deepEqual([kept, stage.graphics.length, stage.failed], [0, 1, []]);
 });
