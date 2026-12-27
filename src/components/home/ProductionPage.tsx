@@ -6657,7 +6657,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 onCancelReplace={() => setReplaceAsk(false)}
                 onPair={() => setPlayoutSettingsOpen(true)}
               />
-              <ObsRows settings={playoutSettings} url={browserOutputUrl} outputSlug={show.outputSlug ?? null} />
+              <ObsRows
+                settings={playoutSettings}
+                url={browserOutputUrl}
+                outputSlug={show.outputSlug ?? null}
+                outputs={{ joined: sceneWatchJoined, peers: livePresence.peers, destination: browserDestination?.id, seenAt: outputSeenAt, leftAt: livePresence.outputLeftAt }}
+              />
             </BridgeSection>
             {!vmixOn && serverOwnership.unidentified.length > 0 && <ServerDiagnostics ownership={serverOwnership} timing={serverPlayout.timing} cues={cues} folders={folders} clear={slot => void clearSlot(slot)} />}
             <DueActions>

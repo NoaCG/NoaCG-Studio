@@ -857,7 +857,7 @@ const NOT_LOADED_WHY =
 
 /** A heartbeat this much after the last announced output left counts as a new one, not that
  *  output's last beat: it allows for the two clocks it is compared across. */
-const LEFT_MARGIN_MS = 5000;
+export const LEFT_MARGIN_MS = 5000;
 
 /**
  * THE HEALTH LINE, decided once for both surfaces.
