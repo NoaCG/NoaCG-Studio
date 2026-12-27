@@ -9,4 +9,4 @@
 .event span, .message span { display: block; }
 .foot { position: absolute; left: 0; right: 0; bottom: 62px; display: flex; justify-content: center; align-items: stretch; }
 .message { max-width: 900px; padding: 24px 46px 16px; font-size: 84px; }
-.when { background: var(--red); color: #fff; padding: 24px 40px 16px; font-size: 84px; }
+.when { background: var(--accent); color: #fff; padding: 24px 40px 16px; font-size: 84px; }
