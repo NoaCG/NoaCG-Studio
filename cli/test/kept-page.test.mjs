@@ -328,8 +328,12 @@ test('a command whose page breaks off after it was ready writes nothing', needsB
 });
 
 test('a font that is lost while the shutter waits for it leaves no picture', needsBrowser, async (t) => {
-  // It waits longer than the page before the shutter does.
-  const html = '<!doctype html><style>@font-face { font-family: One; src: url(/fonts/b.woff2); } p { font-family: One; }</style><p>One</p>';
+  // Asked for once the page has loaded, so nothing but the shutter waits for it.
+  const html = `<!doctype html><style>@font-face { font-family: One; src: url(/fonts/b.woff2); }</style><p>One</p><script>
+    window.update = () => { document.querySelector('p').style.fontFamily = 'One'; };
+    window.play = () => {};
+    addEventListener('load', () => setTimeout(update, 50));
+  </script>`;
   const lost = async (make) => {
     const s = await site(t);
     s.answer = (url) => (url === '/fonts/b.woff2' ? 'late' : null);
