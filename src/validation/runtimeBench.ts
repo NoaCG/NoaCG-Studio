@@ -403,16 +403,25 @@ function motionEndsIn(g: TemplateGlobals): number {
   return end;
 }
 
-type Pose = { boxes: DOMRect[]; opacity: number; clips: string; open: number };
+type Place = { boxes: DOMRect[]; clips: string };
+type Pose = { boxes: DOMRect[]; opacity: number; clips: string; open: number; covers: Map<Element, Place> };
 
-/** Where a leaf stands and what shows of it: its own box and every box around it. */
-function poseOf(el: Element, win: Window): Pose {
-  const pose: Pose = { boxes: [], opacity: effectiveOpacity(el, win), clips: '', open: openShare(el, win, 8, 3) };
+/** Where an element stands and how it is cut: its own box and clip, and those of every box around it. */
+function placeOf(el: Element, win: Window): Place {
+  const place: Place = { boxes: [], clips: '' };
   for (let node: Element | null = el; node && node !== win.document.body; node = node.parentElement) {
-    pose.boxes.push(node.getBoundingClientRect());
-    pose.clips += `${win.getComputedStyle(node).clipPath};`;
+    place.boxes.push(node.getBoundingClientRect());
+    place.clips += `${win.getComputedStyle(node).clipPath};`;
   }
-  return pose;
+  return place;
+}
+
+/** Where a leaf stands, what shows of it, and where the solid things in front of it stand. */
+function poseOf(el: Element, win: Window): Pose {
+  const found = new Set<Element>();
+  const open = openShare(el, win, 8, 3, found);
+  const covers = new Map([...found].map((cover) => [cover, placeOf(cover, win)]));
+  return { ...placeOf(el, win), opacity: effectiveOpacity(el, win), open, covers };
 }
 
 /** Whether a leaf stands still for a viewer, `seconds` of its animation apart: a slow drift or a
@@ -420,15 +429,17 @@ function poseOf(el: Element, win: Window): Pose {
  *  and a cross-fade are not. */
 function standsStill(a: Pose, b: Pose, seconds: number): boolean {
   const drift = 1 + STILL_PX_PER_S * seconds;
-  return a.clips === b.clips && Math.abs(a.open - b.open) <= 0.05 && Math.abs(a.opacity - b.opacity) <= 0.01 + STILL_OPACITY_PER_S * seconds
-    && a.boxes.length === b.boxes.length
-    && a.boxes.every((r, i) => (['left', 'top', 'right', 'bottom'] as const).every((edge) => Math.abs(r[edge] - b.boxes[i][edge]) <= drift));
+  const stays = (p: Place, q: Place) => p.clips === q.clips && p.boxes.length === q.boxes.length
+    && p.boxes.every((r, i) => (['left', 'top', 'right', 'bottom'] as const).every((edge) => Math.abs(r[edge] - q.boxes[i][edge]) <= drift));
+  return stays(a, b) && Math.abs(a.open - b.open) <= 0.05 && Math.abs(a.opacity - b.opacity) <= 0.01 + STILL_OPACITY_PER_S * seconds
+    && [...a.covers].every(([cover, place]) => !b.covers.has(cover) || stays(place, b.covers.get(cover)!));
 }
 
 /** The share of a leaf that nothing solid stands in front of, looked at in `across` times `down`
  *  points of what shows of it: 0 when nobody can see it, which includes one that the masks around it
- *  cut off whole. Any doubt (glass, a picture, a colour that lets some light through) is open. */
-function openShare(el: Element, win: Window, across: number, down: number): number {
+ *  cut off whole. Any doubt (glass, a picture, a colour that lets some light through) is open. The
+ *  solid things it met are added to `covers`. */
+function openShare(el: Element, win: Window, across: number, down: number, covers?: Set<Element>): number {
   const solid = (hit: Element) => {
     const cs = win.getComputedStyle(hit);
     if (effectiveOpacity(hit, win) < 0.99 || cs.backgroundClip === 'text' || cs.mixBlendMode !== 'normal'
@@ -451,7 +462,9 @@ function openShare(el: Element, win: Window, across: number, down: number): numb
       looked += 1;
       const stack = win.document.elementsFromPoint(x, y);
       const own = stack.findIndex((hit) => hit === el || el.contains(hit) || hit.contains(el));
-      if (!stack.slice(0, own < 0 ? stack.length : own).some(solid)) open += 1;
+      const cover = stack.slice(0, own < 0 ? stack.length : own).find(solid);
+      if (cover) covers?.add(cover);
+      else open += 1;
     }
   }
   return looked ? open / looked : 1;
@@ -1487,11 +1500,11 @@ export async function benchTemplateRuntime(
      * where it comes to rest: texts that pass each other on the way are no collision. A graphic can
      * also show something, hold it and take it away again in that one motion (a goal banner), so
      * the frames on the way are read too, for the leaves that stand still in them. Returns what was
-     * wrong with those. `moving` is called once when a motion is still under way after the 80 ms.
+     * wrong with those. `moving` is called once, after the first of those readings.
      */
     const pressSettles = async (check?: (leaves: Element[]) => FrameIssues[], moving?: () => void): Promise<FrameIssues[]> => {
       await wait(80);
-      if (moving && motionEndsIn(g) > 0) moving();
+      let passing = motionEndsIn(g) > 0 ? moving : undefined;
       const stood = new Map<string, FrameIssues>();
       const started = Date.now();
       const most = Math.min(PRESS_MOTION_MS, motionLeft);
@@ -1503,6 +1516,9 @@ export async function benchTemplateRuntime(
             for (const one of poor) if (!stood.has(subject(one.message))) stood.set(subject(one.message), { errors: [], warnings: [one] });
           }
         }
+        // After the first layout reading: reading the looks takes time, and the animation runs on.
+        passing?.();
+        passing = undefined;
         await wait(Math.max(5, Math.min(MOTION_READ_MS - (Date.now() - read), Math.ceil(motionEndsIn(g)) + 5)));
       }
       motionLeft -= Date.now() - started;
