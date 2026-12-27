@@ -73,10 +73,12 @@ async function drawData(graphic) {
 
 let kits = null;
 const pictures = new Map();
-async function show(designs) {
+/** The site refuses one now and then, or the internet is away for a moment. So what did not come is asked for again. */
+async function show(designs, times = 3) {
   const missing = designs.filter((design) => !pictures.has(design));
-  if (missing.length) for (const [design, picture] of Object.entries(await act('pictures', missing) ?? {})) pictures.set(design, picture);
-  for (const image of by('kits').querySelectorAll('img')) if (pictures.get(image.dataset.design)) { image.src = pictures.get(image.dataset.design); image.hidden = false; }
+  if (missing.length) for (const [design, picture] of Object.entries(await act('pictures', missing) ?? {})) if (picture) pictures.set(design, picture);
+  for (const image of by('kits').querySelectorAll('img')) if (pictures.has(image.dataset.design)) { image.src = pictures.get(image.dataset.design); image.hidden = false; }
+  if (times && designs.some((design) => !pictures.has(design))) setTimeout(() => { if (by('kits').open) void show(designs, times - 1); }, 3000);
 }
 const cover = (design) => { const image = make('img', { alt: '', hidden: true }); image.dataset.design = design; return make('i', {}, image); };
 /** A set of NoaCG's own has one picture for all its graphics. */

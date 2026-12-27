@@ -526,8 +526,18 @@ async function own() {
   await until(() => window.inputValue('#message'), 'A lower third for the host and guests of a talk show');
   await until(async () => (await view()).state, 'idle');
   await window.fill('#message', '');
+  // A picture that is refused at first comes a little later by itself.
+  await app.evaluate(({ net }) => {
+    const { fetch } = net;
+    let refused = 0;
+    net.fetch = (at, ...more) => {
+      if (!String(at).endsWith('/qz13.jpg')) return fetch.call(net, at, ...more);
+      refused += 1;
+      return Promise.resolve(refused === 1 ? new Response('', { status: 403 }) : new Response(Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (one) => one.charCodeAt(0))));
+    };
+  });
   await window.click('#starts button:has-text("Templates")');
-  await window.waitForSelector('#kits img:not([hidden])');
+  await window.waitForSelector('#kits img[data-design="qz13"]:not([hidden])');
   await window.waitForTimeout(500);
   await see('9 templates');
   await window.click('#kits .grid button:has-text("Sports")');
