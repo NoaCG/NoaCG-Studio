@@ -54,7 +54,7 @@ import {
 } from '../../control/sheetSource';
 import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../../control/feedSource';
 import { fileChoice, fileNameOf, fileRead, textFileLabel, type FileChoice, type FileFormat, type FileHandleLike } from '../../control/fileSource';
-import { canPickFiles, forgetBridgeFile, pickBridgeFile, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
+import { canPickFiles, forgetBridgeFile, pickBridgeFile, pickFile, saveFileHandle, loadFileHandle, allowFile, whereFilesLink } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
 import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, plannedRead, storedList, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource, type JsonCollection } from '../../control/connectorReview';
 import { collectionReads, JSON_DEFAULT_EVERY_MS, jsonEveryMs } from '../../control/jsonSource';
@@ -610,7 +610,7 @@ function CueConnectReview({
       return setRead({
         error: `This computer has not chosen ${name}`,
         // The connected line's Choose the file… keeps this source and its connections; Local file… would make another.
-        fix: bridgeFiles || canPickFiles() ? 'Use Choose the file… on the cue’s connected line, which keeps its connections.' : 'Open this production in Chrome or Edge, or start NoaCG Bridge, on the computer that has it.',
+        fix: bridgeFiles || canPickFiles() ? 'Use Choose the file… on the cue’s connected line, which keeps its connections.' : `Open this production ${whereFilesLink('start NoaCG Bridge,')} on the computer that has it.`,
       });
     }
     setReading(true);
@@ -914,7 +914,7 @@ function CueConnectReview({
             </>
           ) : (
             <p className="hint" data-testid="cue-connect-file-unsupported">
-              To link an Excel, CSV, text or JSON file on this computer, open NoaCG in Chrome or Edge, or connect NoaCG Bridge.
+              To link an Excel, CSV, text or JSON file on this computer, open NoaCG {whereFilesLink('connect NoaCG Bridge')}.
             </p>
           )}
         </div>

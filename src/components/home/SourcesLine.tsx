@@ -5,7 +5,7 @@ import { SHEET_READ_MS, type SheetStatus, type SourceStatusStore } from '../../c
 import { FEED_READ_MS } from '../../control/feedSource';
 import { jsonEveryMs } from '../../control/jsonSource';
 import { fileAsk, fileNameOf } from '../../control/fileSource';
-import { allowFile, bridgeReadsFiles, canPickFiles, pickBridgeFile, pickFile, saveFileHandle } from '../../control/fileHandles';
+import { allowFile, bridgeReadsFiles, canPickFiles, pickBridgeFile, pickFile, saveFileHandle, whereFilesLink } from '../../control/fileHandles';
 import { useNow } from './ClipClock';
 import { liveDataUrl, ownReaderGate, type OwnReaderGate } from '../../control/liveData';
 import type { GraphicDoc } from '../../model/library';
@@ -175,7 +175,7 @@ export function FileAskButton({ production, source, status, store }: { productio
     if (ask === 'choose' && bridge === null) return null;
     return (
       <span className="status-warn" data-testid="source-file-unsupported">
-        {' '}Open this production in Chrome or Edge, or start NoaCG Bridge, on the computer that has {name}.
+        {' '}Open this production {whereFilesLink('start NoaCG Bridge,')} on the computer that has {name}.
       </span>
     );
   }
