@@ -99,6 +99,7 @@ export async function shootPanel(
     return await withTimeout(run(), 60_000 + wait, 'the control panel', () => own.close());
   } finally {
     await own.close();
+    own.unbroken();
   }
 }
 

@@ -18,7 +18,7 @@
 // every session that never opens a browser - pay for Chromium's driver before serving a request.
 // Types are erased at compile time; the module itself is loaded in `launchBrowser`, where it is
 // used. Do not "tidy" this back into a static import.
-import type { Browser, BrowserContext, LaunchOptions, Page } from 'playwright-core';
+import type { Browser, BrowserContext, LaunchOptions, Page, Request } from 'playwright-core';
 import { browserExecutable } from './config.js';
 import type { KeptPage } from './keptPage.js';
 
@@ -75,7 +75,13 @@ export interface Site {
   kept?: KeptPage;
   /** The first request to `origin` that did not get through, once there was one. */
   broke?: string;
+  /** Another limit than SILENT_MS, for a test. */
+  silentMs?: number;
 }
+
+/** So long the site may give no sign of life while a part of its page is outstanding. It is as long as
+ *  opening the page may take (bridgeClient.ts). */
+const SILENT_MS = 30_000;
 
 /** The site could not be reached, or stopped answering while its page was in use. */
 export class SiteUnreachable extends Error {}
@@ -88,6 +94,8 @@ export interface BenchContext {
   allow(pattern: RegExp): void;
   /** Throws once a part of the site's page did not get through: what the page says then is no verdict. */
   unbroken(): void;
+  /** Waits for the parts of the site's page that are on their way now: until then there is no verdict either. */
+  arrived(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -109,6 +117,42 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
     bypassCSP: false,
     javaScriptEnabled: true,
   });
+  // On a network that swallows requests nothing fails: a part of the page just never comes, and whoever
+  // waits for it waits without an end. A slow site is not silent, and neither is one that a graphic asks
+  // for more than it can answer at once: every answer starts the time anew.
+  const outstanding = new Set<Request>();
+  const limit = () => site.silentMs ?? SILENT_MS;
+  let quiet: NodeJS.Timeout | undefined;
+  let signs = 0;
+  let closed = false;
+  // A frame that is gone takes its requests along, not always with a word.
+  const waited = () => {
+    for (const request of outstanding) if (request.frame().isDetached() || request.frame().page().isClosed()) outstanding.delete(request);
+    return outstanding.size > 0;
+  };
+  const listen = () => {
+    clearTimeout(quiet);
+    quiet = outstanding.size && !closed ? setTimeout(() => void silent(), limit()) : undefined;
+  };
+  const heard = (request: Request, done = true) => {
+    if (!outstanding.has(request)) return;
+    signs += 1;
+    if (done) outstanding.delete(request);
+    listen();
+  };
+  const silent = async () => {
+    const before = signs;
+    if (!waited()) return listen();
+    const [request] = outstanding;
+    // A graphic that blocks its page keeps the answers from being heard too, and that is no silence of the
+    // site: then this waits as well, and the time limit of the check says what is wrong.
+    const listening = await request.frame().page().evaluate(() => true).catch(() => false);
+    // What it held back is heard within this moment.
+    await new Promise((next) => setTimeout(next, 1000));
+    if (closed || !listening || signs !== before || !outstanding.has(request)) return listen();
+    site.broke ??= `${request.url()}: no answer for ${Math.round(limit() / 1000)} s`;
+    await context.close().catch(() => undefined);
+  };
   await context.route('**/*', (route) => {
     const request = route.request();
     let url: URL;
@@ -120,7 +164,14 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
     const sameOrigin = url.origin === origin && request.method() === 'GET' && !url.pathname.startsWith('/api/');
     const mounted = allowed.some((re) => re.test(url.href));
     if (!sameOrigin && !mounted) return route.abort('blockedbyclient');
-    if (!site.kept) return route.continue();
+    if (!site.kept) {
+      // The page itself has the time limit of whoever opens it.
+      if (!mounted && !request.isNavigationRequest()) {
+        outstanding.add(request);
+        if (!quiet) listen();
+      }
+      return route.continue();
+    }
     const file = site.kept.files.get(url.pathname);
     return route.fulfill(file ? { status: 200, headers: file.headers, body: file.body } : { status: 404, body: '' });
   });
@@ -131,10 +182,14 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
     if (!site.kept && url.startsWith(`${origin}/`)) site.broke ??= `${url}: ${why}`;
   };
   context.on('requestfailed', (request) => {
+    heard(request);
     const why = request.failure()?.errorText ?? '';
     if (!/ERR_(ABORTED|BLOCKED_BY_|FAILED|INSUFFICIENT_RESOURCES)|^csp$/.test(why)) lost(request.url(), why);
   });
+  context.on('requestfinished', (request) => heard(request));
   context.on('response', (response) => {
+    // A video is read as it plays, so its request can stay open.
+    heard(response.request(), response.request().resourceType() === 'media');
     const status = response.status();
     if (status === 403 || status === 429 || status >= 500) lost(response.url(), `HTTP ${status}`);
   });
@@ -159,7 +214,13 @@ export async function newBenchContext(b: Browser, from: string | Site, extraAllo
     unbroken() {
       if (site.broke) throw new SiteUnreachable(`No NoaCG bridge at ${site.origin}/bridge any more: it could not be reached while it was in use (${site.broke}). Nothing was judged, so run it again.`);
     },
+    async arrived() {
+      const now = [...outstanding];
+      for (const end = Date.now() + limit() * 2; !site.broke && !closed && Date.now() < end && waited() && now.some((request) => outstanding.has(request)); ) await new Promise((next) => setTimeout(next, 50));
+    },
     async close() {
+      closed = true;
+      clearTimeout(quiet);
       await context.close().catch(() => undefined);
     },
   };
