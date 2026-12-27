@@ -8,7 +8,15 @@ async function move(webContents, way) {
 }
 
 export const macMenu = (webContents) => [
-  { role: 'appMenu' },
+  { label: 'NoaCG Creator', submenu: [
+    { role: 'about' },
+    { type: 'separator' },
+    { label: 'Settings…', accelerator: 'Cmd+,', click: () => void webContents.executeJavaScript("document.querySelector('dialog[open]') || document.getElementById('settings').click()") },
+    { type: 'separator' },
+    ...['hide', 'hideOthers', 'unhide'].map((role) => ({ role })),
+    { type: 'separator' },
+    { role: 'quit' },
+  ] },
   { label: 'Edit', submenu: [
     { label: 'Undo', accelerator: 'Cmd+Z', click: () => void move(webContents, 'undo') },
     { label: 'Redo', accelerator: 'Shift+Cmd+Z', click: () => void move(webContents, 'redo') },

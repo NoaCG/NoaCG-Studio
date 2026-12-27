@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { askShell, findPath } from '../src/shell-path.mjs';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
 import { noacg, wentWrong } from '../src/check.mjs';
@@ -179,6 +180,24 @@ test('a copy that fits wins over an older one in front of it', { skip: process.p
   const env = { PATH: [put('old', '0.1.0'), put('new', '0.180.0'), '/usr/bin', '/bin'].join(path.delimiter) };
   const found = await findAgent(AGENTS.codex, { env, home: root });
   assert.deepEqual([found.file, found.version, found.fit], [path.join(root, 'new', 'codex'), '0.180.0', 'ok']);
+});
+
+test('the folders of the person\'s own shell are found, also from a desktop start', { skip: process.platform === 'win32', timeout: 30_000 }, async () => {
+  const home = path.join(root, 'shell home');
+  fs.mkdirSync(home);
+  fs.writeFileSync(path.join(home, '.bashrc'), 'echo "Welcome back"\nexport PATH="$HOME/nvm bin:relative:$PATH"\n');
+  const env = { HOME: home, SHELL: '/bin/bash', PATH: '/usr/bin:/bin' };
+  fs.writeFileSync(path.join(home, '.bash_profile'), '. ~/.bashrc\n');
+  await findPath(env, { platform: 'linux' });
+  assert.deepEqual([env.PATH.split(':').includes(`${home}/nvm bin`), env.PATH.includes('relative'), env.PATH.includes('Welcome')], [true, false, false]);
+  // A shell that says nothing, hangs or is not there leaves what was known.
+  for (const shell of ['/bin/false', path.join(root, 'none')]) assert.equal(await askShell(shell), null);
+  const slow = path.join(root, 'slow');
+  fs.writeFileSync(slow, '#!/bin/sh\nsleep 60\n', { mode: 0o755 });
+  assert.equal(await askShell(slow, process.env, 300), null);
+  const bare = { PATH: '/usr/bin', SHELL: '/bin/false' };
+  await findPath(bare, { platform: 'darwin' });
+  assert.equal(bare.PATH, '/usr/bin:/opt/homebrew/bin:/usr/local/bin');
 });
 
 test('a Windows batch file is started through the command shell', () => {

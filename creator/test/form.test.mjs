@@ -1,5 +1,6 @@
 // An agent's own questions, its faults in plain words, and its own sign-in.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,7 +62,21 @@ test('faults are told in plain words, whichever way an agent names them', () => 
 
 test('the sign-in opens the program in a window of its own', { timeout: 30_000 }, async () => {
   const agent = { name: 'Stand-in', signIn: 'Open a terminal.', signInArgs: ['auth', 'login'] };
-  if (process.platform !== 'win32') return assert.rejects(signIn(agent), /Open a terminal/);
+  if (process.platform !== 'win32') {
+    await assert.rejects(signIn(agent, { platform: 'linux' }), /Open a terminal/);
+    // The file that Terminal would open on a Mac, run by the shell that Terminal would run it with.
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "creator's sign & in "));
+    const file = path.join(folder, 'agent');
+    fs.writeFileSync(file, '#!/bin/bash\necho "$1 $2 ${OPENAI_API_KEY:-no key} $KEPT" > "$(dirname "$0")/said.txt"\nexit 1\n', { mode: 0o755 });
+    let opened;
+    const open = (command) => { opened = command; spawn(command, { env: { ...process.env, OPENAI_API_KEY: 'x', KEPT: 'kept' }, stdio: 'ignore' }); };
+    // Terminal's `open` ends with 0 whatever becomes of the sign-in.
+    await signIn(agent, { platform: 'darwin', file, open: (command) => { open(command); return spawn('true'); } });
+    assert.equal(fs.readFileSync(path.join(folder, 'said.txt'), 'utf8').trim(), 'auth login no key kept');
+    assert.equal(fs.existsSync(path.dirname(opened)), false);
+    await assert.rejects(signIn(agent, { platform: 'darwin', file, open: () => spawn('false') }), /Open a terminal/);
+    return fs.rmSync(folder, { recursive: true, force: true });
+  }
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'creator sign & in '));
   const file = path.join(folder, 'agent.cmd');
   fs.writeFileSync(file, '@echo %1 %2> "%~dp0said.txt"\r\n');

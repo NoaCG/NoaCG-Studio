@@ -110,7 +110,7 @@ export const AS_NODE = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' }
 
 /** Any of these would send the work to a paid account instead of the person's subscription, or to
  *  another server, without a word. They reach an agent only when the person chose that for it. */
-const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
+export const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
 /** A key for the person's NoaCG library. With it the noacg command can send work out by itself. */
 const LIBRARY = /^NOACG_AGENT_KEY$/i;
 /** What a surrounding agent session or Node leaves behind and would change how the agent runs. */

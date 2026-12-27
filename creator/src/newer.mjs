@@ -10,15 +10,18 @@ const TAG = /^creator-v(\d+)\.(\d+)\.(\d+)(?:-alpha\.(\d+))?$/;
 const parts = (tag) => TAG.exec(tag)?.slice(1).map((part) => (part === undefined ? Infinity : Number(part))) ?? null;
 const after = (one, other) => { const at = one.findIndex((part, index) => part !== other[index]); return at !== -1 && one[at] > other[at]; };
 
+/** The file of a release for this computer. A system without one hears of no newer version. */
+const forThis = (platform, processor) => ({ win32: /\.exe$/, darwin: new RegExp(`-mac-(${processor}|universal)\\.(dmg|zip)$`), linux: /-amd64\.deb$/ })[platform] ?? /^$/;
+
 /** A release is withdrawn by the word in its title. Its files are deleted then, and the page stays to say why.
  *  @param {string} version the one that runs
  *  @param {{ tag_name: string, name: string, draft: boolean, assets: { name: string }[] }[]} releases */
-export function compare(version, releases) {
+export function compare(version, releases, { platform = process.platform, arch = process.arch } = {}) {
   const mine = `creator-v${version}`;
   const known = parts(mine);
   const own = releases.filter(({ tag_name, draft }) => !draft && parts(tag_name));
   const withdrawn = own.some(({ tag_name, name }) => tag_name === mine && /withdrawn/i.test(name ?? ''));
-  const offered = own.filter(({ name, assets }) => !/withdrawn/i.test(name ?? '') && assets?.some((asset) => asset.name.endsWith('.exe')))
+  const offered = own.filter(({ name, assets }) => !/withdrawn/i.test(name ?? '') && assets?.some((asset) => forThis(platform, arch).test(asset.name)))
     .map(({ tag_name }) => tag_name).sort((one, other) => (after(parts(one), parts(other)) ? -1 : 1))[0];
   const newer = known && offered && after(parts(offered), known) ? offered.slice('creator-v'.length) : null;
   return { newer, withdrawn };

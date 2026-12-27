@@ -1,8 +1,10 @@
 // Starts a person's own agent for a project, with the NoaCG tools.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { hasPart } from './part.mjs';
-import { agentEnv, AS_NODE, findAgent, hasKey, launch, noacgEntry, noLibrary, packageVersion } from './agents.mjs';
+import { agentEnv, AS_NODE, findAgent, hasKey, launch, noacgEntry, noLibrary, packageVersion, PAID } from './agents.mjs';
 import { AgentSession } from './session.mjs';
 
 /** What a person reads before they get it: where it comes from and whose terms it has. */
@@ -60,10 +62,11 @@ export async function connect({ agent, project, resume, auto, key, answer, ask, 
 
 /** Opens the official program's own sign-in in a window of its own. Creator sees nothing of it.
  *  @returns {Promise<void>} when that window is closed */
-export async function signIn(agent, { windows = process.platform === 'win32', file } = {}) {
-  if (!windows) throw new Error(agent.signIn);
+export async function signIn(agent, { platform = process.platform, file, open } = {}) {
+  if (!['win32', 'darwin'].includes(platform)) throw new Error(agent.signIn);
   const program = file ?? (await look(agent)).file;
   if (!program) throw new Error(`${agent.name} is not installed. ${agent.install}`);
+  if (platform === 'darwin') return signInOnMac(agent, program, open);
   const { env } = agentEnv();
   // By its name, from its own folder: the path to it can hold signs that mean something in a command.
   const name = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'Path';
@@ -72,4 +75,35 @@ export async function signIn(agent, { windows = process.platform === 'win32', fi
   const inside = `"${path.basename(program)} ${agent.signInArgs.join(' ')} || pause"`;
   const child = spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start "${agent.name}" /wait cmd /d /s /c ${inside}"`], { env, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
   await new Promise((resolve, reject) => { child.once('exit', resolve); child.once('error', reject); });
+}
+
+const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+
+/** The same on a Mac, in Terminal. It opens a file that ends in .command, and needs no permission for that. */
+async function signInOnMac(agent, program, open = (file) => spawn('/usr/bin/open', [file], { stdio: 'ignore' })) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'noacg-creator-sign-in-'));
+  const file = path.join(folder, `Sign in to ${agent.name}.command`);
+  const [begun, ended] = ['begun', 'ended'].map((name) => path.join(folder, name));
+  fs.writeFileSync(file, [
+    '#!/bin/bash',
+    `touch ${quoted(begun)}`,
+    // Terminal has the person's own settings, and a paid key among them would come first.
+    `for name in $(compgen -e | grep -iE ${quoted(PAID.source)}); do unset "$name"; done`,
+    `export PATH=${quoted([path.dirname(program), process.env.PATH].join(path.delimiter))}`,
+    `trap ${quoted(`touch ${quoted(ended)}`)} EXIT`,
+    "trap 'exit 1' HUP TERM",
+    'clear',
+    `${quoted(program)} ${agent.signInArgs.map(quoted).join(' ')} && echo && echo 'You can close this window and go back to NoaCG Creator.'`,
+    '',
+  ].join('\n'), { mode: 0o700 });
+  try {
+    await new Promise((resolve, reject) => { const child = open(file); child.once('error', reject); child.once('exit', (code) => (code ? reject(new Error(agent.signIn)) : resolve())); });
+    for (let waited = 0; !fs.existsSync(ended) && waited < 1800; waited += 1) {
+      // Another program can be set to open such files.
+      if (waited > 60 && !fs.existsSync(begun)) throw new Error(agent.signIn);
+      await new Promise((resolve) => { setTimeout(resolve, 500); });
+    }
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 }

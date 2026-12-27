@@ -229,14 +229,18 @@ async function tryIt(tag, kind, whole) {
   let all = [];
   await step('its buttons', async () => { all = await names(); return all.join(' | ') || 'none'; });
   const common = /\b(play|stop|update|next|live)\b/i;
+  let steps = 0; // how often Next adds something, before it takes the graphic out
+  const shown = () => panel().locator('.card.on-air').count();
   await step('Next, pressed until nothing changes', async () => {
     const next = await find('next');
     const seen = [];
     let before = await part();
+    const tells = await shown();
     for (let n = 1; next && n <= 10 && await press(next); n += 1) {
       const now = await part();
       if (now.equals(before)) break;
       before = now;
+      if (!tells || await shown()) steps = n;
       seen.push(await see(`${tag} Next ${n}`));
     }
     return seen.join(', ') || 'nothing changed, or there is no such button';
@@ -253,14 +257,21 @@ async function tryIt(tag, kind, whole) {
     return words.length;
   });
   if (!words.length) return;
-  for (const [what, text] of [['long words', LONG], ['short words', SHORT], ['one field empty', null], ['as before', undefined]]) {
-    await step(what, async () => {
-      for (const [n, { i, was }] of words.entries()) await boxes.nth(i).fill(text === undefined || (text === null && n) ? was : text ?? '');
-      await press(await find('update'));
-      await wait(1);
-      return see(`${tag} ${what}`);
-    });
-  }
+  const fill = async (textOf) => {
+    for (const [n, { i, was }] of words.entries()) await boxes.nth(i).fill(textOf(n) ?? was);
+    await press(await find('update'));
+    await wait(1);
+  };
+  // From the beginning again, and with the first long words on to the last step: a quiz shows its answers late.
+  if (steps) await step('from the beginning', async () => { await press(await find('stop')); await press(await find('play')); return `then Next ${steps} times`; });
+  await step('long words', async () => { await fill(() => LONG); return see(`${tag} long words`); });
+  if (steps) await step('long words, everything shown', async () => {
+    for (let n = 0; n < steps; n += 1) if (!await press(await find('next'))) return `NOT TRIED, Next could not be pressed after ${n} of ${steps}`;
+    return see(`${tag} long words, everything shown`);
+  });
+  await step('short words', async () => { await fill(() => SHORT); return see(`${tag} short words`); });
+  for (const [n, { was }] of words.slice(0, 6).entries()) await step(`the field with "${was}" empty`, async () => { await fill((at) => (at === n ? '' : null)); return see(`${tag} field ${n + 1} empty`); });
+  await step('as before', async () => { await fill(() => null); return see(`${tag} as before`); });
 }
 
 try {

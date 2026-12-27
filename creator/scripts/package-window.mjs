@@ -96,6 +96,25 @@ if (windows) fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   'in %APPDATA%.',
   '',
 ].join('\r\n'));
+if (mac) fs.writeFileSync(path.join(target, 'Read me first.txt'), [
+  'NoaCG Creator, a trial version for Macs with an Apple chip',
+  '',
+  'Move "NoaCG Creator" to your Applications folder and open it there.',
+  '',
+  'The first time, the Mac says that it could not check the program, because this trial is not signed with Apple',
+  'yet. Press "Done". Then open System Settings, "Privacy & Security", scroll down to "NoaCG Creator" and',
+  'press "Open Anyway".',
+  '',
+  `You need ${process.argv.includes('--without-claude') ? '' : 'Claude Code, '}Codex or Antigravity on this Mac, signed in to your own account.`,
+  'Your messages use your own subscription.',
+  '',
+  'Your projects are ordinary folders in Documents, in "NoaCG Creator". The Mac asks once whether Creator may',
+  'use that folder.',
+  '',
+  'To remove it, delete the program and the folder "NoaCG Creator" in Library, Application Support, in your',
+  'home folder.',
+  '',
+].join('\n'));
 // After the last change to it. This signature names nobody: it only says that the parts belong together.
 if (mac) execFileSync('codesign', ['--force', '--deep', '--sign', '-', bundle], { stdio: 'inherit' });
 console.log(target);
@@ -110,6 +129,9 @@ function nameBundle() {
     CFBundleName: 'NoaCG Creator', CFBundleDisplayName: 'NoaCG Creator', CFBundleExecutable: 'NoaCG Creator', CFBundleIdentifier: 'studio.noacg.creator',
     CFBundleShortVersionString: ours.split('-')[0], CFBundleVersion: ours.split('-')[0], CFBundleIconFile: 'creator.icns',
     NSDocumentsFolderUsageDescription: 'Your projects are kept in Documents, in "NoaCG Creator".',
+    // The Mac names Creator also when a program of the agent asks.
+    ...Object.fromEntries(['DesktopFolder', 'DownloadsFolder', 'NetworkVolumes', 'RemovableVolumes'].map((place) => [`NS${place}UsageDescription`, 'For files that you add to a project, and for what your agent does there.'])),
+    ...Object.fromEntries(['Microphone', 'Camera', 'AudioCapture', 'BluetoothAlways', 'BluetoothPeripheral'].map((what) => [`NS${what}UsageDescription`, 'Creator itself does not use this. A program that your agent started asks for it.'])),
   })) set(key, value);
   const pictures = path.join(scratch, 'creator.iconset');
   fs.mkdirSync(pictures);

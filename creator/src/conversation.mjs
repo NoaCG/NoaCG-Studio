@@ -594,7 +594,7 @@ isBare(name) { return Boolean(this.#newest) && !this.#newest.known.has(name) && 
       if (!reads) this.onChange();
     } else if (event.type === 'left') {
       const names = new Intl.ListFormat('en').format(event.programs);
-      this.#add({ type: 'warned', agent: agent.id, text: `Some of its programs did not end: ${names}. Close them in ${process.platform === 'win32' ? 'the Task Manager' : 'the system\'s list of programs'}, or start the computer again.` });
+      this.#add({ type: 'warned', agent: agent.id, text: `Some of its programs did not end: ${names}. Close them in ${{ win32: 'the Task Manager', darwin: 'Activity Monitor' }[process.platform] ?? 'the system\'s list of programs'}, or start the computer again.` });
       void this.#save().catch(() => {});
     } else if (event.type === 'leftmode') {
       this.#speaking = null;

@@ -2,7 +2,7 @@
 #
 # A push to a branch that changes what is in the program only rehearses: it builds the installer, installs it,
 # opens it, updates it and removes it, and keeps the file for three days. NOTHING IS RELEASED BY LANDING A CHANGE. A
-# release is the "Run workflow" button on main with `publish` ticked, after the owner's yes.
+# release is the "Run workflow" button on main with `publish` ticked, after Mirko's yes.
 #
 # The version is creator/package.json's, and creator/CHANGELOG.md has a section for it. The Release is a
 # pre-release and never the repository's latest, because releases/latest is NoaCG Bridge.
@@ -20,6 +20,7 @@ on:
       - 'creator/src/**'
       - 'creator/scripts/**'
       - 'creator/test/installer.mjs'
+      - 'creator/test/mac-sign-in.mjs'
       - 'creator/test/programs.mjs'
       - 'creator/test/window-package.mjs'
       - 'creator/package.json'
@@ -190,9 +191,14 @@ jobs:
           codesign --verify --deep --strict "$app"
           # What a Mac says to a person who downloaded it. A refusal is expected without Apple's membership.
           spctl --assess --type execute -vv "$app" || true
-          GET_PART=1 node test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
+          plutil -p "$app/Contents/Info.plist" | grep UsageDescription
+          # As from Finder: without the folders of a terminal. Only the settings of the shell name the one of npm.
+          echo "export PATH=\"$(npm prefix -g)/bin:$(dirname "$(command -v node)"):\$PATH\"" >> ~/.zshrc
+          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin GET_PART=1 \
+            "$(command -v node)" test/window-package.mjs "$app/Contents/MacOS/NoaCG Creator" "$RUNNER_TEMP/pictures"
+          node test/mac-sign-in.mjs
           mkdir -p "$RUNNER_TEMP/out"
-          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/out/NoaCG-Creator-mac-arm64.zip"
+          ditto -c -k "$RUNNER_TEMP/made" "$RUNNER_TEMP/out/NoaCG-Creator-$(node -p 'require("./package.json").version')-mac-arm64.zip"
           ls -l "$RUNNER_TEMP/out"
       - name: Its own copy of everything works with the real agent programs and a pretend model
         working-directory: creator
@@ -208,3 +214,10 @@ jobs:
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
           retention-days: 7
+      - uses: actions/upload-artifact@v5
+        with:
+          name: NoaCG-Creator-${{ matrix.for }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3

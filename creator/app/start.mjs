@@ -10,6 +10,7 @@ import { noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { askForNewer, PAGE } from '../src/newer.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
+import { findPath } from '../src/shell-path.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { inWords } from '../src/trouble.mjs';
@@ -64,6 +65,8 @@ export async function start(options = {}) {
   protocol.registerSchemesAsPrivileged([{ scheme: 'noacg-creator', privileges: { standard: true, secure: true } }]);
   await app.whenReady();
   inStartMenu();
+  // A developer starts it in a terminal, which has them already.
+  const ready = app.isPackaged ? findPath().catch(() => {}) : null;
 
   // In memory: what a graphic's own pages store is gone when Creator closes.
   const own = session.fromPartition('creator');
@@ -122,8 +125,8 @@ export async function start(options = {}) {
     data,
     documents: path.join(app.getPath('documents'), 'NoaCG Creator'),
     agents: Object.values(AGENTS),
-    look,
-    connect,
+    look: async (agent) => { await ready; return look(agent); },
+    connect: async (request) => { await ready; return connect(request); },
     signIn,
     signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null).env),
     validate: (folder, signal) => noacg(['validate', folder], { signal }),

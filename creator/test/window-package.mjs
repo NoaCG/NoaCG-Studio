@@ -29,6 +29,7 @@ try {
   assert.deepEqual(rows.map((row) => row.split('\n')[0]), ['Claude Code', 'Codex', 'Antigravity']);
   const part = window.locator('#agents .row:has-text("Claude Code") button:has-text("Get it")');
   if (process.env.GET_PART) {
+    assert.ok(!rows[1].includes('is not installed'), rows[1]);
     if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'part.png') }); }
     await part.click();
     // The button says "Getting it" meanwhile. The row stops naming the part once it is there.
