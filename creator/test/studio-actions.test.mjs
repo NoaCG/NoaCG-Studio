@@ -65,6 +65,7 @@ test('a set is planned also when only one of its graphics is on the screen', asy
 
 test('the order is kept with the project, from the graphics when nobody arranged them', async () => {
   const { actions } = studioActions({ ...rest, studio: {} });
+  assert.deepEqual(await actions.cues(false), [{ label: 'Strap', graphic: 'Strap' }, { label: 'Clock', graphic: 'Clock' }], 'told without asking Studio');
   await actions.cue(1, 0);
   assert.deepEqual((await readRundown(root)).cues.map((one) => one.label), ['Clock', 'Strap']);
   // One that came later stands at the end, and can be moved from there.
@@ -157,6 +158,7 @@ test('wide and upright graphics go to a production each', async () => {
   assert.deepEqual([actions.production(), actions.production(true)], ['News', 'Phones']);
   assert.deepEqual([also().inStudio, also().uprightInStudio], [{ production: 'News' }, { production: 'Phones' }]);
   // The places are counted among the graphics of one shape.
+  assert.deepEqual([(await actions.cues(false)).map((one) => one.label), (await actions.cues(true)).map((one) => one.label)], [['Strap', 'Clock'], ['Strap upright']]);
   await actions.cue(1, 0, false);
   assert.deepEqual((await readRundown(own.project.folder)).cues.map((one) => one.label), ['Clock', 'Strap', 'Strap upright']);
 });

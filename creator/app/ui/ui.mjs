@@ -1016,6 +1016,7 @@ for (const what of ['messages', 'sounds']) by(what).addEventListener('change', a
 });
 by('toprivacy').addEventListener('click', () => by('privacy').showModal());
 for (const what of ['getnewer', 'report']) by(what).addEventListener('click', () => act(what));
+by('privacy').addEventListener('click', (event) => { const to = event.target.closest('a'); if (to) { event.preventDefault(); void act('link', to.getAttribute('href')); } });
 by('datafolder').addEventListener('click', () => act('datafolder'));
 by('newproject').addEventListener('click', () => askName(true));
 by('notnew').addEventListener('click', () => { askName(false); by('newproject').focus(); });

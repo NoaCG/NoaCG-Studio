@@ -1,5 +1,6 @@
-// The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. Nothing is
-// asked of NoaCG Studio before the person opens the list, and nothing is added before they saw the plan.
+// The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. When the person opens
+// the list, NoaCG Studio is asked only whether they are signed in. The graphics and the rundown go there, for the
+// plan and to be added, when they press the button.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { noacg, wentWrong } from '../src/check.mjs';
@@ -76,6 +77,11 @@ export function studioActions({ bench, scratch, onChange, open, where, shown = a
       signinpage: () => (page ? open(page) : undefined),
       /** Where the graphics of this shape went last. */
       production: (upright) => wentTo(bench.project, upright === true).production ?? null,
+      /** The cues of this shape as they would be added, from the files on this computer. */
+      cues: async (upright) => {
+        const others = apart(upright === true);
+        return (await cuesOf(bench)).cues.filter((cue) => !others.includes(cue.graphic)).map(({ label, graphic }) => ({ label: label || graphic, graphic }));
+      },
       /** Puts one cue in another place, as one step of undo. The places are those of one shape. */
       cue: (from, to, upright) => bench.step('Order of the cues', async ({ project }) => {
         const rundown = await cuesOf(bench);
