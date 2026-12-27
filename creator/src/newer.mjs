@@ -5,6 +5,14 @@ export const RELEASES = 'https://api.github.com/repos/NoaCG/NoaCG-Studio/release
 /** Where a person gets Creator, and how to report a fault. */
 export const PAGE = 'https://noacg.studio/creator';
 
+/** For the time before that page is there. */
+const REPORT = 'https://github.com/NoaCG/NoaCG-Studio/issues/new?template=bug.yml';
+/** Where a fault can be reported now. */
+export async function whereToReport(get = fetch) {
+  const there = await get(PAGE, { method: 'HEAD', credentials: 'omit', signal: AbortSignal.timeout(5_000) }).then(({ ok }) => ok, () => false);
+  return there ? `${PAGE}#report` : REPORT;
+}
+
 const TAG = /^creator-v(\d+)\.(\d+)\.(\d+)(?:-alpha\.(\d+))?$/;
 // 0.1.0 comes after 0.1.0-alpha.9.
 const parts = (tag) => TAG.exec(tag)?.slice(1).map((part) => (part === undefined ? Infinity : Number(part))) ?? null;

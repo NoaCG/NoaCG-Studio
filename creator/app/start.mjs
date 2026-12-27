@@ -8,7 +8,7 @@ import { GROUNDS } from '@noacg/cli/dist/preview/page.js';
 import { agentEnv, AGENTS, keepSignInIn, readSignedIn } from '../src/agents.mjs';
 import { noacg, wentWrong } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
-import { askForNewer, PAGE } from '../src/newer.mjs';
+import { askForNewer, PAGE, whereToReport } from '../src/newer.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
 import { findPath } from '../src/shell-path.mjs';
 import { Stage } from '../src/stage.mjs';
@@ -44,8 +44,9 @@ async function page(request) {
   return bytes ? new Response(bytes, { headers: { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'content-security-policy': POLICY } }) : new Response('Not found', { status: 404 });
 }
 
-/** Windows shows messages only for a program that it knows from the Start menu. */
-const ID = 'studio.noacg.creator';
+/** Windows shows messages only for a program that it knows from the Start menu. It also remembers the picture in the
+ *  taskbar by this name: "studio.noacg.creator" belongs to the first test builds, which still had Electron's. */
+const ID = 'NoaCG.Creator';
 function inStartMenu() {
   if (process.platform !== 'win32' || !app.isPackaged) return;
   const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'NoaCG Creator.lnk');
@@ -212,7 +213,7 @@ export async function start(options = {}) {
     // Its name goes along, so that the chosen one is also the one that is used.
     getpart: async (id) => { await getPart({ fetch: (...request) => net.fetch(...request) }); await bench.findAgents(); await bench.pickAgent(String(id)); },
     getnewer: () => shell.openExternal(PAGE),
-    report: () => shell.openExternal(`${PAGE}#report`),
+    report: async () => shell.openExternal(await whereToReport((...request) => net.fetch(...request))),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(new URL(url).href) : undefined),

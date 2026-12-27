@@ -8,7 +8,7 @@ import { agentEnv, AS_NODE, findAgent, hasKey, launch, noacgEntry, noLibrary, pa
 import { AgentSession } from './session.mjs';
 
 /** What a person reads before they get it: where it comes from and whose terms it has. */
-const PART = 'Needs one more part, about 1 MB. Creator downloads it from npm, where Anthropic publishes it under its own terms';
+const PART = "Creator talks to Claude Code through a small part by Anthropic. It comes from npm once, about 1 MB, under Anthropic's terms";
 
 /** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string, part: boolean }>} `note` is no reason not to use it */
 export async function look(agent) {

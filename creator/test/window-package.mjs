@@ -35,7 +35,7 @@ try {
     if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'part.png') }); }
     await part.click();
     // The button says "Getting it" meanwhile. The row stops naming the part once it is there.
-    await window.locator('#agents .row:has-text("Claude"):has-text("one more part")').waitFor({ state: 'detached', timeout: 120_000 });
+    await window.locator('#agents .row:has-text("Claude"):has-text("through a small part")').waitFor({ state: 'detached', timeout: 120_000 });
     // Nobody is signed in to it here. While its program is asked, the row says that it is installed.
     const [row] = await list();
     console.log(row.replace(/\s+/g, ' '));
@@ -54,7 +54,7 @@ try {
   // Without this entry Windows shows none of its messages.
   if (process.platform === 'win32') {
     const link = await app.evaluate(({ app: program, shell }) => shell.readShortcutLink(`${program.getPath('appData')}\\Microsoft\\Windows\\Start Menu\\Programs\\NoaCG Creator.lnk`));
-    assert.deepEqual([link.appUserModelId, path.resolve(link.target).toLowerCase()], ['studio.noacg.creator', path.resolve(executablePath).toLowerCase()]);
+    assert.deepEqual([link.appUserModelId, path.resolve(link.target).toLowerCase()], ['NoaCG.Creator', path.resolve(executablePath).toLowerCase()]);
   }
   if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'package.png') }); }
 } finally {
