@@ -92,12 +92,14 @@ export const HIDDEN_TIME_JS = `
     if (stoodAt === null || moving) return run();
     var RealDate = window.Date;
     var start = window.noacgSoundStart;
+    /* A graphic that keeps this \`Date\` for later reads the real time once it is level again. */
+    function then() { return stoodAt === null ? clockNow() : stoodAt; }
     function Then() {
-      if (!(this instanceof Then)) return new RealDate(stoodAt).toString();
-      if (arguments.length === 0) return new RealDate(stoodAt);
+      if (!(this instanceof Then)) return new RealDate(then()).toString();
+      if (arguments.length === 0) return new RealDate(then());
       return new (Function.prototype.bind.apply(RealDate, [null].concat([].slice.call(arguments))))();
     }
-    Then.now = function () { return stoodAt; };
+    Then.now = then;
     Then.parse = RealDate.parse;
     Then.UTC = RealDate.UTC;
     Then.prototype = RealDate.prototype;
@@ -170,6 +172,7 @@ export const HIDDEN_TIME_JS = `
     /* The page was shown until now, so this is a frame like any other. */
     if (g && !still) { try { g.ticker.tick(); } catch (e) { console.error(e); } }
     standHere(g);
+    followDispatch();
   }
   /* Back: level with now. */
   function comeBack() {
