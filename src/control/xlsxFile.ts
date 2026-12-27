@@ -10,15 +10,15 @@
 //
 // Node-importable: scripts/file-source.test.mjs reads its files back.
 
-const NS = 'http://schemas.openxmlformats.org';
-const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
-const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+export const NS = 'http://schemas.openxmlformats.org';
+export const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+export const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
 export const XLSX_MIME = `${TYPE}.sheet`;
 
 /** Text as XML content. Control characters are not allowed in XML at all, and a bare carriage
  *  return is read back as a line break, so both go. A spreadsheet reads `_x0041_` as the letter A,
  *  so text that looks like that has its underscore written as one. */
-const xml = (text: string) =>
+export const xml = (text: string) =>
   text
     .replace(/\r\n?/g, '\n')
     // eslint-disable-next-line no-control-regex
@@ -29,7 +29,7 @@ const xml = (text: string) =>
     .replace(/>/g, '&gt;');
 
 /** A column's name: 0 is A, 26 is AA. */
-const columnName = (at: number): string => (at >= 26 ? columnName(Math.floor(at / 26) - 1) : '') + String.fromCharCode(65 + (at % 26));
+export const columnName = (at: number): string => (at >= 26 ? columnName(Math.floor(at / 26) - 1) : '') + String.fromCharCode(65 + (at % 26));
 
 /** Whether a number cell gives this text back exactly: not "007", "10+", or more digits than Excel keeps. */
 const isWholeNumber = (text: string): boolean => /^-?\d{1,15}$/.test(text) && String(Number(text)) === text;
