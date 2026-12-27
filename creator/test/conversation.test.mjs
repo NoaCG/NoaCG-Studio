@@ -614,7 +614,7 @@ test('what an agent starts from is not shown before the agent looks at its own v
   let conversation = null;
   conversation = await talk('', { onChange: () => {
     const file = path.join(project, 'bracket', 'index.html');
-    const now = !conversation || !fs.existsSync(file) ? null : `${fs.readFileSync(file, 'utf8')} ${conversation.bare.length ? 'hidden' : 'shown'}`;
+    const now = !conversation || !fs.existsSync(file) ? null : `${fs.readFileSync(file, 'utf8')} ${conversation.begun.length ? 'hidden' : 'shown'}`;
     if (now && now !== seen.at(-1)) seen.push(now);
   } });
   await conversation.send(agent, 'Start from a template');

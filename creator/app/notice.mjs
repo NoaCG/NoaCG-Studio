@@ -51,7 +51,7 @@ export class Notices {
     else if (last?.type === 'trouble' || last?.end === 'failed' || last?.end === 'lost') news('failed', `${name} could not finish`);
     // One that the person stopped is no news, and neither is one with a next message behind it.
     else if (last?.type === 'done' && last.end !== 'stopped' && !later) {
-      const [kind, title] = { fault: ['failed', 'The check found a problem'], unchecked: ['done', `${name} is done, but the check could not run`], done: ['done', `${name} is done`] }[cameOf(last)];
+      const [kind, title] = { fault: ['failed', 'The check found a problem'], unfinished: ['failed', `${name} has not finished`], unchecked: ['done', `${name} is done, but the check could not run`], done: ['done', `${name} is done`] }[cameOf(last)];
       news(kind, title);
     }
     this.#known.set(id, { state, told: last?.id });
