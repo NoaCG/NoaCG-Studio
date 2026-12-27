@@ -1857,7 +1857,7 @@ export async function benchTemplateRuntime(
       const sizes = frame.map((el) => [el, lettersOf(el)] as const);
       const over = [...covers].map((el) => [el, uncoveredBy(el)] as const);
       return (message: string) => wordsOnScreen(collectLeaves(win)) === words
-        && sizes.some(([el, size]) => message.includes(labelFor(el)) && lettersOf(el) !== size)
+        && sizes.some(([el, size]) => subject(message).split(/[\s,]+/).includes(labelFor(el)) && lettersOf(el) !== size)
         && places.every(([el, by]) => movedBy(el) === by) && over.every(([el, by]) => uncoveredBy(el) === by);
     };
     let stressedOnTheWay: FrameIssues[] = [];
