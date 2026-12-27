@@ -9,7 +9,7 @@
 // The MCP tool speaks it only on a server held to a folder (`noacg mcp --root`), whose agent may have
 // no terminal; the schema every other session pays for is at its ceiling (../mcp.ts HELD_ONLY_VERBS).
 
-import { promises as fs } from 'node:fs';
+import { promises as fs, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient } from '../bridgeClient.js';
 import { mustBeInside } from '../folderGuard.js';
@@ -47,7 +47,11 @@ export async function addGoogleFont(family: string, dir: string, fetchFn: Fetch)
     await fs.writeFile(target, file.bytes);
   }
   await mustBeInside(path.join(dir, file));
-  await fs.writeFile(path.join(dir, file), `${css.replace(/\s*$/, '')}\n\n${plan.css}\n`);
+  // Read again, and written with nothing in between: the downloads took time, and the graphic's author
+  // or a second `fonts` call may have changed the stylesheet meanwhile.
+  const now = readFileSync(path.join(dir, file), 'utf8');
+  if (declaresFamily(now, plan.family)) throw new FontRefused(`${file} got an @font-face for "${plan.family}" meanwhile. It was left as it is.`);
+  writeFileSync(path.join(dir, file), `${now.replace(/\s*$/, '')}\n\n${plan.css}\n`);
   return { ...plan, stylesheet: file };
 }
 
