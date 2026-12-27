@@ -430,7 +430,7 @@ async function advance(page: Page, ms: number): Promise<void> {
   }
 }
 
-async function step(page: Page, ms: number): Promise<void> {
+export async function step(page: Page, ms: number): Promise<void> {
   // step = 0 holds what is running now (an op may just have started it); then, after the clock
   // has run, every held animation moves by the step and any that started during it is held.
   const hold = (step: number) =>
@@ -519,7 +519,7 @@ export async function shootSequence(appOrigin: string, html: string, outPath: st
 }
 
 /** Open the bare document on a clock only the run moves, with its fonts and load-time timers done. */
-async function openPaused(own: BenchContext, appOrigin: string, html: string, opts: ShotOptions): Promise<Page> {
+export async function openPaused(own: BenchContext, appOrigin: string, html: string, opts: ShotOptions): Promise<Page> {
   const page = await own.newPage();
   // The clock goes in, paused, before the document, so its timers, Date and frames are the
   // clock's and time moves only when the run moves it.
@@ -555,7 +555,7 @@ const rasterPausedFrame = (page: Page) =>
  *  on air: an update and what a press carries are written into it, as every control surface does,
  *  so the next press counts from it (two goals make 2). `carried` says the press carried values,
  *  `answered` whether the machine had an arrow for it (null: this graphic cannot tell). */
-async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: Record<string, string>, buttons: ControlButton[]): Promise<{ threw: string[]; carried: boolean; answered: boolean | null }> {
+export async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: Record<string, string>, buttons: ControlButton[]): Promise<{ threw: string[]; carried: boolean; answered: boolean | null }> {
   let payload: Record<string, string> | undefined;
   if (op.kind === 'set') data[op.key] = op.value;
   if (op.kind === 'event') {
