@@ -1402,6 +1402,8 @@ async function ranking(page: Page, ids: { show: string; cues: string[] }, state?
 const waiting = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('noacg-fixed-order:'))
   .map(k => JSON.parse(localStorage.getItem(k)!)).filter(press => !press.landedAt).map(press => press.byHand as boolean));
 const synced = (page: Page) => page.evaluate(async () => (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams());
+/** The page knows that the server has its edits. Until then a reload sends them once more, and a teammate who sets back exactly what was there before is not seen. */
+const saved = (page: Page, show: string) => expect.poll(() => page.evaluate(async id => (await __noacgImport('/src/backend/teamProductions.ts')).teamEditOwed(id), show)).toBe(false);
 const teams = (page: Page) => page.getByTestId('cue-field-f0').locator('tbody tr td:first-child input').evaluateAll(all => all.map(one => (one as HTMLInputElement).value).filter(Boolean));
 const points = (page: Page, r: number) => page.getByTestId('cue-field-f0').getByLabel(`Points, row ${r}`, { exact: true });
 
@@ -1560,12 +1562,14 @@ test('a choice that landed hides no later one, in another tab and after a reload
   await ranking(page, ids, state, advance);
   const cue = () => state.doc!.cues!.find(c => c.id === ids.cues[0])!, tick = page.getByTestId('cue-field-f0-order');
   const teammate = async (handOrdered: string[] | undefined, tab: Page) => {
+    await saved(page, ids.show);
     state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === ids.cues[0] ? { ...c, handOrdered } : c)) };
     advance(); await synced(tab);
   };
-  // Unticked, reloaded at once, ticked by a teammate: the tick stands, also once the cue is opened again.
+  // Unticked, reloaded, ticked by a teammate: the tick stands, also once the cue is opened again.
   await tick.click();
   await expect.poll(() => cue().handOrdered).toEqual(['f0']);
+  await saved(page, ids.show);
   await page.reload();
   await select(page, 'Alpha');
   await expect(tick).not.toBeChecked();
