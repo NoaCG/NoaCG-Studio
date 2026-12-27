@@ -1972,7 +1972,7 @@ export default function CueEditor({
     const columns = listColumns(d);
     const row = (
       <FieldRow
-        key={columns ? `${editingCue.id}:${d.key}` : d.key}
+        key={`${editingCue.id}:${d.key}`}
         descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
         value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
         onChange={(v) => typeValue(d.key, String(v), !!columns)}
@@ -2014,7 +2014,7 @@ export default function CueEditor({
     return (
       <div className="pd-field-with-fill" key={d.key}>
         {field}
-        <CueMessageFill show={show} setShows={setShows} cueId={editingCue.id} graphicId={poolGraphic.id} beforeFill={flushDraft} />
+        <CueMessageFill key={editingCue.id} show={show} setShows={setShows} cueId={editingCue.id} graphicId={poolGraphic.id} beforeFill={flushDraft} />
       </div>
     );
   };
@@ -2034,7 +2034,11 @@ export default function CueEditor({
         </span>
         {/* The cue's own title, editable HERE: mislabelling "Guest lower third" as "Host"
             is a live-show mistake and must be fixable without leaving the surface. */}
+        {/* A box belongs to one cue, as in every other cue's editor. When the editor turns to another cue under
+            somebody's typing (the cue was removed, a timer took the next one) the box goes, and what is typed
+            next is held (../playoutKeys.ts), not written into the other cue (#4574). */}
         <input
+          key={editingCue.id}
           className="pd-cue-title"
           value={editingView.label}
           onChange={(e) => editDraft({ label: e.target.value })}
@@ -2055,7 +2059,7 @@ export default function CueEditor({
               : null}
         </span>
         <CueOverflowNote keys={overflowKeys} descriptors={descriptors} />
-        {picker && <CandidateMenu picker={picker} />}
+        {picker && <CandidateMenu key={`candidate:${editingCue.id}`} picker={picker} />}
         {picker?.waitsForUpdate && !hasUnsent && <CandidateWaits waits={picker.waitsForUpdate} rehearsing={rehearsing} />}
         {candidate && (!picker || candidate.readOnly || candidate.notReady) && (candidate.readOnly || candidate.notReady || candidate.label) && (
           <span className={candidate.readOnly || candidate.notReady ? 'pd-unsent-note' : 'muted'} data-testid="cue-candidate">
@@ -2163,7 +2167,7 @@ export default function CueEditor({
             EDITED CUE's draft — data prepares, only Take (or ✎ Update, deliberately)
             airs. Unmatched columns are skipped; untouched fields keep their values. */}
         {loadableRows.length > 0 && (
-          <label className="pd-field pd-field-load">
+          <label key={`load:${editingCue.id}`} className="pd-field pd-field-load">
             <span>
               Load data row
               {/* THE SIDE PICKER. Only a board with A/B fields shows it, and it says
@@ -2289,6 +2293,7 @@ export default function CueEditor({
         <label className="pd-field pd-field-note">
           <span>Operator note</span>
           <input
+            key={editingCue.id}
             value={editingView.note}
             placeholder="e.g. after the intro"
             onChange={(e) => editDraft({ note: e.target.value })}
@@ -2332,7 +2337,7 @@ export default function CueEditor({
           <div className="pd-advanced-body" id="pd-advanced-graphic">
             {pickedFields.map((d) => (
               <FieldRow
-                key={d.key}
+                key={`${editingCue.id}:${d.key}`}
                 descriptor={{ ...d, label: `${d.key.toUpperCase()} · ${d.label}` }}
                 value={String(editingView.values[d.key] ?? d.defaultValue ?? '')}
                 onChange={(v) => editDraft({ values: { [d.key]: String(v) } })}
@@ -2342,6 +2347,7 @@ export default function CueEditor({
             <label className="pd-field pd-field-layer">
               <span>Playout layer</span>
               <input
+                key={editingCue.id}
                 type="number"
                 min={MIN_PLAYOUT_LAYER}
                 max={MAX_PLAYOUT_LAYER}

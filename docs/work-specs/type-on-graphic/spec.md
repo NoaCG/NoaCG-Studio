@@ -162,7 +162,8 @@ High risk: what is typed is what the operator's Update puts on air.
    operator presses elsewhere. Enter goes to the next row or nowhere; Escape leaves.
    The same holds for every box of the production page that closes to edits or goes away while it is typed
    in, as when the account's session runs out or another page connects its field
-   (`src/components/playoutKeys.ts`).
+   (`src/components/playoutKeys.ts`). A box of the cue editor belongs to one cue: when the editor turns to
+   another, it goes away, and what is typed next reaches neither cue (#4574).
 5. **One draft, one set of rules.** A field passes the same handler as its box: limits of a number, Undo
    after Clear all, counting, ordering, the order fixed by hand. A number without a digit is sent as
    empty, otherwise as the number typed so far.
