@@ -33,7 +33,10 @@ async function creator(id, project, address, message) {
   const agent = AGENTS[id];
   const { file } = await findAgent(agent);
   const start = launch(agent, file, project);
-  const env = { ...agentEnv().env, ...start.env, ...pretendEnv(id, address, path.join(project, '..', 'home'), { ...codexProtection({ CODEX_HOME: path.join(project, '..', 'home') }), ...untrusted(project) }) };
+  // Codex fetches its list of plugins from GitHub at a start, and a download under way goes on by itself
+  // until it is done. How fast GitHub answers is not what this test asks, so Git gets no answer at all here.
+  const offline = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.http://127.0.0.1:9/.insteadOf', GIT_CONFIG_VALUE_0: 'https://' };
+  const env = { ...agentEnv().env, ...offline, ...start.env, ...pretendEnv(id, address, path.join(project, '..', 'home'), { ...codexProtection({ CODEX_HOME: path.join(project, '..', 'home') }), ...untrusted(project) }) };
   const session = await AgentSession.start({
     agent, start, project, env, mcpServers: [toolServer(agent, project, env)], signIns: ['api_key', 'gateway'], answer: async () => 'allow',
     onEvent: ({ type }) => { if (type === 'text') console.log('answers'); },
