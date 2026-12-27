@@ -1413,7 +1413,7 @@ test('goals keep the undo history: Undo and Redo go on over them and never move 
   const ids = await scoreOnAir(page);
   await page.getByTestId('verb-take').click();
   await goals(page, 0);
-  await duplicate(page, 'Four teams');
+  await duplicate(page, 'Four teams'); await select(page, 'Four teams');
   await goals(page, 1, 2);
   await expect(elsewhere(page)).toHaveCount(0);
   await key(page, 'Control+z');
@@ -1421,6 +1421,7 @@ test('goals keep the undo history: Undo and Redo go on over them and never move 
   await goals(page, 3);
   await key(page, 'Control+y');
   await expect(row(page, 'Four teams copy')).toBeVisible();
+  await select(page, 'Four teams');
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('4');
   await expect(air(page)).toContainText(/KETUT\s*4/);
 
@@ -1448,7 +1449,7 @@ test('a change made elsewhere before or after a goal still ends the undo history
   await page.getByTestId('verb-take').click();
   await goals(page, 0);
   for (const [first, score] of [[true, 1], [false, 2]] as const) {
-    await duplicate(page, 'Four teams');
+    await duplicate(page, 'Four teams'); await select(page, 'Four teams');
     const rename = () => page.evaluate(async ([id, label]) => {
       const m = await __noacgImport('/src/model/shows.ts');
       const copy = m.loadShows().find(s => s.id === id)!.cues!.find(c => c.label === 'Four teams copy')!;
