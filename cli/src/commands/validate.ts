@@ -192,7 +192,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     // a failed one fails the run without skipping the package.
     const rundown = rundownRead ? rundownVerdict(rundownRead, pkg.imported ? [pkg.imported.template.name] : []) : undefined;
     const rundownFailed = rundown?.result.ok === false;
-    const report: Record<string, unknown> = { kind: pkg.kind, ...(rundown ? { rundown: rundown.result } : {}) };
+    const report: Record<string, unknown> = { kind: pkg.kind, ...(bridge.source ? { page: bridge.source } : {}), ...(rundown ? { rundown: rundown.result } : {}) };
     if (rundown) out.say(rundown.line);
 
     // ── A third-party OGraf Graphic ───────────────────────────────────────────

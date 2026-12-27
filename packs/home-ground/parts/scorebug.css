@@ -7,7 +7,7 @@
 .edge { position: absolute; top: 0; bottom: 0; width: 56px; }
 #side1 .edge { left: 0; border-right: 5px solid var(--ink); }
 #side2 .edge { right: 0; border-left: 5px solid var(--ink); }
-.short { position: absolute; top: 4px; width: 140px; text-align: center; font-size: 64px; line-height: 78px; }
+.short { position: absolute; top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 140px; text-align: center; font-size: 64px; line-height: 78px; }
 #side1 .short { left: 64px; }
 #side2 .short { left: 8px; }
 .goals { left: 218px; width: 200px; background: var(--paper); }
@@ -27,6 +27,6 @@
 .tab .red { display: inline-block; width: 30px; height: 44px; margin: 6px 8px 0 0; background: #d92b22; border: 5px solid var(--ink); border-radius: 5px; }
 #extra { left: 646px; width: 248px; background: var(--paper); border: 6px solid var(--ink); display: flex; font-size: 42px; line-height: 50px; }
 #extra b { flex: 1; text-align: center; }
-#extra b + b { background: #13774b; color: var(--paper); flex: none; width: 92px; }
+#extra b + b { background: var(--accent); color: var(--paper); flex: none; width: 92px; }
 #shout { position: absolute; left: 0; top: 0; width: 636px; height: 90px; border: 6px solid var(--ink); background: var(--b); visibility: hidden; z-index: 3; text-align: center; line-height: 78px; overflow: hidden; }
 #word .press { color: var(--paper); text-shadow: 0.05em 0.05em 0 var(--ink); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }

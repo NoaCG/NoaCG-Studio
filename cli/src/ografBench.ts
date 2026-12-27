@@ -139,6 +139,7 @@ export async function ografBench(
     return { steps, errors };
   } finally {
     await page.close().catch(() => undefined);
+    bridge.bench.unbroken();
   }
 }
 

@@ -744,7 +744,7 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     out.say(error);
     return EXIT_FINDINGS;
   }
-  const bridge = await BridgeClient.connect();
+  const bridge = await BridgeClient.connect({ siteOnly: true });
   try {
     const outcome = await savePackages(inputs, opts, bridge, (line) => out.log(line));
     out.result(outcome);

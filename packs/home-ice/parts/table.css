@@ -11,4 +11,4 @@
 .r .points { background: #1d2b38; color: #fff; }
 .r.heads .points { background: none; color: #35505f; }
 .r.now { background: #1d2b38; color: #fff; }
-.r.now .points { background: var(--red); }
+.r.now .points { background: var(--accent); }

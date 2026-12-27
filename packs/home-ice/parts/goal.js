@@ -48,7 +48,8 @@
         .fromTo('#word .twill', { scale: 2.6, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.32, ease: 'power4.in' }, 0.1)
         .fromTo('#word', { x: -10 }, { x: 10, duration: 0.05, yoyo: true, repeat: 7, ease: 'none' }, 0.42)
         .set('#word', { x: 0 }, 0.85)
-        .to('#moment', { clipPath: 'inset(0% 0% 0% 100%)', duration: 0.4, ease: 'power3.in' }, 1.6);
+        .to('#moment', { clipPath: 'inset(0% 0% 0% 100%)', duration: 0.4, ease: 'power3.in' }, 1.6)
+        .set('#moment', { autoAlpha: 0 }, 2);
     }
     t.fromTo('#num', { x: -420 }, { x: 0, duration: 0.45, ease: 'power3.out' }, at + 0.1)
       .fromTo('#who', { clipPath: 'inset(0% 100% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.45, ease: 'power3.out' }, at + 0.25)
